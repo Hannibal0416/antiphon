@@ -1,4 +1,5 @@
 import type { SessionMeta } from '../types';
+import { AUTO } from '../workflows/api';
 import { openMap } from './agentMap';
 import { $, button, form, input, make, post } from './dom';
 import { setInput } from './inputBar';
@@ -107,6 +108,7 @@ const MENUS: Record<MenuName, () => boolean | void> = {
   },
   team() {
     row({ label: 'Regular chat', description: `${ui.meta.agent.name} works on its own`, checked: !ui.team }, () => post({ type: 'team' }));
+    if (ui.teams.length) row({ label: 'Auto', description: `${ui.meta.agent.name} suggests a workflow when one fits your request`, checked: ui.team === AUTO }, () => post({ type: 'team', file: AUTO }));
     heading(ui.teams.length ? `Agent team, led by ${ui.meta.agent.name}` : 'Agent team: no workflows yet');
     for (const t of ui.teams) {
       row({ label: t.name, description: t.description, checked: t.file === ui.team }, () => post({ type: 'team', file: t.file }));

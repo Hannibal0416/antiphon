@@ -1,4 +1,5 @@
 import type { EventEmitter } from 'node:events';
+import type { AssistantTools } from '../../assistants/inChat';
 import type { BoardTools } from '../../board/workTracker';
 import type { VoiceConfig } from '../../config';
 import type { Picture } from '../../screen/screenShare';
@@ -63,6 +64,8 @@ export interface SessionOptions {
   workflows?: WorkflowTools;
   /** Giving work to other coding agents. */
   helpers?: HelperTools;
+  /** Asking the user's assistants. */
+  assistants?: AssistantTools;
   /** It works for a team lead, so nobody talks with it. */
   helper?: boolean;
   /** For a question about text from strangers. Agents that can't be started without tools ignore it. */

@@ -20,6 +20,7 @@ import type { EffortSetting, MicMode, PermissionSetting } from '../types';
 import { errMessage, tilde, workspaceDir } from '../util';
 import { WorkflowByText } from '../workflows/byText';
 import { WorkflowHelper } from '../workflows/helper';
+import { listReady } from '../workflows/ready';
 import { TeamChoice } from '../workflows/teamChoice';
 import type { KeptChat, PanelCommand } from './messages';
 import { ChatTab, VoicePanel, type ChatPage } from './panel';
@@ -82,6 +83,7 @@ export class Chat {
       remember,
       leads: () => this.agent.leads,
       trackPlugin: () => host.trackPlugin(),
+      ready: () => listReady(),
     });
     this.helper = new WorkflowHelper({
       places: () => host.places(),
@@ -90,6 +92,7 @@ export class Chat {
         this.chooseTeam(file);
         this.c?.teamSwitched();
       },
+      useOnce: (workflow, request) => this.conversation.useOnce({ workflow, request }),
       saved: () => host.workflowSaved(),
     });
     this.byText = new WorkflowByText({ places: () => host.places(), helper: this.helper, signedIn: () => host.signedIn.ids });
@@ -121,6 +124,7 @@ export class Chat {
     this.c = c;
     c.editorContext = () => host.share.current;
     c.team = () => this.teams.current;
+    c.findTeam = (name) => this.teams.find(name);
     c.workflowTools = this.helper;
     c.reviewer = host.review;
     let said = '';
@@ -168,9 +172,9 @@ export class Chat {
     this.teams.choose(file);
     this.keep();
     this.showTeams();
-    const now = this.teams.current?.name;
+    const { name: now, auto } = this.teams.current ?? {};
     if (now === before) return;
-    this.page.post({ type: 'info', text: now ? `Agent team: ${now}. ${this.agent.name} leads it from your next message.` : `Regular chat: ${this.agent.name} works on its own again.` });
+    this.page.post({ type: 'info', text: auto ? `Auto: when one of your workflows fits a request, ${this.agent.name} suggests it and asks you first.` : now ? `Agent team: ${now}. ${this.agent.name} leads it from your next message.` : `Regular chat: ${this.agent.name} works on its own again.` });
   }
 
   useAgent(id: AgentId, remember = true): void {
@@ -323,7 +327,8 @@ export class Chat {
     const { host, page } = this;
     switch (cmd.type) {
       case 'focus':
-        return host.front(this);
+        // A page that loads late says so too, when another tab is in front already.
+        return page.visible ? host.front(this) : undefined;
       case 'newTab':
         return host.newTab();
       case 'stop':

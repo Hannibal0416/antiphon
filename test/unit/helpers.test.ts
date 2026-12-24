@@ -315,6 +315,40 @@ test('Copilot leads: the block is not shown, the agent starts, and Copilot gets 
   assert.match(note, /Claude has reported\.\n\nFound it\./);
 });
 
+test('Copilot chooses a workflow with Auto: the block is not shown, and it gets the instructions', async () => {
+  const f = fakeConversation();
+  const inside = f.conversation as any;
+  const lead = pretend();
+  inside.session = undefined;
+  inside.config = { ...inside.config, agent: 'copilot' };
+  inside.agents = { ...inside.agents, copilot: { ...copilot, session: lead.session } };
+  let auto = true;
+  f.conversation.team = () => (auto ? { name: 'Auto', auto, brief: 'Choose one' } : undefined);
+  f.conversation.findTeam = (name) => (name === 'look' ? { name, brief: 'Brief look', track: { name: '/look', steps: [] } } : undefined);
+  let shown = '';
+  f.conversation.on('assistantText', (t: string) => (shown += t));
+  await f.conversation.sendText('yes');
+  const [session] = lead.sessions;
+  const sent: string[][] = [];
+  session.send = (text: string, context: string) => sent.push([text, context]);
+  const choose = async (name: string) => {
+    session.emit('text', `Good.\n\`\`\`antiphon-start\n{"workflow":"${name}","request":"Find dogs"}\n\`\`\``, true);
+    session.emit('turnEnd', {});
+    await tick();
+  };
+  await choose('look');
+  assert.equal(shown, 'Good.');
+  assert.equal(sent[0][0], 'Use look.');
+  assert.match(sent[0][1], /Brief look\n\nThe request: Find dogs/);
+  await choose('nope');
+  assert.match(sent[1][1], /no workflow named nope/);
+  session.emit('turnEnd', {});
+  await tick();
+  auto = false;
+  await choose('look');
+  assert.equal(sent.length, 2, 'once, and only with Auto on');
+});
+
 test('each lead is told how to start the others, and what is its own', () => {
   const w = { ...emptyWorkflow(), name: 'x', steps: [{ id: 's1', kind: 'agents' as const, title: 'Do', instructions: '', members: [
     { ...newMember('Explore'), by: 'claude' as const, model: 'opus', effort: 'high' as const },

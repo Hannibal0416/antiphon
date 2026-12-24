@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.2 (beta)
+
+- **Ready-made workflows:** build a feature from a spec that you approve, fix a bug, review a change, or refactor safely. They are on the **Workflows** page, need no plugin, and work with any agent. Add one and change it as you like. They bring three skills, for tests, for finding the cause of a bug, and for design.
+- **Auto:** choose it with the people icon, and the agent suggests the workflow that fits each request, asks you first, and leads it for that request only.
+- **A report for each run:** a completed run opens with what to look at first, the result, the checks, and who worked on each step and for how long. Steps, agents, plan and files each have a tab of their own, and the files include those that agents wrote with a command.
+- **New messages while you read further up:** the chat has a button that leads to the latest message, with a dot if something new came. It also no longer stops following when a question or a longer text of yours takes room.
+- **Fixed:** the reports of Claude's sub-agents were missing under **Runs** and in the agent map with newer versions of Claude Code. Links to files in the replies of Antigravity open now.
+- **Ready-made assistants:** one shows newcomers around, one says what a change would affect, one remembers decisions, one answers questions about the product in plain words, one keeps what you want remembered, and one says how your workflow runs are doing. They are in the list on the **Assistants** page.
+- **The chat asks your assistants:** when one fits what you ask or say, the agent asks it by itself and tells you who answered. You can switch this off under **Preferences**.
+- **Assistants can do more:** tell one what to change or forget in its memory, and let one see the workflow runs of the project.
+- **Export and import assistants:** take an assistant to another project or share it. Its memory only goes along if you say so.
+- **Shared workflows bring their skills:** **Export…** and **Import…** now include the skills that the agents use, without hooks, permissions or scripts.
+
 ## 0.0.1 (beta)
 
 The first version, for Macs with Apple silicon. It is a beta: things can still change or go wrong, and Codex was not tried with a real account yet.

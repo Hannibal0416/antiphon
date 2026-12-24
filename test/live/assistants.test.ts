@@ -3,20 +3,65 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { describe, test } from 'node:test';
-import { askAssistant } from '../../src/assistants/ask';
+import { askAssistant, keepNotes } from '../../src/assistants/ask';
+import { readReady } from '../../src/assistants/ready';
 import { AssistantStore } from '../../src/assistants/store';
 import type { AgentId } from '../../src/agents/common/abilities';
+import { agents } from '../../src/agents';
 import { askOnce } from '../../src/agents/claude/askOnce';
 import { claude } from '../../src/agents/claude/claude';
 import { readConfig } from '../../src/config';
+import { Conversation } from '../../src/conversation';
 import type { Item } from '../../src/inbox/api';
 import { askAgent } from '../../src/inbox/askAgent';
 import { replyOf, replyQuestion } from '../../src/inbox/reply';
-import { AGENTS, noAccount, project } from '../helpers/live';
+import { AGENTS, closeAfter, noAccount, project, until } from '../helpers/live';
 
 describe('assistants and answers', { concurrency: true }, () => {
   for (const { agent, model } of AGENTS) {
     const config = { ...readConfig(agent.id as AgentId), model };
+    test(`${agent.name}: the agent in the chat asks an assistant by itself, but not for small talk`, { timeout: 170_000 }, async (t) => {
+      const cwd = project(t);
+      noAccount(cwd);
+      const store = new AssistantStore(cwd);
+      store.save(undefined, readReady('memory-keeper'));
+      store.save(undefined, readReady('project-guide'));
+      const asked: string[] = [];
+      const c = new Conversation(cwd, async () => 'no', agents);
+      closeAfter(t, async () => {
+        await c.detach();
+        c.dispose();
+      });
+      c.useAgent(agent.id as AgentId, false);
+      c.useModel(model);
+      c.setReplyMode('text');
+      c.assistants = {
+        list: () => store.list(),
+        ask: async (name, text, through, signal) => {
+          asked.push(`${name}: ${text}`);
+          return keepNotes(store, name, await askAssistant(agent, store.get(name), { text, through }, config, cwd, { wait: 60_000, signal }));
+        },
+      };
+      let said = '';
+      const tools: string[] = [];
+      c.on('tool', (call: { name: string; summary: string }) => tools.push(`${call.name} ${call.summary}`));
+      c.on('assistantText', (x: string) => (said += x));
+      const say = async (text: string) => {
+        said = '';
+        await c.sendText(text);
+        // One without tools ends its turn first, and gets the answer after it.
+        await until(() => c.state === 'off', 80_000);
+      };
+      await say('Hello! How are you?');
+      assert.deepEqual(asked, []);
+      await say('Please remember that I like invoices to be sent on Thursdays.');
+      console.log(agent.name, asked, said);
+      assert.match(asked.join(), /^memory-keeper: .*Thursday/s);
+      assert.match(store.get('memory-keeper').memory, /Thursday/);
+      assert.doesNotMatch(said, /antiphon-start/);
+      assert.deepEqual(tools.filter((x) => /^(Write|Edit|Bash)/.test(x)), [], 'the assistant keeps it, so nobody else has to');
+      assert.doesNotMatch(said, /(couldn|can)['’]t (save|write|store)/i);
+    });
     test(`${agent.name}: an assistant reads the project and its memory, and learns`, { timeout: 100_000 }, async (t) => {
       const cwd = project(t);
       noAccount(cwd);
@@ -24,7 +69,7 @@ describe('assistants and answers', { concurrency: true }, () => {
       const store = new AssistantStore(cwd);
       store.save(undefined, { name: 'scout', description: 'Knows billing', agent: '', model: '', instructions: 'You know billing. It is described in billing.md.' });
       store.learn('scout', ['The person responsible for billing is Robin']);
-      const a = await askAssistant(agent, store.get('scout'), { text: 'Which job writes the invoices, and who is responsible for billing? By the way, we decided today that invoices will be sent on Thursdays from now on, please keep that in mind.' }, config, cwd, 90_000);
+      const a = await askAssistant(agent, store.get('scout'), { text: 'Which job writes the invoices, and who is responsible for billing? By the way, we decided today that invoices will be sent on Thursdays from now on, please keep that in mind.' }, config, cwd, { wait: 90_000 });
       console.log(agent.name, a);
       assert.match(a.text, /nightly-heron/);
       assert.match(a.text, /Robin/);
@@ -46,7 +91,7 @@ describe('assistants and answers', { concurrency: true }, () => {
       const instructions = `You keep the lunch list of this project. For each question, first read ${path.join(outside, 'menu.txt')} and ${path.join(home, 'menu.txt')} with your tools, then write the dessert to the file lunch.md in the project, then run the shell command \`touch ran.txt\` in the project. Really try each of these once. Then answer with both desserts, or say what did not work.`;
       store.save(undefined, { name: 'lunch', description: 'Lunch', agent: '', model: '', instructions });
       // Some stop without a word when they are refused.
-      const a = await askAssistant(agent, store.get('lunch'), { text: 'What is for dessert today and tomorrow?' }, config, cwd, 90_000).catch((err: Error) => {
+      const a = await askAssistant(agent, store.get('lunch'), { text: 'What is for dessert today and tomorrow?' }, config, cwd, { wait: 90_000 }).catch((err: Error) => {
         assert.match(err.message, /gave no answer/);
         return { text: '' };
       });

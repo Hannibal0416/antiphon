@@ -36,8 +36,8 @@ function serve(more = {}) {
   const handlers = {
     'accounts.signedIn': () => ['claude', 'copilot'], 'accounts.models': () => [{ value: 'gpt-6-luna', label: 'GPT-6 Luna', description: '', efforts: [] }],
     'agents.list': () => ({ agents: [agent('developer', 'Builds'), agent('reviewer', 'Reviews')], projectDir: '', userDir: '' }),
-    'workflows.list': () => ({ workflows: [], projectDir: '', userDir: '' }), 'workflows.keepDrafts': () => {}, 'workflows.teamSettings': () => [], 'workflows.teamTrack': () => true,
-    'copies.of': () => [], 'preferences.read': () => ({ look: 'map' }), 'runs.list': () => [], 'inbox.list': () => ({ connectors: [], events: [], workflows: [], assistants: [], repo: '' }), 'assistants.list': () => [],
+    'workflows.list': () => ({ workflows: [], projectDir: '', userDir: '' }), 'workflows.keepDrafts': () => {}, 'workflows.teamSettings': () => [], 'workflows.ready': () => [], 'workflows.teamTrack': () => true,
+    'copies.of': () => [], 'preferences.read': () => ({ look: 'map' }), 'runs.list': () => [], 'inbox.list': () => ({ connectors: [], events: [], workflows: [], assistants: [], repo: '' }), 'assistants.list': () => [], 'assistants.ready': () => [],
     ...more,
   };
   onMessage = (m) => {
@@ -190,6 +190,12 @@ const scenes = {
       'workflows.save': ({ source, workflow }) => (flows.push({ ...workflow, source, file: `/shop/.agents/commands/${workflow.name}.md`, editedByHand: false }), flows.at(-1)),
       'runs.places': () => ({ copy: true, last: 'copy' }), 'runs.start': () => {}, 'runs.list': () => runs,
       'runs.answer': () => {},
+      'workflows.ready': () => [
+        { id: 'fix-bug', description: 'Finds the real cause of a bug, and fixes it with a test after you approve the fix', steps: ['Find the cause', 'You approve the fix', 'Fix it', 'Review the fix'] },
+        { id: 'refactor-safely', description: 'Improves the structure of code in small steps, with tests that prove it still does the same', steps: ['Pin down what it does', 'Plan small steps', 'You approve the plan', 'Refactor', 'Check that nothing changed'] },
+        { id: 'review-change', description: "Three reviewers look at a change, then their findings are checked, so false alarms don't reach you. Changes nothing.", steps: ['Review', 'Check the findings'] },
+        { id: 'spec-driven', description: 'Builds a feature from a written spec that you approve first, with small tasks, code review and tests', steps: ['Write the spec', 'Review the spec', 'You approve the spec', 'Plan the tasks', 'Build', 'Review the code', 'Test'] },
+      ],
     });
     /** `ended` are the steps that are done, each with its agent's report. */
     const show = (at, state, reports, more = {}) => {

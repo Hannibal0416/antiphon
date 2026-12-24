@@ -89,20 +89,32 @@ export interface TeamSettings {
   settings: Record<string, TeamValue>;
 }
 
+/** An agent or a skill in such a folder. */
+export interface PackedView {
+  name: string;
+  description: string;
+  /** Settings that are left out, such as hooks. */
+  dropped: string[];
+  /** The name it gets, and whether exactly this one is there already. */
+  as: Record<SavedWorkflow['source'], { name: string; there: boolean }>;
+}
+
 /** What is in a folder with a workflow, and what importing it would do. */
 export interface PackageView {
   workflow: Workflow;
-  agents: {
-    name: string;
-    description: string;
-    by?: RunsWith;
-    /** Settings that are left out, such as hooks. */
-    dropped: string[];
-    /** The name it gets, and whether exactly this one is there already. */
-    as: Record<SavedWorkflow['source'], { name: string; there: boolean }>;
-  }[];
+  agents: (PackedView & { by?: RunsWith })[];
+  /** Those its agents use. */
+  skills: PackedView[];
   /** What it uses that is neither in it nor here. */
   needs: string[];
+}
+
+/** One that comes with the extension. */
+export interface ReadyWorkflow {
+  id: string;
+  description: string;
+  /** Their titles. */
+  steps: string[];
 }
 
 export interface WorkflowsApi {
@@ -115,6 +127,10 @@ export interface WorkflowsApi {
   'workflows.export'(p: { file: string }): boolean;
   /** Asks for such a folder and says what is in it. Undefined if cancelled. */
   'workflows.readPackage'(): PackageView | undefined;
+  /** Those that come with the extension. */
+  'workflows.ready'(): ReadyWorkflow[];
+  /** Says what is in one of them, like readPackage. */
+  'workflows.readReady'(p: { id: string }): PackageView;
   /** Imports the one that was read last. */
   'workflows.import'(p: { name: string; source: 'project' | 'user' }): SavedWorkflow;
   /** Makes a new workflow with Claude in the chat. */
@@ -131,6 +147,9 @@ export interface WorkflowsApi {
 }
 
 /** A workflow, or the team of a plugin, in the panel's team menu. */
+/** Chosen in place of a team: the agent suggests a workflow for each request. */
+export const AUTO = 'auto';
+
 export interface TeamItem {
   /** Identifies it: the file of a workflow. */
   file: string;

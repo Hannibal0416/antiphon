@@ -30,7 +30,8 @@ export interface WorkflowTools {
   list(): string;
   howToCreate(what: Creatable, personal: boolean): string;
   save(idea: WorkflowIdea): string;
-  use(name: string): string;
+  /** `request` is what the user asked for. */
+  use(name: string, request?: string): string;
 }
 
 interface Host {
@@ -38,6 +39,8 @@ interface Host {
   teams: Pick<TeamChoice, 'state' | 'current'>;
   /** Switches the panel to this team; nothing for a regular chat. */
   choose(file: string | undefined): void;
+  /** With Auto: leads it for this request only. */
+  useOnce(name: string, request?: string): Team;
   saved(): void;
 }
 
@@ -83,7 +86,12 @@ export class WorkflowHelper implements WorkflowTools {
     return `Saved as /${name}. It is on the Workflows page, where the user can change it. Offer to use it now; if they want that, call \`use\`.`;
   }
 
-  use(name: string): string {
+  use(name: string, request?: string): string {
+    if (this.host.teams.current?.auto) {
+      if (!name.trim()) return 'Go on without a workflow.';
+      const { name: used, brief } = this.host.useOnce(name, request);
+      return `Lead ${used} for this request, and go on with it right away. For this work, only this counts for leading:\n\n${brief}`;
+    }
     const wanted = name.replace(/^\//, '').trim().toLowerCase();
     if (!wanted) {
       this.host.choose(undefined);

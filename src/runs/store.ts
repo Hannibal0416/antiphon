@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { isOnlyNotice } from '../agents/common/notes';
 import { RUN_STATES, type ListedRun, type Run } from './api';
 
 const CHANGED_AFTER_MS = 150;
@@ -16,6 +17,12 @@ export class RunStore {
     const { pid: _pid, ...rest } = run;
     fs.writeFileSync(`${file}.tmp`, JSON.stringify(isLive(run) ? { ...rest, pid: process.pid } : rest));
     fs.renameSync(`${file}.tmp`, file); // never half a file for another window
+  }
+
+  /** Adds something to a run that is no longer followed, unless it was deleted. */
+  patch(id: string, change: Partial<Run>): void {
+    const run = this.read(id);
+    if (run) this.save({ ...run, ...change });
   }
 
   /** `isHere` knows the ones this window works on. */
@@ -65,7 +72,9 @@ export class RunStore {
   read(id: string): Run | undefined {
     try {
       const run = JSON.parse(fs.readFileSync(this.file(id), 'utf8')) as Run;
-      return run.id === id && RUN_STATES.includes(run.state) && Array.isArray(run.steps) && Array.isArray(run.agents) ? run : undefined;
+      if (run.id !== id || !RUN_STATES.includes(run.state) || !Array.isArray(run.steps) || !Array.isArray(run.agents)) return undefined;
+      // Earlier versions kept these.
+      return { ...run, agents: run.agents.map((a) => (a.report && isOnlyNotice(a.report) ? { ...a, report: undefined } : a)) };
     } catch {
       return undefined; // deleted just now, or broken
     }

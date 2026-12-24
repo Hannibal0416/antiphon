@@ -38,12 +38,16 @@ interface Words {
 }
 export const agentKey = (a: RunAgent) => `${a.id} ${a.started}`;
 
+/** The number of the step an agent worked on, or -1. */
+export const stepOf = (r: ListedRun, agent: RunAgent): number =>
+  // Runs from before steps were noted: the first step that has this agent.
+  agent.step ?? r.steps.findIndex((s) => s.agents.some((name) => same(name, agent.name)));
+
 /** The way of a run, with the agents that worked on each step and those that still will. */
 export function runModel(r: ListedRun, words: Words): StepsModel {
   const found = r.steps.map((): { agent: RunAgent; times: number }[] => []);
   for (const agent of r.agents) {
-    // Runs from before steps were noted: the first step that has this agent.
-    const list = found[agent.step ?? r.steps.findIndex((s) => s.agents.some((name) => same(name, agent.name)))];
+    const list = found[stepOf(r, agent)];
     if (!list) continue;
     // Sent back to do it again, unlike two at the same time.
     const before = list.findIndex((x) => same(x.agent.name, agent.name) && x.agent.by === agent.by && x.agent.ended !== undefined && x.agent.ended <= agent.started);

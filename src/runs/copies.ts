@@ -10,13 +10,13 @@ const SETUP = [
   '.claude/settings.local.json', '.github/agents', '.codex/agents',
 ];
 
-async function git(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}): Promise<Ran> {
+export async function git(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}): Promise<Ran> {
   const ran = await run('git', args, { cwd, env: { ...toolEnv(), LC_ALL: 'C', ...env } });
   if (ran.code === 'ENOENT' && !fs.existsSync(cwd)) throw new Error(`the folder ${cwd} no longer exists`);
   return ran;
 }
 
-async function ask(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
+export async function ask(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
   const ran = await git(cwd, args, env);
   if (ran.code !== 0) throw new Error(`git ${args[0]} failed: ${ran.stderr.trim().split('\n').at(-1) || ran.code}`);
   return ran.stdout;

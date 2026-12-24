@@ -1,5 +1,6 @@
 import type { PanelEvent } from '../panel/messages';
 import type { VoiceState } from '../types';
+import { AUTO } from '../workflows/api';
 import { $, button, form, input, make, post } from './dom';
 import { closeMenu, EFFORTS, inputTyped, menuKey, MODES } from './menus';
 import { busy, ui } from './state';
@@ -126,6 +127,7 @@ $('screenshot').addEventListener('click', () => {
 /** The top row says who you are talking to: Claude alone, or a team it leads. */
 export function renderTeam(): void {
   const team = ui.teams.find((t) => t.file === ui.team);
+  const auto = ui.team === AUTO;
   const { agent } = ui.meta;
   const leads = agent.can.teams;
   const who = $('who');
@@ -136,11 +138,11 @@ export function renderTeam(): void {
   $('hintName').textContent = agent.name;
   $('mode').title = `What ${agent.name} may do without asking`;
   $('changes').title = `Compare the files ${agent.name} edited with how they were before`;
-  $('chatKind').textContent = !leads ? '' : team ? `Team: ${team.name}` : 'Regular chat';
+  $('chatKind').textContent = !leads ? '' : auto ? 'Team: Auto' : team ? `Team: ${team.name}` : 'Regular chat';
   const el = $('team');
   el.hidden = !leads;
-  el.classList.toggle('on', !!team);
-  el.title = team ? `${agent.name} leads the agent team ${team.name}. Click to change` : 'Use an agent team instead of a regular chat';
+  el.classList.toggle('on', auto || !!team);
+  el.title = auto ? `${agent.name} suggests a workflow when one fits your request. Click to change` : team ? `${agent.name} leads the agent team ${team.name}. Click to change` : 'Use an agent team instead of a regular chat';
   el.setAttribute('aria-label', el.title);
 }
 

@@ -2,12 +2,13 @@
 
 A workflow for Antiphon as a folder, to share with others or keep in a repository. **Export…** on a workflow writes one, and **Import…** in the Workflows tab reads one.
 
-The layout and names follow the extensions and workflows of GitHub's [spec-kit](https://github.com/github/spec-kit): a manifest with `schema_version`, `requires`, `provides` and `steps`, and one Markdown file for each agent. The two are not interchangeable: a step in spec-kit runs a command, and a step here names the agents that do it.
+The layout and names follow the extensions and workflows of GitHub's [spec-kit](https://github.com/github/spec-kit): a manifest with `schema_version`, `requires`, `provides` and `steps`, and one Markdown file for each agent and skill. The two are not interchangeable: a step in spec-kit runs a command, and a step here names the agents that do it.
 
 ```text
 fix-bug/
   workflow.yml          how the team works
   agents/bug-fixer.md   one file for each agent that comes along
+  skills/root-cause/SKILL.md   the same for the skills these agents use
 ```
 
 ## workflow.yml
@@ -73,6 +74,7 @@ steps:
 | `workflow.track_on_board` | Each request gets a card on the board. On unless it is `false`. |
 | `requires.agents`, `requires.skills` | What the workflow uses but doesn't include, for people who read the file. |
 | `provides.agents` | The agents that come along: `name`, `file`, `description`. |
+| `provides.skills` | The skills that come along, in the same way. Version 0.0.1 of Antiphon doesn't read these, and says that they are missing. |
 | `lead.instructions` | What the team lead has to know. |
 | `lead.agent` | An agent whose instructions the lead follows. |
 | `steps` | Required, in order. At least one needs agents. |
@@ -108,9 +110,15 @@ For Antiphon it may also have `runs-with`, `runs-with-model` and `runs-with-effo
 
 `hooks`, `mcpServers`, `permissionMode` and `initialPrompt` are left out, both on export and on import. They can run commands by themselves, give more rights, or hold keys.
 
+## Skills
+
+A skill is a normal `SKILL.md` with a `name`, the same as in `provides`, and a `description`. An agent uses it by naming it under `skills`.
+
+Only skills that are this one file come along. One with scripts or other files next to it, or from a plugin, is listed under `requires` instead. Of its settings, only `name`, `description`, `argument-hint`, `user-invocable`, `disable-model-invocation`, `paths` and `license` are kept, because others can run commands or allow tools without asking. A skill with commands that run as soon as it is read (an exclamation mark in front of a code span or code block) is not exported, and a folder with one is not imported.
+
 ## What importing does
 
-- It shows the steps and agents first, and what is missing. Nothing is saved before you press **Import**.
-- It never replaces anything. An agent that is there already in the same form is used. If you have a different one with that name, the new one gets a number, such as `bug-fixer-2`, and the workflow uses that.
+- It shows the steps, agents and skills first, and what is missing. Nothing is saved before you press **Import**.
+- It never replaces anything. An agent that is there already in the same form is used. If you have a different one with that name, the new one gets a number, such as `bug-fixer-2`, and the workflow uses that. It is the same with skills.
 - Files outside the folder are not read, also not through links.
 - The instructions were written by someone else, so read them before you use the workflow.

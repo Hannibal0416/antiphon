@@ -48,7 +48,7 @@ export function leadBrief(from: Workflow, words = CLAUDE_LEADS, files: AgentFile
   if (!words.claudeTools && w.steps.some((s) => s.members.some((m) => m.by))) rules.push(otherAgentsByText(words));
   if (words.claudeTools && w.steps.some((s) => s.members.some((m) => m.by))) rules.push(OTHER_AGENTS + (w.steps.some((s) => s.members.some((m) => m.by && (m.model || m.effort))) ? OTHER_MODELS : ''));
   if (w.track && !words.numbered) rules.push(`Begin the \`description\` of every ${words.call} with the number of its step, such as "Step 2: review the report".`);
-  if (w.track && words.claudeTools) rules.push(ON_THE_BOARD);
+  rules.push(w.track && words.claudeTools ? ON_THE_BOARD : LAST_WORDS);
   parts.push(`## How to lead\n\n${rules.map((r) => `- ${r}`).join('\n')}`, '## Steps');
   w.steps.forEach((s, i) => parts.push(step(w, s, i, words)));
   return parts.join('\n\n');
@@ -98,6 +98,10 @@ const agentFiles = (files: AgentFile[]) =>
 
 const unknownAgents = (files: AgentFile[]) =>
   `If one of these agents is not offered to you, start \`general-purpose\` in its place and tell it to read this file first and work as it says: ${files.map((f) => `${f.name}: ${f.file}`).join('; ')}.`;
+
+/** For a lead without the tool that takes the report in parts. */
+const LAST_WORDS =
+  'When all is finished, end with a short report. It is kept with this run, so it has to make sense later: what was done, how it was checked and with what result, what the user should look at first (guesses, open problems, risky places), and what is still open. Say only what really happened: name a check that nobody ran as not done.';
 
 /** The tools are only there in Antiphon, and the slash command also works elsewhere. */
 export const ON_THE_BOARD =

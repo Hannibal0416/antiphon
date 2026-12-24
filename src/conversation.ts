@@ -6,13 +6,14 @@ import { normalize, type Answers, type PermissionAnswer, type Question } from '.
 import { MODE_NOTES } from './agents/common/modeNotes';
 import { sessionMeta } from './agents/common/sessionMeta';
 import { LocalBoard } from './board/localBoard';
-import { WorkTracker } from './board/workTracker';
+import { WorkTracker, type FollowChanges } from './board/workTracker';
 import type { ProjectCopy, Run } from './runs/api';
 import { MODEL_SETTING, readConfig, type VoiceConfig } from './config';
+import { AssistantCalls, answersNote, ASSISTANTS_OFF, assistantsNote, type ChatAssistants } from './assistants/inChat';
 import type { AgentInfo } from './library/api';
 import type { AgentId } from './agents/common/abilities';
 import { Helpers } from './agents/common/helpers';
-import { StartBlocks } from './agents/common/startBlocks';
+import { StartBlocks, type WorkflowUse } from './agents/common/startBlocks';
 import { attachmentLabel, mention, type Attachment } from './editor/attachments';
 import { editorNote, type EditorContext } from './editor/editorContext';
 import { screenNote, type Look, type ShareTarget } from './screen/screenShare';
@@ -35,7 +36,7 @@ import { END_WORDS, MODEL_COMMAND, SHARE_START, SHARE_STOP, STOP_WORDS, TEXT_MOD
 import { Speaker } from './voice/speaker';
 import { SpeechChunker } from './voice/speechText';
 import type { WorkflowTools } from './workflows/helper';
-import { commandNote, copyNote, reportNote, resumeNote, TEAM_OFF, teamNote, type Team } from './workflows/teamChoice';
+import { autoNote, commandNote, copyNote, reportNote, resumeNote, TEAM_OFF, teamNote, type Lead, type Team } from './workflows/teamChoice';
 
 const MAX_EARLIER = 50;
 const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
@@ -78,14 +79,24 @@ export class Conversation extends EventEmitter {
   boardFolder: () => string | undefined = () => undefined;
   /** Keeps a workflow's run for the list. */
   saveRun: (run: Run) => void = () => {};
+  /** Adds something to a run that this conversation has left. */
+  addToRun: (id: string, change: Partial<Run>) => void = () => {};
+  /** Finds the files that a run changed. */
+  followChanges: FollowChanges | undefined;
   /** A workflow by the name of its slash command. */
-  workflow: (command: string) => Omit<Team, 'name'> | undefined = () => undefined;
+  workflow: (command: string) => Lead | undefined = () => undefined;
+  /** One that Auto can use, by its name in the menu. */
+  findTeam: (name: string) => (Lead & { name: string }) | undefined = () => undefined;
   /** An agent file by the name workflows use for it. */
   role: (ref: string) => AgentInfo | undefined = () => undefined;
   roles: () => AgentInfo[] = () => [];
   /** Lets Claude find, make and switch workflows. */
   workflowTools: WorkflowTools | undefined;
-  private readonly tracker = new WorkTracker({
+  /** Those the agent can ask by itself. Nothing in the background, where nobody asks questions. */
+  assistants: ChatAssistants | undefined;
+  private readonly tracker: WorkTracker = new WorkTracker({
+    changes: { before: async (folder) => this.followChanges?.before(folder), since: async (folder, since) => this.followChanges?.since(folder, since) },
+    late: (id, change) => this.addToRun(id, change),
     board: () => {
       const folder = this.boardFolder();
       return folder ? new LocalBoard(folder) : undefined;
@@ -94,6 +105,7 @@ export class Conversation extends EventEmitter {
     info: (text) => this.emit('info', text),
     lead: () => ({ agent: this.agent.id as AgentId, session: this.currentSessionId, ...(this.cwd !== this.boardFolder() && { cwd: this.cwd }) }),
     save: (run) => {
+      if (run.state === 'done' || run.state === 'aborted') this.found = undefined;
       try {
         this.saveRun(run);
       } catch (err) {
@@ -104,6 +116,10 @@ export class Conversation extends EventEmitter {
   /** The team instructions Claude was last given in this conversation, and in earlier ones by session ID. */
   private toldTeam = '';
   private readonly toldTeams = new Map<string, string>();
+  /** The same for the assistants it can ask. */
+  private toldAssistants = '';
+  /** With Auto: what is led for the request that is worked on. */
+  private found: Lead | undefined;
   /** Tells Claude, with the next message, that files changed under it. */
   private rewindNote: string | undefined;
   private active = false;
@@ -137,6 +153,7 @@ export class Conversation extends EventEmitter {
   /** Without those of the helpers. */
   private ownTasks: TaskInfo[] = [];
   private readonly helpers: Helpers;
+  private readonly asking: AssistantCalls;
   /** The session they belong to; one that was left can still report. */
   private tasksOf: AgentSession | undefined;
   private readonly earlierTasks = new Map<AgentId, TaskInfo[]>();
@@ -196,6 +213,7 @@ export class Conversation extends EventEmitter {
       },
       changed: () => this.showTasks(this.tasksOf, this.ownTasks),
     });
+    this.asking = new AssistantCalls({ assistants: () => this.assistants, agent: () => this.agent.name, info, changed });
     const duplex = new Duplex();
     this.speaker = new Speaker({ voice: this.config.voice, rate: this.config.speechRate }, duplex);
     this.listener = new Listener({
@@ -269,13 +287,14 @@ export class Conversation extends EventEmitter {
   }
 
   get state(): VoiceState {
-    if (!this.active) return this.session?.busy ? 'thinking' : 'off';
+    const thinking = this.session?.busy || this.asking.busy;
+    if (!this.active) return thinking ? 'thinking' : 'off';
     if (this.listener.tapping || this.listener.hearing) return 'listening';
     if (this.listener.transcribing && this.talkedOver !== undefined) return 'transcribing';
     if (this.asks.pending && !this.speaker.speaking) return 'waiting';
     if (this.speaker.speaking) return 'speaking';
     if (this.listener.transcribing) return 'transcribing';
-    if (this.session?.busy) return 'thinking';
+    if (thinking) return 'thinking';
     if (this.config.micMode === 'tapToTalk') return 'ready';
     if (this.listener.muted) return 'muted';
     return 'listening';
@@ -354,7 +373,8 @@ export class Conversation extends EventEmitter {
     // Sharing may have been stopped, or switched to something else, while the picture was taken.
     const seen = look && this.share.stillShown(look) ? look : undefined;
     this.tracker.requested(text, this.activeTeam()?.track);
-    const notes = [this.teamChange(), note, this.rewindNote, editor && editorNote(editor), seen && screenNote(seen)].filter(Boolean).join('\n');
+    this.asking.newRequest();
+    const notes = [this.teamChange(), this.assistantsChange(), note, this.rewindNote, editor && editorNote(editor), seen && screenNote(seen)].filter(Boolean).join('\n');
     this.rewindNote = undefined;
     if (seen?.type === 'picture') {
       this.emit('info', `🖥 Picture sent: ${seen.label}`);
@@ -371,6 +391,16 @@ export class Conversation extends EventEmitter {
     this.tracker.teamChanged(this.activeTeam()?.track);
   }
 
+  /** With Auto, the user agreed to use this for their request. */
+  useOnce({ workflow, request }: WorkflowUse): Lead & { name: string } {
+    const found = this.findTeam(workflow);
+    if (!found) throw new Error(`there is no workflow named ${workflow}`);
+    this.found = found;
+    this.tracker.teamFound(found.track, request);
+    this.emit('info', `Auto: ${this.agent.name} leads ${found.name} for this request.`);
+    return found;
+  }
+
   /** Only if the agent can lead one. */
   private activeTeam(): Team | undefined {
     return this.agent.can.teams ? this.team() : undefined;
@@ -378,15 +408,29 @@ export class Conversation extends EventEmitter {
 
   /** What to tell Claude if the team was switched on, off or changed since its last message. */
   private teamChange(): string | undefined {
-    const brief = this.activeTeam()?.brief ?? '';
+    const team = this.activeTeam();
+    if (!team?.auto) this.found = undefined;
+    const brief = team?.brief ?? '';
     if (brief === this.toldTeam) return undefined;
     this.toldTeam = brief;
+    if (team?.auto) return [autoNote(brief), this.found && commandNote(this.found.brief)].filter(Boolean).join('\n');
     return brief ? teamNote(brief) : TEAM_OFF;
+  }
+
+  /** What to tell the agent if the assistants changed since its last message. */
+  private assistantsChange(): string | undefined {
+    const all = this.agent.can.teams ? (this.assistants?.list() ?? []) : [];
+    const now = all.length ? assistantsNote(all, this.agent.can.tools) : '';
+    if (now === this.toldAssistants) return undefined;
+    this.toldAssistants = now;
+    return now || ASSISTANTS_OFF;
   }
 
   /** Another conversation is opened; without an ID, a new one. */
   private switchTeamMemory(to?: string): void {
     const from = this.currentSessionId;
+    this.found = undefined;
+    this.toldAssistants = '';
     if (from) this.toldTeams.set(from, this.toldTeam);
     this.toldTeam = (to && this.toldTeams.get(to)) || '';
   }
@@ -550,7 +594,7 @@ export class Conversation extends EventEmitter {
   /** Goes on with a run that stopped. Its conversation has to be open. */
   async resumeRun(run: Run): Promise<void> {
     const team = this.team();
-    const brief = (this.agent.can.teams && this.workflow(run.workflow.replace(/^\//, ''))?.brief) || (team?.name === run.workflow ? team.brief : '');
+    const brief = (this.agent.can.teams && this.workflow(run.workflow.replace(/^\//, ''))?.brief) || (team?.name === run.workflow ? team.brief : this.agent.can.teams ? this.findTeam(run.workflow)?.brief : '');
     await this.lead(`Go on with ${run.workflow} from where it stopped.`, [brief && commandNote(brief), resumeNote(run), run.copy && copyNote(run.copy)], () => this.tracker.resume(run));
   }
 
@@ -559,7 +603,7 @@ export class Conversation extends EventEmitter {
   }
 
   /** Begins a run that is recorded already. */
-  startRun(run: Run, { brief, track }: Omit<Team, 'name'>): Promise<void> {
+  startRun(run: Run, { brief, track }: Lead): Promise<void> {
     return this.lead(run.request, [commandNote(brief), run.copy && copyNote(run.copy)], () => this.tracker.begin(run, track));
   }
 
@@ -641,6 +685,7 @@ export class Conversation extends EventEmitter {
 
   private leaveSession(): void {
     this.helpers.clear();
+    this.asking.stopAll();
     this.switchTeamMemory();
     this.speaker.cancel();
     this.session?.close();
@@ -755,7 +800,7 @@ export class Conversation extends EventEmitter {
     if (this.currentSessionId === sessionId && this.session) return;
     this.switchTeamMemory(sessionId);
     this.speaker.cancel();
-    await this.interruptTurn();
+    await this.interruptTurn(); // also stops the assistants
     this.helpers.clear();
     const old = this.session;
     this.session = undefined;
@@ -865,6 +910,7 @@ export class Conversation extends EventEmitter {
     this.disposed = true;
     this.sessionGen++;
     this.helpers.clear();
+    this.asking.stopAll();
     this.tracker.left();
     this.stop();
     this.session?.close();
@@ -971,7 +1017,7 @@ export class Conversation extends EventEmitter {
     // A new request replaces whatever Claude was saying or doing.
     this.speaker.cancel();
     this.chunker = new SpeechChunker();
-    if (this.session?.busy) await this.interruptTurn();
+    if (this.session?.busy || (this.asking.busy && this.replaces(spoken))) await this.interruptTurn();
 
     let session: AgentSession;
     try {
@@ -1018,6 +1064,7 @@ export class Conversation extends EventEmitter {
 
   private async interruptTurn(): Promise<void> {
     this.helpers.stopAll();
+    this.asking.stopAll();
     const session = this.session;
     if (!session?.busy) return;
     this.interrupted = true;
@@ -1048,7 +1095,7 @@ export class Conversation extends EventEmitter {
   private ensureSession(): Promise<AgentSession> {
     if (this.disposed) return Promise.reject(new Error('the chat was closed'));
     // Not while something is running: starting again would stop it.
-    if (this.session && this.setupIsOld && !this.session.busy && !this.tasks.some((t) => t.status === 'running')) {
+    if (this.session && this.setupIsOld && !this.session.busy && !this.asking.busy && !this.tasks.some((t) => t.status === 'running')) {
       this.restarting ??= this.restart().finally(() => (this.restarting = undefined));
     }
     if (this.restarting) return this.restarting.then(() => this.ensureSession());
@@ -1067,11 +1114,13 @@ export class Conversation extends EventEmitter {
       board: this.agent.can.tools ? this.tracker : undefined,
       workflows: this.agent.can.tools ? this.workflowTools : undefined,
       helpers: this.agent.can.tools ? this.helpers : undefined,
+      assistants: this.agent.can.tools && this.assistants ? this.asking : undefined,
       resume: this.resumeId,
     };
     const session = this.agent.session(options, this.config);
+    let chosen: WorkflowUse | undefined;
     // Claude has a tool for this.
-    const blocks = this.agent.can.teams && !this.agent.can.tools ? new StartBlocks((task) => this.helpers.startLater(task)) : undefined;
+    const blocks = this.agent.can.teams && !this.agent.can.tools ? new StartBlocks((task) => this.helpers.startLater(task), (workflow) => (chosen = workflow), (q) => this.asking.askLater(q)) : undefined;
     const showText = (delta: string, speak: boolean) => {
       if (!delta) return;
       this.emit('assistantText', delta);
@@ -1098,12 +1147,15 @@ export class Conversation extends EventEmitter {
     session.on('compacted', () => {
       this.share.forget();
       if (this.toldTeam) this.toldTeam = 'unsure'; // the summary may have lost them
+      this.toldAssistants = '';
       this.emit('info', 'Older messages were summarized to free up space.');
     });
     session.on('cleared', () => {
       this.share.forget();
       this.tracker.left();
       this.toldTeam = '';
+      this.toldAssistants = '';
+      this.found = undefined;
       this.notifiedMode = undefined;
       this.emit('info', 'Conversation cleared.');
     });
@@ -1136,6 +1188,10 @@ export class Conversation extends EventEmitter {
       const shown = this.interrupted ? undefined : error;
       this.emit('assistantEnd', shown);
       if (this.helpers.unread) void this.passOnReports(session);
+      if (this.asking.unread) void this.passOnAnswers(session);
+      const use = shown || this.interrupted ? undefined : chosen;
+      chosen = undefined;
+      if (use) void this.passOnWorkflow(session, use);
       if (shown) this.speakReply(`Sorry, something went wrong: ${shown}.`);
       this.interrupted = false;
       this.changed();
@@ -1149,6 +1205,7 @@ export class Conversation extends EventEmitter {
         this.resumeId = session.sessionId;
       }
       if (session === this.tasksOf) this.helpers.stopAll(); // nobody is left to read their reports
+      if (!this.session) this.asking.stopAll();
       this.asks.declineAll(session);
       this.changed();
     });
@@ -1181,6 +1238,29 @@ export class Conversation extends EventEmitter {
     if (!reports || session !== this.session) return;
     if (!session.busy) this.tracker.turnStarted();
     session.send('The other agents have reported.', reportNote(reports));
+    this.changed();
+  }
+
+  /** An agent without tools asked assistants and ended its turn. */
+  private async passOnAnswers(session: AgentSession): Promise<void> {
+    const answers = await this.asking.answers();
+    if (!answers || session !== this.session) return;
+    if (!session.busy) this.tracker.turnStarted();
+    session.send('Here is the answer.', answersNote(answers));
+    this.changed();
+  }
+
+  /** A lead without tools chose a workflow and ended its turn, so it gets the instructions now. */
+  private async passOnWorkflow(session: AgentSession, use: WorkflowUse): Promise<void> {
+    await Promise.resolve(); // everyone hears first that the turn is over
+    if (session !== this.session || session.busy || !this.activeTeam()?.auto) return;
+    this.tracker.turnStarted();
+    try {
+      const { name, brief } = this.useOnce(use);
+      session.send(`Use ${name}.`, commandNote([brief, use.request && `The request: ${use.request}`].filter(Boolean).join('\n\n')));
+    } catch (err) {
+      session.send('Go on without a workflow.', autoNote(`That did not work: ${errMessage(err)}.`));
+    }
     this.changed();
   }
 

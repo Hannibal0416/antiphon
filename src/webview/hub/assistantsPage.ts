@@ -1,13 +1,13 @@
-import type { Assistant, AssistantSettings, Answer } from '../../assistants/api';
+import type { Assistant, AssistantSettings, Answer, PackedAssistant } from '../../assistants/api';
 import { HELPER_AGENTS, type AgentId } from '../../agents/common/abilities';
 import { button, make } from '../elements';
 import type { ListedConnector } from '../../inbox/api';
 import { openConnector } from './connectorsPage';
-import { fillModels, loadSignedIn, signedInAgents } from './otherAgents';
+import { fillModels, loadSignedIn, nameOf, signedInAgents } from './otherAgents';
 import { attempt, showProblem, type Page } from './page';
 import { call } from './rpc';
 import { head, keyed, NEW, Split } from './split';
-import { field, select, textArea, textInput } from './workflows/parts';
+import { field, select, textArea, textInput, toggle } from './workflows/parts';
 
 type Part = 'ask' | 'memory' | 'edit';
 interface Open {
@@ -20,20 +20,33 @@ interface Open {
   before: string;
   settings: AssistantSettings;
 }
+const SEES = 'With each question it gets the state, steps and results of the workflow runs in this project.';
 const EMPTY: AssistantSettings = { name: '', description: '', agent: '', model: '', instructions: '' };
 
 let all: Assistant[] | undefined;
+/** Those that come with the extension, without those the user has. */
+let ready: PackedAssistant[] = [];
+/** No assistant can have a dot in its name. */
+const READY = 'ready.';
 let connectors: ListedConnector[] = [];
 /** What is open in each one; '' is the new one. Kept here, so drawing again loses nothing. Without one, it can be asked. */
 const open = new Map<string, Open>();
-const split = new Split({ what: 'assistants', show: (name) => (name === NEW ? newAssistant() : assistant(all!.find((a) => a.name === name)!)) });
+/** One that was read from a folder and waits for a yes, in place of the form for a new one. */
+let importing: { view: PackedAssistant; name: string; memory: boolean } | undefined;
+const split = new Split({
+  what: 'assistants',
+  show: (key) => {
+    if (key === NEW) return importing ? importOf(importing) : newAssistant();
+    return key.startsWith(READY) ? readyMade(ready.find((a) => READY + a.name === key)!) : assistant(all!.find((a) => a.name === key)!);
+  },
+});
 
 /** Those who answer questions about the project, also from Slack, and remember. */
 export const assistantsPage: Page = {
   id: 'assistants',
   title: 'Assistants',
-  about: 'An assistant knows a part of the project and answers questions about it: yours here, and those from a Slack channel. It keeps notes from one question to the next.',
-  add: { label: 'New assistant', run: () => split.open(NEW) },
+  about: 'An assistant knows a part of the project and answers questions about it: yours here or in the chat, and those from a Slack channel. It keeps notes from one question to the next.',
+  add: { label: 'New assistant', run: () => showNew() },
   open(el) {
     split.mount(el);
     // An agent may note something in the files, or the user edits them.
@@ -50,7 +63,9 @@ async function load(): Promise<void> {
   try {
     // They say who answers where. Without them the rest still works.
     const inbox = call('inbox.list').then((view) => view.connectors, () => []);
-    [all, connectors] = await Promise.all([call('assistants.list'), inbox, loadSignedIn()]);
+    const [mine, found, offered] = await Promise.all([call('assistants.list'), inbox, call('assistants.ready'), loadSignedIn()]);
+    [all, connectors] = [mine, found];
+    ready = offered.filter((r) => !mine.some((a) => a.name === r.name));
     draw();
   } catch (err) {
     showProblem('Could not read the assistants', err);
@@ -58,12 +73,83 @@ async function load(): Promise<void> {
 }
 
 function draw(): void {
-  if (all) split.draw([{ key: 'all', entries: all.map((a) => ({ key: a.name, name: a.name, about: a.description })) }]);
+  if (!all) return;
+  const entries = (some: AssistantSettings[], before = '') => some.map((a) => ({ key: before + a.name, name: a.name, about: a.description }));
+  // Otherwise the first ready-made one would open by itself.
+  if (!all.length && !ready.some((a) => READY + a.name === split.key)) split.open(NEW);
+  split.draw([{ key: 'all', entries: entries(all) }, ...(ready.length ? [{ key: 'ready', title: 'Ready-made', entries: entries(ready, READY) }] : [])]);
+}
+
+/** One that comes with the extension, to read before it is added. */
+function readyMade(a: PackedAssistant): HTMLElement[] {
+  const el = make('div', 'assistantForm');
+  el.append(
+    ...(a.seesRuns ? [make('p', '', SEES)] : []),
+    make('h3', '', 'Instructions'),
+    make('p', 'runWords', a.instructions),
+    make('p', 'hint', 'It comes with Antiphon and works with the agent you talk to. Add it, and you get a copy of your own in this project, which you can change.'),
+  );
+  const add = async () => {
+    const ok = await attempt('Could not add it', async () => {
+      await call('assistants.addReady', { id: a.name });
+      return true;
+    });
+    await load();
+    if (ok) split.open(a.name);
+  };
+  return [head(a.name, a.description, [keyed(button('Add', '', () => void add()), `add.${a.name}`)]), el];
+}
+
+function showNew(from?: typeof importing): void {
+  importing = from;
+  split.open(NEW);
 }
 
 function newAssistant(): HTMLElement[] {
   if (!open.has('')) open.set('', opened('edit', EMPTY));
-  return [head('New assistant', 'It only looks and changes nothing, and nothing is posted in Slack before you send it.', []), formOf(open.get('')!)];
+  return [head('New assistant', 'It only looks and changes nothing, and nothing is posted in Slack before you send it.' + (ready.length ? ' You can also start with a ready-made one from the list.' : ''), [keyed(button('Import…', 'secondary', () => void readPackage()), 'import')]), formOf(open.get('')!)];
+}
+
+async function readPackage(): Promise<void> {
+  const view = await attempt('Could not import the assistant', () => call('assistants.readPackage'));
+  if (view) showNew({ view, name: view.name, memory: false });
+}
+
+/** Everything that comes in, so that it can be read before a yes. */
+function importOf(i: NonNullable<typeof importing>): HTMLElement[] {
+  const { view: v } = i;
+  const el = make('div', 'assistantForm');
+  const runs = v.agent ? nameOf(v.agent, v.model) + (signedInAgents().includes(v.agent) ? '' : ' (not signed in, so choose another one under Edit)') : 'The agent you talk to';
+  el.append(
+    field('Name', textInput('import.name', i.name, 'billing-expert', (name) => (i.name = name)), 'Small letters, digits and hyphens.'),
+    make('p', '', `Runs with: ${runs}`),
+    ...(v.seesRuns ? [make('p', '', SEES)] : []),
+    make('h3', '', 'Instructions'),
+    make('p', 'runWords', v.instructions),
+  );
+  if (v.memory) {
+    el.append(
+      make('h3', '', 'Memory'),
+      make('p', 'runWords', v.memory),
+      toggle('import.memory', 'Import its memory too', 'It takes these notes as true. They may be about another project.', i.memory, (on) => (i.memory = on)),
+    );
+  }
+  const bar = make('div', 'toolbar');
+  bar.append(keyed(button('Import', '', () => void bringIn(i)), 'import.run'), button('Cancel', 'secondary', () => ((importing = undefined), split.open(all![0]?.name ?? NEW))));
+  el.append(make('p', 'hint', 'Someone else may have written this, so read it before you import it. It is saved in this project. Slack channels are not included.'), bar);
+  return [head('Import an assistant', v.description || 'It has no description.', []), el];
+}
+
+async function bringIn(i: NonNullable<typeof importing>): Promise<void> {
+  const name = i.name.trim();
+  const ok = await attempt('Could not import the assistant', async () => {
+    await call('assistants.import', { name, memory: i.memory });
+    return true;
+  });
+  if (!ok) return;
+  importing = undefined;
+  await load();
+  split.open(name);
 }
 
 function redraw(change: () => void): void {
@@ -72,8 +158,8 @@ function redraw(change: () => void): void {
 }
 
 const opened = (part: Part, a: AssistantSettings & { memory?: string }): Open => {
-  const { name, description, agent, model, instructions, memory = '' } = a;
-  return { part, question: '', asking: false, memory, before: memory, settings: { name, description, agent, model, instructions } };
+  const { name, description, agent, model, seesRuns, instructions, memory = '' } = a;
+  return { part, question: '', asking: false, memory, before: memory, settings: { name, description, agent, model, ...(seesRuns && { seesRuns }), instructions } };
 };
 
 const channelsOf = (a: Assistant) => connectors.filter((c) => c.kind === 'slack' && c.assistant === a.name) as Extract<ListedConnector, { kind: 'slack' }>[];
@@ -83,7 +169,7 @@ function assistant(a: Assistant): HTMLElement[] {
   const o = open.get(a.name)!;
   const el = make('div', 'assistant');
   const notes = a.memory.split('\n').filter((l) => l.trim()).length;
-  const about = [a.agent ? [HELPER_AGENTS[a.agent], a.model].filter(Boolean).join(' · ') : 'The agent you talk to', notes === 1 ? '1 note' : `${notes} notes`, ...channelsOf(a).map((c) => `answers in #${c.name}${c.active ? '' : ' (inactive)'}`)];
+  const about = [a.agent ? [HELPER_AGENTS[a.agent], a.model].filter(Boolean).join(' · ') : 'The agent you talk to', notes === 1 ? '1 note' : `${notes} notes`, ...(a.seesRuns ? ['sees the runs'] : []), ...channelsOf(a).map((c) => `answers in #${c.name}${c.active ? '' : ' (inactive)'}`)];
   const bar = make('div', 'parts');
   const part = (label: string, which: Part) => {
     const b = keyed(button(label, 'part', () => redraw(() => o.part !== which && open.set(a.name, opened(which, a)))), `${which}.${a.name}`);
@@ -94,7 +180,7 @@ function assistant(a: Assistant): HTMLElement[] {
   };
   bar.append(part('Ask', 'ask'), part('Memory', 'memory'), part('Edit', 'edit'));
   el.append(
-    head(a.name, [a.description, about.join(' · ')].filter(Boolean).join(' — '), [], [keyed(button('Delete…', 'secondary', () => void remove(a)), `delete.${a.name}`)]),
+    head(a.name, [a.description, about.join(' · ')].filter(Boolean).join(' — '), [], [keyed(button('Export…', 'secondary', () => void attempt('Could not export it', () => call('assistants.export', { name: a.name }))), `export.${a.name}`), keyed(button('Delete…', 'secondary', () => void remove(a)), `delete.${a.name}`)]),
     bar,
     ...(o.part === 'ask' ? askOf(a, o) : o.part === 'memory' ? memoryOf(a, o) : [formOf(o, a)]),
   );
@@ -112,6 +198,7 @@ function askOf(a: Assistant, o: Open): HTMLElement[] {
   if (o.asking) parts.push(make('p', 'hint', 'This can take a few minutes. You can go on with something else.'));
   if (o.answer) {
     parts.push(make('h3', '', 'Answer'), make('p', 'runWords', o.answer.text));
+    if (o.answer.forget?.length) parts.push(make('p', 'hint', `Removed from its memory: ${o.answer.forget.join(' · ')}`));
     if (o.answer.remember.length) parts.push(make('p', 'hint', `Noted for later: ${o.answer.remember.join(' · ')}`));
   }
   return parts;
@@ -161,6 +248,7 @@ function formOf(o: Open, a?: Assistant): HTMLElement {
     row,
     field('What it is for', textInput(`about.${id}`, s.description, 'Knows how billing works', (v) => (s.description = v))),
     field('Instructions', textArea(`text.${id}`, s.instructions, 'For example: you know the billing code in src/billing and docs/billing.md. Answer in simple words, and name the file.', 6, (v) => (s.instructions = v))),
+    toggle(`runs.${id}`, 'Show it the workflow runs', 'With each question it gets the state, steps and results of the runs in this project. If it answers in Slack, check that nothing goes out that should not.', !!s.seesRuns, (on) => (on ? (s.seesRuns = true) : delete s.seesRuns)),
     make('p', 'hint', 'It is kept in the project, in .agents/antiphon/assistants, together with its memory. If you commit it, your team has it too, and can read its notes.'),
     bar,
   );

@@ -1,6 +1,6 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { TaskInfo } from '../../types';
-import { missed } from '../common/notes';
+import { isOnlyNotice, missed } from '../common/notes';
 import { summarizeTool } from './toolText';
 
 const MAX_TASKS = 60;
@@ -73,7 +73,7 @@ export class TaskList {
         if (!t) return;
         this.end(t, msg.status);
         if (msg.usage) t.tokens = msg.usage.total_tokens;
-        if (t.kind === 'agent') t.report = cut(msg.summary, 20_000);
+        if (t.kind === 'agent' && !isOnlyNotice(msg.summary)) t.report = cut(msg.summary, 20_000);
         return this.changed();
       }
     }
@@ -95,6 +95,14 @@ export class TaskList {
     t.notes = t.notes?.map((n) => (n.state === 'waiting' ? { ...n, state: 'delivered' } : n));
     this.changed();
     return waiting.map((n) => n.text).join('\n\n');
+  }
+
+  /** A subagent ends with this. The news about its end may only say that the lead has it. */
+  reported(id: string, text: string): void {
+    const t = this.tasks.get(id);
+    if (t?.kind !== 'agent' || t.status !== 'running' || !text.trim()) return;
+    t.report = cut(text.trim(), 20_000);
+    this.changed();
   }
 
   /** The conversation was cleared: keep only what is still running. */

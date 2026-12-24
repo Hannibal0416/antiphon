@@ -51,6 +51,7 @@ src/board/           the project's own board, and GitHub Projects through gh
 src/webview/hub/     the tabs
 docs/                the guide, the workflow format and this page
 media/               styles and icon
+ready-made/          the workflows and assistants that come with the extension
 scripts/gifs/        makes the moving pictures of the README
 test/                see below
 ```
@@ -65,6 +66,12 @@ npm run test:live    # talks to the real Claude Code, and to the other agents yo
 ```
 
 `node test/run.mjs live agent` runs only the checks that every coding agent must pass before the extension offers it.
+
+## Ready-made workflows and assistants
+
+They are listed in [`ready-made/README.md`](../ready-made/README.md). Each folder in `ready-made/workflows/` is a workflow that comes with the extension, and can also be imported by hand. It has to stand on its own, so an agent or skill that several of them use, such as `developer` or `test-first`, is in each of their folders. Change all of them together: a test checks that they are the same. What several agents have to know is in a skill, and what only one does is in the agent. They name no models and need no plugins, so that any agent can lead them.
+
+Each folder in `ready-made/assistants/` is an assistant, with only an `assistant.md`. It has to fit any project, so it names no agent or model and brings no memory. `sees_runs: true` gives it the state of the workflow runs (`src/runs/status.ts`). An assistant can only read files, so don't give it work that needs a command.
 
 ## Moving pictures
 

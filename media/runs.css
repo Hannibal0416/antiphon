@@ -18,3 +18,30 @@
 .runReply { display: flex; align-items: flex-end; gap: 8px; margin-top: 8px; }
 .runReply button { flex: none; }
 .runDetails .hint { margin-bottom: 6px; }
+.runDetails .parts { flex-wrap: wrap; margin-top: 10px; }
+.runPart { display: grid; gap: 8px; min-width: 0; padding-top: 8px; }
+.runPart > h3:not(:first-child) { margin-top: 14px; }
+.runAgent > .md { margin: 4px 0 6px 14px; padding-left: 8px; border-left: 2px solid var(--vscode-panel-border); }
+.runDetails .md p { margin-bottom: 8px; }
+.runDetails .md > :last-child { margin-bottom: 0; }
+
+/* What came out of a run that is done */
+.reportTiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 0; }
+.reportTiles > div { padding: 10px 12px; }
+.reportTiles dd { margin: 2px 0 0; font-size: 1.5em; font-weight: 600; }
+.reportTiles .bad { color: var(--vscode-charts-red, #f85149); }
+.reportLook { display: grid; gap: 6px; justify-items: start; padding: 10px 12px; border: 1px solid var(--vscode-panel-border); border-left: 4px solid var(--vscode-charts-orange, #db6d28); border-radius: 6px; }
+.reportLook.high { border-left-color: var(--vscode-charts-red, #f85149); }
+.reportLook.low { border-left-color: var(--vscode-charts-blue, #4493f8); }
+.reportLookHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; overflow-wrap: anywhere; }
+.reportTag { font-size: 0.9em; color: var(--vscode-descriptionForeground); }
+.reportLook .link { overflow-wrap: anywhere; text-align: left; }
+.reportTable { overflow-x: auto; }
+.reportTable table { width: 100%; border-collapse: collapse; }
+.reportTable :is(th, td) { padding: 6px 10px; border-bottom: 1px solid var(--vscode-panel-border); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.reportTable th { font-weight: normal; white-space: nowrap; color: var(--vscode-descriptionForeground); }
+.reportTable tr:last-child td { border-bottom: 0; }
+.reportTime { display: grid; grid-template-columns: 60px minmax(60px, 1fr); align-items: center; gap: 8px; min-width: 130px; white-space: nowrap; }
+.reportTrack { display: block; height: 8px; }
+.reportBar { display: block; min-width: 2px; height: 100%; border-radius: 0 4px 4px 0; background: var(--vscode-charts-blue, #4493f8); }
+.reportNext { margin: 0; padding-left: 20px; }

@@ -12,7 +12,9 @@ import { listAgents } from './library/store';
 import type { AgentId } from './agents/common/abilities';
 import { agents } from './agents';
 import { Conversation } from './conversation';
-import { askAssistant, type Question } from './assistants/ask';
+import { askAssistant, keepNotes, type Question } from './assistants/ask';
+import type { ChatAssistants } from './assistants/inChat';
+import { statusOf } from './runs/status';
 import { AssistantStore } from './assistants/store';
 import { DiffReview } from './editor/diffReview';
 import { EditorShare } from './editor/editorContext';
@@ -38,6 +40,7 @@ import type { VoiceState } from './types';
 import type { Run, Where } from './runs/api';
 import { Background } from './runs/background';
 import { Copies } from './runs/copies';
+import { changedSince, lookBefore } from './runs/changes';
 import { RunStore } from './runs/store';
 import { errMessage, tilde, workspaceDir } from './util';
 import { TRACK_PLUGIN } from './workflows/handlers';
@@ -117,7 +120,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
       share,
       output,
       create: (chat) =>
-        equip(new Conversation(workspaceDir(), (message, detail, always) => askPermission(chat.title === undefined ? message : `In “${chat.title}”: ${message}`, detail, always), agents), () => chat.teams),
+        Object.assign(
+          equip(new Conversation(workspaceDir(), (message, detail, always) => askPermission(chat.title === undefined ? message : `In “${chat.title}”: ${message}`, detail, always), agents), () => chat.teams),
+          { assistants: chatAssistants },
+        ),
       trackPlugin: () => context.workspaceState.get(TRACK_PLUGIN) !== false,
       opened: (chat) => {
         chat.page.post(agentsEvent());
@@ -206,10 +212,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     const id = usable();
     return readBackground() ?? { agent: id, config: readConfig(id), model: '' };
   };
-  const askNamed = (folder: string, name: string, question: Question) => {
+  const askNamed = (folder: string, name: string, question: Question, signal?: AbortSignal) => {
     const a = new AssistantStore(folder).get(name);
     const { agent, config } = a.agent ? { agent: a.agent, config: readConfig(a.agent) } : forBackground();
-    return askAssistant(agents[agent], a, question, config, folder);
+    const now = a.seesRuns ? statusOf(runs.list(folder, isHere).map((r) => ({ ...r, talk: background?.talk(r.id) }))) : undefined;
+    return askAssistant(agents[agent], a, { ...question, runs: now }, config, folder, { signal });
+  };
+  /** The agent in a chat asks them by itself, unless the user doesn't want that. */
+  const chatAssistants: ChatAssistants = {
+    list: () => (vscode.workspace.getConfiguration('antiphon').get('askAssistants', true) ? new AssistantStore(workspaceDir()).list() : []),
+    ask: async (name, text, through, signal) => {
+      const folder = workspaceDir();
+      const answer = keepNotes(new AssistantStore(folder), name, await askNamed(folder, name, { text, through }, signal));
+      if (answer.remember.length || answer.forget?.length) hub.changed('assistants');
+      return answer;
+    },
   };
   const makeInbox = (folder: string) =>
     new Inbox({
@@ -407,6 +424,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     c.role = (ref) => roles().find((a) => a.ref === ref);
     c.roles = () => roles().filter((a) => !a.problem);
     c.saveRun = (run) => runs.save(run);
+    c.addToRun = (id, change) => runs.patch(id, change);
+    c.followChanges = { before: lookBefore, since: changedSince };
     c.workflow = (command) => teams().command(command);
     // Without an open folder there is no project, so no board either.
     c.boardFolder = () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;

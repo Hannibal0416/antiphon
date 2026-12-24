@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import type { AgentId } from '../agents/common/abilities';
-import type { ProjectCopy, Run, RunAgent, RunState, RunStep } from '../runs/api';
+import { MAX_FILES, type ProjectCopy, type Run, type RunAgent, type RunFile, type RunReport, type RunState, type RunStep, type Since } from '../runs/api';
+import { mergeFiles } from '../runs/changes';
 import type { TaskInfo } from '../types';
 import type { Work } from './api';
 import type { LocalBoard, Stage } from './localBoard';
@@ -18,8 +19,13 @@ export interface TrackedTeam {
 /** What the team lead can do with the board itself. The answers are for Claude. */
 export interface BoardTools {
   startCard(title: string, plan?: string): string;
-  finishCard(summary: string): string;
+  finishCard(summary: string, report?: RunReport): string;
   taskCard(card: { id?: string; title?: string; stage: Stage }): string;
+}
+
+export interface FollowChanges {
+  before(folder: string): Promise<Since | undefined>;
+  since(folder: string, since: Since): Promise<RunFile[] | undefined>;
 }
 
 interface Host {
@@ -32,6 +38,10 @@ interface Host {
   lead?(): { agent: AgentId; session?: string; cwd?: string };
   /** Keeps it for the list of runs. */
   save?(run: Run): void;
+  /** Finds the files that a run changed. Without it, only the edit tools say so. */
+  changes?: FollowChanges;
+  /** Adds something to a run that isn't followed here any more. */
+  late?(id: string, change: Partial<Run>): void;
   /** How long to wait for Claude to go on by itself after the last agent has reported. */
   pause?: number;
 }
@@ -55,7 +65,8 @@ const ON_CARD: Record<RunState, { state: Work['state']; stage?: Stage }> = {
   failed: { state: 'stopped' },
   done: { state: 'done', stage: 'done' },
 };
-const MAX_FILES = 50;
+/** On a card, whose file may be committed. */
+const MAX_ON_CARD = 50;
 const MAX_SUMMARY = 4000;
 
 /**
@@ -78,6 +89,10 @@ export class WorkTracker implements BoardTools {
   private plan = '';
   private timer: NodeJS.Timeout | undefined;
   private problem = '';
+  /** How the files were when the run began to work, or went on. */
+  private before: { id: string; since: Promise<Since | undefined> } | undefined;
+  /** One after the other, so the last one counts. */
+  private comparing = Promise.resolve();
 
   constructor(private readonly host: Host) {}
 
@@ -104,6 +119,12 @@ export class WorkTracker implements BoardTools {
     else this.request = undefined;
     // Whatever stopped it, it goes on now.
     if (this.request && this.job && this.job.run.state !== 'aborted') this.put({ state: 'working', problem: undefined });
+  }
+
+  /** A workflow was found for this request only. The messages after it are about its work, as after a slash command. */
+  teamFound(team: TrackedTeam, request = ''): void {
+    this.request = { text: request.trim() || this.asking, team, command: true };
+    this.plan = this.said = ''; // that was about the choice
   }
 
   /** The user switched the team while Claude works on their request. */
@@ -173,6 +194,8 @@ export class WorkTracker implements BoardTools {
   /** `stopped`: by the user, or by a problem. */
   turnEnded(stopped: boolean, problem = ''): void {
     this.busy = false;
+    // The lead can go on for a while after it said that it is done.
+    if (this.job?.run.state === 'done') this.compare(this.job.run);
     this.settle(stopped, problem);
   }
 
@@ -234,8 +257,8 @@ export class WorkTracker implements BoardTools {
     return this.answer('The card is on the board, and moves by itself from here.');
   }
 
-  finishCard(summary: string): string {
-    this.put({ state: 'done', summary: cut(summary) });
+  finishCard(summary: string, report?: RunReport): string {
+    this.put({ state: 'done', summary: cut(summary), report });
     return this.answer('The card is done.');
   }
 
@@ -369,7 +392,10 @@ export class WorkTracker implements BoardTools {
     const { job } = this;
     if (!job) return;
     const before = job.run;
-    const run: Run = { ...before, ...change, updated: Date.now(), session: this.host.lead?.().session ?? before.session };
+    const now = Date.now();
+    const state = change.state ?? before.state;
+    const ended = state === 'done' || state === 'aborted' || state === 'failed' ? (before.ended ?? now) : undefined;
+    const run: Run = { ...before, ...change, updated: now, ended, session: this.host.lead?.().session ?? before.session };
     job.run = run;
     const work = workOf(run);
     if (run.card && JSON.stringify(work) !== JSON.stringify(workOf(before))) {
@@ -378,6 +404,35 @@ export class WorkTracker implements BoardTools {
       this.write((board) => board.updateWork(run.card!, { work }, moved ? ON_CARD[run.state].stage : undefined));
     }
     this.host.save?.(job.run);
+    if (run.state === 'working') this.lookBefore(run);
+    else if (run.state !== before.state) this.compare(run);
+  }
+
+  private lookBefore(run: Run): void {
+    const { changes } = this.host;
+    if (!changes || this.before?.id === run.id) return;
+    // It is still there if the window was closed in the middle of the work.
+    const before = { id: run.id, since: run.since ? Promise.resolve(run.since) : changes.before(run.cwd ?? run.folder).catch(() => undefined) };
+    this.before = before;
+    if (!run.since) void before.since.then((since) => since && this.before === before && this.job?.run.id === run.id && this.put({ since }));
+  }
+
+  /** Finds out what changed. That takes a moment, and by then something else may be going on here. */
+  private compare(run: Run): void {
+    const { before, host } = this;
+    if (!host.changes || before?.id !== run.id) return;
+    const over = run.state !== 'waiting' && !(run.state === 'done' && this.busy);
+    if (over) this.before = undefined;
+    const folder = run.cwd ?? run.folder;
+    this.comparing = this.comparing.then(async () => {
+      const since = await before.since;
+      const found = since && (await host.changes!.since(folder, since));
+      if (!found) return;
+      const now = this.job?.run.id === run.id ? this.job.run : undefined;
+      const change = { files: mergeFiles(folder, (now ?? run).files, found), allFiles: true, ...(over && { since: undefined }) };
+      if (now) this.put(change);
+      else host.late?.(run.id, change);
+    }).catch(() => {}); // the edit tools have said what they changed
   }
 
   /** The user may have deleted the card or broken the file. The work goes on without the board. */
@@ -398,7 +453,8 @@ export class WorkTracker implements BoardTools {
 }
 
 const workOf = ({ workflow, steps, at, state, plan, summary, files }: Run): Work => ({
-  workflow, steps: steps.map((s) => s.title), at, state: ON_CARD[state].state, plan, summary, files,
+  workflow, steps: steps.map((s) => s.title), at, state: ON_CARD[state].state, plan, summary,
+  files: files?.filter((f) => !f.gone).slice(0, MAX_ON_CARD).map(({ path: name, made }) => ({ path: name, made })),
 });
 
 const agentOf = (t: TaskInfo): RunAgent => ({

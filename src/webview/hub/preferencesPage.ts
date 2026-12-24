@@ -48,6 +48,7 @@ function draw(p: Preferences): void {
       choice(p, 'permissionMode', 'What it may do', [['ask', 'Ask before changes'], ['acceptEdits', 'Edit files without asking'], ['plan', 'Plan first, change nothing'], ['auto', 'Decide by itself when to ask'], ['readOnly', 'Only read']]),
       choice(p, 'sessionOnStart', 'Pressing Start in a new window', [['ask', 'Asks which conversation'], ['latest', 'Goes on with the latest one'], ['new', 'Starts a new one']]),
       onOff(p, 'shareEditor', 'Tell the agent what I have open', 'The file, and the lines I have selected, go along with each message.'),
+      onOff(p, 'askAssistants', 'Ask my assistants when one fits', 'The agent in the chat asks them by itself. Each question is a request of its own, so it takes longer and counts against your limits.'),
       buttons(keyed(button('Models and accounts', 'secondary', () => goTo('accounts')), 'accounts')),
     ),
     section(
@@ -119,7 +120,7 @@ function number(p: Preferences, key: 'maxBackgroundRuns' | 'speechRate' | 'silen
   return field(label, select(key, all.map((n) => [String(n), text(n)]), String(p[key]), (v) => void set({ [key]: Number(v) })));
 }
 
-const onOff = (p: Preferences, key: 'bargeIn' | 'shareEditor', label: string, hint: string) => toggle(key, label, hint, p[key], (on) => void set({ [key]: on }));
+const onOff = (p: Preferences, key: 'bargeIn' | 'shareEditor' | 'askAssistants', label: string, hint: string) => toggle(key, label, hint, p[key], (on) => void set({ [key]: on }));
 
 function language(p: Preferences): HTMLElement {
   const box = textInput('language', p.language, 'auto', () => {});

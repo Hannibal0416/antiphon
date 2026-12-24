@@ -5,7 +5,8 @@ import { formatFrontmatter, getText, parseFrontmatter, setText, type Frontmatter
 import { checkInside, isLink, writeWhole } from '../workflows/files';
 import type { Assistant, AssistantSettings } from './api';
 
-const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
+export const MAX_NAME = 40;
+const NAME = new RegExp(`^[a-z0-9][a-z0-9-]{0,${MAX_NAME - 1}}$`);
 const MAX_NOTE = 400;
 const MAX_NOTES = 5;
 
@@ -29,17 +30,7 @@ export class AssistantStore {
     return names.flatMap((name) => {
       try {
         const file = this.file(name, 'assistant.md');
-        const f = parseFrontmatter(fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n'));
-        const agent = getText(f, 'agent') ?? '';
-        return [{
-          name,
-          file,
-          description: getText(f, 'description') ?? '',
-          agent: Object.hasOwn(HELPER_AGENTS, agent) ? (agent as Assistant['agent']) : '',
-          model: getText(f, 'model') ?? '',
-          instructions: f.body.trim(),
-          memory: this.memory(name),
-        }];
+        return [{ name, file, ...parseAssistant(fs.readFileSync(file, 'utf8')), memory: this.memory(name) }];
       } catch {
         return []; // not one of ours, or a link out of the project
       }
@@ -62,11 +53,7 @@ export class AssistantStore {
       if (fs.existsSync(path.join(this.dir, name))) throw new Error('there already is one with this name');
       if (old !== undefined) fs.renameSync(this.folder(old), this.folder(name));
     }
-    const f: Frontmatter = { entries: [], body: `${s.instructions.trim()}\n` };
-    setText(f, 'description', s.description.replace(/\s+/g, ' ').trim());
-    if (s.agent) setText(f, 'agent', s.agent);
-    if (s.agent && s.model) setText(f, 'model', s.model);
-    writeWhole(this.file(name, 'assistant.md'), formatFrontmatter(f));
+    writeWhole(this.file(name, 'assistant.md'), formatAssistant(s));
   }
 
   saveMemory(name: string, memory: string, before: string): void {
@@ -85,6 +72,17 @@ export class AssistantStore {
       writeWhole(this.file(name, 'memory.md'), `${[memory, ...fresh.map((n) => `- ${date}: ${n}`)].filter(Boolean).join('\n')}\n`);
     }
     return fresh;
+  }
+
+  /** Takes out notes that are written exactly like this. Returns those that were there. */
+  forget(name: string, notes: string[]): string[] {
+    this.get(name);
+    const plain = (line: string) => line.replace(/^\s*[-*]\s+/, '').replace(/\s+/g, ' ').trim();
+    const unwanted = new Set(notes.map(plain).filter(Boolean));
+    const lines = this.memory(name).split('\n');
+    const gone = lines.filter((l) => unwanted.has(plain(l)));
+    if (gone.length) writeWhole(this.file(name, 'memory.md'), lines.filter((l) => !gone.includes(l)).map((l) => `${l}\n`).join(''));
+    return gone.map(plain);
   }
 
   /** For the Trash. */
@@ -106,6 +104,30 @@ export class AssistantStore {
     checkInside(this.root, full);
     return full;
   }
+}
+
+/** What is in an assistant.md. The name is the one of its folder. */
+export function parseAssistant(text: string): Omit<AssistantSettings, 'name'> {
+  const f = parseFrontmatter(text);
+  const agent = getText(f, 'agent') ?? '';
+  const known = Object.hasOwn(HELPER_AGENTS, agent);
+  return {
+    description: getText(f, 'description') ?? '',
+    agent: known ? (agent as AssistantSettings['agent']) : '',
+    // A model means nothing to another agent.
+    model: known ? (getText(f, 'model') ?? '') : '',
+    ...(getText(f, 'sees_runs') === 'true' && { seesRuns: true }),
+    instructions: f.body.trim(),
+  };
+}
+
+export function formatAssistant(s: AssistantSettings): string {
+  const f: Frontmatter = { entries: [], body: `${s.instructions.trim()}\n` };
+  setText(f, 'description', s.description.replace(/\s+/g, ' ').trim());
+  if (s.agent) setText(f, 'agent', s.agent);
+  if (s.agent && s.model) setText(f, 'model', s.model);
+  if (s.seesRuns) setText(f, 'sees_runs', 'true');
+  return formatFrontmatter(f);
 }
 
 /** Each on one line, and not too much at once. */

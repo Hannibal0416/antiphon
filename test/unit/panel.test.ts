@@ -52,6 +52,58 @@ test('shows messages, formatted replies and errors', async (t) => {
   assert.deepEqual(p.all('.note').map((n) => n.textContent), ['⚠ too bad', 'by the way']);
 });
 
+test('further up, a button leads to the end and shows that something new came', async (t) => {
+  const p = openPanel();
+  t.after(() => p.close());
+  const log = p.$('#log');
+  const button = p.$('#toEnd');
+  // The simulated browser has no sizes: each message is 100 high.
+  let height = 300;
+  Object.defineProperty(log, 'clientHeight', { get: () => height });
+  Object.defineProperty(log, 'scrollHeight', { get: () => Math.max(height, log.querySelectorAll('.msg').length * 100) });
+  const scrollTo = (top: number) => {
+    log.scrollTop = top;
+    log.dispatchEvent(new p.window.Event('scroll'));
+  };
+  const says = (text: string) => p.post({ type: 'assistantText', text }, { type: 'assistantEnd' });
+  for (let i = 0; i < 6; i++) says(`Reply ${i}`);
+  assert.deepEqual([button.hidden, log.scrollTop], [true, 600], 'follows');
+
+  // A question below takes some room, which is no scrolling.
+  height = 150;
+  p.window.resized();
+  says('More');
+  assert.deepEqual([button.hidden, log.scrollTop], [true, 700]);
+
+  scrollTo(100);
+  assert.deepEqual([button.hidden, button.className, button.title], [false, '', 'Go to the latest message']);
+  says('News');
+  assert.deepEqual([button.className, button.getAttribute('aria-label'), log.scrollTop], ['news', 'New messages. Go to the latest one', 100], 'stays where you read');
+  button.click();
+  assert.deepEqual([button.hidden, button.className, log.scrollTop], [true, '', 800]);
+
+  log.scrollTop = 300;
+  says('Right after');
+  assert.deepEqual([button.className, log.scrollTop], ['news', 300], 'before the browser says that you scrolled');
+  button.click();
+
+  // The rest of a reply that began before.
+  p.post({ type: 'assistantText', text: 'It' });
+  scrollTo(0);
+  p.post({ type: 'assistantText', text: ' goes on' }, { type: 'assistantEnd' });
+  assert.equal(button.className, 'news');
+  scrollTo(850);
+  assert.equal(button.hidden, true, 'scrolled there by hand');
+  scrollTo(0);
+  assert.equal(button.className, '', 'seen by now');
+  p.post({ type: 'user', text: 'Hi', id: 'u' });
+  assert.deepEqual([button.hidden, log.scrollTop], [true, 1100], 'your own message is shown');
+  scrollTo(0);
+  p.post({ type: 'clear' });
+  assert.equal(button.hidden, true);
+  assert.deepEqual(p.errors, []);
+});
+
 test('messages Claude has received can be rewound to', (t) => {
   const p = panel(t);
   p.post(
@@ -452,10 +504,16 @@ test('switching between regular chat and an agent team', (t) => {
   p.click('#team');
   p.button('Regular chat').click();
   p.click('#team');
+  p.button('Auto').click();
+  p.post({ type: 'teams', items, active: 'auto' });
+  assert.equal(p.text('#chatKind'), 'Team: Auto');
+  assert.equal(p.$('#team').classList.contains('on'), true);
+  p.click('#team');
   p.button('Edit workflows').click();
   assert.deepEqual(p.sent.filter((m) => m.type !== 'loadTeams'), [
     { type: 'team', file: '/p/ship.md' },
     { type: 'team' },
+    { type: 'team', file: 'auto' },
     { type: 'openHub', tab: 'workflows' },
   ]);
 });

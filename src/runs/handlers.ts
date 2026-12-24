@@ -30,7 +30,7 @@ export function runsHandlers(ctx: HubContext): Handlers<RunsApi> {
     return { run, copy: run.copy };
   };
   return {
-    'runs.list': list,
+    'runs.list': () => list().map((r) => ({ ...r, since: undefined })), // long, and of no use to the page
     'runs.places': async () => {
       const copy = !!background() && (await copies.possible(ctx.cwd()));
       const last = ctx.recall<Where>(LAST_PLACE) ?? 'copy';

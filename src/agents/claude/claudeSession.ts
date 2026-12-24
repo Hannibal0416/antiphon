@@ -15,6 +15,7 @@ import type { Picture } from '../../screen/screenShare';
 import type { CacheInfo, ContextInfo, EffortSetting, PermissionSetting, PlanLimit, ToolCall, ToolResult } from '../../types';
 import { checkAccount } from './apiKey';
 import { describeAlways, parseQuestions } from './claudeAsks';
+import { ASSISTANT_TOOLS, assistantServer } from './assistantServer';
 import { HELPER_TOOLS, helperServer, othersPrompt } from './helperServer';
 import { rememberHelper } from '../common/helperSessions';
 import { BOARD_TOOLS, boardServer } from './boardTools';
@@ -116,17 +117,19 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
     if (this.opts.effort) options.effort = this.opts.effort;
     const env = await this.opts.env?.();
     if (env) options.env = env;
-    const { board, workflows, helpers } = this.opts;
+    const { board, workflows, helpers, assistants } = this.opts;
     options.mcpServers = {
       ...(board && { board: boardServer(sdk, board) }),
       ...(workflows && { workflows: workflowServer(sdk, workflows) }),
       ...(helpers && { team: helperServer(sdk, helpers) }),
+      ...(assistants && { assistants: assistantServer(sdk, assistants) }),
     };
     if (this.opts.onlyFiles) {
       options.strictMcpConfig = true;
-      options.env = { ...(options.env ?? process.env), ENABLE_CLAUDEAI_MCP_SERVERS: 'false' };
+      // An assistant has a memory of its own. Claude Code's would have it write files, which it can't.
+      options.env = { ...(options.env ?? process.env), ENABLE_CLAUDEAI_MCP_SERVERS: 'false', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' };
     }
-    options.allowedTools = [...(board ? BOARD_TOOLS : []), ...(workflows ? WORKFLOW_TOOLS : []), ...(helpers ? HELPER_TOOLS : [])];
+    options.allowedTools = [...(board ? BOARD_TOOLS : []), ...(workflows ? WORKFLOW_TOOLS : []), ...(helpers ? HELPER_TOOLS : []), ...(assistants ? ASSISTANT_TOOLS : [])];
     if (this.opts.resume) {
       options.resume = this.opts.resume;
       this.sessionId = this.opts.resume;
@@ -478,8 +481,11 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
   /** It would end without having read it, so it goes on. */
   private readonly beforeEnd: HookCallback = async (input) => {
     if (input.hook_event_name !== 'SubagentStop' && input.hook_event_name !== 'Stop') return {};
-    const reason = this.written(input.hook_event_name === 'SubagentStop' ? input.agent_id : undefined);
-    return reason ? { decision: 'block', reason } : {};
+    const agent = input.hook_event_name === 'SubagentStop' ? input.agent_id : undefined;
+    const reason = this.written(agent);
+    if (reason) return { decision: 'block', reason };
+    if (agent) this.taskList.reported(agent, input.last_assistant_message ?? '');
+    return {};
   };
 
   tellTask(taskId: string, text: string): void {

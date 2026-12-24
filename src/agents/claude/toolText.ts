@@ -30,6 +30,8 @@ export function summarizeTool(name: string, input: Record<string, unknown>): str
       return workflowText(input);
     case 'mcp__workflows__use':
       return s(input.name);
+    case 'mcp__assistants__ask':
+      return [s(input.assistant), s(input.question)].filter(Boolean).join(': ');
     case 'mcp__workflows__how_to_create':
       return s(input.what);
     default:

@@ -10,6 +10,9 @@ const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
 // Otherwise "main.py" and "run.sh" would become web links: .py and .sh are real domains.
 md.linkify.set({ fuzzyLink: false, fuzzyEmail: false });
 md.disable('image');
+// Some agents link to files this way. It never becomes the address of a link, see link_open below.
+const allowed = md.validateLink.bind(md);
+md.validateLink = (url) => /^file:/i.test(url) || allowed(url);
 
 const esc = md.utils.escapeHtml;
 

@@ -63,7 +63,7 @@ describe('making things in the chat', { concurrency: true }, () => {
     const cwd = project(t);
     const places = { cwd, configDir: path.join(cwd, 'config'), home: path.join(cwd, 'home') };
     const teams = new TeamChoice({ cwd: () => cwd, configDir: () => places.configDir, home: places.home, recall: () => undefined, remember: () => {} });
-    const byText = new WorkflowByText({ places: () => places, helper: new WorkflowHelper({ places: () => places, teams, choose: () => {}, saved: () => {} }), signedIn: () => ['copilot', 'antigravity', 'claude'] });
+    const byText = new WorkflowByText({ places: () => places, helper: new WorkflowHelper({ places: () => places, teams, choose: () => {}, useOnce: () => assert.fail('Auto is off'), saved: () => {} }), signedIn: () => ['copilot', 'antigravity', 'claude'] });
     const { say, seen } = await liveSession(t, { cwd, agent, askQuestions: first as never });
     const { text, note } = byText.begin('it is called poem. One general-purpose agent writes a poem, then a new sub-agent called rhyme-checker, which changes nothing, checks the rhymes and should run with Claude, and problems go back. You have my OK to save it at once, without asking anything', false, { ask: agent.leads.ask, claude: false });
     await say(text, note);

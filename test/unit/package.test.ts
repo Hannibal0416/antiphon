@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { listSkills } from '../../src/library/skills';
 import { listAgents } from '../../src/library/store';
 import type { PackageView, Workflow } from '../../src/workflows/api';
 import { importPackage, packWorkflow, readPackage, viewPackage, writePackage } from '../../src/workflows/package';
@@ -41,7 +42,7 @@ test('a workflow goes to someone else and works the same there', (t) => {
   add('a/u/agents/dev.md', DEV);
   saveWorkflow(mine, { source: 'project', workflow: flow });
   const { files, dropped, needs } = packWorkflow(mine, listWorkflows(mine.cwd, mine.configDir)[0]);
-  assert.deepEqual([[...files.keys()], dropped, needs], [['workflow.yml', 'agents/dev.md'], ['mcpServers of dev'], ['tool:qa']]);
+  assert.deepEqual([[...files.keys()], dropped, needs], [['workflow.yml', 'agents/dev.md'], ['mcpServers of dev'], ['tool:qa', 'the skill tidy']]);
   assert.doesNotMatch([...files.values()].join(), /SECRET/);
   assert.match(files.get('workflow.yml')!, /^schema_version: "1\.0"\nworkflow:\n {2}id: fix-bug\n/);
   assert.match(files.get('workflow.yml')!, /type: gate/);
@@ -65,6 +66,59 @@ test('a workflow goes to someone else and works the same there', (t) => {
   assert.equal(other.steps[0].members[0].agent, 'dev-2');
   assert.deepEqual(listAgents(third).map((a) => [a.ref, a.description]), [['dev', 'Mine'], ['dev-2', 'Writes code']]);
   assert.deepEqual(viewPackage(third, p).agents[0].as.project, { name: 'dev-2', there: true });
+});
+
+test('skills come along, without what runs by itself, and never replace one', (t) => {
+  const { add, places, out } = setup(t);
+  const mine = places('a');
+  const skill = (more = '', body = 'Tidy up.') => `---\nname: tidy\ndescription: Tidies\n${more}---\n\n${body}\n`;
+  add('a/u/agents/dev.md', DEV);
+  add('a/u/skills/tidy/SKILL.md', skill('allowed-tools: Bash\nhooks:\n  Stop:\n    - hooks: []\npaths: src/**\n'));
+  const w = saveWorkflow(mine, { source: 'project', workflow: { ...flow, steps: [flow.steps[0]] } });
+  const { files, dropped, needs } = packWorkflow(mine, w);
+  assert.deepEqual([[...files.keys()], dropped, needs], [['workflow.yml', 'agents/dev.md', 'skills/tidy/SKILL.md'], ['mcpServers of dev', 'allowed-tools of tidy', 'hooks of tidy'], []]);
+  assert.equal(files.get('skills/tidy/SKILL.md'), skill('paths: src/**\n'));
+  // One with scripts, or with commands that run when it is read, stays here.
+  add('a/u/skills/tidy/run.sh', 'x');
+  assert.deepEqual(packWorkflow(mine, w).needs, ['the skill tidy']);
+  fs.rmSync(path.join(mine.configDir, 'skills/tidy/run.sh'));
+  add('a/u/skills/tidy/SKILL.md', skill('', 'Now: !`date`'));
+  assert.deepEqual(packWorkflow(mine, w).needs, ['the skill tidy']);
+  writePackage(out, files);
+
+  // New, then there already.
+  const yours = places('b');
+  const p = readPackage(out);
+  assert.deepEqual([viewPackage(yours, p).skills[0].as.project, viewPackage(yours, p).needs], [{ name: 'tidy', there: false }, []]);
+  importPackage(yours, p, { name: 'one', source: 'project' });
+  assert.deepEqual(listSkills(yours).map((s) => [s.name, path.relative(yours.cwd, s.file)]), [['tidy', '.agents/skills/tidy/SKILL.md']]);
+  assert.deepEqual([viewPackage(yours, p).skills[0].as.project.there, viewPackage(yours, p).agents[0].as.project.there], [true, true]);
+
+  // They have another one by that name: both stay, and the agent uses the one that came with it.
+  const third = places('c');
+  add('c/p/.claude/skills/tidy/SKILL.md', skill('', 'Mine.'));
+  importPackage(third, p, { name: 'one', source: 'project' });
+  assert.deepEqual(listSkills(third).map((s) => s.name).sort(), ['tidy', 'tidy-2']);
+  assert.deepEqual(listAgents(third).map((a) => [a.ref, a.skills]), [['dev', ['tidy-2']]]);
+  assert.match(fs.readFileSync(path.join(third.cwd, '.claude/skills/tidy/SKILL.md'), 'utf8'), /Mine/);
+  assert.deepEqual(viewPackage(third, p).agents[0].as.project, { name: 'dev', there: true });
+
+  // A command with its name is in the way too, and nothing stays behind after a problem.
+  const fourth = places('d');
+  add('d/p/.agents/commands/tidy.md', 'x');
+  assert.equal(viewPackage(fourth, p).skills[0].as.project.name, 'tidy-2');
+  assert.throws(() => importPackage(fourth, p, { name: 'tidy-2', source: 'project' }), /already is a skill/);
+  assert.deepEqual([listSkills(fourth), listAgents(fourth), fs.readdirSync(path.join(fourth.cwd, '.agents/skills'))], [[], [], []]);
+
+  // From a stranger.
+  for (const body of ['Now: !`date`', '```!\ndate\n```', '~~~ !\ndate\n~~~']) {
+    add('out/fix-bug/skills/tidy/SKILL.md', skill('', body));
+    assert.throws(() => readPackage(out), /runs commands/, body);
+  }
+  add('out/fix-bug/skills/tidy/SKILL.md', skill('hooks: x\n', '```sh\nx\n```\n![a picture](x.png)'));
+  assert.deepEqual(readPackage(out).skills[0].dropped, ['hooks']);
+  add('out/fix-bug/workflow.yml', files.get('workflow.yml')!.replace('skills/tidy/SKILL.md', '../../a/u/skills/tidy/SKILL.md'));
+  assert.throws(() => readPackage(out), /not inside/);
 });
 
 test('a folder from anyone can not reach other files, and says what is wrong', (t) => {
@@ -116,11 +170,12 @@ test('the example in the documentation can be imported', (t) => {
 test('the page shows what comes in before it is imported', async (t) => {
   const view: PackageView = {
     workflow: flow, needs: ['the agent tool:qa'],
+    skills: [{ name: 'tidy', description: 'Tidies', dropped: ['hooks', 'allowed-tools'], as: { project: { name: 'tidy', there: true }, user: { name: 'tidy', there: false } } }],
     agents: [{ name: 'dev', description: 'Writes code', dropped: ['hooks'], as: { project: { name: 'dev-2', there: false }, user: { name: 'dev', there: false } } }],
   };
   const p = await openHub('workflows', {
     'accounts.signedIn': () => [],
-    'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }), 'workflows.list': () => ({ workflows: saved, projectDir: '', userDir: '' }), 'workflows.teamSettings': () => [], 'workflows.teamTrack': () => true, 'runs.list': () => [],
+    'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }), 'workflows.list': () => ({ workflows: saved, projectDir: '', userDir: '' }), 'workflows.teamSettings': () => [], 'workflows.ready': () => [], 'workflows.teamTrack': () => true, 'runs.list': () => [],
     'workflows.readPackage': () => view, 'workflows.export': () => true,
     'workflows.import': ({ name, source }) => (saved.push({ ...flow, name, source, file: '/p/x.md', editedByHand: false }), saved[0]),
   });
@@ -132,7 +187,7 @@ test('the page shows what comes in before it is imported', async (t) => {
   await p.settle(10);
   p.button('Import…').click();
   await p.settle(10);
-  assert.match(p.text('.main'), /Fix · dev, Explore \(Copilot · gpt-6-luna\).*comes in as dev-2.*Left out: hooks.*not found here: the agent tool:qa/s);
+  assert.match(p.text('.main'), /Fix · dev, Explore \(Copilot · gpt-6-luna\).*comes in as dev-2.*Left out: hooks.*Skills.*tidy · you have it already.*Left out: hooks, allowed-tools.*not found here: the agent tool:qa/s);
   p.fill('[data-key="import.source"]', 'user');
   assert.match(p.text('.main'), /dev · new/);
   p.fill('[data-key="import.name"]', 'mine');

@@ -9,6 +9,7 @@ import type { Handlers } from '../hub/messages';
 import type { Draft, WorkflowsApi } from './api';
 import { workflowRequest } from './helper';
 import { importPackage, packWorkflow, readPackage, viewPackage, writePackage, type Package } from './package';
+import { listReady, readReady } from './ready';
 import { listWorkflows, ownWorkflow, saveWorkflow } from './store';
 import { readTeam, setTeamValue } from './team';
 import { SCOPES, TEAM_PLUGIN } from './teamKeys';
@@ -61,6 +62,11 @@ export function workflowsHandlers(ctx: HubContext, home = os.homedir()): Handler
       const [from] = (await vscode.window.showOpenDialog({ canSelectFiles: true, canSelectFolders: true, title: 'Import a workflow', openLabel: 'Import', filters: { Workflow: ['yml'] } })) ?? [];
       if (!from) return undefined;
       read = readPackage(from.fsPath);
+      return viewPackage(places(), read);
+    },
+    'workflows.ready': () => listReady(),
+    'workflows.readReady': ({ id }) => {
+      read = readReady(id);
       return viewPackage(places(), read);
     },
     'workflows.import': (p) => {

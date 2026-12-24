@@ -1,5 +1,5 @@
 import type { AgentInfo } from '../../library/api';
-import type { Draft, SavedWorkflow, TeamSettings, Workflow } from '../../workflows/api';
+import type { Draft, PackageView, ReadyWorkflow, SavedWorkflow, TeamSettings, Workflow } from '../../workflows/api';
 import { leadBrief } from '../../workflows/brief';
 import { cleanWorkflow, emptyWorkflow, findErrors, freeName, missingAgents } from '../../workflows/edit';
 import type { TeamScope } from '../../workflows/teamKeys';
@@ -75,6 +75,7 @@ let saved: SavedWorkflow[] = [];
 let dirs = { projectDir: '', userDir: '' };
 let agents: AgentInfo[] | undefined;
 let teams: TeamSettings[] = [];
+let ready: ReadyWorkflow[] = [];
 let teamTrack = true;
 let scope: TeamScope = 'user';
 let opened: Open[] = [];
@@ -127,7 +128,7 @@ function openWanted(): void {
 }
 
 async function load(): Promise<void> {
-  await together(loadWorkflows(true), loadAgents(), loadSignedIn(), loadTeams(), runs.load());
+  await together(loadWorkflows(true), loadAgents(), loadSignedIn(), loadTeams(), loadReady(), runs.load());
   draw();
   openWanted();
 }
@@ -166,6 +167,10 @@ async function loadAgents(): Promise<void> {
 async function loadTeams(): Promise<void> {
   [teams, teamTrack] = await Promise.all([call('workflows.teamSettings', { scope }), call('workflows.teamTrack')]);
   if ((view === 'team' || view === 'teamSettings') && !teams.length) view = 'all';
+}
+
+async function loadReady(): Promise<void> {
+  ready = await call('workflows.ready');
 }
 
 function restore(d: Draft): Open | undefined {
@@ -356,16 +361,30 @@ function overview(): HTMLElement[] {
     b.append(make('strong', '', w.name || 'No name yet'), make('span', 'dim', w.about), make('span', 'from dim', w.changed ? `${w.from} · Not saved` : w.from));
     cards.append(b);
   }
-  return [
-    cards,
-  ];
+  return [cards, ...readyMade()];
+}
+
+/** Those that come with the extension. A click shows what is in it first. */
+function readyMade(): HTMLElement[] {
+  if (!ready.length) return [];
+  const cards = make('div', 'templates');
+  for (const r of ready) {
+    const b = button('', 'template box', () => void preview(() => call('workflows.readReady', { id: r.id }), true));
+    b.dataset.key = `ready.${r.id}`;
+    b.append(make('strong', '', r.id), make('span', 'dim', r.description), make('span', 'from dim', r.steps.join(' → ')));
+    cards.append(b);
+  }
+  return [make('h3', '', 'Ready-made'), make('p', 'hint', 'Teams that work as they are. Add one, and change it as you like.'), cards];
 }
 
 /** Lets the user choose a folder, and shows what is in it before anything is saved. */
-async function readPackage(): Promise<void> {
-  const found = await attempt('Could not import the workflow', () => call('workflows.readPackage'));
+const readPackage = () => preview(() => call('workflows.readPackage'));
+
+async function preview(read: () => Promise<PackageView | undefined>, ready = false): Promise<void> {
+  const found = await attempt('Could not import the workflow', read);
   if (!found) return;
-  importing = { view: found, name: found.workflow.name, source: 'project' };
+  const { name } = found.workflow;
+  importing = { view: found, name: ready ? freeName(name, names()) : name, source: 'project', ready };
   go('import');
 }
 
@@ -381,6 +400,7 @@ async function runImport(i: Importing): Promise<void> {
 function newWorkflow(): HTMLElement[] {
   const parts = [make('h2', '', 'New workflow'), make('p', 'hint', 'Answer four short questions, or describe it in the chat.'), wizard.view()];
   if (!wizard.first) return parts;
+  parts.splice(1, 0, ...readyMade(), ...(ready.length ? [make('h3', '', 'Make your own')] : []));
   const empty = tool('Start with an empty one in the editor', 'secondary', () => openNew(emptyWorkflow(), 'project', true));
   const about = 'The agent you talk to asks what it needs to know and makes the workflow with you, also with new sub-agents if it needs them.';
   const other = make('section', 'otherWays');

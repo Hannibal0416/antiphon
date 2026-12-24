@@ -11,7 +11,7 @@ import { TeamChoice } from '../../src/workflows/teamChoice';
 import { closeAfter, noAccount, project, until } from '../helpers/live';
 
 /** A project with one workflow. `pick` chooses the answer to each question. */
-function start(t: TestContext, o: { name: string; description: string; task: string; active: boolean }, pick: (ask: Extract<AskView, { kind: 'question' }>) => string) {
+function start(t: TestContext, o: { name: string; description: string; task: string; active: boolean | 'auto' }, pick: (ask: Extract<AskView, { kind: 'question' }>) => string) {
   const cwd = project(t);
   noAccount(cwd);
   const places = { cwd, configDir: path.join(cwd, 'config'), home: path.join(cwd, 'home') };
@@ -19,7 +19,7 @@ function start(t: TestContext, o: { name: string; description: string; task: str
     source: 'project',
     workflow: { ...emptyWorkflow(), name: o.name, description: o.description, steps: [{ id: 'a', kind: 'agents', title: 'Work', instructions: '', members: [newMember('general-purpose', o.task)] }] },
   });
-  let chosen = o.active ? file : undefined;
+  let chosen: string | undefined = o.active === 'auto' ? 'auto' : o.active ? file : undefined;
   const teams = new TeamChoice({ cwd: () => cwd, configDir: () => places.configDir, home: places.home, recall: () => chosen, remember: (f) => (chosen = f) });
   const permissions: string[] = [];
   const c = new Conversation(cwd, async (message) => (permissions.push(message), /save the workflow/.test(message) ? 'yes' : 'no'), agents);
@@ -29,9 +29,14 @@ function start(t: TestContext, o: { name: string; description: string; task: str
   });
   (c as any).config.model = 'sonnet';
   c.team = () => teams.current;
+  c.findTeam = (name) => teams.find(name);
   c.boardFolder = () => cwd;
-  c.workflowTools = new WorkflowHelper({ places: () => places, teams, choose: (f) => (teams.choose(f), c.teamSwitched()), saved: () => c.setupChanged() });
+  c.workflowTools = new WorkflowHelper({ places: () => places, teams, choose: (f) => (teams.choose(f), c.teamSwitched()), useOnce: (workflow, request) => c.useOnce({ workflow, request }), saved: () => c.setupChanged() });
   const log: string[] = [];
+  const seen = { said: '', info: [] as string[], errors: [] as string[] };
+  c.on('assistantText', (text: string) => (seen.said += text));
+  c.on('info', (text: string) => seen.info.push(text));
+  c.on('error', (text: string) => seen.errors.push(text));
   c.on('tool', (call) => log.push(`${call.name} ${call.summary}`));
   c.on('ask', (ask?: AskView) => {
     if (ask?.kind !== 'question') return;
@@ -44,7 +49,7 @@ function start(t: TestContext, o: { name: string; description: string; task: str
     await until(() => !c.busy || enough(), 80_000);
     if (c.busy) await c.interrupt();
   };
-  return { c, cwd, places, teams, log, permissions, say };
+  return { c, cwd, places, teams, log, seen, permissions, say };
 }
 
 describe('workflows', { concurrency: true }, () => {
@@ -71,9 +76,28 @@ describe('workflows', { concurrency: true }, () => {
     assert.equal(x.teams.current?.name, 'compare');
   });
 
+  test('Auto: a workflow that fits is suggested, used after a yes, and Auto stays on', async (t) => {
+    const x = start(t, { name: 'compare', description: 'Compares products, checks every claim, and writes a report', task: 'Research the products, check every claim against its source, and write the report', active: 'auto' }, (ask) => ask.options[0].label);
+    // Said once the workflow was really found, unlike the tool call.
+    const used = () => x.seen.info.some((l) => /^Auto: .* leads compare for this request/.test(l));
+    await x.say('Compare the three most popular note-taking apps for me and write a report on them.', used);
+    assert.ok(used(), [...x.log, ...x.seen.info, ...x.seen.errors].join('\n'));
+    const at = (start: string) => x.log.findIndex((l) => l.startsWith(start));
+    assert.ok(at('ASK') >= 0 && at('ASK') < at('mcp__workflows__use'), 'asks first');
+    assert.equal(x.teams.state.active, 'auto');
+  });
+
+  test('Auto: a small question suggests nothing', async (t) => {
+    const x = start(t, { name: 'compare', description: 'Compares products', task: 'Compare', active: 'auto' }, (ask) => ask.options[0].label);
+    await x.say('What is the difference between let and const in JavaScript?');
+    assert.deepEqual([x.log, x.seen.errors], [[], []]);
+    assert.match(x.seen.said, /const/, 'it did answer');
+  });
+
   test('a small question suggests nothing', async (t) => {
     const x = start(t, { name: 'compare', description: 'Compares products', task: 'Compare', active: false }, (ask) => ask.options[0].label);
     await x.say('What is the difference between let and const in JavaScript?');
-    assert.deepEqual(x.log, []);
+    assert.deepEqual([x.log, x.seen.errors], [[], []]);
+    assert.match(x.seen.said, /const/, 'it did answer');
   });
 });

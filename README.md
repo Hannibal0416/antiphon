@@ -8,9 +8,11 @@
 
 ## Build a team of agents
 
-A workflow says which agent does which step, and where it waits for your approval. Answer four questions to make one, for example: one agent plans, you approve, a second builds, and Copilot reviews. Then give it work. It can run in the background, in its own copy of the project.
+A workflow says which agent does which step, and where it waits for your approval. Four come ready-made: build a feature from a spec, fix a bug, review a change, and refactor safely. Or answer four questions to make one, for example: one agent plans, you approve, a second builds, and Copilot reviews. Then give it work. It can run in the background, in its own copy of the project.
 
 ![Making a workflow, giving it work, approving the plan, and seeing the result](docs/images/workflow.gif)
+
+**Assistants** answer questions about the project and remember what they learn. The agent you talk to asks them by itself when one fits. Six come ready-made too, such as one that shows newcomers around, one that keeps what you want remembered, and one that says how your workflows are doing. See [everything that is ready-made](ready-made/README.md).
 
 If you like, each request is also a card that moves over the board by itself.
 

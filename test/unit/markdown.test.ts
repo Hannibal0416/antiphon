@@ -15,6 +15,7 @@ test('formats text, tables and code', () => {
 test('links to files and the web', () => {
   has('`src/a.ts:4`', 'data-file="src/a.ts:4"');
   has('[f](src/b.ts#L2)', 'data-file="src/b.ts#L2"');
+  has('[f](file:///p/b.ts#L2)', 'href="#" data-file="file:///p/b.ts#L2"');
   has('`npm run x`', '<code>npm run x</code>');
   has('https://x.io', 'href="https://x.io"');
   hasNot('main.py', 'http://main.py');

@@ -1,0 +1,91 @@
+schema_version: "1.0"
+workflow:
+  id: spec-driven
+  description: Builds a feature from a written spec that you approve first, with small tasks, code review and tests
+  track_on_board: true
+provides:
+  agents:
+    - name: spec-writer
+      file: agents/spec-writer.md
+      description: Writes the spec of a feature and splits it into small tasks
+    - name: spec-reviewer
+      file: agents/spec-reviewer.md
+      description: Checks the spec before anything is built
+    - name: developer
+      file: agents/developer.md
+      description: Makes one change, with the test first
+    - name: code-reviewer
+      file: agents/code-reviewer.md
+      description: Reviews a change for real problems
+    - name: tester
+      file: agents/tester.md
+      description: Tests whether it does what was agreed
+  skills:
+    - name: simple-design
+      file: skills/simple-design/SKILL.md
+      description: How to split code into parts that are easy to use and change
+    - name: test-first
+      file: skills/test-first/SKILL.md
+      description: How to write tests that prove something, before the code
+lead:
+  instructions: |-
+    The spec is the agreement that everybody works from. It is kept in the project in `antiphon/specs/<name>/`, as `spec.md` and `tasks.md`. Choose a short name for the feature, such as `discount-codes`, unless the user gave one. If the folder is there already, ask whether to go on with it or to choose another name.
+
+    Before the first step, make sure you know what the user wants to achieve, for whom, and how they will see that it works. Look into the project first, then ask only what it doesn't answer, one question at a time, with your suggestion. If the request is really several features that work without each other, suggest which one to start with.
+
+    Tell every agent the folder, and have it read the files there instead of repeating them in the brief. If something turns out wrong or missing in the spec while the team builds, have the spec changed first, and tell the user what changes. A change of what was approved needs their yes.
+
+    This is for features and bigger changes. For a change of a few lines, say that it doesn't need this and offer to do it directly. Don't commit or push, unless the user asks for it.
+steps:
+  - id: spec
+    title: Write the spec
+    instructions: If this step comes again, pass on the findings or what the user said, and have only that changed. After it, ask the user the open questions that only they can answer, and have the answers put into the spec.
+    agents:
+      - agent: spec-writer
+        task: Write `spec.md` for what the user asked for. Don't write `tasks.md` yet.
+  - id: spec-review
+    title: Review the spec
+    agents:
+      - agent: spec-reviewer
+        task: Check `spec.md` against what the user asked for and against the project.
+    repeat:
+      from: spec
+      max_rounds: 3
+  - id: approve
+    type: gate
+    title: You approve the spec
+    message: Say in a few sentences what will be built, what will not, and which decisions matter most. Name the file, so the user can read it.
+    repeat:
+      from: spec
+      max_rounds: 3
+  - id: plan
+    title: Plan the tasks
+    agents:
+      - agent: spec-writer
+        task: Write `tasks.md` from the approved `spec.md`. Leave the spec as it is; if a decision is missing in it, report that.
+  - id: build
+    title: Build
+    instructions: |-
+      Go through the groups in `tasks.md` in order. Start one developer for each task: those of one group at the same time, at most three, and the next group when all of them have reported. Tell each one the number of its task, and that it may change only the files of that task and must not touch `tasks.md`. When a task is done and its checks pass, tick it in `tasks.md` yourself.
+
+      If this step comes again, start developers only for the findings, and never two for the same file at the same time.
+    agents:
+      - agent: developer
+        task: Read `spec.md`, then do your task from `tasks.md`.
+  - id: code-review
+    title: Review the code
+    instructions: Only what must or should be fixed goes back. Mention small things at the end.
+    agents:
+      - agent: code-reviewer
+        task: Review the whole change against `spec.md` and `tasks.md`. Also check that the parts fit together.
+    repeat:
+      from: build
+      max_rounds: 3
+  - id: test
+    title: Test
+    agents:
+      - agent: tester
+        task: Check every scenario in `spec.md`, and write a test for each one without one.
+    repeat:
+      from: build
+      max_rounds: 3

@@ -7,6 +7,8 @@ import { nameOf } from '../otherAgents';
 import { select, textArea } from './parts';
 import { agentKey, runModel } from '../steps/model';
 import { StepsPicture } from '../steps/picture';
+import { span } from '../../../runs/status';
+import { reportView, words } from './report';
 
 export const STATES: Record<RunState, string> = {
   queued: 'In line',
@@ -19,6 +21,8 @@ export const STATES: Record<RunState, string> = {
 };
 const AGENT_STATES: Record<RunAgent['status'], string> = { running: 'Working', completed: 'Done', failed: 'Failed', stopped: 'Stopped' };
 
+type Part = 'report' | 'steps' | 'agents' | 'plan' | 'files';
+
 /** Every request that workflows work on or worked on, with filters. */
 export class Runs {
   private list: ListedRun[] = [];
@@ -26,6 +30,8 @@ export class Runs {
   private workflow = '';
   private everywhere = false;
   private readonly opened = new Set<string>();
+  /** The part of a run that the user chose to see. */
+  private readonly part = new Map<string, Part>();
   /** Replies that were not sent yet, by run or question. */
   private readonly typed = new Map<string, string>();
   private readonly ticked = new Set<string>();
@@ -92,48 +98,102 @@ export class Runs {
     const about = [r.workflow, r.background && 'in the background', r.auto && 'started by a connector', stepText(r), whenText(r)].filter(Boolean).join(' · ');
     const top = head(r.title, about, [this.badge(r)]);
     el.append(this.actions(r));
-    if (r.steps.length) {
-      const model = runModel(r, { lead: nameOf(r.agent, ''), now: STATES[r.state], agent: agentState, opens: (a) => !!r.inMap || !!a?.report });
-      el.append(this.picture.show(model, (key) => void this.openAgent(r, r.agents.find((a) => agentKey(a) === key))));
-    }
+    // What needs the user is above the parts, so that none of them hides it.
     if (r.talk) el.append(...this.talk(r, r.talk));
     if (r.problem) el.append(make('p', 'note error', r.problem));
     if (r.copy) el.append(...this.copy(r));
-    const section = (title: string, ...content: HTMLElement[]) => el.append(make('h3', '', title), ...content);
-    if (r.request.trim() !== r.title) section('Request', make('p', 'runWords', r.request));
-    if (r.agents.length) {
-      const list = make('div', 'runAgents');
-      for (const a of r.agents) {
-        const d = make(a.report ? 'details' : 'div', 'runAgent');
-        const key = keyOf(r, a);
-        d.dataset.agent = key;
-        if (d instanceof HTMLDetailsElement) {
-          // The list is drawn again while the run goes on.
-          d.open = this.opened.has(key);
-          d.addEventListener('toggle', () => (d.open ? this.opened.add(key) : this.opened.delete(key)));
-        }
-        const line = make(a.report ? 'summary' : 'div', '');
-        const who = [a.name.split(':').at(-1) || 'Agent', a.by && `with ${a.by}`].filter(Boolean).join(' ');
-        line.append(make('strong', '', who), make('span', '', ` ${a.title}`), make('span', 'dim', ` · ${agentState(a)}`));
-        d.append(line);
-        if (a.report) d.append(make('p', 'runWords', a.report));
-        list.append(d);
+    const parts = this.parts(r);
+    if (parts.length) {
+      const now = parts.find((p) => p.id === this.part.get(r.id)) ?? parts[0];
+      const bar = make('div', 'parts');
+      for (const p of parts) {
+        const b = this.button(p.label, 'part', `part.${p.id}.${r.id}`, () => this.set(() => this.part.set(r.id, p.id)));
+        b.setAttribute('aria-pressed', String(p === now));
+        bar.append(b);
       }
-      section('Agents', list);
+      const body = make('div', 'runPart');
+      body.append(...now.show());
+      el.append(bar, body);
     }
-    if (r.plan) section('Plan', make('p', 'runWords', r.plan));
-    if (r.summary) section('Result', make('p', 'runWords', r.summary));
-    if (r.files?.length) {
-      const files = make('ul', 'runFiles');
-      for (const f of r.files) {
-        const path = f.path.startsWith('/') ? f.path : `${r.cwd ?? r.folder}/${f.path}`;
-        const li = make('li', '');
-        li.append(this.button(f.path, 'link', `file.${r.id}.${f.path}`, () => void attempt('Could not open the file', () => call('hub.openFile', { path }))), make('span', 'dim', f.made ? ' new' : ''));
-        files.append(li);
-      }
-      section('Files', files);
-    }
+    el.addEventListener('click', (e) => this.clicked(r, e));
     return [top, el];
+  }
+
+  /** Only those that have something in them. The first one is shown until the user chooses, so a run that gets done shows its report. */
+  private parts(r: ListedRun): { id: Part; label: string; show(): HTMLElement[] }[] {
+    const parts: { id: Part; label: string; show(): HTMLElement[] }[] = [];
+    if (r.state === 'done') parts.push({ id: 'report', label: 'Report', show: () => reportView(r, (path) => this.fileLink(r, path)) });
+    const said = r.state !== 'done' && !r.talk && r.summary;
+    if (r.steps.length || said) parts.push({ id: 'steps', label: 'Steps', show: () => [...(r.steps.length ? [this.steps(r)] : []), ...(said ? [make('h3', '', 'What the lead said last'), words(said)] : [])] });
+    if (r.agents.length) parts.push({ id: 'agents', label: `Agents (${r.agents.length})`, show: () => [this.agents(r)] });
+    const request = r.request.trim() !== r.title;
+    if (request || r.plan) {
+      parts.push({
+        id: 'plan', label: request && r.plan ? 'Request and plan' : request ? 'Request' : 'Plan',
+        show: () => [...(request ? [make('h3', '', 'Request'), make('p', 'runWords', r.request)] : []), ...(r.plan ? [make('h3', '', 'Plan'), words(r.plan)] : [])],
+      });
+    }
+    if (r.files?.length) parts.push({ id: 'files', label: 'Files', show: () => this.files(r, r.files!) });
+    return parts;
+  }
+
+  private steps(r: ListedRun): HTMLElement {
+    const model = runModel(r, { lead: nameOf(r.agent, ''), now: STATES[r.state], agent: agentState, opens: (a) => !!r.inMap || !!a?.report });
+    return this.picture.show(model, (key) => void this.openAgent(r, r.agents.find((a) => agentKey(a) === key)));
+  }
+
+  private agents(r: ListedRun): HTMLElement {
+    const list = make('div', 'runAgents');
+    for (const a of r.agents) {
+      const d = make(a.report ? 'details' : 'div', 'runAgent');
+      const key = keyOf(r, a);
+      d.dataset.agent = key;
+      if (d instanceof HTMLDetailsElement) {
+        // The list is drawn again while the run goes on.
+        d.open = this.opened.has(key);
+        d.addEventListener('toggle', () => (d.open ? this.opened.add(key) : this.opened.delete(key)));
+      }
+      const line = make(a.report ? 'summary' : 'div', '');
+      const who = [a.name.split(':').at(-1) || 'Agent', a.by && `with ${a.by}`].filter(Boolean).join(' ');
+      line.append(make('strong', '', who), make('span', '', ` ${a.title}`), make('span', 'dim', ` · ${agentState(a)}`));
+      d.append(line);
+      if (a.report) d.append(words(a.report));
+      list.append(d);
+    }
+    return list;
+  }
+
+  private files(r: ListedRun, files: NonNullable<ListedRun['files']>): HTMLElement[] {
+    const list = make('ul', 'runFiles');
+    for (const f of files) {
+      const li = make('li', '');
+      li.append(f.gone ? make('span', '', f.path) : this.fileLink(r, f.path), make('span', 'dim', f.gone ? ' deleted' : f.made ? ' new' : ''));
+      list.append(li);
+    }
+    return [make('p', 'hint', r.allFiles ? 'Everything that changed in the folder while this ran, also what you or others changed at the same time. Files that git ignores are left out.' : 'These were changed with an edit tool. Agents can also write files with a command, and those are not listed here.'), list];
+  }
+
+  private fileLink(r: ListedRun, path: string): HTMLElement {
+    return this.button(path, 'link', `file.${r.id}.${path}`, () => void this.openFile(r, path));
+  }
+
+  private async openFile(r: ListedRun, path: string): Promise<void> {
+    // Its folder may be another one than the one that is open.
+    const full = /^(?:\/|~|file:)/.test(path) ? path : `${r.cwd ?? r.folder}/${path}`;
+    await attempt('Could not open the file', () => call('hub.openFile', { path: full }));
+  }
+
+  /** On something in the words of an agent. */
+  private clicked(r: ListedRun, e: MouseEvent): void {
+    const target = e.target as HTMLElement;
+    const copy = target.closest('.copy');
+    if (copy) return void navigator.clipboard.writeText(copy.closest('.code')?.querySelector('pre')?.textContent ?? '');
+    const link = target.closest('a');
+    if (!link) return;
+    e.preventDefault();
+    const { file } = link.dataset;
+    if (file !== undefined) void this.openFile(r, file);
+    else void attempt('Could not open the link', () => call('hub.openUrl', { url: link.href }));
   }
 
   /** In the agent map next to it, or what it reported if the map has forgotten it. */
@@ -142,6 +202,7 @@ export class Runs {
     if (!a?.report) return;
     const key = keyOf(r, a);
     this.opened.add(key);
+    this.part.set(r.id, 'agents');
     this.draw();
     document.querySelector(`[data-agent="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'nearest' });
   }
@@ -149,7 +210,7 @@ export class Runs {
   /** What a run in the background says and asks, and a way to answer. */
   private talk(r: ListedRun, t: NonNullable<ListedRun['talk']>): HTMLElement[] {
     const parts: HTMLElement[] = [];
-    if (t.said) parts.push(make('h3', '', 'The lead says'), make('p', 'runWords', t.said));
+    if (t.said) parts.push(make('h3', '', 'The lead says'), words(t.said));
     if (t.now.length && !t.ask) parts.push(make('h3', '', 'Now'), make('p', 'runWords dim', t.now.join('\n')));
     const { ask } = t;
     if (!ask) {
@@ -290,11 +351,6 @@ function whenText(r: ListedRun): string {
   const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
   const day = d.toDateString() === new Date().toDateString() ? 'Today' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
   return `${day} ${time}`;
-}
-
-function span(ms: number): string {
-  const s = Math.max(1, Math.round(ms / 1000));
-  return s < 60 ? `${s} s` : `${Math.round(s / 60)} min`;
 }
 
 const PLACES: Record<Where, string> = { copy: 'In the background, in its own copy', project: 'In the background, in the project folder', chat: 'In the chat' };
