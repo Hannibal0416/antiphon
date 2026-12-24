@@ -2,6 +2,8 @@ src/**
 test/**
 out/**
 .vscode/**
+# Other extensions put files there, with paths of this computer
+.github/**
 esbuild.mjs
 scripts/**
 tsconfig*.json
