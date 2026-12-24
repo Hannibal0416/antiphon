@@ -1,5 +1,5 @@
 // Makes the moving pictures of the README from Antiphon's real pages, with invented content.
-//   npm run build && node scripts/gifs/make.mjs [talk|workflow|agents|team|board]
+//   npm run build && node scripts/gifs/make.mjs [talk|workflow|screen|agents|team|board]
 // Needs Google Chrome and ffmpeg. Nothing of the user's screen, projects or accounts is in them.
 import { execFileSync, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -9,7 +9,7 @@ import * as path from 'node:path';
 import * as esbuild from 'esbuild';
 
 const root = path.resolve(import.meta.dirname, '../..');
-const names = process.argv[2] ? [process.argv[2]] : ['talk', 'workflow', 'agents', 'team', 'board'];
+const names = process.argv[2] ? [process.argv[2]] : ['talk', 'workflow', 'screen', 'agents', 'team', 'board'];
 const [HEIGHT, STEP] = [700, 100];
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'antiphon-gifs-'));
 process.on('exit', () => fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));

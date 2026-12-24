@@ -87,6 +87,45 @@ const scenes = {
     await wait(2600);
   },
 
+  async screen() {
+    const page = (fixed) => {
+      $('#tab').textContent = 'Shop, in the browser';
+      $('#code').innerHTML = `<div class="shop"><h1>Your cart</h1><p><span>2 × Blue mug</span><b>$18.00</b></p><p><span>1 × Tea pot</span><b>$24.00</b></p><p class="sum"><span>Total</span><b>$42.00</b></p><button class="${fixed ? '' : 'cutOff'}">Continue to payment</button></div>`;
+    };
+    page(false);
+    const m = meta('claude', 'Claude', 'Opus 5.6');
+    m.meta.permissionMode = 'acceptEdits'; // it edits without asking here
+    post(m, { type: 'agents', items: AGENTS }, { type: 'teams', items: [] });
+    state('listening');
+    caption('', 'Let your agent see what you see');
+    await wait(1500);
+    caption('You say', '“Share this window.”');
+    await wait(1500);
+    const label = 'Code: shop';
+    post({ type: 'user', text: 'Share this window.', id: 's1' }, { type: 'sent', id: 's1' }, { type: 'sharing', label }, { type: 'info', text: `Sharing ${label}. Claude gets a picture of it with your messages whenever it has changed. The pictures are sent to Claude and stay in the conversation.` });
+    caption('', 'A red bar shows what it can see, until you stop');
+    await wait(2600);
+    await point('.shop button');
+    await say('Why is this button cut off?');
+    post({ type: 'info', text: `🖥 Picture sent: ${label}` });
+    await wait(600);
+    caption('', 'It gets a picture, and where your mouse points');
+    await wait(1900);
+    await answer('Claude', 'The button is 120 pixels wide, too narrow for “Continue to payment”. Shall I let it grow with its text?');
+    await wait(1300);
+    await say('Yes.');
+    post({ type: 'tool', id: 't1', name: 'Edit', summary: 'src/cart.css', title: '' });
+    await wait(700);
+    post({ type: 'toolResult', id: 't1', text: '', isError: false, file: 'src/cart.css', diff: ['  .pay {', '-   width: 120px;', '+   min-width: 120px;', '  }'] });
+    page(true);
+    await wait(500);
+    await answer('Claude', 'Done. The whole text fits now.');
+    state('listening');
+    await wait(1200);
+    await click('#stopSharing', () => (post({ type: 'sharing' }, { type: 'info', text: 'Stopped sharing your screen.' }), caption('', 'Stop with a click, or say “stop sharing”')));
+    await wait(2600);
+  },
+
   async agents() {
     code(FIXED);
     post(meta('claude', 'Claude', 'Opus 5.6'), { type: 'agents', items: AGENTS }, { type: 'teams', items: [] }, { type: 'history', role: 'user', text: 'Fix the total in the cart.', id: 'h1' }, { type: 'history', role: 'assistant', text: 'Fixed. The total now counts every piece, and all three tests pass.', id: 'h2' });

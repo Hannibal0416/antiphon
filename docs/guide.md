@@ -339,6 +339,8 @@ Changed agents, skills, commands, hooks and workflows count from your next messa
 
 Click the screen button, or say *"share my screen"* or *"share this window"*. Then talk about what you see: "why is this button cut off?"
 
+![Sharing the window, pointing at a button that is cut off, and asking why](images/screen.gif)
+
 - **What Claude gets:** a picture with each message, taken as you finish talking. It isn't video, and Claude doesn't see anything between messages. If nothing has changed, no new picture is sent.
 - **What you can share:** the VS Code window, another app's window, or a whole screen. Sharing one window never shows other windows. A whole screen shows everything on it, including notifications.
 - **Pointing:** Claude is told where your mouse is, so you can point at something and ask "what's this?".

@@ -14,10 +14,16 @@
   #tab { display: inline-block; padding: 9px 16px; border-top: 2px solid #0078d4; background: #1f1f1f; }
   #tabs { background: #181818; border-bottom: 1px solid #2b2b2b; }
   #code { margin: 0; padding: 14px 0; font: 13px/21px Menlo, monospace; white-space: pre; }
-  #code div { padding: 0 16px 0 0; }
-  #code div::before { content: attr(data-n); display: inline-block; width: 46px; padding-right: 18px; text-align: right; color: #6e7681; }
+  #code > div:not(.shop) { padding: 0 16px 0 0; }
+  #code > div:not(.shop)::before { content: attr(data-n); display: inline-block; width: 46px; padding-right: 18px; text-align: right; color: #6e7681; }
   #code .new { background: #9bb95533; }
   #code .old { background: #ff000033; }
+  .shop { width: 400px; margin: 40px auto; padding: 26px 30px; border-radius: 10px; background: #fff; color: #222; font: 15px/1.5 -apple-system, sans-serif; white-space: normal; }
+  .shop h1 { margin: 0 0 14px; font-size: 22px; }
+  .shop p { display: flex; justify-content: space-between; margin: 0; padding: 9px 0; border-bottom: 1px solid #e5e5e5; }
+  .shop .sum { border: 0; font-size: 17px; }
+  .shop button { margin-top: 14px; padding: 11px 18px; border: 0; border-radius: 6px; background: #1a7f4b; color: #fff; font-size: 15px; font-weight: 600; white-space: nowrap; }
+  .shop .cutOff { width: 120px; overflow: hidden; }
   iframe { width: 100%; height: 100%; border: 0; background: #181818; }
   #caption { display: flex; align-items: center; justify-content: center; gap: 12px; border-top: 1px solid #2b2b2b; background: #10151c; color: #f0f0f0; font-size: 19px; }
   #caption b { padding: 3px 10px; border-radius: 12px; background: #0078d4; font-size: 14px; }

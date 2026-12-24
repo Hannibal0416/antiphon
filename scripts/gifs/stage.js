@@ -33,14 +33,9 @@ function caption(who, text = '') {
   $('#caption span').textContent = text;
 }
 
-/** Moves the mouse to it and clicks. `then` runs with the click, for a caption that fits what comes up. */
-async function click(find, then = () => {}) {
-  const el = typeof find === 'string' ? (/^[#[]/.test(find) ? inPage(find) : buttonOf(find)) : find();
-  if (!el) throw new Error(`nothing to click: ${find}`);
-  el.scrollIntoView({ block: 'nearest' });
+/** Moves the mouse to it. */
+async function move(to) {
   const mouse = $('#mouse');
-  const [f, r] = [frame.getBoundingClientRect(), el.getBoundingClientRect()];
-  const to = { x: f.x + r.x + Math.min(r.width / 2, 90), y: f.y + r.y + r.height / 2 };
   const from = { x: mouse.offsetLeft || parseFloat(mouse.style.left) || 560, y: parseFloat(mouse.style.top) || 420 };
   mouse.style.display = 'block';
   for (let i = 1; i <= 6; i++) {
@@ -49,6 +44,23 @@ async function click(find, then = () => {}) {
     mouse.style.top = `${from.y + (to.y - from.y) * k}px`;
     await wait(100);
   }
+}
+
+/** Points at something next to the page of the extension. */
+async function point(selector) {
+  const r = $(selector).getBoundingClientRect();
+  await move({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
+}
+
+/** Moves the mouse to it and clicks. `then` runs with the click, for a caption that fits what comes up. */
+async function click(find, then = () => {}) {
+  const el = typeof find === 'string' ? (/^[#[]/.test(find) ? inPage(find) : buttonOf(find)) : find();
+  if (!el) throw new Error(`nothing to click: ${find}`);
+  el.scrollIntoView({ block: 'nearest' });
+  const mouse = $('#mouse');
+  const [f, r] = [frame.getBoundingClientRect(), el.getBoundingClientRect()];
+  const to = { x: f.x + r.x + Math.min(r.width / 2, 90), y: f.y + r.y + r.height / 2 };
+  await move(to);
   mouse.classList.add('down');
   await wait(200);
   mouse.classList.remove('down');

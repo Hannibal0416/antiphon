@@ -21,7 +21,8 @@
     "agent",
     "claude",
     "copilot",
-    "speech"
+    "speech",
+    "screen sharing"
   ],
   "engines": {
     "vscode": "^1.106.0"
@@ -323,6 +324,18 @@
             },
             "completionEvents": [
               "onCommand:antiphon.start"
+            ]
+          },
+          {
+            "id": "screen",
+            "title": "Share your screen",
+            "description": "Say “share this window” or “share my screen”, then point at something and ask about it. The agent gets a picture with your messages until you say “stop sharing”. macOS asks for your permission the first time.\n\n[Share a Window or Your Screen](command:antiphon.shareScreen)",
+            "media": {
+              "image": "docs/images/screen.gif",
+              "altText": "Sharing the window, pointing at a button that is cut off, and asking why"
+            },
+            "completionEvents": [
+              "onCommand:antiphon.shareScreen"
             ]
           },
           {

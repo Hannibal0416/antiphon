@@ -16,12 +16,20 @@ If you like, each request is also a card that moves over the board by itself.
 
 ![A card moving over the board while the team works](docs/images/board.gif)
 
+## Share your screen
+
+Say “share this window” or “share my screen”, or click the screen button to pick any window. Then point with your mouse and ask: “Why is this button cut off?”
+
+![Sharing the window, pointing at a button that is cut off, and asking why](docs/images/screen.gif)
+
+Your agent gets a picture with each message if something has changed, not a video. A red bar shows what it can see, until you say “stop sharing”.
+
 ## What it does
 
 - **Hands-free:** just talk, and talk again to interrupt. Say “yes” or “no” when the agent wants to change a file or run a command.
 - **Your own agents:** it runs the programs you have installed and signed in to, and switches between them.
 - **Everything visible:** replies, commands with their output, and a diff of each edit.
-- **Show it what you mean:** the open file, your selection, pictures, a window or your whole screen.
+- **Show it what you mean:** the open file, your selection, pictures and screenshots, or [your screen](#share-your-screen).
 - **Several chats at once,** as tabs in the editor.
 - **Teams of agents:** workflows whose steps are done by different agents, on a board and an agent map.
 - **Work from outside:** new GitHub issues and Slack messages arrive in an inbox. Nothing is posted to Slack without your approval.
