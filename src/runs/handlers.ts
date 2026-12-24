@@ -1,0 +1,84 @@
+import type { HubContext } from '../hub/context';
+import type { Handlers } from '../hub/messages';
+import type { ListedRun, Run, RunsApi, Where } from './api';
+
+/** Where a workflow was started last. */
+export const LAST_PLACE = 'runs.where';
+
+export function runsHandlers(ctx: HubContext): Handlers<RunsApi> {
+  const { store, copies, background, inChat, end, open, resume, start } = ctx.runs;
+  const list = () => {
+    const b = background();
+    const inMap = new Set(b?.shown().map((r) => r.id));
+    return store.list(ctx.cwd(), (id) => inChat(id) || !!b?.has(id)).map((r): ListedRun => ({ ...r, ...(b?.has(r.id) && { talk: b.talk(r.id) }), ...((inMap.has(r.id) || inChat(r.id)) && { inMap: true }) }));
+  };
+  const find = (id: string): ListedRun => {
+    const run = list().find((r) => r.id === id);
+    if (!run) throw new Error('it is no longer in the list');
+    if (run.live === 'elsewhere') throw new Error('it runs in another VS Code window. Go there to change it');
+    return run;
+  };
+  const plain = ({ live: _live, thisProject: _here, talk: _talk, inMap: _map, ...run }: ListedRun): Run => run;
+  const behind = () => {
+    const b = background();
+    if (!b) throw new Error('open a folder first');
+    return b;
+  };
+  const copyOf = (id: string) => {
+    const run = find(id);
+    if (!run.copy) throw new Error('it has no copy of the project');
+    return { run, copy: run.copy };
+  };
+  return {
+    'runs.list': list,
+    'runs.places': async () => {
+      const copy = !!background() && (await copies.possible(ctx.cwd()));
+      const last = ctx.recall<Where>(LAST_PLACE) ?? 'copy';
+      return { copy, last: !background() || (last === 'copy' && !copy) ? 'chat' : last };
+    },
+    'runs.start': async ({ workflow, request, where }) => {
+      if (!request.trim()) throw new Error('say what to work on');
+      await start(workflow, request.trim(), where);
+      ctx.remember(LAST_PLACE, where);
+    },
+    'runs.open': async ({ id }) => {
+      if (background()?.has(id)) await behind().release(id);
+      await open(plain(find(id)));
+    },
+    'runs.showAgent': ({ id, agent }) => ctx.runs.showAgent(id, agent),
+    'runs.resume': ({ id }) => {
+      const run = find(id);
+      if (run.live) throw new Error('it is still running');
+      // It may be open in the chat by now.
+      return run.background && !inChat(id) ? behind().resume(plain(run)) : resume(plain(run));
+    },
+    'runs.end': async ({ id, how }) => {
+      if (how !== 'suspended' && how !== 'aborted') throw new Error('unknown state');
+      const run = find(id);
+      if (background()?.has(id)) await behind().end(id, how);
+      // Also one that is suspended, but whose conversation is still open.
+      else if (run.live || inChat(id)) await end(id, how);
+      else store.save({ ...plain(run), state: how, updated: Date.now() });
+    },
+    'runs.answer': ({ id, ask, answer }) => behind().answer(id, ask, answer),
+    'runs.say': ({ id, text }) => behind().say(id, text),
+    'runs.bring': async ({ id }) => {
+      const { run, copy } = copyOf(id);
+      if (run.state === 'working') throw new Error('it is still working. Wait until it has finished, or suspend it');
+      const brought = await copies.bring(copy);
+      if (brought.files) store.save({ ...plain(find(id)), copy: brought.copy });
+      ctx.runs.brought(id, brought.copy);
+      return brought.files;
+    },
+    'runs.openCopy': ({ id }) => ctx.openFolder(copyOf(id).run.cwd ?? copyOf(id).copy.root),
+    'runs.delete': async ({ ids }) => {
+      for (const run of list()) {
+        if (!ids.includes(run.id) || run.live) continue;
+        if (run.copy && inChat(run.id)) throw new Error(`“${run.title}” is open in the chat. Open another conversation there first`);
+        // First, so that it isn't forgotten if that fails.
+        if (run.copy) await copies.remove(run.copy);
+        store.delete(run.id);
+      }
+    },
+  };
+}

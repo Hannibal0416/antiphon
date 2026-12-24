@@ -1,0 +1,33 @@
+import type { TeamItem } from '../workflows/api';
+import type { BackgroundRun, EarlierTasks, CacheInfo, ContextInfo, SessionMeta, TaskInfo, UsageInfo, VoiceState } from '../types';
+
+/** What the extension last told the page. */
+export const ui = {
+  active: false,
+  state: 'off' as VoiceState,
+  muted: false,
+  replyMode: 'voice',
+  /** The open file and selection go along with each message. */
+  shareEditor: true,
+  meta: {
+    agent: { id: 'claude', name: 'Claude', can: { teams: true, tools: true, rewind: true, fork: true, background: true, stopTasks: true, claudePanel: true } },
+    model: '', modelLabel: 'Default model', effort: '', permissionMode: 'ask', micMode: 'handsFree',
+  } as SessionMeta,
+  cache: undefined as CacheInfo | undefined,
+  context: undefined as ContextInfo | undefined,
+  usage: undefined as UsageInfo | undefined,
+  /** The agents that are signed in. */
+  agents: [] as { id: string; name: string }[],
+  /** Workflows that can be the team, and the file of the one in use. */
+  teams: [] as TeamItem[],
+  team: undefined as string | undefined,
+  /** Subagents and background tasks, oldest first. */
+  tasks: [] as TaskInfo[],
+  /** Those of the agents and accounts the user talked to before. */
+  earlier: [] as EarlierTasks[],
+  /** Workflows in the background. */
+  background: [] as BackgroundRun[],
+};
+
+/** Claude is doing something that can be stopped. */
+export const busy = () => ui.state === 'thinking' || ui.state === 'speaking' || ui.state === 'waiting';

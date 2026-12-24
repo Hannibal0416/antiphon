@@ -1,0 +1,113 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createInterface } from 'node:readline';
+
+export interface Command {
+  file: string;
+  args: string[];
+  env: NodeJS.ProcessEnv;
+}
+
+export interface Handlers {
+  /** The agent wants an answer. */
+  request(method: string, params: unknown): Promise<unknown>;
+  notified(method: string, params: unknown): void;
+  /** The program has exited. */
+  closed(): void;
+}
+
+export class RpcError extends Error {
+  constructor(
+    message: string,
+    readonly code: number,
+  ) {
+    super(message);
+  }
+}
+
+const NO_SUCH_METHOD = -32601;
+
+/** A running agent that speaks JSON-RPC, one message per line, over its standard input and output. */
+export class Connection {
+  private child: ChildProcess | undefined;
+  private nextId = 1;
+  private readonly waiting = new Map<number, { resolve: (v: never) => void; reject: (e: Error) => void }>();
+  private exited: Promise<void> = Promise.resolve();
+  /** The end of what it printed for people, in case it fails. */
+  private complaints = '';
+
+  constructor(private readonly handlers: Handlers) {}
+
+  /** Rejects if the program can't be started, e.g. because it isn't installed. */
+  async open({ file, args, env }: Command, cwd: string): Promise<void> {
+    const child = spawn(file, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+    this.child = child;
+    await new Promise<void>((resolve, reject) => child.once('spawn', resolve).once('error', reject));
+    child.on('error', () => {});
+    child.stdin!.on('error', () => {}); // it may exit while we write
+    child.stderr!.on('data', (d: Buffer) => (this.complaints = (this.complaints + d).slice(-2000)));
+    createInterface({ input: child.stdout! }).on('line', (line) => this.received(line));
+    this.exited = new Promise((resolve) =>
+      child.once('close', () => {
+        const why = this.complaints.trim().split('\n').pop();
+        for (const w of this.waiting.values()) w.reject(new Error(why || 'it stopped unexpectedly'));
+        this.waiting.clear();
+        this.child = undefined;
+        this.handlers.closed();
+        resolve();
+      }),
+    );
+  }
+
+  request<T>(method: string, params: unknown): Promise<T> {
+    if (!this.child) return Promise.reject(new Error('it is not running'));
+    const id = this.nextId++;
+    return new Promise<T>((resolve, reject) => {
+      this.waiting.set(id, { resolve, reject });
+      this.write({ id, method, params });
+    });
+  }
+
+  notify(method: string, params: unknown): void {
+    this.write({ method, params });
+  }
+
+  /** Lets it finish saving, and stops it if that takes too long. */
+  close(): Promise<void> {
+    const { child } = this;
+    if (child) {
+      child.stdin!.end();
+      const timer = setTimeout(() => child.kill(), 3000);
+      child.once('close', () => clearTimeout(timer));
+    }
+    return this.exited;
+  }
+
+  private write(message: object): void {
+    const input = this.child?.stdin;
+    if (input?.writable) input.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+  }
+
+  private received(line: string): void {
+    let m: { id?: number; method?: string; params?: unknown; result?: unknown; error?: { code: number; message: string } };
+    try {
+      m = JSON.parse(line);
+    } catch {
+      return; // not part of the protocol
+    }
+    if (m.method !== undefined) {
+      if (m.id === undefined) return this.handlers.notified(m.method, m.params);
+      const { id } = m;
+      this.handlers.request(m.method, m.params).then(
+        (result) => this.write({ id, result }),
+        (err: Error) => this.write({ id, error: { code: err instanceof RpcError ? err.code : -32603, message: err.message } }),
+      );
+      return;
+    }
+    const w = this.waiting.get(m.id!);
+    this.waiting.delete(m.id!);
+    if (m.error) w?.reject(new RpcError(m.error.message, m.error.code));
+    else w?.resolve(m.result as never);
+  }
+}
+
+export const unknownMethod = (method: string) => new RpcError(`${method} is not supported`, NO_SUCH_METHOD);

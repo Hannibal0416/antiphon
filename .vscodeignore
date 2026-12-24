@@ -1,0 +1,18 @@
+src/**
+test/**
+out/**
+.vscode/**
+esbuild.mjs
+scripts/**
+tsconfig*.json
+**/*.map
+# Nothing in it is needed: what the extension uses is in dist/, and Anthropic's Agent SDK comes from npm.
+node_modules/**
+native/**
+# Notes for whoever develops it
+PLAN.md
+TODO.txt
+DONE-REPORT.md
+.gitignore
+# The PNG is made from it
+media/logo.svg

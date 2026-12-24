@@ -1,0 +1,25 @@
+import * as fs from 'node:fs';
+import * as vscode from 'vscode';
+import { diffReviewTests } from './diffReview';
+import { agentFilesTests, extensionTests } from './extension';
+import { rewindTests } from './rewind';
+
+export type Check = (ok: unknown, name: string, detail?: string) => void;
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Whoever publishes it. */
+export const antiphon = () => vscode.extensions.all.find((e) => e.id.endsWith('.antiphon'))!;
+export const workspace = process.env.TEST_WORKSPACE!;
+
+/** VS Code calls this in its test window. */
+export async function run(): Promise<void> {
+  const lines: string[] = [];
+  const check: Check = (ok, name, detail = '') => lines.push(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : ` ${detail}`}`);
+  for (const tests of [diffReviewTests, rewindTests, extensionTests, agentFilesTests]) {
+    try {
+      await tests(check);
+    } catch (err) {
+      check(false, tests.name, (err as Error).stack);
+    }
+  }
+  fs.writeFileSync(process.env.TEST_REPORT!, `${lines.join('\n')}\n`);
+}

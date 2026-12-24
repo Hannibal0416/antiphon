@@ -1,0 +1,25 @@
+/* The steps of a workflow or a run, drawn flat. */
+.stepsPicture { min-width: 0; margin-top: 10px; }
+.stepsFlat { display: block; width: 100%; }
+.stepsFlat .line { fill: none; stroke: var(--vscode-panel-border, #8886); stroke-width: 2; }
+.stepsFlat .line.done { stroke: var(--vscode-charts-green, #3fb950); }
+.stepsFlat .line.live { stroke: var(--vscode-charts-blue, #4493f8); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 3 8; animation: stepsLine 1.1s linear infinite; }
+@keyframes stepsLine { to { stroke-dashoffset: -22; } }
+.stepsFlat .node { --state: var(--vscode-descriptionForeground, #8b949e); outline: none; }
+.stepsFlat .node.done { --state: var(--vscode-charts-green, #3fb950); }
+.stepsFlat .node.live { --state: var(--vscode-charts-blue, #4493f8); }
+.stepsFlat .node.you { --state: var(--vscode-charts-orange, #db6d28); }
+.stepsFlat .node.failed { --state: var(--vscode-charts-red, #f85149); }
+.stepsFlat rect { fill: var(--vscode-editorWidget-background, var(--vscode-editor-background)); stroke: var(--vscode-panel-border, #8886); }
+.stepsFlat .node:is(.live, .you, .failed) rect { stroke: var(--state); stroke-width: 2; }
+.stepsFlat .agent.next rect { fill: none; stroke-dasharray: 4 3; }
+.stepsFlat circle { fill: var(--state); }
+.stepsFlat .next circle { fill: none; stroke: var(--state); }
+.stepsFlat text { fill: var(--vscode-descriptionForeground); font: 11.5px var(--vscode-font-family); pointer-events: none; }
+.stepsFlat .name { fill: var(--vscode-foreground); font-size: 12.5px; }
+.stepsFlat .step .name { font-weight: 600; }
+.stepsFlat .next .name { fill: var(--vscode-descriptionForeground); }
+.stepsFlat [role=button] { cursor: pointer; }
+.stepsFlat [role=button]:hover rect { fill: var(--vscode-list-hoverBackground); }
+.stepsFlat [role=button]:focus-visible rect { stroke: var(--vscode-focusBorder); stroke-width: 2; }
+@media (prefers-reduced-motion: reduce) { .stepsFlat .line.live { animation: none; } }

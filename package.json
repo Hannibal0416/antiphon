@@ -1,0 +1,612 @@
+{
+  "name": "antiphon",
+  "displayName": "Antiphon",
+  "description": "Beta. Talk to your coding agents: Claude, Copilot, Codex and Antigravity, by voice or by text, alone or as a team.",
+  "version": "0.0.1",
+  "preview": true,
+  "icon": "media/logo.png",
+  "publisher": "Hannibal0416",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Hannibal0416/antiphon.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Hannibal0416/antiphon/issues"
+  },
+  "homepage": "https://github.com/Hannibal0416/antiphon#readme",
+  "keywords": [
+    "voice",
+    "agent",
+    "claude",
+    "copilot",
+    "speech"
+  ],
+  "engines": {
+    "vscode": "^1.106.0"
+  },
+  "categories": [
+    "AI",
+    "Chat"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished",
+    "onWebviewPanel:antiphon.chat"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "antiphonMenu",
+          "title": "Antiphon",
+          "icon": "media/icon.svg"
+        }
+      ],
+      "secondarySidebar": [
+        {
+          "id": "antiphon",
+          "title": "Antiphon",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "antiphonMenu": [
+        {
+          "id": "antiphon.menu",
+          "name": "Menu",
+          "icon": "media/icon.svg"
+        }
+      ],
+      "antiphon": [
+        {
+          "type": "webview",
+          "id": "antiphon.view",
+          "name": "Antiphon",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "antiphon.newChat",
+        "title": "New Chat in the Editor Area",
+        "category": "Antiphon",
+        "icon": {
+          "light": "media/button.svg",
+          "dark": "media/button.svg"
+        }
+      },
+      {
+        "command": "antiphon.start",
+        "title": "Start Conversation",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.stop",
+        "title": "Stop Conversation",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.toggleMute",
+        "title": "Mute / Unmute Microphone",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.microphone",
+        "title": "Microphone Button (mute, or tap to talk)",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.addFiles",
+        "title": "Add Files to the Next Message…",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.screenshot",
+        "title": "Add a Screenshot of This Window",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.home",
+        "title": "Open Home",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.runs",
+        "title": "Open Runs",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.preferences",
+        "title": "Open Preferences",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.agents",
+        "title": "Open Sub-agents",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.skills",
+        "title": "Create or Improve a Skill",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.commands",
+        "title": "Open Slash Commands",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.hooks",
+        "title": "Open Hooks",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.workflows",
+        "title": "Open Workflows",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.connectors",
+        "title": "Open Connectors",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.assistants",
+        "title": "Open Assistants",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.watching",
+        "title": "Pause or Resume Connectors…",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.inbox",
+        "title": "Open Inbox",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.board",
+        "title": "Open Project Board",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.accounts",
+        "title": "Open Accounts",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.rewind",
+        "title": "Rewind to an Earlier Message…",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.fork",
+        "title": "Fork This Conversation",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.acceptEdit",
+        "title": "Accept Claude's Edit",
+        "category": "Antiphon",
+        "icon": "$(check)",
+        "enablement": "resourceScheme == antiphon-proposed"
+      },
+      {
+        "command": "antiphon.rejectEdit",
+        "title": "Reject Claude's Edit",
+        "category": "Antiphon",
+        "icon": "$(close)",
+        "enablement": "resourceScheme == antiphon-proposed"
+      },
+      {
+        "command": "antiphon.reviewChanges",
+        "title": "Review Claude's Changes in This Conversation",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.shareScreen",
+        "title": "Share a Window or Your Screen…",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.stopSharing",
+        "title": "Stop Sharing the Screen",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.toggleReplyMode",
+        "title": "Toggle Spoken / Text Replies",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.showPanel",
+        "title": "Show Panel",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.chooseModel",
+        "title": "Choose Model",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.chooseVoice",
+        "title": "Choose Voice",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.useSession",
+        "title": "Talk in a Claude Code Session…",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.openInClaudeCode",
+        "title": "Open This Conversation in Claude Code",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.newSession",
+        "title": "New Session (forget the conversation)",
+        "category": "Antiphon"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "antiphon.acceptEdit",
+          "when": "resourceScheme == antiphon-proposed",
+          "group": "navigation@-20"
+        },
+        {
+          "command": "antiphon.rejectEdit",
+          "when": "resourceScheme == antiphon-proposed",
+          "group": "navigation@-19"
+        },
+        {
+          "command": "antiphon.newChat",
+          "group": "navigation"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "antiphon.start",
+        "key": "ctrl+alt+v",
+        "mac": "cmd+alt+v",
+        "when": "!antiphon.active"
+      },
+      {
+        "command": "antiphon.stop",
+        "key": "ctrl+alt+v",
+        "mac": "cmd+alt+v",
+        "when": "antiphon.active"
+      }
+    ],
+    "walkthroughs": [
+      {
+        "id": "start",
+        "title": "Get started with Antiphon (beta)",
+        "description": "Talk with your coding agents, by voice or by text.",
+        "steps": [
+          {
+            "id": "install",
+            "title": "Install what it listens with",
+            "description": "Antiphon needs two programs from [Homebrew](https://brew.sh). Run this in a terminal:\n\n`brew install sox whisper-cpp`\n\nIf you skip this, Antiphon offers it at the first start. For typing you don't need them.\n\n[Open a Terminal](command:workbench.action.terminal.new)",
+            "media": {
+              "image": "docs/images/talk.gif",
+              "altText": "A conversation with Claude by voice"
+            }
+          },
+          {
+            "id": "account",
+            "title": "Choose your agent",
+            "description": "Claude, Copilot, Codex or Antigravity: set up at least one. The page shows what each one still needs, and **Test** tries it.\n\n[Open Accounts](command:antiphon.accounts)",
+            "media": {
+              "image": "docs/images/agents.gif",
+              "altText": "Switching from Claude to Copilot"
+            },
+            "completionEvents": [
+              "onCommand:antiphon.accounts"
+            ]
+          },
+          {
+            "id": "talk",
+            "title": "Talk",
+            "description": "Say what you want and pause for about 2 seconds. The agent answers out loud. Talk again to interrupt it, say “yes” or “no” when it asks, and “goodbye” to end.\n\n[Start a Conversation](command:antiphon.start)\n\nOr press Cmd+Alt+V.",
+            "media": {
+              "image": "docs/images/talk.gif",
+              "altText": "A conversation with Claude by voice"
+            },
+            "completionEvents": [
+              "onCommand:antiphon.start"
+            ]
+          },
+          {
+            "id": "map",
+            "title": "Follow sub-agents",
+            "description": "When an agent starts sub-agents, a button next to the model opens the agent map. Click one to see its steps, or to write to it while it works.\n\n[Show the Chat](command:antiphon.showPanel)",
+            "media": {
+              "image": "docs/images/team.gif",
+              "altText": "Writing to a sub-agent in the agent map"
+            },
+            "completionEvents": [
+              "onCommand:antiphon.showPanel"
+            ]
+          },
+          {
+            "id": "workflow",
+            "title": "Build a team of agents",
+            "description": "A workflow says which agent does which step, and where it waits for you. Its work shows on the board.\n\n[Open Workflows](command:antiphon.workflows)",
+            "media": {
+              "image": "docs/images/workflow.gif",
+              "altText": "Making a workflow, giving it work, approving the plan, and seeing the result"
+            },
+            "completionEvents": [
+              "onCommand:antiphon.workflows"
+            ]
+          },
+          {
+            "id": "preferences",
+            "title": "Make it yours",
+            "description": "Choose the voice, the language, and what agents may do without asking.\n\n[Open Preferences](command:antiphon.preferences)\n\nEverything else is in [the guide](https://github.com/Hannibal0416/antiphon/blob/main/docs/guide.md).",
+            "media": {
+              "image": "docs/images/agents.gif",
+              "altText": "Switching from Claude to Copilot"
+            },
+            "completionEvents": [
+              "onCommand:antiphon.preferences"
+            ]
+          }
+        ]
+      }
+    ],
+    "configuration": {
+      "title": "Antiphon",
+      "properties": {
+        "antiphon.whisperModel": {
+          "type": "string",
+          "default": "~/.cache/antiphon/ggml-base.bin",
+          "description": "Path to the whisper.cpp model file."
+        },
+        "antiphon.language": {
+          "type": "string",
+          "default": "auto",
+          "description": "Spoken language for Whisper, e.g. en, zh, ja, or auto."
+        },
+        "antiphon.silenceSeconds": {
+          "type": "number",
+          "default": 2,
+          "minimum": 0.5,
+          "maximum": 5,
+          "description": "How long a pause (in seconds) ends what you're saying."
+        },
+        "antiphon.silenceThreshold": {
+          "type": "string",
+          "default": "auto",
+          "description": "Volume that counts as speech. 'auto' measures your room's background noise when a conversation starts. Or set a fixed sox level such as 2% (raise it if noise keeps triggering recordings)."
+        },
+        "antiphon.voice": {
+          "type": "string",
+          "default": "",
+          "description": "macOS voice for replies (run `say -v ?` to list). Empty uses the system voice."
+        },
+        "antiphon.speechRate": {
+          "type": "number",
+          "default": 190,
+          "description": "Speaking rate in words per minute."
+        },
+        "antiphon.bargeIn": {
+          "type": "boolean",
+          "default": true,
+          "description": "Hands-free: talk at any time to interrupt Claude. It stops speaking when you start, and what you say replaces what it was doing. Turn this off to keep the microphone closed while Claude speaks, and to add what you say to the work in progress."
+        },
+        "antiphon.permissionMode": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "acceptEdits",
+            "plan",
+            "auto",
+            "readOnly"
+          ],
+          "enumDescriptions": [
+            "Reading and searching run freely; edits and commands ask first (by voice or notification).",
+            "File edits in the project run freely too; other commands ask first.",
+            "The agent explores and proposes a plan, and changes nothing until you approve it.",
+            "The agent decides what is safe to run and asks you when it isn't sure.",
+            "Edits and commands that would need your permission are refused."
+          ],
+          "default": "ask",
+          "description": "Which tool calls the agent may make without asking.",
+          "scope": "machine"
+        },
+        "antiphon.agent": {
+          "type": "string",
+          "enum": [
+            "",
+            "claude",
+            "copilot",
+            "codex",
+            "antigravity"
+          ],
+          "enumDescriptions": [
+            "The first one that you are signed in to",
+            "Claude Code",
+            "GitHub Copilot CLI, which must be installed and signed in",
+            "OpenAI Codex through codex-acp, which must be installed and signed in",
+            "Google Antigravity CLI (agy), which must be installed and signed in"
+          ],
+          "default": "",
+          "description": "Who you talk to in a new conversation. The button in the upper left of the panel changes it right away; a change made here counts for new windows."
+        },
+        "antiphon.copilotModel": {
+          "type": "string",
+          "default": "",
+          "description": "Copilot model for the session. Empty uses the one set in Copilot."
+        },
+        "antiphon.copilotPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the copilot executable. Empty finds it by itself.",
+          "scope": "machine"
+        },
+        "antiphon.codexModel": {
+          "type": "string",
+          "default": "",
+          "description": "Codex model for the session. Empty uses the one set in Codex."
+        },
+        "antiphon.codexPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the codex-acp executable. Empty finds it by itself.",
+          "scope": "machine"
+        },
+        "antiphon.antigravityModel": {
+          "type": "string",
+          "default": "",
+          "description": "Antigravity model for the session. Empty uses Antigravity's own default, which can be another one than you chose in its terminal."
+        },
+        "antiphon.antigravityPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the agy executable. Empty finds it by itself.",
+          "scope": "machine"
+        },
+        "antiphon.backgroundAgent": {
+          "type": "string",
+          "enum": [
+            "",
+            "claude",
+            "copilot",
+            "codex",
+            "antigravity"
+          ],
+          "default": "",
+          "description": "Who sorts what connectors bring in, leads the workflows they start, and answers for assistants without an agent of their own. Empty uses the agent of the chat."
+        },
+        "antiphon.backgroundModel": {
+          "type": "string",
+          "default": "",
+          "description": "The model for that. Only counts if backgroundAgent is set. Empty uses the agent's usual one; Claude then sorts with a small model."
+        },
+        "antiphon.maxBackgroundRuns": {
+          "type": "number",
+          "default": 3,
+          "minimum": 1,
+          "maximum": 10,
+          "description": "How many workflows work in the background at the same time. The others wait in line."
+        },
+        "antiphon.model": {
+          "type": "string",
+          "default": "",
+          "description": "Claude model for the session (e.g. claude-opus-5-6). Empty uses Claude Code's default."
+        },
+        "antiphon.effort": {
+          "type": "string",
+          "enum": [
+            "",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "default": "",
+          "description": "How hard Claude thinks before answering. Lower is faster. Empty uses the model's default."
+        },
+        "antiphon.micMode": {
+          "type": "string",
+          "enum": [
+            "handsFree",
+            "tapToTalk"
+          ],
+          "enumDescriptions": [
+            "The microphone stays on; a pause ends your turn.",
+            "Tap the microphone to talk and tap again to send. Pauses never cut you off."
+          ],
+          "default": "handsFree",
+          "description": "How the microphone works."
+        },
+        "antiphon.shareEditor": {
+          "type": "boolean",
+          "default": true,
+          "description": "Tell Claude which file you have open, and send the lines you have selected, with each message. The panel shows what is shared."
+        },
+        "antiphon.claudePath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the claude program. Empty finds the installed one.",
+          "scope": "machine"
+        },
+        "antiphon.sessionOnStart": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "latest",
+            "new"
+          ],
+          "enumDescriptions": [
+            "Ask which Claude Code session to talk in (the most recent one is preselected).",
+            "Continue the most recent Claude Code session in this workspace without asking.",
+            "Always start a new conversation."
+          ],
+          "default": "ask",
+          "description": "Which conversation the first Start in a window uses."
+        },
+        "antiphon.replyMode": {
+          "type": "string",
+          "enum": [
+            "voice",
+            "text"
+          ],
+          "enumDescriptions": [
+            "Claude answers out loud (and in the panel).",
+            "Claude answers in the panel only; nothing is read aloud. You still talk."
+          ],
+          "default": "voice",
+          "description": "How Claude replies while you talk to it."
+        },
+        "antiphon.configDir": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Advanced: Claude Code config folder to use instead of the Claude Code extension's. Leave empty (recommended) to use the same account and sessions as Claude Code."
+        },
+        "antiphon.look": {
+          "type": "string",
+          "default": "map",
+          "description": "How Home shows what goes on, and workflows their steps: map, simple or 3d. The Preferences page shows a picture of each."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.webview.json",
+    "test": "npm run build && node test/run.mjs",
+    "test:vscode": "npm run build && node test/run.mjs vscode",
+    "test:live": "node test/run.mjs live",
+    "vscode:prepublish": "node esbuild.mjs --public",
+    "package": "vsce package --target darwin-arm64"
+  },
+  "devDependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.355",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "highlight.js": "^11.13.0",
+    "jsdom": "^31.3.0",
+    "markdown-it": "^15.2.0",
+    "three": "0.187.0",
+    "typescript": "^7.1.2",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  }
+}

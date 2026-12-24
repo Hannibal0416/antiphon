@@ -1,0 +1,75 @@
+// A pretend agent for test/unit/acp.test.ts. Each message is a list of steps, as JSON.
+import * as fs from 'node:fs';
+import { createInterface } from 'node:readline';
+
+const send = (m) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...m })}\n`);
+const update = (u, sessionId = 's1') => send({ method: 'session/update', params: { sessionId, update: u } });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const waiting = new Map();
+let nextId = 100;
+const ask = (method, params) => new Promise((resolve) => (waiting.set(++nextId, resolve), send({ id: nextId, method, params })));
+
+const option = (id, values, category) => ({ id, category, currentValue: values[0], options: values.map((value) => ({ value, name: value.toUpperCase() })) });
+const config = [option('mode', ['agent', 'plan']), option('allow_all', ['off', 'auto', 'on']), option('model', ['auto', 'big-sonnet']), option(process.env.FAKE_EFFORT ?? 'reasoning_effort', ['low', 'high', 'ultra'], 'thought_level')];
+// Some put their choices in groups.
+if (process.env.FAKE_GROUPS) for (const o of config) o.options = [{ name: 'All', options: o.options }];
+let cancelled = false;
+
+async function run(prompt) {
+  cancelled = false;
+  let steps;
+  try {
+    steps = JSON.parse(prompt[0].text);
+  } catch {
+    steps = [{ say: JSON.stringify(prompt) }];
+  }
+  for (const s of steps) {
+    if (cancelled) break;
+    if (s.say) update({ sessionUpdate: 'agent_message_chunk', messageId: 'm', content: { type: 'text', text: s.say } });
+    // `later` = after the turn, as a subagent can do.
+    if (s.update) s.later ? setTimeout(update, s.later, s.update, s.of) : update(s.update, s.of);
+    // Goes on without the answer, which is shown when it comes.
+    if (s.question) void ask('elicitation/create', { mode: 'form', ...s.question }).then((r) => update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `<${r.action}>` } }));
+    if (s.info) update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: s.info } });
+    if (s.sleep) for (let i = 0; i < s.sleep / 10 && !cancelled; i++) await sleep(10);
+    if (s.set) {
+      config.find((o) => o.id === s.set[0]).currentValue = s.set[1];
+      update({ sessionUpdate: 'config_option_update', configOptions: config });
+    }
+    if (s.form) update({ sessionUpdate: 'agent_message_chunk', messageId: 'm', content: { type: 'text', text: JSON.stringify(await ask('elicitation/create', { mode: 'form', ...s.form })) } });
+    if (s.tool) {
+      const { write, ...tool } = s.tool;
+      update({ sessionUpdate: 'tool_call', status: 'pending', ...tool });
+      const options = ['allow_once', 'allow_always', 'reject_once'].map((kind) => ({ optionId: kind, kind }));
+      const result = await ask('session/request_permission', { toolCall: tool, options });
+      const yes = result.outcome.optionId?.startsWith('allow');
+      update({ sessionUpdate: 'agent_message_chunk', messageId: 'm', content: { type: 'text', text: s.quiet ? '' : `[${result.outcome.optionId ?? result.outcome.outcome}]` } });
+      if (yes && write) fs.writeFileSync(write[0], write[1]);
+      update({ sessionUpdate: 'tool_call_update', toolCallId: tool.toolCallId, status: yes ? 'completed' : 'failed' });
+    }
+  }
+  return { stopReason: cancelled ? 'cancelled' : 'end_turn' };
+}
+
+const methods = {
+  initialize: () => ({ protocolVersion: 1 }),
+  'session/new': () => {
+    if (process.env.FAKE_SIGNED_OUT) throw { code: -32000, message: 'Authentication required' };
+    return { sessionId: 's1', configOptions: config };
+  },
+  'session/set_config_option': ({ configId, value }) => {
+    config.find((o) => o.id === configId).currentValue = value;
+    return { configOptions: config };
+  },
+  'session/prompt': ({ prompt }) => run(prompt),
+};
+createInterface({ input: process.stdin }).on('line', async (line) => {
+  const m = JSON.parse(line);
+  if (!m.method) return waiting.get(m.id)?.(m.result);
+  if (m.method === 'session/cancel') return void (cancelled = true);
+  try {
+    send({ id: m.id, result: await methods[m.method](m.params) });
+  } catch (error) {
+    send({ id: m.id, error });
+  }
+}).on('close', () => process.exit());

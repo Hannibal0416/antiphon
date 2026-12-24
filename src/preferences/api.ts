@@ -1,0 +1,32 @@
+// The page needs this too, so it must not import anything from Node.
+
+/** What the Preferences page can change. Each is a setting of the extension in VS Code too. */
+export interface Preferences {
+  /** How Home looks, by the ID of a look. One that is not there (any more) becomes the usual one. */
+  look: string;
+  agent: string;
+  permissionMode: string;
+  sessionOnStart: string;
+  shareEditor: boolean;
+  micMode: string;
+  replyMode: string;
+  bargeIn: boolean;
+  voice: string;
+  speechRate: number;
+  silenceSeconds: number;
+  language: string;
+  maxBackgroundRuns: number;
+  /** Empty = the agent of the chat. */
+  backgroundAgent: string;
+  /** One of that agent's; empty = its usual one. */
+  backgroundModel: string;
+}
+
+export interface PreferencesApi {
+  'preferences.read'(): Preferences;
+  'preferences.set'(p: Partial<Preferences>): void;
+  /** Lets the user listen to the voices and choose one. */
+  'preferences.chooseVoice'(): void;
+  /** All settings of the extension, in VS Code. */
+  'preferences.openAll'(): void;
+}

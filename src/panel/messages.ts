@@ -1,0 +1,97 @@
+import type { AskView } from '../agents/common/asks';
+import type { TabId } from '../hub/messages';
+import type { TeamItem } from '../workflows/api';
+import type { BackgroundRun, EarlierTasks, CacheInfo, ContextInfo, SessionMeta, TaskInfo, ToolCall, ToolOutput, ToolResult, UsageInfo, VoiceState } from '../types';
+
+/** What a tab shows. VS Code keeps this with the tab, so that it can come back after a restart. */
+export interface KeptChat {
+  agent: string;
+  /** Missing = nothing was said yet. */
+  session?: string;
+  cwd?: string;
+  title?: string;
+  /** The file of the workflow that is the team. */
+  team?: string;
+}
+
+/** From the extension to the page. */
+export type PanelEvent =
+  | { type: 'meta'; meta: SessionMeta }
+  | { type: 'keep'; chat: KeptChat }
+  | { type: 'cache'; info?: CacheInfo }
+  | { type: 'context'; info?: ContextInfo }
+  | { type: 'usage'; info: UsageInfo }
+  | { type: 'attachments'; items: { id: number; label: string; title: string }[] }
+  | { type: 'editor'; enabled: boolean; item?: { label: string; title: string; selection: boolean } }
+  | { type: 'ask'; ask?: AskView }
+  | { type: 'sharing'; label?: string }
+  /** Workflows that can be the team; `active` is the chosen one's file, or nothing for a regular chat. */
+  /** Those that are signed in. */
+  | { type: 'agents'; items: { id: string; name: string }[] }
+  | { type: 'teams'; items: TeamItem[]; active?: string }
+  | { type: 'openMenu'; menu: 'model' }
+  /** Shows this one in the agent map: a sub-agent, a workflow in the background, or "main". */
+  | { type: 'openMap'; key: string }
+  | { type: 'state'; state: VoiceState; muted: boolean; active: boolean; replyMode: string }
+  | { type: 'user'; text: string; id: string }
+  | { type: 'sent'; id: string }
+  | { type: 'clear' }
+  | { type: 'setInput'; text: string }
+  | { type: 'history'; role: 'user' | 'assistant'; text: string; id: string }
+  | { type: 'assistantText'; text: string }
+  | { type: 'assistantEnd'; error?: string }
+  | ({ type: 'tool' } & ToolCall)
+  | ({ type: 'toolOutput' } & ToolOutput)
+  | ({ type: 'toolResult' } & ToolResult)
+  | { type: 'tasks'; tasks: TaskInfo[]; earlier?: EarlierTasks[] }
+  /** Workflows that work in the background, and those that ended there lately. */
+  | { type: 'background'; runs: BackgroundRun[] }
+  | { type: 'changes'; count: number }
+  | { type: 'info'; text: string }
+  | { type: 'error'; text: string };
+
+/** From the page to the extension. */
+export type PanelCommand =
+  | { type: 'stop' }
+  | { type: 'mic' }
+  | { type: 'agent'; value: string }
+  | { type: 'micMode'; value: string }
+  | { type: 'interrupt' }
+  | { type: 'loadMeta' }
+  | { type: 'loadUsage' }
+  | { type: 'model'; value: string; label: string }
+  | { type: 'effort'; value: string }
+  | { type: 'permissionMode'; value: string }
+  | { type: 'addFile'; from: 'project' | 'computer' | 'editor' }
+  | { type: 'screenshot' }
+  | { type: 'shareScreen' }
+  | { type: 'stopSharing' }
+  | { type: 'pasteImage'; mediaType: string; data: string }
+  | { type: 'removeAttachment'; id: number }
+  | { type: 'dismissEditor' }
+  | { type: 'shareEditor'; value: boolean }
+  | { type: 'rewind'; id?: string }
+  | { type: 'openFile'; path: string }
+  | { type: 'copy'; text: string }
+  | { type: 'runInBackground'; id: string }
+  | { type: 'stopCommand'; id: string }
+  | { type: 'stopTask'; id: string }
+  | { type: 'tellTask'; id: string; text: string }
+  | { type: 'showEdit'; id: number }
+  | { type: 'showChanges' }
+  | { type: 'answerPermission'; id: number; answer: string }
+  | { type: 'answerQuestion'; id: number; answer?: string }
+  | { type: 'replyMode' }
+  | { type: 'loadTeams' }
+  | { type: 'loadAgents' }
+  | { type: 'team'; file?: string }
+  | { type: 'openHub'; tab: TabId }
+  | { type: 'openSettings' }
+  | { type: 'newSession' }
+  | { type: 'newTab' }
+  /** The user went to this chat. */
+  | { type: 'focus' }
+  | { type: 'useSession' }
+  | { type: 'openInClaudeCode' }
+  | { type: 'send'; text: string }
+  | { type: 'ready' };

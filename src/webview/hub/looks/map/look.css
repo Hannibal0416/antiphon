@@ -1,0 +1,14 @@
+.lookMap { display: block; width: 100%; border-radius: 10px; background: var(--ground); }
+.lookMap .line { fill: none; stroke: #8ea6ff; stroke-width: 2; }
+.lookMap .line.live { stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 3 11; animation: lookMapLine 1.1s linear infinite; }
+@keyframes lookMapLine { to { stroke-dashoffset: -14; } }
+.lookMap .node { cursor: pointer; outline: none; }
+.lookMap .node rect { fill: #fff; stroke: #fff; stroke-width: 2; }
+.lookMap .node.off rect { fill: #a9bcff; stroke: #a9bcff; }
+.lookMap .node.you rect { stroke: #ff7a52; stroke-width: 4; }
+.lookMap .node.live rect { stroke: #10131f; stroke-width: 3; }
+.lookMap .node:hover rect { fill: #dbe3ff; }
+.lookMap .node:focus-visible rect { fill: #dbe3ff; stroke: #10131f; stroke-width: 4; stroke-dasharray: 5 3; }
+.lookMap text { fill: #39405a; font: 12px var(--vscode-font-family); }
+.lookMap .name { fill: #10131f; font-size: 13px; font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .lookMap .line.live { animation: none; } }

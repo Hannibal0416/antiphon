@@ -1,0 +1,9 @@
+import { antigravity } from './antigravity/antigravity';
+import type { AgentId } from './common/abilities';
+import type { CodingAgent } from './common/agent';
+import { claude } from './claude/claude';
+import { codex } from './codex/codex';
+import { copilot } from './copilot/copilot';
+
+/** The agents the user can choose from. */
+export const agents: Record<AgentId, CodingAgent> = { claude, copilot, codex, antigravity };

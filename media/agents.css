@@ -1,0 +1,71 @@
+/* The Sub-agents page. Every rule starts with .page-agents, so pages do not affect each other. */
+.page-agents { display: flex; overflow: hidden; }
+.page-agents ul { margin: 0; }
+.page-agents .top { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.page-agents .path { overflow-wrap: anywhere; }
+
+/* The list */
+.page-agents .side { display: flex; flex: none; flex-direction: column; gap: 8px; width: 250px; padding: 12px 0 0 14px; border-right: 1px solid var(--vscode-panel-border); }
+.page-agents .side > :is(.buttons, input) { margin-right: 12px; }
+.page-agents .side > input { width: auto; }
+.page-agents .list { flex: 1; min-height: 0; margin-left: -6px; padding: 2px 6px 12px 2px; overflow: auto; }
+.page-agents .group { margin-bottom: 12px; }
+.page-agents .group ul { padding: 0; list-style: none; }
+.page-agents .item { display: grid; gap: 2px; width: 100%; padding: 5px 6px; text-align: left; color: var(--vscode-foreground); background: transparent; }
+.page-agents .item:hover { background: var(--vscode-list-hoverBackground); }
+.page-agents .item[aria-current] { color: var(--vscode-list-activeSelectionForeground); background: var(--vscode-list-activeSelectionBackground); }
+.page-agents .item[aria-current] .dim { color: inherit; opacity: 0.85; }
+.page-agents .itemTop { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.page-agents .item .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.page-agents .item .about { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-agents .item .about { padding-left: 15px; font-size: 0.9em; }
+.page-agents .item .badge { flex: none; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-agents .badge.off { color: var(--vscode-foreground); background: transparent; border: 1px solid var(--vscode-editorWarning-foreground, #bf8803); }
+
+.page-agents .dot { --c: transparent; flex: none; width: 9px; height: 9px; border: 1px solid var(--vscode-descriptionForeground); border-radius: 50%; background: var(--c); }
+.page-agents .dot:is(.red, .blue, .green, .yellow, .purple, .orange, .pink, .cyan) { border-color: var(--c); }
+.page-agents .dot.red { --c: var(--vscode-charts-red, #e5484d); }
+.page-agents .dot.blue { --c: var(--vscode-charts-blue, #3794ff); }
+.page-agents .dot.green { --c: var(--vscode-charts-green, #4aa564); }
+.page-agents .dot.yellow { --c: var(--vscode-charts-yellow, #cca700); }
+.page-agents .dot.purple { --c: var(--vscode-charts-purple, #a371f7); }
+.page-agents .dot.orange { --c: var(--vscode-charts-orange, #d18616); }
+.page-agents .dot.pink { --c: var(--vscode-terminal-ansiBrightMagenta, #d670d6); }
+.page-agents .dot.cyan { --c: var(--vscode-terminal-ansiCyan, #11a8cd); }
+
+/* The agent that is open */
+.page-agents .main { flex: 1; min-width: 0; overflow: auto; }
+.page-agents :is(.editor, .overview) { max-width: 860px; padding: 0 20px 24px; }
+.page-agents .editor > header { position: sticky; top: 0; z-index: 1; display: grid; gap: 8px; margin: 0 -4px 12px; padding: 12px 4px 10px; border-bottom: 1px solid var(--vscode-panel-border); background: var(--vscode-editor-background); }
+.page-agents .editor > header .dim { flex: none; }
+.page-agents .notes { display: grid; gap: 6px; margin-bottom: 14px; }
+.page-agents .notes:empty { display: none; }
+.page-agents .note { padding-left: 8px; border-left: 3px solid var(--vscode-editorWarning-foreground, #bf8803); }
+.page-agents .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0 12px; }
+.page-agents .field { align-content: start; }
+.page-agents .colorPick { display: flex; align-items: center; gap: 8px; font-weight: normal; }
+.page-agents .tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.page-agents fieldset { min-width: 0; margin: 0; padding: 4px 10px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; }
+.page-agents legend { padding: 0 4px; color: var(--vscode-descriptionForeground); }
+.page-agents .check { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
+.page-agents .check input { margin: 0; accent-color: var(--vscode-button-background); }
+.page-agents .field textarea:not(.prompt) { font: inherit; }
+.page-agents .prompt { min-height: 240px; line-height: 1.5; }
+
+.page-agents .overview { display: grid; gap: 24px; padding-top: 16px; }
+.page-agents .intro { display: grid; justify-items: center; gap: 12px; padding: 32px 0 16px; text-align: center; }
+
+@media (max-width: 760px) {
+  .page-agents .side { width: 210px; padding-left: 12px; }
+  .page-agents :is(.editor, .overview) { padding-right: 12px; padding-left: 12px; }
+}
+@media (max-width: 620px) {
+  .page-agents { flex-direction: column; }
+  .page-agents .side { width: auto; max-height: 40%; border-right: 0; border-bottom: 1px solid var(--vscode-panel-border); }
+}
+
+/* Making one with Claude */
+.page-agents .new { display: inline-flex; align-items: center; gap: 7px; }
+.page-agents .editor > .chatBox { margin-bottom: 14px; }
+.page-agents .editor > .hint { margin-bottom: 10px; }
+.page-agents .byHint { margin-bottom: 10px; }

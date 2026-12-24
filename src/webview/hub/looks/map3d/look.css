@@ -1,0 +1,18 @@
+.look3d { position: relative; overflow: hidden; border-radius: 10px; background: var(--ground); }
+.look3d canvas { display: block; cursor: grab; touch-action: pan-y; }
+.look3d canvas:active { cursor: grabbing; }
+.look3d .tag { position: absolute; top: 0; left: 0; padding: 4px 8px; border: 2px solid #fff; border-radius: 6px; text-align: left; font-size: 12px; line-height: 1.3; white-space: nowrap; color: #39405a; background: #fff; }
+.look3d .tag:hover { background: #dbe3ff; }
+.look3d .tag:focus-visible { outline: 3px solid #10131f; outline-offset: 0; }
+.look3d .tag strong { display: block; max-width: var(--sign, 150px); overflow: hidden; text-overflow: ellipsis; color: #10131f; }
+.look3d .tag span { display: block; max-width: var(--sign, 150px); overflow: hidden; text-overflow: ellipsis; }
+.look3d .tag.off { border-color: #a9bcff; background: #a9bcff; }
+.look3d .tag.you { border-color: #ff7a52; }
+.look3dNote { display: grid; place-items: center; min-height: 300px; margin: 0; padding: 24px; border-radius: 10px; text-align: center; color: #fff; background: var(--ground); }
+.look3d.narrow .tag { padding: 2px 6px; }
+.look3d.narrow .tag span { display: none; }
+.look3d .tag.done { border-color: #5fd38a; }
+.look3d .tag.failed { border-color: #f85149; }
+.look3d .tag.next { border-color: #a9bcff; background: #dbe3ff; }
+.look3d.steps .tag.live { border-color: #10131f; }
+.look3d.steps div.tag:hover { background: #fff; }

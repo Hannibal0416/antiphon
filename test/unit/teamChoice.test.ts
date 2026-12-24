@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { test } from 'node:test';
+import { claude } from '../../src/agents/claude/claude';
+import { copilot } from '../../src/agents/copilot/copilot';
+import { stripEditorNotes } from '../../src/editor/editorContext';
+import type { Member } from '../../src/workflows/api';
+import { emptyWorkflow, newMember } from '../../src/workflows/edit';
+import { saveWorkflow } from '../../src/workflows/store';
+import { TEAM_OFF, TeamChoice, teamNote, type Team } from '../../src/workflows/teamChoice';
+import { fakeConversation } from '../helpers/conversation';
+import { installPlugin } from '../helpers/plugin';
+
+const track = { name: 'a', steps: [] };
+const A: Team = { name: 'a', brief: 'Brief A', track };
+
+function chat() {
+  const t = fakeConversation();
+  let team: Team | undefined;
+  t.conversation.team = () => team;
+  return {
+    ...t,
+    use: (next?: Team) => (team = next),
+    /** Sends a message and returns the notes that went along. */
+    async say() {
+      await t.conversation.sendText('hi');
+      return t.sent.at(-1)!.context;
+    },
+  };
+}
+
+test('a regular chat says nothing about teams', async () => {
+  assert.equal(await chat().say(), undefined);
+});
+
+test('team instructions go along once, and again when they change', async () => {
+  const c = chat();
+  c.use(A);
+  assert.match((await c.say())!, /team lead[\s\S]*Brief A/);
+  assert.equal(await c.say(), undefined);
+  c.use({ ...A, brief: 'Brief A, edited' });
+  assert.match((await c.say())!, /edited/);
+});
+
+test('switching to regular chat tells Claude to stop leading', async () => {
+  const c = chat();
+  c.use(A);
+  await c.say();
+  c.use();
+  assert.equal(await c.say(), TEAM_OFF);
+  assert.equal(await c.say(), undefined);
+});
+
+test('switched on and off again before a message: Claude never hears of it', async () => {
+  const c = chat();
+  c.use(A);
+  c.use();
+  assert.equal(await c.say(), undefined);
+});
+
+test('each conversation is told, and what an earlier one was told is remembered', async () => {
+  const c = chat();
+  const inside = c.conversation as any;
+  const session = inside.session;
+  c.use(A);
+  await c.say();
+  c.conversation.newSession();
+  inside.session = { ...session, sessionId: 'y' };
+  assert.match((await c.say())!, /Brief A/);
+  c.use();
+  await c.conversation.attachSession('x');
+  inside.session = session;
+  assert.equal(await c.say(), TEAM_OFF);
+});
+
+test('team notes are left out when earlier messages are shown', () => {
+  assert.equal(stripEditorNotes(`${teamNote('x </agent_team> y')}\nhello`), 'hello');
+  assert.equal(stripEditorNotes(`${TEAM_OFF}\nhello`), 'hello');
+});
+
+test('the team of the OpenSpec plugin can be chosen while the plugin is installed', (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'team-')));
+  t.after(() => fs.rmSync(root, { recursive: true }));
+  const plugin = path.join(root, 'plugin');
+  fs.mkdirSync(path.join(plugin, 'skills/opsx-team'), { recursive: true });
+  fs.writeFileSync(path.join(plugin, 'skills/opsx-team/SKILL.md'), 'Run it');
+  installPlugin(root, 'openspec-agent-teams', plugin);
+  let chosen: string | undefined;
+  const choice = new TeamChoice({ cwd: () => root, configDir: () => root, recall: () => chosen, remember: (f) => (chosen = f) });
+  const [item] = choice.state.items;
+  assert.equal(item.name, 'OpenSpec team');
+  assert.ok(!('brief' in item));
+  assert.equal(choice.current, undefined);
+  choice.choose(item.file);
+  assert.equal(choice.state.active, item.file);
+  assert.ok(choice.current!.brief.includes(path.join(plugin, 'skills/opsx-team/SKILL.md')));
+  fs.rmSync(path.join(root, 'settings.json'));
+  assert.deepEqual([choice.state.items, choice.state.active, choice.current], [[], undefined, undefined]);
+});
+
+test('Copilot leads with its own tools, and is told where agents are that it may not know', async (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'team-')));
+  t.after(() => fs.rmSync(root, { recursive: true }));
+  const configDir = path.join(root, 'config');
+  fs.mkdirSync(path.join(configDir, 'agents'), { recursive: true });
+  fs.writeFileSync(path.join(configDir, 'agents/qa.md'), '---\nname: qa\ndescription: Tests\n---\nTest it.\n');
+  fs.mkdirSync(path.join(root, 'plugin/skills/opsx-team'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'plugin/skills/opsx-team/SKILL.md'), 'Run it');
+  installPlugin(configDir, 'openspec-agent-teams', path.join(root, 'plugin'));
+  const step = (id: string, ...members: Member[]) => ({ id, kind: 'agents' as const, title: id, instructions: '', members });
+  const { file } = saveWorkflow({ cwd: root, configDir }, {
+    source: 'user',
+    workflow: { ...emptyWorkflow(), name: 'look', steps: [step('Search', newMember('Explore'), newMember('Plan')), step('Test', { ...newMember('qa', 'Test all'), model: 'opus' })] },
+  });
+  let leads = copilot.leads;
+  const choice = new TeamChoice({ cwd: () => root, configDir: () => configDir, recall: () => file, remember: () => {}, leads: () => leads });
+  const { brief } = choice.current!;
+  assert.match(brief, /`explore`\n- `general-purpose`: Only study and plan/);
+  assert.match(brief, /- `qa`: Test all/);
+  assert.ok(brief.includes(`qa: ${path.join(configDir, 'agents/qa.md')}`));
+  assert.doesNotMatch(brief, /AskUserQuestion|subagent_type|Agent tool|mcp__|opus/);
+  assert.deepEqual(choice.state.items.map((i) => i.name), ['look'], 'the plugin is for Claude');
+  leads = claude.leads;
+  assert.match(choice.current!.brief, /`qa` \(model: `opus`\)/);
+  const qa = path.join(configDir, 'agents/qa.md');
+  fs.writeFileSync(qa, fs.readFileSync(qa, 'utf8').replace('---\n', '---\nruns-with: copilot\n'));
+  assert.match(choice.current!.brief, /`qa` \(model: `opus`\)/, 'the workflow asks for a Claude model');
+  assert.equal(choice.state.items.length, 2);
+});
+
+test('with Copilot, the slash command of a workflow is sent as its instructions', async () => {
+  const { conversation, sent } = fakeConversation();
+  const inside = conversation as any;
+  const { session } = inside;
+  conversation.workflow = (name) => (name === 'look' ? { brief: 'The brief', track } : undefined);
+  await conversation.sendText('/look find dogs');
+  assert.deepEqual([sent[0].text, sent[0].context], ['/look find dogs', undefined]);
+  conversation.useAgent('copilot');
+  inside.session = session;
+  await conversation.sendText('/look find dogs');
+  assert.equal(sent[1].text, 'find dogs');
+  assert.match(sent[1].context!, /^<agent_team>For this request, .*\n\nThe brief<\/agent_team>$/);
+  await conversation.sendText('/other x');
+  assert.deepEqual([sent[2].text, sent[2].context], ['/other x', undefined]);
+});

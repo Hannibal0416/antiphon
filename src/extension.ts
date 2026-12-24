@@ -1,0 +1,492 @@
+import * as os from 'node:os';
+import * as path from 'node:path';
+import * as vscode from 'vscode';
+import { addFiles, followEditor, removeImages } from './commands/addFiles';
+import { chooseModel } from './commands/modelPicker';
+import { chooseVoice } from './commands/voicePicker';
+import { readBackground, readConfig, voiceConfigDir, agentIsChosen, setUsualAgent } from './config';
+import { loadKey } from './agents/claude/apiKey';
+import { SignedInAgents } from './accounts/signedIn';
+import { Share } from './library/share';
+import { listAgents } from './library/store';
+import type { AgentId } from './agents/common/abilities';
+import { agents } from './agents';
+import { Conversation } from './conversation';
+import { askAssistant, type Question } from './assistants/ask';
+import { AssistantStore } from './assistants/store';
+import { DiffReview } from './editor/diffReview';
+import { EditorShare } from './editor/editorContext';
+import { Hub } from './hub/hub';
+import { runGh, runGit } from './board/gh';
+import { repoOf } from './board/github';
+import { askOnce } from './agents/claude/askOnce';
+import { askAgent } from './inbox/askAgent';
+import { GitHubSource } from './inbox/github';
+import { Inbox } from './inbox/inbox';
+import { placeOf, SlackSource } from './inbox/slack';
+import { slackFetch } from './inbox/slackFetch';
+import { SlackSignIn } from './inbox/slackSignIn';
+import { InboxStore } from './inbox/store';
+import { WatchStatus } from './inbox/watch';
+import { listWorkflows } from './workflows/store';
+import { takeOver } from './oldName';
+import type { Chat } from './panel/chat';
+import { Chats } from './panel/chats';
+import type { PanelEvent } from './panel/messages';
+import { sideMenu } from './panel/sideMenu';
+import type { VoiceState } from './types';
+import type { Run, Where } from './runs/api';
+import { Background } from './runs/background';
+import { Copies } from './runs/copies';
+import { RunStore } from './runs/store';
+import { errMessage, tilde, workspaceDir } from './util';
+import { TRACK_PLUGIN } from './workflows/handlers';
+
+const STATUS: Record<VoiceState, { icon: string; text: string }> = {
+  off: { icon: '$(mic)', text: 'Antiphon' },
+  ready: { icon: '$(mic)', text: 'Tap mic to talk' },
+  listening: { icon: '$(mic-filled)', text: 'Listening' },
+  transcribing: { icon: '$(loading~spin)', text: 'Hearing' },
+  thinking: { icon: '$(loading~spin)', text: 'Thinking' },
+  speaking: { icon: '$(unmute)', text: 'Speaking' },
+  waiting: { icon: '$(question)', text: 'Your answer?' },
+  muted: { icon: '$(mute)', text: 'Muted' },
+};
+
+let chats: Chats | undefined;
+
+/** What it returns is only for the tests: VS Code allows one diff view of this kind. */
+export async function activate(context: vscode.ExtensionContext): Promise<{ review: DiffReview; chats: Chats; hub: Hub }> {
+  const output = vscode.window.createOutputChannel('Antiphon');
+  await takeOver(context, (text) => output.appendLine(text));
+  const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
+  status.command = { command: 'antiphon.showPanel', title: 'Show the chat', arguments: ['last'] };
+  /** Visible in every view, so sharing is never forgotten when the panel is hidden. */
+  const sharingStatus = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 101);
+  sharingStatus.command = 'antiphon.stopSharing';
+  sharingStatus.backgroundColor = new vscode.ThemeColor('statusBarItem.errorBackground');
+  context.subscriptions.push(output, status, sharingStatus);
+
+  const talkingTo = () => all.current.agent;
+  const setupPlaces = () => ({ cwd: workspaceDir(), configDir: voiceConfigDir(readConfig().configDir) });
+  const signedIn = new SignedInAgents({
+    all: Object.keys(agents) as AgentId[],
+    check: (id) => agents[id].account(readConfig(id)),
+    before: context.globalState.get('signedIn'),
+    changed: (ids) => {
+      void context.globalState.update('signedIn', ids);
+      all.post(agentsEvent());
+      hub.changed('signedIn');
+      startWith(ids);
+      if (sharing.workflowsForClaude()) all.setupChanged();
+    },
+  });
+  const sharing = new Share({
+    places: setupPlaces,
+    ids: () => signedIn.ids,
+    problem: (text) => {
+      output.appendLine(text);
+      all.current.page.post({ type: 'info', text });
+    },
+  });
+  const agentsEvent = (): PanelEvent => ({ type: 'agents', items: signedIn.ids.map((id) => ({ id, name: agents[id].name })) });
+  const review = new DiffReview();
+  const share = new EditorShare((c) => {
+    const lines = c?.selection ? `, lines ${c.selection.from}-${c.selection.to}` : '';
+    all.post({
+      type: 'editor',
+      enabled: EditorShare.enabled,
+      item: c && { label: c.label, title: tilde(c.file) + lines, selection: !!c.selection },
+    });
+  });
+  const replyListeners: (() => void)[] = [];
+  /** Who shares the screen. Only one chat does, so the status bar is never wrong about it. */
+  let sharer: Chat | undefined;
+  /** Agents, commands or workflows were changed here. */
+  const setupChanged = () => {
+    sharing.sync();
+    all.setupChanged();
+    showTeams();
+  };
+  const all = (chats = new Chats(
+    {
+      extensionUri: context.extensionUri,
+      places: setupPlaces,
+      signedIn,
+      review,
+      share,
+      output,
+      create: (chat) =>
+        equip(new Conversation(workspaceDir(), (message, detail, always) => askPermission(chat.title === undefined ? message : `In “${chat.title}”: ${message}`, detail, always), agents), () => chat.teams),
+      trackPlugin: () => context.workspaceState.get(TRACK_PLUGIN) !== false,
+      opened: (chat) => {
+        chat.page.post(agentsEvent());
+        if (background) chat.page.post(backgroundEvent(background));
+        renderPage(chat);
+        share.refresh();
+        void signedIn.refresh();
+      },
+      changed: (chat) => {
+        renderPage(chat);
+        renderStatus();
+      },
+      sharing: (chat, label) => {
+        if (label) {
+          const before = sharer;
+          sharer = chat;
+          if (before !== chat) before?.opened?.stopSharing();
+          sharingStatus.text = `$(eye) ${chat.agent.name} can see your screen`;
+          sharingStatus.tooltip = `Sharing ${label}. Click to stop.`;
+          sharingStatus.show();
+        } else if (sharer === chat) {
+          sharer = undefined;
+          sharingStatus.hide();
+        }
+      },
+      replied: () => {
+        if (sharing.sync()) all.setupChanged();
+        replyListeners.forEach((listener) => listener());
+      },
+      workflowSaved: () => {
+        setupChanged();
+        hub.changed('workflows');
+      },
+      openHub: (tab) => hub.open(tab),
+      openSettings: () => void vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${context.extension.id}`),
+    },
+    { recall: () => context.workspaceState.get('team'), remember: (file) => void context.workspaceState.update('team', file) },
+  ));
+  sharing.workflowsForClaude();
+  void loadKey(context.secrets);
+  /** Without a choice of the user, it is one that is signed in: the one so far, if possible. */
+  function startWith(ids: AgentId[]): void {
+    const now = readConfig().agent;
+    if (!ids.length || ids.includes(now)) return;
+    setUsualAgent(ids[0]);
+    if (agentIsChosen()) return;
+    for (const chat of all.all) if (chat.opened?.isUnused) chat.useAgent(ids[0], false);
+  }
+  startWith(signedIn.ids);
+  const showTeams = () => all.all.forEach((chat) => chat.showTeams());
+  const runs = new RunStore(vscode.Uri.joinPath(context.globalStorageUri, 'runs').fsPath);
+  /** Shows the conversation of a run, unless something else is going on in the chat. */
+  async function openRun(run: Run): Promise<Conversation> {
+    const open = all.withRun(run.id) ?? all.withSession(run.session);
+    const chat = open ?? all.current;
+    const c = chat.conversation;
+    if (!open) {
+      if (!run.session) throw new Error('its conversation was not saved');
+      if (c.busy) throw new Error(`${c.agent.name} is working on something else in the chat. Stop that first, or wait until it has finished`);
+      await chat.load(run.agent, run.session, run.cwd ?? run.folder);
+    }
+    c.holdRun(run);
+    chat.page.show();
+    return c;
+  }
+  /** Gives work to a workflow, in a conversation of its own. */
+  async function startWork(workflow: string, request: string, where: Where, auto = false): Promise<void> {
+    if (where !== 'chat') {
+      if (!background) throw new Error('open a folder first');
+      return background.start(workflow, request, where, auto);
+    }
+    const { page, conversation: c } = all.current;
+    if (c.waitingForAnswer) throw new Error(`${c.agent.name} is waiting for your answer in the chat. Answer that first`);
+    if (c.busy || c.run?.state === 'working') throw new Error(`${c.agent.name} is working on something else in the chat. Stop that first, or wait until it has finished`);
+    page.show();
+    c.newSession();
+    await c.sendText(`/${workflow} ${request}`);
+  }
+  const slackLog = (text: string) => output.appendLine(`[slack] ${new Date().toLocaleTimeString()} ${text}`);
+  const reachSlack = slackFetch(slackLog);
+  const slack = new SlackSignIn(context.secrets, slackLog, { get: reachSlack });
+  /** The one the user talks to, unless it can't be used. */
+  const usable = () => signedIn.ids.find((x) => x === talkingTo().id) ?? signedIn.ids[0] ?? (talkingTo().id as AgentId);
+  /** Who does what comes from connectors. The one the user chose for that is never replaced: another one would get the project's content. */
+  const forBackground = () => {
+    const id = usable();
+    return readBackground() ?? { agent: id, config: readConfig(id), model: '' };
+  };
+  const askNamed = (folder: string, name: string, question: Question) => {
+    const a = new AssistantStore(folder).get(name);
+    const { agent, config } = a.agent ? { agent: a.agent, config: readConfig(a.agent) } : forBackground();
+    return askAssistant(agents[agent], a, question, config, folder);
+  };
+  const makeInbox = (folder: string) =>
+    new Inbox({
+      store: new InboxStore(vscode.Uri.joinPath(context.globalStorageUri, 'inbox').fsPath, folder),
+      sources: { github: new GitHubSource(runGh), slack: new SlackSource(() => slack.account(), reachSlack) },
+      workflows: () =>
+        listWorkflows(folder, voiceConfigDir(readConfig().configDir)).map((w) => ({ name: w.name, description: w.description, steps: w.steps.map((s) => s.title) })),
+      assistants: () => new AssistantStore(folder).list().map((a) => a.name),
+      answer: (name, item) => askNamed(folder, name, { text: item.text, from: item.author }),
+      learn: (name, notes) => {
+        new AssistantStore(folder).learn(name, notes);
+        hub.changed('assistants');
+      },
+      post: (item, text) => {
+        const { channel, thread } = placeOf(item);
+        return slack.reply(channel, thread, text);
+      },
+      ask: (question) => {
+        const { agent, config, model } = forBackground();
+        return agent === 'claude' ? askOnce(question, config, model || undefined) : askAgent(agents[agent], question, config);
+      },
+      start: startWork,
+      canCopy: () => copies.possible(folder),
+      started: async (event) => {
+        const open = 'Open Runs';
+        if ((await vscode.window.showInformationMessage(`/${event.workflow} started by itself: ${event.title}`, open)) === open) hub.open('runs');
+      },
+      runs: () => runs.list(folder, isHere),
+      repo: async () => {
+        const r = repoOf(await runGit(folder, ['remote', 'get-url', 'origin']));
+        return r ? `${r.owner}/${r.name}` : '';
+      },
+      slack: async () => (await slack.account())?.team,
+      changed: () => {
+        hub.changed('inbox');
+        watching.refresh();
+      },
+      news: async (count) => {
+        const open = 'Open Inbox';
+        const text = count === 1 ? 'A new item in the Inbox is waiting for you.' : `${count} new items in the Inbox are waiting for you.`;
+        if ((await vscode.window.showInformationMessage(text, open)) === open) hub.open('inbox');
+      },
+    });
+  const isHere = (id: string) => !!all.withRun(id) || !!background?.has(id);
+  const openFolder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  // Without a space in the path, which some build tools can't take.
+  const copies = new Copies(path.join(os.homedir(), '.antiphon', 'copies'));
+  const background = openFolder
+    ? new Background({
+        folder: openFolder,
+        store: runs,
+        copies,
+        agent: (auto) => (auto && readBackground()?.agent) || (talkingTo().id as AgentId),
+        team: (workflow) => all.current.teams.command(workflow),
+        max: () => Math.max(1, vscode.workspace.getConfiguration('antiphon').get('maxBackgroundRuns', 3)),
+        changed: runsChanged,
+        conversation: (cwd, run) => {
+          const name = `${run.workflow}, ${run.title}`;
+          const c = equip(new Conversation(cwd, (message, detail, always) => askPermission(`${name}: ${message}`, detail, always), agents));
+          c.useAgent(run.agent);
+          const chosen = run.auto ? readBackground() : undefined;
+          if (chosen?.model && chosen.agent === run.agent) c.useModel(chosen.model);
+          c.setReplyMode('text');
+          // What a stranger wrote may have started it: it may edit its copy, and asks for the rest, also if the chat needs no asking.
+          void c.setPermissionMode(run.auto ? 'acceptEdits' : all.current.opened?.meta.permissionMode ?? readConfig().permissionMode);
+          c.on('error', (message: string) => output.appendLine(`${name}: ${message}`));
+          return c;
+        },
+        news: async (run) => {
+          const what = run.state === 'done' ? 'is done' : run.state === 'failed' ? `failed${run.problem ? `: ${run.problem}` : ''}` : 'is waiting for you';
+          const open = 'Open Runs';
+          if ((await vscode.window.showInformationMessage(`${run.workflow} ${what}: ${run.title}`, open)) === open) hub.open('runs');
+        },
+      })
+    : undefined;
+  const inbox = openFolder ? makeInbox(openFolder) : undefined;
+  const watching = new WatchStatus(inbox, (page) => hub.open(page));
+  watching.refresh();
+  const tick = () => {
+    watching.refresh();
+    void inbox?.tick().catch((err: unknown) => output.appendLine(`Inbox: ${errMessage(err)}`));
+  };
+  const ticking = setInterval(tick, 60_000);
+  setTimeout(tick, 5000);
+  const hub = new Hub(context.extensionUri, {
+    cwd: workspaceDir,
+    configDir: () => voiceConfigDir(readConfig().configDir),
+    send: async (text, note) => {
+      const { page, conversation: c } = all.current;
+      page.show();
+      if (c.waitingForAnswer) throw new Error(`${c.agent.name} is waiting for your answer in the chat. Answer that first`);
+      await c.sendText(text, note);
+    },
+    onReply: (listener) => void replyListeners.push(listener),
+    setupChanged,
+    agent: () => talkingTo().id as AgentId,
+    maker: () => ({ ask: talkingTo().leads.ask, claude: talkingTo().can.tools }),
+    workflowByText: () => all.current.byText,
+    signedIn,
+    useAgent: (id) => {
+      all.current.page.show();
+      all.current.useAgent(id);
+    },
+    accountChanged: (id) => {
+      for (const chat of all.all) {
+        if (chat.opened?.agent.id !== id) continue;
+        chat.opened.accountChanged(id);
+        chat.page.post({ type: 'info', text: `Now using the ${agents[id].name} account you signed in with, in a new conversation.` });
+      }
+    },
+    runs: {
+      store: runs,
+      copies,
+      background: () => background,
+      start: startWork,
+      inChat: (id) => !!all.withRun(id),
+      end: async (id, how) => all.withRun(id)?.opened?.endRun(how),
+      open: async (run) => void (await openRun(run)),
+      showAgent: (id, agent) => {
+        const chat = all.withRun(id);
+        if (chat && (!agent || chat.opened?.hasTask(agent))) {
+          chat.page.show();
+          chat.page.post({ type: 'openMap', key: agent ?? 'main' });
+          return true;
+        }
+        const key = agent ? `${id} ${agent}` : id;
+        const run = background?.shown().find((r) => r.id === id);
+        if (!run || (agent && !run.tasks.some((t) => t.id === key))) return false;
+        // In the side bar, so that it is next to the page of the runs.
+        all.side.page.show();
+        all.side.page.post(backgroundEvent(background!));
+        all.side.page.post({ type: 'openMap', key });
+        return true;
+      },
+      resume: async (run) => (await openRun(run)).resumeRun(run),
+      brought: (id, copy) => {
+        background?.brought(id, copy);
+        all.withRun(id)?.opened?.runBrought(copy);
+      },
+    },
+    inbox: () => inbox,
+    slack,
+    askAssistant: (name, question) => askNamed(workspaceDir(), name, question),
+    openUrl: async (url) => void (await vscode.env.openExternal(vscode.Uri.parse(url, true))),
+    openFolder: (folder) => void vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(folder), { forceNewWindow: true }),
+    menuIsFolded: () => context.globalState.get('hub.menuFolded', true),
+    foldMenu: (folded) => void context.globalState.update('hub.menuFolded', folded),
+    remember: (key, value) => void context.workspaceState.update(key, value),
+    recall: (key) => context.workspaceState.get(key),
+  });
+  share.refresh();
+  context.subscriptions.push(all, all.register(), all.restoreTabs(), sideMenu(() => hub.reveal()), share, review, hub, watching, runs.watch(runsChanged), { dispose: () => clearInterval(ticking) }, { dispose: () => background?.dispose() });
+
+  /** The list of runs, and the agent map in the chat. */
+  function runsChanged(): void {
+    hub.changed('runs');
+    if (background) all.post(backgroundEvent(background));
+  }
+
+  function backgroundEvent(b: Background): PanelEvent {
+    return { type: 'background', runs: b.shown().map((r) => ({ ...r, agent: agents[r.agent].name })) };
+  }
+
+  function renderPage({ page, opened: c }: Chat): void {
+    page.post({ type: 'state', state: c?.state ?? 'off', muted: c?.isMuted ?? false, active: c?.isActive ?? false, replyMode: c?.mode ?? readConfig().replyMode });
+  }
+
+  /** Of the chat that listens, or else the one the user was in last. */
+  function renderStatus(): void {
+    const c = (all.talking ?? all.current).opened;
+    const s = STATUS[c?.state ?? 'off'];
+    status.text = `${s.icon} ${s.text}${c?.mode === 'text' ? ' $(comment)' : ''}`;
+    status.tooltip = 'Antiphon: click to show the conversation (Cmd+Alt+V to start/stop)';
+    status.show();
+    void vscode.commands.executeCommand('setContext', 'antiphon.active', !!all.talking);
+  }
+  renderPage(all.side);
+  renderStatus();
+
+  /** In a notification. */
+  async function askPermission(message: string, detail: string, always?: string) {
+    const choice = await vscode.window.showWarningMessage(
+      [message, detail, always && `“Don't Ask Again” will also ${always}.`].filter(Boolean).join('\n'),
+      'Allow',
+      ...(always ? ["Don't Ask Again"] : []),
+      'Deny',
+    );
+    if (!choice) return undefined;
+    return choice === 'Allow' ? 'yes' : choice === 'Deny' ? 'no' : 'always';
+  }
+
+  /** What the chat and the runs in the background both need. */
+  function equip(c: Conversation, teams = () => all.current.teams): Conversation {
+    const roles = () => listAgents({ cwd: workspaceDir(), configDir: voiceConfigDir(readConfig().configDir) }).filter((a) => !a.hidden);
+    c.role = (ref) => roles().find((a) => a.ref === ref);
+    c.roles = () => roles().filter((a) => !a.problem);
+    c.saveRun = (run) => runs.save(run);
+    c.workflow = (command) => teams().command(command);
+    // Without an open folder there is no project, so no board either.
+    c.boardFolder = () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    return c;
+  }
+
+  /** The buttons above a diff. */
+  function answerEdit(answer: 'yes' | 'no'): void {
+    const id = review.activeId();
+    if (id !== undefined) for (const chat of all.all) chat.opened?.answerPermission(id, answer);
+  }
+
+  context.subscriptions.push(
+    followEditor(),
+    vscode.commands.registerCommand('antiphon.newChat', () => void all.newTab()),
+    vscode.commands.registerCommand('antiphon.microphone', () => (all.talking ?? all.current).microphone()),
+    vscode.commands.registerCommand('antiphon.screenshot', () => {
+      all.current.page.show();
+      all.current.screenshot();
+    }),
+    vscode.commands.registerCommand('antiphon.rewind', () => {
+      all.current.page.show();
+      all.current.rewind();
+    }),
+    vscode.commands.registerCommand('antiphon.fork', () => all.current.fork()),
+    vscode.commands.registerCommand('antiphon.acceptEdit', () => answerEdit('yes')),
+    vscode.commands.registerCommand('antiphon.rejectEdit', () => answerEdit('no')),
+    vscode.commands.registerCommand('antiphon.reviewChanges', () => all.current.showChanges()),
+    vscode.commands.registerCommand('antiphon.shareScreen', () => {
+      all.current.page.show();
+      all.current.shareScreen();
+    }),
+    vscode.commands.registerCommand('antiphon.stopSharing', () => sharer?.opened?.stopSharing()),
+    vscode.commands.registerCommand('antiphon.addFiles', async () => {
+      const { page, conversation } = all.current;
+      page.show();
+      await addFiles(conversation, 'project');
+    }),
+    vscode.commands.registerCommand('antiphon.start', () => all.current.start()),
+    vscode.commands.registerCommand('antiphon.useSession', () => all.current.useSession()),
+    vscode.commands.registerCommand('antiphon.openInClaudeCode', () => all.current.openInClaudeCode()),
+    vscode.commands.registerCommand('antiphon.stop', () => all.talking?.opened?.stop()),
+    vscode.commands.registerCommand('antiphon.toggleMute', () => all.talking?.opened?.pressMic()),
+    vscode.commands.registerCommand('antiphon.toggleReplyMode', () => (all.talking ?? all.current).toggleReplyMode()),
+    vscode.commands.registerCommand('antiphon.home', () => hub.open('home')),
+    vscode.commands.registerCommand('antiphon.runs', () => hub.open('runs')),
+    vscode.commands.registerCommand('antiphon.preferences', () => hub.open('preferences')),
+    vscode.commands.registerCommand('antiphon.agents', () => hub.open('agents')),
+    vscode.commands.registerCommand('antiphon.skills', () => hub.open('skills')),
+    vscode.commands.registerCommand('antiphon.commands', () => hub.open('commands')),
+    vscode.commands.registerCommand('antiphon.hooks', () => hub.open('hooks')),
+    vscode.commands.registerCommand('antiphon.workflows', () => hub.open('workflows')),
+    vscode.commands.registerCommand('antiphon.connectors', () => hub.open('connectors')),
+    vscode.commands.registerCommand('antiphon.assistants', () => hub.open('assistants')),
+    vscode.commands.registerCommand('antiphon.watching', () => watching.choose()),
+    vscode.commands.registerCommand('antiphon.inbox', () => hub.open('inbox')),
+    vscode.commands.registerCommand('antiphon.board', () => hub.open('board')),
+    vscode.commands.registerCommand('antiphon.accounts', () => hub.open('accounts')),
+    vscode.commands.registerCommand('antiphon.showPanel', (which?: unknown) => (which === 'last' ? (all.talking ?? all.current) : all.side).page.show()),
+    vscode.commands.registerCommand('antiphon.newSession', () => all.current.conversation.newSession()),
+    vscode.commands.registerCommand('antiphon.chooseVoice', () => chooseVoice(() => all.all.forEach((chat) => chat.opened?.reloadVoice()))),
+    vscode.commands.registerCommand('antiphon.chooseModel', () => chooseModel(all.current.conversation)),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('antiphon')) hub.changed('preferences');
+      if (e.affectsConfiguration('antiphon.shareEditor')) share.refresh();
+      const followsPanel = !readConfig().configDir && e.affectsConfiguration('claudeCode.environmentVariables');
+      if (!e.affectsConfiguration('antiphon.configDir') && !followsPanel) return;
+      const dir = voiceConfigDir(readConfig().configDir);
+      for (const chat of all.all) {
+        if (chat.agent.id !== 'claude') continue;
+        chat.opened?.accountChanged('claude');
+        chat.page.post({ type: 'info', text: `Now using the Claude account in ${tilde(dir)}. Click the microphone to talk.` });
+      }
+    }),
+  );
+  return { review, chats: all, hub };
+}
+
+export function deactivate(): void {
+  chats?.dispose();
+  chats = undefined;
+  removeImages();
+}

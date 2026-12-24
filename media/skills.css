@@ -1,0 +1,5 @@
+/* The Skills and Commands pages */
+:is(.page-skills, .page-commands) .detail > .field { max-width: 300px; }
+.page-commands .runRow { flex-wrap: nowrap; }
+.page-commands .runRow input { flex: 1; min-width: 0; }
+.page-commands .text { padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size); }

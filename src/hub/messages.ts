@@ -1,0 +1,44 @@
+import type { AccountsApi } from '../accounts/api';
+import type { AgentsApi } from '../library/api';
+import type { AssistantsApi } from '../assistants/api';
+import type { BoardApi } from '../board/api';
+import type { InboxApi } from '../inbox/api';
+import type { RunsApi } from '../runs/api';
+import type { PreferencesApi } from '../preferences/api';
+import type { WorkflowsApi } from '../workflows/api';
+
+export type TabId = 'home' | 'agents' | 'skills' | 'commands' | 'hooks' | 'copies' | 'workflows' | 'runs' | 'connectors' | 'assistants' | 'inbox' | 'board' | 'accounts' | 'preferences';
+export type Topic = 'agents' | 'workflows' | 'runs' | 'assistants' | 'inbox' | 'board' | 'accounts' | 'signedIn' | 'preferences';
+
+interface CommonApi {
+  'hub.openFile'(p: { path: string }): void;
+  /** Only for web pages in the open folder. */
+  'hub.openInBrowser'(p: { path: string }): void;
+  'hub.openUrl'(p: { url: string }): void;
+  /** Asks in a dialog of VS Code. False if cancelled. */
+  'hub.confirm'(p: { message: string; detail?: string; action: string }): boolean;
+  /** The same with several buttons. Returns the one that was pressed. */
+  'hub.choose'(p: { message: string; detail?: string; actions: string[] }): string | undefined;
+  /** Remembers whether the menu shows only signs. */
+  'hub.foldMenu'(p: { folded: boolean }): void;
+  /** Shows the conversation and sends this to the agent. */
+  'hub.send'(p: { text: string }): void;
+}
+
+/** Everything the page can ask the extension to do. */
+export type Api = AgentsApi & WorkflowsApi & RunsApi & InboxApi & AssistantsApi & BoardApi & AccountsApi & PreferencesApi & CommonApi;
+
+type Fn = (...args: never[]) => unknown;
+/** The extension's side of an API; a function that throws shows its message on the page. */
+export type Handlers<A> = {
+  [K in keyof A]: A[K] extends Fn ? (...args: Parameters<A[K]>) => ReturnType<A[K]> | Promise<ReturnType<A[K]>> : never;
+};
+
+/** From the page to the extension. */
+export type HubRequest = { type: 'ready' } | { type: 'call'; id: number; name: keyof Api; args: unknown[] };
+
+/** From the extension to the page. */
+export type HubEvent =
+  | { type: 'result'; id: number; value?: unknown; error?: string }
+  | { type: 'show'; tab: TabId }
+  | { type: 'changed'; topic: Topic };

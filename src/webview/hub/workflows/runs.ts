@@ -1,0 +1,308 @@
+import type { ListedRun, RunAgent, RunState, Where } from '../../../runs/api';
+import { button, make } from '../../elements';
+import { attempt } from '../page';
+import { call } from '../rpc';
+import { head, keepFocus, Split } from '../split';
+import { nameOf } from '../otherAgents';
+import { select, textArea } from './parts';
+import { agentKey, runModel } from '../steps/model';
+import { StepsPicture } from '../steps/picture';
+
+export const STATES: Record<RunState, string> = {
+  queued: 'In line',
+  working: 'Working',
+  waiting: 'Your turn',
+  suspended: 'Suspended',
+  done: 'Completed',
+  aborted: 'Aborted',
+  failed: 'Failed',
+};
+const AGENT_STATES: Record<RunAgent['status'], string> = { running: 'Working', completed: 'Done', failed: 'Failed', stopped: 'Stopped' };
+
+/** Every request that workflows work on or worked on, with filters. */
+export class Runs {
+  private list: ListedRun[] = [];
+  private state: RunState | '' = '';
+  private workflow = '';
+  private everywhere = false;
+  private readonly opened = new Set<string>();
+  /** Replies that were not sent yet, by run or question. */
+  private readonly typed = new Map<string, string>();
+  private readonly ticked = new Set<string>();
+  /** What became of bringing changes into the project. */
+  private readonly brought = new Map<string, string>();
+  readonly picture = new StepsPicture();
+  private readonly tools = make('div', 'tools');
+  readonly split = new Split({ what: 'runs', tools: this.tools, show: (id) => this.details(this.list.find((r) => r.id === id)!), none: () => this.nothing() });
+
+  async load(): Promise<void> {
+    this.list = await call('runs.list');
+  }
+
+  count(workflow: string): number {
+    return this.list.filter((r) => r.thisProject && r.workflow === workflow).length;
+  }
+
+  /** Before showing them for one workflow, or for all. */
+  only(workflow: string): void {
+    this.workflow = workflow;
+    this.state = '';
+  }
+
+  draw(): void {
+    const here = this.list.filter((r) => this.everywhere || r.thisProject);
+    const names = [...new Set([...here.map((r) => r.workflow), ...(this.workflow ? [this.workflow] : [])])].sort();
+    const inScope = here.filter((r) => !this.workflow || r.workflow === this.workflow);
+    const shown = inScope.filter((r) => !this.state || r.state === this.state);
+    const state = select('runs.state', [['', `All states (${inScope.length})`], ...Object.entries(STATES).map(([s, label]): [string, string] => [s, `${label} (${inScope.filter((r) => r.state === s).length})`])], this.state, (v) => this.set(() => (this.state = v as RunState | '')));
+    state.setAttribute('aria-label', 'State');
+    const workflow = select('runs.workflow', [['', 'All workflows'], ...names.map((n): [string, string] => [n, n])], this.workflow, (v) => this.set(() => (this.workflow = v)));
+    workflow.setAttribute('aria-label', 'Workflow');
+    const scope = select('runs.scope', [['', 'This project'], ['all', 'All projects']], this.everywhere ? 'all' : '', (v) => this.set(() => (this.everywhere = v === 'all')));
+    scope.setAttribute('aria-label', 'Project');
+    const old = shown.filter((r) => !r.live);
+    keepFocus(this.tools, () =>
+      this.tools.replaceChildren(state, workflow, scope, ...(old.length > 1 ? [this.button(`Delete these ${old.length}…`, 'secondary', 'deleteAll', () => void this.remove(old))] : [])),
+    );
+    this.split.draw([{ key: 'all', entries: shown.map((r) => ({ key: r.id, name: r.title, badge: this.badge(r), about: [r.workflow, this.everywhere && !r.thisProject ? r.folder.split('/').at(-1)! : '', whenText(r)].filter(Boolean).join(' · ') })) }]);
+  }
+
+  private badge(r: ListedRun): HTMLElement {
+    return make('span', `runState ${r.state}`, STATES[r.state]);
+  }
+
+  private nothing(): HTMLElement[] {
+    const filtered = this.list.length && (this.state || this.workflow || !this.everywhere);
+    return [make('p', 'dim', filtered ? 'No runs match these filters.' : 'No workflow has run yet. A run appears here as soon as the first agent of a workflow starts.')];
+  }
+
+  private set(change: () => void): void {
+    change();
+    this.draw();
+  }
+
+  private button(label: string, cls: string, key: string, run: () => void): HTMLButtonElement {
+    const b = button(label, cls, run);
+    b.dataset.key = `runs.${key}`;
+    return b;
+  }
+
+  private details(r: ListedRun): HTMLElement[] {
+    const el = make('div', 'runDetails');
+    const about = [r.workflow, r.background && 'in the background', r.auto && 'started by a connector', stepText(r), whenText(r)].filter(Boolean).join(' · ');
+    const top = head(r.title, about, [this.badge(r)]);
+    el.append(this.actions(r));
+    if (r.steps.length) {
+      const model = runModel(r, { lead: nameOf(r.agent, ''), now: STATES[r.state], agent: agentState, opens: (a) => !!r.inMap || !!a?.report });
+      el.append(this.picture.show(model, (key) => void this.openAgent(r, r.agents.find((a) => agentKey(a) === key))));
+    }
+    if (r.talk) el.append(...this.talk(r, r.talk));
+    if (r.problem) el.append(make('p', 'note error', r.problem));
+    if (r.copy) el.append(...this.copy(r));
+    const section = (title: string, ...content: HTMLElement[]) => el.append(make('h3', '', title), ...content);
+    if (r.request.trim() !== r.title) section('Request', make('p', 'runWords', r.request));
+    if (r.agents.length) {
+      const list = make('div', 'runAgents');
+      for (const a of r.agents) {
+        const d = make(a.report ? 'details' : 'div', 'runAgent');
+        const key = keyOf(r, a);
+        d.dataset.agent = key;
+        if (d instanceof HTMLDetailsElement) {
+          // The list is drawn again while the run goes on.
+          d.open = this.opened.has(key);
+          d.addEventListener('toggle', () => (d.open ? this.opened.add(key) : this.opened.delete(key)));
+        }
+        const line = make(a.report ? 'summary' : 'div', '');
+        const who = [a.name.split(':').at(-1) || 'Agent', a.by && `with ${a.by}`].filter(Boolean).join(' ');
+        line.append(make('strong', '', who), make('span', '', ` ${a.title}`), make('span', 'dim', ` · ${agentState(a)}`));
+        d.append(line);
+        if (a.report) d.append(make('p', 'runWords', a.report));
+        list.append(d);
+      }
+      section('Agents', list);
+    }
+    if (r.plan) section('Plan', make('p', 'runWords', r.plan));
+    if (r.summary) section('Result', make('p', 'runWords', r.summary));
+    if (r.files?.length) {
+      const files = make('ul', 'runFiles');
+      for (const f of r.files) {
+        const path = f.path.startsWith('/') ? f.path : `${r.cwd ?? r.folder}/${f.path}`;
+        const li = make('li', '');
+        li.append(this.button(f.path, 'link', `file.${r.id}.${f.path}`, () => void attempt('Could not open the file', () => call('hub.openFile', { path }))), make('span', 'dim', f.made ? ' new' : ''));
+        files.append(li);
+      }
+      section('Files', files);
+    }
+    return [top, el];
+  }
+
+  /** In the agent map next to it, or what it reported if the map has forgotten it. */
+  private async openAgent(r: ListedRun, a?: RunAgent): Promise<void> {
+    if (r.inMap && (await attempt('Could not open the agent map', () => call('runs.showAgent', { id: r.id, agent: a?.id }))) !== false) return;
+    if (!a?.report) return;
+    const key = keyOf(r, a);
+    this.opened.add(key);
+    this.draw();
+    document.querySelector(`[data-agent="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** What a run in the background says and asks, and a way to answer. */
+  private talk(r: ListedRun, t: NonNullable<ListedRun['talk']>): HTMLElement[] {
+    const parts: HTMLElement[] = [];
+    if (t.said) parts.push(make('h3', '', 'The lead says'), make('p', 'runWords', t.said));
+    if (t.now.length && !t.ask) parts.push(make('h3', '', 'Now'), make('p', 'runWords dim', t.now.join('\n')));
+    const { ask } = t;
+    if (!ask) {
+      if (r.state === 'waiting') parts.push(this.reply(`say.${r.id}`, 'Write to the lead, such as: Yes, go ahead', 'Send', (text) => call('runs.say', { id: r.id, text })));
+      return parts;
+    }
+    const box = make('div', 'runAsk');
+    const answer = (value?: string) => this.act('Could not answer', () => call('runs.answer', { id: r.id, ask: ask.id, answer: value }));
+    const key = `${r.id}.${ask.id}`;
+    const bar = make('div', 'toolbar');
+    if (ask.kind === 'permission') {
+      box.append(make('strong', '', ask.title));
+      if (ask.detail) box.append(make('pre', '', ask.detail));
+      bar.append(this.button('Allow', '', `yes.${key}`, () => void answer('yes')));
+      if (ask.always) {
+        const always = this.button("Don't ask again", 'secondary', `always.${key}`, () => void answer('always'));
+        always.title = `Will also ${ask.always}`;
+        bar.append(always);
+      }
+      bar.append(this.button('Deny', 'secondary', `no.${key}`, () => void answer('no')));
+      box.append(bar);
+      return [...parts, box];
+    }
+    box.append(make('strong', '', ask.question));
+    for (const o of ask.options) {
+      const line = make('div', 'runOption');
+      if (ask.multiSelect) {
+        const label = make('label', '');
+        const tick = make('input', '');
+        tick.type = 'checkbox';
+        const tickKey = `${key} ${o.label}`;
+        tick.dataset.key = `runs.tick.${tickKey}`;
+        tick.checked = this.ticked.has(tickKey);
+        tick.addEventListener('change', () => (tick.checked ? this.ticked.add(tickKey) : this.ticked.delete(tickKey)));
+        label.append(tick, ` ${o.label}`);
+        line.append(label);
+      } else line.append(this.button(o.label, 'secondary', `option.${key}.${o.label}`, () => void answer(o.label)));
+      if (o.description) line.append(make('span', 'dim', o.description));
+      box.append(line);
+    }
+    if (ask.multiSelect) {
+      bar.append(this.button('Send', '', `send.${key}`, () => {
+        const labels = ask.options.map((o) => o.label).filter((l) => this.ticked.has(`${key} ${l}`));
+        if (labels.length) void answer(labels.join(', '));
+      }));
+    }
+    bar.append(this.button('Skip', 'secondary', `skip.${key}`, () => void answer()));
+    box.append(this.reply(`own.${key}`, 'Or answer in your own words', 'Answer', (text) => call('runs.answer', { id: r.id, ask: ask.id, answer: text })), bar);
+    return [...parts, box];
+  }
+
+  private reply(key: string, placeholder: string, label: string, send: (text: string) => Promise<unknown>): HTMLElement {
+    const row = make('div', 'runReply');
+    const text = textArea(`runs.${key}`, this.typed.get(key) ?? '', placeholder, 2, (v) => this.typed.set(key, v));
+    const run = () => {
+      const value = text.value.trim();
+      if (!value) return text.focus();
+      void this.act('Could not send it', async () => {
+        await send(value);
+        this.typed.delete(key);
+      });
+    };
+    text.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+      e.preventDefault();
+      run();
+    });
+    row.append(text, this.button(label, '', `${key}.send`, run));
+    return row;
+  }
+
+  /** What it changed is in a copy of the project until the user takes it over. */
+  private copy(r: ListedRun): HTMLElement[] {
+    const { id } = r;
+    const bar = make('div', 'toolbar');
+    if (r.state !== 'working' && r.state !== 'queued' && r.live !== 'elsewhere') {
+      bar.append(this.button('Bring into project', r.state === 'done' && !r.copy!.brought ? '' : 'secondary', `bring.${id}`, () => void this.act('Could not bring the changes into the project', async () => {
+        this.brought.delete(id);
+        const n = await call('runs.bring', { id });
+        this.brought.set(id, n ? `${n} ${n === 1 ? 'file' : 'files'} changed in the project. Nothing is committed, so you can look at the changes first.` : 'There is nothing new to bring over.');
+      })));
+    }
+    bar.append(this.button('Open copy', 'secondary', `openCopy.${id}`, () => void attempt('Could not open the copy', () => call('runs.openCopy', { id }))));
+    const state = this.brought.get(id) ?? (r.copy!.brought ? 'Its changes were brought into the project.' : 'Its changes are only in its own copy of the project so far.');
+    return [make('h3', '', 'Changes'), make('p', 'hint', state), bar];
+  }
+
+  /** Only what makes sense now. */
+  private actions(r: ListedRun): HTMLElement {
+    const bar = make('div', 'toolbar');
+    if (r.live === 'elsewhere') {
+      bar.append(make('span', 'dim', 'It runs in another VS Code window.'));
+      return bar;
+    }
+    const add = (label: string, cls: string, run: () => void) => bar.append(this.button(label, cls, `${label}.${r.id}`, run));
+    const { id } = r;
+    const stopped = r.state === 'suspended' || r.state === 'failed' || r.state === 'aborted';
+    if (stopped) add('Resume', '', () => void this.act('Could not resume it', () => call('runs.resume', { id })));
+    const inChat = r.state === 'waiting' && !r.background;
+    // One that works in the background can't be in the chat too.
+    if (r.session && !(r.talk && (r.state === 'working' || r.talk.ask))) add(inChat ? 'Answer in the chat' : r.talk ? 'Move to the chat' : 'Open chat', inChat ? '' : 'secondary', () => void this.act('Could not open the chat', () => call('runs.open', { id })));
+    if (r.state === 'working' || r.state === 'queued') add('Suspend', 'secondary', () => void this.act('Could not suspend it', () => call('runs.end', { id, how: 'suspended' })));
+    if (r.live || r.state === 'suspended') add('Abort', 'secondary', () => void this.act('Could not abort it', () => call('runs.end', { id, how: 'aborted' })));
+    if (!r.live) add('Delete…', 'secondary', () => void this.remove([r]));
+    return bar;
+  }
+
+  private async act(problem: string, work: () => Promise<unknown>): Promise<void> {
+    await attempt(problem, async () => {
+      await work();
+      await this.load();
+    });
+    this.draw();
+  }
+
+  private async remove(runs: ListedRun[]): Promise<void> {
+    const one = runs.length === 1 ? runs[0].title : undefined;
+    await this.act('Could not delete it', async () => {
+      const message = one ? `Delete “${one}” from the history?` : `Delete ${runs.length} runs from the history?`;
+      const lost = runs.filter((r) => r.copy && !r.copy.brought).length;
+      const copies = !runs.some((r) => r.copy) ? '' : ` ${runs.length === 1 ? 'Its copy' : 'Their copies'} of the project ${runs.length === 1 ? 'is' : 'are'} deleted too${lost ? ', with changes you have not brought into the project' : ''}.`;
+      const detail = `This can’t be undone.${copies} Conversations, files in the project and cards on the board stay.`;
+      if (await call('hub.confirm', { message, detail, action: 'Delete' })) await call('runs.delete', { ids: runs.map((r) => r.id) });
+    });
+  }
+}
+
+const keyOf = (r: ListedRun, a: RunAgent) => `${r.id} ${a.id} ${a.started}`;
+const agentState = (a: RunAgent) => [AGENT_STATES[a.status], a.ended && span(a.ended - a.started)].filter(Boolean).join(', ');
+
+function stepText(r: ListedRun): string {
+  if (r.state === 'done' || !r.steps[r.at]) return '';
+  return `Step ${r.at + 1} of ${r.steps.length}: ${r.steps[r.at].title}`;
+}
+
+function whenText(r: ListedRun): string {
+  const d = new Date(r.started);
+  const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const day = d.toDateString() === new Date().toDateString() ? 'Today' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  return `${day} ${time}`;
+}
+
+function span(ms: number): string {
+  const s = Math.max(1, Math.round(ms / 1000));
+  return s < 60 ? `${s} s` : `${Math.round(s / 60)} min`;
+}
+
+const PLACES: Record<Where, string> = { copy: 'In the background, in its own copy', project: 'In the background, in the project folder', chat: 'In the chat' };
+export const PLACES_HINT = 'A copy is made from your last commit, so several can work at once. You bring the changes into the project when it is done.';
+
+/** Where a workflow is to work. */
+export function whereSelect(key: string, places: { copy: boolean }, value: Where, picked: (where: Where) => void): HTMLSelectElement {
+  const el = select(key, (Object.keys(PLACES) as Where[]).filter((p) => p !== 'copy' || places.copy).map((p) => [p, PLACES[p]]), value, (v) => picked(v as Where));
+  el.setAttribute('aria-label', 'Where');
+  return el;
+}

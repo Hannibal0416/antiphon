@@ -1,0 +1,117 @@
+import type { PanelEvent } from '../panel/messages';
+import { renderMap, showInMap } from './agentMap';
+import { renderAsk } from './ask';
+import { input, keep, post } from './dom';
+import { renderAttachments, renderBar, renderCache, renderChanges, renderEditor, renderSharing, renderTeam, setInput } from './inputBar';
+import { refreshMenu, showMenu } from './menus';
+import { ui } from './state';
+import { forgetTools, toolFinished, toolOutput, toolStarted } from './tools';
+import { assistantMessage, clearTranscript, endReply, messageSent, note, replyText, rewindable, userMessage } from './transcript';
+import { renderContext, renderUsage } from './usage';
+
+function show(ev: PanelEvent): void {
+  switch (ev.type) {
+    // How things are now
+    case 'state':
+      ui.active = ev.active;
+      ui.state = ev.state;
+      ui.muted = ev.muted;
+      ui.replyMode = ev.replyMode;
+      renderBar();
+      return renderMap();
+    case 'meta':
+      ui.meta = ev.meta;
+      document.body.classList.toggle('noRewind', !ev.meta.agent.can.rewind && !ev.meta.agent.can.fork);
+      renderBar();
+      renderTeam();
+      renderUsage();
+      return refreshMenu('model', 'slash', 'who');
+    case 'keep':
+      return keep(ev.chat);
+    case 'cache':
+      ui.cache = ev.info;
+      return renderCache();
+    case 'context':
+      ui.context = ev.info;
+      renderContext();
+      renderMap();
+      return renderUsage();
+    case 'usage':
+      ui.usage = ev.info;
+      return renderUsage();
+    case 'ask':
+      if (ev.ask) endReply();
+      return renderAsk(ev.ask);
+    case 'sharing':
+      return renderSharing(ev.label);
+    case 'agents':
+      ui.agents = ev.items;
+      return refreshMenu('who');
+    case 'teams':
+      ui.teams = ev.items;
+      ui.team = ev.active;
+      renderTeam();
+      return refreshMenu('team', 'slash');
+    case 'attachments':
+      return renderAttachments(ev.items);
+    case 'editor':
+      ui.shareEditor = ev.enabled;
+      renderEditor(ev.item);
+      return refreshMenu('add');
+    case 'tasks':
+      ui.tasks = ev.tasks;
+      ui.earlier = ev.earlier ?? [];
+      return renderMap();
+    case 'background':
+      ui.background = ev.runs;
+      return renderMap();
+    case 'changes':
+      return renderChanges(ev.count);
+
+    // The transcript
+    case 'user':
+      endReply();
+      return void userMessage(ev.text, ev.id);
+    case 'sent':
+      return messageSent(ev.id);
+    case 'history':
+      endReply();
+      if (ev.role === 'user') rewindable(userMessage(ev.text, ev.id));
+      else assistantMessage(ev.text);
+      return;
+    case 'assistantText':
+      return replyText(ev.text);
+    case 'assistantEnd':
+      endReply();
+      if (ev.error) note(`⚠ ${ev.error}`, 'error');
+      return;
+    case 'tool':
+      endReply();
+      return toolStarted(ev);
+    case 'toolOutput':
+      return toolOutput(ev);
+    case 'toolResult':
+      return toolFinished(ev);
+    case 'info':
+      return note(ev.text);
+    case 'error':
+      return note(`⚠ ${ev.text}`, 'error');
+    case 'clear':
+      clearTranscript();
+      return forgetTools();
+
+    // One-time requests
+    case 'openMenu':
+      return showMenu(ev.menu);
+    case 'openMap':
+      return showInMap(ev.key);
+    case 'setInput':
+      setInput(ev.text);
+      return input.focus();
+  }
+}
+
+window.addEventListener('message', (e: MessageEvent<PanelEvent>) => show(e.data));
+window.addEventListener('focus', () => post({ type: 'focus' }));
+post({ type: 'ready' });
+if (document.body.classList.contains('tab')) input.focus();

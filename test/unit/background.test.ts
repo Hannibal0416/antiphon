@@ -1,0 +1,315 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { agents } from '../../src/agents';
+import { Conversation } from '../../src/conversation';
+import type { ListedRun, Run } from '../../src/runs/api';
+import { Background } from '../../src/runs/background';
+import { Copies } from '../../src/runs/copies';
+import { RunStore } from '../../src/runs/store';
+import type { TaskInfo } from '../../src/types';
+import { tick } from '../helpers/conversation';
+import { openHub } from '../helpers/hub';
+
+const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], { cwd, encoding: 'utf8' });
+
+/** A repository whose project is in a folder of it, with an agent that isn't committed. */
+function repository(t: TestContext) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'copies-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const repo = path.join(dir, 'my repo');
+  const folder = path.join(repo, 'app');
+  fs.mkdirSync(path.join(folder, '.claude/agents'), { recursive: true });
+  const write = (root: string, file: string, text: string | Buffer) => fs.writeFileSync(path.join(root, file), text);
+  write(folder, 'a.txt', 'one\ntwo\nthree\n');
+  write(folder, 'old.txt', 'old\n');
+  git(repo, 'init', '-q');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-qm', 'x');
+  write(folder, '.claude/agents/qa.md', 'qa');
+  return { dir, repo, folder, write, copies: new Copies(path.join(dir, 'copies')) };
+}
+
+test('a copy has what is in .agents and the links to it, but no link that leads out', async (t) => {
+  const { folder, write, copies } = repository(t);
+  fs.mkdirSync(path.join(folder, '.agents/agents'), { recursive: true });
+  fs.mkdirSync(path.join(folder, '.agents/skills/tidy'), { recursive: true });
+  fs.mkdirSync(path.join(folder, '.claude/skills'), { recursive: true });
+  write(folder, '.agents/agents/dev.md', 'dev');
+  write(folder, '.agents/skills/tidy/SKILL.md', 'tidy');
+  const link = (to: string, at: string) => fs.symlinkSync(to, path.join(folder, at));
+  link('../../.agents/agents/dev.md', '.claude/agents/dev.md');
+  link('../../.agents/skills/tidy', '.claude/skills/tidy');
+  link('../../old.txt', '.claude/agents/other.md');
+  link(path.join(folder, 'old.txt'), '.claude/agents/absolute.md');
+  const { copy, cwd } = await copies.make(folder, '12345678-x');
+  assert.deepEqual(fs.readdirSync(path.join(cwd, '.claude/agents')).sort(), ['dev.md', 'qa.md']);
+  assert.equal(fs.realpathSync(path.join(cwd, '.claude/agents/dev.md')), path.join(cwd, '.agents/agents/dev.md'));
+  assert.equal(fs.readFileSync(path.join(cwd, '.claude/skills/tidy/SKILL.md'), 'utf8'), 'tidy');
+  assert.equal((await copies.bring(copy)).files, 0);
+});
+
+test('a copy has the last commit and the agents, and its changes come back without a commit', async (t) => {
+  const { repo, folder, write, copies } = repository(t);
+  write(folder, 'a.txt', 'one\ntwo\nTHREE, not committed\n');
+  const { copy, cwd } = await copies.make(folder, '12345678-x');
+  assert.equal(fs.readFileSync(path.join(cwd, 'a.txt'), 'utf8'), 'one\ntwo\nthree\n');
+  assert.equal(fs.readFileSync(path.join(cwd, '.claude/agents/qa.md'), 'utf8'), 'qa');
+  assert.equal((await copies.bring(copy)).files, 0, 'what was put there is no change');
+
+  const image = Buffer.from([0, 255, 254, 10, 13, 200]);
+  write(cwd, 'new ü.bin', image);
+  git(cwd, 'mv', 'old.txt', 'moved.txt');
+  git(cwd, 'commit', '-qam', 'also what an agent committed');
+  const first = await copies.bring(copy);
+  assert.equal(first.files, 2, 'a moved file is one');
+  assert.deepEqual(fs.readFileSync(path.join(folder, 'new ü.bin')), image);
+  assert.deepEqual([fs.existsSync(path.join(folder, 'old.txt')), fs.existsSync(path.join(folder, 'moved.txt'))], [false, true]);
+  assert.equal(git(repo, 'log', '--oneline').trim().split('\n').length, 1);
+  assert.match(fs.readFileSync(path.join(folder, 'a.txt'), 'utf8'), /not committed/, 'the user’s own changes stay');
+
+  // Later, only what is new; and all or nothing.
+  write(cwd, 'later.txt', 'x\n');
+  const second = await copies.bring(first.copy);
+  assert.equal(second.files, 1);
+  write(cwd, 'more.txt', 'x\n');
+  write(cwd, 'a.txt', 'one\ntwo\nthree, from the copy\n');
+  await assert.rejects(copies.bring(second.copy), /changed at the same places: app\/a\.txt\. Nothing was changed/);
+  assert.equal(fs.existsSync(path.join(folder, 'more.txt')), false);
+
+  await copies.remove(copy);
+  assert.equal(fs.existsSync(copy.root), false);
+  assert.equal(git(repo, 'worktree', 'list').trim().split('\n').length, 1);
+  await assert.rejects(copies.remove({ ...copy, root: folder }), /not one of the copies/);
+});
+
+test('a folder without a commit can not be copied', async (t) => {
+  const { dir, copies, folder } = repository(t);
+  assert.equal(await copies.possible(folder), true);
+  assert.equal(await copies.possible(dir), false);
+});
+
+const TRACK = { name: '/look', steps: [{ title: 'Search', agents: ['Explore'] }], offBoard: true };
+
+/** Runs in the background with agents that only do what the test says. */
+function start(t: TestContext, max = 2) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'behind-'));
+  const store = new RunStore(path.join(dir, 'runs'));
+  const sessions: any[] = [];
+  const news: string[] = [];
+  const session = (options: any) => {
+    const s: any = Object.assign(new EventEmitter(), {
+      options, sent: [] as any[], closed: false, busy: false, sessionId: `s${sessions.length}`,
+      start: async () => {},
+      send: (text: string, context?: string) => { s.busy = true; s.sent.push({ text, context }); s.emit('turnStart'); },
+      end: (error?: string) => { s.busy = false; s.emit('turnEnd', { error }); },
+      agent: (status: TaskInfo['status']) => s.emit('tasks', [{ id: 'a', kind: 'agent', title: 'x', agentType: 'Explore', status, now: 'Read a.ts', startedAt: 1, steps: [] }]),
+      close: () => (s.closed = true), closeAndWait: async () => {}, stopTask: async () => {},
+      interrupt: async () => s.end(), setPermissionMode: async () => {},
+      contextUsage: async () => ({}), supportedModels: async () => [], supportedCommands: async () => [],
+    });
+    sessions.push(s);
+    return s;
+  };
+  const asked: boolean[] = [];
+  const make = () => new Background({
+    folder: dir, store, copies: new Copies(path.join(dir, 'copies')),
+    conversation: (cwd) => {
+      const c = new Conversation(cwd, async () => undefined, { ...agents, claude: { ...agents.claude, session } });
+      c.workflow = () => ({ brief: 'The brief', track: TRACK });
+      return c;
+    },
+    agent: (auto) => (asked.push(auto), 'claude'),
+    team: (name) => (name === 'look' ? { brief: 'The brief', track: TRACK } : undefined),
+    max: () => max,
+    changed: () => {},
+    news: (r) => news.push(`${r.title} ${r.state}`),
+  });
+  const b = make();
+  t.after(() => {
+    b.dispose();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const list = () => store.list(dir, (id) => b.has(id));
+  const get = (title: string) => list().find((r) => r.title === title)!;
+  return { dir, store, b, make, asked, sessions, news, list, get, states: () => list().map((r) => `${r.title} ${r.state}`).sort() };
+}
+
+test('several work at once, the others wait in line, and each ends by itself', async (t) => {
+  const { dir, b, sessions, states, news, get } = start(t);
+  // Without a repository there is no copy, which the run says.
+  b.start('look', 'broken', 'copy');
+  await tick(80);
+  assert.match(get('broken').problem!, /^git rev-parse failed/);
+  assert.throws(() => b.start('other', 'x', 'project'), /no workflow/);
+  fs.mkdirSync(path.join(dir, '.claude/agents'), { recursive: true });
+  git(dir, 'init', '-q');
+  git(dir, 'commit', '-q', '--allow-empty', '-m', 'x');
+  for (const name of ['one', 'two', 'three']) b.start('look', name, 'copy');
+  for (let i = 0; i < 60 && sessions.length < 2; i++) await tick(50);
+  await tick(50);
+  assert.deepEqual(states(), ['broken failed', 'one working', 'three queued', 'two working']);
+  const one = sessions.find((s) => s.sent[0].text === 'one');
+  assert.equal(one.options.cwd, get('one').cwd);
+  assert.equal(one.sent[0].text, 'one');
+  assert.match(one.sent[0].context, /The brief[\s\S]*copy of the project of its own/);
+  one.agent('running');
+  assert.deepEqual(b.talk(get('one').id)!.now, ['Explore: Read a.ts']);
+  const shown = () => b.shown().map((r) => `${r.title} ${r.state}: ${r.tasks.map((x) => x.status)}`);
+  assert.deepEqual(shown(), ['one working: running', 'two working: ', 'three queued: ', 'broken failed: ']);
+  assert.ok(b.shown()[0].tasks[0].id.startsWith(`${get('one').id} `));
+  one.agent('completed');
+  one.emit('text', 'Found it.', false);
+  one.end();
+  for (let i = 0; i < 60 && sessions.length < 3; i++) await tick(50);
+  await tick(50);
+  assert.deepEqual(states(), ['broken failed', 'one done', 'three working', 'two working']);
+  assert.equal(one.closed, true);
+  assert.deepEqual(shown(), ['two working: ', 'three working: ', 'one done: completed', 'broken failed: '], 'it stays in the map');
+  assert.equal(get('one').summary, 'Found it.');
+  assert.deepEqual(news, ['broken failed', 'one done']);
+});
+
+test('the map forgets a run that was given up or deleted', async (t) => {
+  const { b, store, get } = start(t, 5);
+  for (const name of ['one', 'two', 'three', 'four']) b.start('look', name, 'project');
+  await tick(30);
+  const ids = Object.fromEntries(['one', 'two', 'three', 'four'].map((name) => [name, get(name).id]));
+  await b.end(ids.one, 'aborted');
+  await b.end(ids.two, 'suspended');
+  await b.end(ids.three, 'suspended');
+  await tick(30);
+  const shown = () => b.shown().map((r) => `${r.title} ${r.state}`);
+  assert.deepEqual(shown(), ['four working', 'three suspended', 'two suspended']);
+  store.save({ ...store.read(ids.two)!, state: 'aborted' }); // as the page does it with one that is suspended
+  store.delete(ids.three);
+  assert.deepEqual(shown(), ['four working']);
+});
+
+test('one that waits for the user makes room, and goes on after the answer', async (t) => {
+  const { b, sessions, states, get, news } = start(t, 1);
+  b.start('look', 'one', 'project');
+  b.start('look', 'two', 'project');
+  await tick(30);
+  assert.deepEqual(states(), ['one working', 'two queued']);
+  sessions[0].emit('text', 'The plan. Shall I go on?', false);
+  sessions[0].end();
+  await tick(30);
+  assert.deepEqual([states(), news], [['one waiting', 'two working'], ['one waiting']]);
+  const { id } = get('one');
+  assert.match(b.talk(id)!.said, /Shall I go on/);
+  await b.say(id, 'Yes');
+  assert.equal(get('one').state, 'working');
+  assert.match(sessions[0].sent.at(-1).text, /Yes$/);
+
+  // A question of the agent, and a permission.
+  const reply = sessions[0].options.askPermission({ tool: 'Bash', input: {}, action: 'run a shell command', detail: 'ls' }, new AbortController().signal);
+  await tick();
+  const { ask } = b.talk(id)!;
+  assert.equal(ask?.kind === 'permission' && ask.detail, 'ls');
+  b.answer(id, ask!.id, 'yes');
+  assert.equal((await reply).answer, 'yes');
+  const answers = sessions[0].options.askQuestions([{ question: 'Which?', header: '', multiSelect: false, options: [{ label: 'A', description: '' }] }], new AbortController().signal);
+  await tick();
+  assert.equal(get('one').state, 'waiting');
+  b.answer(id, b.talk(id)!.ask!.id, 'A');
+  assert.deepEqual(await answers, { 'Which?': 'A' });
+});
+
+test('suspend, resume, abort, an error, and closing the window', async (t) => {
+  const { b, make, store, dir, sessions, states, get } = start(t, 5);
+  b.start('look', 'one', 'project');
+  b.start('look', 'two', 'project');
+  await tick(30);
+  sessions[0].agent('running');
+  await b.end(get('one').id, 'suspended');
+  await tick(30);
+  assert.deepEqual([states(), get('one').agents[0].status, sessions[0].closed], [['one suspended', 'two working'], 'stopped', true]);
+  sessions[1].end('No more tokens');
+  await tick(30);
+  assert.deepEqual([get('two').state, get('two').problem], ['failed', 'No more tokens']);
+
+  const plain = ({ live: _l, thisProject: _t, ...r }: ListedRun): Run => r;
+  b.resume(plain(get('one')));
+  await tick(30);
+  const again = sessions.at(-1);
+  assert.deepEqual([get('one').state, again.options.resume], ['working', 's0']);
+  assert.match(again.sent[0].text, /Go on with \/look/);
+  b.start('look', 'three', 'project');
+  await b.end(get('three').id, 'aborted');
+  b.start('look', 'four', 'project');
+  b.dispose();
+  assert.deepEqual(states(), ['four suspended', 'one suspended', 'three aborted', 'two failed']);
+
+  // Never begun, so it starts from the beginning in the next window.
+  const next = make();
+  t.after(() => next.dispose());
+  next.resume(plain(store.list(dir, () => false).find((r) => r.title === 'four')!));
+  await tick(30);
+  assert.equal(sessions.at(-1).sent[0].text, 'four');
+});
+
+test('the page answers a run in the background and brings its changes over', async (t) => {
+  const run = (id: string, more: Partial<ListedRun>): ListedRun => ({
+    id, workflow: '/look', steps: TRACK.steps, at: 0, state: 'waiting', title: id, request: id, agent: 'claude', session: 's', folder: '/p', background: 'copy', live: 'here', agents: [], started: 1, updated: 1, thisProject: true, ...more,
+  });
+  const runs = [
+    run('a', { talk: { said: '', now: [], ask: { kind: 'permission', id: 7, title: 'Claude wants to run a shell command.', detail: 'npm i' } } }),
+    run('b', { talk: { said: 'Shall I go on?', now: [] } }),
+    run('c', { state: 'done', live: undefined, copy: { root: '/c', repo: '/p', base: 'x', placed: [] } }),
+    run('d', { talk: { said: '', now: [], ask: { kind: 'question', id: 9, number: 1, total: 1, question: 'Which?', header: '', multiSelect: true, options: [{ label: 'A', description: '' }, { label: 'B', description: '' }] } } }),
+  ];
+  const asked: string[] = [];
+  const nothing = () => {};
+  const p = await openHub('workflows', {
+    'accounts.signedIn': () => [],
+    'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }), 'workflows.list': () => ({ workflows: [], projectDir: '', userDir: '' }), 'workflows.teamSettings': () => [], 'workflows.teamTrack': () => true,
+    'runs.list': () => runs, 'runs.answer': nothing, 'runs.say': nothing, 'runs.bring': () => 2, 'runs.delete': nothing,
+    'hub.confirm': ({ detail }) => (asked.push(detail!), true),
+  });
+  t.after(() => {
+    assert.deepEqual(p.errors, []);
+    p.close();
+  });
+  await p.settle(10);
+  p.post({ type: 'show', tab: 'runs' });
+  await p.settle(10);
+  const did = () => p.calls.filter((c) => c.name.startsWith('runs.') && c.name !== 'runs.list').map((c) => c.args[0]).at(-1);
+  const click = async (key: string) => {
+    p.$(`[data-key="runs.${key}"]`).click();
+    await p.settle(10);
+  };
+  const show = (id: string) => p.$(`[data-key="open.${id}"]`).click();
+  show('a');
+  await click('yes.a.7');
+  assert.deepEqual(did(), { id: 'a', ask: 7, answer: 'yes' });
+  show('b');
+  p.fill('[data-key="runs.say.b"]', 'Yes');
+  p.post({ type: 'changed', topic: 'runs' });
+  await p.settle(10);
+  assert.equal(p.$('[data-key="runs.say.b"]').value, 'Yes', 'typing survives news');
+  await click('say.b.send');
+  assert.deepEqual(did(), { id: 'b', text: 'Yes' });
+  show('d');
+  p.$('[data-key="runs.tick.d.9 A"]').click();
+  p.$('[data-key="runs.tick.d.9 B"]').click();
+  await click('send.d.9');
+  assert.deepEqual(did(), { id: 'd', ask: 9, answer: 'A, B' });
+  show('c');
+  await click('bring.c');
+  assert.match(p.text('.detail'), /2 files changed in the project\. Nothing is committed/);
+  await click('Delete….c');
+  assert.match(asked[0], /Its copy of the project is deleted too, with changes you have not brought/);
+});
+
+test('one that a connector starts can be led by another agent than the chat', async (t) => {
+  const { b, asked } = start(t);
+  b.start('look', 'mine', 'project');
+  b.start('look', 'by itself', 'copy', true);
+  assert.deepEqual(asked, [false, true]);
+  await tick(80);
+});

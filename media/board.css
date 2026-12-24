@@ -1,0 +1,128 @@
+/* The Board tab. Every rule starts with .page-board, so tabs do not affect each other. */
+.page-board { display: flex; flex-direction: column; overflow: hidden; position: relative; }
+.page-board .live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+.page-board .bar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px; }
+.page-board .bar .picker { width: auto; max-width: 240px; font-weight: 600; }
+.page-board .bar .columnsBy { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.page-board .bar .columnsBy select { width: auto; max-width: 160px; }
+.page-board .bar .filter { flex: 1 1 220px; width: auto; min-width: 160px; }
+.page-board .bar .updated { font-size: 0.9em; white-space: nowrap; }
+
+.page-board .main { position: relative; display: flex; flex: 1; min-height: 0; }
+.page-board .columns { display: flex; flex: 1; gap: 10px; min-width: 0; padding: 0 16px 12px; overflow-x: auto; }
+.page-board.loading .columns { opacity: 0.8; }
+.page-board .columns > .empty { flex: 1; }
+.page-board .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.page-board .empty .actions { justify-content: center; }
+
+.page-board .column {
+  display: flex; flex: 1 0 230px; flex-direction: column; max-width: 340px; min-height: 0;
+  border: 1px solid var(--vscode-panel-border); border-radius: 6px; background: var(--vscode-sideBar-background, var(--vscode-editorWidget-background));
+}
+.page-board .columnHead { display: flex; flex: none; align-items: center; gap: 8px; min-height: 36px; padding: 6px 6px 0 10px; }
+.page-board .columnHead h2 { margin: 0; overflow: hidden; font-size: 1em; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.page-board .columnHead .icon { margin-left: auto; }
+.page-board .column > .hint { flex: none; padding: 0 10px 2px; }
+.page-board .cards { display: flex; flex: 1; flex-direction: column; gap: 8px; min-height: 40px; padding: 8px; overflow-y: auto; }
+.page-board .addItem { flex: none; margin: 4px; padding: 5px 8px; text-align: left; color: var(--vscode-descriptionForeground); }
+.page-board .addForm { display: flex; flex: none; gap: 4px; margin: 6px; }
+.page-board .addColumn { flex: none; align-self: flex-start; white-space: nowrap; }
+
+.page-board .dot { flex: none; display: inline-block; width: 12px; height: 12px; border: 2px solid; border-radius: 50%; }
+.page-board .card {
+  flex: none; padding: 8px 10px; border: 1px solid var(--vscode-panel-border); border-radius: 6px; cursor: pointer;
+  background: var(--vscode-editor-background);
+}
+.page-board .card:hover { border-color: var(--vscode-descriptionForeground); }
+.page-board .card.dragged { opacity: 0.4; }
+.page-board .dropLine { flex: none; height: 2px; margin: -5px 0; border-radius: 1px; background: var(--vscode-focusBorder); }
+.page-board .cardHead { display: flex; align-items: center; gap: 6px; min-height: 20px; font-size: 0.9em; color: var(--vscode-descriptionForeground); }
+.page-board .cardHead .ref { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-board .cardTitle { margin: 3px 0; line-height: 1.4; overflow-wrap: anywhere; }
+.page-board .kind { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.page-board .kind.open { color: #3fb950; }
+.page-board .kind.merged { color: #ab7df8; }
+.page-board .kind.closed { color: #f85149; }
+
+.page-board .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.page-board .card .chips { margin-top: 6px; }
+.page-board :is(.chip, .label) {
+  max-width: 100%; padding: 0 7px; overflow: hidden; border: 1px solid var(--vscode-panel-border); border-radius: 10px;
+  font-size: 0.85em; line-height: 18px; text-overflow: ellipsis; white-space: nowrap;
+}
+.page-board .chip { display: inline-flex; align-items: center; gap: 5px; color: var(--vscode-descriptionForeground); }
+.page-board .chip > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.page-board .chip .dot { width: 8px; height: 8px; }
+.page-board .label { font-weight: 600; }
+.page-board .people { display: inline-flex; flex: none; }
+.page-board .avatar {
+  display: inline-grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 9px; font-weight: 600;
+  color: var(--vscode-badge-foreground); background: var(--vscode-badge-background);
+}
+.page-board .avatar + .avatar { margin-left: -5px; }
+
+.page-board .panel { flex: none; width: 420px; padding: 12px 16px 16px; overflow-y: auto; border-left: 1px solid var(--vscode-panel-border); }
+.page-board .panelLine { display: flex; align-items: center; gap: 8px; }
+.page-board .panelLine .close { margin-left: auto; font-size: 1.3em; line-height: 1; }
+.page-board .panelHead h2 { margin: 8px 0 10px; font-size: 1.3em; line-height: 1.3; overflow-wrap: anywhere; }
+.page-board .panelFields { display: grid; gap: 8px; margin: 14px 0; padding: 12px 0; border: solid var(--vscode-panel-border); border-width: 1px 0; }
+.page-board .panelFields .field { grid-template-columns: 110px minmax(0, 1fr); align-items: center; margin: 0; }
+.page-board .panelFields .field > span:first-child { font-weight: normal; color: var(--vscode-descriptionForeground); }
+.page-board .panelFields .chips .icon { padding: 0 4px; }
+.page-board .panelFields .labelForm { display: grid; grid-column: 2; grid-template-columns: minmax(0, 1fr) 90px auto; gap: 4px; }
+.page-board .panelWork h3 { margin: 14px 0 6px; font-size: 1em; }
+.page-board .panelWork:not(:empty) { padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid var(--vscode-panel-border); }
+.page-board .panelWork .panelLine h3 { margin: 0; }
+.page-board .workState { padding: 0 8px; border: 1px solid currentColor; border-radius: 10px; font-size: 0.9em; }
+.page-board .workState.working { color: var(--vscode-charts-blue); }
+.page-board .workState.waiting { color: var(--vscode-charts-yellow); }
+.page-board .workState.done { color: var(--vscode-charts-green); }
+.page-board .workState.stopped { color: var(--vscode-descriptionForeground); }
+.page-board :is(.workSteps, .workFiles) { margin: 8px 0; padding: 0; list-style: none; }
+.page-board .workSteps li { display: flex; gap: 8px; padding: 2px 0; }
+.page-board .workSteps .mark { flex: none; width: 1em; text-align: center; }
+.page-board .workSteps .open { color: var(--vscode-descriptionForeground); }
+.page-board .workSteps .done .mark { color: var(--vscode-charts-green); }
+.page-board .workSteps .now { font-weight: 600; }
+.page-board .workSteps .now .mark { color: var(--vscode-charts-blue); }
+.page-board .workFiles li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 2px 0; }
+.page-board .workFiles .link { overflow-wrap: anywhere; text-align: left; }
+.page-board .md { line-height: 1.5; overflow-wrap: anywhere; }
+.page-board .md > :first-child { margin-top: 0; }
+.page-board .md :is(h1, h2, h3) { margin: 14px 0 6px; font-size: 1.1em; }
+.page-board .md a { color: var(--vscode-textLink-foreground); }
+.page-board .md :is(ul, ol) { padding-left: 22px; }
+.page-board .md table { display: block; overflow-x: auto; border-collapse: collapse; }
+.page-board .md :is(td, th) { padding: 3px 8px; border: 1px solid var(--vscode-panel-border); }
+.page-board .md blockquote { margin-left: 0; padding-left: 10px; border-left: 3px solid var(--vscode-panel-border); color: var(--vscode-descriptionForeground); }
+.page-board .md code { font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size); }
+.page-board .md :not(pre) > code { padding: 1px 4px; border-radius: 3px; background: var(--vscode-textCodeBlock-background); }
+.page-board .code { margin: 0 0 8px; overflow: hidden; border: 1px solid var(--vscode-panel-border); border-radius: 5px; }
+.page-board .codeHead { display: flex; align-items: center; justify-content: space-between; padding: 0 8px; color: var(--vscode-descriptionForeground); }
+.page-board .codeHead button { padding: 2px 8px; color: inherit; background: transparent; }
+.page-board .code pre { margin: 0; padding: 8px 10px; overflow-x: auto; background: var(--vscode-textCodeBlock-background); }
+.page-board .comments h3 { margin: 18px 0 8px; font-size: 1em; }
+.page-board .comment { margin-bottom: 8px; padding: 8px 10px; border: 1px solid var(--vscode-panel-border); border-radius: 6px; }
+.page-board .comment .md { margin-top: 6px; }
+.page-board .comment .md > :last-child { margin-bottom: 0; }
+.page-board .commentForm { display: grid; justify-items: end; gap: 6px; }
+
+.page-board dialog { width: min(440px, calc(100vw - 32px)); max-height: 80vh; padding: 14px 16px; overflow-y: auto; color: var(--vscode-foreground); }
+.page-board dialog::backdrop { background: rgba(0, 0, 0, 0.4); }
+.page-board .dialogHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.page-board .dialogHead h2 { margin: 0; font-size: 1.15em; }
+.page-board .dialogProblem:empty { display: none; }
+.page-board .dialogProblem { margin: 0 0 10px; color: var(--vscode-errorForeground, #f85149); }
+.page-board .removeColumn { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--vscode-panel-border); }
+.page-board .projects { display: grid; gap: 6px; margin-top: 12px; }
+.page-board .projects > .secondary { justify-self: start; }
+.page-board .project {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px 10px; text-align: left;
+  border-color: var(--vscode-panel-border); color: var(--vscode-foreground); background: transparent;
+}
+.page-board .project:hover { background: var(--vscode-list-hoverBackground); }
+
+@media (max-width: 900px) {
+  .page-board .panel { position: absolute; inset: 0 0 0 auto; width: min(420px, 100%); background: var(--vscode-editor-background); box-shadow: 0 0 12px rgba(0, 0, 0, 0.4); }
+}

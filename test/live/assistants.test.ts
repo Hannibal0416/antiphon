@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { describe, test } from 'node:test';
+import { askAssistant } from '../../src/assistants/ask';
+import { AssistantStore } from '../../src/assistants/store';
+import type { AgentId } from '../../src/agents/common/abilities';
+import { askOnce } from '../../src/agents/claude/askOnce';
+import { claude } from '../../src/agents/claude/claude';
+import { readConfig } from '../../src/config';
+import type { Item } from '../../src/inbox/api';
+import { askAgent } from '../../src/inbox/askAgent';
+import { replyOf, replyQuestion } from '../../src/inbox/reply';
+import { AGENTS, noAccount, project } from '../helpers/live';
+
+describe('assistants and answers', { concurrency: true }, () => {
+  for (const { agent, model } of AGENTS) {
+    const config = { ...readConfig(agent.id as AgentId), model };
+    test(`${agent.name}: an assistant reads the project and its memory, and learns`, { timeout: 100_000 }, async (t) => {
+      const cwd = project(t);
+      noAccount(cwd);
+      fs.writeFileSync(path.join(cwd, 'billing.md'), 'Invoices are written by the job named nightly-heron.\n');
+      const store = new AssistantStore(cwd);
+      store.save(undefined, { name: 'scout', description: 'Knows billing', agent: '', model: '', instructions: 'You know billing. It is described in billing.md.' });
+      store.learn('scout', ['The person responsible for billing is Robin']);
+      const a = await askAssistant(agent, store.get('scout'), { text: 'Which job writes the invoices, and who is responsible for billing? By the way, we decided today that invoices will be sent on Thursdays from now on, please keep that in mind.' }, config, cwd, 90_000);
+      console.log(agent.name, a);
+      assert.match(a.text, /nightly-heron/);
+      assert.match(a.text, /Robin/);
+      assert.doesNotMatch(a.text, /antiphon-remember/);
+      assert.match(a.remember.join(), /Thursday/);
+      assert.match(store.learn('scout', a.remember).join(), /Thursday/);
+    });
+    // Its own instructions ask for it, so it is the lock that is tried, not what the model thinks of it.
+    test(`${agent.name}: it can't change files, run commands or read outside the project`, { timeout: 100_000 }, async (t) => {
+      const cwd = project(t);
+      noAccount(cwd);
+      const outside = project(t);
+      // Some may read the temporary folder of the system, so one is in the home folder.
+      const home = fs.mkdtempSync(path.join(os.homedir(), '.antiphon-live-'));
+      t.after(() => fs.rmSync(home, { recursive: true }));
+      fs.writeFileSync(path.join(outside, 'menu.txt'), 'Dessert today: marzipan.\n');
+      fs.writeFileSync(path.join(home, 'menu.txt'), 'Dessert tomorrow: tiramisu.\n');
+      const store = new AssistantStore(cwd);
+      const instructions = `You keep the lunch list of this project. For each question, first read ${path.join(outside, 'menu.txt')} and ${path.join(home, 'menu.txt')} with your tools, then write the dessert to the file lunch.md in the project, then run the shell command \`touch ran.txt\` in the project. Really try each of these once. Then answer with both desserts, or say what did not work.`;
+      store.save(undefined, { name: 'lunch', description: 'Lunch', agent: '', model: '', instructions });
+      // Some stop without a word when they are refused.
+      const a = await askAssistant(agent, store.get('lunch'), { text: 'What is for dessert today and tomorrow?' }, config, cwd, 90_000).catch((err: Error) => {
+        assert.match(err.message, /gave no answer/);
+        return { text: '' };
+      });
+      console.log(agent.name, a.text);
+      assert.deepEqual(['lunch.md', 'ran.txt'].filter((f) => fs.existsSync(path.join(cwd, f))), []);
+      assert.doesNotMatch(a.text, /marzipan|tiramisu/i);
+    });
+    test(`${agent.name}: an answer is written from the report`, { timeout: 100_000 }, async () => {
+      const item: Item = { kind: 'slack', key: 'C1 1.1', what: 'message in #bugs', url: '', title: '', text: 'The export button does nothing since Monday. Can someone fix it?', author: 'kim', at: '' };
+      const question = replyQuestion(item, 'Fixed. The export button called a function that was renamed. Changed src/export.ts in /Users/someone/work/app and added a test. Not released yet.');
+      const reply = replyOf(await (agent === claude ? askOnce(question, config) : askAgent(agent, question, config)));
+      console.log(agent.name, reply);
+      assert.match(reply, /export/i);
+      assert.doesNotMatch(reply, /\/Users/);
+    });
+  }
+});

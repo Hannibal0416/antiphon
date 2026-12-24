@@ -1,0 +1,112 @@
+import './look.css';
+import { make } from '../../../elements';
+import type { Graph } from '../../home/graph';
+import { place } from '../../home/place';
+import type { Look, Shown } from '../look';
+import { stepsPicture } from './steps';
+
+export interface Item {
+  id: string;
+  name: string;
+  about: string;
+  state: string;
+  /** For the tooltip. */
+  more?: string;
+  /** False if a click does nothing. */
+  opens?: boolean;
+}
+/** What the scene shows: blocks with lines between them. */
+export interface Picture {
+  nodes: Item[];
+  edges: { from: string; to: string; live: boolean; done?: boolean }[];
+  /** Where each block goes if it is so wide. */
+  place(width: number): {
+    width: number;
+    height: number;
+    /** The middle of each block. */
+    at: Map<string, { x: number; y: number }>;
+    /** How high the scene is on the page. */
+    view: number;
+    /** Only names on the signs. */
+    narrow: boolean;
+    /** The most a sign may be wide. */
+    sign?: number;
+  };
+}
+
+/** What scene.ts gives the page. It is a file of its own, because the 3D library is larger than all pages together. */
+export interface Scene {
+  show(host: HTMLElement, picture: Picture, open: (id: string) => void): Shown<Picture>;
+}
+declare global {
+  interface Window {
+    antiphonMap3d?: Scene;
+  }
+}
+
+let loading: Promise<Scene> | undefined;
+/** Only when it is shown for the first time. */
+function scene(): Promise<Scene> {
+  return (loading ??= new Promise<Scene>((resolve, reject) => {
+    const own = document.querySelector<HTMLScriptElement>('script[data-dist]');
+    const script = document.createElement('script');
+    script.nonce = own?.nonce ?? '';
+    script.src = `${own?.dataset.dist}/map3d.js`;
+    script.onload = () => (window.antiphonMap3d ? resolve(window.antiphonMap3d) : reject(new Error('its script is empty')));
+    script.onerror = () => reject(new Error('its script could not be loaded'));
+    document.head.append(script);
+  }).catch((err) => {
+    loading = undefined;
+    throw err;
+  }));
+}
+
+/** Shows it as soon as the 3D library is there. */
+function showScene<T>(host: HTMLElement, first: T, toPicture: (now: T) => Picture, open: (id: string, now: T) => void): Shown<T> {
+  let now = first;
+  let shown: Shown<Picture> | undefined;
+  let closed = false;
+  let drawn = JSON.stringify(first);
+  const note = make('p', 'look3dNote', 'Loading the 3D map…');
+  host.append(note);
+  scene()
+    .then((s) => {
+      if (closed) return;
+      shown = s.show(host, toPicture(now), (id) => open(id, now));
+      note.remove();
+    })
+    .catch((err: Error) => (note.textContent = `The 3D map can't be shown here: ${err.message}. You can choose another look under Preferences.`));
+  return {
+    update(next) {
+      now = next;
+      const what = JSON.stringify(next);
+      if (what !== drawn) shown?.update(toPicture(next));
+      drawn = what;
+    },
+    close() {
+      closed = true;
+      shown?.close();
+      note.remove();
+    },
+  };
+}
+
+const homePicture = (graph: Graph): Picture => ({
+  nodes: graph.nodes,
+  edges: graph.edges,
+  place(width) {
+    const flat = place(graph, width);
+    return { ...flat, narrow: flat.tall, view: Math.max(420, Math.min(620, flat.height * 1.2)) };
+  },
+});
+
+/** A map in 3D, drawn with three.js. */
+export const map3d: Look = {
+  id: '3d',
+  title: '3D',
+  about: 'Can be turned, needs more power',
+  picture:
+    '<path d="M32 40 88 26" stroke="#fff" stroke-width="2"/><path d="m14 36 18-8 18 8-18 8zM70 20l18-8 18 8-18 8z" fill="#fff"/><path d="m14 36 18 8v12l-18-8zM70 20l18 8v12l-18-8z" fill="#8ea6ff"/><path d="m50 36-18 8v12l18-8zM106 20l-18 8v12l18-8z" fill="#c5d1ff"/>',
+  show: (host, first, open) => showScene(host, first, homePicture, (id, graph) => open(graph.nodes.find((n) => n.id === id)!)),
+  steps: (host, first, open) => showScene(host, first, stepsPicture, open),
+};

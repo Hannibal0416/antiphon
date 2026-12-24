@@ -1,0 +1,12 @@
+/** Stands in for VS Code in tests that run outside it. Settings have their defaults, except the ones here. */
+const SETTINGS: Record<string, unknown> = { replyMode: 'text' };
+
+export const workspace = {
+  onDidSaveTextDocument: () => ({ dispose() {} }),
+  getConfiguration: () => ({ get: (key: string, fallback: unknown) => SETTINGS[key] ?? fallback }),
+};
+export const window = { withProgress: (_: unknown, work: () => unknown) => work() };
+export const ProgressLocation = { Notification: 15 };
+export class TabInputCustom {}
+export class TabInputNotebook {}
+export const Uri = { joinPath: (...parts: string[]) => parts.join('/') };

@@ -1,0 +1,625 @@
+import type { AgentInfo } from '../../library/api';
+import type { Draft, SavedWorkflow, TeamSettings, Workflow } from '../../workflows/api';
+import { leadBrief } from '../../workflows/brief';
+import { cleanWorkflow, emptyWorkflow, findErrors, freeName, missingAgents } from '../../workflows/edit';
+import type { TeamScope } from '../../workflows/teamKeys';
+import { openspecCopy } from '../../workflows/openspecCopy';
+import { button, make } from '../elements';
+import { chatBox } from './chatBox';
+import { attempt, goTo, showProblem, type Page } from './page';
+import { call } from './rpc';
+import { more } from './split';
+import { closeMember, drawFlow, drawLoops, putAt, type BuilderHost } from './workflows/builder';
+import { createPalette } from './workflows/palette';
+import { loadSignedIn } from './otherAgents';
+import { field, select, textInput, trackToggle } from './workflows/parts';
+import { drawImport, type Importing } from './workflows/importView';
+import { askRequest } from './workflows/runDialog';
+import { runs, showRuns } from './runsPage';
+import { drawTeam, savedIn } from './workflows/teamPage';
+import { StepsPicture } from './steps/picture';
+import { drawView, teamViewOf, viewOf, type WorkflowView } from './workflows/view';
+import { Wizard } from './workflows/wizard';
+
+/** A workflow that was opened. It stays here with its changes when another one is shown. */
+interface Open extends Draft {
+  /** Saving was tried, so say what is missing. */
+  checked?: boolean;
+  /** Edit was pressed. Otherwise a workflow is only shown, unless it has changes. */
+  editing?: boolean;
+}
+
+const KEEP_AFTER_MS = 400;
+
+let root: HTMLElement;
+const side = make('nav', 'side');
+const main = make('div', 'main');
+const picture = new StepsPicture();
+const ideaPlace = select('ideaPlace', [['project', 'This project'], ['user', 'Personal, all projects']], 'project', () => {});
+/** Kept, so that drawing the page again doesn't lose what was typed. */
+const idea = chatBox({
+  title: 'Make it in the chat',
+  placeholder: 'For example: research a topic, have the facts checked, and write an HTML report',
+  after: 'It goes on in the chat. The workflow appears here once it is saved.',
+  send: async (text) =>
+    (await attempt("Couldn't start the chat", async () => {
+      await call('workflows.chat', { idea: text, source: ideaPlace.value as Draft['source'] });
+      return true;
+    })) ?? false,
+});
+idea.el.querySelector('textarea')!.dataset.key = 'idea';
+const wizard = new Wizard({
+  agents: () => agents,
+  taken: names,
+  draw,
+  async save(workflow, source) {
+    const o: Open = { source, workflow };
+    opened.push(o);
+    if (await save(o)) {
+      show(o);
+      return true;
+    }
+    drop(o);
+    return false;
+  },
+  edit: (workflow, source) => openNew(workflow, source),
+  async makeAgent(settings, source) {
+    const made = await attempt("Couldn't create the agent", () => call('agents.save', { source, settings }));
+    if (made) await attempt('Could not load the agents', loadAgents);
+    return made?.ref;
+  },
+});
+const palette = createPalette((what) => current && change(putAt(current.workflow, what, current.workflow.steps.length)));
+
+let saved: SavedWorkflow[] = [];
+let dirs = { projectDir: '', userDir: '' };
+let agents: AgentInfo[] | undefined;
+let teams: TeamSettings[] = [];
+let teamTrack = true;
+let scope: TeamScope = 'user';
+let opened: Open[] = [];
+/** view and builder show `current`; team and teamSettings the one of the plugin. */
+let importing: Importing | undefined;
+let view: 'all' | 'new' | 'import' | 'view' | 'builder' | 'team' | 'teamSettings' = 'all';
+let current: Open | undefined;
+/** Parts of the builder that change while typing, without drawing the fields again. */
+let status = make('div', '');
+let brief = make('pre', '');
+let flow: HTMLElement | undefined;
+let keepTimer: number | undefined;
+const sizes = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => flow && current && drawLoops(flow, current.workflow));
+
+export const workflowsPage: Page = {
+  id: 'workflows',
+  title: 'Workflows',
+  about: 'A workflow is a team of agents that works step by step. To use one, choose it with the people icon in the Antiphon panel.',
+  add: { label: 'New workflow', run: () => go('new') },
+  open(el) {
+    root = el;
+    side.setAttribute('aria-label', 'Workflows');
+    root.append(side, main, palette.el);
+    draw();
+    void load();
+  },
+  // Only to look at, so nothing is typed there.
+  shown: () => (view === 'view' || view === 'team') && draw(),
+  left: () => picture.close(),
+  select(file) {
+    wanted = file;
+    openWanted();
+  },
+  changed(topic) {
+    // The number of runs is on a button.
+    if (topic === 'runs') void runs.load().then(() => view === 'view' && !main.contains(document.activeElement) && draw(), () => {});
+    if (topic === 'workflows') void attempt('Could not load the workflows', loadWorkflows);
+    if (topic === 'signedIn') void together(loadSignedIn()).then(() => isTypingSetting() || main.contains(document.activeElement) || draw());
+    if (topic === 'agents') void together(loadAgents(), loadTeams()).then(() => (isTypingSetting() ? drawSide() : draw()));
+  },
+};
+
+/** A workflow that another page asked for. */
+let wanted = '';
+function openWanted(): void {
+  const w = wanted && find(wanted);
+  if (!w) return;
+  wanted = '';
+  show(openSaved(w));
+}
+
+async function load(): Promise<void> {
+  await together(loadWorkflows(true), loadAgents(), loadSignedIn(), loadTeams(), runs.load());
+  draw();
+  openWanted();
+}
+
+/** Waits for all, and shows a problem only then: what works would hide it again. */
+async function together(...work: Promise<void>[]): Promise<void> {
+  const failed = (await Promise.allSettled(work)).find((r) => r.status === 'rejected');
+  if (failed) showProblem('Could not load everything', failed.reason);
+}
+
+async function loadWorkflows(first = false): Promise<void> {
+  const list = await call('workflows.list');
+  saved = list.workflows;
+  dirs = list;
+  if (first) opened = (list.drafts ?? []).flatMap((d) => restore(d) ?? []);
+  // What has no changes follows the file; what has changes stays as it is.
+  opened = opened.filter((o) => !o.file || isChanged(o) || find(o.file));
+  for (const o of opened) {
+    const now = o.file && find(o.file);
+    if (now && !isChanged(o)) Object.assign(o, fromFile(now));
+  }
+  if ((view === 'builder' || view === 'view') && current && !opened.includes(current)) view = 'all';
+  // Typing goes on in the builder; only the list and the notes have to follow.
+  if (main.contains(document.activeElement) && (view === 'builder' || isTypingSetting())) {
+    drawSide();
+    drawStatus();
+  } else draw();
+}
+
+async function loadAgents(): Promise<void> {
+  // Until there is a list, or without one, the built-in agents can still be used.
+  agents = (await call('agents.list')).agents;
+  palette.show(agents);
+}
+
+async function loadTeams(): Promise<void> {
+  [teams, teamTrack] = await Promise.all([call('workflows.teamSettings', { scope }), call('workflows.teamTrack')]);
+  if ((view === 'team' || view === 'teamSettings') && !teams.length) view = 'all';
+}
+
+function restore(d: Draft): Open | undefined {
+  const workflow = cleanWorkflow(d.workflow);
+  return workflow && { ...d, workflow };
+}
+
+const find = (file: string) => saved.find((w) => w.file === file);
+/** Without the parts that belong to the file, so that two can be compared. */
+const plain = (w: Workflow): Workflow => cleanWorkflow(w)!;
+const same = (a: Workflow, b: Workflow) => JSON.stringify(plain(a)) === JSON.stringify(plain(b));
+const fromFile = (w: SavedWorkflow): Open => ({ file: w.file, source: w.source, workflow: plain(w), base: plain(w) });
+
+function isChanged(o: Open): boolean {
+  if (!o.base || !same(o.workflow, o.base)) return true;
+  const now = o.file && find(o.file);
+  return !!now && now.source !== o.source;
+}
+
+function openSaved(w: SavedWorkflow): Open {
+  let o = opened.find((x) => x.file === w.file);
+  if (!o) opened.push((o = fromFile(w)));
+  return o;
+}
+
+function names(): string[] {
+  return [...saved.map((w) => w.name), ...opened.map((o) => o.workflow.name)];
+}
+
+function openNew(workflow: Workflow, source: Draft['source'] = 'project', untouched = false): void {
+  const taken = names();
+  const w = plain({ ...workflow, name: workflow.name && freeName(workflow.name, taken) });
+  const o: Open = { source, workflow: w, base: untouched ? w : undefined };
+  opened.push(o);
+  show(o);
+  main.querySelector<HTMLElement>('[data-key=name]')?.focus();
+}
+
+function show(o: Open): void {
+  leave();
+  current = o;
+  view = !o.file || o.editing || isChanged(o) ? 'builder' : 'view';
+  main.scrollTop = 0;
+  draw();
+}
+
+function go(to: 'all' | 'new' | 'import' | 'team' | 'teamSettings'): void {
+  leave();
+  view = to;
+  main.scrollTop = 0;
+  draw();
+}
+
+/** A new workflow that nobody changed is not worth keeping, and one that wasn't changed is shown again next time. */
+function leave(): void {
+  closeMember();
+  if (view !== 'builder' || !current || isChanged(current)) return;
+  if (current.file) current.editing = false;
+  else drop(current);
+}
+
+function drop(o: Open): void {
+  opened = opened.filter((x) => x !== o);
+  keepDrafts();
+}
+
+function change(w: Workflow, redraw = true): void {
+  if (!current) return;
+  current.workflow = w;
+  keepDrafts();
+  if (redraw) draw();
+  else {
+    drawSide();
+    drawStatus();
+  }
+}
+
+/** So that closing the page doesn't lose them. */
+function keepDrafts(): void {
+  clearTimeout(keepTimer);
+  keepTimer = window.setTimeout(() => {
+    const drafts = opened.filter(isChanged).map(({ file, source, workflow, base }) => ({ file, source, workflow, base }));
+    call('workflows.keepDrafts', { drafts }).catch((err: unknown) => showProblem('Could not keep the changes that are not saved', err));
+  }, KEEP_AFTER_MS);
+}
+
+// ---- drawing
+
+/** The settings of the plugin team are only read from the page when a field is left. */
+const isTypingSetting = () => view === 'teamSettings' && main.contains(document.activeElement) && !!document.activeElement?.matches('input, textarea');
+
+function draw(): void {
+  // Everything is drawn again, so put the focus and the cursor back where they were.
+  const active = root.contains(document.activeElement) ? (document.activeElement as HTMLInputElement) : undefined;
+  const focused = active?.dataset.key;
+  const cursor = active?.matches('input[type=text], textarea') ? active.selectionStart : null;
+  const { scrollTop } = main;
+  root.classList.toggle('building', view === 'builder');
+  palette.el.hidden = view !== 'builder';
+  sizes?.disconnect();
+  flow = undefined;
+  drawSide();
+  const [team] = teams;
+  if (view === 'builder' && current) drawBuilder(current);
+  else if (view === 'view' && current?.file) drawCurrent(current, find(current.file)!);
+  else if (view === 'team' && team) main.replaceChildren(...drawView(...pictured(teamViewOf(team)), teamTools(team), [make('p', 'hint', USE_IT), ...savedIn(team, openFile)], trackToggle(teamTrack, (on) => void setTeamTrack(on))));
+  else if (view === 'teamSettings' && team) main.replaceChildren(...drawTeam(team, teamHost(team)));
+  else if (view === 'import' && importing) {
+    const i = importing;
+    main.replaceChildren(...drawImport(i, { draw, run: () => void runImport(i), cancel: () => go('all') }));
+  }
+  else main.replaceChildren(...(view === 'all' && everyWorkflow().length ? overview() : newWorkflow()));
+  main.scrollTop = scrollTop;
+  if (!focused) return;
+  const again = root.querySelector<HTMLInputElement>(`[data-key="${CSS.escape(focused)}"]`);
+  again?.focus();
+  if (cursor !== null) again?.setSelectionRange(cursor, cursor);
+}
+
+interface Listed {
+  key: string;
+  name: string;
+  about: string;
+  /** Where it comes from. */
+  from: string;
+  changed: boolean;
+  shown: boolean;
+  open: () => void;
+}
+
+/** Each workflow by itself, wherever it comes from. */
+function everyWorkflow(): Listed[] {
+  const isShown = (o: Open | undefined) => (view === 'builder' || view === 'view') && !!o && o === current;
+  const from = (source: Draft['source']) => (source === 'project' ? 'This project' : 'Personal');
+  const files = saved.map((w): Listed => {
+    const o = opened.find((x) => x.file === w.file);
+    return { key: w.file, name: `/${w.name}`, about: w.description, from: from(w.source), changed: !!o && isChanged(o), shown: isShown(o), open: () => show(openSaved(w)) };
+  });
+  const fresh = opened
+    .filter((o) => !(o.file && find(o.file)))
+    .map((o, i): Listed => {
+      const { name, description } = o.workflow;
+      return { key: `new${i}`, name: name && `/${name}`, about: description, from: from(o.source), changed: true, shown: isShown(o), open: () => show(o) };
+    });
+  const plugins = teams.map((team): Listed => ({
+    key: 'team',
+    name: 'OpenSpec team',
+    about: 'Spec, plan, developers, code review and QA',
+    from: `Plugin ${team.plugin}`,
+    changed: false,
+    shown: view === 'team' || view === 'teamSettings',
+    open: () => go('team'),
+  }));
+  return [...files, ...fresh, ...plugins];
+}
+
+function drawSide(): void {
+  const entry = (key: string, name: string, about: string, on: boolean, run: () => void) => {
+    const b = button('', 'entry', run);
+    b.dataset.key = key;
+    if (on) b.setAttribute('aria-current', 'true');
+    b.append(make('strong', '', name || 'No name yet'));
+    if (about) b.append(make('span', 'dim', about));
+    return b;
+  };
+  const bring = button('Import…', 'secondary newWorkflow', () => void readPackage());
+  bring.dataset.key = 'import';
+  // Drawn again while typing, which must not take the focus away from the list either.
+  const focused = side.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key : undefined;
+  side.replaceChildren();
+  const list = everyWorkflow();
+  if (list.length) side.append(entry('all', 'All workflows', '', view === 'all', () => go('all')), ...list.map((w) => entry(w.key, w.name, w.changed ? 'Not saved' : w.about, w.shown, w.open)));
+  side.append(bring);
+  if (focused) side.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus();
+}
+
+/** Leads to what this workflow did so far. */
+function runsButton(name: string): HTMLElement[] {
+  const n = runs.count(name);
+  return n ? [tool(`Runs (${n})`, 'secondary', () => showRuns(name))] : [];
+}
+
+function overview(): HTMLElement[] {
+  const cards = make('div', 'templates');
+  for (const w of everyWorkflow()) {
+    const b = button('', 'template box', w.open);
+    b.dataset.key = `card.${w.key}`;
+    b.append(make('strong', '', w.name || 'No name yet'), make('span', 'dim', w.about), make('span', 'from dim', w.changed ? `${w.from} · Not saved` : w.from));
+    cards.append(b);
+  }
+  return [
+    cards,
+  ];
+}
+
+/** Lets the user choose a folder, and shows what is in it before anything is saved. */
+async function readPackage(): Promise<void> {
+  const found = await attempt('Could not import the workflow', () => call('workflows.readPackage'));
+  if (!found) return;
+  importing = { view: found, name: found.workflow.name, source: 'project' };
+  go('import');
+}
+
+async function runImport(i: Importing): Promise<void> {
+  const now = await attempt('Could not import the workflow', () => call('workflows.import', { name: i.name, source: i.source }));
+  if (!now) return;
+  importing = undefined;
+  await together(loadWorkflows(), loadAgents());
+  const there = find(now.file);
+  if (there) show(openSaved(there));
+}
+
+function newWorkflow(): HTMLElement[] {
+  const parts = [make('h2', '', 'New workflow'), make('p', 'hint', 'Answer four short questions, or describe it in the chat.'), wizard.view()];
+  if (!wizard.first) return parts;
+  const empty = tool('Start with an empty one in the editor', 'secondary', () => openNew(emptyWorkflow(), 'project', true));
+  const about = 'The agent you talk to asks what it needs to know and makes the workflow with you, also with new sub-agents if it needs them.';
+  const other = make('section', 'otherWays');
+  other.append(make('p', 'hint', about), idea.el, field('Save for', ideaPlace), empty);
+  return [...parts, make('h3', '', 'Other ways to make one'), other];
+}
+
+const USE_IT = 'To work with a workflow, choose it with the people icon in the Antiphon panel.';
+
+function tool(label: string, cls: string, run: () => void, disabled = false): HTMLButtonElement {
+  const b = button(label, cls, run);
+  b.dataset.key = `tool.${label}`;
+  b.disabled = disabled;
+  return b;
+}
+
+/** With its steps, whose agents open on their own page. */
+function pictured(v: WorkflowView): [WorkflowView, HTMLElement] {
+  return [v, picture.show(v.steps, (key) => goTo('agents', v.files.get(key)))];
+}
+
+/** Only to look at; the buttons say what can be done with it. */
+function drawCurrent(o: Open, now: SavedWorkflow): void {
+  const edit = () => {
+    o.editing = true;
+    show(o);
+  };
+  const buttons = [
+    tool('Edit', '', edit),
+    tool('Run…', 'secondary', () => void run(o)),
+    ...runsButton(`/${now.name}`),
+    more([
+    tool('Duplicate', 'secondary', () => openNew(o.workflow, o.source)),
+    tool('Export…', 'secondary', () => void attempt('Could not export the workflow', () => call('workflows.export', { file: now.file }))),
+    tool('Open file', 'secondary', () => void attempt('Could not open the file', () => call('hub.openFile', { path: now.file }))),
+    tool('Delete', 'secondary', () => void remove(o, now)),
+    ]),
+  ];
+  main.replaceChildren(...drawView(...pictured(viewOf(now, agents)), buttons, notesFor(o), trackToggle(now.track, (on) => void setTrack(o, on))), briefOf());
+}
+
+/** Saved at once, without the editor. */
+async function setTrack(o: Open, track: boolean): Promise<void> {
+  const before = o.workflow;
+  o.workflow = { ...before, track };
+  if (await save(o)) return;
+  o.workflow = before;
+  keepDrafts();
+  draw();
+}
+
+async function setTeamTrack(track: boolean): Promise<void> {
+  const done = await attempt('Could not save the setting', async () => {
+    await call('workflows.setTeamTrack', { track });
+    return true;
+  });
+  if (done) teamTrack = track;
+  draw();
+}
+
+function teamTools(team: TeamSettings): HTMLElement[] {
+  return [tool('Edit', '', () => go('teamSettings')), ...runsButton('OpenSpec team'), tool('Make my own copy', 'secondary', () => copyTeam(team))];
+}
+
+function copyTeam(team: TeamSettings): void {
+  const file = agents?.find((a) => a.plugin === team.plugin)?.file;
+  openNew(openspecCopy(team, file?.replace(/\/agents\/.*$/, '')));
+}
+
+/** What the team lead is told, folded. */
+function briefOf(): HTMLElement {
+  const details = make('details', 'brief');
+  brief = make('pre', '');
+  details.append(make('summary', '', 'What the team lead is told'), brief);
+  details.addEventListener('toggle', drawBrief);
+  return details;
+}
+
+function drawBuilder(o: Open): void {
+  const host: BuilderHost = { workflow: () => o.workflow, agents: () => agents, change };
+  const about = make('div', 'about');
+  const name = textInput('name', o.workflow.name, 'build-and-review', (v) => change({ ...o.workflow, name: v.trim() }, false));
+  name.spellcheck = false;
+  const source = select('source', [['project', 'This project'], ['user', 'Personal, all projects']], o.source, (v) => {
+    o.source = v as Draft['source'];
+    change(o.workflow);
+  });
+  source.title = o.source === 'project' ? dirs.projectDir : dirs.userDir;
+  about.append(
+    field('Name (its slash command)', name),
+    field('Saved for', source),
+    field('Description', textInput('description', o.workflow.description, 'What this team is for', (v) => change({ ...o.workflow, description: v }, false))),
+  );
+  const track = trackToggle(o.workflow.track, (v) => change({ ...o.workflow, track: v }, false));
+  status = make('div', 'status');
+  flow = drawFlow(host);
+  main.replaceChildren(status, about, track, flow, briefOf());
+  drawStatus();
+  drawLoops(flow, o.workflow);
+  flow.querySelectorAll('.card').forEach((c) => sizes?.observe(c));
+}
+
+function drawBrief(): void {
+  if (current && brief.parentElement?.hasAttribute('open')) brief.textContent = leadBrief(current.workflow);
+}
+
+/** The buttons, and the notes. */
+function drawStatus(): void {
+  const o = current;
+  if (view !== 'builder' || !o) return;
+  const now = o.file ? find(o.file) : undefined;
+  const changed = isChanged(o);
+  const bar = make('div', 'toolbar');
+  bar.append(
+    tool('Save', '', () => void save(o), !changed && !!now && !now.editedByHand),
+    tool('Run…', 'secondary', () => void run(o)),
+  );
+  bar.append(tool(now ? 'Cancel' : 'Discard', 'secondary', () => void discard(o)));
+  if (changed || !now) bar.append(make('span', 'dim', 'Not saved'));
+
+  const focused = status.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key : undefined;
+  status.replaceChildren(bar, ...notesFor(o));
+  if (focused) status.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus();
+  drawBrief();
+}
+
+/** What to know, or to fix before saving. */
+function notesFor(o: Open): HTMLElement[] {
+  const now = o.file ? find(o.file) : undefined;
+  const notes: HTMLElement[] = [];
+  const errors = o.checked ? findErrors(o.workflow) : [];
+  if (errors.length) {
+    const list = make('ul', 'note error');
+    list.setAttribute('role', 'alert');
+    list.append(...errors.map((e) => make('li', '', e)));
+    notes.push(list);
+  }
+  if (now?.editedByHand) notes.push(make('p', 'note', 'The text of this command was changed by hand. Saving here replaces those changes.'));
+  const missing = agents ? missingAgents(o.workflow, agents.map((a) => a.ref)) : [];
+  if (missing.length) {
+    notes.push(make('p', 'note', `Not found: ${missing.join(', ')}. Choose ${missing.length === 1 ? 'another agent' : 'other agents'}, or add ${missing.length === 1 ? 'it' : 'them'} under Sub-agents.`));
+  }
+  return notes;
+}
+
+// ---- what the buttons do
+
+const confirm = (message: string, detail: string, action: string) => call('hub.confirm', { message, detail, action });
+
+/** False if it was not saved. */
+async function save(o: Open): Promise<boolean> {
+  o.checked = true;
+  if (findErrors(o.workflow).length) {
+    drawStatus();
+    main.scrollTop = 0;
+    return false;
+  }
+  const done = await attempt('Could not save the workflow', async () => {
+    // The file may have changed since the page read it.
+    const now = o.file ? (await call('workflows.list')).workflows.find((w) => w.file === o.file) : undefined;
+    const theirs = now && (now.editedByHand ? 'was changed by hand' : o.base && !same(now, o.base) ? 'was changed somewhere else' : '');
+    if (theirs && !(await confirm(`Replace the file of /${now.name}?`, `It ${theirs}. Saving replaces those changes.`, 'Replace'))) return false;
+    const sent = o.workflow;
+    const result = await call('workflows.save', { file: o.file, source: o.source, workflow: plain(sent) });
+    saved = [...saved.filter((w) => w.file !== o.file && w.file !== result.file), result].sort((a, b) => a.name.localeCompare(b.name));
+    const typedMeanwhile = o.workflow !== sent ? { workflow: o.workflow } : {};
+    Object.assign(o, fromFile(result), { checked: false, editing: false }, typedMeanwhile);
+    return true;
+  });
+  keepDrafts();
+  if (done && o === current && view === 'builder') show(o); // to look at it
+  else if (done) draw();
+  return done ?? false;
+}
+
+async function run(o: Open): Promise<void> {
+  o.checked = true;
+  if (findErrors(o.workflow).length) {
+    drawStatus();
+    main.scrollTop = 0;
+    return;
+  }
+  const places = await attempt('Could not start the workflow', () => call('runs.places'));
+  const work = places && (await askRequest(root, o.workflow.name, places));
+  if (!work) return;
+  const now = o.file ? find(o.file) : undefined;
+  if ((!now || isChanged(o) || now.outdated) && !(await save(o))) return;
+  const started = await attempt('Could not start the workflow', async () => {
+    await call('runs.start', { workflow: o.workflow.name, ...work });
+    await runs.load();
+    return true;
+  });
+  if (started && work.where !== 'chat') showRuns('');
+}
+
+async function discard(o: Open): Promise<void> {
+  const name = o.workflow.name ? `/${o.workflow.name}` : 'this workflow';
+  const isSure = !isChanged(o) || (await attempt('Could not ask', () => confirm(`Discard your changes to ${name}?`, 'They were not saved.', 'Discard')));
+  if (!isSure) return;
+  const now = o.file && find(o.file);
+  drop(o);
+  if (now) show(openSaved(now));
+  else {
+    current = undefined;
+    go('all');
+  }
+}
+
+async function remove(o: Open, w: SavedWorkflow): Promise<void> {
+  const done = await attempt('Could not delete the workflow', async () => {
+    if (!(await confirm(`Delete /${w.name}?`, 'Its file is moved to the Trash.', 'Delete'))) return false;
+    return call('workflows.delete', { file: w.file });
+  });
+  if (!done) return;
+  saved = saved.filter((x) => x.file !== w.file);
+  drop(o);
+  current = undefined;
+  go('all');
+}
+
+const openFile = (path: string) => void attempt('Could not open the file', () => call('hub.openFile', { path }));
+
+function teamHost(team: TeamSettings) {
+  return {
+    done: () => go('team'),
+    copy: () => copyTeam(team),
+    track: teamTrack,
+    setTrack: (track: boolean) => void setTeamTrack(track),
+    async chooseScope(s: TeamScope) {
+      scope = s;
+      await attempt('Could not load the settings', loadTeams);
+      draw();
+    },
+    async set(key: string, value: unknown) {
+      const now = await attempt('Could not save the setting', () => call('workflows.setTeamSetting', { plugin: team.plugin, scope: team.scope, key, value }));
+      if (now) teams = teams.map((t) => (t.plugin === now.plugin && now.scope === scope ? now : t));
+      draw(); // after a problem, this shows the old value again
+    },
+    openFile,
+  };
+}
+

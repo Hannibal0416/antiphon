@@ -1,0 +1,20 @@
+/* The Runs page, and what the Inbox shows in the same way */
+.runState { display: inline-block; padding: 0 8px; border: 1px solid currentColor; border-radius: 10px; font-size: 0.9em; white-space: nowrap; color: var(--vscode-descriptionForeground); }
+.entry[aria-current] .runState { color: inherit; }
+.runDetails { display: grid; gap: 6px; min-width: 0; }
+.runDetails > h3 { margin-top: 12px; }
+.runState.working { color: var(--vscode-charts-blue, #4493f8); }
+.runState:is(.waiting, .ready, .ask, .answer) { color: var(--vscode-charts-orange, #db6d28); }
+.runState:is(.done, .replied) { color: var(--vscode-charts-green, #3fb950); }
+.runState.failed { color: var(--vscode-charts-red, #f85149); }
+.runWords { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.runFiles { margin: 0; padding-left: 20px; }
+.runAgent { padding: 2px 0; overflow-wrap: anywhere; }
+.runAgent summary { cursor: pointer; }
+.runAgent .runWords { margin: 4px 0 6px 14px; padding-left: 8px; border-left: 2px solid var(--vscode-panel-border); }
+.runAsk { display: grid; gap: 8px; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--vscode-charts-orange, #db6d28); border-radius: 6px; }
+.runAsk pre { max-height: 220px; margin: 0; padding: 8px; overflow: auto; border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size); background: var(--vscode-textCodeBlock-background); }
+.runOption { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.runReply { display: flex; align-items: flex-end; gap: 8px; margin-top: 8px; }
+.runReply button { flex: none; }
+.runDetails .hint { margin-bottom: 6px; }

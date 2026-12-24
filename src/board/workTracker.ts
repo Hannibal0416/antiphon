@@ -1,0 +1,436 @@
+import { randomUUID } from 'node:crypto';
+import * as path from 'node:path';
+import type { AgentId } from '../agents/common/abilities';
+import type { ProjectCopy, Run, RunAgent, RunState, RunStep } from '../runs/api';
+import type { TaskInfo } from '../types';
+import type { Work } from './api';
+import type { LocalBoard, Stage } from './localBoard';
+import { cardInMessage } from './workMessage';
+
+/** A workflow whose work is followed. */
+export interface TrackedTeam {
+  name: string;
+  steps: RunStep[];
+  /** Its work gets no card. */
+  offBoard?: boolean;
+}
+
+/** What the team lead can do with the board itself. The answers are for Claude. */
+export interface BoardTools {
+  startCard(title: string, plan?: string): string;
+  finishCard(summary: string): string;
+  taskCard(card: { id?: string; title?: string; stage: Stage }): string;
+}
+
+interface Host {
+  /** The board of the open folder, if there is one. */
+  board(): LocalBoard | undefined;
+  /** The folder that files on cards are named from. */
+  folder(): string;
+  info(text: string): void;
+  /** Who leads, and in which conversation. */
+  lead?(): { agent: AgentId; session?: string; cwd?: string };
+  /** Keeps it for the list of runs. */
+  save?(run: Run): void;
+  /** How long to wait for Claude to go on by itself after the last agent has reported. */
+  pause?: number;
+}
+
+interface Request {
+  text: string;
+  team: TrackedTeam;
+  /** Started with its slash command, so the messages after it don't say which team it is. */
+  command: boolean;
+  /** It has a card, or that was tried. */
+  carded?: boolean;
+}
+
+/** What the card says, and the column it goes to. */
+const ON_CARD: Record<RunState, { state: Work['state']; stage?: Stage }> = {
+  queued: { state: 'working', stage: 'progress' },
+  working: { state: 'working', stage: 'progress' },
+  waiting: { state: 'waiting', stage: 'review' },
+  suspended: { state: 'stopped' },
+  aborted: { state: 'stopped' },
+  failed: { state: 'stopped' },
+  done: { state: 'done', stage: 'done' },
+};
+const MAX_FILES = 50;
+const MAX_SUMMARY = 4000;
+
+/**
+ * Keeps a record of each request a workflow works on, and one card for it on the project's board. It follows what
+ * happens in the conversation, so both move even if Claude never thinks of it. They are only made when an agent of
+ * the workflow starts, or when the lead says so: small talk makes none.
+ */
+export class WorkTracker implements BoardTools {
+  private request: Request | undefined;
+  /** The last message, also if no team was there for it. */
+  private asking = '';
+  private job: { run: Run; request: Request; begun: boolean } | undefined;
+  /** Agents that were seen starting. One that is resumed starts again. */
+  private readonly seen = new Set<string>();
+  private running: TaskInfo[] = [];
+  private busy = false;
+  /** What Claude said since it last used a tool: at the end, that is its summary. */
+  private said = '';
+  /** The longest thing it said before the first agent started: its plan, unless it writes that down itself. */
+  private plan = '';
+  private timer: NodeJS.Timeout | undefined;
+  private problem = '';
+
+  constructor(private readonly host: Host) {}
+
+  /** The one that is worked on, or that stopped here last. */
+  get run(): Run | undefined {
+    return this.job?.run;
+  }
+
+  // ---- what happens in the conversation
+
+  /** The user sent a message. No team: a regular chat, or a workflow that isn't tracked. */
+  requested(text: string, team: TrackedTeam | undefined, command = false): void {
+    this.turnStarted();
+    const { job, request } = this;
+    const sameTeam = team ? request?.team.name === team.name : !command && request?.command;
+    // "Yes, go ahead" to the plan is still about what was asked before it.
+    if (sameTeam && this.plan && !job && saysGoOn(text)) return;
+    this.asking = text;
+    this.plan = '';
+    if (job?.run.state === 'done') this.job = undefined;
+    if (team) this.request = { text, team, command };
+    // After a slash command, "yes, go on" is still about its work, until that has begun.
+    else if (!command && request?.command) this.request = { ...request, text: job ? text : request.text };
+    else this.request = undefined;
+    // Whatever stopped it, it goes on now.
+    if (this.request && this.job && this.job.run.state !== 'aborted') this.put({ state: 'working', problem: undefined });
+  }
+
+  /** The user switched the team while Claude works on their request. */
+  teamChanged(team: TrackedTeam | undefined): void {
+    this.request = team && this.asking ? { text: this.asking, team, command: false } : undefined;
+  }
+
+  turnStarted(): void {
+    clearTimeout(this.timer);
+    this.busy = true;
+    this.forget();
+  }
+
+  tasks(list: TaskInfo[]): void {
+    const agents = list.filter((t) => t.kind === 'agent' && !t.parent);
+    const before = this.running;
+    this.running = agents.filter((t) => t.status === 'running');
+    for (const t of agents) {
+      const key = `${t.id} ${t.startedAt}`;
+      if (this.seen.has(key)) continue;
+      this.seen.add(key);
+      this.agentStarted(t, before);
+    }
+    this.agentsChanged(agents);
+    if (this.busy || this.running.length || !before.length) return;
+    // The last one in the background is done. Usually Claude goes on by itself now.
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.settle(), this.host.pause ?? 3000);
+  }
+
+  text(delta: string): void {
+    this.said += delta;
+  }
+
+  toolUsed(): void {
+    this.forget();
+  }
+
+  private forget(): void {
+    if (!this.job?.begun && this.said.trim().length > this.plan.length) this.plan = this.said.trim();
+    this.said = '';
+  }
+
+  edited(file: string, original: string | null): void {
+    const run = this.job?.run;
+    if (!run || !(run.state === 'working' || (this.busy && run.state === 'done'))) return;
+    const inside = path.relative(run.cwd ?? run.folder, file);
+    const name = inside.startsWith('..') ? file : inside;
+    const files = run.files ?? [];
+    if (files.length >= MAX_FILES || files.some((f) => f.path === name)) return;
+    this.put({ files: [...files, { path: name, made: original === null }] });
+  }
+
+  /** Claude asks the user something. */
+  asked(): void {
+    const run = this.job?.run;
+    if (!run || run.state === 'done') return;
+    const next = run.steps[run.at + 1];
+    const approval = !this.running.length && next && !next.agents.length;
+    this.put({ state: 'waiting', ...(approval && { at: run.at + 1 }) });
+  }
+
+  answered(): void {
+    if (this.job?.run.state === 'waiting') this.put({ state: 'working' });
+  }
+
+  /** `stopped`: by the user, or by a problem. */
+  turnEnded(stopped: boolean, problem = ''): void {
+    this.busy = false;
+    this.settle(stopped, problem);
+  }
+
+  /** The conversation is left or closed, and its agents with it. */
+  left(): void {
+    clearTimeout(this.timer);
+    this.suspend();
+    this.job = this.request = undefined;
+    this.running = [];
+    this.busy = false;
+  }
+
+  /** Goes on with one that stopped, whose conversation is open again. */
+  resume(run: Run): void {
+    this.hold(run);
+    this.turnStarted();
+    this.put({ state: 'working', problem: undefined });
+  }
+
+  /** The conversation of one that stopped is open again; the next message goes on with it. */
+  hold(run: Run): void {
+    this.left();
+    this.request = { text: run.request, team: { name: run.workflow, steps: run.steps, offBoard: !run.card }, command: true, carded: true };
+    this.job = { run, request: this.request, begun: true };
+  }
+
+  brought(copy: ProjectCopy): void {
+    this.put({ copy });
+  }
+
+  /** Begins one that is recorded already. */
+  begin(run: Run, team: TrackedTeam): void {
+    this.left();
+    this.turnStarted();
+    this.plan = '';
+    this.request = { text: run.request, team, command: true };
+    this.job = { run, request: this.request, begun: false };
+    this.put({ state: 'working' });
+  }
+
+  /** The user suspends it or gives it up. Its agents are stopped already. */
+  end(how: 'suspended' | 'aborted'): void {
+    clearTimeout(this.timer);
+    this.stopAs(how);
+    if (how === 'aborted') this.job = this.request = undefined;
+  }
+
+  // ---- the team lead's tools
+
+  startCard(title: string, plan = ''): string {
+    if (!this.request || this.request.team.offBoard || !this.host.board()) return NO_CARD;
+    const { job } = this;
+    if (job && (job.request === this.request || !job.begun)) this.retitle(title);
+    else {
+      this.suspend();
+      this.create(title);
+    }
+    if (plan.trim()) this.put({ plan: cut(plan) });
+    return this.answer('The card is on the board, and moves by itself from here.');
+  }
+
+  finishCard(summary: string): string {
+    this.put({ state: 'done', summary: cut(summary) });
+    return this.answer('The card is done.');
+  }
+
+  private answer(text: string): string {
+    if (this.job?.run.card) return text;
+    return this.problem ? `The board could not be changed: ${this.problem}. Go on without it.` : NO_CARD;
+  }
+
+  taskCard({ id, title, stage }: { id?: string; title?: string; stage: Stage }): string {
+    const board = this.host.board();
+    const partOf = this.job?.run.card;
+    if (!board || !partOf) return NO_CARD;
+    try {
+      if (id) board.updateWork(id, title ? { title: titleOf(title) } : {}, stage);
+      else if (!title) return 'Give the card a title, or the id of a card to move.';
+      else id = board.addWork({ title: titleOf(title), partOf }, stage);
+      return `Card ${id} is in place.`;
+    } catch (err) {
+      return `That did not work: ${(err as Error).message}.`;
+    }
+  }
+
+  // ----
+
+  private agentStarted(t: TaskInfo, before: TaskInfo[]): void {
+    const { request } = this;
+    if (!request) return;
+    const current = this.job?.request.team.name === request.team.name && this.job.run.state !== 'done' ? this.job.run : undefined;
+    const step = stepOf(t, request.team.steps, current?.at ?? -1, before);
+    if (step === undefined) return; // Claude uses agents for small things too
+    if (!current) {
+      this.forget();
+      this.suspend();
+      this.create(request.text);
+    }
+    const job = this.job!;
+    if (!job.begun) {
+      this.forget();
+      this.addCard();
+      if (this.plan && !job.run.plan) this.put({ plan: cut(this.plan) });
+    }
+    job.begun = true;
+    this.put({ at: step, state: 'working', agents: [...job.run.agents, { ...agentOf(t), step }] });
+  }
+
+  private agentsChanged(tasks: TaskInfo[]): void {
+    const run = this.job?.run;
+    if (!run) return;
+    const agents = run.agents.map((a) => {
+      const t = a.status === 'running' && tasks.find((x) => x.id === a.id && x.startedAt === a.started);
+      return t && t.status !== 'running' ? { ...agentOf(t), step: a.step } : a;
+    });
+    if (agents.some((a, i) => a !== run.agents[i])) this.put({ agents });
+  }
+
+  private create(title: string): void {
+    const request = this.request!;
+    const { team, text } = request;
+    const chosen = cardInMessage(text);
+    const now = Date.now();
+    const run: Run = {
+      id: randomUUID(),
+      workflow: team.name,
+      steps: team.steps,
+      at: -1,
+      state: 'working',
+      title: chosen?.title ?? titleOf(title),
+      request: text,
+      agent: 'claude',
+      ...this.host.lead?.(),
+      folder: this.host.folder(),
+      agents: [],
+      started: now,
+      updated: now,
+    };
+    this.job = { run, request, begun: false };
+    this.addCard();
+    this.put({});
+  }
+
+  private addCard(): void {
+    const { run, request } = this.job!;
+    if (request.team.offBoard || request.carded) return;
+    request.carded = true;
+    const chosen = cardInMessage(request.text);
+    this.write((board) => {
+      let id = chosen?.id;
+      if (id && board.has(id)) board.updateWork(id, { work: workOf(run) }, 'progress');
+      else {
+        id = board.addWork({ title: run.title, description: request.text, work: workOf(run) }, 'progress');
+        this.host.info(`On the board: ${run.title}`);
+      }
+      this.job!.run = { ...this.job!.run, card: id };
+    });
+  }
+
+  /** Unless the card was there before, with a title of its own. */
+  private retitle(title: string): void {
+    const { run, request } = this.job!;
+    if (!cardInMessage(request.text)) {
+      this.put({ title: titleOf(title) });
+      if (run.card) this.write((board) => board.updateWork(run.card!, { title: titleOf(title) }));
+    }
+    this.addCard();
+    this.put({});
+  }
+
+  /** Claude stopped working: is it done, or the user's turn? */
+  private settle(stopped = false, problem = ''): void {
+    const run = this.job?.run;
+    if (this.busy || this.running.length || run?.state !== 'working') return;
+    const { at, steps } = run;
+    const state = problem ? 'failed' : stopped ? 'suspended' : steps.length && at === steps.length - 1 ? 'done' : 'waiting';
+    this.put({ state, ...(problem && { problem }), ...(this.said.trim() && !stopped && { summary: cut(this.said) }) });
+  }
+
+  /** Something else takes its place in the conversation. */
+  private suspend(): void {
+    const run = this.job?.run;
+    if (run?.state !== 'working' && run?.state !== 'waiting') return;
+    this.stopAs('suspended');
+  }
+
+  private stopAs(state: 'suspended' | 'aborted'): void {
+    const now = Date.now();
+    const agents = this.job?.run.agents ?? [];
+    this.put({ state, agents: agents.map((a) => (a.status === 'running' ? { ...a, status: 'stopped', ended: now } : a)) });
+  }
+
+  private put(change: Partial<Run>): void {
+    const { job } = this;
+    if (!job) return;
+    const before = job.run;
+    const run: Run = { ...before, ...change, updated: Date.now(), session: this.host.lead?.().session ?? before.session };
+    job.run = run;
+    const work = workOf(run);
+    if (run.card && JSON.stringify(work) !== JSON.stringify(workOf(before))) {
+      // Only then, so a card that the user moved stays there.
+      const moved = run.state !== before.state;
+      this.write((board) => board.updateWork(run.card!, { work }, moved ? ON_CARD[run.state].stage : undefined));
+    }
+    this.host.save?.(job.run);
+  }
+
+  /** The user may have deleted the card or broken the file. The work goes on without the board. */
+  private write(change: (board: LocalBoard) => void): void {
+    const board = this.host.board();
+    if (!board) return;
+    try {
+      change(board);
+      this.problem = '';
+    } catch (err) {
+      const problem = (err as Error).message;
+      // Deleted on purpose, so it isn't made again.
+      if (this.job) this.job.run = { ...this.job.run, card: undefined };
+      if (problem !== this.problem) this.host.info(`The board does not follow this work: ${problem}.`);
+      this.problem = problem;
+    }
+  }
+}
+
+const workOf = ({ workflow, steps, at, state, plan, summary, files }: Run): Work => ({
+  workflow, steps: steps.map((s) => s.title), at, state: ON_CARD[state].state, plan, summary, files,
+});
+
+const agentOf = (t: TaskInfo): RunAgent => ({
+  id: t.id, name: t.agentType ?? '', by: t.by, title: t.title, status: t.status, started: t.startedAt, ended: t.endedAt, report: t.report && cut(t.report),
+});
+
+const NO_CARD = 'This work is not on the board. Go on without it.';
+
+/** Which step an agent belongs to; undefined if it isn't one of the workflow's. */
+function stepOf(t: TaskInfo, steps: RunStep[], at: number, running: TaskInfo[]): number | undefined {
+  // The lead is told to put the number in front.
+  const named = Number(/^step (\d+)\b/i.exec(t.title)?.[1]) - 1;
+  if (steps[named]) return named;
+  const has = (s: RunStep | undefined, agent = '') => !!s?.agents.some((a) => short(a) === short(agent));
+  const fits = steps.flatMap((s, i) => (has(s, t.agentType) ? [i] : []));
+  if (!fits.length) return undefined;
+  // Several at once, or the next step, or back to an earlier one.
+  if (fits.includes(at) && running.some((r) => has(steps[at], r.agentType))) return at;
+  return fits.find((i) => i > at) ?? fits.at(-1);
+}
+
+const GO_ON = new Set('yes yeah yep ok okay sure please go ahead on do it that looks sounds good great fine perfect continue proceed start the plan is approved let s'.split(' '));
+/** Nothing but agreement: "Okay, go ahead." */
+const saysGoOn = (text: string) =>
+  /^(?:好|好的|可以|行|开始|开始吧|继续)[。！!.]?$/.test(text.trim()) || (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? ['']).every((w) => GO_ON.has(w));
+
+/** Copilot has an `explore` where Claude Code has an `Explore`. */
+const short = (agent: string) => agent.split(':').at(-1)!.toLowerCase();
+
+export function titleOf(text: string): string {
+  const line = text.replace(/^\/\S+\s+/, '').replace(/\s+/g, ' ').trim() || 'Untitled';
+  return line.length <= 80 ? line : `${line.slice(0, 80).replace(/\s+\S*$/, '')}…`;
+}
+
+const cut = (text: string) => (text.trim().length > MAX_SUMMARY ? `${text.trim().slice(0, MAX_SUMMARY)}…` : text.trim());

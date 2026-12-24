@@ -1,0 +1,219 @@
+import type { EventEmitter } from 'node:events';
+import type { BoardTools } from '../../board/workTracker';
+import type { VoiceConfig } from '../../config';
+import type { Picture } from '../../screen/screenShare';
+import type { CacheInfo, ContextInfo, EffortSetting, PermissionSetting, PlanLimit, TaskInfo, ToolCall, ToolOutput, ToolResult } from '../../types';
+import type { LeadWords } from '../../workflows/brief';
+import type { WorkflowTools } from '../../workflows/helper';
+import type { Abilities, Account, AgentModel } from './abilities';
+import type { Answers, PermissionAnswer, Question } from './asks';
+import type { HelperTools } from './helpers';
+
+export type { AgentModel };
+
+/**
+ * What the extension needs from a coding agent. The conversation, voice, panel
+ * and board only know these types; everything about one agent stays in its own
+ * folder, such as src/agents/claude. test/live/agent.test.ts runs the same checks
+ * against every agent.
+ */
+export interface CodingAgent {
+  id: string;
+  /** Shown to the user, such as "Claude". */
+  name: string;
+  can: Abilities;
+  /** What a team lead is told about its tools. */
+  leads: LeadWords;
+  /** A new session, not yet started. */
+  session(options: SessionOptions, config: VoiceConfig): AgentSession;
+  /** The conversations the agent keeps on this computer. */
+  saved(config: VoiceConfig): SavedConversations;
+  /** Whether it can be used, found out without asking a model anything. */
+  account(config: VoiceConfig): Promise<Account>;
+  setup(config: VoiceConfig): Setup;
+}
+
+/** What the user can run to set an agent up. It signs in by itself: this extension never sees a password. */
+export interface Setup {
+  /** A line for the terminal; missing if there is nothing to install. */
+  install?: { line: string; url: string };
+  /** Each runs a program in a terminal, or asks in VS Code itself. */
+  signIn: { label: string; about: string; program?: Program; enter?(): Promise<void> }[];
+  /** What else uses the same sign-in. */
+  shared: string;
+}
+
+export interface Program {
+  file: string;
+  args: string[];
+  env: NodeJS.ProcessEnv;
+}
+
+export interface SessionOptions {
+  cwd: string;
+  /** Undefined = the agent's default. */
+  model?: string;
+  effort?: EffortSetting;
+  permissionMode: PermissionSetting;
+  askPermission: PermissionAsker;
+  askQuestions: QuestionAsker;
+  /** What the lead of a team can do with the project's board. */
+  board?: BoardTools;
+  /** Finding, making and switching workflows. */
+  workflows?: WorkflowTools;
+  /** Giving work to other coding agents. */
+  helpers?: HelperTools;
+  /** It works for a team lead, so nobody talks with it. */
+  helper?: boolean;
+  /** For a question about text from strangers. Agents that can't be started without tools ignore it. */
+  noTools?: boolean;
+  /** It may read files of the project and nothing else: no web, no commands, no connectors. The others refuse what they would ask for. */
+  onlyFiles?: boolean;
+  /** Continue a saved conversation (same history, same ID). */
+  resume?: string;
+}
+
+/** Something the agent may only do if the user agrees. */
+export interface PermissionRequest {
+  /** The agent's own name for the tool. */
+  tool: string;
+  input: Record<string, unknown>;
+  /** Completes "Claude wants to …"; also read aloud. */
+  action: string;
+  /** Exactly what it would do, such as the command. Only shown. */
+  detail: string;
+  /** Who asks, if not the agent the user talks to. */
+  by?: string;
+  /** What "don't ask again" would allow; without it, that can't be chosen. */
+  always?: string;
+}
+
+export interface PermissionReply {
+  answer: PermissionAnswer;
+  /** The tool's input as the user changed it, if they did. */
+  input?: Record<string, unknown>;
+}
+
+/** Asks the user. The signal fires when the answer is no longer needed. */
+export type PermissionAsker = (request: PermissionRequest, signal: AbortSignal) => Promise<PermissionReply>;
+
+/** Puts multiple-choice questions to the user. Undefined = they skipped them. */
+export type QuestionAsker = (questions: Question[], signal: AbortSignal) => Promise<Answers | undefined>;
+
+export interface SessionEvents {
+  /** Reply text of the main agent; `speak` is false for output of slash commands. */
+  text: [delta: string, speak: boolean];
+  /** The model that is actually running. */
+  model: [id: string];
+  /** The agent changed the permission mode itself. */
+  mode: [mode: PermissionSetting];
+  /** Prompt cache refreshed, or no longer usable. */
+  cache: [info?: CacheInfo];
+  /** /clear emptied the conversation. */
+  cleared: [];
+  /** Older messages were summarized. */
+  compacted: [];
+  /** The agent started by itself, e.g. because a background command ended. */
+  turnStart: [];
+  tool: [call: ToolCall];
+  /** A command is running; sent every second if it changed. */
+  toolOutput: [output: ToolOutput];
+  toolResult: [result: ToolResult];
+  /** Subagents and background tasks changed. */
+  tasks: [tasks: TaskInfo[]];
+  /** A file was changed; null = it is new. */
+  edited: [file: string, original: string | null];
+  /** The agent finished answering. */
+  turnEnd: [info: { error?: string }];
+  error: [err: Error];
+  closed: [];
+}
+
+/** One conversation with a running agent. */
+export interface AgentSession extends EventEmitter<SessionEvents> {
+  readonly busy: boolean;
+  /** Something was sent, so there is a saved conversation to continue. */
+  readonly used: boolean;
+  readonly sessionId: string | undefined;
+
+  start(): Promise<void>;
+  /** Returns immediately; listen for 'turnEnd'. `context` is a note that the user doesn't see. */
+  send(text: string, context?: string, picture?: Picture, id?: string): void;
+  /** Stops the current turn; the conversation goes on. */
+  interrupt(): Promise<void>;
+  close(): void;
+  /** Resolves once the agent has exited and the conversation is fully saved. */
+  closeAndWait(): Promise<void>;
+
+  /** Keeps the conversation. Undefined = the agent's default. Resolves with the model's ID if a part of its name was given. */
+  setModel(model: string | undefined): Promise<string | void>;
+  setEffort(effort: EffortSetting): Promise<void>;
+  setPermissionMode(mode: PermissionSetting): Promise<void>;
+  supportedModels(): Promise<AgentModel[]>;
+  /** Slash commands and skills available in this folder. */
+  supportedCommands(): Promise<AgentCommand[]>;
+  contextUsage(): Promise<ContextInfo>;
+  /** False if the agent has no account or key to work with. */
+  signedIn(): Promise<boolean>;
+  /** Undefined if the account has none. */
+  planLimits(): Promise<PlanLimit[] | undefined>;
+
+  /** Puts edited files back to how they were before a message; with `dryRun`, only says what would change. */
+  rewindFiles(messageId: string, dryRun: boolean): Promise<RewindResult>;
+  /** Lets the agent carry on while a command keeps running. */
+  runInBackground(toolId: string): Promise<void>;
+  stopCommand(toolId: string): Promise<void>;
+  /** Stops a subagent or background task. */
+  stopTask(taskId: string): Promise<void>;
+  /** Writes to a running subagent whose task says `writes`. What becomes of it is in the task's notes. Throws if it can't be written to. */
+  tellTask(taskId: string, text: string): void;
+  /** Gives the agent a message in the middle of its turn, which goes on. Calls back once it has it. */
+  steer(text: string, delivered: () => void): void;
+}
+
+export interface AgentCommand {
+  name: string;
+  description: string;
+  /** What can be typed after it. */
+  hint: string;
+}
+
+export interface RewindResult {
+  canRewind: boolean;
+  error?: string;
+  filesChanged?: string[];
+  /** How many links could not be restored. */
+  skippedLinks?: number;
+}
+
+export interface SavedConversation {
+  id: string;
+  title: string;
+  /** The folder it belongs to. */
+  folder?: string;
+  branch?: string;
+  lastModified: number;
+}
+
+export interface HistoryLine {
+  /** The message's ID, for rewinding to it. */
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+export interface SavedConversations {
+  /** Most recently used first; without a folder, those of every folder. */
+  list(folder?: string, options?: { archived?: boolean; limit?: number }): Promise<SavedConversation[]>;
+  /** What was said last. */
+  history(id: string, folder: string, max?: number): Promise<HistoryLine[]>;
+  /**
+   * Copies a conversation, up to but not including one user message if given.
+   * Resolves with the copy's ID (undefined if nothing comes before the message)
+   * and that message's text. This and what follows is missing if the agent can't do it.
+   */
+  fork?(id: string, folder: string, beforeId?: string): Promise<{ id?: string; text: string }>;
+  rename?(id: string, title: string, folder?: string): Promise<void>;
+  setArchived?(id: string, on: boolean, folder?: string): Promise<void>;
+  delete?(id: string, folder?: string): Promise<void>;
+}

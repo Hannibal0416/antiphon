@@ -1,0 +1,191 @@
+import type { PanelEvent } from '../panel/messages';
+import type { VoiceState } from '../types';
+import { $, button, form, input, make, post } from './dom';
+import { closeMenu, EFFORTS, inputTyped, menuKey, MODES } from './menus';
+import { busy, ui } from './state';
+
+const labels = (name: string): Record<VoiceState, string> => ({
+  off: 'Off',
+  ready: 'Tap the mic to talk',
+  listening: 'Listening…',
+  transcribing: 'Got it…',
+  thinking: `${name} is thinking…`,
+  speaking: `${name} is speaking`,
+  waiting: 'Waiting for your answer',
+  muted: 'Microphone muted',
+});
+
+const mic = $('mic');
+const send = $('send');
+
+// ------------------------------------------------------------------ the text
+
+export function setInput(text: string): void {
+  input.value = text;
+  resize();
+}
+
+function resize(): void {
+  input.style.height = 'auto';
+  input.style.height = `${Math.min(input.scrollHeight, 200)}px`;
+  input.style.overflowY = input.scrollHeight > 200 ? 'auto' : 'hidden';
+  renderSend();
+}
+
+function renderSend(): void {
+  const stop = busy() && !input.value.trim();
+  send.classList.toggle('stop', stop);
+  send.title = stop ? `Stop ${ui.meta.agent.name}` : 'Send';
+  send.setAttribute('aria-label', send.title);
+}
+
+form.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const text = input.value.trim();
+  if (!text) {
+    if (busy()) post({ type: 'interrupt' });
+    return;
+  }
+  closeMenu();
+  setInput('');
+  post({ type: 'send', text });
+});
+window.addEventListener('resize', resize);
+input.addEventListener('input', () => {
+  resize();
+  inputTyped(input.value);
+});
+input.addEventListener('keydown', (e) => {
+  if (e.isComposing) return; // Enter is confirming Chinese/Japanese input, not sending
+  if (menuKey(e)) return e.preventDefault();
+  if (e.key !== 'Enter' || e.shiftKey) return;
+  e.preventDefault();
+  // Enter on an empty box shouldn't interrupt Claude; the stop button does that.
+  if (input.value.trim()) form.requestSubmit();
+});
+input.addEventListener('paste', (e) => {
+  for (const item of e.clipboardData?.items ?? []) {
+    const file = item.type.startsWith('image/') ? item.getAsFile() : null;
+    if (!file) continue;
+    e.preventDefault();
+    const reader = new FileReader();
+    reader.onload = () => post({ type: 'pasteImage', mediaType: file.type, data: String(reader.result).split(',')[1] });
+    reader.readAsDataURL(file);
+  }
+});
+
+// --------------------------------------------------------------- the buttons
+
+/** Everything that depends on the state of the conversation and its settings. */
+export function renderBar(): void {
+  const { active, state, muted, meta } = ui;
+  const tap = meta.micMode === 'tapToTalk';
+  const live = active && state === 'listening';
+  $('status').hidden = state === 'off';
+  document.body.dataset.state = state;
+  $('label').textContent = state === 'listening' && tap ? 'Listening… tap the mic to send' : labels(ui.meta.agent.name)[state];
+  mic.classList.toggle('live', live);
+  mic.classList.toggle('off', !tap && active && muted);
+  mic.title = !active
+    ? 'Start talking'
+    : tap
+      ? live ? 'Tap to send' : 'Tap to talk'
+      : muted ? 'Microphone is muted. Click to unmute' : 'Mute the microphone';
+  $('modelName').textContent = meta.modelLabel;
+  $('effortName').textContent = meta.effort ? EFFORTS[meta.effort] : '';
+  $('mode').textContent = MODES.find((m) => m.value === meta.permissionMode)?.label ?? meta.permissionMode;
+  renderSend();
+}
+
+export function renderCache(): void {
+  const { cache } = ui;
+  const el = $('cache');
+  el.hidden = !cache;
+  if (!cache) return;
+  const left = cache.expiresAt - Date.now();
+  const size = cache.tokens >= 1000 ? `${Math.round(cache.tokens / 1000)}k` : String(cache.tokens);
+  el.classList.toggle('expired', left <= 0);
+  if (left <= 0) {
+    el.textContent = '◷ expired';
+    el.title = `The prompt cache has expired. Your next message re-reads the whole conversation (about ${size} tokens), which uses more of your limit.`;
+  } else {
+    const minutes = Math.ceil(left / 60000);
+    el.textContent = `◷ ${minutes}m`;
+    el.title = `Prompt cache: Claude remembers this conversation (about ${size} tokens) cheaply for ${minutes} more min. Every message resets it to ${cache.ttlMinutes} min.`;
+  }
+}
+setInterval(renderCache, 5000);
+
+mic.addEventListener('click', () => post({ type: 'mic' }));
+$('screenshot').addEventListener('click', () => {
+  closeMenu();
+  post({ type: 'screenshot' });
+  input.focus();
+});
+
+/** The top row says who you are talking to: Claude alone, or a team it leads. */
+export function renderTeam(): void {
+  const team = ui.teams.find((t) => t.file === ui.team);
+  const { agent } = ui.meta;
+  const leads = agent.can.teams;
+  const who = $('who');
+  who.dataset.agent = agent.id;
+  who.title = `You are talking to ${agent.name}. Click to switch`;
+  who.setAttribute('aria-label', who.title);
+  $('whoName').textContent = agent.name;
+  $('hintName').textContent = agent.name;
+  $('mode').title = `What ${agent.name} may do without asking`;
+  $('changes').title = `Compare the files ${agent.name} edited with how they were before`;
+  $('chatKind').textContent = !leads ? '' : team ? `Team: ${team.name}` : 'Regular chat';
+  const el = $('team');
+  el.hidden = !leads;
+  el.classList.toggle('on', !!team);
+  el.title = team ? `${agent.name} leads the agent team ${team.name}. Click to change` : 'Use an agent team instead of a regular chat';
+  el.setAttribute('aria-label', el.title);
+}
+
+// ------------------------------------------ what goes along with the message
+
+type Event<T extends PanelEvent['type']> = Extract<PanelEvent, { type: T }>;
+
+function chip(label: string, title: string, remove: () => void): HTMLElement {
+  const el = make('span', 'chip');
+  el.title = title;
+  const x = button('×', '', remove);
+  x.setAttribute('aria-label', `Remove ${label}`);
+  el.append(make('span', '', label), x);
+  return el;
+}
+
+export function renderAttachments(items: Event<'attachments'>['items']): void {
+  $('chips').replaceChildren(...items.map((a) => chip(a.label, a.title, () => post({ type: 'removeAttachment', id: a.id }))));
+}
+
+export function renderEditor(item: Event<'editor'>['item']): void {
+  if (!item) return $('editorChip').replaceChildren();
+  const el = chip(item.label, `Shared with your next message: ${item.title}`, () => post({ type: 'dismissEditor' }));
+  el.classList.add(item.selection ? 'selection' : 'file');
+  $('editorChip').replaceChildren(el);
+}
+
+export function renderSharing(label: string | undefined): void {
+  $('sharing').hidden = !label;
+  $('sharingLabel').textContent = label ? `${ui.meta.agent.name} can see: ${label}` : '';
+  $('sharingLabel').title = label ?? '';
+  const share = $('share');
+  share.classList.toggle('on', !!label);
+  share.title = label ? 'Stop sharing' : 'Share a window or your screen';
+  share.setAttribute('aria-label', share.title);
+}
+$('share').addEventListener('click', () => {
+  closeMenu();
+  post({ type: $('sharing').hidden ? 'shareScreen' : 'stopSharing' });
+});
+$('stopSharing').addEventListener('click', () => post({ type: 'stopSharing' }));
+
+export function renderChanges(count: number): void {
+  const b = $('changes');
+  b.hidden = !count;
+  b.textContent = `${count === 1 ? '1 file changed' : `${count} files changed`} · Review`;
+}
+$('changes').addEventListener('click', () => post({ type: 'showChanges' }));

@@ -1,0 +1,6 @@
+/* The Sharing page */
+.page-copies .cells { display: grid; gap: 10px; }
+.page-copies .line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 26px; }
+.page-copies .line > span { margin-right: auto; }
+.page-copies .cell:is(.reads, .copied, .no) .line > span { color: var(--vscode-descriptionForeground); }
+.page-copies .cell:is(.reads, .copied) .line > span::before { content: "\2713  "; }

@@ -1,0 +1,89 @@
+import * as vscode from 'vscode';
+import type { AskView } from '../agents/common/asks';
+import type { HistoryLine } from '../agents/common/agent';
+import { explainScreenAccess } from '../commands/shareScreen';
+import type { Conversation } from '../conversation';
+import type { Attachment } from '../editor/attachments';
+import type { EarlierTasks, CacheInfo, ContextInfo, SessionMeta, TaskInfo, ToolCall, ToolOutput, ToolResult, UsageInfo } from '../types';
+import { tilde } from '../util';
+import type { Chat } from './chat';
+
+/** Passes on what happens in a conversation to the panel, the log and the rest of VS Code. */
+export function showConversation(
+  c: Conversation,
+  chat: Chat,
+  output: vscode.OutputChannel,
+  sharing: (label?: string) => void,
+): void {
+  const { page: panel, changes } = chat;
+  c.on('toolOutput', (o: ToolOutput) => panel.post({ type: 'toolOutput', ...o }));
+  c.on('toolResult', (r: ToolResult) => panel.post({ type: 'toolResult', ...r }));
+  c.on('tasks', (tasks: TaskInfo[], earlier: EarlierTasks[]) => panel.post({ type: 'tasks', tasks, earlier }));
+  c.on('edited', (file: string, original: string | null) => panel.post({ type: 'changes', count: changes.edited(file, original) }));
+  c.on('newConversation', (forked: boolean) => {
+    panel.post({ type: 'clear' });
+    if (forked) return; // same files, same changes
+    changes.forget();
+    panel.post({ type: 'changes', count: 0 });
+  });
+  c.on('sent', (id: string) => panel.post({ type: 'sent', id }));
+  c.on('openSessions', () => chat.attempt("Couldn't open the conversation", chat.useSession()));
+  c.on('openRewind', () => chat.rewind());
+  c.on('forkAll', () => chat.fork());
+  c.on('user', (text: string, id: string) => {
+    output.appendLine(`\nYou: ${text}`);
+    panel.post({ type: 'user', text, id });
+  });
+  c.on('assistantText', (text: string) => {
+    output.append(text);
+    panel.post({ type: 'assistantText', text });
+  });
+  c.on('assistantEnd', (error?: string) => {
+    output.appendLine(error ? `\n[${error}]` : '');
+    panel.post({ type: 'assistantEnd', error });
+  });
+  c.on('tool', (call: ToolCall) => {
+    output.appendLine(`\n[tool] ${call.name} ${call.summary}`);
+    panel.post({ type: 'tool', ...call });
+  });
+  c.on('debug', (text: string) => output.appendLine(`[debug] ${text}`));
+  c.on('meta', (meta: SessionMeta) => panel.post({ type: 'meta', meta }));
+  c.on('cache', (info?: CacheInfo) => panel.post({ type: 'cache', info }));
+  c.on('context', (info?: ContextInfo) => panel.post({ type: 'context', info }));
+  c.on('usage', (info: UsageInfo) => panel.post({ type: 'usage', info }));
+  c.on('attachments', (list: Attachment[]) =>
+    panel.post({ type: 'attachments', items: list.map((a) => ({ id: a.id, label: a.label, title: tilde(a.path) })) }),
+  );
+  c.on('sharing', (label?: string) => {
+    panel.post({ type: 'sharing', label });
+    sharing(label);
+  });
+  c.on('screenDenied', () => void explainScreenAccess('share your screen'));
+  c.on('ask', (ask?: AskView) => {
+    if (ask?.kind === 'question') void askThere(chat); // permissions also have a notification
+    panel.post({ type: 'ask', ask });
+  });
+  c.on('openMenu', (menu: 'model') => panel.post({ type: 'openMenu', menu }));
+  c.on('history', (line: HistoryLine) => panel.post({ type: 'history', role: line.role, text: line.text, id: line.id }));
+  // Remember choices for next time (also when switched by voice).
+  c.on('setting', (key: string, value: string) => {
+    void vscode.workspace.getConfiguration('antiphon').update(key, value, vscode.ConfigurationTarget.Global);
+  });
+  c.on('info', (text: string) => {
+    output.appendLine(`[info] ${text}`);
+    panel.post({ type: 'info', text });
+  });
+  c.on('error', (text: string) => {
+    output.appendLine(`[error] ${text}`);
+    panel.post({ type: 'error', text });
+    void vscode.window.showErrorMessage(`Antiphon: ${text}`);
+  });
+}
+
+/** Brings the question up. A tab could cover what the user is typing in, so there they are asked first. */
+async function askThere(chat: Chat): Promise<void> {
+  if (chat.title === undefined) return chat.page.show();
+  if (chat.page.visible) return;
+  const open = 'Open';
+  if ((await vscode.window.showInformationMessage(`${chat.agent.name} has a question for you in “${chat.title}”.`, open)) === open) chat.page.show();
+}

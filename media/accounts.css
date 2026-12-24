@@ -1,0 +1,15 @@
+/* The Accounts page */
+.page-accounts .card { display: grid; gap: 12px; overflow-wrap: anywhere; }
+.page-accounts .top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.page-accounts .state { display: inline-flex; align-items: center; gap: 6px; color: var(--vscode-descriptionForeground); }
+.page-accounts .state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.page-accounts .state.ready::before { background: var(--vscode-testing-iconPassed, #73c991); }
+.page-accounts .state:is(.missing, .signedOut)::before { background: var(--vscode-editorWarning-foreground, #bf8803); }
+.page-accounts .way { display: grid; justify-items: start; gap: 4px; }
+.page-accounts .line { padding: 6px 8px; border-radius: 4px; background: var(--vscode-textCodeBlock-background); font-family: var(--vscode-editor-font-family); }
+.page-accounts .passed { padding-left: 8px; border-left: 3px solid var(--vscode-testing-iconPassed, #73c991); }
+.page-accounts .other > summary { width: fit-content; color: var(--vscode-descriptionForeground); cursor: pointer; }
+.page-accounts .other > :not(summary) { margin-top: 8px; }
+.page-accounts .abilities { display: grid; gap: 4px; margin: 0; padding: 10px 0 0; border-top: 1px solid var(--vscode-panel-border); list-style: none; font-size: 0.95em; }
+.page-accounts .abilities .no { color: var(--vscode-descriptionForeground); }
+.page-accounts .sign { display: inline-block; width: 18px; }

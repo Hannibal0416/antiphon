@@ -1,0 +1,163 @@
+/* The Workflows page. Every rule starts with .page-workflows, so pages do not affect each other. */
+.page-workflows { display: grid; grid-template-columns: 250px minmax(0, 1fr); overflow: hidden; }
+.page-workflows.building { grid-template-columns: 250px minmax(0, 1fr) 240px; }
+.page-workflows > * { min-height: 0; overflow: auto; }
+.page-workflows textarea { font-family: inherit; font-size: inherit; }
+.page-workflows h2 { margin: 0 0 6px; font-size: 1.3em; }
+.page-workflows h3 { margin: 16px 0 6px; font-size: 0.9em; color: var(--vscode-descriptionForeground); }
+
+.page-workflows .side { display: flex; flex-direction: column; gap: 2px; padding: 12px 10px; border-right: 1px solid var(--vscode-panel-border); }
+
+.page-workflows .main { position: relative; padding: 0 20px 32px; }
+.page-workflows .main > h2 { margin-top: 16px; }
+.page-workflows .status { position: sticky; z-index: 2; top: 0; padding: 12px 0 8px; background: var(--vscode-editor-background); }
+.page-workflows .note { margin: 8px 0 0; }
+.page-workflows .note.error { padding-left: 26px; }
+.page-workflows .warn { color: var(--vscode-editorWarning-foreground, #bf8803); }
+.page-workflows .main > .about { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; margin-top: 4px; }
+.page-workflows .main > .about .field:last-child { grid-column: 1 / -1; }
+
+.page-workflows .templates { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; margin-top: 16px; }
+.page-workflows .template { display: grid; align-content: start; gap: 4px; padding: 12px; text-align: left; color: var(--vscode-foreground); border-color: var(--vscode-panel-border); }
+.page-workflows .template .from { margin-top: 4px; font-size: 0.85em; }
+.page-workflows .template:hover { border-color: var(--vscode-focusBorder); background: var(--vscode-list-hoverBackground); }
+
+/* The room on the left is for the lines that go back to an earlier step. */
+.page-workflows .flow { position: relative; max-width: 760px; margin: 0 auto; padding-left: 26px; }
+.page-workflows .card { padding: 10px 12px; }
+.page-workflows .card.lead { border-color: var(--vscode-focusBorder); }
+.page-workflows .card.approval { border-style: dashed; }
+.page-workflows .cardHead { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.page-workflows .card > .hint { margin-bottom: 8px; }
+.page-workflows .card > textarea { display: block; }
+.page-workflows .card .field { margin-bottom: 8px; }
+.page-workflows .card .field > span { font-weight: normal; }
+.page-workflows .handle { padding: 2px; color: var(--vscode-descriptionForeground); cursor: grab; }
+.page-workflows .stepNumber { flex: none; width: 20px; border-radius: 10px; line-height: 20px; text-align: center; font-size: 0.85em; color: var(--vscode-badge-foreground); background: var(--vscode-badge-background); }
+.page-workflows .stepTitle { flex: 1; min-width: 0; font-weight: 600; border-color: transparent; background: transparent; }
+.page-workflows .stepTitle:is(:hover, :focus) { border-color: var(--vscode-input-border, var(--vscode-panel-border)); background: var(--vscode-input-background); }
+
+.page-workflows .gap { position: relative; display: flex; align-items: center; justify-content: center; height: 34px; border-radius: 4px; }
+.page-workflows .gap::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; border-left: 2px solid var(--vscode-panel-border); }
+.page-workflows .gapLabel { position: relative; }
+
+.page-workflows .members { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin-top: 8px; }
+.page-workflows .member { position: relative; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-editor-background); cursor: grab; }
+.page-workflows .member.missing { border-color: var(--vscode-inputValidation-warningBorder, #b89500); }
+.page-workflows .memberOpen { display: grid; align-content: start; gap: 2px; width: 100%; height: 100%; padding: 7px 9px; text-align: left; color: inherit; background: transparent; cursor: inherit; }
+.page-workflows .memberOpen:hover { background: var(--vscode-list-hoverBackground); }
+.page-workflows .memberOpen[aria-expanded="true"] { border-color: var(--vscode-focusBorder); }
+.page-workflows .memberOpen > * { overflow-wrap: anywhere; }
+.page-workflows .memberOpen .dim, .page-workflows .task { font-size: 0.9em; }
+.page-workflows .task { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.page-workflows .addMember { align-self: stretch; min-height: 34px; border-style: dashed; border-color: var(--vscode-panel-border); color: var(--vscode-descriptionForeground); background: transparent; }
+.page-workflows .memberSettings { margin-top: 8px; padding: 10px; border: 1px solid var(--vscode-focusBorder); border-radius: 4px; }
+.page-workflows .memberSettings .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0 8px; }
+.page-workflows .memberSettings select { width: 100%; }
+.page-workflows .memberSettings .actions select { width: auto; max-width: 200px; }
+
+.page-workflows .repeat { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.page-workflows .repeat select { width: auto; max-width: 100%; }
+.page-workflows .repeat input { width: 54px; }
+.page-workflows .repeat:not(.on) select { border-color: transparent; background: transparent; }
+.page-workflows .loop { position: absolute; border: 2px solid var(--vscode-focusBorder); border-right: 0; border-radius: 8px 0 0 8px; opacity: 0.8; pointer-events: none; }
+.page-workflows .loop::before { content: ""; position: absolute; top: -6px; right: -1px; border: 5px solid transparent; border-left-color: var(--vscode-focusBorder); border-right: 0; }
+.page-workflows .addStep { display: flex; justify-content: center; gap: 8px; }
+.page-workflows .brief { max-width: 760px; margin: 24px auto 0; padding-left: 26px; }
+.page-workflows .brief summary { cursor: pointer; }
+.page-workflows .brief pre { padding: 10px; border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size); background: var(--vscode-textCodeBlock-background); }
+
+/* Where something that is being dragged can go, and where it would go now. */
+.page-workflows .canDrop { outline: 1px dashed var(--vscode-focusBorder); outline-offset: -1px; }
+.page-workflows .dropHere { outline: 2px solid var(--vscode-focusBorder); outline-offset: -1px; background: var(--vscode-list-hoverBackground); }
+.page-workflows .gap.dropHere::before { display: none; }
+.page-workflows .dropHere:is(.card, .member)::after, .page-workflows .dropHere > .gapLabel::before {
+  content: "Put it here"; padding: 1px 8px; border-radius: 10px; font-size: 0.85em; color: var(--vscode-button-foreground); background: var(--vscode-button-background);
+}
+.page-workflows .dropHere:is(.card, .member)::after { content: attr(data-drop); position: absolute; z-index: 1; top: -10px; right: 10px; }
+.page-workflows .card { position: relative; }
+
+.page-workflows .palette { padding: 16px 12px; border-left: 1px solid var(--vscode-panel-border); }
+.page-workflows .palette > * { margin-bottom: 8px; }
+.page-workflows .paletteItem { display: flex; align-items: flex-start; gap: 4px; margin-bottom: 6px; padding: 5px 4px 5px 9px; cursor: grab; }
+.page-workflows .paletteItem:hover { border-color: var(--vscode-focusBorder); }
+.page-workflows .paletteText { flex: 1; min-width: 0; }
+.page-workflows .paletteText strong { display: block; overflow-wrap: anywhere; }
+.page-workflows .paletteText .dim { display: -webkit-box; overflow: hidden; font-size: 0.9em; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+
+.page-workflows .runDialog { width: min(520px, calc(100vw - 40px)); padding: 16px; border: 1px solid var(--vscode-panel-border); border-radius: 6px; color: var(--vscode-foreground); background: var(--vscode-editorWidget-background); }
+.page-workflows .runDialog::backdrop { background: rgba(0, 0, 0, 0.4); }
+.page-workflows .runDialog .actions { margin-top: 12px; }
+
+.page-workflows .teamHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin-top: 16px; }
+.page-workflows .scopes { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.page-workflows .scopes [aria-pressed="true"] { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+.page-workflows .fileLine { overflow-wrap: anywhere; }
+.page-workflows .role { display: grid; grid-template-columns: minmax(120px, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; padding: 8px 0; border-top: 1px solid var(--vscode-panel-border); }
+.page-workflows .roleName { display: grid; align-content: start; }
+/* Workflows are looked at first; this is the same for each one. */
+.page-workflows .viewAbout { margin: 0 0 10px; }
+.page-workflows .roles.view .role > span { align-self: start; }
+.page-workflows .roles.view .does { white-space: pre-line; overflow-wrap: anywhere; }
+.page-workflows .main > .roles.view + .brief { margin-left: 0; padding-left: 0; }
+.page-workflows .main > .toolbar { margin-bottom: 4px; }
+.page-workflows .teamGroup { max-width: 760px; }
+.page-workflows .roles { max-width: 760px; }
+.page-workflows .teamGroup > .hint { margin-bottom: 6px; }
+.page-workflows .teamRow { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 12px; padding: 8px 0; border-top: 1px solid var(--vscode-panel-border); }
+.page-workflows .setting .about { display: flex; flex-wrap: wrap; gap: 0 8px; margin-top: 2px; }
+.page-workflows .own { color: var(--vscode-foreground); }
+.page-workflows .link { padding: 0; border: 0; color: var(--vscode-textLink-foreground); background: transparent; }
+.page-workflows .link:hover { text-decoration: underline; background: transparent; }
+
+/* If there is not enough room the list goes to the top, and the agents stay next to the steps, to be dragged there. */
+@media (max-width: 1100px) {
+  .page-workflows.building { grid-template-rows: auto minmax(0, 1fr); }
+  .page-workflows.building .side { flex-flow: row wrap; grid-column: 1 / -1; align-items: center; gap: 4px 6px; max-height: 120px; padding: 8px 12px; border-right: 0; border-bottom: 1px solid var(--vscode-panel-border); }
+  .page-workflows.building .side .entry { width: auto; }
+  .page-workflows.building .side .entry .dim { display: none; }
+  .page-workflows.building .main { padding: 0 12px 24px; }
+  .page-workflows.building .main > .about { grid-template-columns: minmax(0, 1fr); }
+  .page-workflows.building { grid-template-columns: minmax(0, 1fr) 170px; }
+  .page-workflows .palette { padding: 12px 8px; }
+}
+@media (max-width: 620px) {
+  .page-workflows { grid-template-rows: auto minmax(0, 1fr); }
+  .page-workflows .side { flex-flow: row wrap; grid-column: 1 / -1; align-items: center; gap: 4px 6px; max-height: 120px; padding: 8px 12px; border-right: 0; border-bottom: 1px solid var(--vscode-panel-border); }
+  .page-workflows .side .entry { width: auto; }
+  .page-workflows .side .entry .dim { display: none; }
+  .page-workflows .main { padding: 0 12px 24px; }
+  .page-workflows .main > .about { grid-template-columns: minmax(0, 1fr); }
+  .page-workflows:not(.building) { grid-template-columns: minmax(0, 1fr); }
+}
+.page-workflows .toggle { margin: 4px 0 14px; }
+.page-workflows .chatBox { margin: 10px 0 12px; }
+
+/* The wizard for a new workflow */
+.page-workflows .wizard { display: grid; gap: 14px; max-width: 720px; margin-top: 14px; padding: 14px 16px 16px; }
+.page-workflows .wizardPages { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; padding: 0 0 10px; border-bottom: 1px solid var(--vscode-panel-border); list-style: none; counter-reset: page; }
+.page-workflows .wizardPages li { counter-increment: page; color: var(--vscode-descriptionForeground); }
+.page-workflows .wizardPages li::before { content: counter(page) ". "; }
+.page-workflows .wizardPages li.done::before { content: "\2713  "; }
+.page-workflows .wizardPages li.on { font-weight: 600; color: var(--vscode-foreground); }
+.page-workflows .wizardBody > .field:last-child, .page-workflows .wizardBody > .toggle:last-child { margin-bottom: 0; }
+.page-workflows .wizardBody > .hint:first-child { margin-bottom: 12px; }
+.page-workflows .wizard .note { margin: 0; }
+.page-workflows .wizard .actions .dim { margin-left: auto; }
+.page-workflows .kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.page-workflows .kinds legend { margin-bottom: 6px; padding: 0; font-weight: 600; }
+.page-workflows .kind { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; cursor: pointer; }
+.page-workflows .kind input { flex: none; margin: 2px 0 0; accent-color: var(--vscode-button-background); }
+.page-workflows .kind .hint { display: block; margin-top: 2px; }
+.page-workflows .kind:has(:checked) { border-color: var(--vscode-focusBorder); }
+.page-workflows .wizardStep + .wizardStep { margin-top: 16px; padding-top: 4px; border-top: 1px solid var(--vscode-panel-border); }
+.page-workflows .wizardMember { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 10px; }
+.page-workflows .wizardMember .field { flex: 1 1 170px; min-width: 0; margin-bottom: 8px; }
+.page-workflows .wizardMember > button { margin-bottom: 8px; }
+.page-workflows .newAgent { margin-bottom: 10px; padding: 12px; }
+.page-workflows .wizardSummary { display: grid; gap: 6px; margin: 0; padding-left: 20px; }
+.page-workflows .wizardSummary .dim { display: block; }
+.page-workflows .otherWays { max-width: 720px; }
+.page-workflows .otherWays > * + * { margin-top: 10px; }
+.page-workflows .byHint { margin-bottom: 8px; }
+.page-workflows .importBar { margin-top: 12px; }

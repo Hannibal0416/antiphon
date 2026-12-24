@@ -1,0 +1,38 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="theme.css">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: grid; grid-template-rows: 32px 1fr 62px; background: #181818; color: #ccc; font: 13px var(--vscode-font-family); overflow: hidden; }
+  #title { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid #2b2b2b; color: #9d9d9d; }
+  #title i { width: 11px; height: 11px; border-radius: 50%; background: #3c3c3c; }
+  #title span { flex: 1; text-align: center; padding-right: 57px; }
+  #work { display: grid; grid-template-columns: 1fr 460px; min-height: 0; }
+  body.hub #work { grid-template-columns: 1fr; }
+  body.hub #editor { display: none; }
+  #editor { background: #1f1f1f; border-right: 1px solid #2b2b2b; min-width: 0; }
+  #tab { display: inline-block; padding: 9px 16px; border-top: 2px solid #0078d4; background: #1f1f1f; }
+  #tabs { background: #181818; border-bottom: 1px solid #2b2b2b; }
+  #code { margin: 0; padding: 14px 0; font: 13px/21px Menlo, monospace; white-space: pre; }
+  #code div { padding: 0 16px 0 0; }
+  #code div::before { content: attr(data-n); display: inline-block; width: 46px; padding-right: 18px; text-align: right; color: #6e7681; }
+  #code .new { background: #9bb95533; }
+  #code .old { background: #ff000033; }
+  iframe { width: 100%; height: 100%; border: 0; background: #181818; }
+  #caption { display: flex; align-items: center; justify-content: center; gap: 12px; border-top: 1px solid #2b2b2b; background: #10151c; color: #f0f0f0; font-size: 19px; }
+  #caption b { padding: 3px 10px; border-radius: 12px; background: #0078d4; font-size: 14px; }
+  #caption b.agent { background: #b8651b; }
+  #caption b.about { background: #3c3c3c; }
+  #caption b:empty { display: none; }
+  #mouse { position: fixed; left: 560px; top: 420px; width: 22px; z-index: 9; filter: drop-shadow(0 1px 2px #000); display: none; }
+  #mouse.down { transform: scale(.8); }
+</style>
+<div id="title"><i></i><i></i><i></i><span>shop — Visual Studio Code</span></div>
+<div id="work">
+  <div id="editor"><div id="tabs"><span id="tab">cart.ts</span></div><div id="code"></div></div>
+  <iframe id="page"></iframe>
+</div>
+<div id="caption"><b></b><span></span></div>
+<svg id="mouse" viewBox="0 0 16 20"><path d="M1 1v14.5l4-3.6 2.6 6 2.6-1.1-2.6-5.9h5.6z" fill="#fff" stroke="#000"/></svg>
+<script src="stage.js"></script>
+<script src="scenes.js"></script>

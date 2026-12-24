@@ -1,0 +1,263 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { WorkTracker, type TrackedTeam } from '../../src/board/workTracker';
+import { LocalBoard } from '../../src/board/localBoard';
+import type { HubContext } from '../../src/hub/context';
+import type { ListedRun, Run, RunAgent } from '../../src/runs/api';
+import { runsHandlers } from '../../src/runs/handlers';
+import { RunStore } from '../../src/runs/store';
+import type { TaskInfo } from '../../src/types';
+import { fakeConversation, tick } from '../helpers/conversation';
+import { openHub } from '../helpers/hub';
+
+const TEAM: TrackedTeam = { name: '/look', steps: [{ title: 'Search', agents: ['Explore'] }, { title: 'Write', agents: ['writer'] }], offBoard: true };
+const run = (id: string, more: Partial<ListedRun> = {}): ListedRun => ({
+  id, workflow: '/look', steps: TEAM.steps, at: 0, state: 'done', title: `Run ${id}`, request: `Run ${id}`, agent: 'claude', session: `s-${id}`, folder: '/p', agents: [], started: 1, updated: Date.now(), thisProject: true, ...more,
+});
+function folder(t: TestContext) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'runs-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  return dir;
+}
+
+function track(t: TestContext) {
+  const dir = folder(t);
+  const store = new RunStore(path.join(dir, 'runs'));
+  let session: string | undefined;
+  const tracker = new WorkTracker({ board: () => new LocalBoard(dir), folder: () => dir, info: () => {}, pause: 5, lead: () => ({ agent: 'copilot', session }), save: (r) => store.save(r) });
+  const tasks: TaskInfo[] = [];
+  return {
+    dir, store, tracker,
+    session: (id: string) => (session = id),
+    list: () => store.list(dir, (id) => id === tracker.run?.id),
+    agent(agentType: string) {
+      const task: TaskInfo = { id: `t${tasks.length}`, kind: 'agent', title: 'Go', agentType, status: 'running', startedAt: tasks.length, steps: [] };
+      tasks.push(task);
+      tracker.tasks([...tasks]);
+      return (status: TaskInfo['status'] = 'completed') => {
+        Object.assign(task, { status, endedAt: 9, report: 'Found it' });
+        tracker.tasks([...tasks]);
+      };
+    },
+  };
+}
+
+test('a run is kept from start to end, also without the board', (t) => {
+  const { dir, tracker, agent, list, session } = track(t);
+  tracker.requested('Find dogs', TEAM);
+  assert.deepEqual(list(), []);
+  const done = agent('Explore');
+  assert.match(tracker.startCard('Dogs'), /not on the board/);
+  session('abc');
+  assert.deepEqual([list()[0].state, list()[0].live, list()[0].agent], ['working', 'here', 'copilot']);
+  done();
+  tracker.edited(path.join(dir, 'a.md'), null);
+  agent('writer')();
+  tracker.text('All done.');
+  tracker.turnEnded(false);
+  const [r] = list();
+  assert.deepEqual([r.state, r.live, r.at, r.summary, r.session, r.pid], ['done', undefined, 1, 'All done.', 'abc', undefined]);
+  assert.deepEqual(r.agents.map((a) => [a.name, a.status, a.report, a.step]), [['Explore', 'completed', 'Found it', 0], ['writer', 'completed', 'Found it', 1]]);
+  assert.equal(fs.existsSync(path.join(dir, '.claude')), false, 'no board');
+});
+
+test('stopping suspends, an error fails, and leaving suspends too', (t) => {
+  const { tracker, agent, list } = track(t);
+  const states = () => list().map((r) => r.state);
+  tracker.requested('One', TEAM);
+  const stop = agent('Explore');
+  stop('stopped');
+  tracker.turnEnded(true);
+  assert.deepEqual(states(), ['suspended']);
+  tracker.requested('Go on after all', TEAM);
+  assert.deepEqual(states(), ['working'], 'the next message goes on with it');
+  tracker.turnEnded(true, 'No more tokens');
+  assert.deepEqual([states(), list()[0].problem], [['failed'], 'No more tokens']);
+  tracker.requested('Again', TEAM);
+  assert.equal(list()[0].problem, undefined);
+  agent('Explore');
+  tracker.left();
+  assert.deepEqual([states(), list()[0].agents.map((a) => a.status)], [['suspended'], ['stopped', 'stopped']]);
+
+  tracker.resume(list()[0]);
+  agent('writer');
+  assert.deepEqual([states(), list()[0].at, list()[0].agents.length], [['working'], 1, 3], 'the same run goes on');
+  tracker.end('aborted');
+  agent('writer');
+  assert.deepEqual([states(), tracker.run], [['aborted'], undefined]);
+});
+
+test('runs of other windows are live only while those are open', async (t) => {
+  const store = new RunStore(folder(t));
+  const file = (r: Run) => path.join((store as any).dir, `${r.id}.json`);
+  const other = spawn('sleep', ['30']);
+  t.after(() => other.kill());
+  for (const [id, pid, more] of [['open', other.pid, {}], ['gone', 2 ** 30, {}], ['mine', process.pid, {}], ['restarted', other.pid, { updated: 5 }]] as const) {
+    const r = run(id, { state: 'working', ...more });
+    store.save(r);
+    fs.writeFileSync(file(r), JSON.stringify({ ...r, pid }));
+  }
+  fs.writeFileSync(file(run('broken')), '{');
+  const seen = Object.fromEntries(store.list('/q', () => false).map((r) => [r.id, [r.state, r.live, r.thisProject]]));
+  assert.deepEqual(seen, { open: ['working', 'elsewhere', false], gone: ['suspended', undefined, false], mine: ['suspended', undefined, false], restarted: ['suspended', undefined, false] });
+  assert.throws(() => store.delete('../x'), /no such run/);
+
+  let news = 0;
+  const watch = store.watch(() => news++);
+  t.after(() => watch.dispose());
+  await tick(50);
+  store.save(run('new'));
+  for (let i = 0; i < 40 && !news; i++) await tick(50);
+  assert.ok(news);
+});
+
+test('the page can not touch a run of another window, and never deletes a live one', async (t) => {
+  const store = new RunStore(folder(t));
+  const did: string[] = [];
+  const other = spawn('sleep', ['30']);
+  t.after(() => other.kill());
+  for (const r of [run('old', { state: 'suspended' }), run('here', { state: 'waiting' }), run('there', { state: 'working' })]) store.save(r);
+  const there = path.join((store as any).dir, 'there.json');
+  fs.writeFileSync(there, JSON.stringify({ ...run('there', { state: 'working' }), pid: other.pid }));
+  const h = runsHandlers({
+    cwd: () => '/p',
+    runs: { store, background: () => undefined, inChat: (id: string) => id === 'here', end: async (_id: string, how: string) => void did.push(how), open: async (r: Run) => void did.push(`open ${r.id}`), resume: async (r: Run) => void did.push(`resume ${r.id}`) },
+  } as unknown as HubContext);
+  await assert.rejects(async () => h['runs.end']({ id: 'there', how: 'aborted' }), /another VS Code window/);
+  assert.throws(() => h['runs.resume']({ id: 'here' }), /still running/);
+  await h['runs.resume']({ id: 'old' });
+  await h['runs.end']({ id: 'here', how: 'suspended' });
+  assert.deepEqual(did, ['resume old', 'suspended']);
+  await h['runs.end']({ id: 'old', how: 'aborted' });
+  const saved = JSON.parse(fs.readFileSync(path.join((store as any).dir, 'old.json'), 'utf8'));
+  assert.deepEqual([saved.state, 'live' in saved, 'thisProject' in saved], ['aborted', false, false]);
+  await h['runs.delete']({ ids: ['old', 'here', 'there'] });
+  assert.deepEqual((await h['runs.list']()).map((r) => r.id).sort(), ['here', 'there']);
+});
+
+test('a conversation suspends, and goes on with what it knows', async () => {
+  const { conversation, sent } = fakeConversation();
+  const inside = conversation as any;
+  const saved: Run[] = [];
+  const stopped: string[] = [];
+  conversation.saveRun = (r) => saved.push(r);
+  conversation.workflow = (name) => (name === 'look' ? { brief: 'The brief', track: TEAM } : undefined);
+  inside.session.stopTask = async (id: string) => stopped.push(id);
+  await conversation.sendText('/look find dogs');
+  inside.showTasks(inside.session, [{ id: 'a', kind: 'agent', title: 'x', agentType: 'Explore', status: 'running', startedAt: 1, steps: [] }]);
+  assert.equal(conversation.run?.state, 'working');
+  await conversation.endRun('suspended');
+  assert.deepEqual([stopped, saved.at(-1)!.state, saved.at(-1)!.session], [['a'], 'suspended', 'x']);
+  await conversation.resumeRun(saved.at(-1)!);
+  assert.equal(sent.at(-1)!.text, 'Go on with /look from where it stopped.');
+  assert.match(sent.at(-1)!.context!, /The brief[\s\S]*"find dogs"[\s\S]*step 1 of 2, "Search"/);
+  assert.equal(saved.at(-1)!.state, 'working');
+});
+
+async function page(t: TestContext, runs: ListedRun[]) {
+  const state = { runs };
+  const p = await openHub('runs', {
+    'accounts.signedIn': () => [],
+    'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }),
+    'workflows.list': () => ({ workflows: [], projectDir: '', userDir: '' }),
+    'workflows.teamSettings': () => [],
+    'workflows.teamTrack': () => true,
+    'runs.list': () => state.runs,
+    'runs.showAgent': ({ agent }) => agent !== 'p',
+    'runs.end': () => {}, 'runs.resume': () => {}, 'runs.open': () => {},
+    'runs.delete': ({ ids }) => void (state.runs = state.runs.filter((r) => !ids.includes(r.id))),
+    'hub.confirm': () => true,
+  });
+  t.after(() => {
+    assert.deepEqual(p.errors, []);
+    p.close();
+  });
+  await p.settle(10);
+  return { ...p, state, titles: () => p.all('.entry strong').map((x) => x.textContent), show: (id: string) => p.$(`[data-key="open.${id}"]`).click(), did: () => p.calls.filter((c) => c.name.startsWith('runs.') && c.name !== 'runs.list').map((c) => [c.name, c.args[0]]) };
+}
+
+test('the page shows runs by state, workflow and project', async (t) => {
+  const p = await page(t, [run('a', { state: 'working', live: 'here' }), run('b'), run('c', { workflow: '/other', state: 'failed', problem: 'No more tokens' }), run('d', { thisProject: false, folder: '/q' })]);
+  assert.equal(p.text('[data-tab=runs] .count'), '1');
+  assert.deepEqual(p.titles(), ['Run a', 'Run b', 'Run c']);
+  assert.deepEqual(p.all('[data-key="runs.state"] option').map((x) => x.textContent), ['All states (3)', 'In line (0)', 'Working (1)', 'Your turn (0)', 'Suspended (0)', 'Completed (1)', 'Aborted (0)', 'Failed (1)']);
+  p.fill('[data-key="runs.state"]', 'failed');
+  assert.deepEqual(p.titles(), ['Run c']);
+  assert.match(p.text('.detail'), /No more tokens/);
+  p.fill('[data-key="runs.state"]', 'suspended');
+  assert.match(p.text('.detail'), /No runs match/);
+  p.fill('[data-key="runs.state"]', '');
+  p.fill('[data-key="runs.workflow"]', '/look');
+  p.fill('[data-key="runs.scope"]', 'all');
+  assert.deepEqual(p.titles(), ['Run a', 'Run b', 'Run d']);
+  p.state.runs = p.state.runs.slice(1);
+  p.post({ type: 'changed', topic: 'runs' });
+  await p.settle(10);
+  assert.deepEqual([p.titles(), p.$('[data-tab=runs] .count')], [['Run b', 'Run d'], null], 'it follows by itself');
+});
+
+test('a run has the buttons that make sense for its state, and history can be deleted', async (t) => {
+  const p = await page(t, [run('a', { state: 'working', live: 'here' }), run('b', { state: 'suspended' }), run('c'), run('d', { state: 'waiting', live: 'elsewhere' })]);
+  const buttons = ['a', 'b', 'c', 'd'].map((id) => (p.show(id), p.all('.runDetails .toolbar button').map((b) => b.textContent)));
+  assert.deepEqual(buttons, [['Open chat', 'Suspend', 'Abort'], ['Resume', 'Open chat', 'Abort', 'Delete…'], ['Open chat', 'Delete…'], []]);
+  p.show('a');
+  p.$('[data-key="runs.Suspend.a"]').click();
+  p.show('b');
+  p.$('[data-key="runs.Resume.b"]').click();
+  await p.settle(10);
+  p.button('Delete these 2').click();
+  await p.settle(10);
+  assert.deepEqual(p.did(), [['runs.end', { id: 'a', how: 'suspended' }], ['runs.resume', { id: 'b' }], ['runs.delete', { ids: ['b', 'c'] }]]);
+  assert.deepEqual(p.titles(), ['Run a', 'Run d']);
+});
+
+test('a run is a picture of its steps, whose agents open in the agent map', async (t) => {
+  const agent = (id: string, name: string, more: Partial<RunAgent>): RunAgent => ({ id, name, title: `Task ${id}`, status: 'completed', started: 1, ended: 5000, report: `Report ${id}`, ...more });
+  const steps = [{ title: 'Plan', agents: ['Plan'] }, { title: 'Approve', agents: [] }, { title: 'Build', agents: ['developer', 'crew:tester'] }, { title: 'Review', agents: ['reviewer'] }];
+  const agents = [
+    agent('p', 'Plan', { step: 0 }), agent('d1', 'developer', { step: 2 }), agent('v', 'reviewer', { step: 3, by: 'Copilot', started: 6000, ended: 7000 }),
+    agent('d2', 'developer', { step: 2, status: 'running', started: 8000, ended: undefined, report: undefined }),
+  ];
+  const p = await page(t, [run('a', { steps, agents, at: 2, state: 'working', live: 'here', inMap: true }), run('old', { steps, at: 3, agents: [agent('d1', 'developer', {}), agent('x', 'stranger', {})] })]);
+  p.show('a');
+  const nodes = () => p.all('.stepsFlat .node').map((n) => `${n.getAttribute('role')} ${n.getAttribute('aria-label')}`);
+  assert.deepEqual(nodes(), [
+    'button Team lead, Claude', 'img 1. Plan, Done', 'button Plan, Done, 5 s', 'img 2. Approve, Done',
+    'img 3. Build, Working', 'button developer, Working · 2×', 'img tester, Not started', 'img 4. Review, Next', 'button reviewer, Copilot · Done, 1 s',
+  ]);
+  assert.equal(p.all('.stepsFlat .line.live').length, 2, 'to the step and to the agent that work');
+  const click = async (key: string) => {
+    p.$(`[data-key="picture.${key}"]`).dispatchEvent(new p.window.MouseEvent('click', { bubbles: true }));
+    await p.settle(10);
+  };
+  await click('a.d2 8000');
+  await click('a.lead');
+  assert.deepEqual(p.did(), [['runs.showAgent', { id: 'a', agent: 'd2' }], ['runs.showAgent', { id: 'a', agent: undefined }]]);
+  assert.equal(p.all('.runAgent[open]').length, 0);
+  // The map has forgotten this one.
+  await click('a.p 1');
+  assert.match(p.text('.runAgent[open]'), /Report p/);
+
+  p.show('old');
+  assert.deepEqual(nodes(), ['img Team lead, Claude', 'img 1. Plan, Done', 'img 2. Approve, Done', 'img 3. Build, Done', 'button developer, Done, 5 s', 'img 4. Review, Done'], 'from before steps were noted');
+  await click('old.d1 1');
+  assert.match(p.text('.runAgent[open]'), /Report d1/);
+});
+
+test('in the middle of a click a run is not drawn again', async (t) => {
+  const p = await page(t, [run('a', { state: 'working', live: 'here' })]);
+  p.show('a');
+  const before = p.$('[data-key="runs.Suspend.a"]');
+  before.dispatchEvent(new p.window.Event('pointerdown', { bubbles: true }));
+  p.state.runs = [run('a', { title: 'Renamed', state: 'working', live: 'here' })];
+  p.post({ type: 'changed', topic: 'runs' });
+  await p.settle(10);
+  assert.equal(before.isConnected, true);
+  before.dispatchEvent(new p.window.Event('pointerup', { bubbles: true }));
+  await p.settle(10);
+  assert.deepEqual(p.titles(), ['Renamed']);
+});

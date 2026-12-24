@@ -1,0 +1,61 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import * as vm from 'node:vm';
+import { JSDOM, VirtualConsole } from 'jsdom';
+import type { PanelCommand, PanelEvent } from '../../src/panel/messages';
+import { VoicePanel } from '../../src/panel/panel';
+
+const root = process.cwd();
+
+/** The real page of the panel, with its built scripts, in a simulated browser. */
+export function openPanel() {
+  const html: string = (new VoicePanel('' as never, () => {}) as any).html({ asWebviewUri: (u: string) => u, cspSource: 'x' });
+  const scripts = [...html.matchAll(/<script nonce="[^"]*" src="([^"]+)">/g)].map((m) => path.join(root, m[1]));
+  const errors: string[] = [];
+  const virtualConsole = new VirtualConsole();
+  virtualConsole.on('jsdomError', (e: Error) => errors.push(e.message));
+  const dom = new JSDOM(html.replace(/<script nonce[\s\S]*<\/script>/, ''), { runScripts: 'outside-only', virtualConsole });
+  const { window } = dom;
+  const sent: PanelCommand[] = [];
+  const kept: unknown[] = [];
+  window.acquireVsCodeApi = () => ({ postMessage: (m: PanelCommand) => sent.push(structuredClone(m)), setState: (s: unknown) => kept.push(structuredClone(s)) });
+  // Missing from the simulated browser.
+  window.CSS = { escape: (s: string) => s };
+  window.HTMLElement.prototype.scrollIntoView = () => {};
+  window.HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  window.HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+  for (const s of scripts) vm.runInContext(fs.readFileSync(s, 'utf8'), dom.getInternalVMContext(), { filename: s });
+  const { document } = window;
+  const $ = (selector: string): any => document.querySelector(selector);
+  return {
+    window,
+    document,
+    sent,
+    kept,
+    errors,
+    $,
+    all: (selector: string): any[] => [...document.querySelectorAll(selector)],
+    text: (selector: string): string => $(selector)?.textContent ?? '',
+    click: (selector: string) => $(selector).click(),
+    button(label: string): any {
+      const b = [...document.querySelectorAll('button')].find((x: any) => x.textContent.startsWith(label));
+      if (!b) throw new Error(`no button "${label}"`);
+      return b;
+    },
+    post(...events: PanelEvent[]) {
+      for (const data of events) window.dispatchEvent(new window.MessageEvent('message', { data }));
+    },
+    type(text: string) {
+      $('#input').value = text;
+      $('#input').dispatchEvent(new window.Event('input', { bubbles: true }));
+    },
+    key(key: string) {
+      $('#input').dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    },
+    close: () => window.close(),
+  };
+}

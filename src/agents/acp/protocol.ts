@@ -1,0 +1,91 @@
+/** The parts of the Agent Client Protocol (version 1, agentclientprotocol.com) that are used here. */
+
+export interface Choice {
+  value: string;
+  name: string;
+  description?: string;
+  _meta?: { copilotUsage?: string } | null;
+}
+
+export interface ConfigOption {
+  id: string;
+  /** What it is about, such as "thought_level". */
+  category?: string | null;
+  currentValue: string;
+  options: (Choice | { name: string; options: Choice[] })[];
+}
+
+export type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
+
+export type ToolContent =
+  | { type: 'content'; content: { type: string; text?: string } }
+  | { type: 'diff'; path: string; oldText?: string | null; newText: string }
+  | { type: 'terminal' };
+
+export interface ToolInfo {
+  toolCallId: string;
+  title?: string;
+  kind?: string;
+  status?: 'pending' | 'in_progress' | 'completed' | 'failed';
+  /** GPT models give their edits as the text of a patch. */
+  rawInput?: Record<string, unknown> | string;
+  /** What a command has printed so far, if the agent sends that bit by bit. */
+  printed?: string;
+  rawOutput?: { content?: unknown; message?: unknown; detailedContent?: unknown };
+  content?: ToolContent[];
+  locations?: { path: string }[];
+}
+
+export interface UpdateMeta {
+  'github.com/copilot'?: { agentId?: string };
+  terminal_output_delta?: { data?: string };
+}
+
+/** News about a subagent that has a session of its own. */
+export interface ChildUpdate {
+  sessionId: string;
+  title?: string | null;
+  /** Its role. */
+  description?: string | null;
+  state?: { state: string; stopReason?: string };
+}
+
+export type Update = { _meta?: UpdateMeta | null } & (
+  | { sessionUpdate: 'user_message_chunk' | 'agent_message_chunk'; content: { type: string; text?: string }; messageId?: string }
+  | ({ sessionUpdate: 'tool_call' | 'tool_call_update' } & ToolInfo)
+  | { sessionUpdate: 'available_commands_update'; availableCommands: { name: string; description: string; input?: { hint?: string } | null }[] }
+  | { sessionUpdate: 'config_option_update'; configOptions: ConfigOption[] }
+  | { sessionUpdate: 'usage_update'; used: number; size: number }
+  | ({ sessionUpdate: 'subagent_update' } & ChildUpdate)
+);
+
+export interface PermissionParams {
+  sessionId?: string;
+  toolCall: ToolInfo;
+  options: { optionId: string; kind: 'allow_once' | 'allow_always' | 'reject_once' | 'reject_always' }[];
+}
+
+/** A field of a form the agent wants filled in. */
+export interface Field {
+  type?: string;
+  title?: string;
+  description?: string;
+  enum?: string[];
+  oneOf?: { const: string; title?: string }[];
+  items?: { enum?: string[]; anyOf?: { const: string; title?: string }[] };
+}
+
+export interface FormParams {
+  /** Codex asks some questions without waiting for the answer. */
+  _meta?: { codex?: { delivery?: string } } | null;
+  mode?: string;
+  message: string;
+  requestedSchema?: { properties?: Record<string, Field> };
+}
+
+export interface SessionInfo {
+  sessionId: string;
+  cwd?: string;
+  title?: string | null;
+  updatedAt?: string | null;
+}

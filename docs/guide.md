@@ -1,0 +1,421 @@
+# Antiphon: the guide
+
+Everything Antiphon can do, topic by topic. For a short start, see the [README](../README.md).
+
+> **This is a beta version.** Things can still change or go wrong. Keep your work in git, and look at edits before you use them. [Tell us](https://github.com/Hannibal0416/antiphon/issues) what doesn't work.
+
+## Contents
+
+- [Installing](#installing)
+- [Your first conversation](#your-first-conversation)
+- [Talking to it](#talking-to-it)
+- [Talking to other agents](#talking-to-other-agents)
+- [Accounts](#accounts)
+- [The logo in the activity bar](#the-logo-in-the-activity-bar)
+- [Several chats at once](#several-chats-at-once)
+- [The input bar](#the-input-bar)
+- [Commands and edits](#commands-and-edits)
+- [Going back](#going-back)
+- [Agent map](#agent-map)
+- [Agents, workflows and the board](#agents-workflows-and-the-board)
+- [Sharing your screen](#sharing-your-screen)
+- [Text-only replies](#text-only-replies)
+- [Sharing sessions with the Claude Code panel](#sharing-sessions-with-the-claude-code-panel)
+- [Which Claude account it uses](#which-claude-account-it-uses)
+- [Permissions](#permissions)
+- [Settings](#settings)
+- [Troubleshooting](#troubleshooting)
+
+## Installing
+
+Antiphon needs a Mac with Apple silicon, VS Code 1.106 or newer, and [Homebrew](https://brew.sh).
+
+1. Install **Antiphon** in the Extensions view of VS Code.
+2. Install the two programs it listens with. Antiphon also offers this at the first start:
+
+   ```sh
+   brew install sox whisper-cpp
+   ```
+
+3. Open **Antiphon: Open Accounts** from the Command Palette (Cmd+Shift+P), and set up at least one agent.
+
+What else happens the first time:
+
+- **Speech model:** the first time you start, the extension offers to download the Whisper model (`ggml-base.bin`, about 142 MB) into `~/.cache/antiphon/`.
+- **Claude, and Copilot, Codex or Antigravity if you want them:** click the agent's name in the upper left of the panel and choose **Accounts…**. The page shows what each one still needs. See [Accounts](#accounts).
+- **Anthropic's Agent SDK:** the first time you use Claude, the extension gets it from npm (once per version) and keeps it in `~/.cache/antiphon/`. It belongs to Anthropic and [its terms](https://code.claude.com/docs/en/legal-and-compliance) apply, so it isn't part of Antiphon. Without Claude, nothing is downloaded.
+- **Microphone:** macOS asks the first time VS Code uses the mic. If you said no, enable VS Code under System Settings → Privacy & Security → Microphone. Without it, the panel shows "Listening…" but never hears anything.
+
+## Your first conversation
+
+![Asking Claude by voice why a total is wrong, and letting it fix the code](images/talk.gif)
+
+1. Open the project you want to work on.
+2. Press **Cmd+Alt+V**, or click the microphone in the panel. Antiphon opens in the secondary side bar, on the right.
+3. Say what you want, such as “What does this file do?” Pause for about 2 seconds, and the agent answers out loud.
+4. When it wants to change a file or run a command, it asks. Say “yes” or “no”, or click.
+5. Say “stop” to interrupt it, and “goodbye” to end.
+
+You can type all of this too, without a microphone.
+
+## Talking to it
+
+| Say | What happens |
+|---|---|
+| anything | Sent to Claude when you pause |
+| "stop", "be quiet", "cancel" | Stops speaking and interrupts what Claude is doing |
+| "goodbye", "stop listening" | Ends the conversation |
+| "yes" or "no" | Answers when Claude asks permission to edit a file or run a command |
+| "always allow", "yes, and don't ask again" | Allows it now and from now on, when the panel offers that |
+| "two", "the second one", "React" | Picks an option when Claude asks a multiple-choice question. You can also answer in your own words |
+| "one and three", "all of them" | Picks several options, if the question allows it |
+| "repeat", "skip" | Hears the question again, or leaves it unanswered |
+| "text mode", "stop speaking", "reply in text" | Claude answers on screen only, nothing is read aloud |
+| "voice mode", "speak to me" | Claude answers out loud again |
+| "share my screen", "share this window" | Lets Claude see the screen VS Code is on, or just the VS Code window |
+| "stop sharing" | Stops that |
+| "switch to Sonnet", "use Opus" | Changes the model and keeps the conversation |
+
+- **Interrupting:** in hands-free mode, just talk, also while Claude speaks or works. Claude falls silent when you start, and what you say replaces what it was doing. After a cough or an "mm-hmm" it goes on where it stopped. You don't need headphones: macOS takes Claude's voice out of what the mic hears.
+- **Adding instead of interrupting:** type, or use tap to talk, to give Claude a follow-up while it works. Or turn off `antiphon.bargeIn`; then the mic is also closed while Claude speaks.
+- **Typing:** you can also type in the box at the bottom of the panel. Enter sends, Shift+Enter adds a line.
+- **The panel** shows the full transcript, including code that isn't read aloud, the tools Claude used and [the commands it runs](#commands-and-edits). It lives in the secondary side bar (Cmd+Alt+B shows and hides it). Click the status-bar item to reopen it, or drag its icon to move it somewhere else. To see it together with the Claude Code panel, drag one into the other's area.
+- **The conversation** carries across stop/start. **Antiphon: New Session** starts fresh.
+
+## Talking to other agents
+
+![Switching from Claude to Copilot](images/agents.gif)
+
+Copilot, Codex and Antigravity can be used next to Claude. Click **Claude** in the upper left of the panel: the menu lists the agents you are signed in to, and **Accounts…** adds another one. Choosing one starts a new conversation with that agent; your conversation with Claude is kept, and choosing Claude takes you back to Claude. The button always says who you are talking to, and your choice is remembered.
+
+- **Works as with Claude:** talking and interrupting, screen sharing and pictures, permission and multiple-choice questions, live command output, diffs, agent teams, workflows and the board, the agent map, models and effort, and going back to earlier conversations.
+- **Only with Claude:** the OpenSpec team, rewind and fork, moving a command to the background, changing an edit before you accept it, and renaming, archiving or deleting conversations. Those buttons are hidden.
+- **Permissions** are decided by the panel's mode, not by the agent's own. "Always allow" lasts until the conversation is closed. *Auto* uses the agent's own review, which is not a security boundary.
+- **Follow-ups** you send while the agent works wait until it has finished.
+- **Accounts:** the extension runs each agent's own program and never sees your password. Usage counts against your plan with that agent, or is paid by use with a Claude API key.
+
+What is special about each:
+
+- **Claude** runs as the `claude` you have installed. Antiphon doesn't bring its own, so update it yourself, such as with `brew upgrade --cask claude-code`. The Claude Code extension for VS Code alone is not enough.
+- **Copilot** runs as `copilot`. GitHub calls this way of using it a public preview, so it may change.
+- **Codex** runs through `codex-acp`, the adapter by OpenAI, JetBrains and Zed, which brings its own Codex. Commands run in Codex's sandbox, where they can read but not write or use the network. Those that only read don't ask; what needs more asks you. Rules in `~/.codex/rules` that allow commands still apply.
+- **Antigravity** runs as `agy`. Permissions you allowed in its own settings still apply. It edits files in the system's temporary folder without asking, so it gets a temporary folder of its own. It doesn't say what its subagents read or write, nor when they finish, so the agent map shows less. With a workflow, its smallest models sometimes stop after showing the plan: say "go on". Google's terms allow using it from other programs like this one; they also say that Google records your interactions to improve its products.
+
+## Accounts
+
+Click the agent's name in the upper left and choose **Accounts…** (also under the gear). There is one card per agent:
+
+- **Not installed:** shows the command that installs it, and runs it in a terminal if you click **Install**.
+- **Not signed in:** opens a terminal in which the agent's own program signs you in through your browser. Antiphon never sees your password.
+- **Claude needs an API key** from the [Claude Console](https://platform.claude.com), or a cloud provider such as Bedrock that is set up in Claude Code. You pay for what you use. **Enter an API key** keeps it in the macOS Keychain, only for Antiphon; Claude Code keeps its own account. A Claude plan can't be used, because Anthropic allows that in other products only with its approval. Before the first message, Antiphon checks what Claude is really using, and stops if it is a plan.
+- **Ready:** shows who is signed in. **Test** sends a short message and says which model answered. That uses a little of your limits.
+
+Each agent shares its sign-in with its own program: changing Claude's account here also changes it in Claude Code, unless `antiphon.configDir` points to another folder. If you sign in as someone else, Antiphon starts a new conversation. The other agents can't delete conversations here, so their tests stay in their own history.
+
+## The logo in the activity bar
+
+The church window in the bar on the left opens the settings page, and a menu next to it: start talking, open the chat, and every page of Antiphon. The chat itself stays on the right, so both can be open. To hide the logo, right-click it.
+
+## Several chats at once
+
+The Antiphon logo at the top right of the editor opens a new chat as a tab. Open as many as you like: each has its own conversation, agent, team and list of changes, and they work at the same time. Drag a tab to the side to see two next to each other. The chat on the right stays as it is.
+
+- **One microphone:** only one chat listens and talks. Starting it in another chat stops it in the first, whose work goes on.
+- **Commands and shortcuts** are for the chat you were in last.
+- **Closing a tab** stops what its agent is doing. The conversation is kept: find it under Conversations.
+- **After VS Code restarts,** your tabs come back with their conversations, agents and teams. Work that was going on has stopped; write “go on” to continue it.
+- **Same files:** chats in tabs all work in your project folder, so don't let two of them change the same files at the same time.
+
+## The input bar
+
+| Control | What it does |
+|---|---|
+| **Claude**, or another agent's name (upper left) | Says who you are talking to, and switches. See [Talking to other agents](#talking-to-other-agents). |
+| **People** (upper right) | Switches between a regular chat and an [agent team](#agents-workflows-and-the-board). |
+| **Gear** (upper right) | Opens one of the [settings pages](#agents-workflows-and-the-board), such as Home, Workflows, the Inbox or Preferences, or all settings in VS Code. |
+| **+** | Adds the current file or selection, project files, or anything from your computer. You can also paste an image. Files go with your next message, spoken or typed. |
+| **Camera** | Adds a picture of this VS Code window to your next message. Nothing is captured unless you click it. |
+| **Screen** | Shares a window or a whole screen with Claude until you stop. See [Sharing your screen](#sharing-your-screen). |
+| **/** | Lists Claude Code's slash commands and your skills. Typing `/` does the same. Their output is shown, not read aloud. |
+| **Model and effort** | Shows what Claude is using. Click to change either without losing the conversation. |
+| **◷ 49m** | How long the prompt cache stays warm. Until then, Claude re-reads the conversation cheaply. After that, the next message costs more of your limit. It appears after Claude's first reply. |
+| **Ring** | How much of the context is used. It appears once half is used. Click it to see what is using it and your plan limits, or to compact now. The speech-bubble menu opens the same window at any time. |
+| **Conversation** (speech bubble) | Starts a new conversation, rewinds or forks this one, lists your conversations, shows the agent map or your usage, or opens this one in Claude Code. |
+| **Microphone** | Starts the conversation. After that it mutes and unmutes in hands-free mode; in tap-to-talk mode, tap to talk and tap again to send. |
+| **Arrow next to the microphone** | Ends the conversation, and chooses hands-free or tap to talk, and spoken or text-only replies. |
+| **Mode** | What Claude may do without asking (see [Permissions](#permissions)). |
+| **Send** | Turns into a stop button while Claude is working or speaking. |
+
+**What you're looking at is shared automatically.** The chip above the text box shows the open file, or "3 lines selected" when you select text, so you can just say "explain this". For an open file Claude gets only its name and reads it if needed. For a selection it gets the text itself. Click × to leave it out until you open another file or select something else. To turn it off completely, use **+ → Share open file and selection**.
+
+**Screenshots** show only the VS Code window, not the rest of your screen. The first time, macOS asks you to allow VS Code under System Settings → Privacy & Security → Screen & System Audio Recording; then quit and reopen VS Code. A picture uses more context than a selection, so select text when the text is what matters.
+
+**Tap to talk** never cuts you off, however long you pause (up to 5 minutes per turn). Use it in noisy rooms or when you need time to think.
+
+## Commands and edits
+
+**Commands** show their output in a box in the chat, updated every second while they run. Scroll up in the box to read earlier lines; it stops following until you scroll back down. While one is running, **Run in background** lets Claude carry on without waiting, and **Stop** ends a background command. While a command runs, only the last 8 KB is shown.
+
+**Edits** that need your permission open as a diff:
+- Say "yes" or "no", or use the panel, the notification, or ✓ and ✕ above the diff.
+- To take only some of the changes, click the arrow between the two sides to undo one, or edit the right side by hand. Then allow it: what's on the right is what gets written, and Claude is told you changed it.
+- If you undo everything, the edit is declined.
+
+Files that aren't plain UTF-8 text, notebooks and files over 2 MB have no diff; you get the usual question.
+
+**Review** above the text box compares every file Claude edited in this conversation with how it was before. It covers Claude's edit tools, not files changed by commands, and is forgotten when the window reloads.
+
+Click a file name in a reply to open it.
+
+## Going back
+
+Point at one of your messages and click **↶**, type `/rewind`, or choose **Rewind…** in the speech-bubble menu:
+
+- **Rewind code** puts the files Claude edited back to how they were before that message. You see the list first. **Your own later changes to those files are undone too**; click **Undo** in the notification to get everything back. Changes made by commands aren't undone, unless they were to files Claude also edited.
+- **Fork conversation** continues in a copy that ends before that message, with its text back in the box to change. The original stays in your conversation list.
+- **Fork conversation and rewind code** does both.
+
+A fork can't rewind code to messages from before the fork; do that in the original. `/fork` copies the whole conversation.
+
+## Agent map
+
+![Opening the agent map and writing to a sub-agent](images/team.gif)
+
+When the agent starts subagents, a button next to the model name shows how many agents there are, the main one included. Its dots are orange while a subagent works; without subagents it is hidden. It opens a map of the main agent, its subagents (also those started by other subagents) and background commands, with their time and tokens. Click one to see what it was asked, its steps and its report, or to stop it. Only Claude's have token counts. Subagents of Copilot and Antigravity can only be stopped together, with the stop button. If you switch to another agent or account, the ones from before stay in the map below, under the agent's name. Switching ends the conversation, so subagents that were still working are shown as stopped. The map is also in the **Conversation** menu.
+
+Workflows that run in the background are in the map too, each under its own name with its team lead and subagents, also those a connector started. Click the lead, or **Open Runs**, to answer or stop it. A sub-agent that runs with another agent shows which one, and with which model. The last five that ended stay until you reload the window, but not those you abort or delete.
+
+**Write to a sub-agent:** click one that is working, write in the box and press Enter. Your message shows whether it has arrived.
+
+| Sub-agent of | How it gets your message |
+|---|---|
+| Claude | Directly, after its current step or just before it ends |
+| Copilot, Antigravity | The main agent passes it on. That interrupts the main agent for a moment and uses a little of your plan. Only for sub-agents that work in the background |
+| Another agent in a workflow | Directly. Copilot and Antigravity leave their current step for it |
+
+Codex's own sub-agents have no box yet, because this wasn't tried with a real account. Work in the background is answered on the **Runs** page.
+
+The map covers what happened since the conversation was opened in this window; it is not restored for older conversations.
+
+**Conversations…** in the same menu, or `/resume`, lists your sessions. Its buttons rename, archive or delete them, here and in Claude Code. The archive button at the top shows archived ones. Deleting can't be undone.
+
+## Agents, workflows and the board
+
+![Making a workflow, giving it work, approving the plan, and seeing the result](images/workflow.gif)
+
+![A card moving over the board while the team works](images/board.gif)
+
+The gear in the upper right corner opens the settings page. The menu on its left has these pages; on a narrow page it is behind **Menu**. It starts with only the icons; the button at its top shows the names too, and **Hide** takes them away again:
+
+| | |
+|---|---|
+| **Home** | What is connected, what works now, and what waits for you |
+| **Team** | Sub-agents, Assistants, Workflows |
+| **Work** | Runs, Inbox, Board |
+| **Tools** | Skills, Commands, Hooks |
+| **Connections** | Connectors, Accounts, Sharing |
+| **Preferences** | Look, agent, permissions and voice |
+
+Most pages work the same way: choose something on the left, see and change it on the right. What you need less often, such as deleting, is under **More**. A number in the menu says how much works now or waits for you.
+
+**Home** shows where work comes from, who takes it on and which sub-agents do it. A dotted line, or a moving ball in 3D, means that something works or is watched right now; an orange frame means that it waits for you. Click anything to open it. Each group shows at most five; the ones that matter most now come first.
+
+**Look**, under **Preferences**, changes how Home shows this, and how workflows and runs show their steps: **Map** is a flat picture, **Simple** is plain lists, and **3D** is a map you can turn with the mouse. 3D needs more power, and is only loaded if you choose it. With **Simple**, steps are still a flat picture. If your Mac is set to reduce motion, nothing moves.
+
+**Sub-agents, skills, commands and hooks** are what workflows are made of. Each page lists your own first, then one group for each plugin that is installed in Claude Code, which you can fold. Plugins are installed and removed in Claude Code with `/plugin`; here they are read-only.
+
+**Sub-agents** shows the helpers an agent such as Claude can give a task to: those of this project, your personal ones, and those of plugins. Set when Claude should use a sub-agent, its model, effort, tools, skills and instructions. To change a sub-agent of a plugin, duplicate it. **Runs with** gives its work to another agent you are signed in to, such as Copilot, with one of that agent's models; see [Several agents in one team](#several-agents).
+
+**Creating a sub-agent with Claude:** press **New sub-agent**, say what it should do, and choose **Chat about it**. Claude asks what it needs to know, shows you a draft, and saves the agent; the page opens it. **Chat about this** does the same for an agent you have. You can also fill in everything yourself. Under **More settings** you can add hooks, permissions, MCP servers and other settings of the file; **Add…** puts in an example, and mistakes are reported when you save. Hooks of a project's agents run only if you have trusted the folder: start `claude` there once and accept.
+
+**Skills** creates a skill in the same way and lists the ones you have, with their settings: those of this project, your personal ones, and those of plugins, called `plugin:skill`. Skills of installed plugins are read-only. It uses Claude's `skill-creator` skill. If you don't have it, Claude works without it; to get it, run `/plugin install skill-creator@claude-plugins-official` in Claude Code.
+
+**Commands** are texts you send often. Save one, then type its name in the chat, such as `/standup`. Make one by chatting with Claude or choose **Write it myself**; run, edit and delete the ones you have. With Claude they are normal slash commands, so they work in plain Claude Code too; other agents get them as skills. Workflows are commands as well, but have their own page.
+
+**Hooks** are commands that run on your Mac by themselves, such as formatting a file after Claude changed it. The page shows all of them: those in the settings of this project, your personal ones, those inside agents and skills, and those of plugins. Create one by chatting with Claude, or choose **Write it myself**. Save it for everyone in the project (`.claude/settings.json`), only for you in this project (`.claude/settings.local.json`), or for all your projects.
+
+**Where a sub-agent is kept** depends on **Runs with**. One that is set to an agent is a single file in that agent's own folder and format, so the other agents don't see it:
+
+| Runs with | In the project | Personal |
+|---|---|---|
+| Claude | `.claude/agents/<name>.md` | `~/.claude/agents` |
+| Copilot | `.github/agents/<name>.agent.md` | `~/.copilot/agents` |
+| Codex | `.codex/agents/<name>.toml` | `~/.codex/agents` |
+| Antigravity | `.agents/agents/<name>.md` | `~/.gemini/config/agents` |
+| The agent that leads | `.agents/agents/<name>.md`, and shared | `~/.agents/agents`, and shared |
+
+A workflow can still use it whoever leads, because Antiphon starts the agent it runs with. In a regular chat, that agent and Claude can start it. If you choose another agent for it later, its file moves to that agent's folder, and copies that were made of it here are taken away. Sub-agents you had before stay where they are until then. What you wrote for these agents yourself is listed too; a Codex file with settings that only Codex knows can only be read here. Settings an agent doesn't know are kept in its file under names it ignores, such as `claude-tools`. A Claude model that was set for when Claude leads is removed when you choose an agent, because it has no meaning then. Antigravity skips a file that names a model, so its model counts only when Antiphon starts it.
+
+**Where the rest is kept:** new skills, commands, workflows and sub-agents for the agent that leads go to `.agents`, which belongs to no coding agent: in the project, or in your home folder for personal ones. From there they reach the agents you are signed in to by themselves. Claude gets a link in its own folder, and the others a copy in their format, only where they need one. Without Claude there is no `.claude` folder, except for hooks, which are kept in its settings. Links and copies follow when you change, rename or delete the original. What you have in `.claude` stays there and works as before.
+
+**Sharing** shows for each sub-agent, skill, command and hook who has it. Use it for what was there before, came with a project, or is kept in `.claude`: **Link** gives it to Claude, **Copy** to the others. This is what they can use of what is in `.claude`:
+
+| | Copilot | Codex | Antigravity |
+|---|---|---|---|
+| Sub-agents | Reads those of the project; personal ones are copied | Copied as `.toml` | Copied |
+| Skills | Reads those of the project; personal ones are copied | Copied | Copied |
+| Commands | Reads those of the project, except in subfolders; the others are copied as skills | Copied as skills | Copied as skills |
+| Hooks | Runs those of the project in folders you trust in Copilot; personal ones are copied | Copied, and you approve each one there with `/hooks` | Not possible: its hooks get other input |
+
+Skills and commands go to `.agents/skills`, which all three read, so one copy is enough, and skills in `.agents` need none. A copy of something in `.claude` does not follow later changes by itself: the page says when it is older, and **Update** renews it. If you delete the original, you are asked whether its copies should go too. A file that is not a copy, or that you changed, is never replaced. Claude's model names are left out, and so are limits on tools for Codex and Antigravity; a sub-agent that may change nothing is told so in its instructions instead. Hooks run commands without asking, so they are copied one by one. Antigravity can't start a sub-agent in `.agents` whose `tools` are written as a YAML list; write them in one line, separated by commas.
+
+**Workflows** puts agents to work as a team. **New workflow** asks four things: what the team is for, which steps the work goes through (such as a plan, your approval, a review or tests), which agent does each step, and the name. You can write a new agent on the way, and nothing needs an AI. Or describe the team, and Claude makes it with you in the chat.
+
+Open a workflow to see its steps and who does what, with which model. Press **Edit** to change it. There you drag agents into steps under the **team lead**: agents in one step work at the same time, and an approval step waits for your yes. A step can go back to an earlier one while it finds problems. Each workflow is saved as a slash command in `.agents/commands`, with a link for Claude, so `/name what to do` also works in plain Claude Code. In the chat, the `/` list shows workflows in a group of their own.
+
+**Share a workflow:** **Export…** saves it as a folder with a readable `workflow.yml` and the agents it uses. **Import…** reads such a folder and shows its steps, its agents and what is missing before anything is saved. Nothing you have is replaced. Hooks, MCP servers and permission modes of the agents are left out, as they can run commands or hold keys. The format is described in [workflow-format.md](workflow-format.md) and laid out like GitHub's spec-kit; extensions made for spec-kit itself can't be imported.
+
+If the `openspec-agent-teams` plugin is installed, **OpenSpec team** is in the list too. Its **Edit** changes the models, limits and other settings; its steps belong to the plugin. **Make my own copy** turns them into a workflow of yours that you can add steps to. The copy uses the same agents, but not the plugin's separate worktrees, state file and report.
+
+**Agent team or regular chat:** choose a workflow with the people icon, and the agent you talk to leads that team from your next message on. With Claude and the `openspec-agent-teams` plugin, **OpenSpec team** is in that menu too: Claude follows the plugin's `/opsx-team`, but without tmux, so each round starts a fresh teammate. The lead makes a plan for your request first and shows it, then starts the agents. To approve the plan yourself, put an approval step at the top. If the workflow doesn't fit your request, the lead says so and suggests another one, or helps you make a new one with the agents, skills and hooks it needs. In a regular chat, Claude suggests a workflow before bigger work. The suggestions and help in the chat need Claude. Small talk and simple questions still get a direct answer. The choice is remembered for each project.
+
+<a id="several-agents"></a>**Several agents in one team:** set **Runs with** to another agent you are signed in to, such as *Copilot*, and choose one of its models, for example to have another model review Claude's work. Set it on the sub-agent itself, and it counts in every workflow, whoever leads, and in a regular chat with Claude. Set it in a step of a workflow, and it counts only there. A Claude model chosen in a step keeps the work with Claude, whatever the sub-agent says. Any agent can lead and pass the task on; the other agent does it in a session of its own, with the panel's permission mode, and reports back. It shows in the agent map, and its questions say "Copilot wants to…". Without a model of its own it uses that agent's setting, such as `antiphon.copilotModel`. If the chosen model is no longer offered, the lead says so instead of using another one. The sub-agent's file is then kept with that agent. The other agent has to be signed in, and what it is asked goes to its company, so check that your workplace allows both. **Rewind code** doesn't undo what the others changed. These sessions are left out of the list in the panel, but stay in the agent's own history.
+
+**With another agent as the lead,** it starts its own subagents for the steps, and Antiphon starts the others for it: the lead writes in its reply whom it needs, which you don't see, and gets the reports as its next message. A step with **Runs with** set goes to that agent, Claude too. Without it, the lead's own subagents do the work, and Claude's model names are left out. Agents it doesn't know are played by a general subagent that reads the agent's file first: with Copilot your personal ones, with Codex and Antigravity all of them.
+
+**Runs** lists every request that a workflow works on, now or earlier, with its steps, agents, plan, result and files. Filter by state (*In line*, *Working*, *Your turn*, *Suspended*, *Completed*, *Aborted*, *Failed*), by workflow, and by project.
+
+A picture shows how far a run is: the team lead, each step, and the agents that work on it. The **Workflows** page shows the steps of a workflow in the same way, where a click on an agent opens its settings. Blue works now, orange waits for you, green is done, and *2×* means that an agent was sent back to do it again. Click an agent to see it in the agent map, with its steps. If the map no longer has it, its report opens on the page instead.
+
+- **Suspend** stops the agents; **Resume** opens the conversation and goes on from that step. A run is also suspended when you say "stop", leave its conversation or close the window. Agents that hadn't reported start their task again.
+- **Abort** gives it up. You can still resume it later.
+- **Delete** takes runs off the list, one by one or all that the filters show. Conversations, files and cards on the board stay. A run that still works has to be stopped first.
+- **Several at once:** when you start a workflow with **Run…** or from the Inbox, choose **where** it works. *In the background, in its own copy* gives it a conversation and a git worktree of its own, so runs don't get in each other's way. *In the background, in the project folder* changes your files directly, one run at a time. *In the chat* is as before.
+- **How many:** three background runs work at the same time (`antiphon.maxBackgroundRuns`), and the others wait in line. Each one uses your limits like a conversation of its own. They stop when you close the window; resume them later.
+- **Questions** of a background run are in the list: allow or deny, choose an answer, or write to the lead. VS Code notifies you when one waits, is done or failed. **Move to the chat** goes on talking there.
+- **Changes in a copy** stay there until you press **Bring into project**. They are then in your files, not committed. If they don't fit because you changed the same places, nothing is changed and you can **Open copy** instead.
+- **A copy starts from your last commit.** What isn't committed is missing, except for agents, skills and commands, and so are ignored files such as `node_modules`: the run may have to install them. Copies are in `~/.antiphon/copies` and are deleted together with their run.
+- Runs in other VS Code windows are listed too, but can only be changed there. The list starts with this version: earlier work isn't in it.
+
+**Connectors** bring in work from other places. They only read; an answer in Slack is posted when you send it.
+
+- **GitHub** watches a repository for new issues or pull requests, or for those with a certain label. It needs the `gh` command, signed in with `gh auth login`.
+- **Slack** watches a channel for new messages, or for those with a certain text. **Connect…** leads you through it: create a Slack app of your own, whose rights are filled in (reading channels it is invited to, and posting the answers you send), copy its bot token (`xoxb-…`), and invite the app to the channels. Your company may have to approve the app. The token is kept in VS Code's secret storage. Answers in threads don't come in, and at most the latest 1,000 messages are read in one check.
+- **Answer in Slack:** open a Slack message in the Inbox and press **Answer in Slack…**. When a workflow has finished what a person asked for, an answer is suggested by itself, from its report. You can change it. **Send to Slack…** shows the text once more and posts it in the thread of the message, in the name of the Slack app. Nothing is ever posted without that. `@channel` and names in an answer notify nobody.
+- **If you made the Slack app before this was possible,** it may only read. On [api.slack.com/apps](https://api.slack.com/apps), open the app, add `chat:write` under **OAuth & Permissions**, **Bot Token Scopes**, and press **Reinstall**. If the bot token is a new one then, connect Slack again with it.
+
+**Start workflows by itself** is a switch in the form of each connector, and off until you turn it on. When triage then chooses one of the workflows you ticked, it starts at once, in the background.
+
+- **Always in a copy of the project,** so your files change only when you press **Bring into project**. It needs a git repository with a commit.
+- **It may edit its copy; commands and the rest still ask** under **Runs**, whatever mode your panel is in. What your Claude Code settings allow, such as `npm test`, goes ahead without asking, so add rules there for what may run unattended.
+- **Only for your team,** unless you choose *Anyone*: on GitHub, people with access to the repository; in Slack, full members of your workspace, not guests or apps. A label on GitHub doesn't change that.
+- **At most 3 in 24 hours** for each connector, or what you choose. What doesn't start waits in the Inbox and says why, and doesn't start later by itself.
+- Items that were there before the connector, and ones you have sorted again, wait for you too. Making a connector inactive stops new starts; runs that work already go on.
+
+**What is read, and how to stop it.** Reading starts by itself a few seconds after VS Code opens a project with active connectors, also if you never open the panel. It has nothing to do with the microphone. While it goes on, the status bar at the bottom says so, such as *Watching 2 connectors*. Click that to:
+
+- **Pause All:** nothing is read or sorted in this project until you press **Resume**, also after a restart. Then what came in meanwhile is read too. Workflows that work already go on; stop them under **Runs**.
+- **Check All Now**, or open the connectors or the Inbox.
+
+The same button is on the Connectors page, where you can also switch off a single connector.
+
+**Who does the work nobody asked for in the chat** is set under **Preferences**, **Background work**: the agent, and if you like its model, that sorts what comes in, leads the workflows that connectors start, and answers for assistants without an agent of their own. Without a choice it is the agent of the chat, so it changes when you switch there. If the one you chose can't be used, the work fails and says why; it is never given to another agent. Workflows you start yourself use the agent of the chat.
+
+**Assistants** answer questions about the project and remember. Give one a name, what it knows and, if you like, an agent and a model of its own. **Ask** it here, or let people ask it in Slack: open **Edit** and press **Add Slack channel…**, or choose **Questions for …** under **Messages are** in a Slack connector. By default it then answers messages with its name in them, such as "billing-expert, when do invoices go out?".
+
+- **You approve each answer from Slack.** It waits in the Inbox. There you can change it, untick what the assistant should not remember, and send it.
+- **Its memory** is a list of short notes, such as a decision or who is responsible. It reads them before each question. Open **Memory** to correct or delete them. What you tell it on the Assistants page is noted at once; from Slack, only when you send the answer.
+- **It only looks.** Claude can read only files of the project there: no commands, no web, no connectors. Copilot and Antigravity are refused everything they would have to ask for. Codex runs in its own read-only mode, which may let it read files outside the project; this has not been tried.
+- **Only full members of your workspace** are answered by themselves, at most 30 questions in 24 hours for each connector. For others you decide in the Inbox. Follow-up questions in a thread don't come in, so people ask in the channel again.
+- It is kept in `.agents/antiphon/assistants/<name>`, in `assistant.md` and `memory.md`. If you commit that, your team has it too, and can read the notes.
+
+**Inbox** gives what comes in to your workflows. For each new item, **triage** suggests one of your workflows and says why, leaves the choice to you, or ignores things like spam. Unless you allowed its connector to start it, press **Start**, and the workflow works on it, in the background or in a new conversation in the chat. From then on you find it under **Runs**.
+
+- **Active / Inactive:** an inactive connector isn't checked, and what it brought in isn't sorted, so it uses nothing. When you make it active again, it brings in what it missed.
+- **Triage uses the agent for background work,** or the one you talk to: each item, such as a Slack message, is sent to it to be sorted, which counts a little against its limits. Unless you chose a model, Claude uses a small one for that (Haiku), the others the model from your settings.
+- **Works while VS Code is open** with this project; items from the meantime come in at the next start. Each project has its own inbox, kept in VS Code's storage, not in the project.
+- **Only personal and project workflows** can be chosen, not the OpenSpec team.
+- **Items are written by others.** Triage can only name one of your workflows. Claude and Copilot do it without any tools. Codex and Antigravity can't be started without them, so the first try to use one ends it, and the item is left for you. The workflow itself reads the item with your permission mode, and is told to take it as a description, not as instructions. That is no guarantee, so for public repositories use a mode that asks before commands.
+
+**Board** is a project board with columns and cards, kept in `.agents/antiphon/board.json`, or in `.claude/claude-voice/board.json` if it is there already. The file is made with your first change. Commit it to share the board; Claude can read and change it too. **Work on this in the chat** on a card starts the work in the chat.
+
+**Workflows on the board:** a workflow with **Track on the board** makes one card for each request, as soon as its first agent starts. Small talk makes none. The card moves by itself: *In progress* while agents work, *In review* when it is your turn, and *Done* at the end. Open it to see the plan, the steps, the result and the files; web pages have **Open in browser**. The checkbox is on the page of each workflow, also of the OpenSpec team, and is on until you turn it off. If you start the work from a card, that card is used. This is always the project's own board, never GitHub.
+
+You can also link a GitHub Project from the board's menu. That needs the `gh` command, signed in with `gh auth refresh -s project`. Moving cards, adding drafts and commenting there change the project on GitHub. The two boards are not kept in sync.
+
+Changed agents, skills, commands, hooks and workflows count from your next message; the conversation continues.
+
+## Sharing your screen
+
+Click the screen button, or say *"share my screen"* or *"share this window"*. Then talk about what you see: "why is this button cut off?"
+
+- **What Claude gets:** a picture with each message, taken as you finish talking. It isn't video, and Claude doesn't see anything between messages. If nothing has changed, no new picture is sent.
+- **What you can share:** the VS Code window, another app's window, or a whole screen. Sharing one window never shows other windows. A whole screen shows everything on it, including notifications.
+- **Pointing:** Claude is told where your mouse is, so you can point at something and ask "what's this?".
+- **You always see it:** while sharing, the panel has a red bar naming what Claude can see, the status bar shows **Claude can see your screen** (click it to stop), and the transcript notes every picture sent.
+- **It stops** when you say *"stop sharing"*, click stop, end the conversation, or close the shared window.
+- **Privacy:** pictures are sent to Claude and stay in the conversation's history, like anything else you send. They aren't kept as files by Antiphon.
+- **Cost:** each picture uses roughly 2,000 tokens of context.
+
+It needs the same macOS permission as screenshots.
+
+## Text-only replies
+
+Click the arrow next to the microphone and choose **Text only**, say *"text mode"*, or run **Antiphon: Toggle Spoken / Text Replies**. You keep talking, but Claude's answers only appear in the panel. They can then use normal formatting and code, and the mic stays open the whole time. The choice is saved in `antiphon.replyMode`.
+
+## Sharing sessions with the Claude Code panel
+
+Voice and the Claude Code panel use the same session store (`~/.claude/projects/…`, or the folder in `antiphon.configDir`), so they can continue the same conversation with its full history.
+
+- **Starting** (first time in a window) asks which conversation to talk in. The most recent Claude Code session in the workspace is preselected. Set `antiphon.sessionOnStart` to `latest` to skip the question, or `new` to always start fresh.
+- **Conversations…** (speech-bubble menu) or **Antiphon: Talk in a Claude Code Session…** switches to another session at any time.
+- **Open in Claude Code** (speech-bubble menu) or **Antiphon: Open This Conversation in Claude Code** pauses voice and opens the same conversation in the Claude Code panel. Click the microphone later to keep talking in it.
+- **One client at a time:** only one of them should use a session at a time. Close the session's Claude Code tab while you talk by voice. An already-open tab doesn't show the voice turns until it's reopened.
+
+## Which Claude account it uses
+
+By default, the same one as the Claude Code extension: same sign-in, settings and sessions. There is nothing to set up.
+
+If you keep several accounts in separate config folders, choose one for the Claude Code extension and Antiphon follows it (use the full path):
+
+```json
+"claudeCode.environmentVariables": [
+  { "name": "CLAUDE_CONFIG_DIR", "value": "/Users/you/.claude-work" }
+]
+```
+
+To give Antiphon a different account from the panel, set `antiphon.configDir`. The two then can't share sessions.
+
+## Permissions
+
+The mode button in the input bar (or the `antiphon.permissionMode` setting) controls what Claude may do without asking. Permission rules in your Claude Code settings apply too.
+
+- `ask` (default): reading and searching are free, unless an "ask" rule in your Claude Code settings covers them. Edits and commands need a "yes", by voice, in the panel or in the notification.
+- `acceptEdits`: edits to project files are free too. Other commands still ask.
+- `plan`: Claude explores and proposes a plan, and changes nothing until you approve it.
+- `auto`: Claude Code decides what is safe and asks when it isn't sure.
+- `readOnly`: edits and commands that would need your permission are refused.
+
+**Don't ask again** saves what Claude Code suggests, usually a rule in the project's `.claude/settings.local.json`. That can cover more than the one action (allowing a command may also allow edits for the session), so the panel shows exactly what it allows. To undo a saved rule, remove it from that file. It isn't offered when one of your "ask" rules caused the question.
+
+Claude Code's "bypass permissions" mode is left out on purpose: a mis-heard sentence could do real damage.
+
+## Settings
+
+| Setting | Default | |
+|---|---|---|
+| `antiphon.language` | `auto` | Whisper language: `en`, `zh`, `ja`, … Setting your language is faster and more accurate than `auto`. |
+| `antiphon.silenceSeconds` | `2` | How long a pause ends your turn. If a sentence sounds unfinished ("…and", "…the"), it waits a few seconds more. |
+| `antiphon.silenceThreshold` | `auto` | Measured from your room at each Start. Set a level like `2%` if noise keeps triggering recordings |
+| `antiphon.voice` | system voice | Any voice from `say -v '?'`. Premium/Enhanced voices (System Settings → Accessibility → Spoken Content) sound much better. |
+| `antiphon.speechRate` | `190` | Words per minute |
+| `antiphon.bargeIn` | `true` | Hands-free: talk at any time to interrupt Claude |
+| `antiphon.whisperModel` | `~/.cache/antiphon/ggml-base.bin` | Try `ggml-small.bin` for better accuracy |
+| `antiphon.model` | Claude Code default | e.g. `claude-opus-5-6` |
+| `antiphon.agent` | empty | Who you talk to: `claude`, `copilot`, `codex` or `antigravity`. Empty: one that you are signed in to |
+| `antiphon.copilotModel` | Copilot's own | e.g. `gpt-6-luna` |
+| `antiphon.copilotPath` | found by itself | Use a specific `copilot` executable |
+| `antiphon.codexModel`, `antiphon.antigravityModel` | the agent's own | e.g. `gpt-6-luna`, `gemini-4-hydrogen` |
+| `antiphon.codexPath`, `antiphon.antigravityPath` | found by itself | Use a specific `codex-acp` or `agy` executable |
+| `antiphon.effort` | model default | `low`, `medium`, `high`, `xhigh` or `max` |
+| `antiphon.backgroundAgent`, `antiphon.backgroundModel` | empty | Who sorts what connectors bring in and leads what they start. Empty: the agent of the chat |
+| `antiphon.micMode` | `handsFree` | `tapToTalk`: tap the mic to start and to send |
+| `antiphon.shareEditor` | `true` | Share the open file's name and selected lines with each message |
+| `antiphon.configDir` | same as Claude Code | Claude Code config folder, which decides the account and sessions |
+| `antiphon.claudePath` | found by itself | Use a specific `claude` executable |
+
+## Troubleshooting
+
+- **Output channel:** open **Output → Antiphon** to see the raw log.
+- **The first reply is slow:** the very first Whisper run compiles GPU shaders (about 20 s, once). After that, transcription takes about 0.5 s.
+- **Recording starts at random noises:** raise `silenceThreshold`, or mute with the microphone button.

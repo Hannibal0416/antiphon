@@ -1,0 +1,157 @@
+import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { TaskInfo } from '../../types';
+import { missed } from '../common/notes';
+import { summarizeTool } from './toolText';
+
+const MAX_TASKS = 60;
+const MAX_STEPS = 100;
+const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
+
+interface Task extends TaskInfo {
+  runId: string;
+  /** Commands Claude waits for are in the transcript only. */
+  listed: boolean;
+}
+
+/** Keeps track of subagents and background tasks, for the agent map. */
+export class TaskList {
+  private tasks = new Map<string, Task>();
+  /** Commands by tool call, until we know whether they run in the background. */
+  private readonly commands = new Map<string, string>();
+  private timer: NodeJS.Timeout | undefined;
+
+  constructor(private readonly report: (tasks: TaskInfo[]) => void) {}
+
+  handle(msg: SDKMessage): void {
+    if (msg.type === 'assistant') return this.toolsUsed(msg);
+    if (msg.type !== 'system') return;
+    switch (msg.subtype) {
+      case 'task_started': {
+        if (msg.ambient) return;
+        const kind = msg.task_type === 'local_agent' ? 'agent' : msg.task_type === 'local_bash' ? 'shell' : 'other';
+        // A subagent can be resumed; it keeps its place and what it did before.
+        const before = this.tasks.get(msg.task_id);
+        this.tasks.delete(msg.task_id);
+        this.tasks.set(msg.task_id, {
+          id: msg.task_id,
+          runId: msg.run_id ?? '',
+          kind,
+          title: msg.description,
+          agentType: msg.subagent_type,
+          parent: msg.parent_task_id ?? before?.parent,
+          toolId: msg.tool_use_id ?? before?.toolId,
+          status: 'running',
+          startedAt: Date.now(),
+          tokens: before?.tokens,
+          prompt: cut((kind === 'shell' ? this.commands.get(msg.tool_use_id ?? '') : msg.prompt) ?? before?.prompt ?? '', 4000) || undefined,
+          steps: before?.steps ?? [],
+          writes: kind === 'agent' ? 'direct' : undefined,
+          notes: before?.notes,
+          listed: kind !== 'shell' || msg.is_backgrounded === true,
+        });
+        this.dropOldest();
+        return this.changed();
+      }
+      case 'task_progress': {
+        const t = this.find(msg);
+        if (!t || t.status !== 'running') return;
+        t.tokens = msg.usage.total_tokens;
+        t.now = msg.summary || msg.description;
+        return this.changed();
+      }
+      case 'task_updated': {
+        const t = this.find(msg);
+        if (!t) return;
+        if (msg.patch.is_backgrounded) t.listed = true;
+        const { status } = msg.patch;
+        if (status === 'completed' || status === 'failed') this.end(t, status);
+        else if (status === 'killed') this.end(t, 'stopped');
+        return this.changed();
+      }
+      case 'task_notification': {
+        const t = this.find(msg);
+        if (!t) return;
+        this.end(t, msg.status);
+        if (msg.usage) t.tokens = msg.usage.total_tokens;
+        if (t.kind === 'agent') t.report = cut(msg.summary, 20_000);
+        return this.changed();
+      }
+    }
+  }
+
+  /** Keeps what the user wrote to a subagent until it can be handed over. */
+  tell(id: string, text: string): void {
+    const t = this.tasks.get(id);
+    if (t?.kind !== 'agent' || t.status !== 'running') throw new Error('it has already finished');
+    t.notes = [...(t.notes ?? []), { text, state: 'waiting' }];
+    this.send();
+  }
+
+  /** What is waiting for a subagent, which gets it now. */
+  handOver(id: string): string | undefined {
+    const t = this.tasks.get(id);
+    const waiting = t?.notes?.filter((n) => n.state === 'waiting') ?? [];
+    if (!t || !waiting.length) return undefined;
+    t.notes = t.notes?.map((n) => (n.state === 'waiting' ? { ...n, state: 'delivered' } : n));
+    this.changed();
+    return waiting.map((n) => n.text).join('\n\n');
+  }
+
+  /** The conversation was cleared: keep only what is still running. */
+  cleared(): void {
+    for (const t of [...this.tasks.values()]) if (t.status !== 'running') this.tasks.delete(t.id);
+    this.changed();
+  }
+
+  /** Claude Code is gone, and everything it was running with it. */
+  allStopped(): void {
+    for (const t of this.tasks.values()) this.end(t, 'stopped');
+    if (this.tasks.size) this.send();
+  }
+
+  private toolsUsed(msg: Extract<SDKMessage, { type: 'assistant' }>): void {
+    const agent = msg.parent_tool_use_id && [...this.tasks.values()].find((t) => t.toolId === msg.parent_tool_use_id);
+    for (const block of msg.message.content) {
+      if (block.type !== 'tool_use') continue;
+      const summary = summarizeTool(block.name, block.input as Record<string, unknown>);
+      if (block.name === 'Bash') this.commands.set(block.id, summary);
+      if (!agent) continue;
+      agent.steps = [...agent.steps, cut(`${block.name} ${summary.split('\n')[0]}`.trim(), 200)].slice(-MAX_STEPS);
+      this.changed();
+    }
+  }
+
+  /** Undefined for tasks we don't show, and for late news about an earlier run. */
+  private find(msg: { task_id: string; run_id?: string }): Task | undefined {
+    const t = this.tasks.get(msg.task_id);
+    return t && (msg.run_id ?? t.runId) >= t.runId ? t : undefined;
+  }
+
+  private end(t: Task, status: TaskInfo['status']): void {
+    if (t.status !== 'running') return;
+    t.status = status;
+    t.endedAt = Date.now();
+    t.now = undefined;
+    if (t.notes) t.notes = missed(t.notes);
+    if (t.kind === 'shell' && !t.listed) this.tasks.delete(t.id);
+    if (t.toolId) this.commands.delete(t.toolId);
+  }
+
+  private dropOldest(): void {
+    for (const t of [...this.tasks.values()]) {
+      if (this.tasks.size <= MAX_TASKS) return;
+      if (t.status !== 'running') this.tasks.delete(t.id);
+    }
+  }
+
+  /** Several agents can be busy at once, so this reports at most a few times a second. */
+  private changed(): void {
+    this.timer ??= setTimeout(() => this.send(), 300);
+  }
+
+  private send(): void {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    this.report([...this.tasks.values()].filter((t) => t.listed).map(({ runId: _run, listed: _listed, ...info }) => info));
+  }
+}

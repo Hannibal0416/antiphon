@@ -1,0 +1,71 @@
+# Working on Antiphon
+
+## Build and run it
+
+```sh
+brew install sox whisper-cpp
+npm install
+npm run build
+```
+
+1. Open this folder in VS Code and press **F5**. A second VS Code window opens with the extension loaded.
+2. In that window, open the project you want to work on.
+3. Press **Cmd+Alt+V**, or run **Antiphon: Start Conversation**. Antiphon opens in the secondary side bar, on the right. Clicking the microphone there starts it too.
+4. Talk. Pause for about 2 seconds and Claude answers.
+
+To install it permanently: `npm run package`, or `ANTIPHON_OWN=1 npm run package` for one that also takes your Claude plan and is only for you, then **Extensions → … → Install from VSIX** and pick the file. A version started with F5 takes a plan too.
+
+Anthropic's Agent SDK is only in `node_modules`, for F5 and the tests. The package doesn't contain it; `src/agents/claude/sdk.ts` gets it from npm. After an update of the SDK, change the version and check sum there; a test compares them with `package-lock.json`.
+
+## If you used it as Claude Voice
+
+The extension had that name until December 2026. The first start takes over your settings, runs, inbox and speech model as copies, so the old version still works. In a project, `.agents/claude-voice` with the assistants and the board becomes `.agents/antiphon`; a board in `.claude/claude-voice` stays there.
+
+These can't be taken over: the Slack token (connect once more under **Connectors**), which team was chosen in a window, linked GitHub boards, workflow drafts, and your own keyboard shortcuts for the old commands.
+
+## Project layout
+
+```
+src/extension.ts     entry point: commands, status bar, buttons in the panel
+src/conversation.ts  the listen → transcribe → Claude → speak loop
+src/types.ts         plain types shared by the extension and the panel's page
+src/voice/           microphone, speech-to-text, spoken phrases, text-to-speech
+src/agents/          the coding agents, one folder each, and the list of them in index.ts
+  claude/            Agent SDK session, saved conversations, agent map data
+  copilot/, codex/, antigravity/   what is special about each: starting it, its subagents, its files
+  acp/               any agent that speaks the Agent Client Protocol, used by those three
+  common/            what the extension needs from any coding agent, permission requests and questions
+src/accounts/        the Accounts page: installing, signing in and testing
+native/              Swift helper that speaks and listens at the same time
+src/screen/          screenshots and live screen sharing
+src/editor/          open file and selection, attachments, diffs, rewind
+src/commands/        pickers and dialogs: conversations, models, voices, files, setup
+src/panel/           the VS Code side of the panel, and the messages it exchanges with the page
+src/webview/         the page itself: transcript, tool output, menus, input bar, agent map
+src/hub/             the page with agents, skills, hooks, workflows and the board, and how it calls the extension
+src/library/         the user's own subagents, skills, commands and hooks, and copies of them for other agents
+src/workflows/       workflow files, the team lead's instructions, team or regular chat
+src/inbox/           connectors, the queue of what came in, and triage
+src/runs/            the list of workflow runs, one file each in VS Code's storage for the extension
+src/board/           the project's own board, and GitHub Projects through gh
+src/webview/hub/     the tabs
+docs/                the guide, the workflow format and this page
+media/               styles and icon
+scripts/gifs/        makes the moving pictures of the README
+test/                see below
+```
+
+## Tests
+
+```bash
+npm run typecheck
+npm test             # logic and the panel's page, about 3 seconds
+npm run test:vscode  # opens a real VS Code window that closes by itself
+npm run test:live    # talks to the real Claude Code, and to the other agents you are signed in to, which uses a little of your limits
+```
+
+`node test/run.mjs live agent` runs only the checks that every coding agent must pass before the extension offers it.
+
+## Moving pictures
+
+`npm run build && node scripts/gifs/make.mjs` makes the pictures in `docs/images` again. They show the real pages of the extension with invented content, so make them again when the pages change. Needs Google Chrome and `ffmpeg`.

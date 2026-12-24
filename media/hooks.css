@@ -1,0 +1,6 @@
+/* The Hooks page */
+.page-hooks .detail > .field { max-width: 300px; }
+.page-hooks .byHand { padding: 12px; }
+.page-hooks .byHand .command { font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size); }
+.page-hooks .hookText { display: grid; gap: 4px; padding: 10px 12px; }
+.page-hooks code { font-family: var(--vscode-editor-font-family); font-size: 0.95em; overflow-wrap: anywhere; }

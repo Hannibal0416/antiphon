@@ -1,0 +1,73 @@
+import type { SignedInAgents } from '../accounts/signedIn';
+import type { Maker } from '../library/chat';
+import type { Answer } from '../assistants/api';
+import type { Question } from '../assistants/ask';
+import type { AgentId } from '../agents/common/abilities';
+import type { WorkflowByText } from '../workflows/byText';
+import type { SlackChannel } from '../inbox/api';
+import type { Inbox } from '../inbox/inbox';
+import type { ProjectCopy, Run, Where } from '../runs/api';
+import type { Background } from '../runs/background';
+import type { Copies } from '../runs/copies';
+import type { RunStore } from '../runs/store';
+import type { Topic } from './messages';
+
+/** What the pages of the hub can do outside it. */
+export interface HubContext {
+  /** The folder that is open. */
+  cwd(): string;
+  /** Claude Code's config folder, such as ~/.claude. */
+  configDir(): string;
+  /** Shows the conversation and sends a message, as if typed. The note goes along but isn't shown. */
+  send(text: string, note?: string): Promise<void>;
+  /** Calls this whenever the agent has finished a reply. */
+  onReply(listener: () => void): void;
+  /** Agents, skills, hooks or workflows changed: Claude Code reads them again before the next message. */
+  setupChanged(): void;
+  /** Tells the page that something changed, so it can load it again. */
+  changed(topic: Topic): void;
+  /** The agent the user talks to. */
+  agent(): AgentId;
+  /** The same one, for making something with it in the chat. */
+  maker(): Maker;
+  /** Of the chat that messages go to. */
+  workflowByText(): WorkflowByText;
+  /** Shows the conversation and talks to this agent from now on. */
+  useAgent(id: AgentId): void;
+  /** The agents that can be used. */
+  signedIn: SignedInAgents;
+  /** Someone else is signed in now. */
+  accountChanged(id: AgentId): void;
+  /** The runs of workflows, and what can be done with them in the chat. */
+  runs: {
+    store: RunStore;
+    copies: Copies;
+    /** Undefined without an open folder. */
+    background(): Background | undefined;
+    start(workflow: string, request: string, where: Where): Promise<void>;
+    /** Whether a chat has its conversation open. */
+    inChat(id: string): boolean;
+    end(id: string, how: 'suspended' | 'aborted'): Promise<void>;
+    open(run: Run): Promise<void>;
+    /** In the agent map of a chat; without an agent, its lead. False if no map has it. */
+    showAgent(id: string, agent?: string): boolean;
+    resume(run: Run): Promise<void>;
+    /** Its changes are in the project; whoever holds the run has to know. */
+    brought(id: string, copy: ProjectCopy): void;
+  };
+  /** In a new window. */
+  openFolder(path: string): void;
+  /** Work that comes in from outside; undefined without an open folder. */
+  inbox(): Inbox | undefined;
+  slack: { signIn(token: string): Promise<void>; signOut(): Promise<void>; channels(): Promise<SlackChannel[]> };
+  /** Has an assistant look into the project and answer. */
+  askAssistant(name: string, question: Question): Promise<Answer>;
+  /** In the browser. */
+  openUrl(url: string): Promise<void>;
+  /** Whether the menu of the page shows only signs, in all windows. */
+  menuIsFolded(): boolean;
+  foldMenu(folded: boolean): void;
+  /** Remembers something small for this folder. */
+  remember(key: string, value: unknown): void;
+  recall<T>(key: string): T | undefined;
+}

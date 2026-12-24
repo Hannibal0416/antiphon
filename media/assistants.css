@@ -1,0 +1,12 @@
+/* The Assistants page, and answers in the Inbox. */
+.page-assistants h3 { margin: 8px 0 0; font-size: 0.9em; color: var(--vscode-descriptionForeground); }
+.page-assistants .assistant { display: grid; gap: 12px; }
+.page-assistants .assistantForm { display: grid; gap: 12px; }
+.page-assistants .assistantForm .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0 12px; }
+.page-assistants .assistantForm .field { margin: 0; align-content: start; }
+.page-assistants .slackChannels { display: grid; gap: 6px; }
+.page-assistants textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+:is(.page-assistants, .page-inbox) .runWords { overflow-wrap: anywhere; white-space: pre-wrap; }
+.page-inbox div.answer { display: grid; gap: 8px; margin-top: 12px; }
+.page-inbox .answer textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.page-inbox .answer .check { display: flex; align-items: baseline; gap: 6px; }

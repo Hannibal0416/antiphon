@@ -1,0 +1,1213 @@
+import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import type { AgentCommand, AgentModel, AgentSession, CodingAgent, RewindResult, SavedConversations, SessionOptions } from './agents/common/agent';
+import { AskQueue, type EditReviewer, type PermissionUi } from './agents/common/askQueue';
+import { normalize, type Answers, type PermissionAnswer, type Question } from './agents/common/asks';
+import { MODE_NOTES } from './agents/common/modeNotes';
+import { sessionMeta } from './agents/common/sessionMeta';
+import { LocalBoard } from './board/localBoard';
+import { WorkTracker } from './board/workTracker';
+import type { ProjectCopy, Run } from './runs/api';
+import { MODEL_SETTING, readConfig, type VoiceConfig } from './config';
+import type { AgentInfo } from './library/api';
+import type { AgentId } from './agents/common/abilities';
+import { Helpers } from './agents/common/helpers';
+import { StartBlocks } from './agents/common/startBlocks';
+import { attachmentLabel, mention, type Attachment } from './editor/attachments';
+import { editorNote, type EditorContext } from './editor/editorContext';
+import { screenNote, type Look, type ShareTarget } from './screen/screenShare';
+import { Sharing } from './screen/sharing';
+import type {
+  EarlierTasks,
+  EffortSetting,
+  MicMode,
+  PermissionSetting,
+  ReplyMode,
+  SessionMeta,
+  TaskInfo,
+  UsageInfo,
+  VoiceState,
+} from './types';
+import { errMessage, sleep } from './util';
+import { Duplex } from './voice/duplex';
+import { Listener } from './voice/listener';
+import { END_WORDS, MODEL_COMMAND, SHARE_START, SHARE_STOP, STOP_WORDS, TEXT_MODE, VOICE_MODE, isEcho, isNod } from './voice/phrases';
+import { Speaker } from './voice/speaker';
+import { SpeechChunker } from './voice/speechText';
+import type { WorkflowTools } from './workflows/helper';
+import { commandNote, copyNote, reportNote, resumeNote, TEAM_OFF, teamNote, type Team } from './workflows/teamChoice';
+
+const MAX_EARLIER = 50;
+const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
+
+/**
+ * Events:
+ *  'state'         (state: VoiceState)
+ *  'user'          (text: string, id: string)
+ *  'sent'          (id: string)                  that message went to Claude
+ *  'assistantText' (delta: string)
+ *  'assistantEnd'  (error?: string)
+ *  'tool'          (call: ToolCall)
+ *  'toolOutput'    (output: ToolOutput)          a command is running
+ *  'toolResult'    (result: ToolResult)
+ *  'tasks'         (tasks: TaskInfo[], earlier: EarlierTasks[])  subagents and background tasks, for the agent map
+ *  'edited'        (file: string, original: string | null)
+ *  'newConversation' (forked: boolean)           whatever is shown is no longer part of it
+ *  'openSessions' ()                            show the session list
+ *  'openRewind'   ()                            show the messages to rewind to
+ *  'forkAll'      ()                            /fork was typed
+ *  'info'          (text: string)
+ *  'meta'          (meta: SessionMeta)
+ *  'cache'         (info?: CacheInfo)
+ *  'context'       (info?: ContextInfo)           how full the conversation is
+ *  'usage'         (info: UsageInfo)
+ *  'attachments'   (list: Attachment[])
+ *  'setting'       (key: string, value: string)   remember a choice for next time
+ *  'sharing'       (label?: string)             what Claude can see, or nothing
+ *  'screenDenied'  ()                           macOS doesn't allow screen capture yet
+ *  'ask'           (ask?: AskView)              what Claude is waiting for you to answer
+ *  'openMenu'      ('model')                      show the model and effort menu
+ *  'error'         (message: string)
+ */
+export class Conversation extends EventEmitter {
+  /** What the user has open or selected in the editor right now. */
+  editorContext: () => EditorContext | undefined = () => undefined;
+  /** The agent team that is led, or nothing for a regular chat. */
+  team: () => Team | undefined = () => undefined;
+  /** The folder whose board shows the work of workflows. */
+  boardFolder: () => string | undefined = () => undefined;
+  /** Keeps a workflow's run for the list. */
+  saveRun: (run: Run) => void = () => {};
+  /** A workflow by the name of its slash command. */
+  workflow: (command: string) => Omit<Team, 'name'> | undefined = () => undefined;
+  /** An agent file by the name workflows use for it. */
+  role: (ref: string) => AgentInfo | undefined = () => undefined;
+  roles: () => AgentInfo[] = () => [];
+  /** Lets Claude find, make and switch workflows. */
+  workflowTools: WorkflowTools | undefined;
+  private readonly tracker = new WorkTracker({
+    board: () => {
+      const folder = this.boardFolder();
+      return folder ? new LocalBoard(folder) : undefined;
+    },
+    folder: () => this.boardFolder() ?? this.cwd,
+    info: (text) => this.emit('info', text),
+    lead: () => ({ agent: this.agent.id as AgentId, session: this.currentSessionId, ...(this.cwd !== this.boardFolder() && { cwd: this.cwd }) }),
+    save: (run) => {
+      try {
+        this.saveRun(run);
+      } catch (err) {
+        this.emit('debug', `Couldn't keep the run: ${errMessage(err)}`);
+      }
+    },
+  });
+  /** The team instructions Claude was last given in this conversation, and in earlier ones by session ID. */
+  private toldTeam = '';
+  private readonly toldTeams = new Map<string, string>();
+  /** Tells Claude, with the next message, that files changed under it. */
+  private rewindNote: string | undefined;
+  private active = false;
+  private session: AgentSession | undefined;
+  private sessionStarting: Promise<AgentSession> | undefined;
+  private readonly speaker: Speaker;
+  private chunker = new SpeechChunker();
+  private config: VoiceConfig = readConfig();
+  private interrupted = false;
+  private lastState: VoiceState = 'off';
+  /** How Claude's replies are delivered: read aloud, or text in the panel only. */
+  private replyMode: ReplyMode = 'voice';
+  /** The reply mode Claude was last told about in this session. */
+  private notifiedMode: ReplyMode | undefined;
+  /** Session to resume when the next Claude process starts. */
+  private resumeId: string | undefined;
+  /** Folder Claude works in: the workspace, or the folder of a resumed session. */
+  private cwd = '';
+  /** A conversation was chosen or started; opening a menu alone doesn't count. */
+  private chosen = false;
+  /** Bumped when the session is replaced, so one that is still starting is dropped. */
+  private sessionGen = 0;
+  private disposed = false;
+  private attached: Attachment[] = [];
+  private nextAttachmentId = 1;
+  private models: AgentModel[] | undefined;
+  private commands: AgentCommand[] | undefined;
+  private runningModel: string | undefined;
+  /** Agents, commands or plugins changed since Claude Code started. */
+  private setupIsOld = false;
+  /** Without those of the helpers. */
+  private ownTasks: TaskInfo[] = [];
+  private readonly helpers: Helpers;
+  /** The session they belong to; one that was left can still report. */
+  private tasksOf: AgentSession | undefined;
+  private readonly earlierTasks = new Map<AgentId, TaskInfo[]>();
+  private restarting: Promise<void> | undefined;
+  private readonly share: Sharing;
+  private readonly listener: Listener;
+  /** What Claude was saying when the user started to talk over it. */
+  private talkedOver: string | undefined;
+  private readonly asks: AskQueue;
+
+  constructor(
+    private readonly workspaceCwd: string,
+    permissionUi: PermissionUi,
+    /** Who can do the work. */
+    private readonly agents: Record<AgentId, CodingAgent>,
+  ) {
+    super();
+    this.cwd = workspaceCwd;
+    this.replyMode = this.config.replyMode;
+    const info = (text: string) => this.emit('info', text);
+    const say = (text: string) => this.say(text);
+    const changed = () => this.changed();
+    this.share = new Sharing({
+      show: (label) => this.emit('sharing', label),
+      info,
+      error: (text) => this.emit('error', text),
+      denied: () => this.emit('screenDenied'),
+      say,
+    });
+    this.asks = new AskQueue({
+      agent: () => this.agent.name,
+      show: (ask) => this.emit('ask', ask),
+      notify: permissionUi,
+      info,
+      speak: (text) => this.speakReply(text),
+      say,
+      silence: () => this.speaker.cancel(),
+      finishSentence: () => this.finishSentence(),
+      speaking: () => this.active && this.replyMode === 'voice',
+      dropRecording: () => this.listener.cancel(),
+      changed,
+      cwd: () => this.cwd,
+    });
+    this.helpers = new Helpers({
+      agents: this.agents,
+      config: (id) => readConfig(id),
+      cwd: () => this.cwd,
+      mode: () => this.config.permissionMode,
+      role: (ref) => this.role(ref),
+      roles: () => this.roles(),
+      askPermission: (session, by, request, signal) => this.asks.askPermission(session, { ...request, by }, signal),
+      askQuestions: (session, by, questions, signal) => this.askQuestions(session, questions.map((q) => ({ ...q, header: [by, q.header].filter(Boolean).join(': ') })), signal),
+      closed: (session) => this.asks.declineAll(session),
+      edited: (file, original) => {
+        this.tracker.edited(file, original);
+        this.emit('edited', file, original);
+      },
+      changed: () => this.showTasks(this.tasksOf, this.ownTasks),
+    });
+    const duplex = new Duplex();
+    this.speaker = new Speaker({ voice: this.config.voice, rate: this.config.speechRate }, duplex);
+    this.listener = new Listener({
+      config: () => this.config,
+      active: () => this.active,
+      speaking: () => this.speaker.speaking,
+      audible: () => this.speaker.audible,
+      speechStarted: () => {
+        if (this.speaker.speaking) this.talkedOver ??= this.speaker.words;
+        this.speaker.hold();
+      },
+      nothingSaid: () => this.goOn(),
+      recordingEnded: () => this.asks.recordingEnded(),
+      speechEnded: () => this.share.glance(),
+      heard: (text) => this.heard(text),
+      changed,
+      fail: (message) => this.fail(message),
+      debug: (message) => this.emit('debug', message),
+    }, duplex);
+    this.speaker.on('idle', () => {
+      this.listener.lastSpeechEnd = Date.now();
+      this.changed();
+    });
+    this.speaker.on('busy', () => {
+      // Close the mic before Claude starts talking, unless it can't hear that.
+      if (!duplex.ready && !this.listener.tapping) this.listener.cancel();
+      this.changed();
+    });
+    this.speaker.on('error', (err: Error) => this.emit('error', `Text-to-speech failed: ${err.message}`));
+  }
+
+  /** Shows proposed edits as diffs. */
+  set reviewer(reviewer: EditReviewer) {
+    this.asks.reviewer = reviewer;
+  }
+
+  /** Who the user is talking to. */
+  get agent(): CodingAgent {
+    return this.agents[this.config.agent];
+  }
+
+  /** Talk to another agent, in a new conversation. The current one is kept. */
+  /** `remember` = also for new conversations. */
+  useAgent(id: AgentId, remember = true): void {
+    if (id === this.config.agent) return;
+    this.stop();
+    this.keepTasks();
+    const { permissionMode, micMode } = this.config;
+    this.config = { ...readConfig(id), permissionMode, micMode };
+    this.startOver();
+    if (remember) this.emit('setting', 'agent', id);
+  }
+
+  /** For a conversation that nobody talks to, before it starts. The user's setting stays. */
+  useModel(model: string): void {
+    this.config = { ...this.config, model };
+    this.metaChanged();
+  }
+
+  /** The conversations the agent keeps, for the current account. */
+  get saved(): SavedConversations {
+    return this.agent.saved(readConfig(this.config.agent));
+  }
+
+  get isActive(): boolean {
+    return this.active;
+  }
+
+  get isMuted(): boolean {
+    return this.listener.muted;
+  }
+
+  get state(): VoiceState {
+    if (!this.active) return this.session?.busy ? 'thinking' : 'off';
+    if (this.listener.tapping || this.listener.hearing) return 'listening';
+    if (this.listener.transcribing && this.talkedOver !== undefined) return 'transcribing';
+    if (this.asks.pending && !this.speaker.speaking) return 'waiting';
+    if (this.speaker.speaking) return 'speaking';
+    if (this.listener.transcribing) return 'transcribing';
+    if (this.session?.busy) return 'thinking';
+    if (this.config.micMode === 'tapToTalk') return 'ready';
+    if (this.listener.muted) return 'muted';
+    return 'listening';
+  }
+
+  async start(): Promise<void> {
+    if (this.active) return;
+    const { model, effort, permissionMode } = this.config;
+    // A running session keeps what it is actually using.
+    // Another chat may have changed the usual agent meanwhile.
+    this.config = { ...readConfig(this.config.agent), ...(this.session ? { model, effort, permissionMode } : {}) };
+    this.metaChanged();
+    this.speaker.setOptions({ voice: this.config.voice, rate: this.config.speechRate });
+    this.active = true;
+    this.listener.muted = false;
+    this.changed();
+    this.listener.start();
+    try {
+      await this.ensureSession();
+    } catch (err) {
+      this.fail(`Couldn't start ${this.agent.name}: ${errMessage(err)}`);
+    }
+  }
+
+  stop(cancelSpeech = true): void {
+    this.stopSharing();
+    if (!this.active) return;
+    this.active = false;
+    this.listener.tapping = false;
+    this.listener.cancel();
+    if (cancelSpeech) this.speaker.cancel();
+    this.changed();
+  }
+
+  get mode(): ReplyMode {
+    return this.replyMode;
+  }
+
+  /** Switch between spoken replies and text-only replies. */
+  setReplyMode(mode: ReplyMode): void {
+    if (mode === this.replyMode) return;
+    this.replyMode = mode;
+    if (mode === 'text') this.speaker.cancel();
+    this.emit('info', mode === 'text' ? `Text replies: ${this.agent.name} answers on screen only.` : `Voice replies: ${this.agent.name} answers out loud.`);
+    this.emit('setting', 'replyMode', mode);
+    this.changed();
+  }
+
+  /** Short status phrases: spoken in voice mode, shown as a note in text mode. */
+  private say(text: string): void {
+    if (this.replyMode === 'voice' && !this.listener.tapping) this.speaker.enqueue(text);
+    else this.emit('info', text);
+  }
+
+  private sendToAgent(session: AgentSession, text: string, id: string, look?: Look, note?: string): void {
+    this.chosen = true;
+    let message = text;
+    if (this.attached.length) {
+      message += `\n\n${this.attached.map(mention).join('\n')}`;
+    }
+    const editor = this.editorContext();
+    const shared = this.attached.map((a) => a.label);
+    if (editor?.selection) {
+      const { from, to } = editor.selection;
+      shared.push(attachmentLabel(editor.file, [from, to]));
+    }
+    if (shared.length) this.emit('info', `📎 ${shared.join(', ')}`);
+    if (this.attached.length) {
+      this.attached = [];
+      this.emit('attachments', this.attached);
+    }
+    if (this.notifiedMode !== this.replyMode) {
+      message = `${MODE_NOTES[this.replyMode]}\n\n${message}`;
+      this.notifiedMode = this.replyMode;
+    }
+    // Sharing may have been stopped, or switched to something else, while the picture was taken.
+    const seen = look && this.share.stillShown(look) ? look : undefined;
+    this.tracker.requested(text, this.activeTeam()?.track);
+    const notes = [this.teamChange(), note, this.rewindNote, editor && editorNote(editor), seen && screenNote(seen)].filter(Boolean).join('\n');
+    this.rewindNote = undefined;
+    if (seen?.type === 'picture') {
+      this.emit('info', `🖥 Picture sent: ${seen.label}`);
+      session.send(message, notes, seen.picture, id);
+      this.share.sent(seen);
+    } else {
+      session.send(message, notes || undefined, undefined, id);
+    }
+    this.emit('sent', id);
+  }
+
+  /** Claude switched the team itself, for the request it is working on. */
+  teamSwitched(): void {
+    this.tracker.teamChanged(this.activeTeam()?.track);
+  }
+
+  /** Only if the agent can lead one. */
+  private activeTeam(): Team | undefined {
+    return this.agent.can.teams ? this.team() : undefined;
+  }
+
+  /** What to tell Claude if the team was switched on, off or changed since its last message. */
+  private teamChange(): string | undefined {
+    const brief = this.activeTeam()?.brief ?? '';
+    if (brief === this.toldTeam) return undefined;
+    this.toldTeam = brief;
+    return brief ? teamNote(brief) : TEAM_OFF;
+  }
+
+  /** Another conversation is opened; without an ID, a new one. */
+  private switchTeamMemory(to?: string): void {
+    const from = this.currentSessionId;
+    if (from) this.toldTeams.set(from, this.toldTeam);
+    this.toldTeam = (to && this.toldTeams.get(to)) || '';
+  }
+
+  // ---------------------------------------------------------- screen sharing
+
+  /** What Claude can see, if the user is sharing. */
+  get sharing(): string | undefined {
+    return this.share.label;
+  }
+
+  startSharing(target: ShareTarget): void {
+    this.share.start(target);
+  }
+
+  stopSharing(): void {
+    this.share.stop();
+  }
+
+  // ---------------------------------------------------------------- input bar
+
+  get meta(): SessionMeta {
+    return sessionMeta(this.agent, this.config, this.models, this.commands, this.runningModel);
+  }
+
+  private metaChanged(): void {
+    this.emit('meta', this.meta);
+  }
+
+  /** Fetch models and slash commands; starts Claude Code if it isn't running yet. */
+  async loadMeta(): Promise<void> {
+    if (this.models && this.commands) return this.metaChanged();
+    const session = await this.ensureSession();
+    await this.fetchMeta(session);
+  }
+
+  private async fetchMeta(session: AgentSession): Promise<void> {
+    const [models, commands] = await Promise.all([session.supportedModels(), session.supportedCommands()]);
+    if (session !== this.session) return;
+    this.models = models;
+    this.commands = commands;
+    this.metaChanged();
+  }
+
+  private async refreshContext(session: AgentSession | undefined): Promise<void> {
+    if (!session) return;
+    try {
+      const info = await session.contextUsage();
+      if (session === this.session) this.emit('context', info);
+    } catch (err) {
+      this.emit('debug', `Couldn't read context usage: ${errMessage(err)}`);
+    }
+  }
+
+  /** Fresh numbers for the usage menu; starts Claude Code if it isn't running yet. */
+  async loadUsage(): Promise<void> {
+    const session = await this.ensureSession();
+    const limits = session.planLimits().then(
+      async (l): Promise<UsageInfo> => (l ? { limits: l } : { signedOut: !(await session.signedIn().catch(() => true)) }),
+      (err): UsageInfo => ({ error: errMessage(err) }),
+    );
+    await Promise.all([this.refreshContext(session), limits.then((u) => this.emit('usage', u))]);
+  }
+
+  /** The running session, also if it is only just starting. */
+  private async liveSession(): Promise<AgentSession | undefined> {
+    return this.session ?? (await this.sessionStarting?.catch(() => undefined));
+  }
+
+  async setEffort(effort: EffortSetting): Promise<void> {
+    await (await this.liveSession())?.setEffort(effort);
+    this.config = { ...this.config, effort };
+    this.emit('info', `Effort: ${effort || 'model default'}.`);
+    this.emit('setting', 'effort', effort);
+    this.metaChanged();
+  }
+
+  async setPermissionMode(permissionMode: PermissionSetting): Promise<void> {
+    await Promise.all([this.liveSession().then((s) => s?.setPermissionMode(permissionMode)), this.helpers.setPermissionMode(permissionMode)]);
+    this.config = { ...this.config, permissionMode };
+    this.emit('setting', 'permissionMode', permissionMode);
+    this.metaChanged();
+  }
+
+  setMicMode(micMode: MicMode): void {
+    if (micMode === this.config.micMode) return;
+    this.config = { ...this.config, micMode };
+    this.listener.tapping = false;
+    this.listener.muted = false;
+    this.listener.cancel();
+    this.emit('setting', 'micMode', micMode);
+    this.metaChanged();
+    this.changed();
+  }
+
+  /** The mic button: mutes in hands-free mode; starts and sends your turn in tap-to-talk mode. */
+  pressMic(): void {
+    if (!this.active) return;
+    if (this.config.micMode === 'handsFree') return this.toggleMute();
+    if (this.listener.tapping) {
+      this.listener.finish();
+    } else {
+      this.speaker.cancel();
+      this.listener.tapping = true;
+    }
+    this.changed();
+  }
+
+  /** The stop button: end what Claude is saying or doing, but keep the conversation going. */
+  async interrupt(): Promise<void> {
+    this.asks.declineAll();
+    this.speaker.cancel();
+    await this.interruptTurn();
+  }
+
+  /** Buttons on a running command. */
+  async runInBackground(toolId: string): Promise<void> {
+    await this.session?.runInBackground(toolId);
+  }
+
+  async stopCommand(toolId: string): Promise<void> {
+    await this.session?.stopCommand(toolId);
+  }
+
+  /** The stop button in the agent map. */
+  async stopTask(taskId: string): Promise<void> {
+    if (this.helpers.has(taskId)) this.helpers.stop(taskId);
+    else await this.session?.stopTask(taskId);
+  }
+
+  /** The box in the agent map: the user writes to a subagent that is working. */
+  tellTask(taskId: string, text: string): void {
+    const words = text.trim();
+    const task = this.tasks.find((t) => t.id === taskId);
+    if (!words) return;
+    if (!task) throw new Error('it is no longer there');
+    if (this.helpers.has(taskId)) this.helpers.tell(taskId, words);
+    else if (this.session) this.session.tellTask(taskId, words);
+    this.emit('info', `You to “${task.title}”: ${words}`);
+  }
+
+  /** The workflow's run in this conversation, also if it has stopped. */
+  /** Whether the agent map has it. */
+  hasTask(id: string): boolean {
+    return this.tasks.some((t) => t.id === id);
+  }
+
+  get run(): Run | undefined {
+    return this.tracker.run;
+  }
+
+  /** Stops the run and everything that works on it. */
+  async endRun(how: 'suspended' | 'aborted'): Promise<void> {
+    const running = this.tasks.filter((t) => t.kind === 'agent' && t.status === 'running' && !t.parent);
+    await Promise.all(running.map((t) => this.stopTask(t.id)));
+    await this.interrupt();
+    this.tracker.end(how);
+    this.changed();
+  }
+
+  /** Goes on with a run that stopped. Its conversation has to be open. */
+  async resumeRun(run: Run): Promise<void> {
+    const team = this.team();
+    const brief = (this.agent.can.teams && this.workflow(run.workflow.replace(/^\//, ''))?.brief) || (team?.name === run.workflow ? team.brief : '');
+    await this.lead(`Go on with ${run.workflow} from where it stopped.`, [brief && commandNote(brief), resumeNote(run), run.copy && copyNote(run.copy)], () => this.tracker.resume(run));
+  }
+
+  runBrought(copy: ProjectCopy): void {
+    this.tracker.brought(copy);
+  }
+
+  /** Begins a run that is recorded already. */
+  startRun(run: Run, { brief, track }: Omit<Team, 'name'>): Promise<void> {
+    return this.lead(run.request, [commandNote(brief), run.copy && copyNote(run.copy)], () => this.tracker.begin(run, track));
+  }
+
+  /** The conversation of a run that stopped is open again, so the next message goes on with it. */
+  holdRun(run: Run): void {
+    if (this.run?.id !== run.id && (run.state === 'suspended' || run.state === 'failed')) this.tracker.hold(run);
+  }
+
+  private async lead(text: string, notes: (string | undefined)[], begin: () => void): Promise<void> {
+    this.assertIdle();
+    const session = await this.ensureSession();
+    begin();
+    this.chosen = true;
+    this.chunker = new SpeechChunker();
+    this.interrupted = false;
+    const id = randomUUID();
+    this.emit('user', text, id);
+    session.send(text, notes.filter(Boolean).join('\n'), undefined, id);
+    this.emit('sent', id);
+    this.changed();
+  }
+
+  get attachments(): readonly Attachment[] {
+    return this.attached;
+  }
+
+  attach(files: { path: string; lines?: [number, number]; label?: string }[]): void {
+    for (const f of files) {
+      if (this.attached.some((a) => mention(a) === mention(f))) continue;
+      const label = f.label ?? attachmentLabel(f.path, f.lines);
+      this.attached = [...this.attached, { id: this.nextAttachmentId++, label, path: f.path, lines: f.lines }];
+    }
+    this.emit('attachments', this.attached);
+  }
+
+  removeAttachment(id: number): void {
+    this.attached = this.attached.filter((a) => a.id !== id);
+    this.emit('attachments', this.attached);
+  }
+
+  toggleMute(): void {
+    this.listener.muted = !this.listener.muted;
+    if (this.listener.muted) this.listener.cancel();
+    this.changed();
+  }
+
+  /** Models this account can use, as reported by Claude Code. */
+  async listModels(): Promise<AgentModel[]> {
+    const session = await this.ensureSession();
+    return session.supportedModels();
+  }
+
+  /** Switch model now (keeps the conversation). Empty string = Claude Code's default. */
+  async setModel(value: string, label?: string): Promise<void> {
+    let model = value === 'default' ? '' : value;
+    const session = await this.liveSession();
+    model = (await session?.setModel(model || undefined)) || model;
+    this.config = { ...this.config, model };
+    this.runningModel = undefined;
+    this.emit('info', `Switched to ${label ?? (model ? this.meta.modelLabel : 'the default model')}.`);
+    this.emit('setting', MODEL_SETTING[this.config.agent], model);
+    this.emit('cache', undefined); // each model has its own cache
+    this.metaChanged();
+    void this.refreshContext(this.session); // and its own context size
+  }
+
+  /** Pick up a changed voice or speech rate without restarting. */
+  reloadVoice(): void {
+    const c = readConfig();
+    this.config = { ...this.config, voice: c.voice, speechRate: c.speechRate };
+    this.speaker.setOptions({ voice: c.voice, rate: c.speechRate });
+  }
+
+  /** Forget the conversation; the next message starts a fresh Claude session. */
+  newSession(): void {
+    this.earlierTasks.delete(this.config.agent);
+    this.leaveSession();
+  }
+
+  private leaveSession(): void {
+    this.helpers.clear();
+    this.switchTeamMemory();
+    this.speaker.cancel();
+    this.session?.close();
+    this.session = undefined;
+    this.sessionStarting = undefined;
+    this.sessionGen++;
+    this.share.forget();
+    this.resumeId = undefined;
+    this.chosen = true;
+    this.cwd = this.workspaceCwd;
+    this.chunker = new SpeechChunker();
+    this.emit('cache', undefined);
+    this.emit('context', undefined);
+    this.rewindNote = undefined;
+    this.tracker.left();
+    this.emit('newConversation', false);
+    this.showTasks();
+    this.emit('info', `Started a new ${this.agent.name} session.`);
+    this.changed();
+  }
+
+  /** The account folder changed: sessions belong to one folder, so start over in the new one. */
+  accountChanged(id: AgentId): void {
+    if (this.agent.id !== id) return;
+    this.stop();
+    this.keepTasks();
+    this.config = readConfig(this.config.agent);
+    this.startOver();
+  }
+
+  private startOver(): void {
+    this.setupIsOld = false;
+    this.leaveSession();
+    this.chosen = false;
+    this.models = undefined;
+    this.commands = undefined;
+    this.runningModel = undefined;
+    this.metaChanged();
+  }
+
+  /** So the agent map still shows them while the user talks to another agent or account. */
+  private keepTasks(): void {
+    const now = Date.now();
+    const agents = this.tasks.filter((t) => t.kind === 'agent').map((t): TaskInfo => (t.status === 'running' ? { ...t, status: 'stopped', endedAt: now, now: undefined } : t));
+    if (agents.length) this.earlierTasks.set(this.config.agent, [...(this.earlierTasks.get(this.config.agent) ?? []), ...agents].slice(-MAX_EARLIER));
+  }
+
+  private showTasks(session?: AgentSession, tasks: TaskInfo[] = []): void {
+    this.tasksOf = session;
+    this.ownTasks = tasks;
+    this.tracker.tasks(this.tasks);
+    const earlier = [...this.earlierTasks].map(([id, list]): EarlierTasks => ({ agent: this.agents[id].name, tasks: list }));
+    this.emit('tasks', this.tasks, earlier);
+  }
+
+  /** Subagents and background tasks of the agent, and the helpers it started. */
+  private get tasks(): TaskInfo[] {
+    return [...this.ownTasks, ...this.helpers.tasks];
+  }
+
+  /**
+   * Agents or commands changed. The coding agent reads them when it starts, so
+   * it is started again, in the same conversation, before the next message.
+   */
+  setupChanged(): void {
+    if (this.session || this.sessionStarting) this.setupIsOld = true;
+    this.commands = undefined;
+    this.metaChanged();
+  }
+
+  private async restart(): Promise<void> {
+    const old = this.session;
+    this.setupIsOld = false;
+    if (!old) return;
+    this.session = undefined;
+    this.sessionGen++;
+    this.share.forget();
+    this.resumeId = old.used ? old.sessionId : this.resumeId;
+    await old.closeAndWait();
+  }
+
+  /** The folder Claude is working in. */
+  get workingDir(): string {
+    return this.cwd;
+  }
+
+  /** The Claude Code session ID this conversation uses (if one exists yet). */
+  get currentSessionId(): string | undefined {
+    return this.session?.sessionId ?? this.resumeId;
+  }
+
+  /** The same, but only once something was said in it: before that there is nothing to go back to. */
+  get savedSessionId(): string | undefined {
+    return this.session?.used ? this.session.sessionId : this.resumeId;
+  }
+
+  /** Nothing was said or chosen yet, so another agent can take its place. */
+  get isUnused(): boolean {
+    return !this.hasSession && !this.active && !this.busy;
+  }
+
+  /** True once a session has been chosen or started in this window. */
+  get hasSession(): boolean {
+    return this.chosen || this.resumeId !== undefined;
+  }
+
+  /**
+   * Continue an existing Claude Code session (e.g. one from the Claude Code
+   * panel). The next message resumes it with its full history.
+   */
+  async attachSession(sessionId: string, cwd?: string, forked = false): Promise<void> {
+    if (this.currentSessionId === sessionId && this.session) return;
+    this.switchTeamMemory(sessionId);
+    this.speaker.cancel();
+    await this.interruptTurn();
+    this.helpers.clear();
+    const old = this.session;
+    this.session = undefined;
+    this.sessionStarting = undefined;
+    this.sessionGen++;
+    await old?.closeAndWait();
+    this.share.forget();
+    if (old?.sessionId !== sessionId && this.resumeId !== sessionId) {
+      this.rewindNote = undefined;
+      this.tracker.left();
+      this.emit('newConversation', forked);
+      this.showTasks();
+    }
+    this.resumeId = sessionId;
+    this.emit('cache', undefined);
+    this.emit('context', undefined);
+    this.cwd = cwd || this.workspaceCwd;
+    this.chunker = new SpeechChunker();
+    this.changed();
+  }
+
+  /**
+   * Stop talking and release the session so another client (the Claude Code
+   * panel) can open it. Returns its ID.
+   */
+  async detach(): Promise<string | undefined> {
+    this.stop();
+    await this.interruptTurn();
+    const session = this.session;
+    this.tracker.left();
+    const id = this.currentSessionId;
+    this.session = undefined;
+    this.sessionStarting = undefined;
+    this.sessionGen++;
+    await session?.closeAndWait();
+    this.resumeId = id; // talking again later continues the same session
+    this.changed();
+    return id;
+  }
+
+  // ------------------------------------------------------ rewind and fork
+
+  /** Claude is working, or waiting for an answer. */
+  get busy(): boolean {
+    return !!this.session?.busy;
+  }
+
+  /** The next message would be taken as the answer to a question or permission request. */
+  get waitingForAnswer(): boolean {
+    return this.asks.pending;
+  }
+
+  private assertIdle(): void {
+    if (this.busy) throw new Error(`${this.agent.name} is still working. Stop it, or wait until it has finished`);
+  }
+
+  async rewindFiles(messageId: string, dryRun: boolean): Promise<RewindResult> {
+    this.assertIdle();
+    if (!this.currentSessionId) throw new Error('there is no conversation yet');
+    return (await this.ensureSession()).rewindFiles(messageId, dryRun);
+  }
+
+  filesRewound(files: string[]): void {
+    this.rewindNote = `<files_rewound>The user rewound these files to an earlier state, which undid later edits to them. Read them again before relying on what you know about them:\n${files.join('\n')}</files_rewound>`;
+    this.emit('info', `Code rewound: ${files.map((f) => attachmentLabel(f)).join(', ')}`);
+  }
+
+  rewindUndone(files: string[]): void {
+    // Not sent yet: then Claude never needs to know.
+    this.rewindNote = this.rewindNote
+      ? undefined
+      : `<files_rewound>The user undid the rewind, so these files changed again:\n${files.join('\n')}</files_rewound>`;
+    this.emit('info', 'Rewind undone.');
+  }
+
+  /**
+   * Continue in a copy of the conversation; the original stays as it is. With
+   * a message ID, the copy ends just before that message, and its text is
+   * returned so it can be changed and sent again.
+   */
+  async fork(beforeId?: string): Promise<string> {
+    this.assertIdle();
+    const id = this.currentSessionId;
+    if (!id) throw new Error('there is no conversation yet');
+    const cwd = this.cwd;
+    const saved = this.agent.saved(this.config);
+    if (!saved.fork) throw new Error(`${this.agent.name} can't copy a conversation`);
+    const copy = await saved.fork(id, cwd, beforeId);
+    this.assertIdle();
+    if (copy.id) {
+      // The copy may end before the team instructions, so they are given again.
+      if (this.toldTeam) this.toldTeams.set(copy.id, 'unsure');
+      await this.attachSession(copy.id, cwd, true);
+    } else {
+      this.newSession(); // nothing came before the first message
+      this.cwd = cwd;
+    }
+    return copy.text;
+  }
+
+  /** Typed input from the panel goes through the same path as speech. */
+  async sendText(text: string, note?: string): Promise<void> {
+    await this.handleUtterance(text, false, note);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.sessionGen++;
+    this.helpers.clear();
+    this.tracker.left();
+    this.stop();
+    this.session?.close();
+    this.listener.dispose();
+    this.share.dispose();
+    this.speaker.dispose();
+    this.removeAllListeners();
+    this.on('error', () => {}); // without a listener, a late one would be thrown
+  }
+
+  // ---------------------------------------------------------------- handling
+
+  /** The microphone heard this, maybe while Claude was talking. */
+  private async heard(text: string): Promise<void> {
+    const { talkedOver } = this;
+    if (talkedOver !== undefined) {
+      const asked = this.asks.pending;
+      if ((!asked && isNod(text)) || isEcho(text, talkedOver, asked)) {
+        this.emit('debug', `Claude goes on: "${text}" is not meant to interrupt.`);
+        return this.goOn();
+      }
+      this.talkedOver = undefined;
+      this.speaker.cancel();
+    }
+    this.speaker.release();
+    await this.handleUtterance(text, true);
+  }
+
+  private goOn(): void {
+    this.talkedOver = undefined;
+    this.speaker.release();
+  }
+
+  /** Hands-free, what you say replaces what Claude is doing. Typed messages and tap to talk add to it. */
+  private replaces(spoken: boolean): boolean {
+    return spoken && this.config.bargeIn && this.config.micMode === 'handsFree';
+  }
+
+  private async handleUtterance(text: string, spoken: boolean, note?: string): Promise<void> {
+    const norm = normalize(text);
+    const glimpse = spoken ? this.share.takeGlimpse() : undefined;
+    const id = randomUUID();
+    this.emit('user', text, id);
+
+    if (spoken && END_WORDS.has(norm)) {
+      this.asks.declineAll();
+      this.speaker.cancel();
+      await this.interruptTurn();
+      this.say('Okay, talk to you later.');
+      this.stop(false);
+      return;
+    }
+
+    if (spoken && TEXT_MODE.test(norm)) {
+      this.setReplyMode('text');
+      return;
+    }
+    if (spoken && VOICE_MODE.test(norm)) {
+      this.setReplyMode('voice');
+      this.say("Okay, I'll answer out loud again.");
+      return;
+    }
+
+    if (spoken && SHARE_STOP.test(norm)) {
+      return this.share.stopByVoice();
+    }
+    const shareMatch = spoken ? SHARE_START.exec(norm) : null;
+    if (shareMatch) return this.share.startByVoice(/window|窗口/.test(shareMatch[1] ?? shareMatch[2]) ? 'window' : 'screen');
+
+    if (this.asks.pending) return this.asks.answerInWords(text, spoken);
+
+    if (!spoken && text.startsWith('/')) return this.runSlashCommand(text);
+
+    const modelMatch = MODEL_COMMAND.exec(norm);
+    if (spoken && modelMatch) {
+      const family = (modelMatch[1] ?? modelMatch[2]).replace(/^the /, '');
+      const alias = family === 'default' ? '' : family;
+      try {
+        await this.setModel(alias, alias ? alias[0].toUpperCase() + alias.slice(1) : 'the default model');
+        this.say(alias ? `Okay, I'm now using ${alias}.` : "Okay, I'm back on the default model.");
+      } catch (err) {
+        this.say("Sorry, I couldn't switch models.");
+        this.emit('error', `Couldn't switch model: ${errMessage(err)}`);
+      }
+      return;
+    }
+
+    if (spoken && STOP_WORDS.has(norm)) {
+      this.speaker.cancel();
+      await this.interruptTurn();
+      return;
+    }
+
+    const look = await this.share.look(glimpse);
+
+    if (this.session?.busy && !this.replaces(spoken)) {
+      // Claude is working: add this as a follow-up instead of throwing the work away.
+      // (Say "stop" to interrupt.)
+      this.sendToAgent(this.session, text, id, look, note);
+      this.changed();
+      return;
+    }
+
+    // A new request replaces whatever Claude was saying or doing.
+    this.speaker.cancel();
+    this.chunker = new SpeechChunker();
+    if (this.session?.busy) await this.interruptTurn();
+
+    let session: AgentSession;
+    try {
+      session = await this.ensureSession();
+    } catch (err) {
+      this.fail(`Couldn't start ${this.agent.name}: ${errMessage(err)}`);
+      return;
+    }
+    this.interrupted = false;
+    this.sendToAgent(session, text, id, look, note);
+    this.changed();
+  }
+
+  /** Slash commands go to Claude Code as typed; ones this panel has a control for are handled here. */
+  private async runSlashCommand(text: string): Promise<void> {
+    try {
+      const own = /^\/(model|effort)(?:\s+(\S+))?\s*$/i.exec(text);
+      if (own) {
+        const [, name, arg] = own;
+        const value = arg?.toLowerCase();
+        if (value && name.toLowerCase() === 'model') return await this.setModel(value);
+        if (value === 'auto' || value === 'default') return await this.setEffort('');
+        if (value && EFFORTS.has(value)) return await this.setEffort(value as EffortSetting);
+        this.emit('openMenu', 'model');
+        return;
+      }
+      const local = /^\/(rewind|fork|resume)\s*$/i.exec(text)?.[1].toLowerCase();
+      if ((local === 'rewind' || local === 'fork') && !this.agent.can[local]) throw new Error(`${this.agent.name} can't do that here`);
+      if (local) return void this.emit(local === 'rewind' ? 'openRewind' : local === 'fork' ? 'forkAll' : 'openSessions');
+      const session = await this.ensureSession();
+      this.chosen = true;
+      if (!session.busy) this.chunker = new SpeechChunker();
+      const [, name, request] = /^\/(\S+)\s*([\s\S]*)$/.exec(text) ?? [];
+      const workflow = name && this.agent.can.teams && this.workflow(name);
+      if (workflow) this.tracker.requested(request || text, workflow.track, true);
+      // The command's file is written for Claude, and Copilot doesn't know the personal ones.
+      if (workflow && !this.agent.can.tools) session.send(request || `Let's use the workflow ${name}. Ask me what to work on.`, commandNote(workflow.brief));
+      else session.send(text);
+      this.changed();
+    } catch (err) {
+      this.emit('error', `Couldn't run ${text.split(/\s/)[0]}: ${errMessage(err)}`);
+    }
+  }
+
+  private async interruptTurn(): Promise<void> {
+    this.helpers.stopAll();
+    const session = this.session;
+    if (!session?.busy) return;
+    this.interrupted = true;
+    const ended = new Promise<void>((resolve) => session.once('turnEnd', () => resolve()));
+    await session.interrupt();
+    await Promise.race([ended, sleep(3000)]);
+  }
+
+  /** Answers a permission request, unless it is no longer the one being asked. */
+  answerPermission(id: number, answer: PermissionAnswer): void {
+    this.asks.answerPermission(id, answer);
+  }
+
+  /** Answers the question being asked; undefined skips it and any that follow. */
+  answerQuestion(id: number, answer: string | undefined): void {
+    this.asks.answerQuestion(id, answer);
+  }
+
+  // ---------------------------------------------------------------- session
+
+  private async askQuestions(session: unknown, questions: Question[], signal: AbortSignal): Promise<Answers | undefined> {
+    this.tracker.asked();
+    const answers = await this.asks.askQuestions(session, questions, signal);
+    this.tracker.answered();
+    return answers;
+  }
+
+  private ensureSession(): Promise<AgentSession> {
+    if (this.disposed) return Promise.reject(new Error('the chat was closed'));
+    // Not while something is running: starting again would stop it.
+    if (this.session && this.setupIsOld && !this.session.busy && !this.tasks.some((t) => t.status === 'running')) {
+      this.restarting ??= this.restart().finally(() => (this.restarting = undefined));
+    }
+    if (this.restarting) return this.restarting.then(() => this.ensureSession());
+    if (this.session) return Promise.resolve(this.session);
+    if (this.sessionStarting) return this.sessionStarting;
+
+    // A new session only has the voice instructions if we created it; a resumed one gets a note.
+    this.notifiedMode = this.resumeId ? undefined : 'voice';
+    const options: SessionOptions = {
+      cwd: this.cwd,
+      model: this.config.model || undefined,
+      effort: this.config.effort,
+      permissionMode: this.config.permissionMode,
+      askPermission: (request, signal) => this.asks.askPermission(session, request, signal),
+      askQuestions: (questions, signal) => this.askQuestions(session, questions, signal),
+      board: this.agent.can.tools ? this.tracker : undefined,
+      workflows: this.agent.can.tools ? this.workflowTools : undefined,
+      helpers: this.agent.can.tools ? this.helpers : undefined,
+      resume: this.resumeId,
+    };
+    const session = this.agent.session(options, this.config);
+    // Claude has a tool for this.
+    const blocks = this.agent.can.teams && !this.agent.can.tools ? new StartBlocks((task) => this.helpers.startLater(task)) : undefined;
+    const showText = (delta: string, speak: boolean) => {
+      if (!delta) return;
+      this.emit('assistantText', delta);
+      this.tracker.text(delta);
+      if (!speak) return;
+      for (const s of this.chunker.push(delta)) this.speakReply(s);
+    };
+    session.on('text', (delta, speak) => {
+      if (session === this.session) showText(blocks ? blocks.push(delta) : delta, speak);
+    });
+    session.on('model', (id) => {
+      if (session !== this.session || id === this.runningModel) return;
+      this.runningModel = id;
+      this.metaChanged();
+    });
+    session.on('mode', (permissionMode) => {
+      if (session !== this.session) return;
+      this.config = { ...this.config, permissionMode };
+      this.metaChanged();
+    });
+    session.on('cache', (info) => {
+      if (session === this.session) this.emit('cache', info);
+    });
+    session.on('compacted', () => {
+      this.share.forget();
+      if (this.toldTeam) this.toldTeam = 'unsure'; // the summary may have lost them
+      this.emit('info', 'Older messages were summarized to free up space.');
+    });
+    session.on('cleared', () => {
+      this.share.forget();
+      this.tracker.left();
+      this.toldTeam = '';
+      this.notifiedMode = undefined;
+      this.emit('info', 'Conversation cleared.');
+    });
+    session.on('tool', (call) => {
+      if (session === this.session) this.tracker.toolUsed();
+      this.emit('tool', call);
+    });
+    session.on('toolOutput', (o) => this.emit('toolOutput', o));
+    session.on('toolResult', (r) => this.emit('toolResult', r));
+    session.on('tasks', (tasks) => {
+      // Also the last news from a session that just ended, but not from one that was left.
+      if (session !== this.session && session !== this.tasksOf) return;
+      this.showTasks(session, tasks);
+    });
+    session.on('edited', (file, original) => {
+      if (session !== this.session) return;
+      this.tracker.edited(file, original);
+      this.emit('edited', file, original);
+    });
+    session.on('turnStart', () => {
+      if (session === this.session) this.tracker.turnStarted();
+      this.changed();
+    });
+    session.on('turnEnd', ({ error }) => {
+      if (session !== this.session) return;
+      if (this.interrupted) blocks?.forget();
+      else if (blocks) showText(blocks.end(), true);
+      this.finishSentence();
+      this.tracker.turnEnded(this.interrupted || !!error, this.interrupted ? undefined : error);
+      const shown = this.interrupted ? undefined : error;
+      this.emit('assistantEnd', shown);
+      if (this.helpers.unread) void this.passOnReports(session);
+      if (shown) this.speakReply(`Sorry, something went wrong: ${shown}.`);
+      this.interrupted = false;
+      this.changed();
+      void this.refreshContext(session);
+    });
+    session.on('error', (err) => this.emit('error', `${this.agent.name} session error: ${err.message}`));
+    session.on('closed', () => {
+      if (this.session === session) {
+        this.session = undefined;
+        // If Claude Code exits unexpectedly, the next message picks the same conversation back up.
+        this.resumeId = session.sessionId;
+      }
+      if (session === this.tasksOf) this.helpers.stopAll(); // nobody is left to read their reports
+      this.asks.declineAll(session);
+      this.changed();
+    });
+
+    const gen = this.sessionGen;
+    this.sessionStarting = session.start().then(
+      () => {
+        if (gen !== this.sessionGen) {
+          // Another conversation was picked while this one was starting.
+          session.close();
+          return this.ensureSession();
+        }
+        this.session = session;
+        this.sessionStarting = undefined;
+        void this.refreshContext(session);
+        void this.fetchMeta(session).catch((err) => this.emit('debug', `Couldn't load models: ${errMessage(err)}`));
+        return session;
+      },
+      (err) => {
+        if (gen === this.sessionGen) this.sessionStarting = undefined;
+        throw err;
+      },
+    );
+    return this.sessionStarting;
+  }
+
+  /** The lead ended its turn without waiting for its helpers, so it is told once they are done. */
+  private async passOnReports(session: AgentSession): Promise<void> {
+    const reports = await this.helpers.leftOver();
+    if (!reports || session !== this.session) return;
+    if (!session.busy) this.tracker.turnStarted();
+    session.send('The other agents have reported.', reportNote(reports));
+    this.changed();
+  }
+
+  /** Reads out what is left of the reply. */
+  private finishSentence(): void {
+    for (const s of this.chunker.flush()) this.speakReply(s);
+  }
+
+  private speakReply(sentence: string): void {
+    // Talking over Claude: the rest of the reply stays on screen only.
+    if (this.interrupted) return;
+    if (this.active && this.replyMode === 'voice' && !this.listener.tapping) this.speaker.enqueue(sentence);
+  }
+
+  // ---------------------------------------------------------------- misc
+
+  private fail(message: string): void {
+    this.emit('error', message);
+    this.stop();
+  }
+
+  private changed(): void {
+    this.listener.wake();
+    const s = this.state;
+    if (s !== this.lastState) {
+      this.lastState = s;
+      this.emit('state', s);
+    }
+  }
+}
