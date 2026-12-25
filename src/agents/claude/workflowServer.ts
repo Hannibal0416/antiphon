@@ -55,9 +55,9 @@ export function workflowServer(sdk: Sdk, t: WorkflowTools): McpSdkServerConfigWi
       ),
       sdk.tool(
         'use',
-        'Switches the conversation to a workflow, once the user agreed. An empty name goes back to a regular chat.',
-        { name: z.string() },
-        ({ name }) => answer(() => t.use(name)),
+        'Switches the conversation to a workflow, once the user agreed. An empty name goes back to a regular chat. If the user has Auto on, it counts only for this request.',
+        { name: z.string(), request: z.string().optional().describe('What the user asked for, in a sentence or two') },
+        ({ name, request }) => answer(() => t.use(name, request)),
       ),
     ],
   });

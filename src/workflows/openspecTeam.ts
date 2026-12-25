@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { loadedPlugins, type Places } from '../library/store';
 import type { TeamItem } from './api';
-import type { Team } from './teamChoice';
+import type { Lead } from './teamChoice';
 import { DOES_IT_FIT, ON_THE_BOARD, PLAN_FIRST } from './brief';
 import { TEAM_PLUGIN } from './teamKeys';
 
@@ -20,7 +20,7 @@ const STEPS = [
 const ID = `plugin:${TEAM_PLUGIN}`;
 
 /** The team of the plugin openspec-agent-teams, if it is loaded. In a terminal it is started with /opsx-team. */
-export function openspecTeam(places: Places, track: boolean): (TeamItem & Team) | undefined {
+export function openspecTeam(places: Places, track: boolean): (TeamItem & Lead) | undefined {
   const plugin = loadedPlugins(places).find((p) => p.name === TEAM_PLUGIN);
   const dir = plugin && path.resolve(plugin.dir);
   if (!dir || !fs.existsSync(skillFile(dir))) return undefined;

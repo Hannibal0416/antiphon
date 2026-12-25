@@ -60,6 +60,26 @@ main {
 
 .hint { color: var(--vscode-descriptionForeground); line-height: 1.5; }
 
+/* Back to the latest message, above whatever comes below the transcript. */
+#toEndPlace { position: relative; flex: none; height: 0; }
+#toEnd {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  width: 32px;
+  height: 32px;
+  padding: 7px;
+  transform: translateX(-50%);
+  border: 1px solid var(--vscode-focusBorder);
+  border-radius: 50%;
+  color: var(--vscode-foreground);
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgb(0 0 0 / 0.36));
+}
+#toEnd:hover { background: linear-gradient(var(--vscode-list-hoverBackground), var(--vscode-list-hoverBackground)), var(--vscode-editorWidget-background, var(--vscode-editor-background)); }
+#toEnd svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+#toEnd.news::after { content: ''; position: absolute; top: -2px; right: -2px; width: 10px; height: 10px; border-radius: 50%; background: var(--vscode-charts-orange, #db6d28); }
+
 .msg {
   margin: 0 0 14px;
   line-height: 1.5;

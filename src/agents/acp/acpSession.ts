@@ -1,9 +1,10 @@
 import { EventEmitter } from 'node:events';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { askTool } from '../../assistants/askTool';
 import type { AgentCommand, AgentModel, AgentSession, RewindResult, SessionEvents, SessionOptions } from '../common/agent';
 import type { Picture } from '../../screen/screenShare';
-import type { ContextInfo, EffortSetting, PermissionSetting } from '../../types';
+import type { ContextInfo, EffortSetting, PermissionSetting, ToolCall } from '../../types';
 import { errMessage } from '../../util';
 import { Connection, RpcError, unknownMethod, type Command } from './connection';
 import { formQuestions } from './form';
@@ -11,6 +12,7 @@ import { rememberHelper } from '../common/helperSessions';
 import type { Choice, ConfigOption, Content, FormParams, PermissionParams, ToolInfo, Update } from './protocol';
 import { Subagents, type SubagentRules } from './subagents';
 import { commandOf, diffLines, filesOf, outputText, permissionRequest, toolCall } from './toolInfo';
+import { ToolServer } from './toolServer';
 
 /** What differs between the agents that speak this protocol. */
 export interface Profile {
@@ -36,6 +38,8 @@ export interface Profile {
   noAlways?: boolean;
   /** Its titles don't show which conversations were those of helpers. */
   ownTitles?: boolean;
+  /** The tool of an MCP server that it calls. Without this, it asks the user before it uses one of ours. */
+  mcpTool?(t: ToolInfo): { server: unknown; tool: unknown; input: unknown } | undefined;
   /** Its own files, which are not part of the user's work. */
   home: string;
   subagents: SubagentRules;
@@ -114,6 +118,7 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
   /** Something was refused because of read-only mode, and nothing was said since. */
   private refused = false;
   used = false;
+  private tools: ToolServer | undefined;
 
   constructor(
     private readonly opts: SessionOptions,
@@ -129,6 +134,10 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     return this.isBusy;
   }
 
+  get askTool(): string | undefined {
+    return this.tools?.known ? `the tool \`ask\` of the MCP server \`${this.tools.name}\`` : undefined;
+  }
+
   /** Without a message nothing is saved, so there is nothing to continue. */
   get sessionId(): string | undefined {
     return this.used || this.opts.resume ? this.id : undefined;
@@ -139,7 +148,8 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     try {
       await this.connection.open(this.profile.command, cwd);
       await this.connection.request('initialize', hello(this.profile));
-      const place = { cwd, mcpServers: [] };
+      if (this.opts.assistants) this.tools = new ToolServer([askTool(this.opts.assistants)]);
+      const place = { cwd, mcpServers: this.tools ? [await this.tools.open()] : [] };
       this.loading = true;
       this.id = resume ?? '';
       const s = await this.connection.request<{ sessionId?: string; configOptions?: ConfigOption[] }>(
@@ -157,6 +167,7 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
       await this.applyMode(this.mode);
       if (this.mode !== asked) setImmediate(() => this.emit('mode', this.mode));
     } catch (err) {
+      this.tools?.close();
       void this.connection.close();
       throw explain(err, this.profile);
     }
@@ -256,11 +267,13 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
   closeAndWait(): Promise<void> {
     if (this.connectionOpen) void this.interrupt();
     this.connectionOpen = false;
+    this.tools?.close();
     return this.connection.close();
   }
 
   private ended(): void {
     this.connectionOpen = false;
+    this.tools?.close();
     this.life.abort();
     this.turn?.abort();
     // Requests that were waiting have just failed; their turn ends first.
@@ -301,7 +314,7 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
         if (u.kind === 'edit' || u.kind === 'delete' || u.kind === 'move') this.before.set(u.toolCallId, contents(this.ownFiles(u)));
         if (!this.interrupted) this.subagents.called(u, subagent);
         if (subagent) this.nested.add(u.toolCallId);
-        else this.emit('tool', toolCall(u));
+        else this.emit('tool', this.question(u) ?? toolCall(u));
         if (u.status === 'completed' || u.status === 'failed') this.toolEnded(this.calls.get(u.toolCallId)!);
         return;
       }
@@ -405,8 +418,17 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
    * "Don't ask again" is remembered here and never passed on: the agent would
    * stop asking, also after a switch to read-only.
    */
+  /** A call of our own tool, for the transcript. Its server has a name that nobody else knows, so nothing else can look like it. */
+  private question(t: ToolInfo): ToolCall | undefined {
+    const c = this.tools && this.profile.mcpTool?.(t);
+    if (!c || c.server !== this.tools?.name || c.tool !== 'ask') return undefined;
+    const { assistant, question } = (c.input ?? {}) as Record<string, unknown>;
+    return { id: t.toolCallId, name: 'Ask an assistant', summary: `${assistant}: ${question}`, title: '' };
+  }
+
   private async permitted({ sessionId, toolCall: asked, options }: PermissionParams): Promise<boolean> {
     const call = this.calls.get(asked.toolCallId);
+    if (this.question(asked)) return true; // an assistant only looks and answers
     const kind = asked.kind ?? call?.kind ?? 'other';
     if (this.mode === 'readOnly' && !LOOKING.has(kind)) {
       this.refused = true;

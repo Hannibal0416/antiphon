@@ -48,7 +48,7 @@ export function accountOf(json: string, { key, token = false, planAllowed = PLAN
 export const claude: CodingAgent = {
   id: 'claude',
   name: 'Claude',
-  can: { pictures: true, teams: true, tools: true, rewind: true, fork: true, background: true, stopTasks: true, claudePanel: true },
+  can: { pictures: true, teams: true, tools: true, rewind: true, fork: true, background: true, stopTasks: true, claudePanel: true, compactAt: true },
   leads: CLAUDE_LEADS,
   session: (options, config) =>
     new ClaudeSession({

@@ -1,0 +1,63 @@
+schema_version: "1.0"
+workflow:
+  id: suggest-features
+  description: Brainstorms what to build next. Several agents look for ideas, the ideas are checked against the code, and the one you choose is written up. Changes no code.
+  track_on_board: true
+provides:
+  agents:
+    - name: idea-finder
+      file: agents/idea-finder.md
+      description: Finds ideas for features from one point of view
+    - name: idea-checker
+      file: agents/idea-checker.md
+      description: Checks ideas against the code and ranks them
+    - name: feature-writer
+      file: agents/feature-writer.md
+      description: Writes up the chosen idea in one page
+lead:
+  instructions: |-
+    This is for finding out what to build, not for building it. Nobody changes code, tests or settings, commits, or posts anything. Only the last step writes a file.
+
+    First find out what the user is after: for whom the new feature should be, what bothers them today, and what is not wanted, such as a new service or weeks of work. Look into the project first, then ask only what it doesn't answer: at most three questions, one at a time, each with your suggestion. If they have no wish, take the people who use the project today and go on. If they bring ideas of their own, give them to the idea-checker together with the others.
+
+    If the user knows already what they want to have built, say that they don't need this, and suggest a workflow that builds features, if they have one.
+
+    At the end, name the file and list the other good ideas in a line each, so that they aren't lost. Say how to go on: start a workflow that builds features, such as `spec-driven`, and ask it to build what is in that file.
+steps:
+  - id: understand
+    title: Understand the project
+    agents:
+      - agent: Explore
+        task: "Report in at most 40 lines, with the files: what the project does and for whom, the features it has, how its main parts fit together, and what it says itself about plans, limits and open problems, such as a roadmap, a changelog or notes for later. Suggest nothing yet."
+  - id: ideas
+    title: Collect ideas
+    instructions: |-
+      Give each of them the whole report on the project and what the user is after, and don't tell one what the others look at. More ideas are better than safe ones here; they are checked in the next step.
+
+      If this step comes again, pass on what the user said about the first ideas, and ask for new ones.
+    agents:
+      - agent: idea-finder
+        task: "Your point of view: the people who use it. Go through what they do from start to end. Where do they wait, repeat themselves, get lost, or need something else besides this?"
+      - agent: idea-finder
+        task: "Your point of view: what is there already. Which parts could do much more with little work, which would be worth more together, and what was begun or noted down but never finished?"
+      - agent: idea-finder
+        task: "Your point of view: a fresh look. What would someone expect who comes from a similar product, what would make a newcomer stay, and what would nobody expect but tell their friends about?"
+  - id: check
+    title: Check the ideas
+    instructions: Pass on all ideas word for word, also those of the user.
+    agents:
+      - agent: idea-checker
+        task: Put ideas together that mean the same, check each against the code, and choose the best, at most five.
+  - id: choose
+    type: gate
+    title: You choose
+    message: Show the ideas that were chosen, each with what it brings, the work and the risk, and say which one you would take and why. Ask which one should be written up. Their choice is the yes. They can also change an idea or put two together. If they want none of them, ask what was missing.
+    repeat:
+      from: ideas
+      max_rounds: 2
+  - id: write
+    title: Write it up
+    instructions: Pass on the chosen idea with all that was found out about it, and what the user said when they chose.
+    agents:
+      - agent: feature-writer
+        task: Write up the chosen idea in `antiphon/ideas/<name>.md`, with a short name such as `discount-codes`.

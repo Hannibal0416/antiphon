@@ -1,8 +1,9 @@
 import type { AgentInfo } from '../../library/api';
-import type { Draft, SavedWorkflow, TeamSettings, Workflow } from '../../workflows/api';
+import type { AskChoice, AskPlace, Draft, PackageView, ReadyWorkflow, SavedWorkflow, TeamSettings, Workflow } from '../../workflows/api';
 import { leadBrief } from '../../workflows/brief';
 import { cleanWorkflow, emptyWorkflow, findErrors, freeName, missingAgents } from '../../workflows/edit';
 import type { TeamScope } from '../../workflows/teamKeys';
+import { channelName, MESSENGERS } from '../../messengers/api';
 import { openspecCopy } from '../../workflows/openspecCopy';
 import { button, make } from '../elements';
 import { chatBox } from './chatBox';
@@ -12,7 +13,9 @@ import { more } from './split';
 import { closeMember, drawFlow, drawLoops, putAt, type BuilderHost } from './workflows/builder';
 import { createPalette } from './workflows/palette';
 import { loadSignedIn } from './otherAgents';
-import { field, select, textInput, trackToggle } from './workflows/parts';
+import { field, select, textInput, limitField, limitText, trackToggle } from './workflows/parts';
+import type { Connected } from './messengers';
+import { askError, askFields, askProjectFields, askText, forgetMessengers } from './workflows/askFields';
 import { drawImport, type Importing } from './workflows/importView';
 import { askRequest } from './workflows/runDialog';
 import { runs, showRuns } from './runsPage';
@@ -75,12 +78,17 @@ let saved: SavedWorkflow[] = [];
 let dirs = { projectDir: '', userDir: '' };
 let agents: AgentInfo[] | undefined;
 let teams: TeamSettings[] = [];
+let ready: ReadyWorkflow[] = [];
 let teamTrack = true;
+/** Where the project's workflows ask the user outside VS Code, and what single ones do instead, by their names. */
+let asking: { connected: Connected; project?: AskPlace; places: Record<string, NonNullable<AskChoice>> } = { connected: {}, places: {} };
+/** The place of the project while it is changed and not saved. */
+let askEdit: { ask: AskPlace | undefined; checked?: boolean } | undefined;
 let scope: TeamScope = 'user';
 let opened: Open[] = [];
 /** view and builder show `current`; team and teamSettings the one of the plugin. */
 let importing: Importing | undefined;
-let view: 'all' | 'new' | 'import' | 'view' | 'builder' | 'team' | 'teamSettings' = 'all';
+let view: 'all' | 'new' | 'import' | 'asking' | 'view' | 'builder' | 'team' | 'teamSettings' = 'all';
 let current: Open | undefined;
 /** Parts of the builder that change while typing, without drawing the fields again. */
 let status = make('div', '');
@@ -94,6 +102,11 @@ export const workflowsPage: Page = {
   title: 'Workflows',
   about: 'A workflow is a team of agents that works step by step. To use one, choose it with the people icon in the Antiphon panel.',
   add: { label: 'New workflow', run: () => go('new') },
+  actions: [
+    { key: 'all', label: 'All workflows', run: () => go('all') },
+    { key: 'import', label: 'Import…', run: () => void readPackage() },
+    { key: 'asking', label: 'Where to ask me', run: () => go('asking') },
+  ],
   open(el) {
     root = el;
     side.setAttribute('aria-label', 'Workflows');
@@ -109,6 +122,15 @@ export const workflowsPage: Page = {
     openWanted();
   },
   changed(topic) {
+    // A messenger may be connected now, or no longer.
+    if (topic === 'inbox') {
+      const was = JSON.stringify(asking.connected);
+      void loadAsking().then(() => {
+        if (JSON.stringify(asking.connected) === was) return;
+        forgetMessengers();
+        if (!main.contains(document.activeElement)) draw();
+      }, () => {});
+    }
     // The number of runs is on a button.
     if (topic === 'runs') void runs.load().then(() => view === 'view' && !main.contains(document.activeElement) && draw(), () => {});
     if (topic === 'workflows') void attempt('Could not load the workflows', loadWorkflows);
@@ -127,7 +149,7 @@ function openWanted(): void {
 }
 
 async function load(): Promise<void> {
-  await together(loadWorkflows(true), loadAgents(), loadSignedIn(), loadTeams(), runs.load());
+  await together(loadWorkflows(true), loadAgents(), loadSignedIn(), loadTeams(), loadReady(), runs.load());
   draw();
   openWanted();
 }
@@ -139,7 +161,7 @@ async function together(...work: Promise<void>[]): Promise<void> {
 }
 
 async function loadWorkflows(first = false): Promise<void> {
-  const list = await call('workflows.list');
+  const [list] = await Promise.all([call('workflows.list'), loadAsking()]);
   saved = list.workflows;
   dirs = list;
   if (first) opened = (list.drafts ?? []).flatMap((d) => restore(d) ?? []);
@@ -157,6 +179,10 @@ async function loadWorkflows(first = false): Promise<void> {
   } else draw();
 }
 
+async function loadAsking(): Promise<void> {
+  asking = await call('workflows.asking');
+}
+
 async function loadAgents(): Promise<void> {
   // Until there is a list, or without one, the built-in agents can still be used.
   agents = (await call('agents.list')).agents;
@@ -168,21 +194,30 @@ async function loadTeams(): Promise<void> {
   if ((view === 'team' || view === 'teamSettings') && !teams.length) view = 'all';
 }
 
+async function loadReady(): Promise<void> {
+  ready = await call('workflows.ready');
+}
+
 function restore(d: Draft): Open | undefined {
   const workflow = cleanWorkflow(d.workflow);
-  return workflow && { ...d, workflow };
+  // Kept from when there was only Slack.
+  const ask = d.ask && d.ask !== 'off' ? { ...d.ask, on: d.ask.on ?? 'slack' } : d.ask;
+  return workflow && { ...d, workflow, ask };
 }
 
 const find = (file: string) => saved.find((w) => w.file === file);
 /** Without the parts that belong to the file, so that two can be compared. */
 const plain = (w: Workflow): Workflow => cleanWorkflow(w)!;
 const same = (a: Workflow, b: Workflow) => JSON.stringify(plain(a)) === JSON.stringify(plain(b));
-const fromFile = (w: SavedWorkflow): Open => ({ file: w.file, source: w.source, workflow: plain(w), base: plain(w) });
+const fromFile = (w: SavedWorkflow): Open => ({ file: w.file, source: w.source, workflow: plain(w), base: plain(w), ask: asking.places[w.name] });
+const askKey = (a: AskChoice) => (a && a !== 'off' ? `${a.on} ${a.channel} ${a.person} ${!!a.aloud}` : a);
+const sameAsk = (a: AskChoice, b: AskChoice) => askKey(a) === askKey(b);
 
 function isChanged(o: Open): boolean {
   if (!o.base || !same(o.workflow, o.base)) return true;
   const now = o.file && find(o.file);
-  return !!now && now.source !== o.source;
+  if (!now) return !o.file && !!o.ask;
+  return now.source !== o.source || !sameAsk(o.ask, asking.places[now.name]);
 }
 
 function openSaved(w: SavedWorkflow): Open {
@@ -212,7 +247,7 @@ function show(o: Open): void {
   draw();
 }
 
-function go(to: 'all' | 'new' | 'import' | 'team' | 'teamSettings'): void {
+function go(to: 'all' | 'new' | 'import' | 'asking' | 'team' | 'teamSettings'): void {
   leave();
   view = to;
   main.scrollTop = 0;
@@ -247,7 +282,7 @@ function change(w: Workflow, redraw = true): void {
 function keepDrafts(): void {
   clearTimeout(keepTimer);
   keepTimer = window.setTimeout(() => {
-    const drafts = opened.filter(isChanged).map(({ file, source, workflow, base }) => ({ file, source, workflow, base }));
+    const drafts = opened.filter(isChanged).map(({ file, source, workflow, base, ask }) => ({ file, source, workflow, base, ask }));
     call('workflows.keepDrafts', { drafts }).catch((err: unknown) => showProblem('Could not keep the changes that are not saved', err));
   }, KEEP_AFTER_MS);
 }
@@ -271,8 +306,9 @@ function draw(): void {
   const [team] = teams;
   if (view === 'builder' && current) drawBuilder(current);
   else if (view === 'view' && current?.file) drawCurrent(current, find(current.file)!);
-  else if (view === 'team' && team) main.replaceChildren(...drawView(...pictured(teamViewOf(team)), teamTools(team), [make('p', 'hint', USE_IT), ...savedIn(team, openFile)], trackToggle(teamTrack, (on) => void setTeamTrack(on))));
+  else if (view === 'team' && team) main.replaceChildren(...drawView(...pictured(teamViewOf(team)), teamTools(team), [make('p', 'hint', USE_IT), ...savedIn(team, openFile)], trackToggle(teamTrack, (on) => void setTeamTrack(on)), askText(undefined, asking.project)));
   else if (view === 'teamSettings' && team) main.replaceChildren(...drawTeam(team, teamHost(team)));
+  else if (view === 'asking') main.replaceChildren(...drawAsking());
   else if (view === 'import' && importing) {
     const i = importing;
     main.replaceChildren(...drawImport(i, { draw, run: () => void runImport(i), cancel: () => go('all') }));
@@ -331,14 +367,12 @@ function drawSide(): void {
     if (about) b.append(make('span', 'dim', about));
     return b;
   };
-  const bring = button('Import…', 'secondary newWorkflow', () => void readPackage());
-  bring.dataset.key = 'import';
   // Drawn again while typing, which must not take the focus away from the list either.
   const focused = side.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key : undefined;
-  side.replaceChildren();
   const list = everyWorkflow();
-  if (list.length) side.append(entry('all', 'All workflows', '', view === 'all', () => go('all')), ...list.map((w) => entry(w.key, w.name, w.changed ? 'Not saved' : w.about, w.shown, w.open)));
-  side.append(bring);
+  side.replaceChildren(...list.map((w) => entry(w.key, w.name, w.changed ? 'Not saved' : w.about, w.shown, w.open)));
+  side.hidden = !list.length;
+  root.classList.toggle('noSide', side.hidden);
   if (focused) side.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus();
 }
 
@@ -356,16 +390,30 @@ function overview(): HTMLElement[] {
     b.append(make('strong', '', w.name || 'No name yet'), make('span', 'dim', w.about), make('span', 'from dim', w.changed ? `${w.from} · Not saved` : w.from));
     cards.append(b);
   }
-  return [
-    cards,
-  ];
+  return [cards, ...readyMade()];
+}
+
+/** Those that come with the extension. A click shows what is in it first. */
+function readyMade(): HTMLElement[] {
+  if (!ready.length) return [];
+  const cards = make('div', 'templates');
+  for (const r of ready) {
+    const b = button('', 'template box', () => void preview(() => call('workflows.readReady', { id: r.id }), true));
+    b.dataset.key = `ready.${r.id}`;
+    b.append(make('strong', '', r.id), make('span', 'dim', r.description), make('span', 'from dim', r.steps.join(' → ')));
+    cards.append(b);
+  }
+  return [make('h3', '', 'Ready-made'), make('p', 'hint', 'Teams that work as they are. Add one, and change it as you like.'), cards];
 }
 
 /** Lets the user choose a folder, and shows what is in it before anything is saved. */
-async function readPackage(): Promise<void> {
-  const found = await attempt('Could not import the workflow', () => call('workflows.readPackage'));
+const readPackage = () => preview(() => call('workflows.readPackage'));
+
+async function preview(read: () => Promise<PackageView | undefined>, ready = false): Promise<void> {
+  const found = await attempt('Could not import the workflow', read);
   if (!found) return;
-  importing = { view: found, name: found.workflow.name, source: 'project' };
+  const { name } = found.workflow;
+  importing = { view: found, name: ready ? freeName(name, names()) : name, source: 'project', ready };
   go('import');
 }
 
@@ -381,6 +429,7 @@ async function runImport(i: Importing): Promise<void> {
 function newWorkflow(): HTMLElement[] {
   const parts = [make('h2', '', 'New workflow'), make('p', 'hint', 'Answer four short questions, or describe it in the chat.'), wizard.view()];
   if (!wizard.first) return parts;
+  parts.splice(1, 0, ...readyMade(), ...(ready.length ? [make('h3', '', 'Make your own')] : []));
   const empty = tool('Start with an empty one in the editor', 'secondary', () => openNew(emptyWorkflow(), 'project', true));
   const about = 'The agent you talk to asks what it needs to know and makes the workflow with you, also with new sub-agents if it needs them.';
   const other = make('section', 'otherWays');
@@ -419,7 +468,7 @@ function drawCurrent(o: Open, now: SavedWorkflow): void {
     tool('Delete', 'secondary', () => void remove(o, now)),
     ]),
   ];
-  main.replaceChildren(...drawView(...pictured(viewOf(now, agents)), buttons, notesFor(o), trackToggle(now.track, (on) => void setTrack(o, on))), briefOf());
+  main.replaceChildren(...drawView(...pictured(viewOf(now, agents)), buttons, notesFor(o), trackToggle(now.track, (on) => void setTrack(o, on)), [askText(o.ask, asking.project), limitText(now.compactAt)].filter(Boolean).join(' ')), briefOf());
 }
 
 /** Saved at once, without the editor. */
@@ -475,12 +524,83 @@ function drawBuilder(o: Open): void {
     field('Description', textInput('description', o.workflow.description, 'What this team is for', (v) => change({ ...o.workflow, description: v }, false))),
   );
   const track = trackToggle(o.workflow.track, (v) => change({ ...o.workflow, track: v }, false));
+  const limit = limitField(o.workflow.compactAt, (v) => change({ ...o.workflow, compactAt: v }, false));
+  const ask = askFields({
+    ask: o.ask,
+    connected: asking.connected,
+    project: asking.project,
+    usual: usualPlace(),
+    change(place) {
+      o.ask = place;
+      change(o.workflow);
+    },
+    draw: () => view === 'builder' && current === o && draw(),
+  });
   status = make('div', 'status');
   flow = drawFlow(host);
-  main.replaceChildren(status, about, track, flow, briefOf());
+  main.replaceChildren(status, about, track, limit, ask, flow, briefOf());
   drawStatus();
   drawLoops(flow, o.workflow);
   flow.querySelectorAll('.card').forEach((c) => sizes?.observe(c));
+}
+
+const usualPlace = (): AskPlace | undefined => asking.project ?? Object.values(asking.places).find((x) => x !== 'off');
+
+/** Where all workflows of the project ask outside VS Code. */
+function drawAsking(): HTMLElement[] {
+  const ask = askEdit ? askEdit.ask : asking.project;
+  const changed = !sameAsk(ask, asking.project);
+  const bar = make('div', 'toolbar');
+  bar.append(tool('Save', '', () => void saveAsking(), !changed));
+  if (changed) {
+    bar.append(tool('Cancel', 'secondary', () => {
+      askEdit = undefined;
+      draw();
+    }), make('span', 'dim', 'Not saved'));
+  }
+  const parts: HTMLElement[] = [make('h2', '', 'Where to ask me')];
+  const error = askEdit?.checked && askError(ask);
+  if (error) {
+    const note = make('p', 'note error', error);
+    note.setAttribute('role', 'alert');
+    parts.push(note);
+  }
+  parts.push(askProjectFields({
+    ask, connected: asking.connected, usual: usualPlace(),
+    change(to) {
+      askEdit = { ask: to };
+      draw();
+    },
+    draw: () => view === 'asking' && draw(),
+  }), bar);
+  const others = saved.flatMap((w) => {
+    const own = asking.places[w.name];
+    return own ? [make('li', '', `/${w.name}: ${own === 'off' ? 'only in VS Code' : `${own.personName} in ${channelName(own.on, own.name)} on ${MESSENGERS[own.on]}`}`)] : [];
+  });
+  if (others.length) {
+    const list = make('ul', '');
+    list.append(...others);
+    parts.push(make('h3', '', 'Workflows with a choice of their own'), list);
+  }
+  return parts;
+}
+
+async function saveAsking(): Promise<void> {
+  if (!askEdit) return;
+  const { ask } = askEdit;
+  askEdit.checked = true;
+  if (!askError(ask)) {
+    const done = await attempt('Could not save the channel', async () => {
+      await call('workflows.askProject', { ask });
+      return true;
+    });
+    if (done) {
+      asking.project = ask;
+      // Something may have been changed meanwhile.
+      if (askEdit?.ask === ask) askEdit = undefined;
+    }
+  }
+  draw();
 }
 
 function drawBrief(): void {
@@ -507,11 +627,13 @@ function drawStatus(): void {
   drawBrief();
 }
 
+const errorsOf = (o: Open): string[] => [...findErrors(o.workflow), askError(o.ask) ?? []].flat();
+
 /** What to know, or to fix before saving. */
 function notesFor(o: Open): HTMLElement[] {
   const now = o.file ? find(o.file) : undefined;
   const notes: HTMLElement[] = [];
-  const errors = o.checked ? findErrors(o.workflow) : [];
+  const errors = o.checked ? errorsOf(o) : [];
   if (errors.length) {
     const list = make('ul', 'note error');
     list.setAttribute('role', 'alert');
@@ -533,7 +655,7 @@ const confirm = (message: string, detail: string, action: string) => call('hub.c
 /** False if it was not saved. */
 async function save(o: Open): Promise<boolean> {
   o.checked = true;
-  if (findErrors(o.workflow).length) {
+  if (errorsOf(o).length) {
     drawStatus();
     main.scrollTop = 0;
     return false;
@@ -543,10 +665,12 @@ async function save(o: Open): Promise<boolean> {
     const now = o.file ? (await call('workflows.list')).workflows.find((w) => w.file === o.file) : undefined;
     const theirs = now && (now.editedByHand ? 'was changed by hand' : o.base && !same(now, o.base) ? 'was changed somewhere else' : '');
     if (theirs && !(await confirm(`Replace the file of /${now.name}?`, `It ${theirs}. Saving replaces those changes.`, 'Replace'))) return false;
-    const sent = o.workflow;
-    const result = await call('workflows.save', { file: o.file, source: o.source, workflow: plain(sent) });
+    const { workflow: sent, ask } = o;
+    const result = await call('workflows.save', { file: o.file, source: o.source, workflow: plain(sent), ask });
+    const { [now?.name ?? '']: _, ...places } = asking.places;
+    asking.places = ask ? { ...places, [result.name]: ask } : places;
     saved = [...saved.filter((w) => w.file !== o.file && w.file !== result.file), result].sort((a, b) => a.name.localeCompare(b.name));
-    const typedMeanwhile = o.workflow !== sent ? { workflow: o.workflow } : {};
+    const typedMeanwhile = { ...(o.workflow !== sent && { workflow: o.workflow }), ...(o.ask !== ask && { ask: o.ask }) };
     Object.assign(o, fromFile(result), { checked: false, editing: false }, typedMeanwhile);
     return true;
   });
@@ -558,7 +682,7 @@ async function save(o: Open): Promise<boolean> {
 
 async function run(o: Open): Promise<void> {
   o.checked = true;
-  if (findErrors(o.workflow).length) {
+  if (errorsOf(o).length) {
     drawStatus();
     main.scrollTop = 0;
     return;

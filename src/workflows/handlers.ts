@@ -7,8 +7,11 @@ import { installedPlugins } from '../agents/claude/plugins';
 import type { HubContext } from '../hub/context';
 import type { Handlers } from '../hub/messages';
 import type { Draft, WorkflowsApi } from './api';
+import { allPlaces, ASK_PROJECT, cleanChoice, cleanPlace, keepPlace, projectPlace } from './askPlaces';
+import { connectedOf } from '../messengers/handlers';
 import { workflowRequest } from './helper';
 import { importPackage, packWorkflow, readPackage, viewPackage, writePackage, type Package } from './package';
+import { listReady, readReady } from './ready';
 import { listWorkflows, ownWorkflow, saveWorkflow } from './store';
 import { readTeam, setTeamValue } from './team';
 import { SCOPES, TEAM_PLUGIN } from './teamKeys';
@@ -38,8 +41,15 @@ export function workflowsHandlers(ctx: HubContext, home = os.homedir()): Handler
     'workflows.keepDrafts': ({ drafts }) => ctx.remember(DRAFTS, drafts),
     'workflows.save': (p) => {
       const saved = saveWorkflow(places(), p);
+      keepPlace(ctx, saved.name, cleanChoice(p.ask), p.file && path.basename(p.file, '.md'));
       changed();
       return saved;
+    },
+    'workflows.asking': async () => ({ connected: await connectedOf(ctx.messengers), project: projectPlace(ctx), places: allPlaces(ctx) }),
+    'workflows.askProject': ({ ask }) => {
+      const place = cleanPlace(ask);
+      if (ask && !place) throw new Error('choose a channel and who answers');
+      ctx.remember(ASK_PROJECT, place);
     },
     'workflows.export': async ({ file }) => {
       const w = ownWorkflow(places(), file);
@@ -63,10 +73,16 @@ export function workflowsHandlers(ctx: HubContext, home = os.homedir()): Handler
       read = readPackage(from.fsPath);
       return viewPackage(places(), read);
     },
+    'workflows.ready': () => listReady(),
+    'workflows.readReady': ({ id }) => {
+      read = readReady(id);
+      return viewPackage(places(), read);
+    },
     'workflows.import': (p) => {
       if (!read) throw new Error('choose the workflow again');
       const saved = importPackage(places(), read, p);
       read = undefined;
+      keepPlace(ctx, saved.name, undefined); // of one that had this name before
       changed();
       ctx.changed('agents');
       return saved;
@@ -80,6 +96,7 @@ export function workflowsHandlers(ctx: HubContext, home = os.homedir()): Handler
     'workflows.delete': async ({ file }) => {
       const found = ownWorkflow(places(), file);
       await vscode.workspace.fs.delete(vscode.Uri.file(found.file), { useTrash: true });
+      keepPlace(ctx, found.name, undefined);
       changed();
       return true;
     },

@@ -43,6 +43,10 @@ function profile(config: VoiceConfig): Profile {
     noise: /^$/,
     noAlways: true,
     ownTitles: true,
+    mcpTool: ({ name, rawInput }) => {
+      if (name !== 'call_mcp_tool' || typeof rawInput !== 'object') return undefined;
+      return { server: rawInput.ServerName, tool: rawInput.ToolName, input: rawInput.Arguments };
+    },
     home: path.join(os.homedir(), '.gemini'),
     subagents: antigravitySubagents,
   };
@@ -66,7 +70,7 @@ async function account(config: VoiceConfig): Promise<Account> {
 export const antigravity: CodingAgent = {
   id: 'antigravity',
   name: 'Antigravity',
-  can: { pictures: true, teams: true, tools: false, rewind: false, fork: false, background: false, stopTasks: false, claudePanel: false },
+  can: { pictures: true, teams: true, tools: false, rewind: false, fork: false, background: false, stopTasks: false, claudePanel: false, compactAt: false },
   leads: ANTIGRAVITY_LEADS,
   session: (options, config) => new AcpSession(options, profile(config)),
   saved: (config) => acpConversations(profile(config)),

@@ -43,9 +43,9 @@ h3 { font-size: 1em; font-weight: 600; }
 
 main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 #heading { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 14px 20px 12px; border-bottom: 1px solid var(--line); }
-#heading > div { min-width: 0; }
+#heading > div:first-child { min-width: 0; }
 #heading .hint { max-width: 760px; margin-top: 2px; }
-#heading .add { flex: none; }
+#heading .actions { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 #problem {
   display: flex; flex: none; align-items: flex-start; justify-content: space-between; gap: 8px; margin: 8px 16px 0; padding: 6px 10px; border-radius: 4px;
   border: 1px solid var(--vscode-inputValidation-errorBorder, #be1100); background: var(--vscode-inputValidation-errorBackground, rgba(190, 17, 0, 0.2));
@@ -189,6 +189,7 @@ button.link:hover { text-decoration: underline; background: none; }
   .split > .detail { padding: 14px 14px 28px; }
 }
 @media (max-width: 620px) {
+  #heading { flex-direction: column; align-items: flex-start; }
   .split { flex-direction: column; }
   .split > .side { width: auto; max-height: 36%; border-right: 0; border-bottom: 1px solid var(--line); }
 }

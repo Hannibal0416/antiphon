@@ -31,6 +31,7 @@ export const AGENT_FIELDS: Field[] = [
   { label: 'MCP servers', text: 'mcpServers:\n  - github', replace: 'github' },
   { label: 'Memory between conversations', text: 'memory: project', replace: 'project' },
   { label: 'Most turns it may take', text: 'maxTurns: 20', replace: '20' },
+  { label: 'Summarize its conversation at (tokens, 100000 or more)', text: 'autoCompactWindow: 100000', replace: '100000' },
   { label: 'Work in its own git worktree', text: 'isolation: worktree' },
   { label: 'Work in the background', text: 'background: true' },
 ];

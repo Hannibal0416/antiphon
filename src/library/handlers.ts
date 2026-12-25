@@ -13,7 +13,7 @@ import { addHook, hookPlaces, hooksFile, listHooks, removeHook } from './hooks';
 import { agentFolders, homeOf, howToWrite } from './homes';
 import { folders, newDir, newSources, type Kind, type Places } from './places';
 import { editableSkill, listSkills, saveSkillSettings } from './skills';
-import { editableAgent, listAgents, saveAgent } from './store';
+import { editableAgent, listAgents, readAgentFile, saveAgent } from './store';
 
 export function agentsHandlers(ctx: HubContext): Handlers<AgentsApi> {
   const places = (): Places => ({ cwd: ctx.cwd(), configDir: ctx.configDir() });
@@ -90,6 +90,13 @@ export function agentsHandlers(ctx: HubContext): Handlers<AgentsApi> {
       watch();
       check(); // a plugin may have been changed or updated elsewhere
       return { agents: listAgents(places()), projectDir: newDir(places(), 'agents', 'project'), userDir: newDir(places(), 'agents', 'user') };
+    },
+    'agents.readFile': async () => {
+      const [from] = (await vscode.window.showOpenDialog({ canSelectFiles: true, title: 'Import a sub-agent', openLabel: 'Import', filters: { 'Sub-agent': ['md', 'toml'] } })) ?? [];
+      if (!from) return undefined;
+      const read = readAgentFile(from.fsPath);
+      const skills = listSkills(places()).map((s) => (s.plugin ? `${s.plugin}:${s.name}` : s.name));
+      return { ...read, missing: read.settings.skills.filter((s) => !skills.includes(s)) };
     },
     'skills.list': () => {
       watch();

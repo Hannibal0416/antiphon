@@ -48,7 +48,7 @@ export function leadBrief(from: Workflow, words = CLAUDE_LEADS, files: AgentFile
   if (!words.claudeTools && w.steps.some((s) => s.members.some((m) => m.by))) rules.push(otherAgentsByText(words));
   if (words.claudeTools && w.steps.some((s) => s.members.some((m) => m.by))) rules.push(OTHER_AGENTS + (w.steps.some((s) => s.members.some((m) => m.by && (m.model || m.effort))) ? OTHER_MODELS : ''));
   if (w.track && !words.numbered) rules.push(`Begin the \`description\` of every ${words.call} with the number of its step, such as "Step 2: review the report".`);
-  if (w.track && words.claudeTools) rules.push(ON_THE_BOARD);
+  rules.push(w.track && words.claudeTools ? ON_THE_BOARD : LAST_WORDS);
   parts.push(`## How to lead\n\n${rules.map((r) => `- ${r}`).join('\n')}`, '## Steps');
   w.steps.forEach((s, i) => parts.push(step(w, s, i, words)));
   return parts.join('\n\n');
@@ -68,13 +68,19 @@ export const PLAN_FIRST =
   'Make a plan before you start the first agent. Look at what you need to know for it, and settle what is unclear with the user. The plan says, for this request: the goal, what each step will do and which agent does it, and how the result is checked. ' +
   'Keep it short. Show it to the user, then start; wait for a yes only where the steps ask for one. If the work turns out differently, tell the user what changes in the plan.';
 
+/** Everything an agent has read and done is paid for again with each of its steps. */
+const NEW_TASK_NEW_AGENT =
+  'Give every new task to a new agent, also when one with the same role has just finished, and also in another round of a step: put what it needs to know into its brief. Go back to a finished agent only with a short question about the work it just did.';
+
 const rulesFor = (words: LeadWords) => [
   doesItFit(words),
   PLAN_FIRST,
   words.start,
   'Agents do not see this conversation. Give each one a brief that stands on its own: the goal, what the user asked for, the files and decisions that matter, what earlier steps found, its own task, and what to report back.',
   `Start all agents of one step at the same time, with several ${words.call}s in one message. Wait until every one of them has reported before you go on. Do the steps in order and skip none.`,
-  'Do not do an agent\'s work yourself. If one fails or its report is not usable, start it once more with a better brief. If that fails too, tell the user.',
+  'Do not do an agent\'s work yourself. If one fails or its report is not usable, start a new one, once, with a better brief. If that fails too, tell the user.',
+  NEW_TASK_NEW_AGENT,
+  'If the user stops an agent, or tells you to stop one, only that one stops: the others go on. Leave it stopped, do not write to it, and do not start another one for the same task by yourself. A later task for its role goes to a new agent. If a step can\'t be finished without the work that was stopped, ask the user how to go on.',
   `When you need a decision from the user, ask with ${words.ask}.`,
   'At the end, give the user a short summary: what was done, how it was checked, and what is still open.',
 ];
@@ -98,6 +104,10 @@ const agentFiles = (files: AgentFile[]) =>
 
 const unknownAgents = (files: AgentFile[]) =>
   `If one of these agents is not offered to you, start \`general-purpose\` in its place and tell it to read this file first and work as it says: ${files.map((f) => `${f.name}: ${f.file}`).join('; ')}.`;
+
+/** For a lead without the tool that takes the report in parts. */
+const LAST_WORDS =
+  'When all is finished, end with a short report. It is kept with this run, so it has to make sense later: what was done, how it was checked and with what result, what the user should look at first (guesses, open problems, risky places), and what is still open. Say only what really happened: name a check that nobody ran as not done.';
 
 /** The tools are only there in Antiphon, and the slash command also works elsewhere. */
 export const ON_THE_BOARD =

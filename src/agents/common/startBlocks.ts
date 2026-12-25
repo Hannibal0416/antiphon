@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { AssistantQuestion } from '../../assistants/inChat';
 import { START_FENCE } from './abilities';
 import type { HelperTask } from './helpers';
 
@@ -26,6 +27,13 @@ const BARE_LATER = new RegExp(BARE.source.replace('(?:^|\\n)', '\\n'));
 const MAYBE_BARE = new RegExp(`(?:^|\\n)[ \\t]*(?:\`{3,}(?:${prefixes('json')})?[ \\t]*(?:\\n[ \\t]*)?)?(?:\\[\\s*)?(?:\\{\\s*(?:${prefixes('"with"')})?\\s*)?$`);
 const kept = (text: string) => Math.max(MAYBE.exec(text)?.[0].length ?? 0, MAYBE_BARE.exec(text)?.[0].length ?? 0);
 
+/** The lead chose a workflow, see `autoBrief`. */
+const Use = z.object({ workflow: z.string().min(1), request: z.string().optional() });
+export type WorkflowUse = z.infer<typeof Use>;
+
+/** The agent asks an assistant of the user, see `assistantsNote`. */
+const Ask = z.object({ assistant: z.string().min(1), question: z.string().min(1) });
+
 export class StartBlocks {
   private rest = '';
   private state: 'text' | 'inside' | 'after' = 'text';
@@ -35,7 +43,11 @@ export class StartBlocks {
   private bare: string | undefined;
 
   /** `start` gets each agent, or what is wrong with a block. */
-  constructor(private readonly start: (task: HelperTask | Error) => void) {}
+  constructor(
+    private readonly start: (task: HelperTask | Error) => void,
+    private readonly use?: (workflow: WorkflowUse) => void,
+    private readonly ask?: (question: AssistantQuestion) => void,
+  ) {}
 
   /** The next piece of the reply. Returns what can be shown of it. */
   push(delta: string): string {
@@ -104,9 +116,21 @@ export class StartBlocks {
   }
 
   private read(text: string): void {
+    const chosen = this.use && read(Use, text);
+    if (chosen) return this.use!(chosen);
+    const questions = this.ask && read(z.union([z.array(Ask).min(1), Ask]), text);
+    if (questions) return [questions].flat().forEach((q) => this.ask!(q));
     const tasks = tasksOf(text);
     if (tasks instanceof Error) this.start(new Error(`the block could not be read (${tasks.message}). Write it again as valid JSON`));
     else tasks.forEach((t) => this.start(t));
+  }
+}
+
+function read<T>(what: z.ZodType<T>, text: string): T | undefined {
+  try {
+    return what.safeParse(JSON.parse(text)).data;
+  } catch {
+    return undefined;
   }
 }
 

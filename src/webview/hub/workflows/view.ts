@@ -126,7 +126,7 @@ export function teamViewOf(t: TeamSettings): WorkflowView {
 /** Without the plugin; the full name is on the agent's page. */
 const short = (ref: string) => ref.split(':').at(-1) || 'No agent yet';
 
-export function drawView(v: WorkflowView, picture: HTMLElement, buttons: HTMLElement[], notes: HTMLElement[], track: HTMLElement): HTMLElement[] {
+export function drawView(v: WorkflowView, picture: HTMLElement, buttons: HTMLElement[], notes: HTMLElement[], track: HTMLElement, asks?: string): HTMLElement[] {
   const head = make('div', 'teamHead');
   head.append(make('h2', '', v.title), make('span', 'dim', v.from));
   const bar = make('div', 'toolbar');
@@ -149,6 +149,7 @@ export function drawView(v: WorkflowView, picture: HTMLElement, buttons: HTMLEle
     bar,
     ...notes,
     track,
+    ...(asks ? [make('p', 'hint', asks)] : []),
     make('h3', '', 'Steps'),
     picture,
     make('h3', '', 'Who does what'),

@@ -266,3 +266,22 @@ test('a sub-agent can run with another agent and one of its models', async (t) =
   assert.match(p.text('.form'), /not signed in to Codex/);
   assert.equal(p.text('[role=status]'), '');
 });
+
+test('a file is imported as a new one, which says what was left out before anything is saved', async (t) => {
+  let chosen: ReturnType<Handlers<Api>['agents.readFile']>;
+  const p = await setup(t, [info({ name: 'qa' })], { 'agents.readFile': () => chosen });
+  await p.press('Import…');
+  assert.equal(p.$('.editor'), null, 'nothing was chosen');
+  const { file: _, ref: __, source: ___, editable: ____, ...settings } = info({ name: 'qa', prompt: 'Test it.', skills: ['tidy'] });
+  chosen = { settings, dropped: ['hooks'], missing: ['tidy'] };
+  await p.press('Import…');
+  assert.equal(p.text('.editor h2'), 'Import a sub-agent');
+  assert.match(p.text('.notes'), /Someone else.*another sub-agent called qa.*Left out: hooks.*skills that you don't have: tidy/);
+  assert.deepEqual([p.value('Name'), p.$('.editor .chatBox').hidden, p.saves().length], ['qa-2', true, 0]);
+  p.$('.editor .buttons button').click();
+  await p.settle(10);
+  const [saved] = p.saves();
+  assert.deepEqual([saved.file, saved.source, saved.settings.name, saved.settings.prompt, saved.settings.skills], [undefined, 'project', 'qa-2', 'Test it.', ['tidy']]);
+  assert.equal(p.text('.editor h2'), 'qa-2');
+  assert.doesNotMatch(p.text('.notes'), /Someone else/);
+});

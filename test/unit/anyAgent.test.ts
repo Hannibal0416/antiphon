@@ -93,7 +93,7 @@ function byText(t: TestContext, signedIn: AgentId[] = ['copilot', 'antigravity']
   t.after(() => fs.rmSync(cwd, { recursive: true }));
   const places = { cwd, configDir: path.join(cwd, 'config') };
   const teams = new TeamChoice({ cwd: () => cwd, configDir: () => places.configDir, recall: () => undefined, remember: () => {} });
-  const helper = new WorkflowHelper({ places: () => places, teams, choose: () => {}, saved: () => {} });
+  const helper = new WorkflowHelper({ places: () => places, teams, choose: () => {}, useOnce: () => assert.fail('Auto is off'), saved: () => {} });
   return { places, w: new WorkflowByText({ places: () => places, helper, signedIn: () => signedIn }) };
 }
 const block = (o: object) => `Here it is.\n\n\`\`\`antiphon-workflow\n${JSON.stringify(o, null, 1)}\n\`\`\`\nDone.`;

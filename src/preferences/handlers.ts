@@ -8,6 +8,7 @@ const USUAL: Preferences = {
   permissionMode: 'ask',
   sessionOnStart: 'ask',
   shareEditor: true,
+  askAssistants: true,
   micMode: 'handsFree',
   replyMode: 'voice',
   bargeIn: true,

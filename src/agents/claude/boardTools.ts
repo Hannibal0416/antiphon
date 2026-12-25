@@ -26,9 +26,23 @@ export function boardServer(sdk: Sdk, t: BoardTools): McpSdkServerConfigWithInst
       ),
       sdk.tool(
         'finish_card',
-        'Only for the lead of an agent team. Marks the card of the request as done. Call it when all of the work is finished.',
-        { summary: z.string().describe('Markdown, a few sentences: what was done, how it was checked, what is still open. Name the files that matter, in backticks.') },
-        async ({ summary }) => say(t.finishCard(summary)),
+        'Only for the lead of an agent team. Marks the card of the request as done, and makes the report that the user sees for this run. Call it when all of the work is finished. Say only what really happened: a check that nobody ran is skipped, not passed.',
+        {
+          summary: z.string().describe('Markdown, a few sentences: what was done and what is still open. Name the files that matter, in backticks. Leave out what the other fields say.'),
+          checks: z.array(z.object({
+            name: z.string().describe('Such as "npm test" or "Code review"'),
+            result: z.enum(['passed', 'failed', 'skipped']),
+            detail: z.string().optional().describe('One line, such as "252 tests" or why it was skipped'),
+          })).max(20).optional().describe('How the work was checked: commands that ran, reviews and tests'),
+          look_first: z.array(z.object({
+            title: z.string(),
+            why: z.string().describe('What was decided or left as it is, and what happens if that is wrong'),
+            where: z.string().optional().describe('The file, with the line if there is one, such as "src/main.ts:42"'),
+            severity: z.enum(['high', 'medium', 'low']),
+          })).max(10).optional().describe('What the user should look at before they rely on the work: guesses, open problems, risky places. Leave it out if there is nothing.'),
+          next_steps: z.array(z.string()).max(10).optional().describe('What the user may want to do now'),
+        },
+        async ({ summary, checks, look_first: look, next_steps: next }) => say(t.finishCard(summary, { checks, look, next })),
       ),
       sdk.tool(
         'task_card',

@@ -9,6 +9,7 @@ import { boardHandlers } from '../board/handlers';
 import { openFile, openInBrowser } from '../commands/openFile';
 import { errMessage } from '../util';
 import { inboxHandlers } from '../inbox/handlers';
+import { messengersHandlers } from '../messengers/handlers';
 import { preferencesHandlers } from '../preferences/handlers';
 import { runsHandlers } from '../runs/handlers';
 import { workflowsHandlers } from '../workflows/handlers';
@@ -35,6 +36,7 @@ export class Hub implements vscode.Disposable {
       ...workflowsHandlers(ctx),
       ...runsHandlers(ctx),
       ...inboxHandlers(ctx),
+      ...messengersHandlers(ctx),
       ...assistantsHandlers(ctx),
       ...boardHandlers(ctx),
       ...accountsHandlers(ctx, agents, runInTerminal),

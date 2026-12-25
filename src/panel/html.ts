@@ -37,6 +37,8 @@ export function pageHtml(o: PageOptions): string {
   <p class="hint">Click the microphone and just talk. Pause for a moment and <span id="hintName">Claude</span> answers out loud.
   Say <i>"stop"</i> to interrupt, or <i>"goodbye"</i> to end.</p>
 </main>
+<div id="toEndPlace"><button type="button" id="toEnd" hidden>
+  <svg viewBox="0 0 16 16"><path d="M8 3v10M4 9l4 4 4-4"/></svg></button></div>
 <section id="ask" aria-live="polite" hidden></section>
 <form id="form">
   <div id="menu" role="menu" hidden></div>

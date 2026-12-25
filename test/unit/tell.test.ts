@@ -9,6 +9,13 @@ import { openPanel } from '../helpers/panel';
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+test('after a summary Claude gets its instructions again, but not its subagents', async () => {
+  const s = new ClaudeSession({ cwd: '/p', permissionMode: 'ask', claudePath: '', askPermission: async () => ({ answer: 'no' }), askQuestions: async () => undefined, afterCompact: () => 'The brief' }) as any;
+  const after = (agent_id?: string) => s.summarized({ hook_event_name: 'SessionStart', source: 'compact', agent_id });
+  assert.deepEqual(await after(), { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'The brief' } });
+  assert.deepEqual(await after('a'), {});
+});
+
 test("Claude's subagent gets a message after its step, or before it ends, and only its own", async () => {
   const s = new ClaudeSession({ cwd: '/p', permissionMode: 'ask', claudePath: '', askPermission: async () => ({ answer: 'no' }), askQuestions: async () => undefined }) as any;
   let tasks: TaskInfo[] = [];
@@ -25,14 +32,16 @@ test("Claude's subagent gets a message after its step, or before it ends, and on
   assert.equal(got.hookSpecificOutput.hookEventName, 'PostToolUseFailure');
   assert.deepEqual(await step('a'), {}, 'once');
   s.tellTask('a', 'And be brief');
-  const end = () => s.beforeEnd({ hook_event_name: 'SubagentStop', agent_id: 'a' });
+  const end = () => s.beforeEnd({ hook_event_name: 'SubagentStop', agent_id: 'a', last_assistant_message: 'I used tabs' });
   const kept = await end();
   assert.deepEqual([kept.decision, /And be brief/.test(kept.reason)], ['block', true]);
   assert.deepEqual(await end(), {}, 'then it may end');
+  system('task_notification', 'a', { status: 'completed', summary: 'This agent\'s report was delivered to you as a message from "a" (its SubagentHandback call). Read it there; it is not repeated here.' });
   s.tellTask('b', 'Too late');
   system('task_notification', 'b', { status: 'stopped', summary: '' });
   await pause(350);
   assert.deepEqual(tasks.map((t) => t.notes?.map((n) => n.state)), [['delivered', 'delivered'], ['missed']]);
+  assert.equal(tasks[0].report, 'I used tabs', 'its own words, not the notice');
   assert.throws(() => s.tellTask('b', 'x'), /already finished/);
 
   // As a helper, it is the main agent of its session.

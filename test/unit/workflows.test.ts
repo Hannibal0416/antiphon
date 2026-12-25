@@ -129,6 +129,10 @@ test('the brief names the agents, their settings, approvals and the way back', (
     'at most 3 times',
   ])
     assert.ok(b.includes(part), part);
+  assert.match(b, /finish_card/);
+  for (const rule of [/every new task to a new agent/, /only that one stops/]) assert.match(b, rule);
+  assert.doesNotMatch(b, /end with a short report/);
+  assert.match(leadBrief({ ...w, track: false }), /end with a short report/, 'it has no tool for it');
 });
 
 test('steps and members can be added, moved and removed', () => {

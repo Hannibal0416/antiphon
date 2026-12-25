@@ -41,6 +41,32 @@ export interface ProjectCopy {
   brought?: number;
 }
 
+/** What the lead says about the work at the end, besides its summary. Only a lead with this extension's tools can. */
+export interface RunReport {
+  checks?: { name: string; result: 'passed' | 'failed' | 'skipped'; detail?: string }[];
+  /** What the user should look at before they rely on the work. */
+  look?: { title: string; why: string; where?: string; severity: 'high' | 'medium' | 'low' }[];
+  next?: string[];
+}
+
+/** More are not kept. */
+export const MAX_FILES = 500;
+
+export interface RunFile {
+  /** From the folder where the run works, or in full if it is outside of it. */
+  path: string;
+  /** It is new. */
+  made: boolean;
+  /** It was deleted. */
+  gone?: boolean;
+}
+
+/** How the files were before the work: the commit, and the time and size of those that differed from it. Without git, of all files. */
+export interface Since {
+  base?: string;
+  files: Record<string, string>;
+}
+
 /** Where a workflow works: in the chat, or in the background in a copy of the project or in its own folder. */
 export type Where = 'chat' | 'copy' | 'project';
 
@@ -72,15 +98,22 @@ export interface Run {
   plan?: string;
   /** What the team lead said at the end. */
   summary?: string;
+  report?: RunReport;
   /** Why it failed. */
   problem?: string;
-  /** Changed files, from the folder where it works; `made` ones are new. */
-  files?: { path: string; made: boolean }[];
+  /** Changed files. */
+  files?: RunFile[];
+  /** They were found by comparing the folder, so also those that a command changed. */
+  allFiles?: boolean;
+  /** Only while it goes on. */
+  since?: Since;
   /** Its card on the project's board. */
   card?: string;
   agents: RunAgent[];
   started: number;
   updated: number;
+  /** When it was done or given up. Missing in runs from before this was noted. */
+  ended?: number;
   /** The process that works on it. */
   pid?: number;
 }
@@ -129,4 +162,11 @@ export interface RunsApi {
   'runs.openCopy'(p: { id: string }): void;
   /** Only takes them off the list, and deletes their copies. Those that still work are left out. */
   'runs.delete'(p: { ids: string[] }): void;
+}
+
+/** What an assistant can have done with a run, if the user lets it. */
+export interface RunOrder {
+  do: 'resume' | 'suspend' | 'abort';
+  /** The start of its id, as the assistant reads it. */
+  run: string;
 }

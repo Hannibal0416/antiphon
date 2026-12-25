@@ -1,4 +1,5 @@
 import type { SessionMeta } from '../types';
+import { AUTO } from '../workflows/api';
 import { openMap } from './agentMap';
 import { $, button, form, input, make, post } from './dom';
 import { setInput } from './inputBar';
@@ -72,7 +73,7 @@ const MENUS: Record<MenuName, () => boolean | void> = {
     const { agent } = ui.meta;
     row({ label: 'New conversation', description: 'Start fresh' }, () => post({ type: 'newSession' }));
     row({ label: 'New chat in a tab', description: 'Next to this one, in the editor area' }, () => post({ type: 'newTab' }));
-    if (agent.can.rewind) row({ label: 'Rewind…', description: 'Go back to an earlier message' }, () => post({ type: 'rewind' }));
+    if (agent.can.rewind) row({ label: 'Rewind…', description: 'Go back to an earlier message. Or press Esc twice' }, () => post({ type: 'rewind' }));
     if (agent.can.fork) row({ label: 'Fork', description: 'Continue in a copy; this one stays as it is' }, () => post({ type: 'send', text: '/fork' }));
     row({ label: 'Conversations…', description: agent.id === 'claude' ? 'Switch, rename, archive or delete' : `Switch to an earlier one with ${agent.name}` }, () => post({ type: 'useSession' }));
     row({ label: 'Agent map', description: 'Subagents of all agents you talk to, and what they are doing' }, openMap);
@@ -95,18 +96,19 @@ const MENUS: Record<MenuName, () => boolean | void> = {
     const page = (label: string, description: string, tab: Extract<Parameters<typeof post>[0], { type: 'openHub' }>['tab']) => row({ label, description }, () => post({ type: 'openHub', tab }));
     page('Home', 'What is connected, what works now, and what waits for you', 'home');
     page('Sub-agents', 'Helpers with their own instructions, model and tools', 'agents');
-    page('Assistants', 'Answer questions about the project, also from Slack, and remember', 'assistants');
+    page('Assistants', 'Answer questions about the project, also in a channel, and remember', 'assistants');
     page('Workflows', 'Which agents work on what, in which order', 'workflows');
     page('Runs', 'What workflows work on, and what they did', 'runs');
     page('Inbox', 'Work that came in, such as GitHub issues, for your workflows', 'inbox');
     page('Project board', 'Cards for this project, or a GitHub board you link', 'board');
-    page('Connectors', 'Where work comes from: GitHub and Slack', 'connectors');
+    page('Connectors', 'Where work comes from: GitHub, Slack, Discord and Telegram', 'connectors');
     page('Preferences', 'Look, voice, microphone and permissions', 'preferences');
     accountsRow();
     row({ label: 'All settings…', description: 'Voice, microphone and more, in VS Code' }, () => post({ type: 'openSettings' }));
   },
   team() {
     row({ label: 'Regular chat', description: `${ui.meta.agent.name} works on its own`, checked: !ui.team }, () => post({ type: 'team' }));
+    if (ui.teams.length) row({ label: 'Auto', description: `${ui.meta.agent.name} suggests a workflow when one fits your request`, checked: ui.team === AUTO }, () => post({ type: 'team', file: AUTO }));
     heading(ui.teams.length ? `Agent team, led by ${ui.meta.agent.name}` : 'Agent team: no workflows yet');
     for (const t of ui.teams) {
       row({ label: t.name, description: t.description, checked: t.file === ui.team }, () => post({ type: 'team', file: t.file }));

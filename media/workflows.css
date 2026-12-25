@@ -1,6 +1,7 @@
 /* The Workflows page. Every rule starts with .page-workflows, so pages do not affect each other. */
 .page-workflows { display: grid; grid-template-columns: 250px minmax(0, 1fr); overflow: hidden; }
 .page-workflows.building { grid-template-columns: 250px minmax(0, 1fr) 240px; }
+.page-workflows.noSide { grid-template-columns: minmax(0, 1fr); }
 .page-workflows > * { min-height: 0; overflow: auto; }
 .page-workflows textarea { font-family: inherit; font-size: inherit; }
 .page-workflows h2 { margin: 0 0 6px; font-size: 1.3em; }
@@ -131,6 +132,11 @@
   .page-workflows:not(.building) { grid-template-columns: minmax(0, 1fr); }
 }
 .page-workflows .toggle { margin: 4px 0 14px; }
+.page-workflows .askOutside { max-width: 720px; margin-bottom: 14px; }
+.page-workflows .askOutside .toggle { margin-bottom: 6px; }
+.page-workflows .askOutside .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 12px; }
+.page-workflows .askOutside .field { align-content: start; }
+.page-workflows .askOutside .field .link { justify-self: start; }
 .page-workflows .chatBox { margin: 10px 0 12px; }
 
 /* The wizard for a new workflow */

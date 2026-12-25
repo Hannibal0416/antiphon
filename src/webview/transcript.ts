@@ -3,19 +3,66 @@ import { ui } from './state';
 import { render } from './markdown';
 
 const log = $('log');
+const toEnd = $<HTMLButtonElement>('toEnd');
+
+/** Whether new messages are followed. Only scrolling changes that: a question that makes the transcript smaller doesn't. */
+let atEnd = true;
+/** Where the end was when it was last shown. */
+let endTop = 0;
+/** Something came that you haven't scrolled to. */
+let news = false;
+
+function drawToEnd(): void {
+  if (atEnd) news = false;
+  toEnd.hidden = atEnd;
+  toEnd.classList.toggle('news', news);
+  toEnd.title = news ? 'New messages. Go to the latest one' : 'Go to the latest message';
+  toEnd.setAttribute('aria-label', toEnd.title);
+}
+
+function look(): void {
+  atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  drawToEnd();
+}
+
+function showEnd(): void {
+  log.scrollTop = log.scrollHeight;
+  endTop = log.scrollTop;
+}
+
+function goToEnd(): void {
+  atEnd = true;
+  showEnd();
+  drawToEnd();
+}
+
+log.addEventListener('scroll', look);
+// Something in it was opened to read it, or closed.
+log.addEventListener('toggle', look, true);
+toEnd.addEventListener('click', goToEnd);
+new ResizeObserver(() => (atEnd ? goToEnd() : look())).observe(log);
 
 /** Runs something that changes the transcript, and stays at the end if you were there. */
 export function keepEnd(change: () => void): void {
-  const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  // Scrolled up just now: the browser says so only with its next picture.
+  if (atEnd && log.scrollTop < endTop) look();
   change();
-  if (atEnd) log.scrollTop = log.scrollHeight;
+  if (atEnd) showEnd();
 }
 
 export function append(el: HTMLElement): void {
-  keepEnd(() => log.append(el));
+  addNew(() => log.append(el));
+}
+
+/** The same for something you want to know about if you are further up. */
+function addNew(change: () => void): void {
+  keepEnd(change);
+  news = !atEnd;
+  drawToEnd();
 }
 
 export function userMessage(text: string, id: string): HTMLElement {
+  goToEnd(); // whoever says something wants to see the answer
   const el = message('user', 'You', make('span', 'body', text));
   el.dataset.id = id;
   return el;
@@ -74,7 +121,7 @@ function drawReply(): void {
   clearTimeout(drawTimer);
   drawTimer = undefined;
   const body = current?.querySelector('.body');
-  if (body) keepEnd(() => (body.innerHTML = render(raw)));
+  if (body) addNew(() => (body.innerHTML = render(raw)));
 }
 
 export function endReply(): void {
@@ -87,6 +134,7 @@ export function endReply(): void {
 export function clearTranscript(): void {
   endReply();
   for (const el of [...log.children]) if (!el.classList.contains('hint')) el.remove();
+  goToEnd();
 }
 
 log.addEventListener('click', (e) => {

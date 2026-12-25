@@ -71,7 +71,7 @@ async function chatTabs(check: Check): Promise<void> {
   for (let i = 0; i < 50 && tabs().length < 2; i++) await sleep(200);
   await sleep(1500); // for the pages to load
   const [side, one, two] = chats.all;
-  check(tabs().length === 2 && chats.all.length === 3 && chats.current === two, 'chats: the button opens a new one each time', `${tabs().length} tabs`);
+  check(tabs().length === 2 && chats.all.length === 3 && chats.current === two, 'chats: the button opens a new one each time', `${tabs().length} tabs, ${chats.all.length} chats, number ${chats.all.indexOf(chats.current)} is the current one, the window ${vscode.window.state.focused ? 'has' : 'does not have'} the focus`);
   check(one.opened && two.opened && one.opened !== two.opened && one.opened !== side.opened, 'chats: the page of each has loaded, with a conversation of its own');
 
   one.conversation.emit('user', 'Fix the   login page, which is broken since last week', 'u1');

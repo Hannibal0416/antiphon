@@ -1,0 +1,62 @@
+schema_version: "1.0"
+workflow:
+  id: fix-bug
+  description: Finds the real cause of a bug, and fixes it with a test after you approve the fix
+  track_on_board: true
+provides:
+  agents:
+    - name: bug-investigator
+      file: agents/bug-investigator.md
+      description: Reproduces a bug and finds its cause
+    - name: developer
+      file: agents/developer.md
+      description: Makes one change, with the test first
+    - name: code-reviewer
+      file: agents/code-reviewer.md
+      description: Reviews a change for real problems
+  skills:
+    - name: root-cause
+      file: skills/root-cause/SKILL.md
+      description: How to find the real cause of a bug
+    - name: simple-design
+      file: skills/simple-design/SKILL.md
+      description: How to split code into parts that are easy to use and change
+    - name: test-first
+      file: skills/test-first/SKILL.md
+      description: How to write tests that prove something, before the code
+lead:
+  instructions: |-
+    Nothing is fixed before the cause is known and shown. Give the investigator everything there is about the bug: the message word for word, the steps, since when, and where it happens. If it is not clear what should happen instead, ask the user first.
+
+    If the investigator can't make the bug happen, don't go on with a guess: tell the user what was tried, and ask for what is missing.
+
+    Keep the fix to the bug. Other problems that turn up are only mentioned at the end. Don't commit or push, and don't close or answer an issue, unless the user asks for it.
+steps:
+  - id: find
+    title: Find the cause
+    instructions: If this step comes again, pass on what is known by now, and what the user said.
+    agents:
+      - agent: bug-investigator
+        task: Make the bug happen, find its cause, and propose a fix. Don't fix it.
+  - id: approve
+    type: gate
+    title: You approve the fix
+    message: Say in plain words what causes the bug, how sure that is, how it will be fixed, and what else the fix could affect.
+    repeat:
+      from: find
+      max_rounds: 3
+  - id: fix
+    title: Fix it
+    instructions: Pass on the cause, the way to make the bug happen, and the fix that was approved. If this step comes again, pass on the findings of the review. If the fix doesn't work, the cause may be wrong; say that to the user instead of trying one thing after the other.
+    agents:
+      - agent: developer
+        task: Write a test that fails because of the bug, then make the approved fix, and show that the test and the original steps work now.
+  - id: review
+    title: Review the fix
+    instructions: Only what must or should be fixed goes back. Mention small things at the end.
+    agents:
+      - agent: code-reviewer
+        task: Check that the fix removes the cause and not only the sign of it, that the test would fail without the fix, and that nothing else breaks.
+    repeat:
+      from: fix
+      max_rounds: 3

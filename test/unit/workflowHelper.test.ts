@@ -25,13 +25,14 @@ function start(t: TestContext) {
   const places = { cwd, configDir: path.join(cwd, 'config') };
   let chosen: string | undefined;
   let saves = 0;
+  const once: unknown[] = [];
   const teams = new TeamChoice({ cwd: () => cwd, configDir: () => places.configDir, recall: () => chosen, remember: (f) => (chosen = f) });
-  const helper = new WorkflowHelper({ places: () => places, teams, choose: (f) => teams.choose(f), saved: () => saves++ });
+  const helper = new WorkflowHelper({ places: () => places, teams, choose: (f) => teams.choose(f), useOnce: (name, request) => (once.push([name, request]), teams.find(name)!), saved: () => saves++ });
   const agent = () => {
     fs.mkdirSync(path.join(cwd, '.claude/agents'), { recursive: true });
     fs.writeFileSync(path.join(cwd, '.claude/agents/writer.md'), '---\nname: writer\ndescription: Writes reports\n---\nWrite.');
   };
-  return { cwd, places, teams, helper, agent, saves: () => saves };
+  return { cwd, places, teams, helper, agent, once, saves: () => saves };
 }
 
 test('Claude makes a workflow, sees it in the list and switches to it', (t) => {
@@ -54,6 +55,19 @@ test('Claude makes a workflow, sees it in the list and switches to it', (t) => {
   assert.ok(helper.howToCreate('agent', false).includes(path.join(cwd, '.agents/agents')));
   assert.ok(helper.howToCreate('hook', true).includes(path.join(places.configDir, 'settings.json')));
   assert.doesNotMatch(helper.howToCreate('skill', false), /pressed a button/);
+});
+
+test('with Auto, a workflow is used for one request, and Auto stays on', (t) => {
+  const { teams, helper, agent, once } = start(t);
+  teams.choose('auto');
+  assert.deepEqual([teams.state.active, teams.current], [undefined, undefined], 'not without a workflow');
+  agent();
+  helper.save(IDEA);
+  assert.match(teams.current!.brief, /`report`: Researches a topic and writes a report \(Search → Your approval → Check\)[\s\S]*mcp__workflows__use/);
+  assert.match(helper.use('/report', 'Bikes'), /^Lead report for this request[\s\S]*You are the team lead/);
+  assert.deepEqual([once, teams.state.active], [[['/report', 'Bikes']], 'auto']);
+  assert.equal(helper.use(''), 'Go on without a workflow.');
+  assert.equal(teams.state.active, 'auto');
 });
 
 test('a mistake in a workflow is explained instead of saved', (t) => {

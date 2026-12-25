@@ -2,6 +2,8 @@ src/**
 test/**
 out/**
 .vscode/**
+# Other extensions put files there, with paths of this computer
+.github/**
 esbuild.mjs
 scripts/**
 tsconfig*.json
@@ -13,6 +15,7 @@ native/**
 PLAN.md
 TODO.txt
 DONE-REPORT.md
+CLAUDE.md
 .gitignore
 # The PNG is made from it
 media/logo.svg

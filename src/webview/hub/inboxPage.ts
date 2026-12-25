@@ -1,6 +1,8 @@
-import type { InboxView, ListedEvent } from '../../inbox/api';
+import { messengerOf, type InboxView, type ListedEvent } from '../../inbox/api';
+import { MESSENGERS, type MessengerId } from '../../messengers/api';
 import { button, make } from '../elements';
 import { ago, nameOf } from './connectorsPage';
+import { aloudSelect } from './messengers';
 import { attempt, goTo, showProblem, type Page } from './page';
 import { call } from './rpc';
 import { head, keepFocus, keyed, Split, type Entry } from './split';
@@ -20,7 +22,7 @@ let filter: Filter = 'mine';
 /** Workflows the user picked but didn't start yet, by event. */
 const picked = new Map<string, string>();
 /** Answers as the user is writing them, and what the assistant should not remember, by event. */
-const answers = new Map<string, { text: string; skip: Set<string> }>();
+const answers = new Map<string, { text: string; skip: Set<string>; aloud?: boolean }>();
 /** A suggestion or a post is on its way. */
 const busy = new Set<string>();
 let places: { copy: boolean; last: Where } = { copy: false, last: 'chat' };
@@ -109,7 +111,7 @@ function filters(shown: ListedEvent[]): HTMLElement[] {
   return [which, ...(old.length > 1 ? [keyed(button(`Delete these ${old.length}…`, 'secondary', () => void remove(old)), 'deleteAll')] : [])];
 }
 
-const nothing = (view: InboxView) => [make('p', 'dim', view.events.length ? 'Nothing here.' : view.connectors.length ? 'Nothing has come in yet.' : 'Add a connector first: it brings in GitHub issues or Slack messages.')];
+const nothing = (view: InboxView) => [make('p', 'dim', view.events.length ? 'Nothing here.' : view.connectors.length ? 'Nothing has come in yet.' : 'Add a connector first: it brings in GitHub issues, or messages from Slack, Discord or Telegram.')];
 
 function badge(e: ListedEvent, view: InboxView): HTMLElement {
   if (e.run) return make('span', `runState ${e.run.state}`, STATES[e.run.state]);
@@ -140,7 +142,7 @@ function details(e: ListedEvent, view: InboxView): HTMLElement[] {
     }
     if (e.state !== 'ignored' && e.state !== 'replied') add('Ignore', 'secondary', () => void act('Could not ignore it', () => call('inbox.ignore', { id: e.id })));
     const c = view.connectors.find((x) => x.id === e.connector);
-    const again = c?.kind === 'slack' && c.assistant ? (e.reply ? `Ask ${c.assistant} Again` : `Let ${c.assistant} Answer`) : 'Sort again';
+    const again = c && c.kind !== 'github' && c.assistant ? (e.reply ? `Ask ${c.assistant} Again` : `Let ${c.assistant} Answer`) : 'Sort again';
     if ((e.state !== 'new' || e.problem) && !e.reply?.sent) rare.push(tool(again, 'secondary', () => {
       answers.delete(e.id);
       void act('Could not sort it', () => call('inbox.sort', { id: e.id }));
@@ -150,7 +152,9 @@ function details(e: ListedEvent, view: InboxView): HTMLElement[] {
     if (e.run.state !== 'working' && e.run.state !== 'queued') add('Open chat', '', () => void act('Could not open the chat', () => call('runs.open', { id })));
     add('Show the run', 'secondary', () => goTo('runs', id));
   }
-  const outside = tool(e.kind === 'slack' ? 'Open in Slack' : 'Open on GitHub', 'secondary', () => void attempt('Could not open it', () => call('hub.openUrl', { url: e.url })));
+  const on = messengerOf(e.kind);
+  // Not every message has an address.
+  const outside = !e.url ? [] : [tool(on ? `Open in ${MESSENGERS[on]}` : 'Open on GitHub', 'secondary', () => void attempt('Could not open it', () => call('hub.openUrl', { url: e.url })))];
   if (!isMine(e)) rare.push(tool('Delete…', 'secondary', () => void remove([e])));
   const about = [e.workflow && `/${e.workflow}`, e.what, `by ${e.author}`, e.auto && 'started by itself', e.state === 'started' && (waits(e) ? 'answer ready' : e.reply?.sent && 'answered'), ago(Date.parse(e.at))].filter(Boolean).join(' · ');
   if (e.text.trim() && e.text.trim() !== e.title.trim()) el.append(make('p', 'runWords theirs', e.text));
@@ -159,35 +163,38 @@ function details(e: ListedEvent, view: InboxView): HTMLElement[] {
   if (e.reason) el.append(make('h3', '', 'Why'), make('p', 'runWords', e.reason));
   if (e.state === 'started' && !e.run) el.append(make('p', 'hint', `Given to /${e.workflow}. It appears under Runs once its first agent starts.`));
   // What is suggested comes first.
-  const parts = [...(bar.children.length ? [bar] : []), ...(e.kind === 'slack' ? [answerOf(e, view)] : [])];
+  const parts = [...(bar.children.length ? [bar] : []), ...(on ? [answerOf(e, view, on)] : [])];
   el.append(...(e.state === 'answer' ? parts.reverse() : parts));
-  const top = head(e.title || 'No title', about, [badge(e, view), outside], rare);
+  const top = head(e.title || 'No title', about, [badge(e, view), ...outside], rare);
   return [top, el];
 }
 
-/** What is posted in Slack is exactly what stands here, after a yes. */
-function answerOf(e: ListedEvent, view: InboxView): HTMLElement {
+/** What is posted is exactly what stands here, after a yes. */
+function answerOf(e: ListedEvent, view: InboxView, on: MessengerId): HTMLElement {
+  const name = MESSENGERS[on];
   const { reply } = e;
   const el = make('div', 'answer');
   if (reply?.sent) {
-    el.append(make('h3', '', `Your answer in Slack, ${ago(reply.sent)}`), make('p', 'runWords', reply.text));
+    el.append(make('h3', '', `Your answer in ${name}, ${ago(reply.sent)}`), make('p', 'runWords', reply.text));
     return el;
   }
   const bar = make('div', 'toolbar');
   const mine = answers.get(e.id);
   if (!mine && (!reply || reply.dropped)) {
-    const b = keyed(button('Answer in Slack…', 'secondary', () => redraw(() => answers.set(e.id, { text: reply?.text ?? '', skip: new Set() }))), `answer.${e.id}`);
-    b.disabled = !view.slack;
-    if (!view.slack) b.title = 'Connect Slack first, on the Connectors page.';
+    const b = keyed(button(`Answer in ${name}…`, 'secondary', () => redraw(() => answers.set(e.id, { text: reply?.text ?? '', skip: new Set() }))), `answer.${e.id}`);
+    b.disabled = !view.connected?.[on];
+    if (b.disabled) b.title = `Connect ${name} first, on the Connectors page.`;
     bar.append(b);
     el.append(bar);
     return el;
   }
-  const now = mine ?? { text: reply?.text ?? '', skip: new Set<string>() };
+  const now = mine ?? { text: reply?.text ?? '', skip: new Set<string>(), aloud: undefined };
+  // Whoever speaks most likely wants to listen.
+  const aloud = now.aloud ?? !!e.spoken;
   const waiting = busy.has(e.id) || !!reply?.sending;
   const box = textArea(`reply.${e.id}`, now.text, 'Write an answer, or have one suggested', 5, (text) => answers.set(e.id, Object.assign(now, { text })));
   box.setAttribute('aria-label', 'Answer');
-  el.append(make('h3', '', `Answer in Slack${reply?.by ? `, written by ${reply.by}` : ''}`), box);
+  el.append(make('h3', '', `Answer in ${name}${reply?.by ? `, written by ${reply.by}` : ''}`), box);
   for (const note of reply?.remember ?? []) {
     const label = make('label', 'check');
     const tick = keyed(make('input', ''), `note.${e.id}.${note}`);
@@ -202,15 +209,17 @@ function answerOf(e: ListedEvent, view: InboxView): HTMLElement {
     el.append(label);
   }
   if (reply?.problem) el.append(make('p', 'note error', reply.problem));
-  const send = keyed(button('Send to Slack…', '', () => void sendAnswer(e, now.text, (reply?.remember ?? []).filter((n) => !now.skip.has(n)))), `send.${e.id}`);
+  const send = keyed(button(`Send to ${name}…`, '', () => void sendAnswer(e, name, now.text, (reply?.remember ?? []).filter((n) => !now.skip.has(n)), aloud)), `send.${e.id}`);
   const suggest = keyed(button(reply?.text ? 'Suggest another' : 'Suggest an answer', 'secondary', () => void suggestAnswer(e)), `suggest.${e.id}`);
   const none = keyed(button('No answer', 'secondary', () => {
     answers.delete(e.id);
     void act('Could not save that', () => call('inbox.noReply', { id: e.id }));
   }), `none.${e.id}`);
-  send.disabled = suggest.disabled = none.disabled = waiting;
+  const how = aloudSelect(`aloud.${e.id}`, aloud, (to) => redraw(() => answers.set(e.id, Object.assign(now, { aloud: to }))));
+  how.setAttribute('aria-label', 'Send as');
+  send.disabled = suggest.disabled = none.disabled = how.disabled = waiting;
   // An assistant looks again with its own button above.
-  bar.append(send, ...(reply?.by ? [] : [suggest]), none);
+  bar.append(how, send, ...(reply?.by ? [] : [suggest]), none);
   if (waiting) bar.append(make('span', 'dim', 'One moment…'));
   el.append(bar);
   return el;
@@ -225,11 +234,11 @@ async function during(e: ListedEvent, problem: string, work: () => Promise<unkno
   await load();
 }
 
-async function sendAnswer(e: ListedEvent, text: string, remember: string[]): Promise<void> {
+async function sendAnswer(e: ListedEvent, name: string, text: string, remember: string[], aloud: boolean): Promise<void> {
   if (!text.trim()) return void attempt('Could not send it', async () => { throw new Error('write an answer first'); });
-  const where = e.what.replace(/^message in /, '');
-  const sure = await attempt('Could not ask', () => call('hub.confirm', { message: `Post this in ${where} in Slack, as an answer to ${e.author}?`, detail: text.trim(), action: 'Post' }));
-  if (sure) await during(e, 'Could not post it', () => call('inbox.reply', { id: e.id, text, remember }));
+  const where = e.what.replace(/^(voice )?message in /, '');
+  const sure = await attempt('Could not ask', () => call('hub.confirm', { message: `Post this ${aloud ? 'as voice and text ' : ''}in ${where} on ${name}, as an answer to ${e.author}?`, detail: text.trim(), action: 'Post' }));
+  if (sure) await during(e, 'Could not post it', () => call('inbox.reply', { id: e.id, text, remember, ...(aloud && { aloud }) }));
 }
 
 const suggestAnswer = (e: ListedEvent) => during(e, 'Could not suggest an answer', () => call('inbox.draft', { id: e.id }));

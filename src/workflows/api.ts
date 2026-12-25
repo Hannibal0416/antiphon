@@ -1,3 +1,4 @@
+import type { MessengerId } from '../messengers/api';
 import type { AgentId, RunsWith } from '../agents/common/abilities';
 import type { EffortSetting } from '../types';
 
@@ -41,6 +42,8 @@ export interface Workflow {
     instructions: string;
   };
   steps: Step[];
+  /** How many tokens the conversation of the lead may take before it is summarized. Missing = COMPACT_AT, 0 = the agent decides. Only Claude can be told. */
+  compactAt?: number;
 }
 
 export interface SavedWorkflow extends Workflow {
@@ -52,6 +55,21 @@ export interface SavedWorkflow extends Workflow {
   outdated?: boolean;
 }
 
+/** Where a workflow asks its user outside VS Code, and whose reply counts. */
+export interface AskPlace {
+  on: MessengerId;
+  /** Ids of the messenger; the names are only shown. */
+  channel: string;
+  name: string;
+  person: string;
+  personName: string;
+  /** Also as a voice message. */
+  aloud?: boolean;
+}
+
+/** What a workflow does about that: a place of its own, only in VS Code, or undefined for the place of the project, if there is one. */
+export type AskChoice = AskPlace | 'off' | undefined;
+
 /** Edits that are not saved yet. Kept, so closing the page does not lose them. */
 export interface Draft {
   /** The file being changed; none for a new workflow. */
@@ -60,6 +78,8 @@ export interface Draft {
   workflow: Workflow;
   /** What was in the file when the editing started, to notice changes from elsewhere. */
   base?: Workflow;
+  /** Not part of the workflow: it is only for this user and project. */
+  ask?: AskChoice;
 }
 
 export type RoleName = string;
@@ -89,20 +109,32 @@ export interface TeamSettings {
   settings: Record<string, TeamValue>;
 }
 
+/** An agent or a skill in such a folder. */
+export interface PackedView {
+  name: string;
+  description: string;
+  /** Settings that are left out, such as hooks. */
+  dropped: string[];
+  /** The name it gets, and whether exactly this one is there already. */
+  as: Record<SavedWorkflow['source'], { name: string; there: boolean }>;
+}
+
 /** What is in a folder with a workflow, and what importing it would do. */
 export interface PackageView {
   workflow: Workflow;
-  agents: {
-    name: string;
-    description: string;
-    by?: RunsWith;
-    /** Settings that are left out, such as hooks. */
-    dropped: string[];
-    /** The name it gets, and whether exactly this one is there already. */
-    as: Record<SavedWorkflow['source'], { name: string; there: boolean }>;
-  }[];
+  agents: (PackedView & { by?: RunsWith })[];
+  /** Those its agents use. */
+  skills: PackedView[];
   /** What it uses that is neither in it nor here. */
   needs: string[];
+}
+
+/** One that comes with the extension. */
+export interface ReadyWorkflow {
+  id: string;
+  description: string;
+  /** Their titles. */
+  steps: string[];
 }
 
 export interface WorkflowsApi {
@@ -110,11 +142,19 @@ export interface WorkflowsApi {
   /** Remembers what is not saved yet; replaces what was remembered before. */
   'workflows.keepDrafts'(p: { drafts: Draft[] }): void;
   /** `file` is the one being changed, if any; a new name renames it. */
-  'workflows.save'(p: { file?: string; source: 'project' | 'user'; workflow: Workflow }): SavedWorkflow;
+  'workflows.save'(p: { file?: string; source: 'project' | 'user'; workflow: Workflow; ask?: AskChoice }): SavedWorkflow;
+  /** What each messenger is connected to, where workflows of this project ask, and what single ones do instead, by name. */
+  'workflows.asking'(): { connected: Partial<Record<MessengerId, string>>; project?: AskPlace; places: Record<string, NonNullable<AskChoice>> };
+  /** For all workflows of the project without a choice of their own. */
+  'workflows.askProject'(p: { ask?: AskPlace }): void;
   /** Asks for a place and saves it there as a folder for others. False if cancelled. */
   'workflows.export'(p: { file: string }): boolean;
   /** Asks for such a folder and says what is in it. Undefined if cancelled. */
   'workflows.readPackage'(): PackageView | undefined;
+  /** Those that come with the extension. */
+  'workflows.ready'(): ReadyWorkflow[];
+  /** Says what is in one of them, like readPackage. */
+  'workflows.readReady'(p: { id: string }): PackageView;
   /** Imports the one that was read last. */
   'workflows.import'(p: { name: string; source: 'project' | 'user' }): SavedWorkflow;
   /** Makes a new workflow with Claude in the chat. */
@@ -131,6 +171,9 @@ export interface WorkflowsApi {
 }
 
 /** A workflow, or the team of a plugin, in the panel's team menu. */
+/** Chosen in place of a team: the agent suggests a workflow for each request. */
+export const AUTO = 'auto';
+
 export interface TeamItem {
   /** Identifies it: the file of a workflow. */
   file: string;

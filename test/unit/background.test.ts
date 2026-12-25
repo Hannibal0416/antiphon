@@ -267,7 +267,7 @@ test('the page answers a run in the background and brings its changes over', asy
   const nothing = () => {};
   const p = await openHub('workflows', {
     'accounts.signedIn': () => [],
-    'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }), 'workflows.list': () => ({ workflows: [], projectDir: '', userDir: '' }), 'workflows.teamSettings': () => [], 'workflows.teamTrack': () => true,
+    'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }), 'workflows.list': () => ({ workflows: [], projectDir: '', userDir: '' }), 'workflows.teamSettings': () => [], 'workflows.asking': () => ({ connected: {}, places: {} }), 'workflows.ready': () => [], 'workflows.teamTrack': () => true,
     'runs.list': () => runs, 'runs.answer': nothing, 'runs.say': nothing, 'runs.bring': () => 2, 'runs.delete': nothing,
     'hub.confirm': ({ detail }) => (asked.push(detail!), true),
   });

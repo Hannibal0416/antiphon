@@ -5,7 +5,7 @@ import type { AgentId } from '../agents/common/abilities';
 import type { Conversation } from '../conversation';
 import type { TaskInfo } from '../types';
 import { errMessage } from '../util';
-import type { Team } from '../workflows/teamChoice';
+import type { Lead } from '../workflows/teamChoice';
 import { titleOf } from '../board/workTracker';
 import type { ProjectCopy, Run, Talk } from './api';
 import type { Copies } from './copies';
@@ -25,7 +25,7 @@ interface Host {
   conversation(cwd: string, run: Run): Conversation;
   /** Who leads it. `auto`: a connector starts it. */
   agent(auto: boolean): AgentId;
-  team(workflow: string): Omit<Team, 'name'> | undefined;
+  team(workflow: string): Lead | undefined;
   /** So many work at the same time. */
   max(): number;
   changed(): void;

@@ -3,37 +3,42 @@ import * as path from 'node:path';
 import { parse, stringify } from 'yaml';
 import { IGNORED_IN_PLUGINS } from '../library/fields';
 import { listSkills } from '../library/skills';
-import { newDir } from '../library/places';
+import { folders, newDir } from '../library/places';
 import { agentText, asKept, byOf, listAgents, newAgentFile, put } from '../library/store';
-import { formatFrontmatter, getList, getText, parseFrontmatter, setText } from '../library/frontmatter';
+import { formatFrontmatter, getList, getText, parseFrontmatter, setList, setText } from '../library/frontmatter';
 import type { RunsWith } from '../agents/common/abilities';
 import type { PackageView, SavedWorkflow, Workflow } from './api';
-import { cleanWorkflow, findErrors, missingAgents } from './edit';
+import { cleanWorkflow, findErrors, isName, missingAgents } from './edit';
 import { checkInside, writeWhole } from './files';
 import { checkNameIsFree, saveWorkflow, type Places } from './store';
 
 /**
  * A workflow as a folder that can be given to others: workflow.yml says how the team works, and agents/ has its
- * agents. Laid out like the extensions and workflows of GitHub's spec-kit. See docs/workflow-format.md.
+ * agents, and skills/ the skills they use. Laid out like the extensions and workflows of GitHub's spec-kit. See docs/workflow-format.md.
  */
 export const MANIFEST = 'workflow.yml';
 const VERSION = '1.0';
 const MAX_BYTES = 500_000;
 const MAX_AGENTS = 50;
+/** All other settings of a skill are left out: they can run commands, or allow tools without asking. */
+const SKILL_SETTINGS = ['name', 'description', 'argument-hint', 'user-invocable', 'disable-model-invocation', 'paths', 'license'];
 
-interface PackedAgent {
+interface PackedSkill {
   name: string;
   description: string;
   text: string;
-  by?: RunsWith;
   /** Settings that were left out. */
   dropped: string[];
+}
+interface PackedAgent extends PackedSkill {
+  by?: RunsWith;
   skills: string[];
 }
 
 export interface Package {
   workflow: Workflow;
   agents: PackedAgent[];
+  skills: PackedSkill[];
 }
 
 type Source = SavedWorkflow['source'];
@@ -47,13 +52,19 @@ export function packWorkflow(places: Places, w: Workflow): { files: Map<string, 
   const own = all.filter((a) => a.source !== 'plugin' && used.includes(a.ref));
   const packed = own.map((a) => ({ ...agentOf(agentText(places, a.file) ?? ''), name: a.name }));
   const needs = missingAgents(w, own.map((a) => a.ref));
-  const skills = [...new Set(packed.flatMap((a) => a.skills))];
-  const requires = { ...(needs.length && { agents: needs }), ...(skills.length && { skills }) };
+  const wanted = [...new Set(packed.flatMap((a) => a.skills))];
+  const skills = wanted.flatMap((name) => ownSkill(places, name) ?? []);
+  const others = wanted.filter((name) => !skills.some((s) => s.name === name));
+  const requires = { ...(needs.length && { agents: needs }), ...(others.length && { skills: others }) };
+  const provides = {
+    ...(packed.length && { agents: packed.map((a) => ({ name: a.name, file: `agents/${a.name}.md`, description: a.description })) }),
+    ...(skills.length && { skills: skills.map((s) => ({ name: s.name, file: `skills/${s.name}/SKILL.md`, description: s.description })) }),
+  };
   const manifest = {
     schema_version: VERSION,
-    workflow: { id: w.name, description: w.description, track_on_board: w.track },
+    workflow: { id: w.name, description: w.description, track_on_board: w.track, ...(w.compactAt !== undefined && { compact_at: w.compactAt || 'auto' }) },
     ...(Object.keys(requires).length && { requires }),
-    ...(packed.length && { provides: { agents: packed.map((a) => ({ name: a.name, file: `agents/${a.name}.md`, description: a.description })) } }),
+    ...(Object.keys(provides).length && { provides }),
     ...((w.lead.agent || w.lead.instructions) && { lead: filled({ agent: w.lead.agent, instructions: w.lead.instructions }) }),
     steps: w.steps.map((s) => ({
       id: s.id,
@@ -63,8 +74,8 @@ export function packWorkflow(places: Places, w: Workflow): { files: Map<string, 
       ...(s.repeat && { repeat: { from: s.repeat.step, max_rounds: s.repeat.maxRounds } }),
     })),
   };
-  const files = new Map([[MANIFEST, stringify(manifest, { lineWidth: 0 })], ...packed.map((a): [string, string] => [`agents/${a.name}.md`, a.text])]);
-  return { files, dropped: packed.flatMap((a) => a.dropped.map((d) => `${d} of ${a.name}`)), needs };
+  const files = new Map([[MANIFEST, stringify(manifest, { lineWidth: 0 })], ...packed.map((a): [string, string] => [`agents/${a.name}.md`, a.text]), ...skills.map((s): [string, string] => [`skills/${s.name}/SKILL.md`, s.text])]);
+  return { files, dropped: [...packed, ...skills].flatMap((a) => a.dropped.map((d) => `${d} of ${a.name}`)), needs: [...needs, ...others.map((s) => `the skill ${s}`)] };
 }
 
 /** Other files in the folder stay. */
@@ -85,6 +96,24 @@ function agentOf(text: string): Omit<PackedAgent, 'name'> & { name: string } {
   return { name: getText(f, 'name') ?? '', description: getText(f, 'description') ?? '', text: formatFrontmatter(f), dropped, skills: getList(f, 'skills') ?? [], by: byOf(f) };
 }
 
+function skillOf(text: string): PackedSkill {
+  const f = parseFrontmatter(text);
+  const dropped = f.entries.flatMap((e) => (e.key && !SKILL_SETTINGS.includes(e.key) ? [e.key] : []));
+  f.entries = f.entries.filter((e) => !e.key || !dropped.includes(e.key));
+  return { name: getText(f, 'name') ?? '', description: getText(f, 'description') ?? '', text: formatFrontmatter(f), dropped };
+}
+
+/** Claude Code runs !`…` and ```! in a skill as soon as it is read, before anyone is asked. */
+const runsCommands = (text: string) => /!`|(?:```|~~~)[ \t]*!/.test(text);
+
+/** Undefined for one that can't come along: of a plugin, with files of its own such as scripts, or with commands in it. */
+function ownSkill(places: Places, name: string): PackedSkill | undefined {
+  const found = listSkills(places).find((s) => s.source !== 'plugin' && s.name === name);
+  if (!found || !isName(name) || fs.readdirSync(path.dirname(found.file)).some((n) => n !== 'SKILL.md' && !n.startsWith('.'))) return undefined;
+  const skill = skillOf(fs.readFileSync(found.file, 'utf8'));
+  return skill.name && skill.description && !runsCommands(skill.text) ? skill : undefined;
+}
+
 // ---- import
 
 /** Reads a package that may come from anyone. `chosen` is its folder, or the workflow.yml in it. */
@@ -97,7 +126,7 @@ export function readPackage(chosen: string): Package {
   }
   let data: any;
   try {
-    data = parse(read(dir, MANIFEST));
+    data = parse(readFile(dir, MANIFEST));
   } catch (err) {
     throw new Error(`${MANIFEST} can't be read: ${(err as Error).message.split('\n')[0]}`);
   }
@@ -113,6 +142,7 @@ export function readPackage(chosen: string): Package {
     name: data.workflow.id,
     description: data.workflow.description,
     track: data.workflow.track_on_board,
+    compactAt: data.workflow.compact_at,
     lead: data.lead,
     steps: steps.map((s) => ({
       id: s.id,
@@ -123,22 +153,34 @@ export function readPackage(chosen: string): Package {
       repeat: isObject(s.repeat) ? { step: s.repeat.from, maxRounds: s.repeat.max_rounds } : undefined,
     })),
   })!;
-  const listed = isObject(data.provides) && Array.isArray(data.provides.agents) ? data.provides.agents.filter(isObject) : [];
-  if (listed.length > MAX_AGENTS) throw new Error(`it has more than ${MAX_AGENTS} agents`);
-  const agents = listed.map(({ name, file }) => {
+  const listed = (kind: 'agents' | 'skills') => {
+    const all = isObject(data.provides) && Array.isArray(data.provides[kind]) ? data.provides[kind].filter(isObject) : [];
+    if (all.length > MAX_AGENTS) throw new Error(`it has more than ${MAX_AGENTS} ${kind}`);
+    if (new Set(all.map((a: any) => a.name)).size < all.length) throw new Error(`two of its ${kind} have the same name`);
+    return all;
+  };
+  const agents = listed('agents').map(({ name, file }) => {
     if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) throw new Error(`"${name}" can't be the name of an agent`);
-    const agent = agentOf(read(dir, String(file ?? `agents/${name}.md`)));
+    const agent = agentOf(readFile(dir, String(file ?? `agents/${name}.md`)));
     if (agent.name !== name) throw new Error(`the file of the agent ${name} has another name in it`);
     if (!agent.description) throw new Error(`the agent ${name} has no description`);
     return agent;
   });
+  const skills = listed('skills').map(({ name, file }) => {
+    if (typeof name !== 'string' || !isName(name)) throw new Error(`"${name}" can't be the name of a skill`);
+    const skill = skillOf(readFile(dir, String(file ?? `skills/${name}/SKILL.md`)));
+    if (skill.name !== name) throw new Error(`the file of the skill ${name} has another name in it`);
+    if (!skill.description) throw new Error(`the skill ${name} has no description`);
+    if (runsCommands(skill.text)) throw new Error(`the skill ${name} runs commands as soon as it is read, so it can't be imported`);
+    return skill;
+  });
   const errors = findErrors({ ...workflow, name: 'x' }); // another name can be chosen
   if (errors.length) throw new Error(errors[0]);
-  return { workflow, agents };
+  return { workflow, agents, skills };
 }
 
 /** Only files of the package itself, also through links. */
-function read(dir: string, file: string): string {
+export function readFile(dir: string, file: string): string {
   const full = path.resolve(dir, file);
   checkInside(path.resolve(dir), full);
   const stat = fs.statSync(full, { throwIfNoEntry: false });
@@ -150,13 +192,59 @@ function read(dir: string, file: string): string {
 /** What importing would do, to show it first. */
 export function viewPackage(places: Places, p: Package): PackageView {
   const known = [...listAgents(places).filter((a) => !a.problem).map((a) => a.ref), ...p.agents.map((a) => a.name)];
-  const skills = new Set(listSkills(places).map((s) => (s.plugin ? `${s.plugin}:${s.name}` : s.name)));
-  const plan = (source: Source) => p.agents.map((a) => placeOf(places, source, a));
+  const skills = new Set([...listSkills(places).map((s) => (s.plugin ? `${s.plugin}:${s.name}` : s.name)), ...p.skills.map((s) => s.name)]);
+  const plans = { project: planOf(places, 'project', p), user: planOf(places, 'user', p) };
+  const as = (kind: 'agents' | 'skills', name: string) => ({ project: place(plans.project[kind], name), user: place(plans.user[kind], name) });
   return {
     workflow: p.workflow,
-    agents: p.agents.map(({ name, description, by, dropped }, i) => ({ name, description, by, dropped, as: { project: plan('project')[i], user: plan('user')[i] } })),
+    agents: p.agents.map(({ name, description, by, dropped }) => ({ name, description, by, dropped, as: as('agents', name) })),
+    skills: p.skills.map(({ name, description, dropped }) => ({ name, description, dropped, as: as('skills', name) })),
     needs: [...missingAgents(p.workflow, known).map((a) => `the agent ${a}`), ...new Set(p.agents.flatMap((a) => a.skills).filter((s) => !skills.has(s)).map((s) => `the skill ${s}`))],
   };
+}
+
+interface Placed<T> {
+  /** With the names that count here. */
+  item: T;
+  name: string;
+  there: boolean;
+}
+interface Plan {
+  agents: Map<string, Placed<PackedAgent>>;
+  skills: Map<string, Placed<PackedSkill>>;
+}
+const place = (all: Map<string, Placed<unknown>>, name: string) => {
+  const { name: now, there } = all.get(name)!;
+  return { name: now, there };
+};
+
+/** The skills come first: an agent that uses one under another name is not the same agent. */
+function planOf(places: Places, source: Source, p: Package): Plan {
+  const skills = new Map(p.skills.map((s) => [s.name, { item: s, ...skillPlace(places, source, s) }]));
+  const agents = p.agents.map((a): [string, Placed<PackedAgent>] => {
+    const item = withSkills(a, a.skills.map((s) => skills.get(s)?.name ?? s));
+    return [a.name, { item, ...placeOf(places, source, item) }];
+  });
+  return { agents: new Map(agents), skills };
+}
+
+function withSkills(agent: PackedAgent, skills: string[]): PackedAgent {
+  if (skills.join() === agent.skills.join()) return agent;
+  const f = parseFrontmatter(agent.text);
+  setList(f, 'skills', skills);
+  return { ...agent, skills, text: formatFrontmatter(f) };
+}
+
+/** Like placeOf. A command with its name would be in its way too. */
+function skillPlace(places: Places, source: Source, skill: PackedSkill): { name: string; there: boolean } {
+  const own = listSkills(places).filter((s) => s.source === source || (source === 'project' && s.source === 'user'));
+  const taken = (name: string) => folders(places, 'skills').some((f) => fs.existsSync(path.join(f.dir, name))) || folders(places, 'commands').some((f) => fs.existsSync(path.join(f.dir, `${name}.md`)));
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? skill.name : `${skill.name}-${n}`;
+    const old = own.find((s) => s.name === name);
+    if (old && fs.readFileSync(old.file, 'utf8').trimEnd() === renamed(skill, name).trimEnd()) return { name, there: true };
+    if (!old && !taken(name)) return { name, there: false };
+  }
 }
 
 /** The name it gets, and whether that one is there already. Another agent with its name stays as it is. */
@@ -171,21 +259,21 @@ function placeOf(places: Places, source: Source, agent: PackedAgent): { name: st
   }
 }
 
-function renamed(agent: PackedAgent, name: string): string {
+function renamed(agent: PackedSkill, name: string): string {
   const f = parseFrontmatter(agent.text);
   setText(f, 'name', name);
   return formatFrontmatter(f);
 }
 
-/** Saves the agents and the workflow. Nothing that is there is changed, and it is all or nothing. */
+/** Saves the skills, the agents and the workflow. Nothing that is there is changed, and it is all or nothing. */
 export function importPackage(places: Places, p: Package, o: { name: string; source: Source }): SavedWorkflow {
   const source = o.source === 'project' ? 'project' : 'user';
   const named = { ...p.workflow, name: o.name.trim() };
   const [error] = findErrors(named);
   if (error) throw new Error(error);
   checkNameIsFree(places, named.name, path.join(newDir(places, 'commands', source), `${named.name}.md`), undefined);
-  const placed = new Map(p.agents.map((a) => [a.name, placeOf(places, source, a)]));
-  const to = (ref: string) => placed.get(ref)?.name ?? ref;
+  const plan = planOf(places, source, p);
+  const to = (ref: string) => plan.agents.get(ref)?.name ?? ref;
   const workflow: Workflow = {
     ...named,
     lead: { ...named.lead, agent: to(named.lead.agent) },
@@ -193,17 +281,23 @@ export function importPackage(places: Places, p: Package, o: { name: string; sou
   };
   const written: string[] = [];
   try {
-    for (const a of p.agents) {
-      const { name, there } = placed.get(a.name)!;
-      if (there) continue;
-      const { file, text } = newAgentFile(places, source, name, renamed(a, name));
+    const add = (file: string, text: string) => {
       if (source === 'project') checkInside(path.resolve(places.cwd), file);
       put(file, text, undefined);
       written.push(file);
+    };
+    for (const { item, name, there } of plan.skills.values()) if (!there) add(path.join(newDir(places, 'skills', source), name, 'SKILL.md'), renamed(item, name));
+    for (const { item, name, there } of plan.agents.values()) {
+      if (there) continue;
+      const { file, text } = newAgentFile(places, source, name, renamed(item, name));
+      add(file, text);
     }
     return saveWorkflow(places, { source, workflow });
   } catch (err) {
-    for (const file of written) fs.rmSync(file, { force: true });
+    for (const file of written) {
+      fs.rmSync(file, { force: true });
+      if (path.basename(file) === 'SKILL.md') fs.rmdirSync(path.dirname(file)); // made for it
+    }
     throw err;
   }
 }

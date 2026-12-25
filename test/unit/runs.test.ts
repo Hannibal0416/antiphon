@@ -65,6 +65,22 @@ test('a run is kept from start to end, also without the board', (t) => {
   assert.equal(fs.existsSync(path.join(dir, '.claude')), false, 'no board');
 });
 
+test('what the lead reports at the end is kept, and when that was', (t) => {
+  const { store, tracker, agent, list } = track(t);
+  tracker.requested('One', TEAM);
+  agent('Explore')();
+  tracker.finishCard('Done.', { checks: [{ name: 'npm test', result: 'passed' }], next: ['Commit it'] });
+  const [r] = list();
+  assert.deepEqual([r.state, r.report?.checks?.[0].result, r.report?.next], ['done', 'passed', ['Commit it']]);
+  assert.ok(r.ended! >= r.started);
+  tracker.resume(r);
+  assert.equal(list()[0].ended, undefined, 'it goes on');
+
+  // Kept by an earlier version, in place of the report.
+  store.save(run('old', { agents: [{ id: 'x', name: 'writer', title: 'Go', status: 'completed', started: 1, report: 'This agent\'s report was delivered to you as a message from "x" (its SubagentHandback call). Read it there; it is not repeated here.' }] }));
+  assert.equal(store.read('old')!.agents[0].report, undefined);
+});
+
 test('stopping suspends, an error fails, and leaving suspends too', (t) => {
   const { tracker, agent, list } = track(t);
   const states = () => list().map((r) => r.state);
@@ -164,13 +180,13 @@ async function page(t: TestContext, runs: ListedRun[]) {
     'accounts.signedIn': () => [],
     'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }),
     'workflows.list': () => ({ workflows: [], projectDir: '', userDir: '' }),
-    'workflows.teamSettings': () => [],
+    'workflows.teamSettings': () => [], 'workflows.asking': () => ({ connected: {}, places: {} }), 'workflows.ready': () => [],
     'workflows.teamTrack': () => true,
     'runs.list': () => state.runs,
     'runs.showAgent': ({ agent }) => agent !== 'p',
     'runs.end': () => {}, 'runs.resume': () => {}, 'runs.open': () => {},
     'runs.delete': ({ ids }) => void (state.runs = state.runs.filter((r) => !ids.includes(r.id))),
-    'hub.confirm': () => true,
+    'hub.confirm': () => true, 'hub.openFile': () => {},
   });
   t.after(() => {
     assert.deepEqual(p.errors, []);
@@ -243,9 +259,62 @@ test('a run is a picture of its steps, whose agents open in the agent map', asyn
   assert.match(p.text('.runAgent[open]'), /Report p/);
 
   p.show('old');
+  p.$('[data-key="runs.part.steps.old"]').click();
   assert.deepEqual(nodes(), ['img Team lead, Claude', 'img 1. Plan, Done', 'img 2. Approve, Done', 'img 3. Build, Done', 'button developer, Done, 5 s', 'img 4. Review, Done'], 'from before steps were noted');
   await click('old.d1 1');
   assert.match(p.text('.runAgent[open]'), /Report d1/);
+});
+
+test('a run that is done shows its report, and the rest in parts', async (t) => {
+  const min = 60_000;
+  const agent = (id: string, name: string, step: number, from: number, to: number, more: Partial<RunAgent> = {}): RunAgent => ({ id, name, step, title: `Task ${id}`, status: 'completed', started: from * min, ended: to * min, report: `Report **${id}**`, ...more });
+  const steps = [{ title: 'Build', agents: ['developer'] }, { title: 'Approve', agents: [] }, { title: 'Review', agents: ['reviewer'] }];
+  const agents = [agent('d1', 'developer', 0, 1, 5), agent('d2', 'developer', 0, 2, 4), agent('v1', 'reviewer', 2, 5, 6, { by: 'Copilot' }), agent('d3', 'developer', 0, 6, 8), agent('v2', 'reviewer', 2, 8, 9, { by: 'Copilot' })];
+  const base = { steps, agents, at: 2, request: 'Please build it', plan: '1. Build', started: 0, ended: 70 * min, files: [{ path: 'src/a.ts', made: true }], cwd: '/copy' };
+  const report: Run['report'] = {
+    checks: [{ name: 'npm test', result: 'passed', detail: '12 tests' }, { name: 'Lint', result: 'failed' }, { name: 'On a phone', result: 'skipped' }],
+    look: [{ title: 'Small', why: 'Taste', severity: 'low' }, { title: 'Guess', why: 'No `limit` was named', where: 'src/a.ts:4', severity: 'high' }],
+    next: ['Commit it'],
+  };
+  const p = await page(t, [run('a', { ...base, state: 'working', live: 'here' }), run('plain', { ...base, ended: undefined, summary: 'It **works**. <img src=x>' })]);
+  const parts = () => p.all('.parts .part').map((b) => `${b.textContent}${b.getAttribute('aria-pressed') === 'true' ? '*' : ''}`);
+  p.show('a');
+  assert.deepEqual(parts(), ['Steps*', 'Agents (5)', 'Request and plan', 'Files'], 'no report yet');
+
+  p.state.runs = [run('a', { ...base, report, summary: 'Done' }), p.state.runs[1]];
+  p.post({ type: 'changed', topic: 'runs' });
+  await p.settle(10);
+  assert.deepEqual(parts(), ['Report*', 'Steps', 'Agents (5)', 'Request and plan', 'Files'], 'it comes by itself');
+  const rows = (n: number) => [...p.all('.reportTable')[n].querySelectorAll('tbody tr')].map((r: any) => [...r.children].map((c: any) => c.textContent));
+  assert.deepEqual(p.all('.reportTiles > div').map((x) => x.textContent), ['Took1 h 10 min', 'Agents started5', 'Checks passed1 of 2', 'To look at2']);
+  assert.deepEqual(p.all('.reportLook strong').map((x) => x.textContent), ['Guess', 'Small'], 'what matters most is first');
+  assert.deepEqual(rows(0), [['npm test', 'Passed', '12 tests'], ['Lint', 'Failed', ''], ['On a phone', 'Skipped', '']]);
+  assert.deepEqual(rows(1), [
+    ['1. Build', 'developer (Claude), started 3 times', '2', '6 min'], ['2. Approve', 'You', '', ''], ['3. Review', 'reviewer (Copilot), started 2 times', '2', '2 min'],
+  ], 'agents at the same time count once');
+
+  p.$('.reportLook .link').click();
+  p.$('[data-key="runs.part.agents.a"]').click();
+  assert.equal(p.$('.runAgent .md strong').textContent, 'd1');
+  p.show('plain');
+  assert.deepEqual([p.$('.runPart .md strong').textContent, p.$('.runPart img'), p.all('.reportTiles > div').length], ['works', null, 2], 'without what the lead adds, and never as HTML');
+  p.show('a');
+  assert.ok(parts().includes('Agents (5)*'), 'the choice stays');
+  await p.settle(10);
+  p.state.runs = [run('all', { ...base, allFiles: true, files: [{ path: 'src/a.ts', made: true }, { path: 'old.ts', made: false, gone: true }] })];
+  p.post({ type: 'changed', topic: 'runs' });
+  await p.settle(10);
+  assert.match(p.text('.reportTiles'), /Files changed2/);
+  p.$('[data-key="runs.part.files.all"]').click();
+  assert.match(p.text('.runPart'), /Everything that changed/);
+  assert.deepEqual(p.all('.runFiles li').map((x) => [x.textContent, !!x.querySelector('button')]), [['src/a.ts new', true], ['old.ts deleted', false]]);
+  assert.deepEqual(p.calls.filter((c) => c.name === 'hub.openFile').map((c) => c.args[0].path), ['/copy/src/a.ts:4']);
+});
+
+test('what needs the user is there whichever part is shown', async (t) => {
+  const p = await page(t, [run('a', { state: 'waiting', live: 'here', agents: [{ id: 'x', name: 'writer', title: 'Go', status: 'completed', started: 1, ended: 5 }], talk: { said: 'Shall I?', now: [], ask: { id: 1, kind: 'question', number: 1, total: 1, question: 'Go on?', header: '', multiSelect: false, options: [] } } })]);
+  p.$('[data-key="runs.part.agents.a"]').click();
+  assert.match(p.text('.runAsk'), /Go on\?/);
 });
 
 test('in the middle of a click a run is not drawn again', async (t) => {

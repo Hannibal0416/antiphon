@@ -8,6 +8,8 @@ export interface Preferences {
   permissionMode: string;
   sessionOnStart: string;
   shareEditor: boolean;
+  /** The agent in the chat asks the user's assistants by itself. */
+  askAssistants: boolean;
   micMode: string;
   replyMode: string;
   bargeIn: boolean;

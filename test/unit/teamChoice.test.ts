@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -6,6 +7,7 @@ import { test } from 'node:test';
 import { claude } from '../../src/agents/claude/claude';
 import { copilot } from '../../src/agents/copilot/copilot';
 import { stripEditorNotes } from '../../src/editor/editorContext';
+import type { Run } from '../../src/runs/api';
 import type { Member } from '../../src/workflows/api';
 import { emptyWorkflow, newMember } from '../../src/workflows/edit';
 import { saveWorkflow } from '../../src/workflows/store';
@@ -73,6 +75,93 @@ test('each conversation is told, and what an earlier one was told is remembered'
   await c.conversation.attachSession('x');
   inside.session = session;
   assert.equal(await c.say(), TEAM_OFF);
+});
+
+test('Auto: the workflow that was found counts for its request, and Auto goes on', async () => {
+  const c = chat();
+  const inside = c.conversation as any;
+  const saved: Run[] = [];
+  const last = () => saved.at(-1)!;
+  c.conversation.saveRun = (r) => saved.push(r);
+  c.conversation.findTeam = (name) => (name === 'look' ? { name, brief: 'Brief look', track: { name: '/look', steps: [{ title: 'Search', agents: ['Explore'] }], offBoard: true } } : undefined);
+  const agent = (id: string, status = 'running') => inside.showTasks(inside.session, [{ id, kind: 'agent', title: 'x', agentType: 'Explore', status, startedAt: 1, steps: [] }]);
+  c.use({ name: 'Auto', auto: true, brief: 'Choose one' });
+  assert.equal(await c.say(), '<agent_team>Choose one</agent_team>', 'it leads no team yet');
+  agent('early');
+  assert.deepEqual(saved, [], 'no run without a workflow');
+  agent('early', 'completed');
+
+  assert.throws(() => c.conversation.useOnce({ workflow: 'nope' }), /no workflow named nope/);
+  c.conversation.useOnce({ workflow: 'look', request: 'Find dogs' });
+  assert.match(c.info.at(-1)!, /leads look for this request/);
+  agent('a');
+  assert.deepEqual([last().workflow, last().request, last().state], ['/look', 'Find dogs', 'working']);
+  assert.equal(await c.say(), undefined, 'nothing new to tell');
+  inside.toldTeam = 'unsure'; // older messages were summarized
+  assert.match((await c.say())!, /Choose one[\s\S]*Brief look/, 'also what it leads now');
+
+  agent('a', 'completed');
+  inside.tracker.turnEnded(false);
+  assert.equal(last().state, 'done');
+  inside.toldTeam = 'unsure';
+  assert.doesNotMatch((await c.say())!, /Brief look/, 'that work is over');
+  c.use();
+  assert.equal(await c.say(), TEAM_OFF);
+});
+
+test('the session starts with the limit of the team, and again when it is another one', async () => {
+  const c = chat();
+  const inside = c.conversation as any;
+  const started: { compactAt?: number; resume?: string; afterCompact?: () => string | undefined }[] = [];
+  let closed = 0;
+  const session = { ...inside.session, used: true, closeAndWait: async () => void closed++ };
+  inside.session = session;
+  inside.agents = { claude: { ...claude, session: (o: object) => (started.push(o), Object.assign(new EventEmitter(), session, { start: async () => {}, contextUsage: async () => undefined, supportedModels: async () => [], supportedCommands: async () => [] })) } };
+  await c.say();
+  assert.equal(started.length, 0, 'a regular chat has none');
+  c.use({ ...A, compactAt: 150_000 });
+  const said = await c.say();
+  assert.match(said!, /Brief A/);
+  await c.say();
+  assert.deepEqual([started.map((o) => [o.compactAt, o.resume]), closed], [[[150_000, 'x']], 1], 'the same conversation, once');
+
+  c.conversation.workflow = (name) => (name === 'look' ? { brief: 'Brief look', track: A.track!, compactAt: 200_000 } : undefined);
+  const agent = (status: string) => inside.showTasks(inside.session, [{ id: 'a', kind: 'agent', title: 'x', agentType: 'Explore', status, startedAt: 1, steps: [] }]);
+  agent('running');
+  await c.conversation.sendText('/look find dogs');
+  assert.equal(started.length, 1, 'not while an agent works');
+  agent('completed');
+  await c.say();
+  assert.equal(started.at(-1)!.compactAt, 200_000, 'what was started here counts');
+  const again = () => started.at(-1)!.afterCompact!();
+  assert.match(again()!, /just summarized[\s\S]*Brief look/);
+  c.use();
+  await c.say();
+  assert.deepEqual([started.at(-1)!.compactAt, again()], [undefined, undefined], 'a regular chat again');
+
+  inside.agents.claude.can = copilot.can;
+  c.use({ ...A, compactAt: 150_000 });
+  const before = started.length;
+  await c.say();
+  assert.equal(started.length, before, 'others have no such limit');
+});
+
+test('Auto offers what there is, and names ready-made workflows the user has not added', (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'team-')));
+  t.after(() => fs.rmSync(root, { recursive: true }));
+  let leads = claude.leads;
+  const ready = [{ id: 'look', description: 'Mine already', steps: [] }, { id: 'fix-bug', description: 'Fixes a bug', steps: ['Find', 'Fix'] }];
+  const choice = new TeamChoice({ cwd: () => root, configDir: () => path.join(root, 'config'), recall: () => 'auto', remember: () => {}, leads: () => leads, ready: () => ready });
+  assert.deepEqual([choice.state.active, choice.current], [undefined, undefined]);
+  saveWorkflow({ cwd: root, configDir: path.join(root, 'config') }, { source: 'project', workflow: { ...emptyWorkflow(), name: 'look', description: 'Looks\naround', steps: [{ id: 's', kind: 'agents', title: 'Search', instructions: '', members: [newMember('Explore')] }] } });
+  const { brief, auto, track, compactAt } = choice.current!;
+  assert.deepEqual([choice.state.active, auto, track, compactAt, choice.command('look')!.compactAt], ['auto', true, undefined, 150_000, 150_000]);
+  assert.match(brief, /- `look`: Looks around \(Search\)[\s\S]*not added[\s\S]*- `fix-bug`: Fixes a bug \(Find → Fix\)/);
+  assert.doesNotMatch(brief, /Mine already|antiphon-start/);
+  assert.match(choice.find('/Look')!.brief, /You are the team lead/);
+  leads = copilot.leads;
+  assert.match(choice.current!.brief, /ask_user[\s\S]*```antiphon-start\n\{"workflow":"look"/);
+  assert.doesNotMatch(choice.current!.brief, /mcp__/);
 });
 
 test('team notes are left out when earlier messages are shown', () => {

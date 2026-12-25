@@ -42,6 +42,8 @@ interface Host {
   mode(): PermissionSetting;
   role(ref: string): AgentInfo | undefined;
   roles(): AgentInfo[];
+  /** The limit of the conversation that leads, which counts for its helpers too. */
+  compactAt(): number | undefined;
   /** Puts it to the user, saying who asks. */
   askPermission(session: unknown, name: string, ...ask: Parameters<PermissionAsker>): ReturnType<PermissionAsker>;
   askQuestions(session: unknown, name: string, ...ask: Parameters<QuestionAsker>): ReturnType<QuestionAsker>;
@@ -149,6 +151,7 @@ export class Helpers implements HelperTools {
         askPermission: (request, signal) => this.host.askPermission(session, agent.name, request, signal),
         askQuestions: (questions, signal) => this.host.askQuestions(session, agent.name, questions, signal),
         helper: true,
+        compactAt: this.host.compactAt(),
       },
       config,
     );

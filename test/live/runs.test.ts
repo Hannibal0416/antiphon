@@ -180,11 +180,11 @@ test('a new issue is sorted, starts its workflow and is finished without anybody
   const issue = { kind: 'github' as const, key: 'a/b#1', what: 'issue a/b#1', url: 'https://github.com/a/b/issues/1', title: 'Typo in greeting.txt', text: 'It says "Helo", which should be "Hello".', author: 'kim', trusted: true, at: new Date(Date.now() + 5000).toISOString() };
   const inbox = new Inbox({
     store: new InboxStore(path.join(cwd, 'inbox'), cwd),
-    sources: { github: { check: async () => ({ items: [issue] }) }, slack: { check: async () => ({ items: [] }) } },
+    sources: { github: { check: async () => ({ items: [issue] }) }, channel: { check: async () => ({ items: [] }) } },
     workflows: () => [{ name: 'fix-typo', description: 'Corrects spelling mistakes in text files', steps: ['Fix'] }],
     ask: (q) => askOnce(q, readConfig('claude')),
     start: async (workflow, request, where, auto) => b.start(workflow, request, where as 'copy', auto),
-    canCopy: () => copies.possible(cwd), started: () => {}, runs: list, repo: async () => '', assistants: () => [], answer: async () => ({ text: '', remember: [] }), learn: () => {}, post: async () => {}, slack: async () => undefined, changed: () => {}, news: () => {},
+    canCopy: () => copies.possible(cwd), started: () => {}, runs: list, repo: async () => '', assistants: () => [], answer: async () => ({ text: '', remember: [] }), learn: () => {}, post: async () => {}, changed: () => {}, news: () => {},
   });
   inbox.save({ settings: { kind: 'github', repo: 'a/b', what: 'issues', label: '', every: 5, auto: { workflows: ['fix-typo'], from: 'team', limit: 1 } } });
   await until(() => list().some((r) => !r.live || r.state === 'waiting'), 120_000).catch(async (err) => {

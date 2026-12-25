@@ -8,9 +8,11 @@
 
 ## Build a team of agents
 
-A workflow says which agent does which step, and where it waits for your approval. Answer four questions to make one, for example: one agent plans, you approve, a second builds, and Copilot reviews. Then give it work. It can run in the background, in its own copy of the project.
+A workflow says which agent does which step, and where it waits for your approval. Four come ready-made: build a feature from a spec, fix a bug, review a change, and refactor safely. Or answer four questions to make one, for example: one agent plans, you approve, a second builds, and Copilot reviews. Then give it work. It can run in the background, in its own copy of the project.
 
 ![Making a workflow, giving it work, approving the plan, and seeing the result](docs/images/workflow.gif)
+
+**Assistants** answer questions about the project and remember what they learn. The agent you talk to asks them by itself when one fits. Six come ready-made too, such as one that shows newcomers around, one that keeps what you want remembered, and one that says how your workflows are doing. See [everything that is ready-made](ready-made/README.md).
 
 If you like, each request is also a card that moves over the board by itself.
 
@@ -32,7 +34,7 @@ Your agent gets a picture with each message if something has changed, not a vide
 - **Show it what you mean:** the open file, your selection, pictures and screenshots, or [your screen](#share-your-screen).
 - **Several chats at once,** as tabs in the editor.
 - **Teams of agents:** workflows whose steps are done by different agents, on a board and an agent map.
-- **Work from outside:** new GitHub issues and Slack messages arrive in an inbox. Nothing is posted to Slack without your approval.
+- **Work from outside:** new GitHub issues and messages from Slack, Discord or Telegram arrive in an inbox, and your assistants can answer questions there. No answer is posted without your approval. If you like, a workflow asks you in Slack, Discord or Telegram and goes on with your reply. You can both use voice messages there.
 
 ## Get started
 

@@ -1,4 +1,4 @@
-import type { AgentInfo, AgentSettings } from '../../../library/api';
+import type { AgentInfo, AgentSettings, ReadAgent } from '../../../library/api';
 import { IGNORED_IN_PLUGINS } from '../../../library/fields';
 import { button, make } from '../../elements';
 import { chatBox } from '../chatBox';
@@ -19,6 +19,8 @@ export interface Draft {
   settings: AgentSettings;
   /** The agent a new one is a copy of. */
   from?: AgentInfo;
+  /** The file a new one was read from. */
+  imported?: ReadAgent;
 }
 
 export interface EditorActions {
@@ -64,14 +66,14 @@ export class Editor {
     const top = make('div', 'top');
     top.append(this.title, this.status);
     head.append(top, this.buttons);
-    const { agent, from } = draft;
+    const { agent, from, imported } = draft;
     this.chat = chatBox({
       title: agent ? 'What should be different?' : 'What should the sub-agent do?',
       placeholder: agent ? 'For example: it should also check the tests' : 'For example: review my changes for security problems before I commit',
       after: agent ? 'It goes on in the chat. Its changes show up here.' : 'It goes on in the chat. The sub-agent opens here once it is saved.',
       send: (idea) => this.chatAbout(idea),
     });
-    this.chat.el.hidden = !!agent || !!from;
+    this.chat.el.hidden = !!agent || !!from || !!imported;
     const byHand = make('p', 'hint', 'Or fill it in yourself:');
     byHand.hidden = this.chat.el.hidden;
     this.el.append(head, this.notes, this.placeField, this.chat.el, byHand, this.form.el);
@@ -157,15 +159,15 @@ export class Editor {
   }
 
   private render(): void {
-    const { agent, from } = this.draft;
+    const { agent, from, imported } = this.draft;
     const { sources } = this.on;
     const file = agent?.file;
-    this.title.textContent = agent?.name ?? 'New sub-agent';
+    this.title.textContent = agent?.name ?? (imported ? 'Import a sub-agent' : 'New sub-agent');
     this.placeField.hidden = !!agent || sources.length < 2;
 
     const buttons: HTMLButtonElement[] = [];
     let menu: HTMLElement | undefined;
-    if (this.editable) buttons.push(button(agent ? 'Save' : 'Create sub-agent', '', () => void this.save()));
+    if (this.editable) buttons.push(button(agent ? 'Save' : imported ? 'Import' : 'Create sub-agent', '', () => void this.save()));
     buttons.push(button(agent ? 'Discard changes' : 'Cancel', 'secondary discard', () => void this.discard()));
     if (agent && this.editable) {
       buttons.push(
@@ -203,6 +205,13 @@ export class Editor {
     if (from) {
       const both = from.source === 'plugin' ? ` The original stays, so Claude can use both. Claude Code ignores ${IGNORED_IN_PLUGINS.join(', ')} in plugins, so these are left out of the copy.` : '';
       notes.push(`A copy of ${from.ref}. It is not saved yet.${both}`);
+    }
+    if (imported && !agent) {
+      const { settings, dropped, missing } = imported;
+      notes.push('Someone else may have written this, so read its instructions before you import it. Nothing is saved yet.');
+      if (settings.name !== this.draft.settings.name) notes.push(`You have another sub-agent called ${settings.name}, so this one gets a new name.`);
+      if (dropped.length) notes.push(`Left out: ${dropped.join(', ')}. These can run commands, give more rights, or mean nothing here. Add them yourself if you need them.`);
+      if (missing.length) notes.push(`It uses skills that you don't have: ${missing.join(', ')}.`);
     }
     if (this.outside) notes.push(this.outside);
     this.notes.replaceChildren(...notes.map((n) => make('p', 'note', n)));

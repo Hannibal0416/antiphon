@@ -24,6 +24,8 @@ export type ToolContent =
 
 export interface ToolInfo {
   toolCallId: string;
+  /** The agent's own name for the tool. */
+  name?: string;
   title?: string;
   kind?: string;
   status?: 'pending' | 'in_progress' | 'completed' | 'failed';

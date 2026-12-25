@@ -22,6 +22,12 @@ export function openPanel() {
   // Missing from the simulated browser.
   window.CSS = { escape: (s: string) => s };
   window.HTMLElement.prototype.scrollIntoView = () => {};
+  window.ResizeObserver = class {
+    constructor(resized: () => void) {
+      window.resized = resized;
+    }
+    observe() {}
+  };
   window.HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
   };

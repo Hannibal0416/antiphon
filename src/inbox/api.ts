@@ -1,10 +1,11 @@
+import { MESSENGERS, type MessengerId } from '../messengers/api';
 import type { RunState, Where } from '../runs/api';
 
 /** When a connector may start workflows without asking. They always work in a copy of the project. */
 export interface AutoStart {
   /** Only these. */
   workflows: string[];
-  /** Whose items: people with access to the repository or in the Slack workspace, or anyone. */
+  /** Whose items: people with access to the repository or who belong to the team in the messenger, or anyone. */
   from: 'team' | 'anyone';
   /** At most so many in 24 hours. */
   limit: number;
@@ -22,8 +23,9 @@ export interface GitHubSettings {
   /** Minutes between two checks. */
   every: number;
 }
-export interface SlackSettings {
-  kind: 'slack';
+/** A channel of a messenger. */
+export interface ChannelSettings {
+  kind: MessengerId;
   /** Its ID, which stays when it gets another name. */
   channel: string;
   name: string;
@@ -31,11 +33,15 @@ export interface SlackSettings {
   word: string;
   /** Messages are questions to this assistant, not work for a workflow. */
   assistant?: string;
+  /** It also answers people who don't belong to the team, without asking the user first. The answer still waits for a yes. */
+  anyone?: boolean;
   every: number;
 }
 /** What the user sets for a place that work comes from. */
-export type ConnectorSettings = (GitHubSettings | SlackSettings) & { auto?: AutoStart };
+export type ConnectorSettings = (GitHubSettings | ChannelSettings) & { auto?: AutoStart };
 export type Kind = ConnectorSettings['kind'];
+/** Undefined for what doesn't come from a messenger. */
+export const messengerOf = (kind: Kind | undefined): MessengerId | undefined => (kind && Object.hasOwn(MESSENGERS, kind) ? (kind as MessengerId) : undefined);
 export const EVERY = [1, 5, 15, 60];
 
 export type Connector = ConnectorSettings & ConnectorState;
@@ -70,8 +76,10 @@ export interface Item {
   title: string;
   text: string;
   author: string;
-  /** The thread in Slack that an answer belongs in. */
+  /** Where an answer belongs, if that is not the message itself. */
   thread?: string;
+  /** It was a voice message, so words can be wrong. */
+  spoken?: boolean;
   /** An app wrote it, not a person. */
   app?: boolean;
   /** The author belongs to the team. Missing if that isn't known. */
@@ -85,7 +93,7 @@ export interface Item {
  */
 export type EventState = 'new' | 'ready' | 'ask' | 'ignored' | 'started' | 'failed' | 'answer' | 'replied';
 
-/** An answer in Slack. Nothing is posted before the user presses Send. */
+/** An answer in a messenger. Nothing is posted before the user presses Send. */
 export interface Reply {
   /** A suggestion, or what was posted. */
   text: string;
@@ -132,10 +140,6 @@ export interface ListedEvent extends InboxEvent {
 }
 
 export type ListedConnector = ConnectorSettings & Omit<ConnectorState, 'seen'>;
-export interface SlackChannel {
-  id: string;
-  name: string;
-}
 
 export interface InboxView {
   /** Nothing is read or sorted, also from active connectors. */
@@ -148,8 +152,8 @@ export interface InboxView {
   assistants: string[];
   /** The repository of the open folder. */
   repo: string;
-  /** The Slack workspace that is connected. */
-  slack?: string;
+  /** What each messenger is connected to. */
+  connected?: Partial<Record<MessengerId, string>>;
 }
 
 export interface InboxApi {
@@ -162,18 +166,11 @@ export interface InboxApi {
   /** Its events go too. */
   'inbox.removeConnector'(p: { id: string }): void;
   'inbox.check'(p: { id: string }): void;
-  /** Has a model suggest an answer to a Slack message. */
+  /** Has a model suggest an answer to a message. */
   'inbox.draft'(p: { id: string }): void;
-  /** Posts exactly this text in the thread of the message. */
-  'inbox.reply'(p: { id: string; text: string; remember: string[] }): void;
+  /** Posts exactly this text as an answer to the message. `aloud`: also as a voice message. */
+  'inbox.reply'(p: { id: string; text: string; remember: string[]; aloud?: boolean }): void;
   'inbox.noReply'(p: { id: string }): void;
-  /** Opens Slack's page for a new app. */
-  'slack.newApp'(): void;
-  /** Asks for the token outside the page. False if cancelled. */
-  'slack.connect'(p: { token: string }): void;
-  'slack.disconnect'(): void;
-  /** Those that the Slack app was invited to. */
-  'slack.channels'(): SlackChannel[];
   'inbox.start'(p: { id: string; workflow: string; where: Where }): void;
   'inbox.ignore'(p: { id: string }): void;
   /** Has triage look at it again. */

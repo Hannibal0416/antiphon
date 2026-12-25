@@ -12,10 +12,13 @@ import { listAgents } from './library/store';
 import type { AgentId } from './agents/common/abilities';
 import { agents } from './agents';
 import { Conversation } from './conversation';
-import { askAssistant, type Question } from './assistants/ask';
+import { askAssistant, keepNotes, type Question } from './assistants/ask';
+import type { ChatAssistants } from './assistants/inChat';
+import { statusOf } from './runs/status';
 import { AssistantStore } from './assistants/store';
 import { DiffReview } from './editor/diffReview';
 import { EditorShare } from './editor/editorContext';
+import type { HubContext } from './hub/context';
 import { Hub } from './hub/hub';
 import { runGh, runGit } from './board/gh';
 import { repoOf } from './board/github';
@@ -23,11 +26,17 @@ import { askOnce } from './agents/claude/askOnce';
 import { askAgent } from './inbox/askAgent';
 import { GitHubSource } from './inbox/github';
 import { Inbox } from './inbox/inbox';
-import { placeOf, SlackSource } from './inbox/slack';
-import { slackFetch } from './inbox/slackFetch';
-import { SlackSignIn } from './inbox/slackSignIn';
+import { messengerOf } from './inbox/api';
+import { ChannelSource, placeOf } from './inbox/channel';
+import { MESSENGERS, type MessengerId } from './messengers/api';
+import { DiscordSignIn } from './messengers/discordSignIn';
+import { isDiscordPost, isSlackPost, isTelegramPost, reachFetch } from './messengers/reach';
+import { SlackSignIn } from './messengers/slackSignIn';
+import { TelegramSignIn } from './messengers/telegramSignIn';
 import { InboxStore } from './inbox/store';
+import { clips } from './voice/clips';
 import { WatchStatus } from './inbox/watch';
+import { placeFor } from './workflows/askPlaces';
 import { listWorkflows } from './workflows/store';
 import { takeOver } from './oldName';
 import type { Chat } from './panel/chat';
@@ -36,8 +45,12 @@ import type { PanelEvent } from './panel/messages';
 import { sideMenu } from './panel/sideMenu';
 import type { VoiceState } from './types';
 import type { Run, Where } from './runs/api';
+import { AskOutside } from './runs/askOutside';
+import { runsHandlers } from './runs/handlers';
+import { carryOut } from './runs/manage';
 import { Background } from './runs/background';
 import { Copies } from './runs/copies';
+import { changedSince, lookBefore } from './runs/changes';
 import { RunStore } from './runs/store';
 import { errMessage, tilde, workspaceDir } from './util';
 import { TRACK_PLUGIN } from './workflows/handlers';
@@ -117,7 +130,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
       share,
       output,
       create: (chat) =>
-        equip(new Conversation(workspaceDir(), (message, detail, always) => askPermission(chat.title === undefined ? message : `In “${chat.title}”: ${message}`, detail, always), agents), () => chat.teams),
+        Object.assign(
+          equip(new Conversation(workspaceDir(), (message, detail, always) => askPermission(chat.title === undefined ? message : `In “${chat.title}”: ${message}`, detail, always), agents), () => chat.teams),
+          { assistants: chatAssistants },
+        ),
       trackPlugin: () => context.workspaceState.get(TRACK_PLUGIN) !== false,
       opened: (chat) => {
         chat.page.post(agentsEvent());
@@ -196,9 +212,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     c.newSession();
     await c.sendText(`/${workflow} ${request}`);
   }
-  const slackLog = (text: string) => output.appendLine(`[slack] ${new Date().toLocaleTimeString()} ${text}`);
-  const reachSlack = slackFetch(slackLog);
-  const slack = new SlackSignIn(context.secrets, slackLog, { get: reachSlack });
+  const logOf = (id: MessengerId | 'asking') => (text: string) => output.appendLine(`[${id}] ${new Date().toLocaleTimeString()} ${text}`);
+  const voices = clips(readConfig);
+  const slack = new SlackSignIn(context.secrets, logOf('slack'), { get: reachFetch(MESSENGERS.slack, isSlackPost, logOf('slack')), clips: voices });
+  const discord = new DiscordSignIn(context.secrets, logOf('discord'), { get: reachFetch(MESSENGERS.discord, isDiscordPost, logOf('discord')), clips: voices });
+  const telegram = new TelegramSignIn(context.secrets, logOf('telegram'), { get: reachFetch(MESSENGERS.telegram, isTelegramPost, logOf('telegram')), dir: vscode.Uri.joinPath(context.globalStorageUri, 'telegram').fsPath, clips: voices });
+  const messengers = { slack, discord, telegram };
+  const askOutside = new AskOutside({
+    place: (workflow) => placeFor({ recall: (key) => context.workspaceState.get(key) }, workflow),
+    messenger: (id) => messengers[id].api(),
+    problem: (text) => {
+      logOf('asking')(text);
+      void vscode.window.showWarningMessage(text);
+    },
+  });
   /** The one the user talks to, unless it can't be used. */
   const usable = () => signedIn.ids.find((x) => x === talkingTo().id) ?? signedIn.ids[0] ?? (talkingTo().id as AgentId);
   /** Who does what comes from connectors. The one the user chose for that is never replaced: another one would get the project's content. */
@@ -206,26 +233,42 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     const id = usable();
     return readBackground() ?? { agent: id, config: readConfig(id), model: '' };
   };
-  const askNamed = (folder: string, name: string, question: Question) => {
+  const askNamed = async (folder: string, name: string, question: Question, signal?: AbortSignal) => {
     const a = new AssistantStore(folder).get(name);
     const { agent, config } = a.agent ? { agent: a.agent, config: readConfig(a.agent) } : forBackground();
-    return askAssistant(agents[agent], a, question, config, folder);
+    const now = a.seesRuns ? statusOf(runs.list(folder, isHere).map((r) => ({ ...r, talk: background?.talk(r.id) })), undefined, a.managesRuns) : undefined;
+    const { orders, ...answer } = await askAssistant(agents[agent], a, { ...question, runs: now }, config, folder, { signal });
+    // The user may have stopped it, or taken this right from it, while it answered.
+    if (!orders?.length || signal?.aborted || !new AssistantStore(folder).get(name).managesRuns) return answer;
+    const { 'runs.resume': resume, 'runs.end': end } = runsHandlers({ ...hubContext, changed: (topic) => hub.changed(topic) });
+    return { ...answer, did: await carryOut(orders, { list: () => runs.list(folder, isHere), resume: (id) => resume({ id }), end: (id, how) => end({ id, how }) }, !!question.through) };
+  };
+  /** The agent in a chat asks them by itself, unless the user doesn't want that. */
+  const chatAssistants: ChatAssistants = {
+    list: () => (vscode.workspace.getConfiguration('antiphon').get('askAssistants', true) ? new AssistantStore(workspaceDir()).list() : []),
+    ask: async (name, text, through, signal) => {
+      const folder = workspaceDir();
+      const answer = keepNotes(new AssistantStore(folder), name, await askNamed(folder, name, { text, through }, signal));
+      if (answer.remember.length || answer.forget?.length) hub.changed('assistants');
+      return answer;
+    },
   };
   const makeInbox = (folder: string) =>
     new Inbox({
       store: new InboxStore(vscode.Uri.joinPath(context.globalStorageUri, 'inbox').fsPath, folder),
-      sources: { github: new GitHubSource(runGh), slack: new SlackSource(() => slack.account(), reachSlack) },
+      sources: { github: new GitHubSource(runGh), channel: new ChannelSource((on) => messengers[on].api()) },
       workflows: () =>
         listWorkflows(folder, voiceConfigDir(readConfig().configDir)).map((w) => ({ name: w.name, description: w.description, steps: w.steps.map((s) => s.title) })),
       assistants: () => new AssistantStore(folder).list().map((a) => a.name),
-      answer: (name, item) => askNamed(folder, name, { text: item.text, from: item.author }),
+      // Never empty: without a name it would count as asked by the user, who may do more.
+      answer: (name, item) => askNamed(folder, name, { text: item.text, from: item.author || 'Someone', on: MESSENGERS[messengerOf(item.kind)!] }),
       learn: (name, notes) => {
         new AssistantStore(folder).learn(name, notes);
         hub.changed('assistants');
       },
-      post: (item, text) => {
-        const { channel, thread } = placeOf(item);
-        return slack.reply(channel, thread, text);
+      post: async (item, text, aloud) => {
+        const { channel, message } = placeOf(item);
+        await (await messengers[messengerOf(item.kind)!].api()).reply(channel, message, text, aloud);
       },
       ask: (question) => {
         const { agent, config, model } = forBackground();
@@ -242,7 +285,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
         const r = repoOf(await runGit(folder, ['remote', 'get-url', 'origin']));
         return r ? `${r.owner}/${r.name}` : '';
       },
-      slack: async () => (await slack.account())?.team,
       changed: () => {
         hub.changed('inbox');
         watching.refresh();
@@ -294,7 +336,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   };
   const ticking = setInterval(tick, 60_000);
   setTimeout(tick, 5000);
-  const hub = new Hub(context.extensionUri, {
+  const hubContext: Omit<HubContext, 'changed'> = {
     cwd: workspaceDir,
     configDir: () => voiceConfigDir(readConfig().configDir),
     send: async (text, note) => {
@@ -351,7 +393,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
       },
     },
     inbox: () => inbox,
-    slack,
+    messengers,
     askAssistant: (name, question) => askNamed(workspaceDir(), name, question),
     openUrl: async (url) => void (await vscode.env.openExternal(vscode.Uri.parse(url, true))),
     openFolder: (folder) => void vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(folder), { forceNewWindow: true }),
@@ -359,9 +401,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     foldMenu: (folded) => void context.globalState.update('hub.menuFolded', folded),
     remember: (key, value) => void context.workspaceState.update(key, value),
     recall: (key) => context.workspaceState.get(key),
-  });
+  };
+  const hub = new Hub(context.extensionUri, hubContext);
   share.refresh();
-  context.subscriptions.push(all, all.register(), all.restoreTabs(), sideMenu(() => hub.reveal()), share, review, hub, watching, runs.watch(runsChanged), { dispose: () => clearInterval(ticking) }, { dispose: () => background?.dispose() });
+  context.subscriptions.push(all, all.register(), all.restoreTabs(), sideMenu(() => hub.reveal()), share, review, hub, watching, runs.watch(runsChanged), { dispose: () => clearInterval(ticking) }, { dispose: () => background?.dispose() }, askOutside);
 
   /** The list of runs, and the agent map in the chat. */
   function runsChanged(): void {
@@ -407,9 +450,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     c.role = (ref) => roles().find((a) => a.ref === ref);
     c.roles = () => roles().filter((a) => !a.problem);
     c.saveRun = (run) => runs.save(run);
+    c.addToRun = (id, change) => runs.patch(id, change);
+    c.followChanges = { before: lookBefore, since: changedSince };
     c.workflow = (command) => teams().command(command);
     // Without an open folder there is no project, so no board either.
     c.boardFolder = () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    askOutside.follow(c);
     return c;
   }
 

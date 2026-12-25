@@ -1,3 +1,4 @@
+import { channelName, MESSENGERS } from '../../../messengers/api';
 import type { AgentInfo } from '../../../library/api';
 import type { Assistant } from '../../../assistants/api';
 import { HELPER_AGENTS } from '../../../agents/common/abilities';
@@ -60,8 +61,8 @@ export function graphOf(d: HomeData): Graph {
     return {
       id: `c ${c.id}`,
       column: 0,
-      name: c.kind === 'slack' ? 'Slack' : 'GitHub',
-      about: !c.active ? 'Inactive' : !on ? 'Paused' : c.problem ? 'Could not be read' : c.kind === 'slack' ? `#${c.name}` : c.repo,
+      name: c.kind === 'github' ? 'GitHub' : MESSENGERS[c.kind],
+      about: !c.active ? 'Inactive' : !on ? 'Paused' : c.problem ? 'Could not be read' : c.kind === 'github' ? c.repo : channelName(c.kind, c.name),
       state: !on ? 'off' : c.problem ? 'you' : 'ready',
       tab: 'connectors',
       key: c.id,
@@ -81,7 +82,7 @@ export function graphOf(d: HomeData): Graph {
   };
 
   const takers: GraphNode[] = d.assistants.map((a) => {
-    if (d.inbox.connectors.some((c) => c.kind === 'slack' && c.active && c.assistant === a.name)) connect('inbox', `a ${a.name}`, false);
+    if (d.inbox.connectors.some((c) => c.kind !== 'github' && c.active && c.assistant === a.name)) connect('inbox', `a ${a.name}`, false);
     return { id: `a ${a.name}`, column: 2, name: a.name, about: a.agent ? `Assistant, ${HELPER_AGENTS[a.agent]}` : 'Assistant', state: 'ready', tab: 'assistants', key: a.name };
   });
   const doers = new Map<string, GraphNode>();

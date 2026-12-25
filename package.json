@@ -2,7 +2,7 @@
   "name": "antiphon",
   "displayName": "Antiphon",
   "description": "Beta. Talk to your coding agents: Claude, Copilot, Codex and Antigravity, by voice or by text, alone or as a team.",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "preview": true,
   "icon": "media/logo.png",
   "publisher": "Hannibal0416",
@@ -548,6 +548,11 @@
           "type": "boolean",
           "default": true,
           "description": "Tell Claude which file you have open, and send the lines you have selected, with each message. The panel shows what is shared."
+        },
+        "antiphon.askAssistants": {
+          "type": "boolean",
+          "default": true,
+          "description": "Let the agent in the chat ask your assistants by itself when one fits. Each question is a request of its own."
         },
         "antiphon.claudePath": {
           "type": "string",

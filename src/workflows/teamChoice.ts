@@ -1,25 +1,35 @@
 import type { ProjectCopy, Run } from '../runs/api';
 import type { TrackedTeam } from '../board/workTracker';
 import { listAgents } from '../library/store';
-import type { TeamItem, Workflow } from './api';
+import { AUTO, type ReadyWorkflow, type TeamItem, type Workflow } from './api';
+import { autoBrief } from './auto';
 import { CLAUDE_LEADS } from '../agents/claude/leading';
 import { leadBrief, ownOf, type AgentFile, type LeadWords } from './brief';
-import { asInFile } from './edit';
+import { asInFile, COMPACT_AT } from './edit';
 import { listWorkflows } from './store';
 import { openspecTeam } from './openspecTeam';
 
-/** The team that is led now, and what the lead is told about that. */
-export interface Team {
+/** What the lead of a team is told, and how to follow its work. */
+export interface Lead {
+  brief: string;
+  track: TrackedTeam;
+  /** How many tokens the conversation may take before it is summarized. Missing = the agent decides. */
+  compactAt?: number;
+}
+
+/** The team that is led now. With Auto there is none until one is found for a request. */
+export interface Team extends Partial<Lead> {
   name: string;
   brief: string;
-  /** How to follow its work. */
-  track: TrackedTeam;
+  auto?: boolean;
 }
 
 function trackedTeam(w: Workflow): TrackedTeam {
   const steps = w.steps.map((s, i) => ({ title: s.title.trim() || `Step ${i + 1}`, agents: s.members.map((m) => m.agent) }));
   return { name: `/${w.name}`, steps, offBoard: !w.track };
 }
+
+const limitOf = (w: Workflow) => (w.compactAt ?? COMPACT_AT) || undefined;
 
 export const TEAM_OFF =
   '<agent_team>The user switched back to regular chat. You are no longer the team lead: ignore the earlier team instructions and work as usual.</agent_team>';
@@ -28,9 +38,16 @@ export function teamNote(brief: string): string {
   return tagged(`The user turned on an agent team, and you are its team lead. This applies to their messages from now on, until they switch it off or choose another team.\n\n${brief}`);
 }
 
+export const autoNote = (brief: string): string => tagged(brief);
+
 /** For a workflow that was started with its slash command. */
 export function commandNote(brief: string): string {
   return tagged(`For this request, you lead an agent team.\n\n${brief}`);
+}
+
+/** Right after the conversation was summarized, which can be in the middle of the work. */
+export function compactedNote(brief: string): string {
+  return tagged(`This conversation was just summarized to save space. These are your team instructions again, in full. If the work they were for is not finished, go on from where it is: do not repeat what is done.\n\n${brief}`);
 }
 
 export const reportNote = (reports: string): string => tagged(`These agents have finished. Go on with the work from here.\n\n${reports}`);
@@ -62,6 +79,8 @@ export class TeamChoice {
       leads?: () => LeadWords;
       /** Whether the plugin's team is tracked on the board; a workflow says so itself. */
       trackPlugin?: () => boolean;
+      /** The ready-made workflows, also those the user has. */
+      ready?: () => ReadyWorkflow[];
     },
   ) {}
 
@@ -69,15 +88,23 @@ export class TeamChoice {
   get state(): { items: TeamItem[]; active?: string } {
     const items = this.teams().map(({ file, name, description }) => ({ file, name, description }));
     const chosen = this.o.recall();
-    return { items, active: items.some((i) => i.file === chosen) ? chosen : undefined };
+    return { items, active: (chosen === AUTO && items.length) || items.some((i) => i.file === chosen) ? chosen : undefined };
   }
 
   /** Read again each time, so a workflow that was just edited counts at once. */
   get current(): Team | undefined {
     const chosen = this.o.recall();
     if (!chosen) return undefined;
-    const team = this.teams().find((x) => x.file === chosen);
-    return team && { name: team.name, brief: team.brief, track: team.track };
+    const teams = this.teams();
+    if (chosen === AUTO) return teams.length ? { name: 'Auto', auto: true, brief: this.auto(teams), compactAt: COMPACT_AT } : undefined;
+    const team = teams.find((x) => x.file === chosen);
+    return team && { name: team.name, brief: team.brief, track: team.track, compactAt: team.compactAt };
+  }
+
+  /** By its name in the menu, for Auto. */
+  find(name: string): (Lead & { name: string }) | undefined {
+    const wanted = name.replace(/^\//, '').trim().toLowerCase();
+    return this.teams().find((x) => x.name.toLowerCase() === wanted);
   }
 
   choose(file: string | undefined): void {
@@ -85,17 +112,27 @@ export class TeamChoice {
   }
 
   /** By the name of its slash command, whether or not it is chosen. */
-  command(name: string): Omit<Team, 'name'> | undefined {
+  command(name: string): Lead | undefined {
     const w = listWorkflows(this.o.cwd(), this.o.configDir(), this.o.home).find((x) => x.name === name);
-    return w && { brief: this.brief(w), track: trackedTeam(w) };
+    return w && this.lead(w);
   }
 
-  private teams(): (TeamItem & Team)[] {
+  private auto(teams: (TeamItem & Lead)[]): string {
+    const mine = new Set(teams.map((x) => x.name));
+    const ready = (this.o.ready?.() ?? []).filter((r) => !mine.has(r.id)).map((r) => ({ name: r.id, ...r }));
+    return autoBrief(teams.map((x) => ({ name: x.name, description: x.description, steps: x.track.steps.map((s) => s.title) })), ready, this.leads);
+  }
+
+  private teams(): (TeamItem & Lead)[] {
     const places = { cwd: this.o.cwd(), configDir: this.o.configDir() };
-    const own = listWorkflows(places.cwd, places.configDir, this.o.home).map((w) => ({ ...w, brief: this.brief(w), track: trackedTeam(w) }));
+    const own = listWorkflows(places.cwd, places.configDir, this.o.home).map((w) => ({ ...w, ...this.lead(w) }));
     // The plugin is written for Claude Code.
     const plugin = this.leads.claudeTools ? openspecTeam(places, this.o.trackPlugin?.() ?? true) : undefined;
     return plugin ? [...own, plugin] : own;
+  }
+
+  private lead(w: Workflow): Lead {
+    return { brief: this.brief(w), track: trackedTeam(w), compactAt: limitOf(w) };
   }
 
   private get leads(): LeadWords {

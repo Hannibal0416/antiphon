@@ -1,4 +1,5 @@
 import type { EventEmitter } from 'node:events';
+import type { AssistantTools } from '../../assistants/inChat';
 import type { BoardTools } from '../../board/workTracker';
 import type { VoiceConfig } from '../../config';
 import type { Picture } from '../../screen/screenShare';
@@ -63,12 +64,18 @@ export interface SessionOptions {
   workflows?: WorkflowTools;
   /** Giving work to other coding agents. */
   helpers?: HelperTools;
+  /** Asking the user's assistants. */
+  assistants?: AssistantTools;
   /** It works for a team lead, so nobody talks with it. */
   helper?: boolean;
   /** For a question about text from strangers. Agents that can't be started without tools ignore it. */
   noTools?: boolean;
   /** It may read files of the project and nothing else: no web, no commands, no connectors. The others refuse what they would ask for. */
   onlyFiles?: boolean;
+  /** How many tokens the conversation may take before it is summarized; its subagents get the same limit. Undefined = the agent decides. */
+  compactAt?: number;
+  /** What it has to know again right after that, also in the middle of a turn. */
+  afterCompact?: () => string | undefined;
   /** Continue a saved conversation (same history, same ID). */
   resume?: string;
 }
@@ -135,6 +142,8 @@ export interface AgentSession extends EventEmitter<SessionEvents> {
   /** Something was sent, so there is a saved conversation to continue. */
   readonly used: boolean;
   readonly sessionId: string | undefined;
+  /** What it asks the user's assistants with, as it is told about it. Without it, it writes a block into its reply. */
+  readonly askTool?: string;
 
   start(): Promise<void>;
   /** Returns immediately; listen for 'turnEnd'. `context` is a note that the user doesn't see. */

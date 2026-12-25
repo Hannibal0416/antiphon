@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.0.2 (beta)
+
+- **Ready-made workflows:** brainstorm what to build next, build a feature from a spec that you approve with several developers at the same time, fix a bug, review a change, or refactor safely. They are on the **Workflows** page, need no plugin, and work with any agent. Add one and change it as you like. They bring three skills, for tests, for finding the cause of a bug, and for design.
+- **Auto:** choose it with the people icon, and the agent suggests the workflow that fits each request, asks you first, and leads it for that request only.
+- **Answer a workflow from Slack, Discord or Telegram:** choose a channel when you edit a workflow, or one for all workflows of the project with **Where to ask me**. If you don't answer a question or an approval in VS Code within a minute, you are asked there, and your reply lets the work go on. Only the person you choose can answer, and permissions are still only given in VS Code.
+- **Discord and Telegram do all that Slack does:** they bring messages into the Inbox, people can ask your assistants there, and you answer from the Inbox. Under **Edit**, an assistant has **Add channel…** for any of them.
+- **Voice messages in Slack, Discord and Telegram:** workflows can ask you with **Voice and text**, and you can answer from the Inbox that way too. Voice messages to the bot are turned into text on your Mac, for assistants, workflows and your replies. A spoken reply to a workflow only counts once you confirm what was understood. A Slack app that you made earlier needs two more rights for this, `files:read` and `files:write`.
+- **Workflows use fewer tokens:** when Claude leads one, its conversation is summarized at 150,000 tokens, and it then gets its instructions again. Change the limit under **Edit**; a sub-agent can have a lower one. Each new task goes to a new sub-agent, and one that you stop stays stopped while the others go on. In a workflow you already have, the rules about new and stopped sub-agents count when you choose it with the people icon; for its slash command, save it once or start it with **Run…**.
+- **A report for each run:** a completed run opens with what to look at first, the result, the checks, and who worked on each step and for how long. Steps, agents, plan and files each have a tab of their own, and the files include those that agents wrote with a command.
+- **Esc twice to rewind:** press it in the chat to go back to an earlier message, as in Claude Code.
+- **New messages while you read further up:** the chat has a button that leads to the latest message, with a dot if something new came. It also no longer stops following when a question or a longer text of yours takes room.
+- **Fixed:** the reports of Claude's sub-agents were missing under **Runs** and in the agent map with newer versions of Claude Code. Links to files in the replies of Antigravity open now.
+- **Ready-made assistants:** one shows newcomers around, one says what a change would affect, one remembers decisions, one answers questions about the product in plain words, one keeps what you want remembered, and one looks after your workflow runs: it says how they are doing, and resumes, suspends or gives one up when you ask. They are in the list on the **Assistants** page.
+- **The chat asks your assistants:** when one fits what you ask or say, the agent asks it by itself and tells you who answered. You can switch this off under **Preferences**. Antigravity now gets the answer while it works, instead of ending its reply first.
+- **Assistants can do more:** tell one what to change or forget in its memory, and let one see the workflow runs of the project, or manage them too.
+- **Export and import assistants:** take an assistant to another project or share it. Its memory only goes along if you say so.
+- **Import sub-agents:** bring in the file of a sub-agent, in the format of any of the agents, and read it before it is saved. **Import…** is now at the top of its page, also for workflows and assistants, next to the button for a new one.
+- **Shared workflows bring their skills:** **Export…** and **Import…** now include the skills that the agents use, without hooks, permissions or scripts.
+
 ## 0.0.1 (beta)
 
 The first version, for Macs with Apple silicon. It is a beta: things can still change or go wrong, and Codex was not tried with a real account yet.

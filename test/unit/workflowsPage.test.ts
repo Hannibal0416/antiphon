@@ -24,7 +24,7 @@ async function open(t: TestContext, files: SavedWorkflow[] = [], more: Partial<H
     'agents.list': () => ({ agents: [agent('dev'), agent('reviewer', 'user')], projectDir: '', userDir: '' }),
     'workflows.list': () => ({ workflows: state.files, projectDir: '', userDir: '', drafts }),
     'workflows.keepDrafts': () => {},
-    'workflows.teamSettings': () => [],
+    'workflows.teamSettings': () => [], 'workflows.asking': () => ({ connected: {}, places: {} }), 'workflows.ready': () => [],
     'workflows.teamTrack': () => true,
     'runs.list': () => [],
     'runs.places': () => ({ copy: true, last: 'copy' }),
@@ -307,7 +307,8 @@ test('opens with every workflow by itself, also that of a plugin', async (t) => 
   const p = await open(t, [savedOne('one', { description: 'First' }), savedOne('two', { source: 'user' })], {
     'workflows.teamSettings': () => [readTeam({ home: '/none', cwd: '/none' }, 'user')],
   });
-  p.$('.entry[data-key=all]').click();
+  assert.deepEqual(p.all('.side button strong').map((x) => x.textContent), ['/one', '/two', 'OpenSpec team'], 'only what the user has');
+  p.button('All workflows').click();
   const cards = () => p.all('.main .template').map((c) => [c.querySelector('strong').textContent, c.querySelector('.from').textContent]);
   assert.deepEqual(cards(), [['/one', 'This project'], ['/two', 'Personal'], ['OpenSpec team', 'Plugin openspec-agent-teams']]);
   assert.equal(p.all('.side h3').length, 0);
@@ -390,6 +391,26 @@ test('tracking on the board is on for a new workflow, and can be switched with E
   p.button('New workflow').click();
   p.button('Start with an empty one in the editor').click();
   assert.equal(p.$('[data-key="track"]').checked, true);
+});
+
+test('the conversation of the lead has a limit, which can be changed with Edit', async (t) => {
+  const p = await open(t, [savedOne('one'), savedOne('two', { compactAt: 180_000 })]);
+  const box = () => p.$('[data-key=compactAt]');
+  const last = () => p.calls.filter((c) => c.name === 'workflows.save').at(-1)!.args[0].workflow;
+  const choose = async (value: string) => {
+    box().value = value;
+    box().dispatchEvent(new p.window.Event('change', { bubbles: true }));
+    p.button('Save').click();
+    await p.settle(10);
+  };
+  assert.equal(box().value, '150000');
+  await choose('0');
+  assert.equal(last().compactAt, 0);
+  assert.match(p.$('.main').textContent, /Claude decides when the conversation is summarized/);
+  p.button('Edit').click();
+  await choose('150000');
+  assert.equal('compactAt' in last(), false, 'the usual one is not written down');
+  assert.match(p.$('.main').textContent, /summarized at 150,000 tokens/);
 });
 
 test('describing a new workflow starts a chat with Claude', async (t) => {

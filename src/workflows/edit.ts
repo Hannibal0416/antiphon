@@ -18,6 +18,10 @@ export const BUILT_IN = [
 export const MODELS = ['haiku', 'sonnet', 'opus', 'fable'];
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 export const MAX_ROUNDS = 10;
+/** Every step pays again for all that the lead still has in its conversation, so without a choice it is kept small. */
+export const COMPACT_AT = 150_000;
+/** Claude Code takes no less. */
+export const LEAST_COMPACT_AT = 100_000;
 
 /** Commands of Claude Code itself; a file with such a name would not be reached. */
 export const TAKEN = new Set(
@@ -154,13 +158,21 @@ export function cleanWorkflow(data: unknown): Workflow | undefined {
     if (isObject(s.repeat)) step.repeat = { step: text(s.repeat.step), maxRounds: Number(s.repeat.maxRounds) || 1 };
     return step;
   });
+  const compactAt = cleanLimit(data.compactAt);
   return {
     name: text(data.name),
     description: oneLine(text(data.description)),
     track: data.track !== false, // workflows from before there was a choice don't say
     lead: { agent: text(lead.agent), instructions: text(lead.instructions) },
     steps,
+    ...(compactAt !== undefined && { compactAt }),
   };
+}
+
+/** The usual limit is left out, so workflows from before there was a choice stay as they are. */
+function cleanLimit(v: unknown): number | undefined {
+  if (v === 0 || v === 'auto') return 0;
+  return Number.isInteger(v) && (v as number) >= LEAST_COMPACT_AT && v !== COMPACT_AT ? (v as number) : undefined;
 }
 
 function cleanMember(m: Record<string, unknown>): Member {
