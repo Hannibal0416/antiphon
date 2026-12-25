@@ -393,6 +393,26 @@ test('tracking on the board is on for a new workflow, and can be switched with E
   assert.equal(p.$('[data-key="track"]').checked, true);
 });
 
+test('the conversation of the lead has a limit, which can be changed with Edit', async (t) => {
+  const p = await open(t, [savedOne('one'), savedOne('two', { compactAt: 180_000 })]);
+  const box = () => p.$('[data-key=compactAt]');
+  const last = () => p.calls.filter((c) => c.name === 'workflows.save').at(-1)!.args[0].workflow;
+  const choose = async (value: string) => {
+    box().value = value;
+    box().dispatchEvent(new p.window.Event('change', { bubbles: true }));
+    p.button('Save').click();
+    await p.settle(10);
+  };
+  assert.equal(box().value, '150000');
+  await choose('0');
+  assert.equal(last().compactAt, 0);
+  assert.match(p.$('.main').textContent, /Claude decides when the conversation is summarized/);
+  p.button('Edit').click();
+  await choose('150000');
+  assert.equal('compactAt' in last(), false, 'the usual one is not written down');
+  assert.match(p.$('.main').textContent, /summarized at 150,000 tokens/);
+});
+
 test('describing a new workflow starts a chat with Claude', async (t) => {
   const p = await open(t, [], { 'workflows.chat': () => {} });
   p.button('New workflow').click();

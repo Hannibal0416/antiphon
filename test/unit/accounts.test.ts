@@ -18,7 +18,7 @@ import { copilot } from '../../src/agents/copilot/copilot';
 import type { HubContext } from '../../src/hub/context';
 import { openHub } from '../helpers/hub';
 
-const can = { pictures: true, teams: false, tools: false, rewind: false, fork: false, background: false, stopTasks: false, claudePanel: false };
+const can = { pictures: true, teams: false, tools: false, rewind: false, fork: false, background: false, stopTasks: false, claudePanel: false, compactAt: false };
 const CARDS: AgentCard[] = [
   { id: 'claude', name: 'Claude', can: { ...can, teams: true }, current: true, signIn: [{ label: 'With a plan', about: 'Pro' }, { label: 'For the API', about: 'Paid by use' }], shared: 'Claude Code too.' },
   { id: 'copilot', name: 'Copilot', can, current: false, install: { line: 'brew install it', url: 'https://example.com' }, signIn: [{ label: 'Sign in with GitHub', about: 'Needs a plan' }], shared: 'The terminal too.' },

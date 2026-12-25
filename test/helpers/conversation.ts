@@ -39,6 +39,9 @@ export function fakeConversation() {
     close() {},
     closeAndWait: async () => {},
   };
+  // A new session would be a real agent. Tests about this put their own stand-in here.
+  const real = agents[inside.config.agent as keyof typeof agents];
+  inside.agents = { ...agents, [real.id]: { ...real, can: { ...real.can, compactAt: false }, session: () => { throw new Error('a test tried to start a real agent'); } } };
 
   /** What the next pictures of the shared window look like. */
   const screen = { type: 'picture', label: WINDOW.label, delay: 0, count: 0 };

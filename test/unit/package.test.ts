@@ -6,6 +6,7 @@ import { test, type TestContext } from 'node:test';
 import { listSkills } from '../../src/library/skills';
 import { listAgents } from '../../src/library/store';
 import type { PackageView, Workflow } from '../../src/workflows/api';
+import { cleanWorkflow } from '../../src/workflows/edit';
 import { importPackage, packWorkflow, readPackage, viewPackage, writePackage } from '../../src/workflows/package';
 import { listWorkflows, saveWorkflow } from '../../src/workflows/store';
 import { openHub } from '../helpers/hub';
@@ -66,6 +67,17 @@ test('a workflow goes to someone else and works the same there', (t) => {
   assert.equal(other.steps[0].members[0].agent, 'dev-2');
   assert.deepEqual(listAgents(third).map((a) => [a.ref, a.description]), [['dev', 'Mine'], ['dev-2', 'Writes code']]);
   assert.deepEqual(viewPackage(third, p).agents[0].as.project, { name: 'dev-2', there: true });
+});
+
+test('the limit of a workflow goes along, and an impossible one is left out', (t) => {
+  const { places, out } = setup(t);
+  const mine = places('a');
+  const through = (compactAt: unknown) => {
+    const { files } = packWorkflow(mine, cleanWorkflow({ ...flow, compactAt })!);
+    writePackage(out, files);
+    return [/compact_at: (.*)/.exec(files.get('workflow.yml')!)?.[1], readPackage(out).workflow.compactAt];
+  };
+  assert.deepEqual([200_000, 0, 150_000, undefined, 5000, 'x'].map(through), [['200000', 200_000], ['auto', 0], ...Array(4).fill([undefined, undefined])]);
 });
 
 test('skills come along, without what runs by itself, and never replace one', (t) => {

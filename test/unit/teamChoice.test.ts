@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -108,6 +109,43 @@ test('Auto: the workflow that was found counts for its request, and Auto goes on
   assert.equal(await c.say(), TEAM_OFF);
 });
 
+test('the session starts with the limit of the team, and again when it is another one', async () => {
+  const c = chat();
+  const inside = c.conversation as any;
+  const started: { compactAt?: number; resume?: string; afterCompact?: () => string | undefined }[] = [];
+  let closed = 0;
+  const session = { ...inside.session, used: true, closeAndWait: async () => void closed++ };
+  inside.session = session;
+  inside.agents = { claude: { ...claude, session: (o: object) => (started.push(o), Object.assign(new EventEmitter(), session, { start: async () => {}, contextUsage: async () => undefined, supportedModels: async () => [], supportedCommands: async () => [] })) } };
+  await c.say();
+  assert.equal(started.length, 0, 'a regular chat has none');
+  c.use({ ...A, compactAt: 150_000 });
+  const said = await c.say();
+  assert.match(said!, /Brief A/);
+  await c.say();
+  assert.deepEqual([started.map((o) => [o.compactAt, o.resume]), closed], [[[150_000, 'x']], 1], 'the same conversation, once');
+
+  c.conversation.workflow = (name) => (name === 'look' ? { brief: 'Brief look', track: A.track!, compactAt: 200_000 } : undefined);
+  const agent = (status: string) => inside.showTasks(inside.session, [{ id: 'a', kind: 'agent', title: 'x', agentType: 'Explore', status, startedAt: 1, steps: [] }]);
+  agent('running');
+  await c.conversation.sendText('/look find dogs');
+  assert.equal(started.length, 1, 'not while an agent works');
+  agent('completed');
+  await c.say();
+  assert.equal(started.at(-1)!.compactAt, 200_000, 'what was started here counts');
+  const again = () => started.at(-1)!.afterCompact!();
+  assert.match(again()!, /just summarized[\s\S]*Brief look/);
+  c.use();
+  await c.say();
+  assert.deepEqual([started.at(-1)!.compactAt, again()], [undefined, undefined], 'a regular chat again');
+
+  inside.agents.claude.can = copilot.can;
+  c.use({ ...A, compactAt: 150_000 });
+  const before = started.length;
+  await c.say();
+  assert.equal(started.length, before, 'others have no such limit');
+});
+
 test('Auto offers what there is, and names ready-made workflows the user has not added', (t) => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'team-')));
   t.after(() => fs.rmSync(root, { recursive: true }));
@@ -116,8 +154,8 @@ test('Auto offers what there is, and names ready-made workflows the user has not
   const choice = new TeamChoice({ cwd: () => root, configDir: () => path.join(root, 'config'), recall: () => 'auto', remember: () => {}, leads: () => leads, ready: () => ready });
   assert.deepEqual([choice.state.active, choice.current], [undefined, undefined]);
   saveWorkflow({ cwd: root, configDir: path.join(root, 'config') }, { source: 'project', workflow: { ...emptyWorkflow(), name: 'look', description: 'Looks\naround', steps: [{ id: 's', kind: 'agents', title: 'Search', instructions: '', members: [newMember('Explore')] }] } });
-  const { brief, auto, track } = choice.current!;
-  assert.deepEqual([choice.state.active, auto, track], ['auto', true, undefined]);
+  const { brief, auto, track, compactAt } = choice.current!;
+  assert.deepEqual([choice.state.active, auto, track, compactAt, choice.command('look')!.compactAt], ['auto', true, undefined, 150_000, 150_000]);
   assert.match(brief, /- `look`: Looks around \(Search\)[\s\S]*not added[\s\S]*- `fix-bug`: Fixes a bug \(Find → Fix\)/);
   assert.doesNotMatch(brief, /Mine already|antiphon-start/);
   assert.match(choice.find('/Look')!.brief, /You are the team lead/);

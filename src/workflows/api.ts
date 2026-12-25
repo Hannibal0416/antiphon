@@ -42,6 +42,8 @@ export interface Workflow {
     instructions: string;
   };
   steps: Step[];
+  /** How many tokens the conversation of the lead may take before it is summarized. Missing = COMPACT_AT, 0 = the agent decides. Only Claude can be told. */
+  compactAt?: number;
 }
 
 export interface SavedWorkflow extends Workflow {

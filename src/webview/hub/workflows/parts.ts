@@ -1,7 +1,7 @@
 import type { AgentInfo } from '../../../library/api';
 import { HELPER_AGENTS, type AgentId, type RunsWith } from '../../../agents/common/abilities';
 import type { Member } from '../../../workflows/api';
-import { BUILT_IN } from '../../../workflows/edit';
+import { BUILT_IN, COMPACT_AT } from '../../../workflows/edit';
 import { make } from '../../elements';
 import { byHint, fillModels, helperChoices, nameOf } from '../otherAgents';
 
@@ -47,6 +47,22 @@ export function select(key: string, options: [value: string, label: string][], v
 /** The same switch for every workflow. */
 export const trackToggle = (on: boolean, picked: (on: boolean) => void): HTMLElement =>
   toggle('track', 'Track on the board', "Each request gets a card on this project's board. It moves by itself and has the plan, the steps, the result and the files.", on, picked);
+
+const tokens = (n: number) => `${n.toLocaleString('en-US')} tokens`;
+
+/** `at` as in Workflow.compactAt. */
+export function limitField(at: number | undefined, picked: (at: number | undefined) => void): HTMLElement {
+  const now = at ?? COMPACT_AT;
+  const offered = [100_000, 125_000, COMPACT_AT, 200_000, 300_000, 500_000];
+  if (now && !offered.includes(now)) offered.push(now); // from its file
+  const options = offered.sort((a, b) => a - b).map((n): [string, string] => [String(n), tokens(n) + (n === COMPACT_AT ? ' (usual)' : '')]);
+  const control = select('compactAt', [...options, ['0', 'Claude decides']], String(now), (v) => picked(Number(v) === COMPACT_AT ? undefined : Number(v)));
+  return field('Summarize the conversation at', control,
+    'Every step costs again what is in the conversation, so a small one saves tokens. Claude Code begins about 30,000 before the limit. It counts for the team lead and for each sub-agent, and only when Claude leads. For a lower limit of one sub-agent, open it and use Add… under More settings.');
+}
+
+/** The same in words, where it can't be changed. */
+export const limitText = (at = COMPACT_AT): string => (at ? `When Claude leads, the conversation is summarized at ${tokens(at)}.` : 'Claude decides when the conversation is summarized.');
 
 /** A checkbox with its label behind it. */
 export function toggle(key: string, label: string, hint: string, on: boolean, picked: (on: boolean) => void): HTMLElement {

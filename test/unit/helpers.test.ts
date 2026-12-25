@@ -46,6 +46,7 @@ function start(fail?: string) {
     mode: () => 'acceptEdits',
     role: (ref) => roles[ref] as AgentInfo | undefined,
     roles: () => Object.values(roles) as AgentInfo[],
+    compactAt: () => undefined,
     askPermission: async (_s, by) => (asked.push(by), { answer: 'yes' }),
     askQuestions: async () => undefined,
     closed: () => {},

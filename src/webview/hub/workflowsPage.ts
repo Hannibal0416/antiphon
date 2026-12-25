@@ -13,7 +13,7 @@ import { more } from './split';
 import { closeMember, drawFlow, drawLoops, putAt, type BuilderHost } from './workflows/builder';
 import { createPalette } from './workflows/palette';
 import { loadSignedIn } from './otherAgents';
-import { field, select, textInput, trackToggle } from './workflows/parts';
+import { field, select, textInput, limitField, limitText, trackToggle } from './workflows/parts';
 import type { Connected } from './messengers';
 import { askError, askFields, askProjectFields, askText, forgetMessengers } from './workflows/askFields';
 import { drawImport, type Importing } from './workflows/importView';
@@ -468,7 +468,7 @@ function drawCurrent(o: Open, now: SavedWorkflow): void {
     tool('Delete', 'secondary', () => void remove(o, now)),
     ]),
   ];
-  main.replaceChildren(...drawView(...pictured(viewOf(now, agents)), buttons, notesFor(o), trackToggle(now.track, (on) => void setTrack(o, on)), askText(o.ask, asking.project)), briefOf());
+  main.replaceChildren(...drawView(...pictured(viewOf(now, agents)), buttons, notesFor(o), trackToggle(now.track, (on) => void setTrack(o, on)), [askText(o.ask, asking.project), limitText(now.compactAt)].filter(Boolean).join(' ')), briefOf());
 }
 
 /** Saved at once, without the editor. */
@@ -524,6 +524,7 @@ function drawBuilder(o: Open): void {
     field('Description', textInput('description', o.workflow.description, 'What this team is for', (v) => change({ ...o.workflow, description: v }, false))),
   );
   const track = trackToggle(o.workflow.track, (v) => change({ ...o.workflow, track: v }, false));
+  const limit = limitField(o.workflow.compactAt, (v) => change({ ...o.workflow, compactAt: v }, false));
   const ask = askFields({
     ask: o.ask,
     connected: asking.connected,
@@ -537,7 +538,7 @@ function drawBuilder(o: Open): void {
   });
   status = make('div', 'status');
   flow = drawFlow(host);
-  main.replaceChildren(status, about, track, ask, flow, briefOf());
+  main.replaceChildren(status, about, track, limit, ask, flow, briefOf());
   drawStatus();
   drawLoops(flow, o.workflow);
   flow.querySelectorAll('.card').forEach((c) => sizes?.observe(c));

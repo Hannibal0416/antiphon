@@ -68,13 +68,19 @@ export const PLAN_FIRST =
   'Make a plan before you start the first agent. Look at what you need to know for it, and settle what is unclear with the user. The plan says, for this request: the goal, what each step will do and which agent does it, and how the result is checked. ' +
   'Keep it short. Show it to the user, then start; wait for a yes only where the steps ask for one. If the work turns out differently, tell the user what changes in the plan.';
 
+/** Everything an agent has read and done is paid for again with each of its steps. */
+const NEW_TASK_NEW_AGENT =
+  'Give every new task to a new agent, also when one with the same role has just finished, and also in another round of a step: put what it needs to know into its brief. Go back to a finished agent only with a short question about the work it just did.';
+
 const rulesFor = (words: LeadWords) => [
   doesItFit(words),
   PLAN_FIRST,
   words.start,
   'Agents do not see this conversation. Give each one a brief that stands on its own: the goal, what the user asked for, the files and decisions that matter, what earlier steps found, its own task, and what to report back.',
   `Start all agents of one step at the same time, with several ${words.call}s in one message. Wait until every one of them has reported before you go on. Do the steps in order and skip none.`,
-  'Do not do an agent\'s work yourself. If one fails or its report is not usable, start it once more with a better brief. If that fails too, tell the user.',
+  'Do not do an agent\'s work yourself. If one fails or its report is not usable, start a new one, once, with a better brief. If that fails too, tell the user.',
+  NEW_TASK_NEW_AGENT,
+  'If the user stops an agent, or tells you to stop one, only that one stops: the others go on. Leave it stopped, do not write to it, and do not start another one for the same task by yourself. A later task for its role goes to a new agent. If a step can\'t be finished without the work that was stopped, ask the user how to go on.',
   `When you need a decision from the user, ask with ${words.ask}.`,
   'At the end, give the user a short summary: what was done, how it was checked, and what is still open.',
 ];

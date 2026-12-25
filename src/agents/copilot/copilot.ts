@@ -75,7 +75,7 @@ async function account(config: VoiceConfig): Promise<Account> {
 export const copilot: CodingAgent = {
   id: 'copilot',
   name: 'Copilot',
-  can: { pictures: true, teams: true, tools: false, rewind: false, fork: false, background: false, stopTasks: false, claudePanel: false },
+  can: { pictures: true, teams: true, tools: false, rewind: false, fork: false, background: false, stopTasks: false, claudePanel: false, compactAt: false },
   leads: COPILOT_LEADS,
   session: (options, config) => new AcpSession(options, profile(config, options)),
   saved: (config) => acpConversations(profile(config)),

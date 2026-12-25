@@ -106,6 +106,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
         PostToolUseFailure: [{ hooks: [this.betweenSteps] }],
         SubagentStop: [{ hooks: [this.beforeEnd] }],
         Stop: [{ hooks: [this.beforeEnd] }],
+        ...(this.opts.afterCompact && { SessionStart: [{ matcher: 'compact', hooks: [this.summarized] }] }),
         ...(this.opts.helpers && { PreToolUse: [{ matcher: 'Agent|Task', hooks: [this.runsElsewhere] }] }),
       },
     };
@@ -115,6 +116,11 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
     if (this.opts.onlyFiles) options.disallowedTools = ['Agent', 'Task', 'Bash', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'WebFetch', 'WebSearch'];
     if (this.opts.model) options.model = this.opts.model;
     if (this.opts.effort) options.effort = this.opts.effort;
+    if (this.opts.compactAt) {
+      // Only when it starts: a running session takes the setting, but goes on with its old limit.
+      options.settings = { autoCompactWindow: this.opts.compactAt };
+      options.settingsDelivery = 'argv'; // the other way needs a newer Claude Code
+    }
     const env = await this.opts.env?.();
     if (env) options.env = env;
     const { board, workflows, helpers, assistants } = this.opts;
@@ -486,6 +492,12 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
     if (reason) return { decision: 'block', reason };
     if (agent) this.taskList.reported(agent, input.last_assistant_message ?? '');
     return {};
+  };
+
+  private readonly summarized: HookCallback = async (input) => {
+    if (input.hook_event_name !== 'SessionStart' || input.agent_id) return {};
+    const additionalContext = this.opts.afterCompact?.();
+    return additionalContext ? { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext } } : {};
   };
 
   tellTask(taskId: string, text: string): void {

@@ -72,6 +72,10 @@ export interface SessionOptions {
   noTools?: boolean;
   /** It may read files of the project and nothing else: no web, no commands, no connectors. The others refuse what they would ask for. */
   onlyFiles?: boolean;
+  /** How many tokens the conversation may take before it is summarized; its subagents get the same limit. Undefined = the agent decides. */
+  compactAt?: number;
+  /** What it has to know again right after that, also in the middle of a turn. */
+  afterCompact?: () => string | undefined;
   /** Continue a saved conversation (same history, same ID). */
   resume?: string;
 }

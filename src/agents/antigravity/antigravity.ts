@@ -66,7 +66,7 @@ async function account(config: VoiceConfig): Promise<Account> {
 export const antigravity: CodingAgent = {
   id: 'antigravity',
   name: 'Antigravity',
-  can: { pictures: true, teams: true, tools: false, rewind: false, fork: false, background: false, stopTasks: false, claudePanel: false },
+  can: { pictures: true, teams: true, tools: false, rewind: false, fork: false, background: false, stopTasks: false, claudePanel: false, compactAt: false },
   leads: ANTIGRAVITY_LEADS,
   session: (options, config) => new AcpSession(options, profile(config)),
   saved: (config) => acpConversations(profile(config)),

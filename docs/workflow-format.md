@@ -72,6 +72,7 @@ steps:
 | `workflow.id` | Name of its slash command: lower case letters, digits and single dashes. Another one can be chosen on import. |
 | `workflow.description` | What the team is for. Triage and the team lead use it to see whether a request fits. |
 | `workflow.track_on_board` | Each request gets a card on the board. On unless it is `false`. |
+| `workflow.compact_at` | How many tokens the conversation of the team lead, and of each of its agents, may take before it is summarized: 100000 or more, or `auto` to let Claude decide. 150000 if it is missing. Only counts when Claude leads. |
 | `requires.agents`, `requires.skills` | What the workflow uses but doesn't include, for people who read the file. |
 | `provides.agents` | The agents that come along: `name`, `file`, `description`. |
 | `provides.skills` | The skills that come along, in the same way. Version 0.0.1 of Antiphon doesn't read these, and says that they are missing. |

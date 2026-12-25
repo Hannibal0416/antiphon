@@ -52,6 +52,8 @@ export interface Abilities {
   stopTasks: boolean;
   /** Its conversations can be opened in the Claude Code panel. */
   claudePanel: boolean;
+  /** Can be told when to summarize its conversation. */
+  compactAt: boolean;
 }
 
 export interface Account {

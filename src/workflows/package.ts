@@ -62,7 +62,7 @@ export function packWorkflow(places: Places, w: Workflow): { files: Map<string, 
   };
   const manifest = {
     schema_version: VERSION,
-    workflow: { id: w.name, description: w.description, track_on_board: w.track },
+    workflow: { id: w.name, description: w.description, track_on_board: w.track, ...(w.compactAt !== undefined && { compact_at: w.compactAt || 'auto' }) },
     ...(Object.keys(requires).length && { requires }),
     ...(Object.keys(provides).length && { provides }),
     ...((w.lead.agent || w.lead.instructions) && { lead: filled({ agent: w.lead.agent, instructions: w.lead.instructions }) }),
@@ -142,6 +142,7 @@ export function readPackage(chosen: string): Package {
     name: data.workflow.id,
     description: data.workflow.description,
     track: data.workflow.track_on_board,
+    compactAt: data.workflow.compact_at,
     lead: data.lead,
     steps: steps.map((s) => ({
       id: s.id,

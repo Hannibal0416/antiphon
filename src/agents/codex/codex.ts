@@ -61,7 +61,7 @@ async function account(config: VoiceConfig): Promise<Account> {
 export const codex: CodingAgent = {
   id: 'codex',
   name: 'Codex',
-  can: { pictures: true, teams: true, tools: false, rewind: false, fork: false, background: false, stopTasks: true, claudePanel: false },
+  can: { pictures: true, teams: true, tools: false, rewind: false, fork: false, background: false, stopTasks: true, claudePanel: false, compactAt: false },
   leads: CODEX_LEADS,
   session: (options, config) => new AcpSession(options, profile(config)),
   saved: (config) => acpConversations(profile(config)),
