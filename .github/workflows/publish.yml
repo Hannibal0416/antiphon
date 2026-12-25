@@ -1,0 +1,76 @@
+# Builds, tests and publishes a version. Pushing its tag starts it, or "Run workflow" with a tag that is there already.
+# There is no token: the Marketplace trusts this file in this repository, and only with the environment "marketplace".
+# That environment needs a reviewer, set under Settings > Environments, so nothing is published without a yes.
+name: Publish
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The version's tag, such as v0.0.2
+        required: true
+  # Only to see that a change of this file works. It publishes nothing.
+  pull_request:
+    paths: ['.github/workflows/publish.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+
+jobs:
+  build:
+    # Apple silicon, for the voice helper. On Linux it would be left out with only a warning.
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      TAG: ${{ github.event_name == 'pull_request' && '' || inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: The tag is the version
+        if: env.TAG != ''
+        run: test "$TAG" = "v$(node -p "require('./package.json').version")"
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run package
+      - name: The voice helper is in the package
+        run: unzip -l antiphon-darwin-arm64-*.vsix | grep dist/voice-io
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: antiphon-darwin-arm64-*.vsix
+          if-no-files-found: error
+
+  # Apart from the build, so that nothing that runs there can publish.
+  publish:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: marketplace
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: package
+      - run: npx vsce publish --oidc --packagePath package/*.vsix
