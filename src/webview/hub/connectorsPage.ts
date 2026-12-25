@@ -167,7 +167,7 @@ const PLACES: Record<MessengerId, { about: string; token: string; app: string; s
       'On Discord’s developer page, press New Application and give it a name, such as Antiphon.',
       'Open Bot there. Switch on Message Content Intent, or messages arrive without their text, and save.',
       'On the same page, press Reset Token and copy the token. Paste it below and press Connect. It is kept in the secret storage of VS Code.',
-      'Then press Add to a server here. The bot may see channels, write in them and read what is written there.',
+      'Then press Add to a server here. The bot may see channels, write and send voice messages in them, and read what is written there.',
     ],
     leaves: 'To remove the bot itself, delete its application on Discord’s developer page.',
     then: 'Once the bot is in your server, press Add to bring in the messages of a channel. To be asked there by workflows, open Where to ask me on the Workflows page.',

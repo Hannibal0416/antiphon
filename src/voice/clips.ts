@@ -3,6 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { run } from '../board/gh';
 import { toolEnv, type VoiceConfig } from '../config';
+import { oggOf } from './ogg';
 import { SpeechChunker } from './speechText';
 import { transcribe } from './transcriber';
 
@@ -11,10 +12,22 @@ const MAX_SPOKEN = 1500;
 /** That took 14 seconds on a busy Mac. */
 const MAX_MS = 90_000;
 
+const RATE = 48_000;
+/** Discord shows no more. */
+const MAX_POINTS = 256;
+
+export interface Clip {
+  /** An Ogg Opus file, which is what all messengers play as a voice message. */
+  sound: Uint8Array;
+  seconds: number;
+  /** How loud it is over time, to draw it. One byte for each tenth of a second, or longer. */
+  shape: Uint8Array;
+}
+
 /** Turns text into a voice message and back, on this Mac. */
 export interface Clips {
-  /** An .m4a file. Undefined if there is nothing in it to say, such as only code. */
-  speak(text: string): Promise<Uint8Array | undefined>;
+  /** Undefined if there is nothing in it to say, such as only code. */
+  speak(text: string): Promise<Clip | undefined>;
   /** Empty if nothing was said. */
   hear(sound: Uint8Array): Promise<string>;
 }
@@ -25,11 +38,13 @@ export const clips = (config: () => Pick<VoiceConfig, 'voice' | 'speechRate' | '
       const words = speakable(text);
       if (!words) return undefined;
       const { voice, speechRate } = config();
-      const file = path.join(dir, 'said.m4a');
+      const [wav, caf] = [path.join(dir, 'said.wav'), path.join(dir, 'said.caf')];
       // The words go in on standard input, where other programs can't see them.
-      const { code, stderr } = await run('say', ['-f', '-', '-o', file, '--file-format=m4af', '--data-format=aac', '-r', String(speechRate), ...(voice ? ['-v', voice] : [])], { env: toolEnv(), input: words, ms: MAX_MS });
+      const { code, stderr } = await run('say', ['-f', '-', '-o', wav, '--file-format=WAVE', `--data-format=LEI16@${RATE}`, '-r', String(speechRate), ...(voice ? ['-v', voice] : [])], { env: toolEnv(), input: words, ms: MAX_MS });
       if (code !== 0) throw new Error(`the voice of this Mac gave no sound: ${stderr.trim() || code}`);
-      return new Uint8Array(fs.readFileSync(file));
+      const made = await run('/usr/bin/afconvert', ['-f', 'caff', '-d', `opus@${RATE}`, '-c', '1', '-b', '32000', wav, caf], { env: toolEnv(), ms: MAX_MS });
+      if (made.code !== 0) throw new Error(`the voice could not be made into a voice message: ${made.stderr.trim() || made.code}`);
+      return { sound: oggOf(fs.readFileSync(caf)), ...shapeOf(fs.readFileSync(wav)) };
     }),
   hear: (sound) =>
     inFolder(async (dir) => {
@@ -56,6 +71,19 @@ export function speakable(text: string): string {
     kept.push(s);
   }
   return kept.join('\n');
+}
+
+function shapeOf(wav: Buffer): Pick<Clip, 'seconds' | 'shape'> {
+  const at = wav.indexOf('data', 12, 'latin1') + 8;
+  const samples = Math.floor((wav.length - at) / 2);
+  const points = Math.min(MAX_POINTS, Math.max(1, Math.floor((samples / RATE) * 10)));
+  const loud = Array.from({ length: points }, (_, i) => {
+    let most = 0;
+    for (let n = Math.floor((i * samples) / points); n < Math.floor(((i + 1) * samples) / points); n++) most = Math.max(most, Math.abs(wav.readInt16LE(at + 2 * n)));
+    return most;
+  });
+  const max = Math.max(1, ...loud);
+  return { seconds: samples / RATE, shape: Uint8Array.from(loud, (x) => Math.round((255 * x) / max)) };
 }
 
 async function inFolder<T>(work: (dir: string) => Promise<T>): Promise<T> {

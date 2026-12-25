@@ -1,18 +1,13 @@
-import { MaybePosted, partsOf, postParts, type Account, type Channel, type Message, type Messenger, type Person, type ReadOptions, type Reply } from './api';
-import { randomUUID } from 'node:crypto';
-import { errMessage } from '../util';
-import type { Clips } from '../voice/clips';
+import { MaybePosted, MAX_TEXT, partsOf, postParts, type Account, type Channel, type Message, type Messenger, type Person, type ReadOptions, type Reply } from './api';
+import type { Clip, Clips } from '../voice/clips';
+import { formWith, hasWord, Spoken } from './spoken';
 import type { TakenUpdates } from './taken';
 
 export const NEW_BOT = 'https://t.me/BotFather';
-const MAX_TEXT = 8000;
 /** Telegram takes 4096, and the mention needs some. */
 const MAX_POST = 4000;
 /** Telegram takes 1024 below a voice message. */
 const MAX_CAPTION = 1000;
-/** Longer ones are left alone: nobody means them for an agent. */
-const MAX_SECONDS = 5 * 60;
-const MAX_HEARD = 50;
 const PAGE = 100;
 /** So many stay for another Mac that uses the same bot. */
 const KEEP = 50;
@@ -34,8 +29,7 @@ export const botUrl = (bot: string): string => `https://t.me/${encodeURIComponen
  */
 export class Telegram implements Messenger {
   private looking: Promise<any[]> | undefined;
-  /** What was said in voice messages. Each is only listened to once, as replies are looked for every few seconds. */
-  private readonly heard = new Map<string, string>();
+  private readonly voice: Spoken | undefined;
   /** Messages that were posted as one, by the last of them. A reply to any of them counts. */
   private readonly posted = new Map<string, string[]>();
 
@@ -44,8 +38,11 @@ export class Telegram implements Messenger {
     private readonly get: typeof fetch = fetch,
     private readonly busyMs = BUSY_MS,
     private readonly taken?: TakenUpdates,
-    private readonly clips?: Clips,
-  ) {}
+    clips?: Clips,
+    log?: (text: string) => void,
+  ) {
+    this.voice = clips && new Spoken('Telegram', clips, get, log);
+  }
 
   /** Throws if the token isn't one that works, or if another program gets what is written to the bot. */
   static async signIn(token: string, get?: typeof fetch): Promise<TelegramAccount> {
@@ -76,18 +73,15 @@ export class Telegram implements Messenger {
     const isNew = (m: any) => (cursor ? m.message_id > Number(cursor) : m.date * 1000 >= Date.parse(from));
     // A reply to the bot belongs to a question of a workflow, and Start only opens the chat.
     const theirs = all.filter((m) => String(m.reply_to_message?.from?.id) !== me && !/^\/start(@\w+)?(\s|$)/.test(textOf(m)) && (textOf(m) || fileOf(m)));
-    // Nobody says the hyphen of "billing-expert".
-    const bare = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-    const has = (text: string, spoken = false) => (spoken ? bare(text).includes(bare(word)) : text.toLowerCase().includes(word.toLowerCase()));
     const before = theirs.filter((m) => !isNew(m));
     // Of the old voice messages only the last ones are listened to.
-    const old = latest ? before.filter((m, i) => (textOf(m) ? has(textOf(m)) : i >= before.length - latest)).slice(-latest) : [];
+    const old = latest ? before.filter((m, i) => (textOf(m) ? hasWord({ text: textOf(m) }, word) : i >= before.length - latest)).slice(-latest) : [];
     const found: any[] = [];
     const said = new Map<any, Reply>();
     for (const m of [...old, ...theirs.filter(isNew)]) {
       const it = await this.wordsOf(m);
       // One that could not be understood comes too, or it would be lost without a word.
-      if (!it.problem && !has(it.text, it.spoken)) continue;
+      if (!it.problem && !hasWord(it, word)) continue;
       found.push(m);
       said.set(m, it);
     }
@@ -115,32 +109,9 @@ export class Telegram implements Messenger {
   /** What was written, or said in a voice message. */
   private async wordsOf(m: any): Promise<Reply> {
     const text = textOf(m).slice(0, MAX_TEXT);
-    if (text || !m.voice || !this.clips) return { text };
-    try {
-      return { text: await this.hear(m.voice, this.clips), spoken: true };
-    } catch (err) {
-      return { text: '', spoken: true, problem: errMessage(err) };
-    }
-  }
-
-  private async hear({ file_id, file_unique_id, duration }: any, clips: Clips): Promise<string> {
-    const known = this.heard.get(file_unique_id);
-    if (known !== undefined) return known;
-    if (duration > MAX_SECONDS) throw new Error(`the voice message is longer than ${MAX_SECONDS / 60} minutes`);
-    const { file_path } = await this.call('getFile', { file_id });
-    let sound: Uint8Array;
-    try {
-      const r = await this.get(`https://api.telegram.org/file/bot${this.token}/${file_path}`, { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(20_000) });
-      if (!r.ok) throw new Error();
-      sound = new Uint8Array(await r.arrayBuffer());
-    } catch {
-      // Its address holds the token too.
-      throw new Error('the voice message could not be loaded from Telegram');
-    }
-    const text = (await clips.hear(sound)).slice(0, MAX_TEXT);
-    this.heard.set(file_unique_id, text);
-    if (this.heard.size > MAX_HEARD) this.heard.delete(this.heard.keys().next().value!);
-    return text;
+    if (text || !m.voice || !this.voice) return { text };
+    const { file_id, file_unique_id, duration } = m.voice;
+    return this.voice.listen(file_unique_id, duration, async () => `https://api.telegram.org/file/bot${this.token}/${(await this.call('getFile', { file_id })).file_path}`);
   }
 
   /** In a group a bot gets only commands and replies to it, unless it may see more. Otherwise nothing would come, without a word. */
@@ -171,7 +142,7 @@ export class Telegram implements Messenger {
   async replyBy(person: string, channel: string, _thread: string, after: string): Promise<Reply | undefined> {
     const asked = this.posted.get(after) ?? [after];
     const theirs = (await this.updates()).map((u) => u.message).find((m) =>
-      m && String(m.chat.id) === channel && String(m.from?.id) === person && !m.from.is_bot && !m.via_bot && !m.sender_chat && asked.includes(String(m.reply_to_message?.message_id)) && (textOf(m) || (m.voice && this.clips)));
+      m && String(m.chat.id) === channel && String(m.from?.id) === person && !m.from.is_bot && !m.via_bot && !m.sender_chat && asked.includes(String(m.reply_to_message?.message_id)) && (textOf(m) || (m.voice && this.voice)));
     return theirs && this.wordsOf(theirs);
   }
 
@@ -182,7 +153,7 @@ export class Telegram implements Messenger {
   async post(channel: string, text: string, { thread, to, aloud }: { thread?: string; to?: string; aloud?: string } = {}): Promise<string> {
     // Reading first shows whether Telegram can be reached, and which way: a post must not be tried twice.
     await this.call('getMe');
-    const sound = aloud && (await this.clips?.speak(aloud).catch(() => undefined));
+    const sound = aloud && (await this.voice?.speak(aloud).catch(this.voice.failed));
     const html = (part: string, isLast: boolean) => `${to && !isPrivate(channel) && isLast ? `<a href="tg://user?id=${to}">For you</a>: ` : ''}${asHtml(part)}`;
     const about = (isLast: boolean) => ({
       chat_id: channel,
@@ -200,6 +171,7 @@ export class Telegram implements Messenger {
       } catch (err) {
         // They may not want voice messages. But if it can be there already, the question must not come twice.
         if (fits && err instanceof MaybePosted) throw err;
+        this.voice!.failed(err);
       }
     }
     const parts = partsOf(text, MAX_POST);
@@ -215,7 +187,7 @@ export class Telegram implements Messenger {
   /** Here a voice message that can't be made or sent is a problem: the user chose it, and can send only the text. */
   async reply(channel: string, message: string, text: string, aloud = false): Promise<void> {
     await this.call('getMe');
-    const sound = aloud && (await this.clips?.speak(text));
+    const sound = aloud && (await this.voice?.speak(text));
     const fits = sound && text.length <= MAX_CAPTION;
     const parts = fits ? [] : partsOf(text, MAX_POST);
     await postParts([...(sound ? [''] : []), ...parts], async (part, i) => {
@@ -225,7 +197,7 @@ export class Telegram implements Messenger {
     });
   }
 
-  private async sendVoice(sound: Uint8Array, params: Record<string, unknown>): Promise<string> {
+  private async sendVoice(sound: Clip, params: Record<string, unknown>): Promise<string> {
     return String((await this.call('sendVoice', params, sound)).message_id);
   }
 
@@ -255,9 +227,9 @@ export class Telegram implements Messenger {
     return [...all.values()].sort((a, b) => a.update_id - b.update_id);
   }
 
-  private async call(method: string, params: Record<string, unknown> = {}, sound?: Uint8Array): Promise<any> {
+  private async call(method: string, params: Record<string, unknown> = {}, sound?: Clip): Promise<any> {
     const posts = method.startsWith('send');
-    const { type, body } = sound ? withFile(params, sound) : { type: 'application/json', body: JSON.stringify(params) };
+    const { type, body } = sound ? formWith({ ...params, duration: Math.round(sound.seconds) }, 'voice', sound) : { type: 'application/json', body: JSON.stringify(params) };
     const lost = () => new MaybePosted('It is not clear whether Telegram got it. Look in the chat.');
     for (let tried = 1; ; tried++) {
       let r: Response;
@@ -288,14 +260,6 @@ function problemOf(status: number, answer: any): string {
   if (answer?.parameters?.migrate_to_chat_id) return 'This Telegram group has a new id. Choose it again.';
   if (/chat not found/i.test(answer?.description)) return 'The Telegram bot does not know this chat. Write something to it there and choose the chat again.';
   return `Telegram answered: ${answer?.description ?? status}`;
-}
-
-/** The form that Telegram wants for a file. Made here, as it also has to go through curl. */
-function withFile(params: Record<string, unknown>, sound: Uint8Array): { type: string; body: Uint8Array<ArrayBuffer> } {
-  const line = `antiphon-${randomUUID()}`;
-  const fields = Object.entries(params).map(([name, v]) => `--${line}\r\ncontent-disposition: form-data; name="${name}"\r\n\r\n${typeof v === 'string' ? v : JSON.stringify(v)}\r\n`);
-  const start = `${fields.join('')}--${line}\r\ncontent-disposition: form-data; name="voice"; filename="voice.m4a"\r\ncontent-type: audio/mp4\r\n\r\n`;
-  return { type: `multipart/form-data; boundary=${line}`, body: new Uint8Array(Buffer.concat([Buffer.from(start), sound, Buffer.from(`\r\n--${line}--\r\n`)])) };
 }
 
 const textOf = (m: any): string => String(m.text ?? m.caption ?? '').trim();

@@ -23,7 +23,7 @@ export abstract class SignIn<A extends Account, Api> {
   constructor(
     private readonly secrets: Secrets,
     /** Says how far it got, never with the token. */
-    private readonly log: (step: string) => void = () => {},
+    protected readonly log: (step: string) => void = () => {},
     protected readonly o: SignInOptions = {},
   ) {}
 

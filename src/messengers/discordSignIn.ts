@@ -10,7 +10,7 @@ export class DiscordSignIn extends SignIn<DiscordAccount, Discord> implements Me
   }
 
   protected open({ token }: DiscordAccount): Discord {
-    return new Discord(token, this.o.get);
+    return new Discord(token, this.o.get, this.o.clips, this.log);
   }
 
   newApp(): string {

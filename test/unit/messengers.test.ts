@@ -8,6 +8,7 @@ import { MaybePosted, partsOf } from '../../src/messengers/api';
 import { Discord, inviteUrl } from '../../src/messengers/discord';
 import { DiscordSignIn } from '../../src/messengers/discordSignIn';
 import { messengersHandlers } from '../../src/messengers/handlers';
+import type { Clip } from '../../src/voice/clips';
 import { isDiscordPost, isTelegramPost, reachFetch } from '../../src/messengers/reach';
 import { TakenUpdates } from '../../src/messengers/taken';
 import { Telegram } from '../../src/messengers/telegram';
@@ -45,6 +46,18 @@ const APP = { id: '900', name: 'Antiphon', flags: 1 << 19, owner: { id: '11' } }
 const discord = (answers: Record<string, unknown>) => web('https://discord.com/api/v10', { '/users/@me': { id: '900' }, '/applications/@me': APP, ...answers });
 const said = (id: string, author: string, content: string, more = {}) => ({ id, type: 0, author: { id: author }, content, attachments: [], ...more });
 
+const SOUND = Uint8Array.from({ length: 256 }, (_, i) => i);
+const CLIP: Clip = { sound: SOUND, seconds: 2.4, shape: Uint8Array.of(0, 255) };
+/** Speaks and hears without a sound. */
+function fakeClips() {
+  const c = { spoken: [] as string[], heard: 0, says: 'Two.' as string | Error, sound: CLIP as Clip | undefined | Error };
+  const or = <T>(x: T | Error): T => {
+    if (x instanceof Error) throw x;
+    return x;
+  };
+  return Object.assign(c, { speak: async (text: string) => (c.spoken.push(text), or(c.sound)), hear: async (sound: Uint8Array) => (c.heard++, assert.deepEqual(sound, SOUND), or(c.says)) });
+}
+
 test('Discord: a bot that could not read replies is not connected, and a link asks for few rights', async () => {
   assert.deepEqual(await Discord.signIn(TOKEN, discord({}).get), { token: TOKEN, team: 'Antiphon', app: '900' });
   await assert.rejects(Discord.signIn(TOKEN, discord({ '/applications/@me': { ...APP, flags: 1 << 15 } }).get), /can not read replies yet.*Message Content Intent/);
@@ -53,7 +66,7 @@ test('Discord: a bot that could not read replies is not connected, and a link as
   const bad = discord({ '/applications/@me': failing(401, { message: '401: Unauthorized', code: 0 }) });
   await assert.rejects(Discord.signIn(TOKEN, bad.get), (e: Error) => /Connect Discord again/.test(e.message) && !e.message.includes('secret'));
   const rights = BigInt(new URL(inviteUrl('900')).searchParams.get('permissions')!);
-  assert.deepEqual([3n, 5n, 10n, 11n, 13n, 16n, 17n, 35n, 38n].filter((bit) => rights & (1n << bit)), [10n, 11n, 16n, 35n, 38n]);
+  assert.deepEqual([3n, 5n, 10n, 11n, 13n, 15n, 16n, 17n, 35n, 38n, 46n].filter((bit) => rights & (1n << bit)), [10n, 11n, 15n, 16n, 35n, 38n, 46n]);
 });
 
 test('Discord: lists text channels, and who made the bot, owns the server or wrote lately', async () => {
@@ -176,6 +189,65 @@ test('Discord and Telegram: an answer belongs to its message, is sent as it is, 
   assert.deepEqual([text, parse_mode, reply_parameters.message_id, reply_markup], ['<b>a & b</b>', undefined, 5, undefined]);
 });
 
+test('Discord: a question comes as text that mentions, and then as a voice message in its thread', async () => {
+  let n = 500;
+  let voice: unknown;
+  const w = discord({ '/channels/201/messages': () => ({ id: String(++n) }), '/channels/501/messages': (a: Asked) => (a.body.payload_json && voice) || { id: String(++n) }, '/channels/201/messages/501/threads': { id: '501' } });
+  const clips = fakeClips();
+  const log: string[] = [];
+  const api = new Discord(TOKEN, w.get, clips, (text) => log.push(text));
+  assert.equal(await api.post('201', 'Go on?', { to: '13', aloud: 'Go on aloud?' }), '501', 'every reply after the text counts');
+  assert.deepEqual(w.posts().map((p) => p.path), ['/channels/201/messages', '/channels/201/messages/501/threads', '/channels/501/messages']);
+  const { payload_json, 'files[0]': file, ...rest } = w.posts().at(-1)!.body;
+  assert.deepEqual([rest, JSON.parse(payload_json)], [{}, { flags: 8192, attachments: [{ id: 0, filename: 'voice.ogg', duration_secs: 2.4, waveform: 'AP8=' }] }]);
+  assert.deepEqual([clips.spoken, file.type, new Uint8Array(await file.arrayBuffer())], [['Go on aloud?'], 'audio/ogg', SOUND]);
+  // The question is there already, so it goes on without a voice.
+  for (const x of [failing(403, { code: 50013 }), new Error('gone')]) {
+    voice = x;
+    assert.ok(await api.post('201', 'And now?', { thread: '501', aloud: 'And now?' }));
+  }
+  assert.match(log[0], /without a voice: .*Attach Files and Send Voice Messages/);
+  assert.equal(log.length, 2);
+});
+
+test('Discord: an answer with a voice is not sent without one, as the user chose it', async () => {
+  let answer: unknown = { id: '9' };
+  const w = discord({ '/channels/201/messages': () => answer });
+  const clips = fakeClips();
+  const api = new Discord(TOKEN, w.get, clips);
+  await api.reply('201', '5', '**a**', true);
+  const [voice, text] = w.posts().map((p) => p.body);
+  const sent = JSON.parse(voice.payload_json);
+  assert.deepEqual([sent.message_reference.message_id, sent.allowed_mentions, sent.content], ['5', { parse: [], replied_user: true }, undefined]);
+  assert.deepEqual([text.content, text.message_reference], ['**a**', undefined]);
+  answer = failing(403, { code: 50173 });
+  await assert.rejects(api.reply('201', '5', 'Hi', true), (e: Error) => !(e instanceof MaybePosted) && /Send Voice Messages/.test(e.message));
+  assert.equal(w.posts().length, 3);
+});
+
+test('Discord: a voice message is understood once, and its file is loaded without the token', async () => {
+  const voice = (id: string, more = {}) => ({ flags: 8192, attachments: [{ id, filename: 'voice-message.ogg', url: 'https://cdn.discordapp.com/attachments/1/2/voice-message.ogg?ex=1', duration_secs: 3.1, ...more }] });
+  const all = [at(40, '13', '', voice('d', { url: 'https://example.com/x' })), at(30, '13', '', voice('c', { duration_secs: 900 })), at(20, '13', 'written, billing-expert'), at(10, '13', '', voice('a'))];
+  const w = discord({ '/channels/201/messages?limit=100': () => all, '/channels/201': { id: '201', guild_id: '2' }, '/guilds/2': GUILD, '/guilds/2/members/13': { user: { id: '13' }, roles: [] }, '/channels/501/messages?after=501&limit=100': () => [said('502', '13', '', voice('a'))] });
+  const loads: unknown[] = [];
+  const get = (async (url: string, o: any) => {
+    if (url.startsWith('https://discord.com/')) return w.get(url, o);
+    loads.push([new URL(url).host, o.headers]);
+    return new Response(SOUND);
+  }) as typeof fetch;
+  const clips = fakeClips();
+  clips.says = 'Billing expert, when?';
+  const api = new Discord(TOKEN, get, clips);
+  const read = async (o: object) => (await api.read('201', { from: FROM, word: '', ...o })).messages.map((m) => [m.text, !!m.spoken, m.file]);
+  const lost = ['', true, 'a voice message'];
+  assert.deepEqual(await read({ word: 'billing-expert' }), [[clips.says, true, undefined], ['written, billing-expert', false, undefined], lost, lost]);
+  assert.deepEqual(await read({ word: 'someone' }), [lost, lost]);
+  assert.deepEqual(await api.replyBy('13', '201', '501', '501'), { text: clips.says, spoken: true });
+  assert.deepEqual([clips.heard, loads], [1, [['cdn.discordapp.com', undefined]]]);
+  const plain = new Discord(TOKEN, get);
+  assert.equal(await plain.replyBy('13', '201', '501', '501'), undefined);
+});
+
 test('a post goes one way only, also for Discord, where reading and posting share an address', async () => {
   const ways: string[] = [];
   const reach = reachFetch('Discord', isDiscordPost, () => {}, { fetch: (async (_: string, o: any) => (ways.push(`fetch ${o.method}`), Promise.reject(new Error('no')))) as any, curl: async (_, o) => (ways.push(`curl ${o?.method}`), new Response('{}')), waitMs: 50 });
@@ -293,28 +365,18 @@ test('Telegram: messages of a chat come in, without Start and the replies to que
   await assert.rejects(read(), /does not see what is written in this group.*administrator/);
 });
 
-const SOUND = Uint8Array.from({ length: 256 }, (_, i) => i);
-/** Speaks and hears without a sound. */
-function fakeClips() {
-  const c = { spoken: [] as string[], heard: 0, says: 'Two.' as string | Error, sound: SOUND as Uint8Array | undefined | Error };
-  const or = <T>(x: T | Error): T => {
-    if (x instanceof Error) throw x;
-    return x;
-  };
-  return Object.assign(c, { speak: async (text: string) => (c.spoken.push(text), or(c.sound)), hear: async (sound: Uint8Array) => (c.heard++, assert.deepEqual(sound, SOUND), or(c.says)) });
-}
-
 test('Telegram: a question can be a voice message with its text, and is still asked without a voice', async () => {
   let n = 5;
   const all: unknown[] = [];
   let voice: unknown = () => ({ message_id: ++n });
+  const log: string[] = [];
   const w = telegram({ sendVoice: (a: Asked) => (typeof voice === 'function' ? voice(a) : voice), sendMessage: () => ({ message_id: ++n }), getUpdates: () => all });
   const clips = fakeClips();
-  const api = new Telegram(BOT, w.get, undefined, undefined, clips);
+  const api = new Telegram(BOT, w.get, undefined, undefined, clips, (text) => log.push(text));
   assert.equal(await api.post('13', '**Go on** & on?', { to: '13', thread: '3', aloud: 'Go on?' }), '6');
   const { voice: file, ...fields } = w.posts().at(-1)!.body;
-  assert.deepEqual(fields, { chat_id: '13', caption: '<b>Go on</b> &amp; on?', parse_mode: 'HTML', reply_parameters: '{"message_id":3,"allow_sending_without_reply":true}', reply_markup: '{"force_reply":true}' });
-  assert.deepEqual([clips.spoken, file.type, new Uint8Array(await file.arrayBuffer())], [['Go on?'], 'audio/mp4', SOUND]);
+  assert.deepEqual(fields, { chat_id: '13', caption: '<b>Go on</b> &amp; on?', parse_mode: 'HTML', duration: '2', reply_parameters: '{"message_id":3,"allow_sending_without_reply":true}', reply_markup: '{"force_reply":true}' });
+  assert.deepEqual([clips.spoken, file.type, new Uint8Array(await file.arrayBuffer())], [['Go on?'], 'audio/ogg', SOUND]);
 
   // Too long for below a voice message: a reply to any of them is the answer.
   const id = await api.post('13', 'word '.repeat(900), { to: '13', aloud: 'Words.' });
@@ -328,13 +390,14 @@ test('Telegram: a question can be a voice message with its text, and is still as
   clips.sound = new Error('no voice');
   await api.post('13', 'Go on?', { to: '13', aloud: 'Go on?' });
   assert.equal(paths().at(-1), '/sendMessage');
-  clips.sound = SOUND;
+  clips.sound = CLIP;
   voice = failing(400, { ok: false, description: 'Bad Request: VOICE_MESSAGES_FORBIDDEN' });
   await api.post('13', 'Go on?', { to: '13', aloud: 'Go on?' });
   assert.deepEqual(paths().slice(-2), ['/sendVoice', '/sendMessage']);
   voice = new Error('gone');
   await assert.rejects(api.post('13', 'Go on?', { to: '13', aloud: 'Go on?' }), MaybePosted);
   assert.equal(paths().at(-1), '/sendVoice', 'it could be there already');
+  assert.deepEqual(log.map((x) => /^without a voice: (no voice|Telegram answered: .*FORBIDDEN)$/.test(x)), [true, true], 'so that the user can find out why');
 });
 
 test('Telegram: an answer with a voice is not sent without one, as the user chose it', async () => {
@@ -430,13 +493,13 @@ test('a place names a messenger that is known, and one from before is in Slack',
   assert.equal(cleanPlace(place)?.on, 'slack');
   assert.equal(cleanPlace({ ...place, on: 'discord' }), undefined, 'these are no ids of Discord');
   assert.equal(cleanPlace({ ...place, on: 'constructor' as any }), undefined);
-  assert.ok(cleanPlace({ ...place, on: 'discord', channel: '123456789012345678', person: '123456789012345679' }));
+  assert.ok(cleanPlace({ ...place, on: 'slack', channel: 'C1', person: 'U1' }));
   assert.ok(cleanPlace({ ...place, on: 'telegram', channel: '-1001234567890', person: '13' }));
   const kept: Record<string, unknown> = { [ASK_PLACES]: { a: place, b: 'off', c: { ...place, person: '' } } };
   assert.deepEqual(allPlaces({ recall: <T>(key: string) => kept[key] as T }), { a: { on: 'slack', ...place }, b: 'off' });
   const spoken = { on: 'telegram', channel: '123456', name: 'Kim', person: '123456', personName: 'Kim', aloud: true } as const;
   assert.equal(cleanPlace(spoken)!.aloud, true);
-  assert.equal(cleanPlace({ ...spoken, on: 'discord', channel: '123456789012345678', person: '123456789012345679' })!.aloud, undefined, 'only where Antiphon can speak');
+  assert.equal(cleanPlace({ ...spoken, on: 'slack', channel: 'C1', person: 'U1' })!.aloud, undefined, 'only where Antiphon can speak');
 });
 
 test('the page connects Discord by its own steps, and the token goes only to the extension', async (t) => {

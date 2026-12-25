@@ -7,7 +7,10 @@ const CHANNEL: Record<MessengerId, RegExp> = { slack: /^[CG][A-Z0-9]+$/, discord
 export const isChannel = (on: string, id: unknown): boolean => Object.hasOwn(CHANNEL, on) && typeof id === 'string' && CHANNEL[on as MessengerId].test(id);
 
 /** Where Antiphon can also speak, and understands spoken messages. */
-export const SPEAKS: readonly MessengerId[] = ['telegram'];
+export const SPEAKS: readonly MessengerId[] = ['discord', 'telegram'];
+
+/** Of one message. Nobody writes more by hand. */
+export const MAX_TEXT = 8000;
 
 /** Only Telegram has chats with a name instead of channels. */
 export const channelName = (on: MessengerId, name: string): string => (on === 'telegram' ? name : `#${name}`);
