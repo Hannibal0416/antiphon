@@ -171,7 +171,7 @@ test('the extension tells the others about changes, and deletes into the Trash',
     accountChanged: () => {},
     runs: undefined as never,
     inbox: () => undefined,
-    slack: { signIn: async () => {}, signOut: async () => {}, channels: async () => [], members: async () => [], account: async () => undefined }, askAssistant: async () => ({ text: '', remember: [] }), openUrl: async () => {}, openFolder: () => {},
+    messengers: {} as any, askAssistant: async () => ({ text: '', remember: [] }), openUrl: async () => {}, openFolder: () => {},
   });
   const mine = put('project/.claude/agents/qa.md', agent('qa'));
   await h['agents.delete']({ file: mine });

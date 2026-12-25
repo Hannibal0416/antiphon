@@ -27,8 +27,11 @@ import { askAgent } from './inbox/askAgent';
 import { GitHubSource } from './inbox/github';
 import { Inbox } from './inbox/inbox';
 import { placeOf, SlackSource } from './inbox/slack';
-import { slackFetch } from './inbox/slackFetch';
 import { SlackSignIn } from './inbox/slackSignIn';
+import { MESSENGERS, type MessengerId } from './messengers/api';
+import { DiscordSignIn } from './messengers/discordSignIn';
+import { isDiscordPost, isSlackPost, isTelegramPost, reachFetch } from './messengers/reach';
+import { TelegramSignIn } from './messengers/telegramSignIn';
 import { InboxStore } from './inbox/store';
 import { WatchStatus } from './inbox/watch';
 import { placeFor } from './workflows/askPlaces';
@@ -40,7 +43,7 @@ import type { PanelEvent } from './panel/messages';
 import { sideMenu } from './panel/sideMenu';
 import type { VoiceState } from './types';
 import type { Run, Where } from './runs/api';
-import { AskInSlack } from './runs/askInSlack';
+import { AskOutside } from './runs/askOutside';
 import { runsHandlers } from './runs/handlers';
 import { carryOut } from './runs/manage';
 import { Background } from './runs/background';
@@ -207,14 +210,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     c.newSession();
     await c.sendText(`/${workflow} ${request}`);
   }
-  const slackLog = (text: string) => output.appendLine(`[slack] ${new Date().toLocaleTimeString()} ${text}`);
-  const reachSlack = slackFetch(slackLog);
-  const slack = new SlackSignIn(context.secrets, slackLog, { get: reachSlack });
-  const askInSlack = new AskInSlack({
+  const logOf = (id: MessengerId | 'asking') => (text: string) => output.appendLine(`[${id}] ${new Date().toLocaleTimeString()} ${text}`);
+  const reachSlack = reachFetch(MESSENGERS.slack, isSlackPost, logOf('slack'));
+  const slack = new SlackSignIn(context.secrets, logOf('slack'), { get: reachSlack });
+  const discord = new DiscordSignIn(context.secrets, logOf('discord'), { get: reachFetch(MESSENGERS.discord, isDiscordPost, logOf('discord')) });
+  const telegram = new TelegramSignIn(context.secrets, logOf('telegram'), { get: reachFetch(MESSENGERS.telegram, isTelegramPost, logOf('telegram')) });
+  const messengers = { slack, discord, telegram };
+  const askOutside = new AskOutside({
     place: (workflow) => placeFor({ recall: (key) => context.workspaceState.get(key) }, workflow),
-    slack: () => slack.api(),
+    messenger: (id) => messengers[id].api(),
     problem: (text) => {
-      slackLog(text);
+      logOf('asking')(text);
       void vscode.window.showWarningMessage(text);
     },
   });
@@ -386,7 +392,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
       },
     },
     inbox: () => inbox,
-    slack,
+    messengers,
     askAssistant: (name, question) => askNamed(workspaceDir(), name, question),
     openUrl: async (url) => void (await vscode.env.openExternal(vscode.Uri.parse(url, true))),
     openFolder: (folder) => void vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(folder), { forceNewWindow: true }),
@@ -397,7 +403,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   };
   const hub = new Hub(context.extensionUri, hubContext);
   share.refresh();
-  context.subscriptions.push(all, all.register(), all.restoreTabs(), sideMenu(() => hub.reveal()), share, review, hub, watching, runs.watch(runsChanged), { dispose: () => clearInterval(ticking) }, { dispose: () => background?.dispose() }, askInSlack);
+  context.subscriptions.push(all, all.register(), all.restoreTabs(), sideMenu(() => hub.reveal()), share, review, hub, watching, runs.watch(runsChanged), { dispose: () => clearInterval(ticking) }, { dispose: () => background?.dispose() }, askOutside);
 
   /** The list of runs, and the agent map in the chat. */
   function runsChanged(): void {
@@ -448,7 +454,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     c.workflow = (command) => teams().command(command);
     // Without an open folder there is no project, so no board either.
     c.boardFolder = () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-    askInSlack.follow(c);
+    askOutside.follow(c);
     return c;
   }
 

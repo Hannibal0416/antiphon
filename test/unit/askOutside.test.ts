@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { MaybePosted, Slack } from '../../src/inbox/slack';
-import { AskInSlack } from '../../src/runs/askInSlack';
+import { Slack } from '../../src/inbox/slack';
+import { MaybePosted, type MessengerId } from '../../src/messengers/api';
+import { AskOutside } from '../../src/runs/askOutside';
 import type { AskChoice, AskPlace, SavedWorkflow } from '../../src/workflows/api';
 import { allPlaces, ASK_PROJECT, cleanChoice, cleanPlace, keepPlace, placeFor } from '../../src/workflows/askPlaces';
 import { fakeConversation, tick } from '../helpers/conversation';
 import { openHub } from '../helpers/hub';
 import { TEMPLATES } from '../helpers/templates';
 
-const PLACE: AskPlace = { channel: 'C1', name: 'builds', person: 'U1', personName: 'Kim' };
+const PLACE: AskPlace = { on: 'slack', channel: 'C1', name: 'builds', person: 'U1', personName: 'Kim' };
 const TRACK = { name: '/build', steps: [{ title: 'Plan', agents: ['Plan'] }, { title: 'You approve', agents: [] }, { title: 'Build', agents: ['dev'] }], offBoard: true };
 
 /** A conversation that leads /build, and a Slack that only remembers. */
@@ -18,10 +19,10 @@ function start(t: TestContext, waits = { after: 30, settled: 10, every: 10 }) {
   const inside = c as any;
   const s = { place: PLACE as AskPlace | undefined, posts: [] as { text: string; thread?: string; to?: string; ts: string }[], replies: [] as { user: string; ts: number; text: string }[], problems: [] as string[], looks: 0, fail: undefined as Error | undefined };
   let now = 100;
-  const asking = new AskInSlack({
+  const asking = new AskOutside({
     waits,
     place: (name) => (name === '/build' ? s.place : undefined),
-    slack: async () => ({
+    messenger: async () => ({
       post: async (_channel, text, o = {}) => {
         if (s.fail) throw s.fail;
         s.posts.push({ text, ...o, ts: String(++now) });
@@ -200,13 +201,13 @@ test('the channel is kept by the name of the workflow, outside its file', () => 
 
 test('the editor chooses the channel and who answers, and saves both', async (t) => {
   let files: SavedWorkflow[] = [{ ...structuredClone(TEMPLATES[1].workflow), name: 'one', file: '/p/one.md', source: 'project', editedByHand: false }];
-  const state = { slack: undefined as string | undefined, project: undefined as AskPlace | undefined, places: {} as Record<string, NonNullable<AskChoice>> };
+  const state = { connected: {} as Partial<Record<MessengerId, string>>, project: undefined as AskPlace | undefined, places: {} as Record<string, NonNullable<AskChoice>> };
   const p = await openHub('workflows', {
     'accounts.signedIn': () => [], 'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }), 'workflows.list': () => ({ workflows: files, projectDir: '', userDir: '' }),
     'workflows.keepDrafts': () => {}, 'workflows.teamSettings': () => [], 'workflows.ready': () => [], 'workflows.teamTrack': () => true, 'runs.list': () => [],
     'workflows.asking': () => structuredClone(state),
     'workflows.askProject': ({ ask }) => void (state.project = ask),
-    'slack.channels': () => [{ id: 'C1', name: 'builds' }], 'slack.members': () => [{ id: 'U1', name: 'Kim' }],
+    'messengers.channels': () => [{ id: 'C1', name: 'builds' }], 'messengers.members': () => [{ id: 'U1', name: 'Kim' }],
     'workflows.save': ({ workflow, ask }) => {
       if (ask) state.places[workflow.name] = ask;
       else delete state.places[workflow.name];
@@ -221,12 +222,14 @@ test('the editor chooses the channel and who answers, and saves both', async (t)
   await p.settle(60); // a save takes several calls
   p.$('.main .template').click();
   p.button('Edit').click();
-  assert.equal(p.$('[data-key=ask]').disabled, true);
-  assert.match(p.text('.askInSlack'), /Slack is not connected/);
-  state.slack = 'Acme';
+  p.fill('[data-key=ask]', 'own');
+  assert.match(p.text('.askOutside'), /Slack is not connected/);
+  assert.equal(p.$('[data-key="ask.channel"]'), null);
+  p.fill('[data-key=ask]', '');
+  state.connected.slack = 'Acme';
   p.post({ type: 'changed', topic: 'inbox' });
   await p.settle(60);
-  assert.equal(p.calls.some((c) => c.name.startsWith('slack.')), false, 'Slack is only asked once somebody wants this');
+  assert.equal(p.calls.some((c) => c.name.startsWith('messengers.')), false, 'Slack is only asked once somebody wants this');
   p.fill('[data-key=ask]', 'own');
   await p.settle(60);
   p.button('Save').click();
@@ -252,7 +255,7 @@ test('the editor chooses the channel and who answers, and saves both', async (t)
   assert.doesNotMatch(p.text('.main'), /Asks Kim/);
 
   // The same for all workflows of the project.
-  p.button('Questions in Slack').click();
+  p.button('Where to ask me').click();
   p.$('[data-key="ask.project"]').click();
   p.fill('[data-key="ask.channel"]', 'C1');
   p.button('Save').click();
@@ -267,15 +270,15 @@ test('the editor chooses the channel and who answers, and saves both', async (t)
   p.$('.main .template').click();
   assert.match(p.text('.main'), /Asks Kim in #builds on Slack.*All workflows of this project do/);
   p.button('Edit').click();
-  assert.match(p.text('.askInSlack'), /Yes, as in the whole project: Kim in #builds/);
+  assert.match(p.text('.askOutside'), /As in the whole project: Kim in #builds on Slack/);
   assert.equal(p.$('[data-key="ask.channel"]'), null);
   p.fill('[data-key=ask]', 'off');
   p.button('Save').click();
   await p.settle(60);
   assert.deepEqual(saves().at(-1), 'off');
-  assert.match(p.text('.main'), /Never asks in Slack/);
-  p.button('Questions in Slack').click();
-  assert.match(p.text('.main'), /choice of their own.*\/one: not in Slack/);
+  assert.match(p.text('.main'), /Asks only in VS Code/);
+  p.button('Where to ask me').click();
+  assert.match(p.text('.main'), /choice of their own.*\/one: only in VS Code/);
   p.$('[data-key="ask.project"]').click();
   p.button('Cancel').click();
   assert.equal(p.$('[data-key="ask.project"]').checked, true);

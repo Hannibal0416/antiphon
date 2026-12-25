@@ -368,7 +368,7 @@ test('an assistant gets a Slack channel from its own form', async (t) => {
   const p = await openHub('assistants', {
     'assistants.ready': () => [], 'assistants.list': () => [scout, { ...scout, name: 'other' }], 'accounts.signedIn': () => [], 'runs.places': () => ({ copy: false }) as never,
     'inbox.list': () => ({ connectors, events: [], workflows: [], assistants: ['scout', 'other'], repo: '', slack }),
-    'slack.connect': () => void (slack = 'Acme'), 'slack.channels': () => [{ id: 'C2', name: 'questions' }],
+    'messengers.connect': () => void (slack = 'Acme'), 'messengers.channels': () => [{ id: 'C2', name: 'questions' }],
     'inbox.saveConnector': ({ settings }) => void (connectors = [...connectors, { ...connector, ...(settings as typeof connector), id: 'c2' }]),
   });
   t.after(() => {

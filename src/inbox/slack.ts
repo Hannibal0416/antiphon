@@ -1,4 +1,5 @@
-import type { Connector, Item, SlackChannel, SlackMember } from './api';
+import { MaybePosted, type Account, type Channel, type Messenger, type Person as Member } from '../messengers/api';
+import type { Connector, Item } from './api';
 import type { Source } from './github';
 
 const PAGE = 200;
@@ -24,10 +25,7 @@ const PROBLEMS: Record<string, string> = {
 const MAY_NOT_POST =
   'The Slack app may only read so far. On api.slack.com/apps, open it, add chat:write under OAuth & Permissions, Bot Token Scopes, and press Reinstall. If the bot token is a new one then, connect Slack again with it.';
 
-/** What is kept, in VS Code's secret storage. */
-export interface SlackAccount {
-  token: string;
-  team: string;
+export interface SlackAccount extends Account {
   teamId?: string;
   /** Such as https://acme.slack.com/ */
   url: string;
@@ -44,9 +42,6 @@ export function newAppUrl(): string {
   return `https://api.slack.com/apps?new_app=1&manifest_json=${encodeURIComponent(JSON.stringify(manifest))}`;
 }
 
-/** It may have been posted, so it must not be tried again by itself. */
-export class MaybePosted extends Error {}
-
 interface Person {
   name: string;
   /** Theirs alone, unlike the name. */
@@ -56,7 +51,7 @@ interface Person {
 }
 
 /** Slack's web API. Everything only reads, except `post` and `reply`. */
-export class Slack {
+export class Slack implements Messenger {
   private readonly people = new Map<string, Person>();
 
   constructor(
@@ -72,8 +67,8 @@ export class Slack {
   }
 
   /** The channels that the app is in. */
-  async channels(): Promise<SlackChannel[]> {
-    const found: SlackChannel[] = [];
+  async channels(): Promise<Channel[]> {
+    const found: Channel[] = [];
     let cursor = '';
     do {
       const r = await this.call('users.conversations', { types: 'public_channel,private_channel', exclude_archived: 'true', limit: String(PAGE), cursor });
@@ -112,9 +107,9 @@ export class Slack {
   }
 
   /** People of the workspace who are in the channel, without guests and apps. Only the first of a big one. */
-  async members(channel: string): Promise<SlackMember[]> {
+  async members(channel: string): Promise<Member[]> {
     const { members = [] } = await this.call('conversations.members', { channel, limit: String(MAX_MEMBERS) });
-    const found: SlackMember[] = [];
+    const found: Member[] = [];
     for (let i = 0; i < members.length; i += AT_ONCE) {
       const ids: string[] = members.slice(i, i + AT_ONCE).map(String);
       const people = await Promise.all(ids.map((id) => this.person(id)));

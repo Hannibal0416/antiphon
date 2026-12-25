@@ -3,6 +3,7 @@ import type { AskChoice, AskPlace, Draft, PackageView, ReadyWorkflow, SavedWorkf
 import { leadBrief } from '../../workflows/brief';
 import { cleanWorkflow, emptyWorkflow, findErrors, freeName, missingAgents } from '../../workflows/edit';
 import type { TeamScope } from '../../workflows/teamKeys';
+import { channelName, MESSENGERS } from '../../messengers/api';
 import { openspecCopy } from '../../workflows/openspecCopy';
 import { button, make } from '../elements';
 import { chatBox } from './chatBox';
@@ -13,7 +14,7 @@ import { closeMember, drawFlow, drawLoops, putAt, type BuilderHost } from './wor
 import { createPalette } from './workflows/palette';
 import { loadSignedIn } from './otherAgents';
 import { field, select, textInput, trackToggle } from './workflows/parts';
-import { askError, askFields, askProjectFields, askText, forgetSlack } from './workflows/askFields';
+import { askError, askFields, askProjectFields, askText, forgetMessengers, type Connected } from './workflows/askFields';
 import { drawImport, type Importing } from './workflows/importView';
 import { askRequest } from './workflows/runDialog';
 import { runs, showRuns } from './runsPage';
@@ -78,15 +79,15 @@ let agents: AgentInfo[] | undefined;
 let teams: TeamSettings[] = [];
 let ready: ReadyWorkflow[] = [];
 let teamTrack = true;
-/** Where the project's workflows ask the user in Slack, and what single ones do instead, by their names. */
-let asking: { slack?: string; project?: AskPlace; places: Record<string, NonNullable<AskChoice>> } = { places: {} };
+/** Where the project's workflows ask the user outside VS Code, and what single ones do instead, by their names. */
+let asking: { connected: Connected; project?: AskPlace; places: Record<string, NonNullable<AskChoice>> } = { connected: {}, places: {} };
 /** The place of the project while it is changed and not saved. */
 let askEdit: { ask: AskPlace | undefined; checked?: boolean } | undefined;
 let scope: TeamScope = 'user';
 let opened: Open[] = [];
 /** view and builder show `current`; team and teamSettings the one of the plugin. */
 let importing: Importing | undefined;
-let view: 'all' | 'new' | 'import' | 'slack' | 'view' | 'builder' | 'team' | 'teamSettings' = 'all';
+let view: 'all' | 'new' | 'import' | 'asking' | 'view' | 'builder' | 'team' | 'teamSettings' = 'all';
 let current: Open | undefined;
 /** Parts of the builder that change while typing, without drawing the fields again. */
 let status = make('div', '');
@@ -103,7 +104,7 @@ export const workflowsPage: Page = {
   actions: [
     { key: 'all', label: 'All workflows', run: () => go('all') },
     { key: 'import', label: 'Import…', run: () => void readPackage() },
-    { key: 'slack', label: 'Questions in Slack', run: () => go('slack') },
+    { key: 'asking', label: 'Where to ask me', run: () => go('asking') },
   ],
   open(el) {
     root = el;
@@ -120,12 +121,12 @@ export const workflowsPage: Page = {
     openWanted();
   },
   changed(topic) {
-    // Slack may be connected now, or no longer.
+    // A messenger may be connected now, or no longer.
     if (topic === 'inbox') {
-      const was = asking.slack;
+      const was = JSON.stringify(asking.connected);
       void loadAsking().then(() => {
-        if (asking.slack === was) return;
-        forgetSlack();
+        if (JSON.stringify(asking.connected) === was) return;
+        forgetMessengers();
         if (!main.contains(document.activeElement)) draw();
       }, () => {});
     }
@@ -198,7 +199,9 @@ async function loadReady(): Promise<void> {
 
 function restore(d: Draft): Open | undefined {
   const workflow = cleanWorkflow(d.workflow);
-  return workflow && { ...d, workflow };
+  // Kept from when there was only Slack.
+  const ask = d.ask && d.ask !== 'off' ? { ...d.ask, on: d.ask.on ?? 'slack' } : d.ask;
+  return workflow && { ...d, workflow, ask };
 }
 
 const find = (file: string) => saved.find((w) => w.file === file);
@@ -206,7 +209,7 @@ const find = (file: string) => saved.find((w) => w.file === file);
 const plain = (w: Workflow): Workflow => cleanWorkflow(w)!;
 const same = (a: Workflow, b: Workflow) => JSON.stringify(plain(a)) === JSON.stringify(plain(b));
 const fromFile = (w: SavedWorkflow): Open => ({ file: w.file, source: w.source, workflow: plain(w), base: plain(w), ask: asking.places[w.name] });
-const askKey = (a: AskChoice) => (a && a !== 'off' ? `${a.channel} ${a.person}` : a);
+const askKey = (a: AskChoice) => (a && a !== 'off' ? `${a.on} ${a.channel} ${a.person}` : a);
 const sameAsk = (a: AskChoice, b: AskChoice) => askKey(a) === askKey(b);
 
 function isChanged(o: Open): boolean {
@@ -243,7 +246,7 @@ function show(o: Open): void {
   draw();
 }
 
-function go(to: 'all' | 'new' | 'import' | 'slack' | 'team' | 'teamSettings'): void {
+function go(to: 'all' | 'new' | 'import' | 'asking' | 'team' | 'teamSettings'): void {
   leave();
   view = to;
   main.scrollTop = 0;
@@ -304,7 +307,7 @@ function draw(): void {
   else if (view === 'view' && current?.file) drawCurrent(current, find(current.file)!);
   else if (view === 'team' && team) main.replaceChildren(...drawView(...pictured(teamViewOf(team)), teamTools(team), [make('p', 'hint', USE_IT), ...savedIn(team, openFile)], trackToggle(teamTrack, (on) => void setTeamTrack(on)), askText(undefined, asking.project)));
   else if (view === 'teamSettings' && team) main.replaceChildren(...drawTeam(team, teamHost(team)));
-  else if (view === 'slack') main.replaceChildren(...drawAsking());
+  else if (view === 'asking') main.replaceChildren(...drawAsking());
   else if (view === 'import' && importing) {
     const i = importing;
     main.replaceChildren(...drawImport(i, { draw, run: () => void runImport(i), cancel: () => go('all') }));
@@ -522,7 +525,7 @@ function drawBuilder(o: Open): void {
   const track = trackToggle(o.workflow.track, (v) => change({ ...o.workflow, track: v }, false));
   const ask = askFields({
     ask: o.ask,
-    slack: asking.slack,
+    connected: asking.connected,
     project: asking.project,
     usual: usualPlace(),
     change(place) {
@@ -541,7 +544,7 @@ function drawBuilder(o: Open): void {
 
 const usualPlace = (): AskPlace | undefined => asking.project ?? Object.values(asking.places).find((x) => x !== 'off');
 
-/** Where all workflows of the project ask in Slack. */
+/** Where all workflows of the project ask outside VS Code. */
 function drawAsking(): HTMLElement[] {
   const ask = askEdit ? askEdit.ask : asking.project;
   const changed = !sameAsk(ask, asking.project);
@@ -553,7 +556,7 @@ function drawAsking(): HTMLElement[] {
       draw();
     }), make('span', 'dim', 'Not saved'));
   }
-  const parts: HTMLElement[] = [make('h2', '', 'Questions in Slack')];
+  const parts: HTMLElement[] = [make('h2', '', 'Where to ask me')];
   const error = askEdit?.checked && askError(ask);
   if (error) {
     const note = make('p', 'note error', error);
@@ -561,16 +564,16 @@ function drawAsking(): HTMLElement[] {
     parts.push(note);
   }
   parts.push(askProjectFields({
-    ask, slack: asking.slack, usual: usualPlace(),
+    ask, connected: asking.connected, usual: usualPlace(),
     change(to) {
       askEdit = { ask: to };
       draw();
     },
-    draw: () => view === 'slack' && draw(),
+    draw: () => view === 'asking' && draw(),
   }), bar);
   const others = saved.flatMap((w) => {
     const own = asking.places[w.name];
-    return own ? [make('li', '', `/${w.name}: ${own === 'off' ? 'not in Slack' : `${own.personName} in #${own.name}`}`)] : [];
+    return own ? [make('li', '', `/${w.name}: ${own === 'off' ? 'only in VS Code' : `${own.personName} in ${channelName(own.on, own.name)} on ${MESSENGERS[own.on]}`}`)] : [];
   });
   if (others.length) {
     const list = make('ul', '');

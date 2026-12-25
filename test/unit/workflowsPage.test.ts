@@ -24,7 +24,7 @@ async function open(t: TestContext, files: SavedWorkflow[] = [], more: Partial<H
     'agents.list': () => ({ agents: [agent('dev'), agent('reviewer', 'user')], projectDir: '', userDir: '' }),
     'workflows.list': () => ({ workflows: state.files, projectDir: '', userDir: '', drafts }),
     'workflows.keepDrafts': () => {},
-    'workflows.teamSettings': () => [], 'workflows.asking': () => ({ places: {} }), 'workflows.ready': () => [],
+    'workflows.teamSettings': () => [], 'workflows.asking': () => ({ connected: {}, places: {} }), 'workflows.ready': () => [],
     'workflows.teamTrack': () => true,
     'runs.list': () => [],
     'runs.places': () => ({ copy: true, last: 'copy' }),

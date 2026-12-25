@@ -8,7 +8,7 @@ import type { InboxView, Item, ListedEvent } from '../../src/inbox/api';
 import { Inbox } from '../../src/inbox/inbox';
 import { checkSettings } from '../../src/inbox/settings';
 import { placeOf, Slack } from '../../src/inbox/slack';
-import { slackFetch } from '../../src/inbox/slackFetch';
+import { isSlackPost, reachFetch } from '../../src/messengers/reach';
 import { InboxStore } from '../../src/inbox/store';
 import type { Ask } from '../../src/inbox/triage';
 import type { Run } from '../../src/runs/api';
@@ -143,12 +143,12 @@ test('Slack gets the exact text in the thread, once, and calls nobody', async ()
   delete answers['chat.postMessage'];
   asked.splice(0);
   let curls = 0;
-  const reach = slackFetch(() => {}, { fetch: get, curl: async () => (curls++, new Response('{"ok":true}')), waitMs: 50 });
+  const reach = reachFetch('Slack', isSlackPost, () => {}, { fetch: get, curl: async () => (curls++, new Response('{"ok":true}')), waitMs: 50 });
   await assert.rejects(new Slack('xoxb-1', reach).reply('C1', '1.1', 'x'), /not clear whether Slack got it/);
   assert.deepEqual([asked.filter((a) => a.method === 'chat.postMessage').length, curls], [1, 0]);
   // Where only curl gets through, the post goes that way, also once.
   const ways: string[] = [];
-  const onlyCurl = slackFetch(() => {}, { fetch: (async () => { throw new Error('no'); }) as any, curl: async (url) => (ways.push(url), new Response('{"ok":true}')), waitMs: 50 });
+  const onlyCurl = reachFetch('Slack', isSlackPost, () => {}, { fetch: (async () => { throw new Error('no'); }) as any, curl: async (url) => (ways.push(url), new Response('{"ok":true}')), waitMs: 50 });
   await new Slack('xoxb-1', onlyCurl).reply('C1', '1.1', 'x');
   assert.deepEqual(ways.map((u) => u.split('/').at(-1)), ['auth.test', 'chat.postMessage']);
   assert.deepEqual(placeOf(message(7, { thread: undefined })), { channel: 'C0123456', thread: '7.1' }, 'also for what came in before');

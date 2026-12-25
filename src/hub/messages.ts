@@ -3,6 +3,7 @@ import type { AgentsApi } from '../library/api';
 import type { AssistantsApi } from '../assistants/api';
 import type { BoardApi } from '../board/api';
 import type { InboxApi } from '../inbox/api';
+import type { MessengersApi } from '../messengers/api';
 import type { RunsApi } from '../runs/api';
 import type { PreferencesApi } from '../preferences/api';
 import type { WorkflowsApi } from '../workflows/api';
@@ -26,7 +27,7 @@ interface CommonApi {
 }
 
 /** Everything the page can ask the extension to do. */
-export type Api = AgentsApi & WorkflowsApi & RunsApi & InboxApi & AssistantsApi & BoardApi & AccountsApi & PreferencesApi & CommonApi;
+export type Api = AgentsApi & WorkflowsApi & RunsApi & InboxApi & MessengersApi & AssistantsApi & BoardApi & AccountsApi & PreferencesApi & CommonApi;
 
 type Fn = (...args: never[]) => unknown;
 /** The extension's side of an API; a function that throws shows its message on the page. */

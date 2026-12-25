@@ -132,11 +132,11 @@
   .page-workflows:not(.building) { grid-template-columns: minmax(0, 1fr); }
 }
 .page-workflows .toggle { margin: 4px 0 14px; }
-.page-workflows .askInSlack { max-width: 720px; margin-bottom: 14px; }
-.page-workflows .askInSlack .toggle { margin-bottom: 6px; }
-.page-workflows .askInSlack .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 12px; }
-.page-workflows .askInSlack .field { align-content: start; }
-.page-workflows .askInSlack .field .link { justify-self: start; }
+.page-workflows .askOutside { max-width: 720px; margin-bottom: 14px; }
+.page-workflows .askOutside .toggle { margin-bottom: 6px; }
+.page-workflows .askOutside .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 12px; }
+.page-workflows .askOutside .field { align-content: start; }
+.page-workflows .askOutside .field .link { justify-self: start; }
 .page-workflows .chatBox { margin: 10px 0 12px; }
 
 /* The wizard for a new workflow */

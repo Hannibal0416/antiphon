@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { Connector, InboxView, ListedConnector } from '../../src/inbox/api';
 import { checkSettings, readsOf } from '../../src/inbox/settings';
 import { newAppUrl, Slack, SlackSource } from '../../src/inbox/slack';
-import { slackFetch } from '../../src/inbox/slackFetch';
+import { isSlackPost, reachFetch } from '../../src/messengers/reach';
 import { SlackSignIn } from '../../src/inbox/slackSignIn';
 import { requestOf } from '../../src/inbox/triage';
 import { openHub } from '../helpers/hub';
@@ -93,12 +93,12 @@ test('the Connectors page connects Slack, and adds, switches and changes connect
   const nothing = () => {};
   let accepts = false;
   const p = await openHub('connectors', {
-    'runs.places': () => ({ copy: true, last: 'copy' }), 'inbox.list': () => view, 'inbox.saveConnector': nothing, 'inbox.setActive': nothing, 'inbox.check': nothing, 'slack.newApp': nothing, 'slack.disconnect': nothing,
-    'slack.connect': () => {
+    'runs.places': () => ({ copy: true, last: 'copy' }), 'inbox.list': () => view, 'inbox.saveConnector': nothing, 'inbox.setActive': nothing, 'inbox.check': nothing, 'messengers.newApp': nothing, 'messengers.disconnect': nothing,
+    'messengers.connect': () => {
       if (!accepts) throw new Error('Slack does not accept this token.');
       view.slack = 'Acme';
     },
-    'slack.channels': () => [{ id: 'C0123456', name: 'bugs' }],
+    'messengers.channels': () => [{ id: 'C0123456', name: 'bugs' }],
   });
   t.after(() => {
     assert.deepEqual(p.errors, []);
@@ -146,7 +146,7 @@ test('the Connectors page connects Slack, and adds, switches and changes connect
   accepts = true;
   p.$('[data-key="slack.token"]').dispatchEvent(new p.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   await p.settle(10);
-  assert.deepEqual(did(), ['slack.connect', { token: 'xoxb-1' }]);
+  assert.deepEqual(did(), ['messengers.connect', { on: 'slack', token: 'xoxb-1' }]);
   assert.match(p.text('.kinds'), /Connected to Acme/);
   await click('add.slack');
   assert.deepEqual(p.all('[data-key="form.channel"] option').map((o) => o.textContent), ['Choose a channel', '#bugs']);
@@ -206,7 +206,7 @@ test('Slack is asked through curl if VS Code can not reach it, and from then on'
   const said: string[] = [];
   let direct = 0;
   let works = false;
-  const reach = slackFetch((x) => said.push(x), {
+  const reach = reachFetch('Slack', isSlackPost, (x) => said.push(x), {
     waitMs: 10,
     fetch: (async () => (direct++, new Promise(() => {}))) as any,
     curl: async () => {

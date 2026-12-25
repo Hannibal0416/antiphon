@@ -1,3 +1,4 @@
+import type { MessengerId } from '../messengers/api';
 import type { RunState, Where } from '../runs/api';
 
 /** When a connector may start workflows without asking. They always work in a copy of the project. */
@@ -132,12 +133,6 @@ export interface ListedEvent extends InboxEvent {
 }
 
 export type ListedConnector = ConnectorSettings & Omit<ConnectorState, 'seen'>;
-export interface SlackChannel {
-  id: string;
-  name: string;
-}
-/** Someone in a channel. */
-export type SlackMember = SlackChannel;
 
 export interface InboxView {
   /** Nothing is read or sorted, also from active connectors. */
@@ -152,6 +147,8 @@ export interface InboxView {
   repo: string;
   /** The Slack workspace that is connected. */
   slack?: string;
+  /** What each messenger is connected to, also those that bring nothing in: workflows ask there. */
+  connected?: Partial<Record<MessengerId, string>>;
 }
 
 export interface InboxApi {
@@ -169,15 +166,6 @@ export interface InboxApi {
   /** Posts exactly this text in the thread of the message. */
   'inbox.reply'(p: { id: string; text: string; remember: string[] }): void;
   'inbox.noReply'(p: { id: string }): void;
-  /** Opens Slack's page for a new app. */
-  'slack.newApp'(): void;
-  /** Asks for the token outside the page. False if cancelled. */
-  'slack.connect'(p: { token: string }): void;
-  'slack.disconnect'(): void;
-  /** Those that the Slack app was invited to. */
-  'slack.channels'(): SlackChannel[];
-  /** People of the workspace in one of them. */
-  'slack.members'(p: { channel: string }): SlackMember[];
   'inbox.start'(p: { id: string; workflow: string; where: Where }): void;
   'inbox.ignore'(p: { id: string }): void;
   /** Has triage look at it again. */

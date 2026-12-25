@@ -1,3 +1,4 @@
+import type { MessengerId } from '../messengers/api';
 import type { AgentId, RunsWith } from '../agents/common/abilities';
 import type { EffortSetting } from '../types';
 
@@ -52,16 +53,17 @@ export interface SavedWorkflow extends Workflow {
   outdated?: boolean;
 }
 
-/** Where a workflow asks its user in Slack, and whose reply counts. */
+/** Where a workflow asks its user outside VS Code, and whose reply counts. */
 export interface AskPlace {
-  /** Slack's ids; the names are only shown. */
+  on: MessengerId;
+  /** Ids of the messenger; the names are only shown. */
   channel: string;
   name: string;
   person: string;
   personName: string;
 }
 
-/** What a workflow does about that: a place of its own, never in Slack, or undefined for the place of the project, if there is one. */
+/** What a workflow does about that: a place of its own, only in VS Code, or undefined for the place of the project, if there is one. */
 export type AskChoice = AskPlace | 'off' | undefined;
 
 /** Edits that are not saved yet. Kept, so closing the page does not lose them. */
@@ -137,8 +139,8 @@ export interface WorkflowsApi {
   'workflows.keepDrafts'(p: { drafts: Draft[] }): void;
   /** `file` is the one being changed, if any; a new name renames it. */
   'workflows.save'(p: { file?: string; source: 'project' | 'user'; workflow: Workflow; ask?: AskChoice }): SavedWorkflow;
-  /** The Slack workspace that is connected, where workflows of this project ask, and what single ones do instead, by name. */
-  'workflows.asking'(): { slack?: string; project?: AskPlace; places: Record<string, NonNullable<AskChoice>> };
+  /** What each messenger is connected to, where workflows of this project ask, and what single ones do instead, by name. */
+  'workflows.asking'(): { connected: Partial<Record<MessengerId, string>>; project?: AskPlace; places: Record<string, NonNullable<AskChoice>> };
   /** For all workflows of the project without a choice of their own. */
   'workflows.askProject'(p: { ask?: AskPlace }): void;
   /** Asks for a place and saves it there as a folder for others. False if cancelled. */

@@ -5,13 +5,13 @@ const WAIT_MS = 5000;
 const CURL_SECONDS = 12;
 
 /**
- * Reaches Slack like `fetch`, and through the curl of macOS if that doesn't answer: in some windows the one of VS Code
+ * Reaches a messenger like `fetch`, and through the curl of macOS if that doesn't answer: in some windows the one of VS Code
  * never does. Asking twice does no harm, except for a post, which goes the way that worked for the question before it.
  */
-export function slackFetch(log: (text: string) => void, o: { fetch?: typeof fetch; curl?: typeof curl; waitMs?: number } = {}): typeof fetch {
+export function reachFetch(name: string, isPost: (url: string, init?: RequestInit) => boolean, log: (text: string) => void, o: { fetch?: typeof fetch; curl?: typeof curl; waitMs?: number } = {}): typeof fetch {
   let blocked = false;
   return async (url, init) => {
-    if (!blocked && String(url).endsWith('/chat.postMessage')) return (o.fetch ?? fetch)(url, init);
+    if (!blocked && isPost(String(url), init)) return (o.fetch ?? fetch)(url, init);
     if (!blocked) {
       let timer: NodeJS.Timeout | undefined;
       const late = new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error('no answer')), o.waitMs ?? WAIT_MS)));
@@ -19,7 +19,7 @@ export function slackFetch(log: (text: string) => void, o: { fetch?: typeof fetc
         return await Promise.race([(o.fetch ?? fetch)(url, init), late]);
       } catch (err) {
         const { message, cause } = err as Error;
-        log(`VS Code can not reach Slack (${message}${cause ? `, ${(cause as Error).message}` : ''}); trying curl`);
+        log(`VS Code can not reach ${name} (${message}${cause ? `, ${(cause as Error).message}` : ''}); trying curl`);
       } finally {
         clearTimeout(timer);
       }
@@ -30,17 +30,21 @@ export function slackFetch(log: (text: string) => void, o: { fetch?: typeof fetc
   };
 }
 
+export const isSlackPost = (url: string): boolean => url.endsWith('/chat.postMessage');
+export const isDiscordPost = (_: string, init?: RequestInit): boolean => init?.method === 'POST';
+export const isTelegramPost = (url: string): boolean => url.endsWith('/sendMessage');
+
 /** The settings go in on standard input, because arguments, and with them the token, can be seen by other programs. */
 async function curl(url: string, init: RequestInit = {}): Promise<Response> {
   const quoted = (text: string) => `"${text.replace(/[\\"]/g, '\\$&').replace(/[\r\n]/g, '')}"`;
   const config = [
     `url = ${quoted(url)}`,
-    'request = POST',
+    `request = ${init.method === 'GET' ? 'GET' : 'POST'}`,
     'proto = "=https"',
     'silent',
     `max-time = ${CURL_SECONDS}`,
     ...[...new Headers(init.headers)].map(([name, value]) => `header = ${quoted(`${name}: ${value}`)}`),
-    `data = ${quoted(String(init.body ?? ''))}`,
+    ...(init.method === 'GET' ? [] : [`data-raw = ${quoted(String(init.body ?? ''))}`]),
     'write-out = "\\n%{http_code}"',
   ].join('\n');
   const { code, stdout } = await run('/usr/bin/curl', ['--disable', '--config', '-'], { env: toolEnv(), input: config });

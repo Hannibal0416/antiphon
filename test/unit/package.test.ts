@@ -175,7 +175,7 @@ test('the page shows what comes in before it is imported', async (t) => {
   };
   const p = await openHub('workflows', {
     'accounts.signedIn': () => [],
-    'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }), 'workflows.list': () => ({ workflows: saved, projectDir: '', userDir: '' }), 'workflows.teamSettings': () => [], 'workflows.asking': () => ({ places: {} }), 'workflows.ready': () => [], 'workflows.teamTrack': () => true, 'runs.list': () => [],
+    'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }), 'workflows.list': () => ({ workflows: saved, projectDir: '', userDir: '' }), 'workflows.teamSettings': () => [], 'workflows.asking': () => ({ connected: {}, places: {} }), 'workflows.ready': () => [], 'workflows.teamTrack': () => true, 'runs.list': () => [],
     'workflows.readPackage': () => view, 'workflows.export': () => true,
     'workflows.import': ({ name, source }) => (saved.push({ ...flow, name, source, file: '/p/x.md', editedByHand: false }), saved[0]),
   });

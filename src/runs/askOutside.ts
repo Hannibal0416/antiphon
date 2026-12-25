@@ -1,15 +1,15 @@
 import { parseReply, type AskView } from '../agents/common/asks';
 import type { Conversation } from '../conversation';
-import { MaybePosted, type Slack } from '../inbox/slack';
+import { MaybePosted, MESSENGERS, type Messenger, type MessengerId } from '../messengers/api';
 import { errMessage } from '../util';
 import type { AskPlace } from '../workflows/api';
 
-/** Whoever sits at the Mac answers there, and Slack stays quiet. */
+/** Whoever sits at the Mac answers there, and nothing is posted. */
 const AFTER_MS = 60_000;
 /** The lead can go on by itself shortly after it stopped, when a helper has reported. */
 const SETTLED_MS = 4000;
 const EVERY_MS = 10_000;
-/** Later, Slack is asked less often. */
+/** Later, replies are looked for less often. */
 const SOON_MS = 10 * 60_000;
 const LATER_MS = 30_000;
 const MAX_SAID = 3000;
@@ -17,8 +17,8 @@ const MAX_SAID = 3000;
 interface Host {
   /** Where the user wants to be asked by this workflow. */
   place(workflow: string): AskPlace | undefined;
-  slack(): Promise<Pick<Slack, 'post' | 'replyBy'>>;
-  /** Slack could not be asked. */
+  messenger(id: MessengerId): Promise<Pick<Messenger, 'post' | 'replyBy'>>;
+  /** The messenger could not be asked. */
   problem(text: string): void;
   waits?: { after: number; settled: number; every: number };
 }
@@ -32,15 +32,15 @@ interface Open {
   posted?: number;
   timer?: NodeJS.Timeout;
   closed?: boolean;
-  /** The reply in Slack is the answer. */
-  inSlack?: boolean;
+  /** The reply there is the answer. */
+  byReply?: boolean;
 }
 
 /**
- * Asks the user in Slack when a workflow waits for them, if they chose a channel for it, and passes their reply on.
+ * Asks the user in Slack, Discord or Telegram when a workflow waits for them, if they chose a channel for it, and passes their reply on.
  * Only replies of the person they chose count. Whether something may run or be changed is never decided there.
  */
-export class AskInSlack {
+export class AskOutside {
   private readonly followed = new Set<Follower>();
 
   constructor(private readonly host: Host) {}
@@ -67,8 +67,8 @@ class Follower {
   private anew = false;
   private settling: NodeJS.Timeout | undefined;
   /** All questions of a run are in one thread. */
-  private thread: { run?: string; channel: string; ts: string } | undefined;
-  /** The last answer came from Slack, so the user is there. */
+  private thread: { run?: string; on: MessengerId; channel: string; ts: string } | undefined;
+  /** The last answer came from there, so the user is there. */
   private isThere = false;
   /** One after the other, or an answer would be confirmed after the next question. */
   private posting = Promise.resolve();
@@ -130,7 +130,7 @@ class Follower {
     this.open = undefined;
     open.closed = true;
     clearTimeout(open.timer);
-    if (open.inSlack) return;
+    if (open.byReply) return;
     this.isThere = false;
     if (open.ts) this.note('This no longer waits for you. It was answered or stopped in VS Code.');
   }
@@ -149,20 +149,20 @@ class Follower {
     const isFirst = !this.thread;
     const title = `${this.c.workflowName}${run?.title ? `: ${run.title}` : ''}`;
     // What is asked for could hold a key or a path, and the whole channel would see it.
-    const text = ask?.kind === 'permission' ? 'It needs your permission for something. Allow or deny it in VS Code.' : questionText(ask, this.said);
+    const text = ask?.kind === 'permission' ? 'It needs your permission for something. Allow or deny it in VS Code.' : questionText(ask, this.said, place.on);
     const work = this.posting.then(async () => {
       if (open.closed) return;
-      const ts = await (await this.host.slack()).post(place.channel, isFirst ? `${title}\n\n${text}` : text, { thread: this.thread?.ts, to: place.person });
+      const ts = await (await this.host.messenger(place.on)).post(place.channel, isFirst ? `${title}\n\n${text}` : text, { thread: this.thread?.ts, to: place.person });
       open.ts = ts;
       open.posted = Date.now();
-      this.thread = { run: run?.id, channel: place.channel, ts: this.thread?.ts ?? ts };
+      this.thread = { run: run?.id, on: place.on, channel: place.channel, ts: this.thread?.ts ?? ts };
       this.told = this.said = ''; // with the next question it isn't said again
     });
     this.posting = work.catch(() => {});
     try {
       await work;
     } catch (err) {
-      this.problem(err);
+      this.problem(place.on, err);
       // The Mac may be offline for a moment.
       if (!open.closed && !(err instanceof MaybePosted)) open.timer = setTimeout(() => void this.put(open), this.waits.every || LATER_MS);
       return;
@@ -183,13 +183,13 @@ class Follower {
     if (!this.isWanted(open)) return this.open === open ? this.close() : undefined;
     let reply: string | undefined;
     try {
-      reply = await (await this.host.slack()).replyBy(open.place.person, open.place.channel, this.thread!.ts, open.ts!);
+      reply = await (await this.host.messenger(open.place.on)).replyBy(open.place.person, open.place.channel, this.thread!.ts, open.ts!);
       this.told = '';
     } catch (err) {
-      this.problem(err);
+      this.problem(open.place.on, err);
     }
     if (open.closed) return;
-    // Also not if it was switched off while Slack was asked.
+    // Also not if it was switched off meanwhile.
     if (!reply || !this.isWanted(open)) return this.lookLater(open);
     const { ask } = open;
     if (ask?.kind === 'question') {
@@ -200,11 +200,11 @@ class Follower {
     }
     this.answered(open, 'Got it. It goes on.');
     // Not as a command: from here, only the work goes on.
-    await this.c.sendText(reply.startsWith('/') ? `My answer: ${reply}` : reply).catch((err: unknown) => this.problem(err));
+    await this.c.sendText(reply.startsWith('/') ? `My answer: ${reply}` : reply).catch((err: unknown) => this.problem(open.place.on, err));
   }
 
   private answered(open: Open, text: string): void {
-    open.inSlack = this.isThere = true;
+    open.byReply = this.isThere = true;
     this.note(text);
   }
 
@@ -212,19 +212,19 @@ class Follower {
   private note(text: string): void {
     const { thread } = this;
     if (!thread) return;
-    this.posting = this.posting.then(async () => void (await (await this.host.slack()).post(thread.channel, text, { thread: thread.ts }))).catch((err: unknown) => this.problem(err));
+    this.posting = this.posting.then(async () => void (await (await this.host.messenger(thread.on)).post(thread.channel, text, { thread: thread.ts }))).catch((err: unknown) => this.problem(thread.on, err));
   }
 
-  /** Once, not each time that Slack is tried again. */
-  private problem(err: unknown): void {
+  /** Once, not each time that it is tried again. */
+  private problem(on: MessengerId, err: unknown): void {
     const text = errMessage(err);
     if (this.gone || text === this.told) return;
     this.told = text;
-    this.host.problem(`${this.c.workflowName ?? 'A workflow'} waits for you, but Slack has a problem: ${text}`);
+    this.host.problem(`${this.c.workflowName ?? 'A workflow'} waits for you, but ${MESSENGERS[on]} has a problem: ${text}`);
   }
 }
 
-function questionText(ask: Extract<AskView, { kind: 'question' }> | undefined, said: string): string {
+function questionText(ask: Extract<AskView, { kind: 'question' }> | undefined, said: string, on: MessengerId): string {
   const before = said.trim();
   const parts = [before.length > MAX_SAID ? `…${before.slice(-MAX_SAID)}` : before];
   if (ask) {
@@ -232,5 +232,5 @@ function questionText(ask: Extract<AskView, { kind: 'question' }> | undefined, s
     parts.push([`**${ask.question.replace(/\s+/g, ' ').trim()}**${of}`, ...ask.options.map((o, i) => `${i + 1}. ${o.label}${o.description ? `: ${o.description}` : ''}`)].join('\n'));
   }
   const how = ask?.options.length ? `with ${ask.multiSelect ? 'one or more numbers, such as 1, 3,' : 'a number'} or in your own words` : 'in your own words';
-  return [...parts, `Reply in this thread ${how}.`].filter(Boolean).join('\n\n');
+  return [...parts, `${on === 'telegram' ? 'Reply to this message' : 'Reply in this thread'} ${how}.`].filter(Boolean).join('\n\n');
 }

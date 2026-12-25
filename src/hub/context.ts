@@ -4,8 +4,8 @@ import type { Answer } from '../assistants/api';
 import type { Question } from '../assistants/ask';
 import type { AgentId } from '../agents/common/abilities';
 import type { WorkflowByText } from '../workflows/byText';
-import type { SlackChannel, SlackMember } from '../inbox/api';
 import type { Inbox } from '../inbox/inbox';
+import type { MessengerAccount, MessengerId } from '../messengers/api';
 import type { ProjectCopy, Run, Where } from '../runs/api';
 import type { Background } from '../runs/background';
 import type { Copies } from '../runs/copies';
@@ -59,7 +59,8 @@ export interface HubContext {
   openFolder(path: string): void;
   /** Work that comes in from outside; undefined without an open folder. */
   inbox(): Inbox | undefined;
-  slack: { signIn(token: string): Promise<void>; signOut(): Promise<void>; channels(): Promise<SlackChannel[]>; members(channel: string): Promise<SlackMember[]>; account(): Promise<{ team: string } | undefined> };
+  /** Where workflows can ask, and Slack also for the inbox. */
+  messengers: Record<MessengerId, MessengerAccount>;
   /** Has an assistant look into the project and answer. */
   askAssistant(name: string, question: Question): Promise<Answer>;
   /** In the browser. */

@@ -8,6 +8,7 @@ import type { HubContext } from '../hub/context';
 import type { Handlers } from '../hub/messages';
 import type { Draft, WorkflowsApi } from './api';
 import { allPlaces, ASK_PROJECT, cleanChoice, cleanPlace, keepPlace, projectPlace } from './askPlaces';
+import { connectedOf } from '../messengers/handlers';
 import { workflowRequest } from './helper';
 import { importPackage, packWorkflow, readPackage, viewPackage, writePackage, type Package } from './package';
 import { listReady, readReady } from './ready';
@@ -44,7 +45,7 @@ export function workflowsHandlers(ctx: HubContext, home = os.homedir()): Handler
       changed();
       return saved;
     },
-    'workflows.asking': async () => ({ slack: (await ctx.slack.account())?.team, project: projectPlace(ctx), places: allPlaces(ctx) }),
+    'workflows.asking': async () => ({ connected: await connectedOf(ctx.messengers), project: projectPlace(ctx), places: allPlaces(ctx) }),
     'workflows.askProject': ({ ask }) => {
       const place = cleanPlace(ask);
       if (ask && !place) throw new Error('choose a channel and who answers');

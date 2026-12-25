@@ -117,7 +117,7 @@ test('the page offers them, shows what is in one, and adds it', async (t) => {
   };
   const p = await openHub('workflows', {
     'accounts.signedIn': () => [],
-    'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }), 'workflows.list': () => ({ workflows: saved, projectDir: '', userDir: '' }), 'workflows.teamSettings': () => [], 'workflows.asking': () => ({ places: {} }), 'workflows.teamTrack': () => true, 'runs.list': () => [],
+    'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }), 'workflows.list': () => ({ workflows: saved, projectDir: '', userDir: '' }), 'workflows.teamSettings': () => [], 'workflows.asking': () => ({ connected: {}, places: {} }), 'workflows.teamTrack': () => true, 'runs.list': () => [],
     'workflows.ready': () => listReady(),
     'workflows.readReady': () => view,
     'workflows.import': ({ name, source }) => (saved.push({ ...workflow, name, source, file: `/p/${name}.md`, editedByHand: false }), saved.at(-1)),

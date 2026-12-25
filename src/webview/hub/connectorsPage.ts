@@ -1,4 +1,5 @@
-import { DAY, EVERY, LIMITS, type AutoStart, type ConnectorSettings, type GitHubSettings, type InboxView, type Kind, type ListedConnector, type SlackChannel } from '../../inbox/api';
+import { DAY, EVERY, LIMITS, type AutoStart, type ConnectorSettings, type GitHubSettings, type InboxView, type Kind, type ListedConnector } from '../../inbox/api';
+import { MESSENGERS, type Channel, type MessengerId } from '../../messengers/api';
 import { button, make } from '../elements';
 import { attempt, goTo, showProblem, type Page } from './page';
 import { call } from './rpc';
@@ -17,15 +18,11 @@ let data: InboxView | undefined;
 /** The connector that is being made or changed. */
 let form: { id?: string; settings: ConnectorSettings; backlog: boolean } | undefined;
 /** Undefined while they are not known. */
-let channels: SlackChannel[] | undefined;
+let channels: Channel[] | undefined;
 /** Workflows can only start by themselves in a copy of the project. */
 let canCopy = false;
-/** How to get a token is shown. */
-let steps = false;
-let token = '';
-let connecting = false;
-/** Why Slack could not be connected. */
-let slackProblem = '';
+/** A messenger that is being connected: how to get a token is shown. */
+let connecting: { on: MessengerId; token: string; busy?: boolean; problem?: string } | undefined;
 const checking = new Set<string>();
 /** What another page asked for: a connector to change, or a new one for an assistant. */
 let wanted: { id: string } | { assistant: string } | undefined;
@@ -48,7 +45,7 @@ function openWanted(): void {
   }
   // The form comes once Slack is connected.
   if (!data.slack) {
-    steps = true;
+    connecting = { on: 'slack', token: '' };
     return split.open(NEW);
   }
   const { assistant } = wanted;
@@ -117,7 +114,7 @@ function draw(): void {
 function newConnector(view: InboxView): HTMLElement[] {
   if (form && !form.id) return [head('New connector', '', []), formOf(form)];
   const kinds = make('div', 'kinds');
-  kinds.append(github(view), slack(view));
+  kinds.append(github(view), messenger('slack', view.slack), messenger('discord', view.connected?.discord), messenger('telegram', view.connected?.telegram));
   return [head('New connector', 'Choose where the work comes from.', []), kinds];
 }
 
@@ -140,50 +137,92 @@ const add = (settings: ConnectorSettings) => keyed(button('Add', '', () => openF
 const github = (view: InboxView) =>
   kind('GitHub', 'New issues and pull requests of a repository.', 'Uses the sign-in of the gh program.', bar(add({ kind: 'github', repo: view.repo, what: 'issues', label: '', every: 5 })));
 
-function slack(view: InboxView): HTMLElement {
-  const about = 'New messages in a channel, from people or apps.';
-  if (view.slack) {
-    return kind('Slack', about, `Connected to ${view.slack}.`, bar(add({ kind: 'slack', channel: '', name: '', word: '', every: 5 }), keyed(button('Disconnect…', 'secondary', () => void disconnect()), 'slack.disconnect')));
+const PLACES: Record<MessengerId, { about: string; token: string; app: string; steps: string[]; leaves: string; invite?: string; then?: string }> = {
+  slack: {
+    about: 'New messages in a channel, from people or apps. Workflows can also ask you there.',
+    token: 'xoxb-…',
+    app: 'Create Slack app',
+    steps: [
+      'Create the Slack app. Its rights are filled in: it can read the channels it is invited to, and post the answers that you send and, if you want that, the questions of your workflows. Your company may have to approve it.',
+      'Slack then shows the credentials of the app. Copy the Bot token, which starts with xoxb-. If you closed that, open Install App on the page of the app. You need nothing else there.',
+      'Paste it below and press Connect. It is kept in the secret storage of VS Code.',
+      'In Slack, invite the app to a channel: /invite @Antiphon Inbox',
+    ],
+    leaves: 'Connectors for Slack stay, but bring in nothing, and workflows no longer ask there. To remove the app itself, delete it in Slack.',
+  },
+  discord: {
+    about: 'Workflows ask you in a channel and go on with your reply. It brings no messages into the Inbox yet.',
+    token: 'The token of the bot',
+    app: 'Open Discord’s developer page',
+    steps: [
+      'On Discord’s developer page, press New Application and give it a name, such as Antiphon.',
+      'Open Bot there. Switch on Message Content Intent, or your replies arrive without their text, and save.',
+      'On the same page, press Reset Token and copy the token. Paste it below and press Connect. It is kept in the secret storage of VS Code.',
+      'Then press Add to a server here. The bot may see channels, write in them and read what is written there.',
+    ],
+    leaves: 'Workflows no longer ask there. To remove the bot itself, delete its application on Discord’s developer page.',
+    invite: 'Add to a server',
+    then: 'Once the bot is in your server, choose the channel on the Workflows page, under Where to ask me.',
+  },
+  telegram: {
+    about: 'Workflows ask you in a chat with a bot, also on your phone, and go on with your reply. It brings no messages into the Inbox yet.',
+    token: '123456:ABC…',
+    app: 'Open BotFather',
+    steps: [
+      'Open BotFather in Telegram and send it /newbot. It asks for a name, and for a user name that ends in “bot”.',
+      'Copy the token that it sends you. Paste it below and press Connect. It is kept in the secret storage of VS Code.',
+      'Then press Open the bot here, and Start in Telegram. For a group, add the bot to it instead.',
+    ],
+    leaves: 'Workflows no longer ask there. To remove the bot itself, send /deletebot to BotFather.',
+    invite: 'Open the bot',
+    then: 'Press Start in the chat with the bot, or add it to a group. Then choose the chat on the Workflows page, under Where to ask me, within 24 hours.',
+  },
+};
+
+function messenger(on: MessengerId, team: string | undefined): HTMLElement {
+  const { about, token, app, steps, invite, then } = PLACES[on];
+  const name = MESSENGERS[on];
+  if (team) {
+    const buttons = [keyed(button('Disconnect…', 'secondary', () => void disconnect(on)), `${on}.disconnect`)];
+    if (on === 'slack') buttons.unshift(add({ kind: 'slack', channel: '', name: '', word: '', every: 5 }));
+    if (invite) buttons.unshift(keyed(button(invite, '', () => void attempt(`Could not open ${name}`, () => call('messengers.invite', { on }))), `${on}.invite`));
+    return kind(name, about, `Connected to ${team}.`, ...(then ? [make('p', 'hint', then)] : []), bar(...buttons));
   }
-  if (!steps) return kind('Slack', about, 'Not connected.', bar(keyed(button('Connect…', '', () => redraw(() => (steps = true))), 'slack.steps')));
+  if (connecting?.on !== on) return kind(name, about, 'Not connected.', bar(keyed(button('Connect…', '', () => redraw(() => (connecting = { on, token: '' }))), `${on}.steps`)));
+  const c = connecting;
   const list = make('ol', '');
-  for (const text of [
-    'Create the Slack app. Its rights are filled in: it can read the channels it is invited to, and post the answers that you send and, if you want that, the questions of your workflows. Your company may have to approve it.',
-    'Slack then shows the credentials of the app. Copy the Bot token, which starts with xoxb-. If you closed that, open Install App on the page of the app. You need nothing else there.',
-    'Paste it below and press Connect. It is kept in the secret storage of VS Code.',
-    'In Slack, invite the app to a channel: /invite @Antiphon Inbox',
-  ]) list.append(make('li', '', text));
-  const create = keyed(button('Create Slack app', 'secondary', () => void attempt('Could not open Slack', () => call('slack.newApp'))), 'slack.newApp');
-  const box = textInput('slack.token', token, 'xoxb-…', (v) => (token = v));
+  list.append(...steps.map((text) => make('li', '', text)));
+  const create = keyed(button(app, 'secondary', () => void attempt(`Could not open ${name}`, () => call('messengers.newApp', { on }))), `${on}.newApp`);
+  const box = textInput(`${on}.token`, c.token, token, (v) => (c.token = v));
   box.type = 'password';
-  box.addEventListener('keydown', (e) => e.key === 'Enter' && void connectSlack());
-  const connect = keyed(button(connecting ? 'Connecting…' : 'Connect', '', () => void connectSlack()), 'slack.connect');
-  connect.disabled = connecting;
-  const cancel = keyed(button('Cancel', 'secondary', () => redraw(() => ((steps = false), (token = slackProblem = ''), (wanted = undefined)))), 'slack.cancel');
-  return kind('Slack', about, 'Not connected.', list, field('Bot token', box), ...(slackProblem ? [make('p', 'note error', slackProblem)] : []), bar(connect, create, cancel));
+  box.addEventListener('keydown', (e) => e.key === 'Enter' && void connect(c));
+  const go = keyed(button(c.busy ? 'Connecting…' : 'Connect', '', () => void connect(c)), `${on}.connect`);
+  go.disabled = !!c.busy;
+  const cancel = keyed(button('Cancel', 'secondary', () => redraw(() => (connecting = wanted = undefined))), `${on}.cancel`);
+  return kind(name, about, 'Not connected.', list, field('Bot token', box), ...(c.problem ? [make('p', 'note error', c.problem)] : []), bar(go, create, cancel));
 }
 
-async function connectSlack(): Promise<void> {
-  if (connecting) return;
-  if (!token.trim()) return redraw(() => (slackProblem = 'Paste the token first.'));
-  redraw(() => ((connecting = true), (slackProblem = '')));
+async function connect(c: NonNullable<typeof connecting>): Promise<void> {
+  if (c.busy) return;
+  if (!c.token.trim()) return redraw(() => (c.problem = 'Paste the token first.'));
+  redraw(() => ((c.busy = true), (c.problem = '')));
   try {
     let timer = 0;
     const late = new Promise<never>((_, no) => (timer = window.setTimeout(() => no(new Error('the extension did not answer. Press Cmd+R and try again')), CONNECT_MS)));
-    await Promise.race([call('slack.connect', { token }), late]).finally(() => clearTimeout(timer));
-    token = '';
-    steps = false;
+    await Promise.race([call('messengers.connect', { on: c.on, token: c.token }), late]).finally(() => clearTimeout(timer));
+    if (connecting === c) connecting = undefined;
   } catch (err) {
-    slackProblem = `Could not connect Slack: ${(err as Error).message}`;
+    c.problem = `Could not connect ${MESSENGERS[c.on]}: ${(err as Error).message}`;
   }
-  redraw(() => (connecting = false));
+  redraw(() => (c.busy = false));
   await load();
 }
 
-async function disconnect(): Promise<void> {
-  await act('Could not disconnect Slack', async () => {
-    const detail = 'The token is deleted here, for all projects. Connectors for Slack stay, but bring in nothing. To remove the app itself, delete it in Slack.';
-    if (await call('hub.confirm', { message: 'Disconnect Slack?', detail, action: 'Disconnect' })) await call('slack.disconnect');
+async function disconnect(on: MessengerId): Promise<void> {
+  const name = MESSENGERS[on];
+  await act(`Could not disconnect ${name}`, async () => {
+    const detail = `The token is deleted here, for all projects. ${PLACES[on].leaves}`;
+    if (await call('hub.confirm', { message: `Disconnect ${name}?`, detail, action: 'Disconnect' })) await call('messengers.disconnect', { on });
   });
 }
 
@@ -247,7 +286,7 @@ function openForm(f: NonNullable<typeof form>): void {
 
 async function loadChannels(): Promise<void> {
   redraw(() => (channels = undefined));
-  const found = await attempt('Could not read the channels', () => call('slack.channels'));
+  const found = await attempt('Could not read the channels', () => call('messengers.channels', { on: 'slack' }));
   redraw(() => (channels = found ?? []));
 }
 
