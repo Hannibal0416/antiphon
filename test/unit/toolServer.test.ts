@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
+import { NOISE } from '../../src/agents/copilot/copilot';
 import type { ToolInfo } from '../../src/agents/acp/protocol';
 import { ToolServer } from '../../src/agents/acp/toolServer';
 import { askTool } from '../../src/assistants/askTool';
@@ -72,4 +73,12 @@ test('only our own tool is used without asking the user, also in read-only mode'
   await a.session.setPermissionMode('readOnly');
   await a.say([call(name)]);
   assert.match(a.text, /allow_once/);
+});
+
+test('Copilot: that our server is blocked is not shown, but that others are is', () => {
+  const blocked = (...names: string[]) => `Warning: ${names.length} MCP server${names.length > 1 ? 's were' : ' was'} blocked by policy: ${names.map((n) => `'${n}'`).join(', ')}`;
+  const ours = new ToolServer([]);
+  ours.close();
+  assert.deepEqual([[ours.name], ['jira'], ['jira', ours.name]].map((n) => NOISE.test(blocked(...n))), [true, false, false]);
+  assert.ok(NOISE.test('Info: Operation cancelled by user'));
 });

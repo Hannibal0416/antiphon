@@ -17,6 +17,9 @@ const agentMode = { mode: mode('agent'), allow_all: 'off' };
 
 const HOW = 'Click Copilot in the upper left of the chat and choose Accounts';
 
+/** An organization can forbid MCP servers. Then it asks assistants with a block in its reply, so the user needn't hear that ours was blocked. */
+export const NOISE = /^(?:Info: (?:Operation cancelled by user|\S*\/session-state\/\S*)|Warning: 1 MCP server was blocked by policy: 'antiphon-[0-9a-f]+')\s*$/;
+
 /** A helper does its task itself. It also sees the workflow's own command, and would start the whole team again. */
 const HELPER = ['--excluded-tools', 'task'];
 /** It may otherwise read the system's temporary folder without asking. */
@@ -41,7 +44,7 @@ function profile(config: VoiceConfig, { helper, noTools, onlyFiles }: Pick<Sessi
     },
     hidden: ['allow-all', 'permissions', 'autopilot', 'model', 'plan'],
     instructions: voiceNote('ask_user'),
-    noise: /^Info: (Operation cancelled by user|\S*\/session-state\/\S*)\s*$/,
+    noise: NOISE,
     home: env.COPILOT_HOME || path.join(os.homedir(), '.copilot'),
     subagents: copilotSubagents,
   };
