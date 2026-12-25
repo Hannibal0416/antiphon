@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { Run, Where } from '../runs/api';
 import { errMessage } from '../util';
 import type { Answer } from '../assistants/api';
-import { DAY, type AutoStart, type Connector, type ConnectorSettings, type InboxEvent, type InboxView, type Item, type Kind } from './api';
+import type { MessengerId } from '../messengers/api';
+import { DAY, messengerOf, type AutoStart, type Connector, type ConnectorSettings, type InboxEvent, type InboxView, type Item } from './api';
 import type { Source } from './github';
 import { checkSettings, readsOf } from './settings';
 import type { InboxStore, Saved } from './store';
@@ -19,7 +20,7 @@ const SENDING = 2 * MINUTE;
 
 export interface InboxHost {
   store: InboxStore;
-  sources: { [K in Kind]: Source<K> };
+  sources: { github: Source<'github'>; channel: Source<MessengerId> };
   workflows(): Choice[];
   /** Asks a cheap model. */
   ask(question: Ask): Promise<unknown>;
@@ -38,10 +39,8 @@ export interface InboxHost {
   answer(assistant: string, item: Item): Promise<Answer>;
   /** It remembers this from now on. */
   learn(assistant: string, notes: string[]): void;
-  /** Posts in the thread of a Slack message. */
+  /** Posts an answer to a message, where that one is. */
   post(item: Item, text: string): Promise<void>;
-  /** The Slack workspace that is connected. */
-  slack(): Promise<string | undefined>;
   changed(): void;
   /** So many are waiting for the user now that weren't before. */
   news(count: number): void;
@@ -85,7 +84,6 @@ export class Inbox {
       workflows: this.host.workflows().map((w) => w.name),
       assistants: this.host.assistants(),
       repo: await this.host.repo(),
-      slack: await this.host.slack(),
     };
   }
 
@@ -107,7 +105,7 @@ export class Inbox {
       }
       // It reads something else now, so its place there means nothing.
       if (readsOf(old) !== readsOf(settings)) Object.assign(old, { from, cursor: undefined, backlog: undefined, checked: undefined });
-      Object.assign(old, { auto: undefined, assistant: undefined }, settings, { problem: undefined });
+      Object.assign(old, { auto: undefined, assistant: undefined, anyone: undefined }, settings, { problem: undefined });
     });
     this.goOn(id!);
   }
@@ -150,7 +148,7 @@ export class Inbox {
     if (paused || !c?.active || this.checking.has(id)) return;
     this.checking.add(id);
     try {
-      const result = await (this.host.sources[c.kind] as Source).check(c).catch((err: unknown) => errMessage(err));
+      const result = await (c.kind === 'github' ? this.host.sources.github.check(c) : this.host.sources.channel.check(c)).catch((err: unknown) => errMessage(err));
       this.change(({ connectors, events, paused }) => {
         const now = connectors.find((x) => x.id === id);
         // Switched off, deleted or changed meanwhile: this answer is not wanted any more. The next check reads it again.
@@ -176,18 +174,18 @@ export class Inbox {
   /** An assistant has another name now. */
   renamed(old: string, name: string): void {
     this.change(({ connectors, events }) => {
-      for (const c of connectors) if (c.kind === 'slack' && c.assistant === old) c.assistant = name;
+      for (const c of connectors) if (c.kind !== 'github' && c.assistant === old) c.assistant = name;
       for (const e of events) if (e.reply?.by === old) e.reply.by = name;
     });
   }
 
-  // ---- answers in Slack
+  // ---- answers
 
   /** Suggests an answer to a message, from what its workflow reported. */
   async draft(id: string): Promise<void> {
     const event = this.host.store.read().events.find((e) => e.id === id);
     if (!event) throw new Error(GONE);
-    if (event.kind !== 'slack') throw new Error('only messages in Slack can be answered here');
+    if (!messengerOf(event.kind)) throw new Error(NO_ANSWER);
     if (event.reply?.sent) throw new Error('it was answered already');
     const text = replyOf(await this.host.ask(replyQuestion(event, this.runOf(event)?.summary)));
     // Its assistant didn't write this, so there is nothing for it to remember.
@@ -201,7 +199,7 @@ export class Inbox {
     if (!text.trim()) throw new Error('write an answer first');
     let event!: InboxEvent;
     this.changeEvent(id, (e) => {
-      if (e.kind !== 'slack') throw new Error('only messages in Slack can be answered here');
+      if (!messengerOf(e.kind)) throw new Error(NO_ANSWER);
       if (e.reply?.sent) throw new Error('it was answered already');
       if (e.reply?.sending && this.now - e.reply.sending < SENDING) throw new Error('it is on its way already');
       // Only what was suggested can be kept: the page may leave some of it out.
@@ -232,12 +230,12 @@ export class Inbox {
     });
   }
 
-  /** Work that a person asked for in Slack is done: an answer is suggested, once. */
+  /** Work that a person asked for in a message is done: an answer is suggested, once. */
   private async draftDone(): Promise<void> {
     const { events } = this.host.store.read();
     let news = 0;
     for (const e of events) {
-      const run = e.kind === 'slack' && e.state === 'started' && !e.app && !e.reply ? this.runOf(e) : undefined;
+      const run = messengerOf(e.kind) && e.state === 'started' && !e.app && !e.reply ? this.runOf(e) : undefined;
       if (run?.state !== 'done' || !run.summary || this.now - run.updated > DAY) continue;
       try {
         await this.draft(e.id);
@@ -303,7 +301,7 @@ export class Inbox {
       const workflows = this.host.workflows();
       try {
         const c = this.host.store.read().connectors.find((x) => x.id === e.connector);
-        if (c?.kind === 'slack' && c.assistant) {
+        if (c && c.kind !== 'github' && c.assistant) {
           await this.answer(e, c.assistant);
           news++;
           this.wanted.delete(id);
@@ -339,7 +337,8 @@ export class Inbox {
       const c = connectors.find((x) => x.id === e.connector)!;
       const recent = (c.starts ?? []).filter((at) => this.now - at < DAY);
       if (!this.host.assistants().includes(assistant)) held = `There is no assistant called ${assistant} any more. Choose another one for this connector.`;
-      else if (!wanted && !e.trusted) held = `${e.author} is not known to be on your team, so ${assistant} did not look at it. It does if you press Let ${assistant} Answer.`;
+      // Two apps could go on answering each other.
+      else if (!wanted && !e.trusted && (e.app || !(c.kind !== 'github' && c.anyone))) held = `${e.author} is not known to be on your team, so ${assistant} did not look at it. It does if you press Let ${assistant} Answer.`;
       else if (!wanted && recent.length >= MAX_ANSWERS) held = `${assistant} has answered ${MAX_ANSWERS} questions from here in 24 hours, which is the limit.`;
       if (!held) c.starts = [...recent, this.now];
     });
@@ -432,3 +431,4 @@ function whyNot(e: InboxEvent, auto: AutoStart, recent: number, canCopy: boolean
 }
 
 const GONE = 'it is no longer in the inbox';
+const NO_ANSWER = 'only messages from Slack, Discord or Telegram can be answered here';

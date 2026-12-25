@@ -1,5 +1,7 @@
+import * as path from 'node:path';
 import type { MessengerAccount } from './api';
 import { SignIn } from './signIn';
+import { TakenUpdates } from './taken';
 import { botUrl, NEW_BOT, Telegram, type TelegramAccount } from './telegram';
 
 export class TelegramSignIn extends SignIn<TelegramAccount, Telegram> implements MessengerAccount {
@@ -10,7 +12,19 @@ export class TelegramSignIn extends SignIn<TelegramAccount, Telegram> implements
   }
 
   protected open({ token }: TelegramAccount): Telegram {
-    return new Telegram(token, this.o.get);
+    return new Telegram(token, this.o.get, undefined, this.taken(token));
+  }
+
+  /** Its messages don't stay here without it. */
+  async signOut(): Promise<void> {
+    const account = await this.account();
+    if (account) this.taken(account.token)?.forget();
+    await super.signOut();
+  }
+
+  /** A folder for each bot, named by the part of the token that is no secret. */
+  private taken(token: string): TakenUpdates | undefined {
+    return this.o.dir ? new TakenUpdates(path.join(this.o.dir, token.split(':')[0])) : undefined;
   }
 
   newApp(): string {

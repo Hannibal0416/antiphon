@@ -7,11 +7,15 @@ export type Secrets = Pick<vscode.SecretStorage, 'get' | 'store' | 'delete'>;
 export interface SignInOptions {
   limitMs?: number;
   get?: typeof fetch;
+  /** Where one may keep something outside of the secret storage. */
+  dir?: string;
 }
 
 /** The account of a messenger, for every project. The page passes a new token on, and never gets it back. */
 export abstract class SignIn<A extends Account, Api> {
   protected abstract readonly id: MessengerId;
+  /** The same as long as the token is, as it may know things that need not be asked again. */
+  private opened: { token: string; api: Api } | undefined;
 
   constructor(
     private readonly secrets: Secrets,
@@ -61,7 +65,9 @@ export abstract class SignIn<A extends Account, Api> {
   }
 
   async api(): Promise<Api> {
-    return this.open(await this.connected());
+    const account = await this.connected();
+    if (this.opened?.token !== account.token) this.opened = { token: account.token, api: this.open(account) };
+    return this.opened.api;
   }
 
   protected async connected(): Promise<A> {

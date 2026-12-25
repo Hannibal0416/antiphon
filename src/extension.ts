@@ -26,11 +26,12 @@ import { askOnce } from './agents/claude/askOnce';
 import { askAgent } from './inbox/askAgent';
 import { GitHubSource } from './inbox/github';
 import { Inbox } from './inbox/inbox';
-import { placeOf, SlackSource } from './inbox/slack';
-import { SlackSignIn } from './inbox/slackSignIn';
+import { messengerOf } from './inbox/api';
+import { ChannelSource, placeOf } from './inbox/channel';
 import { MESSENGERS, type MessengerId } from './messengers/api';
 import { DiscordSignIn } from './messengers/discordSignIn';
 import { isDiscordPost, isSlackPost, isTelegramPost, reachFetch } from './messengers/reach';
+import { SlackSignIn } from './messengers/slackSignIn';
 import { TelegramSignIn } from './messengers/telegramSignIn';
 import { InboxStore } from './inbox/store';
 import { WatchStatus } from './inbox/watch';
@@ -211,10 +212,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     await c.sendText(`/${workflow} ${request}`);
   }
   const logOf = (id: MessengerId | 'asking') => (text: string) => output.appendLine(`[${id}] ${new Date().toLocaleTimeString()} ${text}`);
-  const reachSlack = reachFetch(MESSENGERS.slack, isSlackPost, logOf('slack'));
-  const slack = new SlackSignIn(context.secrets, logOf('slack'), { get: reachSlack });
+  const slack = new SlackSignIn(context.secrets, logOf('slack'), { get: reachFetch(MESSENGERS.slack, isSlackPost, logOf('slack')) });
   const discord = new DiscordSignIn(context.secrets, logOf('discord'), { get: reachFetch(MESSENGERS.discord, isDiscordPost, logOf('discord')) });
-  const telegram = new TelegramSignIn(context.secrets, logOf('telegram'), { get: reachFetch(MESSENGERS.telegram, isTelegramPost, logOf('telegram')) });
+  const telegram = new TelegramSignIn(context.secrets, logOf('telegram'), { get: reachFetch(MESSENGERS.telegram, isTelegramPost, logOf('telegram')), dir: vscode.Uri.joinPath(context.globalStorageUri, 'telegram').fsPath });
   const messengers = { slack, discord, telegram };
   const askOutside = new AskOutside({
     place: (workflow) => placeFor({ recall: (key) => context.workspaceState.get(key) }, workflow),
@@ -254,19 +254,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   const makeInbox = (folder: string) =>
     new Inbox({
       store: new InboxStore(vscode.Uri.joinPath(context.globalStorageUri, 'inbox').fsPath, folder),
-      sources: { github: new GitHubSource(runGh), slack: new SlackSource(() => slack.account(), reachSlack) },
+      sources: { github: new GitHubSource(runGh), channel: new ChannelSource((on) => messengers[on].api()) },
       workflows: () =>
         listWorkflows(folder, voiceConfigDir(readConfig().configDir)).map((w) => ({ name: w.name, description: w.description, steps: w.steps.map((s) => s.title) })),
       assistants: () => new AssistantStore(folder).list().map((a) => a.name),
       // Never empty: without a name it would count as asked by the user, who may do more.
-      answer: (name, item) => askNamed(folder, name, { text: item.text, from: item.author || 'Someone' }),
+      answer: (name, item) => askNamed(folder, name, { text: item.text, from: item.author || 'Someone', on: MESSENGERS[messengerOf(item.kind)!] }),
       learn: (name, notes) => {
         new AssistantStore(folder).learn(name, notes);
         hub.changed('assistants');
       },
-      post: (item, text) => {
-        const { channel, thread } = placeOf(item);
-        return slack.reply(channel, thread, text);
+      post: async (item, text) => {
+        const { channel, message } = placeOf(item);
+        await (await messengers[messengerOf(item.kind)!].api()).reply(channel, message, text);
       },
       ask: (question) => {
         const { agent, config, model } = forBackground();
@@ -283,7 +283,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
         const r = repoOf(await runGit(folder, ['remote', 'get-url', 'origin']));
         return r ? `${r.owner}/${r.name}` : '';
       },
-      slack: async () => (await slack.account())?.team,
       changed: () => {
         hub.changed('inbox');
         watching.refresh();

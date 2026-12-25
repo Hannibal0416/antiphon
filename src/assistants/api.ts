@@ -30,7 +30,7 @@ export type PackedAssistant = Omit<Assistant, 'file'>;
 export interface Answer {
   text: string;
   remember: string[];
-  /** Notes that the user wants gone, as they are written. Never for a question from Slack. */
+  /** Notes that the user wants gone, as they are written. Never for a question from a channel. */
   forget?: string[];
   /** What it wants done with runs. Only counts for one that manages them. */
   orders?: RunOrder[];

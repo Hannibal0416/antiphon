@@ -1,9 +1,10 @@
 import * as vscode from 'vscode';
+import { channelName, MESSENGERS } from '../messengers/api';
 import { errMessage } from '../util';
 import type { Connector } from './api';
 import type { Inbox } from './inbox';
 
-const placeOf = (c: Connector) => (c.kind === 'slack' ? `Slack #${c.name}` : `GitHub ${c.repo}`);
+const placeOf = (c: Connector) => (c.kind === 'github' ? `GitHub ${c.repo}` : `${MESSENGERS[c.kind]} ${channelName(c.kind, c.name)}`);
 
 /** What the status bar says about the connectors of this project. Undefined if there is nothing to watch. */
 export function watchText({ connectors, paused }: { connectors: Connector[]; paused?: boolean }): { text: string; tooltip: string } | undefined {

@@ -1,12 +1,10 @@
 import { channelName, MESSENGERS, type Channel, type MessengerId, type Person } from '../../../messengers/api';
 import type { AskChoice, AskPlace } from '../../../workflows/api';
 import { button, make } from '../../elements';
+import { choicesOf, IDS, inviteButton, WORDS, withChosen, type Connected } from '../messengers';
 import { attempt, goTo } from '../page';
 import { call } from '../rpc';
 import { field, select, toggle } from './parts';
-
-/** What each messenger is connected to. */
-export type Connected = Partial<Record<MessengerId, string>>;
 
 interface AskHost<T> {
   ask: T;
@@ -25,7 +23,7 @@ const loading = new Set<string>();
 /** Something is missing, so it can't be saved. */
 export function askError(ask: AskChoice): string | undefined {
   if (!ask || ask === 'off') return undefined;
-  if (!ask.channel) return `Choose the ${MESSENGERS[ask.on]} ${ask.on === 'telegram' ? 'chat' : 'channel'} to be asked in, or switch that off.`;
+  if (!ask.channel) return `Choose the ${MESSENGERS[ask.on]} ${WORDS[ask.on].channel} to be asked in, or switch that off.`;
   return ask.person ? undefined : `Choose who answers on ${MESSENGERS[ask.on]}.`;
 }
 
@@ -52,8 +50,6 @@ async function load<T>(key: string, draw: () => void, what: string, read: () => 
   keep(found);
   draw();
 }
-
-const IDS = Object.keys(MESSENGERS) as MessengerId[];
 
 /** The one that is used already, or else one that works. */
 function begun({ usual, connected }: Pick<AskHost<never>, 'usual' | 'connected'>): AskPlace {
@@ -84,12 +80,12 @@ export function askProjectFields(h: AskHost<AskPlace | undefined>): HTMLElement 
 }
 
 const READERS = 'Everybody in the channel can read the questions, with the plan or result they are about, so a private channel is best.';
-const WORDS: Record<MessengerId, { channel: string; none: string; which: string; who: string; readers: string }> = {
-  slack: { channel: 'channel', none: 'The app is in no channel yet', which: 'Only channels that the Slack app was invited to.', who: '', readers: READERS },
-  discord: { channel: 'channel', none: 'The bot is in no server yet', which: 'Only channels that the bot can see.', who: ' If you are not in the list, write something in the channel and press Look again.', readers: READERS },
+const WHO: Record<MessengerId, { missing: string; readers: string }> = {
+  slack: { missing: '', readers: READERS },
+  discord: { missing: ' If you are not in the list, write something in the channel and press Look again.', readers: READERS },
   telegram: {
-    channel: 'chat', none: 'Nobody wrote to the bot lately', which: 'Only chats with the bot in which something happened in the last 24 hours. Press Start there, or add it to a group.',
-    who: ' In a group, write /start there if you are not in the list.', readers: 'Reply to the message itself, as other workflows can ask in the same chat. In a group everybody can read the questions, with the plan or result they are about, so the chat with only the bot is best.',
+    missing: ' In a group, write /start there if you are not in the list.',
+    readers: 'Reply to the message itself, as other workflows can ask in the same chat. In a group everybody can read the questions, with the plan or result they are about, so the chat with only the bot is best.',
   },
 };
 
@@ -99,7 +95,7 @@ function placeFields(h: { ask: AskPlace; connected: Connected; change(ask: AskPl
   const name = MESSENGERS[on];
   const row = make('div', 'row');
   // Who answers there is someone else's id here.
-  row.append(field('With', select('ask.on', IDS.map((id) => [id, h.connected[id] ? `${MESSENGERS[id]}: ${h.connected[id]}` : `${MESSENGERS[id]} (not connected)`]), on, (id) =>
+  row.append(field('With', select('ask.on', choicesOf(h.connected), on, (id) =>
     h.change({ on: id as MessengerId, channel: '', name: '', person: '', personName: '' }))));
   if (!h.connected[on]) {
     const connect = button(`Connect ${name}`, 'link', () => goTo('connectors'));
@@ -126,16 +122,10 @@ function placeFields(h: { ask: AskPlace; connected: Connected; change(ask: AskPl
   });
   again.dataset.key = 'ask.again';
   const channel = field(on === 'telegram' ? 'Chat' : 'Channel', where, words.which);
-  channel.append(again);
+  channel.append(again, ...inviteButton(on, 'link', 'ask.invite'));
   const all = withChosen(people, ask.person, ask.personName);
   const who = select('ask.person', [['', !ask.channel ? `Choose a ${words.channel} first` : !people ? 'Loading…' : 'Choose yourself'], ...all.map((p): [string, string] => [p.id, p.name])], ask.person, (id) =>
     h.change({ ...ask, person: id, personName: all.find((p) => p.id === id)?.name ?? '' }));
-  row.append(channel, field('Who answers', who, `Only the replies of this person count.${words.who}`));
-  return [row, make('p', 'hint', `${words.readers} Whether a command may run or a file may change is only decided in VS Code. This is kept for you and this project, and doesn’t go along when you share a workflow.`)];
-}
-
-/** The one that was chosen stays, also if it is no longer listed. */
-function withChosen(list: Channel[] | undefined, id: string, name: string): Channel[] {
-  const known = list ?? [];
-  return id && !known.some((x) => x.id === id) ? [{ id, name }, ...known] : known;
+  row.append(channel, field('Who answers', who, `Only the replies of this person count.${WHO[on].missing}`));
+  return [row, make('p', 'hint', `${WHO[on].readers} Whether a command may run or a file may change is only decided in VS Code. This is kept for you and this project, and doesn’t go along when you share a workflow.`)];
 }

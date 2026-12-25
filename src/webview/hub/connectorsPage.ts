@@ -1,6 +1,7 @@
-import { DAY, EVERY, LIMITS, type AutoStart, type ConnectorSettings, type GitHubSettings, type InboxView, type Kind, type ListedConnector } from '../../inbox/api';
-import { MESSENGERS, type Channel, type MessengerId } from '../../messengers/api';
+import { DAY, EVERY, LIMITS, type AutoStart, type ChannelSettings, type ConnectorSettings, type GitHubSettings, type InboxView, type ListedConnector } from '../../inbox/api';
+import { channelName, MESSENGERS, type Channel, type MessengerId } from '../../messengers/api';
 import { button, make } from '../elements';
+import { choicesOf, IDS, inviteButton, WORDS, withChosen, type Connected } from './messengers';
 import { attempt, goTo, showProblem, type Page } from './page';
 import { call } from './rpc';
 import { head, keepFocus, keyed, NEW, Split } from './split';
@@ -24,8 +25,8 @@ let canCopy = false;
 /** A messenger that is being connected: how to get a token is shown. */
 let connecting: { on: MessengerId; token: string; busy?: boolean; problem?: string } | undefined;
 const checking = new Set<string>();
-/** What another page asked for: a connector to change, or a new one for an assistant. */
-let wanted: { id: string } | { assistant: string } | undefined;
+/** What is wanted once it can be done: a connector to change, or a new one for a channel, which needs a messenger first. */
+let wanted: { id: string } | { assistant?: string; on?: MessengerId; shown?: boolean } | undefined;
 
 /** Shows this page with the form for it. */
 export function openConnector(what: NonNullable<typeof wanted>): void {
@@ -43,16 +44,23 @@ function openWanted(): void {
     if (c) openForm({ id, settings: settingsOf(c), backlog: false });
     return;
   }
-  // The form comes once Slack is connected.
-  if (!data.slack) {
-    connecting = { on: 'slack', token: '' };
-    return split.open(NEW);
+  const { assistant, on = IDS.find((x) => connected()[x]) } = wanted;
+  if (!on || !connected()[on]) {
+    // The form comes once it is connected. Only opened once, so that the user can look at something else meanwhile.
+    if (wanted.shown) return;
+    wanted.shown = true;
+    form = undefined;
+    if (on) connecting = { on, token: '' };
+    split.open(NEW);
+    return draw();
   }
-  const { assistant } = wanted;
   wanted = undefined;
   // People ask it by its name.
-  openForm({ settings: { kind: 'slack', channel: '', name: '', word: assistant, assistant, every: 5 }, backlog: false });
+  openForm({ settings: { ...channelOf(on), ...(assistant && { word: assistant, assistant }) }, backlog: false });
 }
+
+const connected = (): Connected => data?.connected ?? {};
+const channelOf = (kind: MessengerId): ChannelSettings => ({ kind, channel: '', name: '', word: '', every: 5 });
 
 /** Every place that work can come from, and the ones that are set up. */
 export const connectorsPage: Page = {
@@ -62,7 +70,7 @@ export const connectorsPage: Page = {
   add: {
     label: 'New connector',
     run() {
-      form = undefined;
+      form = wanted = undefined;
       split.open(NEW);
     },
   },
@@ -114,8 +122,9 @@ function draw(): void {
 function newConnector(view: InboxView): HTMLElement[] {
   if (form && !form.id) return [head('New connector', '', []), formOf(form)];
   const kinds = make('div', 'kinds');
-  kinds.append(github(view), messenger('slack', view.slack), messenger('discord', view.connected?.discord), messenger('telegram', view.connected?.telegram));
-  return [head('New connector', 'Choose where the work comes from.', []), kinds];
+  const channel = wanted && !('id' in wanted) && wanted;
+  kinds.append(...(channel ? [] : [github(view)]), ...IDS.map((id) => messenger(id, connected()[id])));
+  return [head('New connector', !channel ? 'Choose where the work comes from.' : channel.assistant ? `Connect one of these first. Then choose the channel in which people can ask ${channel.assistant}.` : 'Connect it first. Then choose the channel.', []), kinds];
 }
 
 // ---- the kinds there are
@@ -137,9 +146,9 @@ const add = (settings: ConnectorSettings) => keyed(button('Add', '', () => openF
 const github = (view: InboxView) =>
   kind('GitHub', 'New issues and pull requests of a repository.', 'Uses the sign-in of the gh program.', bar(add({ kind: 'github', repo: view.repo, what: 'issues', label: '', every: 5 })));
 
-const PLACES: Record<MessengerId, { about: string; token: string; app: string; steps: string[]; leaves: string; invite?: string; then?: string }> = {
+const PLACES: Record<MessengerId, { about: string; token: string; app: string; steps: string[]; leaves: string; then?: string }> = {
   slack: {
-    about: 'New messages in a channel, from people or apps. Workflows can also ask you there.',
+    about: 'New messages in a channel, for your workflows or an assistant. Workflows can also ask you there.',
     token: 'xoxb-…',
     app: 'Create Slack app',
     steps: [
@@ -148,24 +157,23 @@ const PLACES: Record<MessengerId, { about: string; token: string; app: string; s
       'Paste it below and press Connect. It is kept in the secret storage of VS Code.',
       'In Slack, invite the app to a channel: /invite @Antiphon Inbox',
     ],
-    leaves: 'Connectors for Slack stay, but bring in nothing, and workflows no longer ask there. To remove the app itself, delete it in Slack.',
+    leaves: 'To remove the app itself, delete it in Slack.',
   },
   discord: {
-    about: 'Workflows ask you in a channel and go on with your reply. It brings no messages into the Inbox yet.',
+    about: 'New messages in a channel, for your workflows or an assistant. Workflows can also ask you there.',
     token: 'The token of the bot',
     app: 'Open Discord’s developer page',
     steps: [
       'On Discord’s developer page, press New Application and give it a name, such as Antiphon.',
-      'Open Bot there. Switch on Message Content Intent, or your replies arrive without their text, and save.',
+      'Open Bot there. Switch on Message Content Intent, or messages arrive without their text, and save.',
       'On the same page, press Reset Token and copy the token. Paste it below and press Connect. It is kept in the secret storage of VS Code.',
       'Then press Add to a server here. The bot may see channels, write in them and read what is written there.',
     ],
-    leaves: 'Workflows no longer ask there. To remove the bot itself, delete its application on Discord’s developer page.',
-    invite: 'Add to a server',
-    then: 'Once the bot is in your server, choose the channel on the Workflows page, under Where to ask me.',
+    leaves: 'To remove the bot itself, delete its application on Discord’s developer page.',
+    then: 'Once the bot is in your server, press Add to bring in the messages of a channel. To be asked there by workflows, open Where to ask me on the Workflows page.',
   },
   telegram: {
-    about: 'Workflows ask you in a chat with a bot, also on your phone, and go on with your reply. It brings no messages into the Inbox yet.',
+    about: 'New messages in a group or in the chat with a bot, for your workflows or an assistant. Workflows can also ask you there.',
     token: '123456:ABC…',
     app: 'Open BotFather',
     steps: [
@@ -173,19 +181,16 @@ const PLACES: Record<MessengerId, { about: string; token: string; app: string; s
       'Copy the token that it sends you. Paste it below and press Connect. It is kept in the secret storage of VS Code.',
       'Then press Open the bot here, and Start in Telegram. For a group, add the bot to it instead.',
     ],
-    leaves: 'Workflows no longer ask there. To remove the bot itself, send /deletebot to BotFather.',
-    invite: 'Open the bot',
-    then: 'Press Start in the chat with the bot, or add it to a group. Then choose the chat on the Workflows page, under Where to ask me, within 24 hours.',
+    leaves: 'To remove the bot itself, send /deletebot to BotFather.',
+    then: 'Press Start in the chat with the bot, or add it to a group. Within 24 hours, press Add to bring in the messages of that chat. To be asked there by workflows, open Where to ask me on the Workflows page.',
   },
 };
 
 function messenger(on: MessengerId, team: string | undefined): HTMLElement {
-  const { about, token, app, steps, invite, then } = PLACES[on];
+  const { about, token, app, steps, then } = PLACES[on];
   const name = MESSENGERS[on];
   if (team) {
-    const buttons = [keyed(button('Disconnect…', 'secondary', () => void disconnect(on)), `${on}.disconnect`)];
-    if (on === 'slack') buttons.unshift(add({ kind: 'slack', channel: '', name: '', word: '', every: 5 }));
-    if (invite) buttons.unshift(keyed(button(invite, '', () => void attempt(`Could not open ${name}`, () => call('messengers.invite', { on }))), `${on}.invite`));
+    const buttons = [add(channelOf(on)), ...inviteButton(on, 'secondary', `${on}.invite`), keyed(button('Disconnect…', 'secondary', () => void disconnect(on)), `${on}.disconnect`)];
     return kind(name, about, `Connected to ${team}.`, ...(then ? [make('p', 'hint', then)] : []), bar(...buttons));
   }
   if (connecting?.on !== on) return kind(name, about, 'Not connected.', bar(keyed(button('Connect…', '', () => redraw(() => (connecting = { on, token: '' }))), `${on}.steps`)));
@@ -221,15 +226,15 @@ async function connect(c: NonNullable<typeof connecting>): Promise<void> {
 async function disconnect(on: MessengerId): Promise<void> {
   const name = MESSENGERS[on];
   await act(`Could not disconnect ${name}`, async () => {
-    const detail = `The token is deleted here, for all projects. ${PLACES[on].leaves}`;
+    const detail = `The token is deleted here, for all projects. Connectors for ${name} stay, but bring in nothing, and workflows no longer ask there. ${PLACES[on].leaves}`;
     if (await call('hub.confirm', { message: `Disconnect ${name}?`, detail, action: 'Disconnect' })) await call('messengers.disconnect', { on });
   });
 }
 
 // ---- the ones that are set up
 
-export const nameOf = (c: ConnectorSettings): string => (c.kind === 'slack' ? `Slack: #${c.name}` : `GitHub: ${c.repo}`);
-const aboutOf = (c: ConnectorSettings) => (c.kind === 'slack' ? [c.word ? `messages with “${c.word}”` : 'All messages', c.assistant && `${c.assistant} answers`] : [WHAT[c.what], c.label && `label “${c.label}”`]);
+export const nameOf = (c: ConnectorSettings): string => (c.kind === 'github' ? `GitHub: ${c.repo}` : `${MESSENGERS[c.kind]}: ${channelName(c.kind, c.name)}`);
+const aboutOf = (c: ConnectorSettings) => (c.kind === 'github' ? [WHAT[c.what], c.label && `label “${c.label}”`] : [c.word ? `messages with “${c.word}”` : 'All messages', c.assistant && `${c.assistant} answers${c.anyone ? ' anyone' : ''}`]);
 
 function connector(c: ListedConnector): HTMLElement[] {
   if (form?.id === c.id) return [head(nameOf(c), '', []), formOf(form)];
@@ -259,7 +264,7 @@ function autoText({ workflows, from, limit }: AutoStart, starts: number[] = []):
 
 const settingsOf = (c: ListedConnector): ConnectorSettings => ({ ...ownSettings(c), ...(c.auto && { auto: structuredClone(c.auto) }) });
 const ownSettings = (c: ListedConnector): ConnectorSettings =>
-  c.kind === 'slack' ? { kind: c.kind, channel: c.channel, name: c.name, word: c.word, every: c.every, ...(c.assistant && { assistant: c.assistant }) } : { kind: c.kind, repo: c.repo, what: c.what, label: c.label, every: c.every };
+  c.kind === 'github' ? { kind: c.kind, repo: c.repo, what: c.what, label: c.label, every: c.every } : { kind: c.kind, channel: c.channel, name: c.name, word: c.word, every: c.every, ...(c.assistant && { assistant: c.assistant, ...(c.anyone && { anyone: true }) }) };
 
 async function checkNow(id: string): Promise<void> {
   redraw(() => checking.add(id));
@@ -281,29 +286,29 @@ function openForm(f: NonNullable<typeof form>): void {
   form = f;
   split.open(f.id ?? NEW);
   document.querySelector<HTMLElement>('.page-connectors [data-key^="form."]')?.focus();
-  if (f.settings.kind === 'slack') void loadChannels();
+  if (f.settings.kind !== 'github') void loadChannels(f.settings.kind);
 }
 
-async function loadChannels(): Promise<void> {
+async function loadChannels(on: MessengerId): Promise<void> {
   redraw(() => (channels = undefined));
-  const found = await attempt('Could not read the channels', () => call('messengers.channels', { on: 'slack' }));
-  redraw(() => (channels = found ?? []));
+  const found = connected()[on] && (await attempt('Could not read the channels', () => call('messengers.channels', { on })));
+  // Another one may have been chosen meanwhile.
+  if (form?.settings.kind === on) redraw(() => (channels = found || []));
 }
 
-const PRIVACY: Record<Kind, string> = {
+const PRIVACY = {
   github: 'Uses the GitHub sign-in of the gh program and only reads. Your agent for background work, or the one you talk to, sorts each item, which uses a little of its limits. Claude uses a small model for it.',
-  slack: 'Each message is sent to your agent for background work, or the one you talk to, which sorts it and uses a little of its limits. Claude uses a small model for it. Choose channels whose messages may go there.',
+  channel: 'Each message is sent to your agent for background work, or the one you talk to, which sorts it and uses a little of its limits. Claude uses a small model for it. Choose channels whose messages may go there.',
 };
 
-const ANSWERS =
-  'Each message is given to the assistant, which looks into the project for an answer and uses the limits of its agent. Only full members of your workspace are answered; you decide about the others. The answer waits in the Inbox until you send it.';
+const ANSWERS = 'Each message is given to the assistant, which looks into the project for an answer and uses the limits of its agent, at most 30 times in 24 hours. The answer waits in the Inbox until you send it.';
 
 /** Kept in `form`, so drawing again loses nothing. */
 function formOf(f: NonNullable<typeof form>): HTMLElement {
   const { settings: s } = f;
   const el = make('div', 'connectorForm');
   const row = make('div', 'row');
-  row.append(...(s.kind === 'slack' ? slackFields(s) : githubFields(s)), field('Check', select('form.every', EVERY.map((n) => [String(n), everyText(n)]), String(s.every), (v) => (s.every = Number(v)))));
+  row.append(...(s.kind === 'github' ? githubFields(s) : channelFields(s, f)), field('Check', select('form.every', EVERY.map((n) => [String(n), everyText(n)]), String(s.every), (v) => (s.every = Number(v)))));
   const save = async () => {
     const { id, backlog } = f;
     const done = await attempt('Could not save the connector', async () => {
@@ -316,17 +321,17 @@ function formOf(f: NonNullable<typeof form>): HTMLElement {
     const made = done && !id && data?.connectors.find((c) => !before.has(c.id));
     if (made) split.open(made.id);
   };
-  if (!f.id) el.append(make('strong', '', s.kind === 'slack' ? 'Slack' : 'GitHub'));
+  if (!f.id) el.append(make('strong', '', s.kind === 'github' ? 'GitHub' : MESSENGERS[s.kind]));
   el.append(row);
   if (!f.id) {
-    const [label, hint] = s.kind === 'slack' ? ['Also bring in the latest messages', 'Up to 20.'] : ['Also bring in what is open now', 'The 20 newest.'];
+    const [label, hint] = s.kind === 'github' ? ['Also bring in what is open now', 'The 20 newest.'] : ['Also bring in the latest messages', 'Up to 20.'];
     el.append(toggle('form.backlog', label, `${hint} Otherwise only what is new from now on.`, f.backlog, (on) => (f.backlog = on)));
   }
   // Questions start nothing.
-  const answers = s.kind === 'slack' && s.assistant;
+  const answers = s.kind !== 'github' && s.assistant;
   if (!answers) el.append(...autoFields(s));
   el.append(
-    make('p', 'hint', answers ? ANSWERS : PRIVACY[s.kind]),
+    make('p', 'hint', answers ? ANSWERS : PRIVACY[s.kind === 'github' ? 'github' : 'channel']),
     bar(keyed(button(f.id ? 'Save' : 'Add', '', () => void save()), 'form.save'), keyed(button('Cancel', 'secondary', () => redraw(() => (form = undefined))), 'form.cancel')),
   );
   return el;
@@ -356,10 +361,9 @@ function autoFields(s: ConnectorSettings): HTMLElement[] {
     label.append(box, make('span', '', `/${name}${names.includes(name) ? '' : ' (not found)'}`));
     which.append(label);
   }
-  const team = s.kind === 'slack' ? 'Members of your workspace' : 'People with access to the repository';
   const row = make('div', 'row');
   row.append(
-    field('For items from', select('form.from', [['team', team], ['anyone', s.kind === 'slack' ? 'Anyone, also guests and apps' : 'Anyone']], auto.from, (v) => redraw(() => (auto.from = v as AutoStart['from'])))),
+    field('For items from', select('form.from', [['team', 'My team'], ['anyone', s.kind === 'github' ? 'Anyone' : 'Anyone, also guests and apps']], auto.from, (v) => redraw(() => (auto.from = v as AutoStart['from']))), `Your team: ${s.kind === 'github' ? 'people with access to the repository' : WORDS[s.kind].team}.`),
     field('At most in 24 hours', select('form.limit', LIMITS.map((n) => [String(n), String(n)]), String(auto.limit), (v) => (auto.limit = Number(v)))),
   );
   const parts = [start, which, row];
@@ -373,17 +377,19 @@ const githubFields = (s: GitHubSettings) => [
   field('Only with the label', textInput('form.label', s.label, 'Any', (v) => (s.label = v))),
 ];
 
-function slackFields(s: Extract<ConnectorSettings, { kind: 'slack' }>): HTMLElement[] {
-  const known = channels ?? [];
-  // The one it has stays, also if the app was taken out of it.
-  const all = s.channel && !known.some((c) => c.id === s.channel) ? [{ id: s.channel, name: s.name }, ...known] : known;
-  const first = !channels ? 'Loading…' : known.length ? 'Choose a channel' : 'The app is in no channel yet';
-  const choice = select('form.channel', [['', first], ...all.map((c): [string, string] => [c.id, `#${c.name}`])], s.channel, (id) => {
+function channelFields(s: ChannelSettings, f: NonNullable<typeof form>): HTMLElement[] {
+  const on = s.kind;
+  const words = WORDS[on];
+  // One that is there stays with its messenger: another one reads something else.
+  const first = f.id ? [] : [field('From', select('form.on', choicesOf(connected()), on, (v) => void choose(v as MessengerId, s, f)))];
+  const all = withChosen(channels, s.channel, s.name);
+  const none = !channels ? 'Loading…' : !connected()[on] ? `${MESSENGERS[on]} is not connected` : channels.length ? `Choose a ${words.channel}` : words.none;
+  const choice = select('form.channel', [['', none], ...all.map((c): [string, string] => [c.id, channelName(on, c.name)])], s.channel, (id) => {
     s.channel = id;
     s.name = all.find((c) => c.id === id)?.name ?? '';
   });
-  const channel = field('Channel', choice, 'Only channels that the app was invited to: write /invite @Antiphon Inbox there, or the name that your app has.');
-  channel.append(keyed(button('Look again', 'link', () => void loadChannels()), 'form.again'));
+  const channel = field(words.channel === 'chat' ? 'Chat' : 'Channel', choice, [words.which, words.reads].filter(Boolean).join(' '));
+  channel.append(keyed(button('Look again', 'link', () => void loadChannels(on)), 'form.again'), ...inviteButton(on, 'link', 'form.invite'));
   const names = data?.assistants ?? [];
   // Also one that was deleted, to choose another.
   const who = select(
@@ -395,11 +401,22 @@ function slackFields(s: Extract<ConnectorSettings, { kind: 'slack' }>): HTMLElem
         // People then ask it by its name, unless another text was chosen.
         if (!s.word || s.word === s.assistant) s.word = v;
         s.assistant = v || undefined;
-        if (v) delete s.auto;
+        if (v) delete f.settings.auto;
+        else delete s.anyone;
       }),
   );
   const about = names.length ? undefined : 'To have questions answered, make an assistant first, on the Assistants page.';
-  return [channel, field('Messages are', who, about), field('Only with the text', textInput('form.word', s.word, 'Any, or such as bug:', (v) => (s.word = v)))];
+  const whom = s.assistant ? [field('It answers', select('form.anyone', [['', 'My team'], ['yes', 'Anyone who can write there']], s.anyone ? 'yes' : '', (v) => (v ? (s.anyone = true) : delete s.anyone)), `Your team: ${words.team}. You decide about the others in the Inbox.`)] : [];
+  return [...first, channel, field('Messages are', who, about), ...whom, field('Only with the text', textInput('form.word', s.word, 'Any, or such as bug:', (v) => (s.word = v)))];
+}
+
+/** The rest of what was filled in stays. */
+function choose(on: MessengerId, s: ChannelSettings, f: NonNullable<typeof form>): void {
+  if (!connected()[on]) {
+    wanted = { on, assistant: s.assistant };
+    return openWanted();
+  }
+  openForm({ ...f, settings: { ...f.settings, ...s, kind: on, channel: '', name: '' } });
 }
 
 const everyText = (minutes: number) => (minutes === 1 ? 'every minute' : minutes === 60 ? 'every hour' : `every ${minutes} minutes`);

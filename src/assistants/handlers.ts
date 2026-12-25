@@ -16,7 +16,7 @@ export function assistantsHandlers(ctx: HubContext): Handlers<AssistantsApi> {
     'assistants.list': () => store().list(),
     'assistants.save': ({ old, settings }) => {
       store().save(old, settings);
-      // Slack channels name the one that answers.
+      // Connectors name the one that answers.
       if (old !== undefined && old !== settings.name.trim()) ctx.inbox()?.renamed(old, settings.name.trim());
       changed();
     },

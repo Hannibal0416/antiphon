@@ -34,8 +34,7 @@ function start(t: TestContext) {
       await s.check();
       if (s.problem) throw new Error(s.problem);
       return { items: s.items, cursor: 'c' };
-    } }, slack: { check: async () => ({ items: [] }) } },
-    slack: async () => undefined,
+    } }, channel: { check: async () => ({ items: [] }) } },
     assistants: () => [],
     answer: async () => ({ text: '', remember: [] }),
     learn: () => {},

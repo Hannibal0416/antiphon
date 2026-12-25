@@ -1,4 +1,4 @@
-import type { MessengerId } from '../messengers/api';
+import { isChannel, type MessengerId } from '../messengers/api';
 import type { AskChoice, AskPlace } from './api';
 
 /** Kept for this project on this Mac, by the name of the workflow; the key is from when there was only Slack. Its file can be shared or committed, and says nothing about where its user is asked. */
@@ -12,14 +12,13 @@ interface Memory {
   remember(key: string, value: unknown): void;
 }
 
-const CHANNEL: Record<MessengerId, RegExp> = { slack: /^[CG][A-Z0-9]+$/, discord: /^\d{15,22}$/, telegram: /^-?\d{1,20}$/ };
 const PERSON: Record<MessengerId, RegExp> = { slack: /^[UW][A-Z0-9]+$/, discord: /^\d{15,22}$/, telegram: /^\d{1,20}$/ };
 
 /** Undefined if it names no channel or nobody who may answer. */
 export function cleanPlace(p: (Omit<AskPlace, 'on'> & { on?: MessengerId }) | undefined): AskPlace | undefined {
   // Slack was the only one at first, so it was not written down.
   const on = p?.on ?? 'slack';
-  if (!p || !Object.hasOwn(CHANNEL, on) || !CHANNEL[on].test(p.channel) || !PERSON[on].test(p.person)) return undefined;
+  if (!p || !isChannel(on, p.channel) || !PERSON[on].test(p.person)) return undefined;
   return { on, channel: p.channel, name: String(p.name).slice(0, 100), person: p.person, personName: String(p.personName).slice(0, 100) };
 }
 

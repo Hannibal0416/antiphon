@@ -1,4 +1,4 @@
-import { MaybePosted, partsOf, type Account, type Channel, type Messenger, type Person } from './api';
+import { MaybePosted, partsOf, postParts, type Account, type Channel, type Message, type Messenger, type Person, type ReadOptions } from './api';
 
 export const NEW_APP = 'https://discord.com/developers/applications';
 const API = 'https://discord.com/api/v10';
@@ -9,6 +9,7 @@ const MAX_SERVERS = 20;
 const MAX_PEOPLE = 40;
 const AT_ONCE = 5;
 const PAGE = 100;
+const MAX_PAGES = 5;
 const MAX_WAIT_S = 5;
 /** The channel list shows a thread for so long after its last message. A later question opens it again. */
 const WEEK_MINUTES = 10_080;
@@ -18,8 +19,12 @@ const KINDS = [0, 19];
 const NO_PREVIEWS = 1 << 2;
 /** The bot may read what others write. The second one is for bots that few servers use. */
 const READS_TEXT = (1n << 18n) | (1n << 19n);
+const VIEW = 1n << 10n;
+const ADMIN = 1n << 3n;
+/** Administrator, Manage Server */
+const MANAGES = ADMIN | (1n << 5n);
 /** View Channel, Send Messages, Read Message History, Create Public Threads, Send Messages in Threads. */
-const RIGHTS = (1n << 10n) | (1n << 11n) | (1n << 16n) | (1n << 35n) | (1n << 38n);
+const RIGHTS = VIEW | (1n << 11n) | (1n << 16n) | (1n << 35n) | (1n << 38n);
 
 const SWITCH_ON = 'On discord.com/developers/applications, open your app, then Bot, switch on Message Content Intent and save.';
 const PROBLEMS: Record<number, string> = {
@@ -43,8 +48,10 @@ class Refused extends Error {
   }
 }
 
-/** Discord's web API, as a bot. Only `post` changes something. */
+/** Discord's web API, as a bot. Only `post` and `reply` change something. */
 export class Discord implements Messenger {
+  private me: string | undefined;
+
   constructor(
     private readonly token: string,
     private readonly get: typeof fetch = fetch,
@@ -53,22 +60,84 @@ export class Discord implements Messenger {
   /** Throws if the token isn't one that works, or if the bot could not read a reply. */
   static async signIn(token: string, get?: typeof fetch): Promise<DiscordAccount> {
     if (!/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) throw new Error('that is not a bot token. It is under Bot, Reset Token, not under General Information or OAuth2.');
-    const app = await new Discord(token, get).read('/applications/@me');
+    const app = await new Discord(token, get).look('/applications/@me');
     // Without it, every reply arrives without its text.
     if (!(BigInt(app.flags_new ?? app.flags ?? 0) & READS_TEXT)) throw new Error(`the bot can not read replies yet. ${SWITCH_ON} Then connect again.`);
     return { token, team: String(app.name ?? 'Discord'), app: String(app.id) };
   }
 
   async channels(): Promise<Channel[]> {
-    const servers: any[] = (await this.read('/users/@me/guilds')).slice(0, MAX_SERVERS);
+    const servers: any[] = (await this.look('/users/@me/guilds')).slice(0, MAX_SERVERS);
     const found: Channel[] = [];
     // Discord leaves out what the bot can not see.
     for (const s of servers) {
-      for (const c of await this.read(`/guilds/${s.id}/channels`)) {
+      for (const c of await this.look(`/guilds/${s.id}/channels`)) {
         if (c.type === TEXT_CHANNEL) found.push({ id: String(c.id), name: servers.length > 1 ? `${c.name} (${s.name})` : String(c.name) });
       }
     }
     return found.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async read(channel: string, { from, cursor, word, latest = 0 }: ReadOptions): Promise<{ messages: Message[]; cursor?: string }> {
+    this.me ??= String((await this.look('/users/@me')).id);
+    const since = BigInt(cursor ?? idAt(from));
+    // The latest first, back to where it was read last.
+    const all: any[] = [];
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const some: any[] = await this.look(`/channels/${channel}/messages?limit=${PAGE}${all.length ? `&before=${all.at(-1).id}` : ''}`);
+      all.push(...some);
+      if (some.length < PAGE || BigInt(some.at(-1).id) <= since) break;
+    }
+    const isNew = (m: any) => BigInt(m.id) > since;
+    const theirs = all.filter((m) => KINDS.includes(m.type) && String(m.author?.id) !== this.me);
+    const people = theirs.filter((m) => isNew(m) && !isApp(m));
+    // Not for a single one, which can be of a kind that is not known here.
+    if (people.some(isBare) && !people.some((m) => m.content?.trim())) throw new Error(`Messages from Discord arrive without their text. ${SWITCH_ON}`);
+    const wanted = theirs.filter((m) => textOf(m).toLowerCase().includes(word.toLowerCase()));
+    const found = [...wanted.filter(isNew), ...wanted.filter((m) => !isNew(m)).slice(0, latest)].reverse();
+    if (!found.length) return { messages: [], cursor: newest(all, isNew) ?? cursor };
+    const place = await this.look(`/channels/${channel}`);
+    const isTeam = await this.team(place, found.filter((m) => !isApp(m)).map((m) => String(m.author.id)));
+    const messages = found.map((m): Message => ({
+      id: String(m.id),
+      text: textOf(m).slice(0, MAX_TEXT),
+      ...(m.attachments?.length && { file: String(m.attachments[0].filename) }),
+      author: String(m.author.global_name || m.author.username),
+      ...(isApp(m) && { app: true }),
+      trusted: !isApp(m) && isTeam(String(m.author.id)),
+      url: `https://discord.com/channels/${place.guild_id}/${channel}/${m.id}`,
+      at: new Date(m.timestamp).toISOString(),
+    }));
+    return { messages, cursor: newest(all, isNew) ?? cursor };
+  }
+
+  /**
+   * Whoever can manage the server, and in a private channel everybody, as someone let them in. A server has no list of
+   * colleagues, and anyone may join a public one. In a community even its members' role is often given to anyone.
+   */
+  private async team(place: any, authors: string[]): Promise<(id: string) => boolean> {
+    if (!place.guild_id) return () => false;
+    const [server, app] = await Promise.all([this.look(`/guilds/${place.guild_id}`), this.look('/applications/@me')]);
+    const rights = new Map<string, bigint>((server.roles ?? []).map((r: any) => [String(r.id), BigInt(r.permissions)]));
+    // The role of everybody has the id of the server.
+    const everybody = (place.permission_overwrites ?? []).find((o: any) => String(o.id) === String(server.id));
+    const base = rights.get(String(server.id)) ?? VIEW;
+    // Nothing is hidden from administrators.
+    const seen = base & ADMIN || ((base & ~BigInt(everybody?.deny ?? 0)) | BigInt(everybody?.allow ?? 0)) & VIEW;
+    if (!seen && !server.features?.includes('COMMUNITY')) return () => true;
+    const team = new Set<string>([server.owner_id, ...makersOf(app)].map(String));
+    const others = [...new Set(authors)].filter((id) => !team.has(id)).slice(0, MAX_PEOPLE);
+    for (const p of await this.people(String(server.id), others)) {
+      if (p.roles?.some((r: unknown) => (rights.get(String(r)) ?? 0n) & MANAGES)) team.add(String(p.user.id));
+    }
+    return (id) => team.has(id);
+  }
+
+  /** Without those who are not in the server. */
+  private async people(server: string, ids: string[]): Promise<any[]> {
+    const found: any[] = [];
+    for (let i = 0; i < ids.length; i += AT_ONCE) found.push(...(await Promise.all(ids.slice(i, i + AT_ONCE).map((id) => this.look(`/guilds/${server}/members/${id}`).catch(goneAsNothing)))));
+    return found.filter(Boolean);
   }
 
   /**
@@ -76,51 +145,51 @@ export class Discord implements Messenger {
    * A list of all members would need another right that Discord asks to be careful with.
    */
   async members(channel: string): Promise<Person[]> {
-    const { guild_id: server } = await this.read(`/channels/${channel}`);
+    const { guild_id: server } = await this.look(`/channels/${channel}`);
     if (!server) return [];
-    const [app, { owner_id }, recent] = await Promise.all([this.read('/applications/@me'), this.read(`/guilds/${server}`), this.read(`/channels/${channel}/messages?limit=${PAGE}`)]);
-    const makers: any[] = app.team ? app.team.members.map((m: any) => m.user) : [app.owner];
+    const [app, { owner_id }, recent] = await Promise.all([this.look('/applications/@me'), this.look(`/guilds/${server}`), this.look(`/channels/${channel}/messages?limit=${PAGE}`)]);
     const writers = recent.filter((m: any) => !m.author?.bot && !m.webhook_id && KINDS.includes(m.type)).map((m: any) => m.author);
-    const ids = [...new Set<string>([...makers.map((u) => u?.id), owner_id, ...writers.map((u: any) => u.id)].filter(Boolean).map(String))].slice(0, MAX_PEOPLE);
-    const found: Person[] = [];
-    for (let i = 0; i < ids.length; i += AT_ONCE) {
-      const people = await Promise.all(ids.slice(i, i + AT_ONCE).map((id) => this.read(`/guilds/${server}/members/${id}`).catch(goneAsNothing)));
-      for (const p of people) if (p) found.push({ id: String(p.user.id), name: nameOf(p) });
-    }
+    const ids = [...new Set<string>([...makersOf(app), owner_id, ...writers.map((u: any) => u.id)].filter(Boolean).map(String))].slice(0, MAX_PEOPLE);
+    const found = (await this.people(String(server), ids)).map((p): Person => ({ id: String(p.user.id), name: nameOf(p) }));
     return found.sort((a, b) => a.name.localeCompare(b.name));
   }
 
   async replyBy(person: string, _channel: string, thread: string, after: string): Promise<string | undefined> {
-    const all: any[] = await this.read(`/channels/${thread}/messages?after=${after}&limit=${PAGE}`);
+    const all: any[] = await this.look(`/channels/${thread}/messages?after=${after}&limit=${PAGE}`);
     const theirs = all.reverse().filter((m) => String(m.author?.id) === person && !m.author.bot && !m.webhook_id && KINDS.includes(m.type));
     const m = theirs.find((x) => x.content?.trim());
     if (m) return readable(m).trim().slice(0, MAX_TEXT);
     // The right to read was taken away since: they answered, and it looks as if they said nothing.
-    if (theirs.some((x) => !x.attachments?.length && !x.sticker_items?.length && !x.message_snapshots?.length)) throw new Error(`Your reply on Discord arrives without its text. ${SWITCH_ON}`);
+    if (theirs.some(isBare)) throw new Error(`Your reply on Discord arrives without its text. ${SWITCH_ON}`);
     return undefined;
   }
 
   /** The first one opens the thread, which gets the id of the message. */
   async post(channel: string, text: string, { thread, to }: { thread?: string; to?: string } = {}): Promise<string> {
     // Reading first shows whether Discord can be reached, and which way: a post must not be tried twice.
-    await this.read('/users/@me');
-    let first = '';
-    for (const part of partsOf(`${to ? `<@${to}> ` : ''}${text}`, MAX_POST)) {
-      try {
-        const sent = await this.call('POST', `/channels/${thread ?? channel}/messages`, { content: part, flags: NO_PREVIEWS, allowed_mentions: { parse: [], users: to ? [to] : [] } });
-        first ||= String(sent.id);
-        if (!thread) {
-          await this.call('POST', `/channels/${channel}/messages/${sent.id}/threads`, { name: text.split('\n')[0].trim().slice(0, 100) || 'Antiphon', auto_archive_duration: WEEK_MINUTES });
-          thread = first;
-        }
-      } catch (err) {
-        throw first && !(err instanceof MaybePosted) ? new MaybePosted(`Only a part of it was posted. ${(err as Error).message}`) : err;
+    await this.look('/users/@me');
+    const ids = await postParts(partsOf(`${to ? `<@${to}> ` : ''}${text}`, MAX_POST), async (content) => {
+      const sent = await this.call('POST', `/channels/${thread ?? channel}/messages`, { content, flags: NO_PREVIEWS, allowed_mentions: { parse: [], users: to ? [to] : [] } });
+      if (!thread) {
+        await this.call('POST', `/channels/${channel}/messages/${sent.id}/threads`, { name: text.split('\n')[0].trim().slice(0, 100) || 'Antiphon', auto_archive_duration: WEEK_MINUTES }).catch(partly);
+        thread = String(sent.id);
       }
-    }
-    return first;
+      return String(sent.id);
+    });
+    return ids[0];
   }
 
-  private read(path: string): Promise<any> {
+  /** The author is notified, as with any answer, and nobody else. */
+  async reply(channel: string, message: string, text: string): Promise<void> {
+    await this.look('/users/@me');
+    await postParts(partsOf(text, MAX_POST), async (content, i) => {
+      const to = !i && { message_reference: { message_id: message, fail_if_not_exists: false } };
+      const sent = await this.call('POST', `/channels/${channel}/messages`, { content, flags: NO_PREVIEWS, allowed_mentions: { parse: [], replied_user: !!to }, ...to });
+      return String(sent.id);
+    });
+  }
+
+  private look(path: string): Promise<any> {
     return this.call('GET', path);
   }
 
@@ -154,6 +223,11 @@ export class Discord implements Messenger {
   }
 }
 
+/** The first message was posted. */
+function partly(err: unknown): never {
+  throw err instanceof MaybePosted ? err : new MaybePosted(`Only a part of it was posted. ${(err as Error).message}`);
+}
+
 /** Who made the bot need not be in the server, and who wrote may have left. */
 function goneAsNothing(err: unknown): undefined {
   if (err instanceof Refused && err.status === 404) return undefined;
@@ -163,6 +237,20 @@ function goneAsNothing(err: unknown): undefined {
 function nameOf({ nick, user }: any): string {
   const name = String(nick || user.global_name || user.username);
   return name === user.username ? name : `${name} (${user.username})`;
+}
+
+const makersOf = (app: any): string[] => (app.team ? app.team.members.map((m: any) => m.user) : [app.owner]).flatMap((u: any) => (u?.id ? [String(u.id)] : []));
+const isApp = (m: any): boolean => !!(m.author?.bot || m.webhook_id);
+/** Nothing in it at all: the bot may not read what others write. */
+const isBare = (m: any): boolean => !m.content?.trim() && !m.poll && !m.activity && !['attachments', 'embeds', 'sticker_items', 'message_snapshots', 'components'].some((k) => m[k]?.length);
+const newest = (all: any[], isNew: (m: any) => boolean): string | undefined => (all.length && isNew(all[0]) ? String(all[0].id) : undefined);
+/** The ids of Discord count the time since 2015, so this is the one for a moment. */
+const idAt = (iso: string): string => String(BigInt(Date.parse(iso) - 1_420_070_400_000) << 22n);
+
+/** Apps often put what they say in embeds, and a forwarded message is in a copy. */
+function textOf(m: any): string {
+  const { message } = m.message_snapshots?.[0] ?? {};
+  return [m.content && readable(m), message?.content && readable(message), ...(m.embeds ?? []).filter(() => isApp(m)).flatMap((e: any) => [e.title, e.description])].filter(Boolean).join('\n');
 }
 
 /** Discord's own marks as plain text. */

@@ -7,7 +7,8 @@ import type { Answer } from '../../src/assistants/api';
 import type { InboxView, Item, ListedEvent } from '../../src/inbox/api';
 import { Inbox } from '../../src/inbox/inbox';
 import { checkSettings } from '../../src/inbox/settings';
-import { placeOf, Slack } from '../../src/inbox/slack';
+import { placeOf } from '../../src/inbox/channel';
+import { Slack } from '../../src/messengers/slack';
 import { isSlackPost, reachFetch } from '../../src/messengers/reach';
 import { InboxStore } from '../../src/inbox/store';
 import type { Ask } from '../../src/inbox/triage';
@@ -28,14 +29,14 @@ function start(t: TestContext) {
   };
   const inbox = new Inbox({
     store: new InboxStore(dir, '/p'),
-    sources: { github: { check: async () => ({ items: [] }) }, slack: { check: async () => ({ items: s.items }) } },
-    slack: async () => 'Acme', workflows: () => [{ name: 'fix-bug', description: '', steps: [] }],
+    sources: { github: { check: async () => ({ items: [] }) }, channel: { check: async () => ({ items: s.items }) } },
+    workflows: () => [{ name: 'fix-bug', description: '', steps: [] }],
     ask: async (q) => (s.asked.push(q), /You sort/.test(q.system) ? { decision: 'start', workflow: 'fix-bug', reason: '' } : { reply: ' Fixed it. ' }),
     assistants: () => s.assistants,
     answer: async (name, item) => (s.questions.push(`${name}: ${item.text}`), s.answer()),
     learn: (name, notes) => s.learned.push(`${name}: ${notes.join()}`),
     post: async (item, text) => {
-      s.posts.push(`${placeOf(item).thread} ${text}`);
+      s.posts.push(`${placeOf(item).message} ${text}`);
       await s.post();
     },
     start: async () => {}, canCopy: async () => false, started: () => {}, runs: () => s.runs, repo: async () => '', changed: () => {}, news: (n) => (s.news += n), now: () => s.now,
@@ -69,6 +70,17 @@ test('an assistant answers, and nothing is posted or remembered before the user 
 
   inbox.noReply(guest.id);
   assert.deepEqual([(await event('Q2')).state, s.posts.length], ['ignored', 1]);
+});
+
+test('people from outside are answered too if the user allows that, but no apps', async (t) => {
+  const { s, inbox, event } = start(t);
+  s.items = [message(1, { trusted: false }), message(2, { trusted: false, app: true })];
+  inbox.save({ settings: { ...SETTINGS, assistant: 'scout', anyone: true } });
+  await tick(20);
+  assert.deepEqual([(await event('Q1')).state, (await event('Q2')).state, s.posts], ['answer', 'ask', []]);
+  inbox.save({ id: (await inbox.list()).connectors[0].id, settings: { ...SETTINGS, assistant: 'scout' } });
+  assert.equal(((await inbox.list()).connectors[0] as { anyone?: boolean }).anyone, undefined);
+  await tick(20);
 });
 
 test('an answer that could not be posted waits, with the reason', async (t) => {
@@ -151,14 +163,14 @@ test('Slack gets the exact text in the thread, once, and calls nobody', async ()
   const onlyCurl = reachFetch('Slack', isSlackPost, () => {}, { fetch: (async () => { throw new Error('no'); }) as any, curl: async (url) => (ways.push(url), new Response('{"ok":true}')), waitMs: 50 });
   await new Slack('xoxb-1', onlyCurl).reply('C1', '1.1', 'x');
   assert.deepEqual(ways.map((u) => u.split('/').at(-1)), ['auth.test', 'chat.postMessage']);
-  assert.deepEqual(placeOf(message(7, { thread: undefined })), { channel: 'C0123456', thread: '7.1' }, 'also for what came in before');
+  assert.deepEqual(placeOf(message(7, { thread: undefined })), { channel: 'C0123456', message: '7.1' }, 'also for what came in before');
 });
 
 test('the Inbox: an answer is edited, shown once more and then sent', async (t) => {
   const base = { ...message(1), id: 'e1', connector: 'c', received: 1, attempts: 0 };
   const event: ListedEvent = { ...base, state: 'answer', reply: { text: 'Draft', by: 'scout', remember: ['One', 'Two'] } };
   const done: ListedEvent = { ...base, id: 'e2', title: 'Done', state: 'started', run: { id: 'r', state: 'done' } };
-  const view: InboxView = { connectors: [{ ...SETTINGS, assistant: 'scout', id: 'c', active: true, from: '' }], events: [event, done], workflows: ['fix-bug'], assistants: ['scout'], repo: '', slack: 'Acme' };
+  const view: InboxView = { connectors: [{ ...SETTINGS, assistant: 'scout', id: 'c', active: true, from: '' }], events: [event, done], workflows: ['fix-bug'], assistants: ['scout'], repo: '', connected: { slack: 'Acme' } };
   let sure = false;
   const nothing = () => {};
   const p = await openHub('inbox', { 'runs.places': () => ({ copy: true, last: 'copy' }), 'inbox.list': () => view, 'inbox.reply': nothing, 'inbox.draft': nothing, 'inbox.noReply': nothing, 'hub.confirm': () => sure });
@@ -182,7 +194,7 @@ test('the Inbox: an answer is edited, shown once more and then sent', async (t) 
   await p.settle(10);
   assert.equal(p.$('[data-key="reply.e1"]').value, 'Better', 'what is typed stays');
   await click('send.e1');
-  assert.match(calls('hub.confirm')[0].message, /#help .*kim/);
+  assert.match(calls('hub.confirm')[0].message, /#help on Slack.*kim/);
   assert.equal(calls('hub.confirm')[0].detail, 'Better');
   assert.deepEqual(calls('inbox.reply'), [], 'not without a yes');
   sure = true;

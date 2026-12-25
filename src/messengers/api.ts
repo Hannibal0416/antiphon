@@ -1,6 +1,10 @@
-/** Where workflows can ask their user outside VS Code. */
+/** Where people write to each other, and what works with one works with all: the inbox, assistants, answers, and the questions of workflows. */
 export type MessengerId = 'slack' | 'discord' | 'telegram';
 export const MESSENGERS: Record<MessengerId, string> = { slack: 'Slack', discord: 'Discord', telegram: 'Telegram' };
+
+const CHANNEL: Record<MessengerId, RegExp> = { slack: /^[CG][A-Z0-9]+$/, discord: /^\d{15,22}$/, telegram: /^-?\d{1,20}$/ };
+/** Also false for a messenger that is not known. */
+export const isChannel = (on: string, id: unknown): boolean => Object.hasOwn(CHANNEL, on) && typeof id === 'string' && CHANNEL[on as MessengerId].test(id);
 
 /** Only Telegram has chats with a name instead of channels. */
 export const channelName = (on: MessengerId, name: string): string => (on === 'telegram' ? name : `#${name}`);
@@ -15,8 +19,42 @@ export interface Person {
   name: string;
 }
 
-/** What asking needs of a messenger. Everything else that one can do stays in its own class. */
+/** What someone wrote in a channel. */
+export interface Message {
+  id: string;
+  /** Where an answer belongs, if that is not the message itself. */
+  thread?: string;
+  text: string;
+  /** What came with it, for one without a text. */
+  file?: string;
+  author: string;
+  /** An app wrote it, not a person. */
+  app?: boolean;
+  /** The author belongs to the user's team. Each messenger has its own rule for that, which the page tells. */
+  trusted: boolean;
+  /** Empty if there is no address for it. */
+  url: string;
+  /** ISO time */
+  at: string;
+}
+
+export interface ReadOptions {
+  /** ISO time; older ones are not news. */
+  from: string;
+  /** How far it was read. */
+  cursor?: string;
+  /** Only messages with this text, in small or capital letters; empty = all. */
+  word: string;
+  /** So many of those from before come too. */
+  latest?: number;
+}
+
+/** What Antiphon needs of a messenger. Everything else that one can do stays in its own class. */
 export interface Messenger {
+  /** New messages of a channel, the oldest first. Neither answers in threads nor what Antiphon posted itself. */
+  read(channel: string, o: ReadOptions): Promise<{ messages: Message[]; cursor?: string }>;
+  /** Answers a message, or in its thread, with exactly this text. A name or "@everyone" in it notifies nobody. */
+  reply(channel: string, message: string, text: string): Promise<void>;
   /** The ones that the app can see. */
   channels(): Promise<Channel[]>;
   /** Who can be chosen to answer there. */
@@ -61,6 +99,19 @@ export interface MessengersApi {
   'messengers.invite'(p: { on: MessengerId }): void;
   'messengers.channels'(p: { on: MessengerId }): Channel[];
   'messengers.members'(p: { on: MessengerId; channel: string }): Person[];
+}
+
+/** Posts one after the other, and says which messages they are. */
+export async function postParts(parts: string[], post: (part: string, i: number) => Promise<string>): Promise<string[]> {
+  const ids: string[] = [];
+  for (const [i, part] of parts.entries()) {
+    try {
+      ids.push(await post(part, i));
+    } catch (err) {
+      throw ids.length && !(err instanceof MaybePosted) ? new MaybePosted(`Only a part of it was posted. ${(err as Error).message}`) : err;
+    }
+  }
+  return ids;
 }
 
 /** For a messenger that takes no longer ones. Cut at the end of a line if possible, or of a word. */

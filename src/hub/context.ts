@@ -59,7 +59,7 @@ export interface HubContext {
   openFolder(path: string): void;
   /** Work that comes in from outside; undefined without an open folder. */
   inbox(): Inbox | undefined;
-  /** Where workflows can ask, and Slack also for the inbox. */
+  /** Where messages come from, and where answers and the questions of workflows go. */
   messengers: Record<MessengerId, MessengerAccount>;
   /** Has an assistant look into the project and answer. */
   askAssistant(name: string, question: Question): Promise<Answer>;

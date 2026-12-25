@@ -96,12 +96,12 @@ const MENUS: Record<MenuName, () => boolean | void> = {
     const page = (label: string, description: string, tab: Extract<Parameters<typeof post>[0], { type: 'openHub' }>['tab']) => row({ label, description }, () => post({ type: 'openHub', tab }));
     page('Home', 'What is connected, what works now, and what waits for you', 'home');
     page('Sub-agents', 'Helpers with their own instructions, model and tools', 'agents');
-    page('Assistants', 'Answer questions about the project, also from Slack, and remember', 'assistants');
+    page('Assistants', 'Answer questions about the project, also in a channel, and remember', 'assistants');
     page('Workflows', 'Which agents work on what, in which order', 'workflows');
     page('Runs', 'What workflows work on, and what they did', 'runs');
     page('Inbox', 'Work that came in, such as GitHub issues, for your workflows', 'inbox');
     page('Project board', 'Cards for this project, or a GitHub board you link', 'board');
-    page('Connectors', 'Where work comes from: GitHub and Slack', 'connectors');
+    page('Connectors', 'Where work comes from: GitHub, Slack, Discord and Telegram', 'connectors');
     page('Preferences', 'Look, voice, microphone and permissions', 'preferences');
     accountsRow();
     row({ label: 'All settings…', description: 'Voice, microphone and more, in VS Code' }, () => post({ type: 'openSettings' }));

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { Slack } from '../../src/inbox/slack';
+import { Slack } from '../../src/messengers/slack';
 import { MaybePosted, type MessengerId } from '../../src/messengers/api';
 import { AskOutside } from '../../src/runs/askOutside';
 import type { AskChoice, AskPlace, SavedWorkflow } from '../../src/workflows/api';

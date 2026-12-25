@@ -11,6 +11,7 @@
 :is(.page-connectors, .page-inbox) .connectorForm { display: grid; gap: 10px; }
 :is(.page-connectors, .page-inbox) .connectorForm .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0 12px; }
 :is(.page-connectors, .page-inbox) .connectorForm .field { margin: 0 0 6px; align-content: start; }
+:is(.page-connectors, .page-inbox) .connectorForm .field .link { justify-self: start; }
 :is(.page-connectors, .page-inbox) .theirs { max-height: 260px; overflow: auto; padding-left: 8px; border-left: 2px solid var(--vscode-panel-border); }
 .page-inbox .from { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; }
 .page-connectors .kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; }

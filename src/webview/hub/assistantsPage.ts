@@ -1,7 +1,8 @@
 import type { Assistant, AssistantSettings, Answer, PackedAssistant } from '../../assistants/api';
 import { HELPER_AGENTS, type AgentId } from '../../agents/common/abilities';
 import { button, make } from '../elements';
-import type { ListedConnector } from '../../inbox/api';
+import type { ChannelSettings, ListedConnector } from '../../inbox/api';
+import { channelName, MESSENGERS } from '../../messengers/api';
 import { openConnector } from './connectorsPage';
 import { fillModels, loadSignedIn, nameOf, signedInAgents } from './otherAgents';
 import { attempt, showProblem, type Page } from './page';
@@ -21,7 +22,7 @@ interface Open {
   settings: AssistantSettings;
 }
 const SEES = 'With each question it gets the state, steps and results of the workflow runs in this project.';
-const MANAGES = 'It can resume, suspend and give up these runs when you ask for it. Nobody can have that done from Slack.';
+const MANAGES = 'It can resume, suspend and give up these runs when you ask for it. Nobody can have that done from a channel.';
 const EMPTY: AssistantSettings = { name: '', description: '', agent: '', model: '', instructions: '' };
 
 let all: Assistant[] | undefined;
@@ -42,11 +43,11 @@ const split = new Split({
   },
 });
 
-/** Those who answer questions about the project, also from Slack, and remember. */
+/** Those who answer questions about the project, also in channels, and remember. */
 export const assistantsPage: Page = {
   id: 'assistants',
   title: 'Assistants',
-  about: 'An assistant knows a part of the project and answers questions about it: yours here or in the chat, and those from a Slack channel. It keeps notes from one question to the next.',
+  about: 'An assistant knows a part of the project and answers questions about it: yours here or in the chat, and those of others in a Slack, Discord or Telegram channel. It keeps notes from one question to the next.',
   add: { label: 'New assistant', run: () => showNew() },
   actions: [{ key: 'import', label: 'Import…', run: () => void readPackage() }],
   open(el) {
@@ -110,7 +111,7 @@ function showNew(from?: typeof importing): void {
 
 function newAssistant(): HTMLElement[] {
   if (!open.has('')) open.set('', opened('edit', EMPTY));
-  return [head('New assistant', 'It only looks and changes nothing, and nothing is posted in Slack before you send it.' + (ready.length ? ' You can also start with a ready-made one from the list.' : ''), []), formOf(open.get('')!)];
+  return [head('New assistant', 'It only looks and changes nothing, and nothing is posted in a channel before you send it.' + (ready.length ? ' You can also start with a ready-made one from the list.' : ''), []), formOf(open.get('')!)];
 }
 
 async function readPackage(): Promise<void> {
@@ -140,7 +141,7 @@ function importOf(i: NonNullable<typeof importing>): HTMLElement[] {
   }
   const bar = make('div', 'toolbar');
   bar.append(keyed(button('Import', '', () => void bringIn(i)), 'import.run'), button('Cancel', 'secondary', () => ((importing = undefined), split.open(all![0]?.name ?? NEW))));
-  el.append(make('p', 'hint', 'Someone else may have written this, so read it before you import it. It is saved in this project. Slack channels are not included.'), bar);
+  el.append(make('p', 'hint', 'Someone else may have written this, so read it before you import it. It is saved in this project. Its channels are not included.'), bar);
   return [head('Import an assistant', v.description || 'It has no description.', []), el];
 }
 
@@ -166,14 +167,14 @@ const opened = (part: Part, a: AssistantSettings & { memory?: string }): Open =>
   return { part, question: '', asking: false, memory, before: memory, settings: { name, description, agent, model, ...(seesRuns && { seesRuns }), ...(managesRuns && { managesRuns }), instructions } };
 };
 
-const channelsOf = (a: Assistant) => connectors.filter((c) => c.kind === 'slack' && c.assistant === a.name) as Extract<ListedConnector, { kind: 'slack' }>[];
+const channelsOf = (a: Assistant) => connectors.filter((c) => c.kind !== 'github' && c.assistant === a.name) as (ChannelSettings & ListedConnector)[];
 
 function assistant(a: Assistant): HTMLElement[] {
   if (!open.has(a.name)) open.set(a.name, opened('ask', a));
   const o = open.get(a.name)!;
   const el = make('div', 'assistant');
   const notes = a.memory.split('\n').filter((l) => l.trim()).length;
-  const about = [a.agent ? [HELPER_AGENTS[a.agent], a.model].filter(Boolean).join(' · ') : 'The agent you talk to', notes === 1 ? '1 note' : `${notes} notes`, ...(a.managesRuns ? ['manages the runs'] : a.seesRuns ? ['sees the runs'] : []), ...channelsOf(a).map((c) => `answers in #${c.name}${c.active ? '' : ' (inactive)'}`)];
+  const about = [a.agent ? [HELPER_AGENTS[a.agent], a.model].filter(Boolean).join(' · ') : 'The agent you talk to', notes === 1 ? '1 note' : `${notes} notes`, ...(a.managesRuns ? ['manages the runs'] : a.seesRuns ? ['sees the runs'] : []), ...channelsOf(a).map((c) => `answers in ${channelName(c.kind, c.name)} on ${MESSENGERS[c.kind]}${c.active ? '' : ' (inactive)'}`)];
   const bar = make('div', 'parts');
   const part = (label: string, which: Part) => {
     const b = keyed(button(label, 'part', () => redraw(() => o.part !== which && open.set(a.name, opened(which, a)))), `${which}.${a.name}`);
@@ -257,26 +258,26 @@ function formOf(o: Open, a?: Assistant): HTMLElement {
     row,
     field('What it is for', textInput(`about.${id}`, s.description, 'Knows how billing works', (v) => (s.description = v))),
     field('Instructions', textArea(`text.${id}`, s.instructions, 'For example: you know the billing code in src/billing and docs/billing.md. Answer in simple words, and name the file.', 6, (v) => (s.instructions = v))),
-    toggle(`runs.${id}`, 'Show it the workflow runs', 'With each question it gets the state, steps and results of the runs in this project. If it answers in Slack, check that nothing goes out that should not.', !!s.seesRuns, (on) => redraw(() => (on ? (s.seesRuns = true) : (delete s.seesRuns, delete s.managesRuns)))),
-    ...(s.seesRuns ? [toggle(`manages.${id}`, 'Let it resume, suspend and give up runs', 'Only when you ask it, here or through the chat, and never for someone in Slack. It can’t start runs, answer their questions or give permissions.', !!s.managesRuns, (on) => (on ? (s.managesRuns = true) : delete s.managesRuns))] : []),
+    toggle(`runs.${id}`, 'Show it the workflow runs', 'With each question it gets the state, steps and results of the runs in this project. If it answers in a channel, check that nothing goes out that should not.', !!s.seesRuns, (on) => redraw(() => (on ? (s.seesRuns = true) : (delete s.seesRuns, delete s.managesRuns)))),
+    ...(s.seesRuns ? [toggle(`manages.${id}`, 'Let it resume, suspend and give up runs', 'Only when you ask it, here or through the chat, and never for someone in a channel. It can’t start runs, answer their questions or give permissions.', !!s.managesRuns, (on) => (on ? (s.managesRuns = true) : delete s.managesRuns))] : []),
     make('p', 'hint', 'It is kept in the project, in .agents/antiphon/assistants, together with its memory. If you commit it, your team has it too, and can read its notes.'),
     bar,
   );
-  bar.before(a ? slackOf(a) : make('p', 'hint', 'To let people ask it in Slack, create it first, then press Edit.'));
+  bar.before(a ? channelFields(a) : make('p', 'hint', 'To let people ask it in Slack, Discord or Telegram, create it first, then press Edit.'));
   return el;
 }
 
 /** Where people can ask it. That is kept with the connectors, so their form opens. */
-function slackOf(a: Assistant): HTMLElement {
-  const el = make('div', 'slackChannels');
+function channelFields(a: Assistant): HTMLElement {
+  const el = make('div', 'channels');
   const list = make('div', 'toolbar');
   for (const c of channelsOf(a)) {
-    const b = keyed(button(`#${c.name}${c.active ? '' : ' (inactive)'}`, 'secondary', () => openConnector({ id: c.id })), `channel.${c.id}`);
+    const b = keyed(button(`${MESSENGERS[c.kind]}: ${channelName(c.kind, c.name)}${c.active ? '' : ' (inactive)'}`, 'secondary', () => openConnector({ id: c.id })), `channel.${c.id}`);
     b.title = 'Change this connector';
     list.append(b);
   }
-  list.append(keyed(button('Add Slack channel…', 'secondary', () => openConnector({ assistant: a.name })), `addChannel.${a.name}`));
-  el.append(make('strong', '', 'Answers in Slack'), list, make('p', 'hint', 'Unless you change the filter, it answers messages with its name in them. Each answer waits in the Inbox until you send it.'));
+  list.append(keyed(button('Add channel…', 'secondary', () => openConnector({ assistant: a.name })), `addChannel.${a.name}`));
+  el.append(make('strong', '', 'Answers in channels'), list, make('p', 'hint', 'In Slack, Discord or Telegram. Unless you change the filter, it answers messages with its name in them. Each answer waits in the Inbox until you send it.'));
   return el;
 }
 
@@ -293,7 +294,7 @@ async function done(id: string, problem: string, work: () => Promise<unknown>, n
 
 async function remove(a: Assistant): Promise<void> {
   await attempt('Could not delete it', async () => {
-    const detail = 'Its folder goes to the Trash, with its memory. A Slack connector that uses it leaves questions to you from then on.';
+    const detail = 'Its folder goes to the Trash, with its memory. A connector that uses it leaves questions to you from then on.';
     if (!(await call('hub.confirm', { message: `Delete the assistant ${a.name}?`, detail, action: 'Delete' }))) return;
     await call('assistants.delete', { name: a.name });
     open.delete(a.name);

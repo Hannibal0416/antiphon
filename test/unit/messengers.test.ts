@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { test } from 'node:test';
 import type { HubContext } from '../../src/hub/context';
 import { MaybePosted, partsOf } from '../../src/messengers/api';
@@ -6,7 +9,9 @@ import { Discord, inviteUrl } from '../../src/messengers/discord';
 import { DiscordSignIn } from '../../src/messengers/discordSignIn';
 import { messengersHandlers } from '../../src/messengers/handlers';
 import { isDiscordPost, reachFetch } from '../../src/messengers/reach';
+import { TakenUpdates } from '../../src/messengers/taken';
 import { Telegram } from '../../src/messengers/telegram';
+import { TelegramSignIn } from '../../src/messengers/telegramSignIn';
 import { allPlaces, ASK_PLACES, cleanPlace } from '../../src/workflows/askPlaces';
 import { openHub } from '../helpers/hub';
 
@@ -108,6 +113,67 @@ test('Discord: what may have been posted is not posted twice, and a short wait i
   await assert.rejects(new Discord(TOKEN, discord({ '/users/@me': new Error('offline') }).get).post('201', 'Hi'), (e: Error) => !(e instanceof MaybePosted) && /can not be reached/.test(e.message));
 });
 
+const FROM = '2026-01-01T00:00:00Z';
+const idAt = (s: number) => String(BigInt(Date.parse(FROM) + s * 1000 - 1_420_070_400_000) << 22n);
+const VIEW = 1 << 10;
+const GUILD = { id: '2', owner_id: '12', features: [], roles: [{ id: '2', permissions: String(VIEW) }, { id: '7', permissions: String(1 << 5) }] };
+/** A message at so many seconds after the connector was made. */
+const at = (s: number, author: string, content: string, more: any = {}) => said(idAt(s), author, content, { timestamp: new Date(Date.parse(FROM) + s * 1000).toISOString(), ...more, author: { id: author, username: `u${author}`, ...more.author } });
+
+test('Discord: new messages come in the oldest first, without its own, and only what is new next time', async () => {
+  const all = [
+    at(50, '13', 'Bug: <@14> saw it', { mentions: [{ id: '14', username: 'lee' }] }), at(40, '900', 'a question of a workflow', { author: { bot: true } }),
+    at(30, '77', '', { webhook_id: '1', embeds: [{ title: 'Alert', description: 'a bug at night' }] }), at(20, '13', '', { attachments: [{ filename: 'a.png' }] }), at(10, '13', 'joined', { type: 7 }), at(-5, '13', 'old bug'), at(-9, '13', 'older'),
+  ];
+  const { get, asked } = discord({ '/channels/201/messages?limit=100': () => all, '/channels/201': { id: '201', guild_id: '2' }, '/guilds/2': GUILD, '/guilds/2/members/13': { user: { id: '13' }, roles: [] } });
+  const api = new Discord(TOKEN, get);
+  const { messages, cursor } = await api.read('201', { from: FROM, word: '' });
+  assert.deepEqual(messages.map((m) => [m.author, m.text, m.file, !!m.app, m.trusted]), [['u13', '', 'a.png', false, false], ['u77', 'Alert\na bug at night', undefined, true, false], ['u13', 'Bug: @lee saw it', undefined, false, false]]);
+  assert.deepEqual([messages[2].url, messages[2].at, cursor], [`https://discord.com/channels/2/201/${idAt(50)}`, '2026-01-01T00:00:50.000Z', idAt(50)]);
+  assert.deepEqual((await api.read('201', { from: FROM, word: 'BUG', latest: 20 })).messages.map((m) => m.text), ['old bug', 'Alert\na bug at night', 'Bug: @lee saw it']);
+  asked.splice(0);
+  assert.deepEqual(await api.read('201', { from: FROM, word: '', cursor }), { messages: [], cursor });
+  assert.equal(asked.length, 1, 'a look without news asks for nothing else');
+  all.unshift(at(60, '13', ''));
+  await assert.rejects(api.read('201', { from: FROM, word: '', cursor }), /without their text.*Message Content Intent/);
+  all.unshift(at(70, '13', 'Hi'));
+  assert.equal((await api.read('201', { from: FROM, word: '', cursor })).messages.at(-1)!.text, 'Hi', 'one odd message stops nothing');
+});
+
+test('Discord: the team is who manages the server, and everybody only in a private channel', async () => {
+  const messages = [at(9, '11', 'made the bot'), at(8, '12', 'owns it'), at(7, '13', 'manages'), at(6, '14', 'anyone'), at(5, '15', 'left')];
+  const trusted = async (place: object, server: object) => {
+    const { get } = discord({
+      '/channels/201/messages?limit=100': messages, '/channels/201': { id: '201', guild_id: '2', ...place }, '/guilds/2': { ...GUILD, ...server },
+      '/guilds/2/members/13': { user: { id: '13' }, roles: ['7'] }, '/guilds/2/members/14': { user: { id: '14' }, roles: [] }, '/guilds/2/members/15': failing(404, { code: 10007 }),
+    });
+    return (await new Discord(TOKEN, get).read('201', { from: FROM, word: '' })).messages.filter((m) => m.trusted).map((m) => m.author);
+  };
+  const hidden = { permission_overwrites: [{ id: '2', type: 0, deny: String(VIEW), allow: '0' }] };
+  assert.deepEqual(await trusted({}, {}), ['u13', 'u12', 'u11']);
+  assert.equal((await trusted(hidden, {})).length, 5);
+  assert.equal((await trusted({}, { roles: [{ id: '2', permissions: '0' }] })).length, 5);
+  assert.equal((await trusted(hidden, { roles: [{ id: '2', permissions: String(1 << 3) }] })).length, 2, 'nothing is hidden from administrators');
+  assert.deepEqual(await trusted(hidden, { features: ['COMMUNITY'] }), ['u13', 'u12', 'u11'], 'there anyone may get in');
+});
+
+test('Discord and Telegram: an answer belongs to its message, is sent as it is, and calls nobody else', async () => {
+  const w = discord({ '/channels/201/messages': { id: '9' } });
+  await new Discord(TOKEN, w.get).reply('201', '5', `@everyone **a**${' word'.repeat(500)}`);
+  const [first, second] = w.posts().map((p) => p.body);
+  assert.deepEqual([first.message_reference, first.allowed_mentions], [{ message_id: '5', fail_if_not_exists: false }, { parse: [], replied_user: true }]);
+  assert.deepEqual([second.message_reference, second.allowed_mentions.replied_user], [undefined, false]);
+  assert.match(first.content, /^@everyone \*\*a\*\*/);
+  let sent = 0;
+  const broken = discord({ '/channels/201/messages': () => (sent++ ? failing(403, { code: 50013 }) : { id: '9' }) });
+  await assert.rejects(new Discord(TOKEN, broken.get).reply('201', '5', 'word '.repeat(500)), (e: Error) => e instanceof MaybePosted && /Only a part/.test(e.message));
+
+  const t = telegram({ sendMessage: { message_id: 6 } });
+  await new Telegram(BOT, t.get).reply('-77', '5', '<b>a & b</b>');
+  const { text, parse_mode, reply_parameters, reply_markup } = t.posts().at(-1)!.body;
+  assert.deepEqual([text, parse_mode, reply_parameters.message_id, reply_markup], ['<b>a & b</b>', undefined, 5, undefined]);
+});
+
 test('a post goes one way only, also for Discord, where reading and posting share an address', async () => {
   const ways: string[] = [];
   const reach = reachFetch('Discord', isDiscordPost, () => {}, { fetch: (async (_: string, o: any) => (ways.push(`fetch ${o.method}`), Promise.reject(new Error('no')))) as any, curl: async (_, o) => (ways.push(`curl ${o?.method}`), new Response('{}')), waitMs: 50 });
@@ -195,6 +261,62 @@ test('Telegram: a question is formatted, safe, and asks for a reply; a note does
   await assert.rejects(new Telegram(BOT, telegram({ sendMessage: failing(403, { ok: false, description: 'Forbidden: bot was blocked by the user' }) }).get).post('13', 'Hi'), /press Start/);
 });
 
+test('Telegram: messages of a chat come in, without Start and the replies to questions', async () => {
+  const T0 = Date.parse(FROM) / 1000;
+  let n = 0;
+  const message = (s: number, more: object) => update({ message_id: ++n, date: T0 + s, ...more });
+  let chat: object = GROUP;
+  let status = 'administrator';
+  const inGroup = { chat: GROUP };
+  const all = [
+    message(-5, { ...inGroup, text: 'old' }), message(1, { ...inGroup, text: '/start@my_bot' }), message(2, { ...inGroup, text: '1', reply_to_message: { message_id: 1, from: { id: 123456, is_bot: true } } }),
+    message(3, { ...inGroup, text: 'It breaks' }), message(4, { ...inGroup, caption: 'See', photo: [{}], from: { id: 14, first_name: 'Sam' } }), message(5, { ...inGroup, voice: {} }), message(6, { ...inGroup, new_chat_members: [KIM] }),
+    message(7, { ...inGroup, text: 'as the group', from: { id: 1087968824, is_bot: true, first_name: 'Group' }, sender_chat: GROUP }), message(8, { text: 'only for the bot' }),
+  ];
+  const { get } = telegram({ getUpdates: () => all, getChat: () => chat, getChatMember: () => failing(200, { ok: true, result: { status } }), getChatAdministrators: [{ user: KIM }] });
+  const api = new Telegram(BOT, get);
+  const read = async (o: object = {}, channel = '-77') => api.read(channel, { from: FROM, word: '', ...o });
+  const { messages, cursor } = await read();
+  assert.deepEqual(messages.map((m) => [m.author, m.text, m.file, m.trusted]), [['Kim Lee', 'It breaks', undefined, true], ['Sam', 'See', 'a picture', true], ['Kim Lee', '', 'a voice message', true], ['Team', 'as the group', undefined, false]]);
+  assert.deepEqual([cursor, messages[0].url, messages[0].at], ['8', '', '2026-01-01T00:00:03.000Z']);
+  assert.deepEqual((await read({ latest: 20, word: 'O' })).messages.map((m) => m.text), ['old', 'as the group']);
+  assert.deepEqual((await read({ cursor })).messages, []);
+  const alone = (await read({}, '13')).messages;
+  assert.deepEqual([alone.map((m) => [m.text, m.trusted]), alone[0].url], [[['only for the bot', true]], 'https://t.me/my_bot']);
+
+  // Anyone can join a public one.
+  chat = { ...GROUP, username: 'team' };
+  assert.deepEqual((await read()).messages.map((m) => m.trusted), [true, false, true, false]);
+  status = 'member';
+  await assert.rejects(read(), /does not see what is written in this group.*administrator/);
+});
+
+test('Telegram: what is taken from there stays for others, and goes when it is disconnected', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'telegram-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const T0 = Date.parse(FROM) / 1000;
+  let queue = Array.from({ length: 230 }, (_, i) => ({ update_id: i, message: { message_id: i + 1, date: T0 + i, from: KIM, chat: { id: 13, type: 'private', first_name: 'Kim' }, text: `m${i}` } }));
+  const { get } = telegram({
+    getUpdates: ({ body }: Asked) => {
+      queue = queue.filter((u) => u.update_id >= (body.offset ?? 0));
+      return queue.slice(0, 100);
+    },
+  });
+  const kept = new Map<string, string>([['antiphon.telegram', JSON.stringify({ token: BOT, team: '@my_bot', bot: 'my_bot' })]]);
+  const secrets = { get: async (k: string) => kept.get(k), store: async (k: string, v: string) => void kept.set(k, v), delete: async (k: string) => void kept.delete(k) };
+  const windows = [1, 2].map(() => new TelegramSignIn(secrets, () => {}, { get, dir }));
+  for (const w of windows) assert.equal((await (await w.api()).read('13', { from: FROM, word: '' })).messages.length, 230);
+  assert.ok(queue.length < 100, 'Telegram has deleted the others');
+  assert.equal(await windows[0].api(), await windows[0].api(), 'it is made once');
+  const folder = path.join(dir, '123456');
+  const [file] = fs.readdirSync(folder);
+  assert.equal(fs.statSync(path.join(folder, file)).mode & 0o077, 0, 'nobody else can read it');
+  fs.utimesSync(path.join(folder, file), 1, 1);
+  assert.ok(new TakenUpdates(folder).read().length < 230, 'only for a day');
+  await windows[0].signOut();
+  assert.deepEqual([fs.existsSync(folder), kept.size], [false, 0]);
+});
+
 test('a place names a messenger that is known, and one from before is in Slack', () => {
   const place = { channel: 'C1', name: 'builds', person: 'U1', personName: 'Kim' };
   assert.equal(cleanPlace(place)?.on, 'slack');
@@ -232,7 +354,7 @@ test('the page connects Discord by its own steps, and the token goes only to the
   await click('discord.newApp');
   p.fill('[data-key="discord.token"]', TOKEN);
   await click('discord.connect');
-  assert.match(p.text('.kinds'), /Connected to Antiphon\..*Where to ask me/);
+  assert.match(p.text('.kinds'), /Connected to Antiphon\..*press Add/);
   await click('discord.invite');
   assert.deepEqual(urls.map((u) => new URL(u).pathname), ['/developers/applications', '/oauth2/authorize']);
   assert.ok(kept.has('antiphon.discord') && !log.join().includes(TOKEN) && !p.text('body').includes(TOKEN));

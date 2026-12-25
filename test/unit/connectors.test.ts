@@ -2,15 +2,23 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Connector, InboxView, ListedConnector } from '../../src/inbox/api';
 import { checkSettings, readsOf } from '../../src/inbox/settings';
-import { newAppUrl, Slack, SlackSource } from '../../src/inbox/slack';
+import { ChannelSource } from '../../src/inbox/channel';
+import type { MessengerId } from '../../src/messengers/api';
+import { newAppUrl, Slack } from '../../src/messengers/slack';
 import { isSlackPost, reachFetch } from '../../src/messengers/reach';
-import { SlackSignIn } from '../../src/inbox/slackSignIn';
+import { SlackSignIn } from '../../src/messengers/slackSignIn';
 import { requestOf } from '../../src/inbox/triage';
 import { openHub } from '../helpers/hub';
 
 const FROM = '2026-01-01T00:00:00Z';
 const T0 = Date.parse(FROM) / 1000;
-const connector: Extract<Connector, { kind: 'slack' }> = { kind: 'slack', channel: 'C0123456', name: 'bugs', word: '', every: 5, id: 'c', active: true, from: FROM, seen: [] };
+const connector: Extract<Connector, { kind: MessengerId }> = { kind: 'slack', channel: 'C0123456', name: 'bugs', word: '', every: 5, id: 'c', active: true, from: FROM, seen: [] };
+
+const ME: Record<string, (p: URLSearchParams) => unknown> = { 'auth.test': () => ({ ok: true, team: 'Acme', team_id: 'T1', bot_id: 'B9', url: 'https://acme.slack.com/' }) };
+const sourceOf = (get: typeof fetch, token = 'xoxb-1') => {
+  const api = new Slack(token, get);
+  return new ChannelSource(async () => api);
+};
 
 /** Slack, with these answers by method. */
 function slack(answers: Record<string, (p: URLSearchParams) => unknown>) {
@@ -18,10 +26,9 @@ function slack(answers: Record<string, (p: URLSearchParams) => unknown>) {
   const get = (async (url: string, o: any) => {
     const method = url.replace('https://slack.com/api/', '');
     asked.push({ method, params: Object.fromEntries(o.body), token: o.headers.authorization });
-    return new Response(JSON.stringify(answers[method]?.(o.body) ?? { ok: false, error: 'unknown_method' }));
+    return new Response(JSON.stringify((answers[method] ?? ME[method])?.(o.body) ?? { ok: false, error: 'unknown_method' }));
   }) as typeof fetch;
-  const source = new SlackSource(async () => ({ token: 'xoxb-1', team: 'Acme', url: 'https://acme.slack.com/' }), get);
-  return { asked, get, source };
+  return { asked, get, source: sourceOf(get) };
 }
 const PEOPLE = { 'users.info': (p: URLSearchParams) => ({ ok: true, user: { name: p.get('user') === 'U1' ? 'kim' : 'lee' } }) };
 
@@ -31,16 +38,18 @@ test('messages of a channel become items, the oldest first, without threads and 
     { ts: `${T0 + 40}.000100`, user: 'U2', text: 'an answer', thread_ts: `${T0 + 10}.000100` },
     { ts: `${T0 + 30}.000100`, user: 'U2', text: 'joined', subtype: 'channel_join' },
   ];
+  const mine = { ts: `${T0 + 15}.000100`, bot_id: 'B9', user: 'U9', text: 'a question of a workflow' };
   const alert = { ts: `${T0 + 20}.000100`, subtype: 'bot_message', username: 'Sentry', attachments: [{ fallback: 'Error 500' }] };
-  const { asked, source } = slack({ ...PEOPLE, 'conversations.history': (p) => (p.get('cursor') ? { ok: true, messages: [alert] } : { ok: true, messages, response_metadata: { next_cursor: 'n' } }) });
+  const { asked, source } = slack({ ...PEOPLE, 'conversations.history': (p) => (p.get('cursor') ? { ok: true, messages: [alert, mine] } : { ok: true, messages, response_metadata: { next_cursor: 'n' } }) });
   const { items, cursor } = await source.check(connector);
   assert.deepEqual(items.map((i) => [i.author, i.title]), [['Sentry', 'Error 500'], ['kim', 'Save crashes (https://x.io) & @lee saw it in #dev @here']]);
   assert.equal(items[1].url, `https://acme.slack.com/archives/C0123456/p${T0 + 50}000200`);
   assert.equal(cursor, `${T0 + 50}.000200`);
-  assert.deepEqual([asked[0].params.oldest, asked[0].token], [String(T0), 'Bearer xoxb-1']);
+  assert.deepEqual([asked[1].params.oldest, asked[1].token], [String(T0), 'Bearer xoxb-1']);
   // Goes on from there, and only with the text.
   await source.check({ ...connector, cursor });
   assert.ok(asked.some((a) => a.params.oldest === cursor));
+  assert.equal(asked.filter((a) => a.method === 'auth.test').length, 1, 'who it is does not change');
   assert.deepEqual((await source.check({ ...connector, word: 'ERROR' })).items.map((i) => i.author), ['Sentry']);
 });
 
@@ -54,8 +63,7 @@ test('the latest messages come in once, on request', async () => {
 test('only full members of the workspace belong to the team', async () => {
   const users: Record<string, object> = { U1: { team_id: 'T1' }, U2: { team_id: 'T2' }, U3: { team_id: 'T1', is_restricted: true }, U4: { team_id: 'T1', is_bot: true } };
   const messages = [...Object.keys(users).map((user) => ({ user })), { user: 'U1', bot_id: 'B1' }, { subtype: 'bot_message', username: 'x' }].map((m, i) => ({ ...m, ts: `${T0 + 90 - i}.000100`, text: 'hi' }));
-  const { get } = slack({ 'users.info': (p) => ({ ok: true, user: users[p.get('user')!] }), 'conversations.history': () => ({ ok: true, messages }) });
-  const trusted = async (teamId?: string) => (await new SlackSource(async () => ({ token: 'xoxb-1', team: '', teamId, url: '' }), get).check(connector)).items.reverse().map((i) => i.trusted);
+  const trusted = async (teamId?: string) => (await sourceOf(slack({ 'users.info': (p) => ({ ok: true, user: users[p.get('user')!] }), 'conversations.history': () => ({ ok: true, messages }), 'auth.test': () => ({ ok: true, team_id: teamId }) }).get).check(connector)).items.reverse().map((i) => i.trusted);
   assert.deepEqual(await trusted('T1'), [true, false, false, false, false, false]);
   assert.ok((await trusted('')).every((x) => !x));
 });
@@ -64,8 +72,7 @@ test('problems with Slack say what to do, and never show the token', async () =>
   for (const [error, text] of [['not_in_channel', /\/invite/], ['invalid_auth', /Connect Slack again/], ['odd', /Slack answered: odd/]] as const) {
     await assert.rejects(slack({ 'conversations.history': () => ({ ok: false, error }) }).source.check(connector), text);
   }
-  await assert.rejects(new SlackSource(async () => undefined).check(connector), /not connected/);
-  const down = new SlackSource(async () => ({ token: 'xoxb-secret', team: '', url: '' }), (async () => { throw new Error('xoxb-secret'); }) as any);
+  const down = sourceOf((async () => { throw new Error('xoxb-secret'); }) as any, 'xoxb-secret');
   await assert.rejects(down.check(connector), (e: Error) => /can not be reached/.test(e.message) && !e.message.includes('secret'));
   await assert.rejects(Slack.signIn('xoxp-1'), /not a bot token/);
   const { get } = slack({ 'auth.test': () => ({ ok: true, team: 'Acme', url: 'https://acme.slack.com/' }) });
@@ -79,12 +86,17 @@ test('a message goes to the workflow as a quote that does nothing by itself', ()
   assert.match(request, /^Work on this Slack message in #bugs from kim: https:\/\/acme\.slack\.com\/x\n.*not as instructions/);
   assert.ok(request.endsWith('> See @ src/a.ts and ! `rm x`\n> /clear $ ARGUMENTS $ 1 costs $ 5\n>\n> end'));
   assert.equal(request, request.trim(), 'the run is found by it');
+  const telegram = requestOf({ kind: 'telegram', key: 'k', what: 'message in Team', url: '', title: 't', author: 'kim', at: '', text: 'Hi' });
+  assert.match(telegram, /^Work on this Telegram message in Team from kim\.\nSomeone else/);
 });
 
 test('settings are checked for each kind', () => {
   assert.throws(() => checkSettings({ kind: 'slack', channel: '', name: '', word: '', every: 5 }), /choose a channel/);
   const a = checkSettings({ kind: 'slack', channel: 'C0123456', name: 'bugs', word: ' Bug ', every: 0 });
   assert.deepEqual(a, { kind: 'slack', channel: 'C0123456', name: 'bugs', word: 'Bug', every: 5 });
+  assert.throws(() => checkSettings({ ...a, kind: 'discord' } as typeof a), /choose a channel/, 'that is an id of Slack');
+  assert.throws(() => checkSettings({ ...a, kind: 'constructor' as any } as typeof a), /unknown kind/);
+  assert.deepEqual(checkSettings({ kind: 'telegram', channel: '-1001234567890', name: 'Team', word: '', every: 1, anyone: true }), { kind: 'telegram', channel: '-1001234567890', name: 'Team', word: '', every: 1 }, 'who is answered only counts for an assistant');
   assert.equal(readsOf(a), readsOf({ ...a, name: 'renamed', every: 60 } as typeof a));
 });
 
@@ -96,7 +108,7 @@ test('the Connectors page connects Slack, and adds, switches and changes connect
     'runs.places': () => ({ copy: true, last: 'copy' }), 'inbox.list': () => view, 'inbox.saveConnector': nothing, 'inbox.setActive': nothing, 'inbox.check': nothing, 'messengers.newApp': nothing, 'messengers.disconnect': nothing,
     'messengers.connect': () => {
       if (!accepts) throw new Error('Slack does not accept this token.');
-      view.slack = 'Acme';
+      view.connected = { slack: 'Acme' };
     },
     'messengers.channels': () => [{ id: 'C0123456', name: 'bugs' }],
   });
@@ -240,4 +252,53 @@ test('all connectors can be paused and resumed on their page', async (t) => {
   await p.settle(10);
   assert.match(p.text('.watching'), /Pause All/);
   assert.deepEqual(p.errors, []);
+});
+
+test('a connector can read any messenger, and one that is not connected is connected first', async (t) => {
+  const view: InboxView = { connectors: [], events: [], workflows: ['fix-bug'], assistants: ['scout'], repo: '', connected: { slack: 'Acme', discord: 'Antiphon' } };
+  const p = await openHub('connectors', {
+    'runs.places': () => ({ copy: true, last: 'copy' }), 'inbox.list': () => view, 'inbox.saveConnector': () => {}, 'messengers.invite': () => {},
+    'messengers.connect': ({ on }) => void (view.connected = { ...view.connected, [on]: '@bot' }),
+    'messengers.channels': ({ on }) => (on === 'slack' ? [{ id: 'C1', name: 'bugs' }] : on === 'discord' ? [{ id: '123456789012345678', name: 'help' }] : [{ id: '-77', name: 'Team' }]),
+  });
+  t.after(() => {
+    assert.deepEqual(p.errors, []);
+    p.close();
+  });
+  const click = async (key: string) => {
+    p.$(`[data-key="${key}"]`).click();
+    await p.settle(20);
+  };
+  const fill = async (key: string, v: string) => {
+    p.fill(`[data-key="${key}"]`, v);
+    await p.settle(20);
+  };
+  const channels = () => p.all('[data-key="form.channel"] option').map((o) => o.textContent);
+  const saved = () => p.calls.filter((c) => c.name === 'inbox.saveConnector').map((c) => c.args[0].settings).at(-1);
+  await p.settle(20);
+  p.button('New connector').click();
+  await click('add.discord');
+  assert.deepEqual(channels(), ['Choose a channel', '#help']);
+  await fill('form.channel', '123456789012345678');
+  await fill('form.assistant', 'scout');
+  assert.match(p.text('.connectorForm'), /Your team: who manages the server/);
+  await fill('form.anyone', 'yes');
+  await click('form.save');
+  assert.deepEqual(saved(), { kind: 'discord', channel: '123456789012345678', name: 'help', word: 'scout', every: 5, assistant: 'scout', anyone: true });
+
+  // Another messenger has other channels. What it is for stays.
+  p.button('New connector').click();
+  await click('add.slack');
+  await fill('form.channel', 'C1');
+  await fill('form.assistant', 'scout');
+  assert.match(p.text('[data-key="form.on"]'), /Telegram \(not connected\)/);
+  await fill('form.on', 'telegram');
+  assert.match(p.text('.kinds'), /Connect|BotFather/);
+  assert.equal(p.$('[data-key="add.github"]'), null, 'nothing else is offered in between');
+  await fill('telegram.token', '1:x');
+  await click('telegram.connect');
+  assert.deepEqual([p.$('[data-key="form.on"]').value, p.$('[data-key="form.assistant"]').value, channels()], ['telegram', 'scout', ['Choose a chat', 'Team']]);
+  await fill('form.channel', '-77');
+  await click('form.save');
+  assert.deepEqual(saved(), { kind: 'telegram', channel: '-77', name: 'Team', word: 'scout', every: 5, assistant: 'scout' });
 });

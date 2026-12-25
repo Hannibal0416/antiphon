@@ -14,7 +14,8 @@ import { closeMember, drawFlow, drawLoops, putAt, type BuilderHost } from './wor
 import { createPalette } from './workflows/palette';
 import { loadSignedIn } from './otherAgents';
 import { field, select, textInput, trackToggle } from './workflows/parts';
-import { askError, askFields, askProjectFields, askText, forgetMessengers, type Connected } from './workflows/askFields';
+import type { Connected } from './messengers';
+import { askError, askFields, askProjectFields, askText, forgetMessengers } from './workflows/askFields';
 import { drawImport, type Importing } from './workflows/importView';
 import { askRequest } from './workflows/runDialog';
 import { runs, showRuns } from './runsPage';
