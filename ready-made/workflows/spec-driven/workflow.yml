@@ -35,6 +35,8 @@ lead:
 
     Tell every agent the folder, and have it read the files there instead of repeating them in the brief. If something turns out wrong or missing in the spec while the team builds, have the spec changed first, and tell the user what changes. A change of what was approved needs their yes.
 
+    These steps are the whole process. If a skill or plugin brings a process of its own for designing, writing a spec, planning or handing out work, don't use it here: it would do the same work twice, in other files. Skills about how to do a task well, such as testing or debugging, are welcome.
+
     This is for features and bigger changes. For a change of a few lines, say that it doesn't need this and offer to do it directly. Don't commit or push, unless the user asks for it.
 steps:
   - id: spec
