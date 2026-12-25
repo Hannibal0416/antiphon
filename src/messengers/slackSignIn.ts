@@ -10,7 +10,7 @@ export class SlackSignIn extends SignIn<Account, Slack> implements MessengerAcco
   }
 
   protected open({ token }: Account): Slack {
-    return new Slack(token, this.o.get);
+    return new Slack(token, this.o.get, this.o.clips, this.log);
   }
 
   newApp(): string {

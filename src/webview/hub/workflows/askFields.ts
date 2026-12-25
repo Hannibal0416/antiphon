@@ -127,7 +127,7 @@ function placeFields(h: { ask: AskPlace; connected: Connected; change(ask: AskPl
   const who = select('ask.person', [['', !ask.channel ? `Choose a ${words.channel} first` : !people ? 'Loading…' : 'Choose yourself'], ...all.map((p): [string, string] => [p.id, p.name])], ask.person, (id) =>
     h.change({ ...ask, person: id, personName: all.find((p) => p.id === id)?.name ?? '' }));
   row.append(channel, field('Who answers', who, `Only the replies of this person count.${WHO[on].missing}`));
-  const how = aloudSelect(on, 'ask.aloud', !!ask.aloud, (aloud) => h.change({ ...ask, aloud: aloud || undefined }));
-  if (how) row.append(field('Ask with', how, 'You can always reply with text or with a voice message, which is turned into text on this Mac. You confirm what was understood before it counts.'));
+  const how = aloudSelect('ask.aloud', !!ask.aloud, (aloud) => h.change({ ...ask, aloud: aloud || undefined }));
+  row.append(field('Ask with', how, `You can always reply with text or with a voice message, which is turned into text on this Mac. You confirm what was understood before it counts.${words.voice ? ` ${words.voice}` : ''}`));
   return [row, make('p', 'hint', `${WHO[on].readers} Whether a command may run or a file may change is only decided in VS Code. This is kept for you and this project, and doesn’t go along when you share a workflow.`)];
 }

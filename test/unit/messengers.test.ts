@@ -9,8 +9,9 @@ import { Discord, inviteUrl } from '../../src/messengers/discord';
 import { DiscordSignIn } from '../../src/messengers/discordSignIn';
 import { messengersHandlers } from '../../src/messengers/handlers';
 import type { Clip } from '../../src/voice/clips';
-import { isDiscordPost, isTelegramPost, reachFetch } from '../../src/messengers/reach';
+import { isDiscordPost, isSlackPost, isTelegramPost, reachFetch } from '../../src/messengers/reach';
 import { TakenUpdates } from '../../src/messengers/taken';
+import { Slack } from '../../src/messengers/slack';
 import { Telegram } from '../../src/messengers/telegram';
 import { TelegramSignIn } from '../../src/messengers/telegramSignIn';
 import { allPlaces, ASK_PLACES, cleanPlace } from '../../src/workflows/askPlaces';
@@ -459,6 +460,7 @@ test('Telegram: a voice message is understood once, and one that is not comes in
 });
 
 test('a voice message is a post, so it goes one way only', () => {
+  assert.deepEqual(['https://slack.com/api/files.completeUploadExternal', 'https://files.slack.com/upload/v1/a', 'https://slack.com/api/files.getUploadURLExternal', 'https://files.slack.com/files-tmb/a'].map((url) => isSlackPost(url)), [true, true, false, false]);
   assert.deepEqual(['sendVoice', 'sendMessage', 'getFile', 'getUpdates'].map((m) => isTelegramPost(`https://api.telegram.org/bot1/${m}`)), [true, true, false, false]);
 });
 
@@ -499,7 +501,7 @@ test('a place names a messenger that is known, and one from before is in Slack',
   assert.deepEqual(allPlaces({ recall: <T>(key: string) => kept[key] as T }), { a: { on: 'slack', ...place }, b: 'off' });
   const spoken = { on: 'telegram', channel: '123456', name: 'Kim', person: '123456', personName: 'Kim', aloud: true } as const;
   assert.equal(cleanPlace(spoken)!.aloud, true);
-  assert.equal(cleanPlace({ ...spoken, on: 'slack', channel: 'C1', person: 'U1' })!.aloud, undefined, 'only where Antiphon can speak');
+  assert.equal(cleanPlace({ ...spoken, aloud: 'yes' as any })!.aloud, undefined);
 });
 
 test('the page connects Discord by its own steps, and the token goes only to the extension', async (t) => {
@@ -536,4 +538,78 @@ test('the page connects Discord by its own steps, and the token goes only to the
   assert.equal(kept.size, 0);
   await assert.rejects(async () => h['messengers.channels']({ on: 'discord' }), /Discord is not connected/);
   assert.throws(() => h['messengers.newApp']({ on: 'constructor' as any }), /unknown messenger/);
+});
+
+/** Slack's web API, and where it keeps files. */
+function slackWeb(answers: Record<string, unknown>) {
+  const asked: { to: string; body: any; auth: boolean }[] = [];
+  const get = (async (url: string, o: any) => {
+    const to = url.replace('https://slack.com/api/', '');
+    asked.push({ to, body: o.body instanceof URLSearchParams ? Object.fromEntries(o.body) : o.body, auth: !!o.headers?.authorization });
+    const found = answers[to];
+    const answer: any = typeof found === 'function' ? found() : found;
+    if (answer instanceof Error || answer === undefined) throw answer ?? new Error(`the test has no answer for ${to}`);
+    return answer instanceof Uint8Array ? new Response(new Uint8Array(answer)) : new Response(JSON.stringify({ ok: true, ...answer }));
+  }) as typeof fetch;
+  return { asked, get };
+}
+const UPLOAD = 'https://files.slack.com/upload/v1/abc';
+const sending = (more: Record<string, unknown> = {}) => slackWeb({ 'auth.test': {}, 'chat.postMessage': { ts: '5.1' }, 'files.getUploadURLExternal': { upload_url: UPLOAD, file_id: 'F1' }, [UPLOAD]: SOUND, 'files.completeUploadExternal': {}, ...more });
+
+test('Slack: a question comes as text, and then as a voice message in its thread', async () => {
+  const w = sending();
+  const clips = fakeClips();
+  assert.equal(await new Slack('xoxb-1', w.get, clips).post('C1', '**Go on?**', { to: 'U1', aloud: 'Go on aloud?' }), '5.1');
+  assert.deepEqual(w.asked.map((a) => a.to), ['auth.test', 'chat.postMessage', 'files.getUploadURLExternal', UPLOAD, 'files.completeUploadExternal']);
+  assert.deepEqual([clips.spoken, w.asked[2].body, w.asked[3].body, w.asked[3].auth], [['Go on aloud?'], { filename: 'voice.m4a', length: '256' }, SOUND, false]);
+  assert.deepEqual(w.asked[4].body, { files: '[{"id":"F1","title":"Voice message"}]', channel_id: 'C1', thread_ts: '5.1' });
+  const log: string[] = [];
+  const old = sending({ 'files.getUploadURLExternal': { ok: false, error: 'missing_scope' } });
+  assert.equal(await new Slack('xoxb-1', old.get, clips, (x) => log.push(x)).post('C1', 'Go on?', { thread: '1.1', aloud: 'Go on?' }), '5.1');
+  assert.match(log.join(), /^without a voice: .*files:read and files:write.*Reinstall/);
+});
+
+test('Slack: an answer with a voice is not sent without one, as the user chose it', async () => {
+  const w = sending();
+  await new Slack('xoxb-1', w.get, fakeClips()).reply('C1', '1.1', 'Hi', true);
+  assert.deepEqual(w.asked.map((a) => a.to), ['files.getUploadURLExternal', UPLOAD, 'auth.test', 'chat.postMessage', 'files.completeUploadExternal']);
+  for (const more of [{ 'files.getUploadURLExternal': { ok: false, error: 'missing_scope' } }, { [UPLOAD]: new Error('gone') }]) {
+    const old = sending(more);
+    await assert.rejects(new Slack('xoxb-1', old.get, fakeClips()).reply('C1', '1.1', 'Hi', true), (e: Error) => !(e instanceof MaybePosted));
+    assert.ok(!old.asked.some((a) => a.to === 'chat.postMessage'), 'nothing is posted');
+  }
+  const half = sending({ 'files.completeUploadExternal': new Error('gone') });
+  await assert.rejects(new Slack('xoxb-1', half.get, fakeClips()).reply('C1', '1.1', 'Hi', true), (e: Error) => e instanceof MaybePosted && /text was posted/.test(e.message));
+});
+
+test('Slack: a voice message is understood once, and the token goes only to Slack', async () => {
+  const T0 = Date.parse(FROM) / 1000;
+  const COPY = 'https://files.slack.com/files-tmb/T1-F1/audio_message_audio.mp4';
+  const voice = (ts: number, id = 'F1', more = {}) => ({ user: 'U1', ts: `${T0 + ts}.000100`, subtype: 'file_share', text: '', files: [{ id, subtype: 'slack_audio', name: 'audio_message.webm', duration_ms: 2280 }], ...more });
+  let file: unknown = { mimetype: 'audio/webm' };
+  let looks = 0;
+  const w = slackWeb({
+    'auth.test': { bot_id: 'B1', team_id: 'T1', url: 'https://acme.slack.com/' }, 'users.info': { user: { id: 'U1', name: 'kim', team_id: 'T1' } },
+    'conversations.history': { messages: [{ ...voice(30, 'F3'), files: [{ id: 'F3', name: 'song.mp3', mimetype: 'audio/mpeg' }] }, { user: 'U1', ts: `${T0 + 20}.000100`, text: 'written, billing-expert' }, voice(10)] },
+    'conversations.replies': { messages: [voice(40, 'F1', { bot_id: 'B1' }), voice(50)] },
+    // Slack makes the copy a moment later.
+    'files.info': () => (looks++, looks === 2 && (file = { mimetype: 'audio/webm', aac: COPY }), { file }),
+    [COPY]: SOUND,
+  });
+  const clips = fakeClips();
+  clips.says = 'Billing expert, when?';
+  const slack = () => new Slack('xoxb-1', w.get, clips, undefined, 1);
+  const api = slack();
+  const read = async (word: string) => (await api.read('C1', { from: FROM, word })).messages.map((m) => [m.text, !!m.spoken, m.file]);
+  assert.deepEqual(await read(''), [[clips.says, true, undefined], ['written, billing-expert', false, undefined], ['', false, 'song.mp3']]);
+  assert.deepEqual((await read('billing-expert')).length, 2);
+  assert.deepEqual(await api.replyBy('U1', 'C1', '1.1', '1.1'), { text: clips.says, spoken: true });
+  assert.deepEqual([clips.heard, looks, w.asked.filter((a) => a.to === COPY).map((a) => a.auth)], [1, 2, [true]]);
+
+  for (const [other, problem] of [[{ aac: 'https://files.slack.com.example.com/x' }, /not kept by Slack/], [{ mimetype: 'audio/mp4', url_private: 'https://example.com/x', is_external: true }, /not kept by Slack/], [{ mimetype: 'audio/webm' }, /not prepared/]] as const) {
+    file = other;
+    assert.match((await slack().replyBy('U1', 'C1', '1.1', '1.1'))!.problem!, problem);
+  }
+  assert.ok(!w.asked.some((a) => a.to.includes('example.com')));
+  assert.equal(await new Slack('xoxb-1', w.get).replyBy('U1', 'C1', '1.1', '1.1'), undefined);
 });

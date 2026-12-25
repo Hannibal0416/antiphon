@@ -213,8 +213,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     await c.sendText(`/${workflow} ${request}`);
   }
   const logOf = (id: MessengerId | 'asking') => (text: string) => output.appendLine(`[${id}] ${new Date().toLocaleTimeString()} ${text}`);
-  const slack = new SlackSignIn(context.secrets, logOf('slack'), { get: reachFetch(MESSENGERS.slack, isSlackPost, logOf('slack')) });
   const voices = clips(readConfig);
+  const slack = new SlackSignIn(context.secrets, logOf('slack'), { get: reachFetch(MESSENGERS.slack, isSlackPost, logOf('slack')), clips: voices });
   const discord = new DiscordSignIn(context.secrets, logOf('discord'), { get: reachFetch(MESSENGERS.discord, isDiscordPost, logOf('discord')), clips: voices });
   const telegram = new TelegramSignIn(context.secrets, logOf('telegram'), { get: reachFetch(MESSENGERS.telegram, isTelegramPost, logOf('telegram')), dir: vscode.Uri.joinPath(context.globalStorageUri, 'telegram').fsPath, clips: voices });
   const messengers = { slack, discord, telegram };

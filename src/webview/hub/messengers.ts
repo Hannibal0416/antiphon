@@ -1,4 +1,4 @@
-import { MESSENGERS, SPEAKS, type Channel, type MessengerId } from '../../messengers/api';
+import { MESSENGERS, type Channel, type MessengerId } from '../../messengers/api';
 import { button } from '../elements';
 import { attempt } from './page';
 import { call } from './rpc';
@@ -19,11 +19,14 @@ interface Words {
   team: string;
   /** What has to be done to read more than replies. */
   reads?: string;
+  /** What voice messages need, if that may be missing. */
+  voice?: string;
 }
 export const WORDS: Record<MessengerId, Words> = {
   slack: {
     channel: 'channel', none: 'The app is in no channel yet', which: 'Only channels that the app was invited to: write /invite @Antiphon Inbox there, or the name that your app has.',
     team: 'full members of your workspace',
+    voice: 'A Slack app that you made earlier first needs the rights files:read and files:write.',
   },
   discord: {
     channel: 'channel', none: 'The bot is in no server yet', which: 'Only channels that the bot can see.', invite: 'Add to a server',
@@ -45,10 +48,9 @@ export function withChosen(list: Channel[] | undefined, id: string, name: string
   return id && !known.some((x) => x.id === id) ? [{ id, name }, ...known] : known;
 }
 
-/** Text always comes along, so that nothing has to be listened to. Nothing where Antiphon can't speak. */
-export function aloudSelect(on: MessengerId, key: string, aloud: boolean, change: (aloud: boolean) => void): HTMLSelectElement | undefined {
-  return SPEAKS.includes(on) ? select(key, [['', 'Text'], ['voice', 'Voice and text']], aloud ? 'voice' : '', (to) => change(!!to)) : undefined;
-}
+/** Text always comes along, so that nothing has to be listened to. */
+export const aloudSelect = (key: string, aloud: boolean, change: (aloud: boolean) => void): HTMLSelectElement =>
+  select(key, [['', 'Text'], ['voice', 'Voice and text']], aloud ? 'voice' : '', (to) => change(!!to));
 
 export function inviteButton(on: MessengerId, cls: string, key: string): HTMLElement[] {
   const { invite } = WORDS[on];

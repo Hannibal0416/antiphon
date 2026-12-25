@@ -61,7 +61,7 @@ export interface AskPlace {
   name: string;
   person: string;
   personName: string;
-  /** Also as a voice message, where that is possible. */
+  /** Also as a voice message. */
   aloud?: boolean;
 }
 

@@ -227,7 +227,7 @@ test('the Inbox: an answer is edited, shown once more and then sent', async (t) 
   assert.match(p.text('.entry'), /Answer ready/);
   await click('open.e1');
   assert.match(p.text('.runDetails'), /written by scout/);
-  assert.equal(p.$('[data-key="aloud.e1"]'), null, 'there is no voice in Slack');
+  assert.equal(p.$('[data-key="aloud.e1"]').value, '', 'a written message is answered with text');
   assert.match(p.text('.moreList'), /Ask scout Again/);
   p.fill('[data-key="reply.e1"]', 'Better');
   await click('note.e1.One');

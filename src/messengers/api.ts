@@ -6,9 +6,6 @@ const CHANNEL: Record<MessengerId, RegExp> = { slack: /^[CG][A-Z0-9]+$/, discord
 /** Also false for a messenger that is not known. */
 export const isChannel = (on: string, id: unknown): boolean => Object.hasOwn(CHANNEL, on) && typeof id === 'string' && CHANNEL[on as MessengerId].test(id);
 
-/** Where Antiphon can also speak, and understands spoken messages. */
-export const SPEAKS: readonly MessengerId[] = ['discord', 'telegram'];
-
 /** Of one message. Nobody writes more by hand. */
 export const MAX_TEXT = 8000;
 
@@ -72,14 +69,14 @@ export interface Messenger {
   read(channel: string, o: ReadOptions): Promise<{ messages: Message[]; cursor?: string }>;
   /**
    * Answers a message, or in its thread, with exactly this text. A name or "@everyone" in it notifies nobody.
-   * `aloud`: also as a voice message, where that is possible.
+   * `aloud`: also as a voice message.
    */
   reply(channel: string, message: string, text: string, aloud?: boolean): Promise<void>;
   /** The ones that the app can see. */
   channels(): Promise<Channel[]>;
   /** Who can be chosen to answer there. */
   members(channel: string): Promise<Person[]>;
-  /** Posts a text with Markdown, and says which message it is. That also names its thread. `to` is notified, and nobody else. `aloud` is what a voice message with it says, where that is possible. */
+  /** Posts a text with Markdown, and says which message it is. That also names its thread. `to` is notified, and nobody else. `aloud` is what a voice message with it says. */
   post(channel: string, text: string, o?: { thread?: string; to?: string; aloud?: string }): Promise<string>;
   /** What this person wrote first in the thread after a message. Nothing that an app wrote for them. */
   replyBy(person: string, channel: string, thread: string, after: string): Promise<Reply | undefined>;

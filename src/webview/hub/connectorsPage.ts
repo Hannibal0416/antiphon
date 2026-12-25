@@ -152,7 +152,7 @@ const PLACES: Record<MessengerId, { about: string; token: string; app: string; s
     token: 'xoxb-…',
     app: 'Create Slack app',
     steps: [
-      'Create the Slack app. Its rights are filled in: it can read the channels it is invited to, and post the answers that you send and, if you want that, the questions of your workflows. Your company may have to approve it.',
+      'Create the Slack app. Its rights are filled in: it can read the channels it is invited to, with their files for voice messages, and post the answers that you send and, if you want that, the questions of your workflows. Your company may have to approve it.',
       'Slack then shows the credentials of the app. Copy the Bot token, which starts with xoxb-. If you closed that, open Install App on the page of the app. You need nothing else there.',
       'Paste it below and press Connect. It is kept in the secret storage of VS Code.',
       'In Slack, invite the app to a channel: /invite @Antiphon Inbox',

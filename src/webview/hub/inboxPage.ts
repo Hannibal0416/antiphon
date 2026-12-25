@@ -1,5 +1,5 @@
 import { messengerOf, type InboxView, type ListedEvent } from '../../inbox/api';
-import { MESSENGERS, SPEAKS, type MessengerId } from '../../messengers/api';
+import { MESSENGERS, type MessengerId } from '../../messengers/api';
 import { button, make } from '../elements';
 import { ago, nameOf } from './connectorsPage';
 import { aloudSelect } from './messengers';
@@ -190,7 +190,7 @@ function answerOf(e: ListedEvent, view: InboxView, on: MessengerId): HTMLElement
   }
   const now = mine ?? { text: reply?.text ?? '', skip: new Set<string>(), aloud: undefined };
   // Whoever speaks most likely wants to listen.
-  const aloud = SPEAKS.includes(on) && (now.aloud ?? !!e.spoken);
+  const aloud = now.aloud ?? !!e.spoken;
   const waiting = busy.has(e.id) || !!reply?.sending;
   const box = textArea(`reply.${e.id}`, now.text, 'Write an answer, or have one suggested', 5, (text) => answers.set(e.id, Object.assign(now, { text })));
   box.setAttribute('aria-label', 'Answer');
@@ -215,12 +215,11 @@ function answerOf(e: ListedEvent, view: InboxView, on: MessengerId): HTMLElement
     answers.delete(e.id);
     void act('Could not save that', () => call('inbox.noReply', { id: e.id }));
   }), `none.${e.id}`);
-  const how = aloudSelect(on, `aloud.${e.id}`, aloud, (to) => redraw(() => answers.set(e.id, Object.assign(now, { aloud: to }))));
-  how?.setAttribute('aria-label', 'Send as');
-  send.disabled = suggest.disabled = none.disabled = waiting;
-  if (how) how.disabled = waiting;
+  const how = aloudSelect(`aloud.${e.id}`, aloud, (to) => redraw(() => answers.set(e.id, Object.assign(now, { aloud: to }))));
+  how.setAttribute('aria-label', 'Send as');
+  send.disabled = suggest.disabled = none.disabled = how.disabled = waiting;
   // An assistant looks again with its own button above.
-  bar.append(...(how ? [how] : []), send, ...(reply?.by ? [] : [suggest]), none);
+  bar.append(how, send, ...(reply?.by ? [] : [suggest]), none);
   if (waiting) bar.append(make('span', 'dim', 'One moment…'));
   el.append(bar);
   return el;

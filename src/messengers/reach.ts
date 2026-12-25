@@ -35,7 +35,7 @@ export function reachFetch(name: string, isPost: (url: string, init?: RequestIni
   };
 }
 
-export const isSlackPost = (url: string): boolean => url.endsWith('/chat.postMessage');
+export const isSlackPost = (url: string): boolean => /\/api\/(chat\.postMessage|files\.completeUploadExternal)$|^https:\/\/files\.slack\.com\/upload\//.test(url);
 export const isDiscordPost = (_: string, init?: RequestInit): boolean => init?.method === 'POST';
 export const isTelegramPost = (url: string): boolean => /\/send(Message|Voice)$/.test(url);
 

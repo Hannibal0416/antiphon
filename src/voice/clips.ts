@@ -17,7 +17,7 @@ const RATE = 48_000;
 const MAX_POINTS = 256;
 
 export interface Clip {
-  /** An Ogg Opus file, which is what all messengers play as a voice message. */
+  /** An Ogg Opus file, which is a voice message in Discord and Telegram, or an .m4a. */
   sound: Uint8Array;
   seconds: number;
   /** How loud it is over time, to draw it. One byte for each tenth of a second, or longer. */
@@ -27,31 +27,36 @@ export interface Clip {
 /** Turns text into a voice message and back, on this Mac. */
 export interface Clips {
   /** Undefined if there is nothing in it to say, such as only code. */
-  speak(text: string): Promise<Clip | undefined>;
-  /** Empty if nothing was said. */
+  speak(text: string, as?: 'ogg' | 'm4a'): Promise<Clip | undefined>;
+  /** Ogg Opus, or an .m4a or .mp4. Empty if nothing was said. */
   hear(sound: Uint8Array): Promise<string>;
 }
 
 export const clips = (config: () => Pick<VoiceConfig, 'voice' | 'speechRate' | 'whisperModel' | 'language'>): Clips => ({
-  speak: (text) =>
+  speak: (text, as = 'ogg') =>
     inFolder(async (dir) => {
       const words = speakable(text);
       if (!words) return undefined;
       const { voice, speechRate } = config();
-      const [wav, caf] = [path.join(dir, 'said.wav'), path.join(dir, 'said.caf')];
+      const [wav, file] = [path.join(dir, 'said.wav'), path.join(dir, `said.${as}`)];
       // The words go in on standard input, where other programs can't see them.
       const { code, stderr } = await run('say', ['-f', '-', '-o', wav, '--file-format=WAVE', `--data-format=LEI16@${RATE}`, '-r', String(speechRate), ...(voice ? ['-v', voice] : [])], { env: toolEnv(), input: words, ms: MAX_MS });
       if (code !== 0) throw new Error(`the voice of this Mac gave no sound: ${stderr.trim() || code}`);
-      const made = await run('/usr/bin/afconvert', ['-f', 'caff', '-d', `opus@${RATE}`, '-c', '1', '-b', '32000', wav, caf], { env: toolEnv(), ms: MAX_MS });
+      const made = await run('/usr/bin/afconvert', [...(as === 'ogg' ? ['-f', 'caff', '-d', `opus@${RATE}`, '-b', '32000'] : ['-f', 'm4af', '-d', 'aac@44100']), '-c', '1', wav, file], { env: toolEnv(), ms: MAX_MS });
       if (made.code !== 0) throw new Error(`the voice could not be made into a voice message: ${made.stderr.trim() || made.code}`);
-      return { sound: oggOf(fs.readFileSync(caf)), ...shapeOf(fs.readFileSync(wav)) };
+      const sound = fs.readFileSync(file);
+      return { sound: as === 'ogg' ? oggOf(sound) : new Uint8Array(sound), ...shapeOf(fs.readFileSync(wav)) };
     }),
   hear: (sound) =>
     inFolder(async (dir) => {
       const { whisperModel, language } = config();
-      const [file, wav] = [path.join(dir, 'heard.ogg'), path.join(dir, 'heard.wav')];
+      // sox can't open these, and not every macOS can open Ogg.
+      const isMp4 = Buffer.from(sound.subarray(4, 8)).toString('latin1') === 'ftyp';
+      const [file, wav] = [path.join(dir, isMp4 ? 'heard.mp4' : 'heard.ogg'), path.join(dir, 'heard.wav')];
       fs.writeFileSync(file, sound);
-      const { code, stderr } = await run('sox', ['-t', 'opus', file, '-r', '16000', '-c', '1', '-b', '16', wav], { env: toolEnv() });
+      const { code, stderr } = isMp4
+        ? await run('/usr/bin/afconvert', ['-f', 'WAVE', '-d', 'LEI16@16000', '-c', '1', file, wav], { env: toolEnv() })
+        : await run('sox', ['-t', 'opus', file, '-r', '16000', '-c', '1', '-b', '16', wav], { env: toolEnv() });
       if (code === 'ENOENT') throw new Error('`sox` not found. Install it with: brew install sox');
       if (code !== 0) throw new Error(`the voice message could not be opened: ${stderr.trim() || code}`);
       return transcribe(wav, whisperModel, language);

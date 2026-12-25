@@ -19,32 +19,33 @@ export class Spoken {
     private readonly log: (text: string) => void = () => {},
   ) {}
 
-  speak(text: string): Promise<Clip | undefined> {
-    return this.clips.speak(text);
+  speak(text: string, as?: 'ogg' | 'm4a'): Promise<Clip | undefined> {
+    return this.clips.speak(text, as);
   }
 
   /** For what is posted without a voice too: then the user can at least find out why there is none. */
   readonly failed = (err: unknown): undefined => void this.log(`without a voice: ${errMessage(err)}`);
 
-  /** `address` is only asked for if it wasn't heard before. */
-  async listen(id: string, seconds: number, address: () => Promise<string>): Promise<Reply> {
+  /** `address` is only asked for if it wasn't heard before. `headers` go along to it. */
+  async listen(id: string, seconds: number, address: () => Promise<string>, headers?: Record<string, string>): Promise<Reply> {
     try {
       let text = this.heard.get(id);
       if (text === undefined) {
         if (seconds > MAX_SECONDS) throw new Error(`the voice message is longer than ${MAX_SECONDS / 60} minutes`);
-        text = (await this.clips.hear(await this.load(await address()))).slice(0, MAX_TEXT);
+        text = (await this.clips.hear(await this.load(await address(), headers))).slice(0, MAX_TEXT);
         this.heard.set(id, text);
         if (this.heard.size > MAX_HEARD) this.heard.delete(this.heard.keys().next().value!);
       }
       return { text, spoken: true };
     } catch (err) {
+      this.log(`a voice message was not understood: ${errMessage(err)}`);
       return { text: '', spoken: true, problem: errMessage(err) };
     }
   }
 
-  private async load(address: string): Promise<Uint8Array> {
+  private async load(address: string, headers?: Record<string, string>): Promise<Uint8Array> {
     try {
-      const r = await this.get(address, { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(20_000) });
+      const r = await this.get(address, { method: 'GET', headers, redirect: 'error', signal: AbortSignal.timeout(20_000) });
       if (!r.ok) throw new Error();
       return new Uint8Array(await r.arrayBuffer());
     } catch {

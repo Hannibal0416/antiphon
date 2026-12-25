@@ -78,7 +78,7 @@ test('problems with Slack say what to do, and never show the token', async () =>
   const { get } = slack({ 'auth.test': () => ({ ok: true, team: 'Acme', url: 'https://acme.slack.com/' }) });
   assert.equal((await Slack.signIn('xoxb-1', get)).team, 'Acme');
   const { scopes } = JSON.parse(new URL(newAppUrl()).searchParams.get('manifest_json')!).oauth_config;
-  assert.deepEqual(scopes.bot.filter((s: string) => !/:(read|history)$/.test(s)), ['chat:write'], 'it can only read, and post answers');
+  assert.deepEqual(scopes.bot.filter((s: string) => !/:(read|history)$/.test(s)), ['chat:write', 'files:write'], 'it can only read, and post answers');
 });
 
 test('a message goes to the workflow as a quote that does nothing by itself', () => {

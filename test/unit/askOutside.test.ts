@@ -333,12 +333,12 @@ test('the editor chooses the channel and who answers, and saves both', async (t)
   p.button('Cancel').click();
   assert.equal(p.$('[data-key="ask.project"]').checked, true);
 
-  // Voice is a choice only where Antiphon can speak.
+  // Voice is a choice in each messenger.
   p.button('All workflows').click();
   p.$('.main .template').click();
   p.button('Edit').click();
   p.fill('[data-key=ask]', 'own');
-  assert.equal(p.$('[data-key="ask.aloud"]'), null);
+  assert.match(p.text('.askOutside'), /earlier first needs the rights files:read/);
   state.connected.telegram = '@my_bot';
   p.post({ type: 'changed', topic: 'inbox' });
   await p.settle(60);
