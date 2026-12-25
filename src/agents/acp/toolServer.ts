@@ -1,0 +1,100 @@
+import { randomBytes } from 'node:crypto';
+import * as fs from 'node:fs';
+import * as net from 'node:net';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { createInterface } from 'node:readline';
+import { z } from 'zod';
+import { runTool, type AgentTool } from '../common/tools';
+
+/** How an agent starts an MCP server, as it is given to it in the Agent Client Protocol. */
+export interface ServerEntry {
+  name: string;
+  command: string;
+  args: string[];
+  env: { name: string; value: string }[];
+}
+
+/** Used if the agent doesn't name a version. */
+const VERSION = '2025-06-18';
+/** Agents give up on a tool that is silent for about a minute, and an assistant can take longer. */
+const STILL_THERE_MS = 15_000;
+
+type Id = string | number;
+interface Incoming {
+  id?: Id;
+  method?: string;
+  params?: { protocolVersion?: string; name?: string; arguments?: unknown; _meta?: { progressToken?: Id } };
+}
+
+/**
+ * This extension's tools for an agent that is a program of its own. The agent starts helpers/tools.mjs, which connects
+ * to a socket in a folder that only this user can open, so no port is open. Each conversation has its own.
+ */
+export class ToolServer {
+  private readonly dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antiphon-')); // only the user can read it
+  private readonly server = net.createServer((s) => this.connected(s));
+  private readonly sockets = new Set<net.Socket>();
+  /** The agent knows the tools. An organization can forbid them, and then it never asks. */
+  known = false;
+  /** Not to be guessed: calls to it are allowed without asking, and a project can bring MCP servers of its own. */
+  readonly name = `antiphon-${randomBytes(6).toString('hex')}`;
+
+  constructor(private readonly tools: AgentTool[]) {}
+
+  async open(): Promise<ServerEntry> {
+    const socket = path.join(this.dir, 'tools');
+    await new Promise<void>((resolve, reject) => this.server.once('error', reject).listen(socket, resolve));
+    return {
+      name: this.name,
+      command: process.execPath,
+      args: [path.join(__dirname, '..', 'helpers', 'tools.mjs')],
+      // VS Code's own binary acts as plain Node with the first one.
+      env: [{ name: 'ELECTRON_RUN_AS_NODE', value: '1' }, { name: 'ANTIPHON_TOOLS', value: socket }],
+    };
+  }
+
+  close(): void {
+    this.known = false;
+    for (const s of this.sockets) s.destroy();
+    this.server.close();
+    fs.rmSync(this.dir, { recursive: true, force: true });
+  }
+
+  private connected(socket: net.Socket): void {
+    this.sockets.add(socket);
+    socket.on('error', () => {}); // it is closed after that
+    socket.on('close', () => this.sockets.delete(socket));
+    const send = (message: object) => socket.writable && socket.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+    createInterface({ input: socket }).on('line', (line) => {
+      let m: Incoming;
+      try {
+        m = JSON.parse(line);
+      } catch {
+        return;
+      }
+      if (m.id === undefined || !m.method) return; // a notification
+      this.answer(m, send).then(
+        (result) => send({ id: m.id, result }),
+        (err) => send({ id: m.id, error: { code: err.code ?? -32603, message: err.message } }),
+      );
+    });
+  }
+
+  private async answer({ method, params = {} }: Incoming, send: (message: object) => void): Promise<object> {
+    if (method === 'initialize') return { protocolVersion: params.protocolVersion ?? VERSION, capabilities: { tools: {} }, serverInfo: { name: this.name, version: '1' } };
+    if (method === 'ping') return {};
+    if (method === 'tools/list') {
+      this.known = true;
+      return { tools: this.tools.map((t) => ({ name: t.name, description: t.description, inputSchema: z.toJSONSchema(t.input) })) };
+    }
+    if (method !== 'tools/call') throw Object.assign(new Error(`unknown method ${method}`), { code: -32601 });
+    const tool = this.tools.find((t) => t.name === params.name);
+    const input = tool?.input.safeParse(params.arguments ?? {});
+    if (!tool || !input?.success) throw Object.assign(new Error(tool ? z.prettifyError(input!.error!) : `there is no tool ${params.name}`), { code: -32602 });
+    const progressToken = params._meta?.progressToken;
+    let progress = 0;
+    const timer = progressToken !== undefined && setInterval(() => send({ method: 'notifications/progress', params: { progressToken, progress: ++progress } }), STILL_THERE_MS);
+    return runTool(tool, input.data).finally(() => timer && clearInterval(timer));
+  }
+}

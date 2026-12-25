@@ -142,6 +142,8 @@ export interface AgentSession extends EventEmitter<SessionEvents> {
   /** Something was sent, so there is a saved conversation to continue. */
   readonly used: boolean;
   readonly sessionId: string | undefined;
+  /** What it asks the user's assistants with, as it is told about it. Without it, it writes a block into its reply. */
+  readonly askTool?: string;
 
   start(): Promise<void>;
   /** Returns immediately; listen for 'turnEnd'. `context` is a note that the user doesn't see. */

@@ -77,6 +77,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
     (output) => this.emit('toolOutput', output),
   );
   sessionId: string | undefined;
+  readonly askTool = '`mcp__assistants__ask` (load that tool first if you have to)';
   /** Something was sent, so there is a saved session to continue. */
   used = false;
 

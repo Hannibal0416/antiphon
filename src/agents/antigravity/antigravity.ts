@@ -43,6 +43,10 @@ function profile(config: VoiceConfig): Profile {
     noise: /^$/,
     noAlways: true,
     ownTitles: true,
+    mcpTool: ({ name, rawInput }) => {
+      if (name !== 'call_mcp_tool' || typeof rawInput !== 'object') return undefined;
+      return { server: rawInput.ServerName, tool: rawInput.ToolName, input: rawInput.Arguments };
+    },
     home: path.join(os.homedir(), '.gemini'),
     subagents: antigravitySubagents,
   };

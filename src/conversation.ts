@@ -379,7 +379,7 @@ export class Conversation extends EventEmitter {
     const seen = look && this.share.stillShown(look) ? look : undefined;
     this.tracker.requested(text, this.activeTeam()?.track);
     this.asking.newRequest();
-    const notes = [this.teamChange(), this.assistantsChange(), note, this.rewindNote, editor && editorNote(editor), seen && screenNote(seen)].filter(Boolean).join('\n');
+    const notes = [this.teamChange(), this.assistantsChange(session), note, this.rewindNote, editor && editorNote(editor), seen && screenNote(seen)].filter(Boolean).join('\n');
     this.rewindNote = undefined;
     if (seen?.type === 'picture') {
       this.emit('info', `🖥 Picture sent: ${seen.label}`);
@@ -438,9 +438,9 @@ export class Conversation extends EventEmitter {
   }
 
   /** What to tell the agent if the assistants changed since its last message. */
-  private assistantsChange(): string | undefined {
+  private assistantsChange(session: AgentSession): string | undefined {
     const all = this.agent.can.teams ? (this.assistants?.list() ?? []) : [];
-    const now = all.length ? assistantsNote(all, this.agent.can.tools) : '';
+    const now = all.length ? assistantsNote(all, session.askTool) : '';
     if (now === this.toldAssistants) return undefined;
     this.toldAssistants = now;
     return now || ASSISTANTS_OFF;
@@ -1146,7 +1146,7 @@ export class Conversation extends EventEmitter {
       board: this.agent.can.tools ? this.tracker : undefined,
       workflows: this.agent.can.tools ? this.workflowTools : undefined,
       helpers: this.agent.can.tools ? this.helpers : undefined,
-      assistants: this.agent.can.tools && this.assistants ? this.asking : undefined,
+      assistants: this.assistants ? this.asking : undefined,
       compactAt,
       afterCompact: () => this.afterCompact(),
       resume: this.resumeId,

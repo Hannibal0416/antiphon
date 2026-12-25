@@ -33,7 +33,8 @@ src/voice/           microphone, speech-to-text, spoken phrases, text-to-speech
 src/agents/          the coding agents, one folder each, and the list of them in index.ts
   claude/            Agent SDK session, saved conversations, agent map data
   copilot/, codex/, antigravity/   what is special about each: starting it, its subagents, its files
-  acp/               any agent that speaks the Agent Client Protocol, used by those three
+  acp/               any agent that speaks the Agent Client Protocol, used by those three;
+                     toolServer.ts gives them tools of this extension, through helpers/tools.mjs
   common/            what the extension needs from any coding agent, permission requests and questions
 src/accounts/        the Accounts page: installing, signing in and testing
 native/              Swift helper that speaks and listens at the same time

@@ -35,10 +35,10 @@ const MAX_LISTED = 40;
 const tagged = (text: string) => `<user_assistants>${text.replaceAll('</user_assistants>', '<\\/user_assistants>')}</user_assistants>`;
 
 /** What the agent is told, in the first message and whenever something about it changes. */
-export function assistantsNote(all: ReturnType<ChatAssistants['list']>, tools: boolean): string {
+export function assistantsNote(all: ReturnType<ChatAssistants['list']>, tool?: string): string {
   const list = all.slice(0, MAX_LISTED).map((a) => `- \`${a.name}\`: ${a.description.replace(/\s+/g, ' ').trim().slice(0, 300) || 'no description'}`);
-  const how = tools
-    ? 'To ask one, call `mcp__assistants__ask` (load that tool first if you have to).'
+  const how = tool
+    ? `To ask one, use ${tool}.`
     : `To ask one, write this block into your reply and end your turn. The user does not see it. You get the answer as the next message:\n\n${START_FENCE}\n${JSON.stringify({ assistant: all[0].name, question: '<the question>' })}\n\`\`\``;
   const admins = all.filter((a) => a.managesRuns).map((a) => `\`${a.name}\``);
   const rules = [
