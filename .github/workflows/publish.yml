@@ -27,7 +27,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 20
     env:
-      TAG: ${{ github.event_name == 'pull_request' && '' || inputs.tag || github.ref_name }}
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -37,7 +37,7 @@ jobs:
         with:
           node-version: 24
       - name: The tag is the version
-        if: env.TAG != ''
+        if: github.event_name != 'pull_request'
         run: test "$TAG" = "v$(node -p "require('./package.json').version")"
       - run: npm ci
       - run: npm run typecheck
