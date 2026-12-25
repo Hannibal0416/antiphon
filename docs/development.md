@@ -71,7 +71,7 @@ npm run test:live    # talks to the real Claude Code, and to the other agents yo
 
 They are listed in [`ready-made/README.md`](../ready-made/README.md). Each folder in `ready-made/workflows/` is a workflow that comes with the extension, and can also be imported by hand. It has to stand on its own, so an agent or skill that several of them use, such as `developer` or `test-first`, is in each of their folders. Change all of them together: a test checks that they are the same. What several agents have to know is in a skill, and what only one does is in the agent. They name no models and need no plugins, so that any agent can lead them.
 
-Each folder in `ready-made/assistants/` is an assistant, with only an `assistant.md`. It has to fit any project, so it names no agent or model and brings no memory. `sees_runs: true` gives it the state of the workflow runs (`src/runs/status.ts`). An assistant can only read files, so don't give it work that needs a command.
+Each folder in `ready-made/assistants/` is an assistant, with only an `assistant.md`. It has to fit any project, so it names no agent or model and brings no memory. `sees_runs: true` gives it the state of the workflow runs (`src/runs/status.ts`), and `manages_runs: true` also lets it resume, suspend and give them up: it writes a block, and `src/runs/manage.ts` checks and does it. An assistant can only read files, so don't give it work that needs a command.
 
 ## Moving pictures
 

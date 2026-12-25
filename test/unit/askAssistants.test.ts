@@ -138,3 +138,15 @@ test('Copilot is told if that did not work, and nothing comes after a stop', asy
   await tick();
   assert.deepEqual([asked[0].signal.aborted, session.sent.length, c.state], [true, 2, 'off']);
 });
+
+test('the agent leaves runs to an assistant that manages them, and hears what came of it', async () => {
+  const admin = { name: 'admin', description: 'Looks after runs', managesRuns: true };
+  assert.match(assistantsNote([admin], true), /giving up a workflow run is not work for you: `admin` can/);
+  assert.doesNotMatch(assistantsNote(LIST, true), /giving up a workflow run/);
+  const { mine, asked } = assistants([admin]);
+  const { calls: c, info } = calls(mine);
+  const answer = c.ask('admin', 'Resume the one that failed');
+  asked[0].answer({ text: 'I resume it.', did: ['Could not resume /a: b: it is working'] });
+  assert.match(await answer, /I resume it\.\n\nWhat came of it, which counts more than what it says:\n- Could not resume \/a: b: it is working/);
+  assert.deepEqual(info, ['admin: Could not resume /a: b: it is working']);
+});

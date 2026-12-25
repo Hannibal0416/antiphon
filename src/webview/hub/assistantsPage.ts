@@ -21,6 +21,7 @@ interface Open {
   settings: AssistantSettings;
 }
 const SEES = 'With each question it gets the state, steps and results of the workflow runs in this project.';
+const MANAGES = 'It can resume, suspend and give up these runs when you ask for it. Nobody can have that done from Slack.';
 const EMPTY: AssistantSettings = { name: '', description: '', agent: '', model: '', instructions: '' };
 
 let all: Assistant[] | undefined;
@@ -86,6 +87,7 @@ function readyMade(a: PackedAssistant): HTMLElement[] {
   const el = make('div', 'assistantForm');
   el.append(
     ...(a.seesRuns ? [make('p', '', SEES)] : []),
+    ...(a.managesRuns ? [make('p', '', MANAGES)] : []),
     make('h3', '', 'Instructions'),
     make('p', 'runWords', a.instructions),
     make('p', 'hint', 'It comes with Antiphon and works with the agent you talk to. Add it, and you get a copy of your own in this project, which you can change.'),
@@ -125,6 +127,7 @@ function importOf(i: NonNullable<typeof importing>): HTMLElement[] {
     field('Name', textInput('import.name', i.name, 'billing-expert', (name) => (i.name = name)), 'Small letters, digits and hyphens.'),
     make('p', '', `Runs with: ${runs}`),
     ...(v.seesRuns ? [make('p', '', SEES)] : []),
+    ...(v.managesRuns ? [make('p', '', MANAGES)] : []),
     make('h3', '', 'Instructions'),
     make('p', 'runWords', v.instructions),
   );
@@ -159,8 +162,8 @@ function redraw(change: () => void): void {
 }
 
 const opened = (part: Part, a: AssistantSettings & { memory?: string }): Open => {
-  const { name, description, agent, model, seesRuns, instructions, memory = '' } = a;
-  return { part, question: '', asking: false, memory, before: memory, settings: { name, description, agent, model, ...(seesRuns && { seesRuns }), instructions } };
+  const { name, description, agent, model, seesRuns, managesRuns, instructions, memory = '' } = a;
+  return { part, question: '', asking: false, memory, before: memory, settings: { name, description, agent, model, ...(seesRuns && { seesRuns }), ...(managesRuns && { managesRuns }), instructions } };
 };
 
 const channelsOf = (a: Assistant) => connectors.filter((c) => c.kind === 'slack' && c.assistant === a.name) as Extract<ListedConnector, { kind: 'slack' }>[];
@@ -170,7 +173,7 @@ function assistant(a: Assistant): HTMLElement[] {
   const o = open.get(a.name)!;
   const el = make('div', 'assistant');
   const notes = a.memory.split('\n').filter((l) => l.trim()).length;
-  const about = [a.agent ? [HELPER_AGENTS[a.agent], a.model].filter(Boolean).join(' · ') : 'The agent you talk to', notes === 1 ? '1 note' : `${notes} notes`, ...(a.seesRuns ? ['sees the runs'] : []), ...channelsOf(a).map((c) => `answers in #${c.name}${c.active ? '' : ' (inactive)'}`)];
+  const about = [a.agent ? [HELPER_AGENTS[a.agent], a.model].filter(Boolean).join(' · ') : 'The agent you talk to', notes === 1 ? '1 note' : `${notes} notes`, ...(a.managesRuns ? ['manages the runs'] : a.seesRuns ? ['sees the runs'] : []), ...channelsOf(a).map((c) => `answers in #${c.name}${c.active ? '' : ' (inactive)'}`)];
   const bar = make('div', 'parts');
   const part = (label: string, which: Part) => {
     const b = keyed(button(label, 'part', () => redraw(() => o.part !== which && open.set(a.name, opened(which, a)))), `${which}.${a.name}`);
@@ -195,10 +198,15 @@ function askOf(a: Assistant, o: Open): HTMLElement[] {
   send.disabled = o.asking;
   const bar = make('div', 'toolbar');
   bar.append(send);
-  const parts = [box, bar];
+  const parts: HTMLElement[] = [box, bar];
   if (o.asking) parts.push(make('p', 'hint', 'This can take a few minutes. You can go on with something else.'));
   if (o.answer) {
     parts.push(make('h3', '', 'Answer'), make('p', 'runWords', o.answer.text));
+    if (o.answer.did?.length) {
+      const did = make('ul', '');
+      did.append(...o.answer.did.map((d) => make('li', '', d)));
+      parts.push(did);
+    }
     if (o.answer.forget?.length) parts.push(make('p', 'hint', `Removed from its memory: ${o.answer.forget.join(' · ')}`));
     if (o.answer.remember.length) parts.push(make('p', 'hint', `Noted for later: ${o.answer.remember.join(' · ')}`));
   }
@@ -249,7 +257,8 @@ function formOf(o: Open, a?: Assistant): HTMLElement {
     row,
     field('What it is for', textInput(`about.${id}`, s.description, 'Knows how billing works', (v) => (s.description = v))),
     field('Instructions', textArea(`text.${id}`, s.instructions, 'For example: you know the billing code in src/billing and docs/billing.md. Answer in simple words, and name the file.', 6, (v) => (s.instructions = v))),
-    toggle(`runs.${id}`, 'Show it the workflow runs', 'With each question it gets the state, steps and results of the runs in this project. If it answers in Slack, check that nothing goes out that should not.', !!s.seesRuns, (on) => (on ? (s.seesRuns = true) : delete s.seesRuns)),
+    toggle(`runs.${id}`, 'Show it the workflow runs', 'With each question it gets the state, steps and results of the runs in this project. If it answers in Slack, check that nothing goes out that should not.', !!s.seesRuns, (on) => redraw(() => (on ? (s.seesRuns = true) : (delete s.seesRuns, delete s.managesRuns)))),
+    ...(s.seesRuns ? [toggle(`manages.${id}`, 'Let it resume, suspend and give up runs', 'Only when you ask it, here or through the chat, and never for someone in Slack. It can’t start runs, answer their questions or give permissions.', !!s.managesRuns, (on) => (on ? (s.managesRuns = true) : delete s.managesRuns))] : []),
     make('p', 'hint', 'It is kept in the project, in .agents/antiphon/assistants, together with its memory. If you commit it, your team has it too, and can read its notes.'),
     bar,
   );

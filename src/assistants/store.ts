@@ -111,12 +111,14 @@ export function parseAssistant(text: string): Omit<AssistantSettings, 'name'> {
   const f = parseFrontmatter(text);
   const agent = getText(f, 'agent') ?? '';
   const known = Object.hasOwn(HELPER_AGENTS, agent);
+  const manages = getText(f, 'manages_runs') === 'true';
   return {
     description: getText(f, 'description') ?? '',
     agent: known ? (agent as AssistantSettings['agent']) : '',
     // A model means nothing to another agent.
     model: known ? (getText(f, 'model') ?? '') : '',
-    ...(getText(f, 'sees_runs') === 'true' && { seesRuns: true }),
+    ...((getText(f, 'sees_runs') === 'true' || manages) && { seesRuns: true }),
+    ...(manages && { managesRuns: true }),
     instructions: f.body.trim(),
   };
 }
@@ -126,7 +128,9 @@ export function formatAssistant(s: AssistantSettings): string {
   setText(f, 'description', s.description.replace(/\s+/g, ' ').trim());
   if (s.agent) setText(f, 'agent', s.agent);
   if (s.agent && s.model) setText(f, 'model', s.model);
-  if (s.seesRuns) setText(f, 'sees_runs', 'true');
+  // Who manages them sees them too.
+  if (s.managesRuns) setText(f, 'manages_runs', 'true');
+  else if (s.seesRuns) setText(f, 'sees_runs', 'true');
   return formatFrontmatter(f);
 }
 

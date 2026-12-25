@@ -25,7 +25,7 @@ One that knows the project, answers questions about it, and remembers. It change
 | [decision-keeper](assistants/decision-keeper/assistant.md) | Why is it like this? What did we decide about…? |
 | [product-support](assistants/product-support/assistant.md) | How do I do… in the product? In plain words, without code |
 | [memory-keeper](assistants/memory-keeper/assistant.md) | Remember that…, forget that…, what do you know about…? |
-| [workflow-status](assistants/workflow-status/assistant.md) | How are my workflows doing? What waits for me? |
+| [workflow-admin](assistants/workflow-admin/assistant.md) | How are my workflows doing? What waits for me? Resume the one that failed |
 
 ## Adding one
 

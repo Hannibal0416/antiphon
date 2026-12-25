@@ -1,4 +1,5 @@
 import type { AgentId } from '../agents/common/abilities';
+import type { RunOrder } from '../runs/api';
 
 /** Someone who knows a part of the project, answers questions about it, and remembers things between two questions. */
 export interface AssistantSettings {
@@ -11,6 +12,8 @@ export interface AssistantSettings {
   model: string;
   /** It gets the state of the project's workflow runs with each question. */
   seesRuns?: boolean;
+  /** It can also resume, suspend and give up runs when the user asks for it. */
+  managesRuns?: boolean;
   instructions: string;
 }
 
@@ -29,6 +32,10 @@ export interface Answer {
   remember: string[];
   /** Notes that the user wants gone, as they are written. Never for a question from Slack. */
   forget?: string[];
+  /** What it wants done with runs. Only counts for one that manages them. */
+  orders?: RunOrder[];
+  /** What came of that. */
+  did?: string[];
 }
 
 export interface AssistantsApi {

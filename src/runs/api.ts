@@ -163,3 +163,10 @@ export interface RunsApi {
   /** Only takes them off the list, and deletes their copies. Those that still work are left out. */
   'runs.delete'(p: { ids: string[] }): void;
 }
+
+/** What an assistant can have done with a run, if the user lets it. */
+export interface RunOrder {
+  do: 'resume' | 'suspend' | 'abort';
+  /** The start of its id, as the assistant reads it. */
+  run: string;
+}

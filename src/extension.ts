@@ -18,6 +18,7 @@ import { statusOf } from './runs/status';
 import { AssistantStore } from './assistants/store';
 import { DiffReview } from './editor/diffReview';
 import { EditorShare } from './editor/editorContext';
+import type { HubContext } from './hub/context';
 import { Hub } from './hub/hub';
 import { runGh, runGit } from './board/gh';
 import { repoOf } from './board/github';
@@ -40,6 +41,8 @@ import { sideMenu } from './panel/sideMenu';
 import type { VoiceState } from './types';
 import type { Run, Where } from './runs/api';
 import { AskInSlack } from './runs/askInSlack';
+import { runsHandlers } from './runs/handlers';
+import { carryOut } from './runs/manage';
 import { Background } from './runs/background';
 import { Copies } from './runs/copies';
 import { changedSince, lookBefore } from './runs/changes';
@@ -222,11 +225,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     const id = usable();
     return readBackground() ?? { agent: id, config: readConfig(id), model: '' };
   };
-  const askNamed = (folder: string, name: string, question: Question, signal?: AbortSignal) => {
+  const askNamed = async (folder: string, name: string, question: Question, signal?: AbortSignal) => {
     const a = new AssistantStore(folder).get(name);
     const { agent, config } = a.agent ? { agent: a.agent, config: readConfig(a.agent) } : forBackground();
-    const now = a.seesRuns ? statusOf(runs.list(folder, isHere).map((r) => ({ ...r, talk: background?.talk(r.id) }))) : undefined;
-    return askAssistant(agents[agent], a, { ...question, runs: now }, config, folder, { signal });
+    const now = a.seesRuns ? statusOf(runs.list(folder, isHere).map((r) => ({ ...r, talk: background?.talk(r.id) })), undefined, a.managesRuns) : undefined;
+    const { orders, ...answer } = await askAssistant(agents[agent], a, { ...question, runs: now }, config, folder, { signal });
+    // The user may have stopped it, or taken this right from it, while it answered.
+    if (!orders?.length || signal?.aborted || !new AssistantStore(folder).get(name).managesRuns) return answer;
+    const { 'runs.resume': resume, 'runs.end': end } = runsHandlers({ ...hubContext, changed: (topic) => hub.changed(topic) });
+    return { ...answer, did: await carryOut(orders, { list: () => runs.list(folder, isHere), resume: (id) => resume({ id }), end: (id, how) => end({ id, how }) }, !!question.through) };
   };
   /** The agent in a chat asks them by itself, unless the user doesn't want that. */
   const chatAssistants: ChatAssistants = {
@@ -245,7 +252,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
       workflows: () =>
         listWorkflows(folder, voiceConfigDir(readConfig().configDir)).map((w) => ({ name: w.name, description: w.description, steps: w.steps.map((s) => s.title) })),
       assistants: () => new AssistantStore(folder).list().map((a) => a.name),
-      answer: (name, item) => askNamed(folder, name, { text: item.text, from: item.author }),
+      // Never empty: without a name it would count as asked by the user, who may do more.
+      answer: (name, item) => askNamed(folder, name, { text: item.text, from: item.author || 'Someone' }),
       learn: (name, notes) => {
         new AssistantStore(folder).learn(name, notes);
         hub.changed('assistants');
@@ -321,7 +329,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   };
   const ticking = setInterval(tick, 60_000);
   setTimeout(tick, 5000);
-  const hub = new Hub(context.extensionUri, {
+  const hubContext: Omit<HubContext, 'changed'> = {
     cwd: workspaceDir,
     configDir: () => voiceConfigDir(readConfig().configDir),
     send: async (text, note) => {
@@ -386,7 +394,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     foldMenu: (folded) => void context.globalState.update('hub.menuFolded', folded),
     remember: (key, value) => void context.workspaceState.update(key, value),
     recall: (key) => context.workspaceState.get(key),
-  });
+  };
+  const hub = new Hub(context.extensionUri, hubContext);
   share.refresh();
   context.subscriptions.push(all, all.register(), all.restoreTabs(), sideMenu(() => hub.reveal()), share, review, hub, watching, runs.watch(runsChanged), { dispose: () => clearInterval(ticking) }, { dispose: () => background?.dispose() }, askInSlack);
 

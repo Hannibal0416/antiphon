@@ -250,9 +250,9 @@ test('the Assistants page makes one, asks it and shows what it remembers', async
   p.fill('[data-key="question.scout"]', 'Who owns billing?');
   await click('send.scout');
   assert.match(p.text('.assistant'), /Looking….*few minutes/);
-  answer({ text: 'Kim does.', remember: ['Asked often'], forget: ['Lee does'] });
+  answer({ text: 'Kim does.', remember: ['Asked often'], forget: ['Lee does'], did: ['Resumed /fix-bug: Totals'] });
   await p.settle(10);
-  assert.match(p.text('.assistant'), /AnswerKim does\.Removed from its memory: Lee does.*Noted for later: Asked often/);
+  assert.match(p.text('.assistant'), /AnswerKim does\..*Resumed \/fix-bug: Totals.*Removed from its memory: Lee does.*Noted for later: Asked often/);
   await click('memory.scout');
   p.fill('[data-key="notes.scout"]', '- Lee owns billing');
   await click('saveNotes.scout');
@@ -262,6 +262,14 @@ test('the Assistants page makes one, asks it and shows what it remembers', async
   await click('save.scout');
   assert.deepEqual(did('assistants.save').at(-1), { old: 'scout', settings: { ...SCOUT, seesRuns: true } });
   assert.match(p.text('.head'), /sees the runs/);
+  await click('edit.scout');
+  await click('manages.scout');
+  await click('save.scout');
+  assert.deepEqual(did('assistants.save').at(-1), { old: 'scout', settings: { ...SCOUT, seesRuns: true, managesRuns: true } });
+  assert.match(p.text('.head'), /manages the runs/);
+  await click('edit.scout');
+  await click('runs.scout');
+  assert.equal(p.$('[data-key="manages.scout"]'), null, 'who does not see them can not manage them');
   await click('delete.scout');
   assert.equal(p.$('.entry'), null);
   assert.equal(p.text('.head h2'), 'New assistant');
@@ -391,4 +399,32 @@ test('an assistant gets a Slack channel from its own form', async (t) => {
   await click('channel.c2');
   assert.equal(p.$('[data-key="form.channel"]').value, 'C2');
   assert.equal(p.$('.page-assistants').hidden, true);
+});
+
+test('only an assistant that manages runs can have something done with them, and nobody in Slack', async (t) => {
+  const { store } = project(t);
+  store.save(undefined, { ...SCOUT, managesRuns: true });
+  const admin = store.get('scout');
+  assert.deepEqual([admin.managesRuns, admin.seesRuns], [true, true]);
+  const { managesRuns: _, ...sees } = admin;
+  const runs = '## Not finished';
+  assert.match(promptOf(admin, { text: 'x', runs }), /only if the user asks for it now[\s\S]*antiphon-runs\nresume <id>/);
+  assert.doesNotMatch(promptOf(sees, { text: 'x', runs }), /antiphon-runs/);
+  const slack = promptOf(admin, { text: 'x', runs, from: 'kim' });
+  assert.doesNotMatch(slack, /antiphon-runs/);
+  assert.match(slack, /can not change any run from Slack/);
+
+  const said = 'I have it resumed.\n```antiphon-runs\nresume 1a2b3c4d\n```';
+  assert.deepEqual(readAnswer(said), { text: 'I have it resumed.', remember: [], orders: [{ do: 'resume', run: '1a2b3c4d' }] });
+  assert.ok(readAnswer('```antiphon-runs\nresume 1a2b3c4d\n```').text);
+  const agent = {
+    name: 'X', saved: () => ({}),
+    session: () => {
+      const s: any = Object.assign(new EventEmitter(), { start: async () => {}, setModel: async () => {}, closeAndWait: async () => {}, send: () => (s.emit('text', said), s.emit('turnEnd', {})) });
+      return s;
+    },
+  } as unknown as CodingAgent;
+  const orders = async (a: Assistant, from?: string) => (await askAssistant(agent, a, { text: 'x', runs, from }, readConfig(), '/tmp')).orders;
+  assert.equal((await orders(admin))?.length, 1);
+  assert.deepEqual([await orders(admin, 'kim'), await orders(sees)], [undefined, undefined]);
 });

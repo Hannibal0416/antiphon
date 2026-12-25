@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ListedRun } from '../../src/runs/api';
+import { carryOut, readOrders } from '../../src/runs/manage';
 import { statusOf } from '../../src/runs/status';
 
 const at = (h: number, m = 0) => new Date(2026, 11, 24, h, m).getTime();
@@ -33,4 +34,35 @@ test('many runs stay short, the newest first', () => {
   assert.match(text, /## Ended before\n\n- \/fix-bug, "done 49": completed, 2026-12-24 00:49\n/);
   assert.match(text, /\(20 more are not listed here\)$/);
   assert.equal(statusOf([], at(12)), 'It is 2026-12-24 12:00. Runs in this project: 0 not finished, 0 ended.');
+});
+
+test('an assistant that manages runs gets their ids, and only plain orders count', () => {
+  const id = '1a2b3c4d-0000-4000-8000-000000000000';
+  assert.match(statusOf([run({ id })], at(12), true), /- Id: 1a2b3c4d\n- State: working/);
+  assert.doesNotMatch(statusOf([run({ id })], at(12)), /1a2b3c4d/);
+  assert.deepEqual(readOrders(['resume 1a2b3c4d', 'Abort `5e6f7a8b`', 'suspend 1a2b3c4d', 'resume <id>', 'delete 1a2b3c4d', 'please resume 1a2b3c4d']), [{ do: 'resume', run: '1a2b3c4d' }, { do: 'abort', run: '5e6f7a8b' }]);
+});
+
+test('what it orders is checked against how the runs are by then, and says what came of it', async () => {
+  const did: string[] = [];
+  const runs = [
+    run({ id: 'aaaaaaaa-1', title: 'Failed', state: 'failed', background: 'copy' }), run({ id: 'bbbbbbbb-1', title: 'Busy', background: 'copy' }), run({ id: 'cccccccc-1', title: 'Finished', state: 'done', background: 'copy' }),
+    run({ id: 'dddddddd-1', title: 'Chat', state: 'suspended' }), run({ id: 'eeeeeeee-1', title: 'Other', state: 'failed', thisProject: false }), run({ id: 'ffffffff-1', title: 'Gone', state: 'failed', background: 'copy' }),
+  ];
+  const host = {
+    list: () => runs,
+    resume: (id: string) => {
+      if (id.startsWith('f')) throw new Error('the folder no longer exists');
+      did.push(`resume ${id}`);
+    },
+    end: async (id: string, how: string) => void did.push(`${how} ${id}`),
+  };
+  const all = readOrders(['resume aaaaaaaa', 'suspend bbbbbbbb', 'resume cccccccc', 'resume dddddddd', 'resume eeeeeeee', 'resume ffffffff']);
+  assert.deepEqual(await carryOut(all, host, true), [
+    'Resumed /fix-bug: Failed', 'Suspended /fix-bug: Busy', 'Could not resume /fix-bug: Finished: it is completed',
+    'Could not resume /fix-bug: Chat: it belongs to the chat, which is busy with this question. If it is in this conversation, just say "go on". Otherwise use the Runs page',
+    'Could not resume eeeeeeee: there is no such run', 'Could not resume /fix-bug: Gone: the folder no longer exists',
+  ]);
+  assert.deepEqual(await carryOut(readOrders(['resume dddddddd', 'resume bbbbbbbb', 'abort aaaaaaaa']), host, false), ['Resumed /fix-bug: Chat', 'Could not resume /fix-bug: Busy: it is working', 'Gave up /fix-bug: Failed']);
+  assert.deepEqual(did, ['resume aaaaaaaa-1', 'suspended bbbbbbbb-1', 'resume dddddddd-1', 'aborted aaaaaaaa-1']);
 });
