@@ -59,6 +59,18 @@ test('every ready-made workflow brings all it needs, for any agent that leads', 
   }
 });
 
+test('spec-driven has several developers build at the same time, whoever leads', () => {
+  const p = readReady('spec-driven');
+  for (const words of [CLAUDE_LEADS, COPILOT_LEADS, CODEX_LEADS, ANTIGRAVITY_LEADS]) {
+    const build = leadBrief(p.workflow, words).split(/^### /m).find((s) => s.includes('several tasks of a group'))!;
+    // Right below "Start this agent", or a lead may take it to mean only one.
+    assert.match(build, /Start this agent:\n\n- `developer`: One of these for each task of the group, all started together/, words.id);
+    assert.match(build, /others are working in the same folder[\s\S]*checks of the whole project once/, words.id);
+  }
+  const { text } = p.agents.find((a) => a.name === 'developer')!;
+  assert.match(text, /run only the tests of your own files/);
+});
+
 test('an agent or skill that is in several of them is the same everywhere, and comes in only once', (t) => {
   const at = places(t);
   const texts = new Map<string, string>();
@@ -105,7 +117,7 @@ test('the page offers them, shows what is in one, and adds it', async (t) => {
   };
   const p = await openHub('workflows', {
     'accounts.signedIn': () => [],
-    'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }), 'workflows.list': () => ({ workflows: saved, projectDir: '', userDir: '' }), 'workflows.teamSettings': () => [], 'workflows.teamTrack': () => true, 'runs.list': () => [],
+    'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }), 'workflows.list': () => ({ workflows: saved, projectDir: '', userDir: '' }), 'workflows.teamSettings': () => [], 'workflows.asking': () => ({ places: {} }), 'workflows.teamTrack': () => true, 'runs.list': () => [],
     'workflows.ready': () => listReady(),
     'workflows.readReady': () => view,
     'workflows.import': ({ name, source }) => (saved.push({ ...workflow, name, source, file: `/p/${name}.md`, editedByHand: false }), saved.at(-1)),

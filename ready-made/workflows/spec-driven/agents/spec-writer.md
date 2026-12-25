@@ -36,21 +36,31 @@ If the feature is really several that work without each other, say so in your re
 
 ## tasks.md
 
-Split the approved spec into tasks for developers who see only the spec and their own task. A task is one piece of behavior with its test, small enough to review in one go:
+Split the approved spec into tasks for developers who see only the spec and their own task. A task is one piece of behavior with its test, small enough to review in one go. Several developers build at the same time in the same folder, so the tasks are in groups:
 
 ```markdown
+## Group 2: The rules (after group 1)
+
 - [ ] **T2: Refuse expired codes** (R2)
   - Files: `src/discounts/check.ts` (exists), `src/discounts/check.test.ts` (new)
   - Do: `checkCode(code: string, now: Date): CheckResult` returns `{ ok: false, reason: 'expired' }` when `now` is after `code.expires`. Follow `src/cart/checkStock.ts`.
   - Test: the scenarios of R2
   - Needs: T1
-  - Done when: these tests and `npm run typecheck` pass
+  - Done when: these tests pass
+
+- [ ] **T3: Refuse codes that were used up** (R3)
+  - Files: `src/discounts/uses.ts` (new), `src/discounts/uses.test.ts` (new)
+  - …
 ```
 
 - Every requirement is covered by a task, and every task names the requirement it is for.
 - A task leaves no decision open. If it does, decide it in the spec first and say so in your report.
-- A task uses only what earlier tasks made, with the same names.
-- Put the tasks in groups, in order. Tasks of one group can be done at the same time: none needs another one of its group, and no file is in two of them. At most three tasks in a group. A task that changes something shared, such as dependencies, settings or generated files, is alone in its group.
+- A task uses only what tasks of earlier groups made, with the same names.
+- The groups are done in order, and the tasks of one group at the same time. So no task needs another one of its group, and no file is in two of them, tests included.
+- Plan for few groups with two or three tasks in each. First a small group for what the others build on: shared types and functions, dependencies, settings. Then the parts that can grow side by side, each in files of its own. At the end, what puts them together.
+- Many tasks often want to change the same file, such as a list of routes, an index or texts. Give that file to one task, before or after the others. If two parts can't be kept apart, make them one task.
+- A task that installs something, or changes settings or generated files, is alone in its group.
+- Don't cut a small feature into pieces to keep more developers busy. If all tasks depend on each other, one after the other is right; say so in your report.
 
 ## When findings come back
 
@@ -58,4 +68,4 @@ Handle each finding, or say why not. Don't rewrite what nobody asked about. When
 
 ## Report
 
-Name the files you wrote. List the requirements or tasks in a line each, then the open questions word for word. At most 25 lines.
+Name the files you wrote. List the requirements or tasks in a line each, the tasks by group, then the open questions word for word. At most 25 lines.

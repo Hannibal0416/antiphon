@@ -52,6 +52,15 @@ export interface SavedWorkflow extends Workflow {
   outdated?: boolean;
 }
 
+/** Where a workflow asks its user in Slack, and whose reply counts. */
+export interface AskPlace {
+  /** Slack's ids; the names are only shown. */
+  channel: string;
+  name: string;
+  person: string;
+  personName: string;
+}
+
 /** Edits that are not saved yet. Kept, so closing the page does not lose them. */
 export interface Draft {
   /** The file being changed; none for a new workflow. */
@@ -60,6 +69,8 @@ export interface Draft {
   workflow: Workflow;
   /** What was in the file when the editing started, to notice changes from elsewhere. */
   base?: Workflow;
+  /** Not part of the workflow: it is only for this user and project. */
+  ask?: AskPlace;
 }
 
 export type RoleName = string;
@@ -122,7 +133,9 @@ export interface WorkflowsApi {
   /** Remembers what is not saved yet; replaces what was remembered before. */
   'workflows.keepDrafts'(p: { drafts: Draft[] }): void;
   /** `file` is the one being changed, if any; a new name renames it. */
-  'workflows.save'(p: { file?: string; source: 'project' | 'user'; workflow: Workflow }): SavedWorkflow;
+  'workflows.save'(p: { file?: string; source: 'project' | 'user'; workflow: Workflow; ask?: AskPlace }): SavedWorkflow;
+  /** The Slack workspace that is connected, and the workflows that ask there, by name. */
+  'workflows.asking'(): { slack?: string; places: Record<string, AskPlace> };
   /** Asks for a place and saves it there as a folder for others. False if cancelled. */
   'workflows.export'(p: { file: string }): boolean;
   /** Asks for such a folder and says what is in it. Undefined if cancelled. */

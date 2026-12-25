@@ -24,7 +24,7 @@ async function open(t: TestContext, files: SavedWorkflow[] = [], more: Partial<H
     'agents.list': () => ({ agents: [agent('dev'), agent('reviewer', 'user')], projectDir: '', userDir: '' }),
     'workflows.list': () => ({ workflows: state.files, projectDir: '', userDir: '', drafts }),
     'workflows.keepDrafts': () => {},
-    'workflows.teamSettings': () => [], 'workflows.ready': () => [],
+    'workflows.teamSettings': () => [], 'workflows.asking': () => ({ places: {} }), 'workflows.ready': () => [],
     'workflows.teamTrack': () => true,
     'runs.list': () => [],
     'runs.places': () => ({ copy: true, last: 'copy' }),
@@ -307,7 +307,8 @@ test('opens with every workflow by itself, also that of a plugin', async (t) => 
   const p = await open(t, [savedOne('one', { description: 'First' }), savedOne('two', { source: 'user' })], {
     'workflows.teamSettings': () => [readTeam({ home: '/none', cwd: '/none' }, 'user')],
   });
-  p.$('.entry[data-key=all]').click();
+  assert.deepEqual(p.all('.side button strong').map((x) => x.textContent), ['/one', '/two', 'OpenSpec team'], 'only what the user has');
+  p.button('All workflows').click();
   const cards = () => p.all('.main .template').map((c) => [c.querySelector('strong').textContent, c.querySelector('.from').textContent]);
   assert.deepEqual(cards(), [['/one', 'This project'], ['/two', 'Personal'], ['OpenSpec team', 'Plugin openspec-agent-teams']]);
   assert.equal(p.all('.side h3').length, 0);

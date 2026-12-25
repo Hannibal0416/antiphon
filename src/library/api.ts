@@ -36,6 +36,15 @@ export interface AgentInfo {
 
 export type AgentSettings = Pick<AgentInfo, 'name' | 'description' | 'model' | 'effort' | 'by' | 'tools' | 'skills' | 'color' | 'extra' | 'prompt'>;
 
+/** An agent from a file that may come from anyone. */
+export interface ReadAgent {
+  settings: AgentSettings;
+  /** Settings that were left out. */
+  dropped: string[];
+  /** Skills it uses that are not here. */
+  missing: string[];
+}
+
 export interface SkillInfo {
   name: string;
   description: string;
@@ -127,6 +136,8 @@ export interface AgentsApi {
   /** The agents that got a link or copy of this file, still as it was made. */
   'copies.of'(p: { file: string }): AgentId[];
   'agents.list'(): { agents: AgentInfo[]; projectDir: string; userDir: string };
+  /** Asks for the file of one, whichever agent's format it has, and reads it without saving anything. Undefined if cancelled. */
+  'agents.readFile'(): ReadAgent | undefined;
   /** Without a file it creates one in `source`. Resolves with the saved agent. */
   'agents.save'(p: {
     file?: string;

@@ -148,7 +148,7 @@ function slack(view: InboxView): HTMLElement {
   if (!steps) return kind('Slack', about, 'Not connected.', bar(keyed(button('Connect…', '', () => redraw(() => (steps = true))), 'slack.steps')));
   const list = make('ol', '');
   for (const text of [
-    'Create the Slack app. Its rights are filled in: it can read the channels it is invited to, and post the answers that you send. Your company may have to approve it.',
+    'Create the Slack app. Its rights are filled in: it can read the channels it is invited to, and post the answers that you send and, if you want that, the questions of your workflows. Your company may have to approve it.',
     'Slack then shows the credentials of the app. Copy the Bot token, which starts with xoxb-. If you closed that, open Install App on the page of the app. You need nothing else there.',
     'Paste it below and press Connect. It is kept in the secret storage of VS Code.',
     'In Slack, invite the app to a channel: /invite @Antiphon Inbox',

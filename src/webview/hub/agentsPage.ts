@@ -4,7 +4,7 @@ import { button, make } from '../elements';
 import { confirmDiscard, Editor, type Draft, type Source } from './agents/editor';
 import { agentList } from './agents/list';
 import { loadSignedIn } from './otherAgents';
-import { showProblem, type Page } from './page';
+import { attempt, showProblem, type Page } from './page';
 import { call } from './rpc';
 
 interface Data {
@@ -30,6 +30,7 @@ export const agentsPage: Page = {
   title: 'Sub-agents',
   about: 'A sub-agent is a helper with its own instructions, model and tools, which can be given a task.',
   add: { label: 'New sub-agent', run: () => void create() },
+  actions: [{ key: 'import', label: 'Import…', run: () => void importFile() }],
   open(root) {
     search.type = 'search';
     search.placeholder = 'Search sub-agents';
@@ -154,6 +155,19 @@ const newButton = () => button('New sub-agent', 'secondary new', () => void crea
 async function create(): Promise<void> {
   if (!(await leave())) return;
   show({ settings: EMPTY, source: sources()[0] });
+  editor?.focus();
+}
+
+/** Opens what is in a file as a new one, to read it before it is saved. */
+async function importFile(): Promise<void> {
+  if (!(await leave())) return;
+  const imported = await attempt("Couldn't import the sub-agent", () => call('agents.readFile'));
+  if (!imported) return;
+  const { settings } = imported;
+  const taken = new Set(data?.agents.filter((a) => a.source !== 'plugin').map((a) => a.name));
+  let { name } = settings;
+  for (let n = 2; taken.has(name); n++) name = `${settings.name}-${n}`;
+  show({ settings: { ...settings, name }, source: sources()[0], imported });
   editor?.focus();
 }
 

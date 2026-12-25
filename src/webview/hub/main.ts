@@ -113,7 +113,14 @@ function drawHeading(page: Page): void {
   text.append(make('h1', '', page.title));
   if (page.about) text.append(make('p', 'hint', page.about));
   heading.replaceChildren(text);
-  if (page.add) heading.append(button(page.add.label, 'add', () => page.add!.run()));
+  const bar = make('div', 'actions');
+  for (const { key, label, run } of page.actions ?? []) {
+    const b = button(label, 'secondary', run);
+    b.dataset.key = key;
+    bar.append(b);
+  }
+  if (page.add) bar.append(button(page.add.label, 'add', () => page.add!.run()));
+  if (bar.children.length) heading.append(bar);
 }
 
 /** How much waits for the user, or is worked on, next to the names of the pages. */

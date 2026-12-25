@@ -136,6 +136,8 @@ export interface SlackChannel {
   id: string;
   name: string;
 }
+/** Someone in a channel. */
+export type SlackMember = SlackChannel;
 
 export interface InboxView {
   /** Nothing is read or sorted, also from active connectors. */
@@ -174,6 +176,8 @@ export interface InboxApi {
   'slack.disconnect'(): void;
   /** Those that the Slack app was invited to. */
   'slack.channels'(): SlackChannel[];
+  /** People of the workspace in one of them. */
+  'slack.members'(p: { channel: string }): SlackMember[];
   'inbox.start'(p: { id: string; workflow: string; where: Where }): void;
   'inbox.ignore'(p: { id: string }): void;
   /** Has triage look at it again. */

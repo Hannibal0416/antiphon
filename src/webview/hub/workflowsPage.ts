@@ -1,5 +1,5 @@
 import type { AgentInfo } from '../../library/api';
-import type { Draft, PackageView, ReadyWorkflow, SavedWorkflow, TeamSettings, Workflow } from '../../workflows/api';
+import type { AskPlace, Draft, PackageView, ReadyWorkflow, SavedWorkflow, TeamSettings, Workflow } from '../../workflows/api';
 import { leadBrief } from '../../workflows/brief';
 import { cleanWorkflow, emptyWorkflow, findErrors, freeName, missingAgents } from '../../workflows/edit';
 import type { TeamScope } from '../../workflows/teamKeys';
@@ -13,6 +13,7 @@ import { closeMember, drawFlow, drawLoops, putAt, type BuilderHost } from './wor
 import { createPalette } from './workflows/palette';
 import { loadSignedIn } from './otherAgents';
 import { field, select, textInput, trackToggle } from './workflows/parts';
+import { askError, askFields, askText, forgetSlack } from './workflows/askFields';
 import { drawImport, type Importing } from './workflows/importView';
 import { askRequest } from './workflows/runDialog';
 import { runs, showRuns } from './runsPage';
@@ -77,6 +78,8 @@ let agents: AgentInfo[] | undefined;
 let teams: TeamSettings[] = [];
 let ready: ReadyWorkflow[] = [];
 let teamTrack = true;
+/** Where workflows ask the user in Slack, by their names. */
+let asking: { slack?: string; places: Record<string, AskPlace> } = { places: {} };
 let scope: TeamScope = 'user';
 let opened: Open[] = [];
 /** view and builder show `current`; team and teamSettings the one of the plugin. */
@@ -95,6 +98,10 @@ export const workflowsPage: Page = {
   title: 'Workflows',
   about: 'A workflow is a team of agents that works step by step. To use one, choose it with the people icon in the Antiphon panel.',
   add: { label: 'New workflow', run: () => go('new') },
+  actions: [
+    { key: 'all', label: 'All workflows', run: () => go('all') },
+    { key: 'import', label: 'Import…', run: () => void readPackage() },
+  ],
   open(el) {
     root = el;
     side.setAttribute('aria-label', 'Workflows');
@@ -110,6 +117,15 @@ export const workflowsPage: Page = {
     openWanted();
   },
   changed(topic) {
+    // Slack may be connected now, or no longer.
+    if (topic === 'inbox') {
+      const was = asking.slack;
+      void loadAsking().then(() => {
+        if (asking.slack === was) return;
+        forgetSlack();
+        if (!main.contains(document.activeElement)) draw();
+      }, () => {});
+    }
     // The number of runs is on a button.
     if (topic === 'runs') void runs.load().then(() => view === 'view' && !main.contains(document.activeElement) && draw(), () => {});
     if (topic === 'workflows') void attempt('Could not load the workflows', loadWorkflows);
@@ -140,7 +156,7 @@ async function together(...work: Promise<void>[]): Promise<void> {
 }
 
 async function loadWorkflows(first = false): Promise<void> {
-  const list = await call('workflows.list');
+  const [list] = await Promise.all([call('workflows.list'), loadAsking()]);
   saved = list.workflows;
   dirs = list;
   if (first) opened = (list.drafts ?? []).flatMap((d) => restore(d) ?? []);
@@ -156,6 +172,10 @@ async function loadWorkflows(first = false): Promise<void> {
     drawSide();
     drawStatus();
   } else draw();
+}
+
+async function loadAsking(): Promise<void> {
+  asking = await call('workflows.asking');
 }
 
 async function loadAgents(): Promise<void> {
@@ -182,12 +202,14 @@ const find = (file: string) => saved.find((w) => w.file === file);
 /** Without the parts that belong to the file, so that two can be compared. */
 const plain = (w: Workflow): Workflow => cleanWorkflow(w)!;
 const same = (a: Workflow, b: Workflow) => JSON.stringify(plain(a)) === JSON.stringify(plain(b));
-const fromFile = (w: SavedWorkflow): Open => ({ file: w.file, source: w.source, workflow: plain(w), base: plain(w) });
+const fromFile = (w: SavedWorkflow): Open => ({ file: w.file, source: w.source, workflow: plain(w), base: plain(w), ask: asking.places[w.name] });
+const sameAsk = (a: AskPlace | undefined, b: AskPlace | undefined) => a?.channel === b?.channel && a?.person === b?.person;
 
 function isChanged(o: Open): boolean {
   if (!o.base || !same(o.workflow, o.base)) return true;
   const now = o.file && find(o.file);
-  return !!now && now.source !== o.source;
+  if (!now) return !o.file && !!o.ask;
+  return now.source !== o.source || !sameAsk(o.ask, asking.places[now.name]);
 }
 
 function openSaved(w: SavedWorkflow): Open {
@@ -252,7 +274,7 @@ function change(w: Workflow, redraw = true): void {
 function keepDrafts(): void {
   clearTimeout(keepTimer);
   keepTimer = window.setTimeout(() => {
-    const drafts = opened.filter(isChanged).map(({ file, source, workflow, base }) => ({ file, source, workflow, base }));
+    const drafts = opened.filter(isChanged).map(({ file, source, workflow, base, ask }) => ({ file, source, workflow, base, ask }));
     call('workflows.keepDrafts', { drafts }).catch((err: unknown) => showProblem('Could not keep the changes that are not saved', err));
   }, KEEP_AFTER_MS);
 }
@@ -336,14 +358,12 @@ function drawSide(): void {
     if (about) b.append(make('span', 'dim', about));
     return b;
   };
-  const bring = button('Import…', 'secondary newWorkflow', () => void readPackage());
-  bring.dataset.key = 'import';
   // Drawn again while typing, which must not take the focus away from the list either.
   const focused = side.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key : undefined;
-  side.replaceChildren();
   const list = everyWorkflow();
-  if (list.length) side.append(entry('all', 'All workflows', '', view === 'all', () => go('all')), ...list.map((w) => entry(w.key, w.name, w.changed ? 'Not saved' : w.about, w.shown, w.open)));
-  side.append(bring);
+  side.replaceChildren(...list.map((w) => entry(w.key, w.name, w.changed ? 'Not saved' : w.about, w.shown, w.open)));
+  side.hidden = !list.length;
+  root.classList.toggle('noSide', side.hidden);
   if (focused) side.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus();
 }
 
@@ -439,7 +459,7 @@ function drawCurrent(o: Open, now: SavedWorkflow): void {
     tool('Delete', 'secondary', () => void remove(o, now)),
     ]),
   ];
-  main.replaceChildren(...drawView(...pictured(viewOf(now, agents)), buttons, notesFor(o), trackToggle(now.track, (on) => void setTrack(o, on))), briefOf());
+  main.replaceChildren(...drawView(...pictured(viewOf(now, agents)), buttons, notesFor(o), trackToggle(now.track, (on) => void setTrack(o, on)), o.ask && askText(o.ask)), briefOf());
 }
 
 /** Saved at once, without the editor. */
@@ -495,9 +515,19 @@ function drawBuilder(o: Open): void {
     field('Description', textInput('description', o.workflow.description, 'What this team is for', (v) => change({ ...o.workflow, description: v }, false))),
   );
   const track = trackToggle(o.workflow.track, (v) => change({ ...o.workflow, track: v }, false));
+  const ask = askFields({
+    ask: o.ask,
+    slack: asking.slack,
+    usual: Object.values(asking.places)[0],
+    change(place) {
+      o.ask = place;
+      change(o.workflow);
+    },
+    draw: () => view === 'builder' && current === o && draw(),
+  });
   status = make('div', 'status');
   flow = drawFlow(host);
-  main.replaceChildren(status, about, track, flow, briefOf());
+  main.replaceChildren(status, about, track, ask, flow, briefOf());
   drawStatus();
   drawLoops(flow, o.workflow);
   flow.querySelectorAll('.card').forEach((c) => sizes?.observe(c));
@@ -527,11 +557,13 @@ function drawStatus(): void {
   drawBrief();
 }
 
+const errorsOf = (o: Open): string[] => [...findErrors(o.workflow), askError(o.ask) ?? []].flat();
+
 /** What to know, or to fix before saving. */
 function notesFor(o: Open): HTMLElement[] {
   const now = o.file ? find(o.file) : undefined;
   const notes: HTMLElement[] = [];
-  const errors = o.checked ? findErrors(o.workflow) : [];
+  const errors = o.checked ? errorsOf(o) : [];
   if (errors.length) {
     const list = make('ul', 'note error');
     list.setAttribute('role', 'alert');
@@ -553,7 +585,7 @@ const confirm = (message: string, detail: string, action: string) => call('hub.c
 /** False if it was not saved. */
 async function save(o: Open): Promise<boolean> {
   o.checked = true;
-  if (findErrors(o.workflow).length) {
+  if (errorsOf(o).length) {
     drawStatus();
     main.scrollTop = 0;
     return false;
@@ -563,10 +595,12 @@ async function save(o: Open): Promise<boolean> {
     const now = o.file ? (await call('workflows.list')).workflows.find((w) => w.file === o.file) : undefined;
     const theirs = now && (now.editedByHand ? 'was changed by hand' : o.base && !same(now, o.base) ? 'was changed somewhere else' : '');
     if (theirs && !(await confirm(`Replace the file of /${now.name}?`, `It ${theirs}. Saving replaces those changes.`, 'Replace'))) return false;
-    const sent = o.workflow;
-    const result = await call('workflows.save', { file: o.file, source: o.source, workflow: plain(sent) });
+    const { workflow: sent, ask } = o;
+    const result = await call('workflows.save', { file: o.file, source: o.source, workflow: plain(sent), ask });
+    const { [now?.name ?? '']: _, ...places } = asking.places;
+    asking.places = ask ? { ...places, [result.name]: ask } : places;
     saved = [...saved.filter((w) => w.file !== o.file && w.file !== result.file), result].sort((a, b) => a.name.localeCompare(b.name));
-    const typedMeanwhile = o.workflow !== sent ? { workflow: o.workflow } : {};
+    const typedMeanwhile = { ...(o.workflow !== sent && { workflow: o.workflow }), ...(o.ask !== ask && { ask: o.ask }) };
     Object.assign(o, fromFile(result), { checked: false, editing: false }, typedMeanwhile);
     return true;
   });
@@ -578,7 +612,7 @@ async function save(o: Open): Promise<boolean> {
 
 async function run(o: Open): Promise<void> {
   o.checked = true;
-  if (findErrors(o.workflow).length) {
+  if (errorsOf(o).length) {
     drawStatus();
     main.scrollTop = 0;
     return;

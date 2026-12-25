@@ -104,6 +104,34 @@ test('further up, a button leads to the end and shows that something new came', 
   assert.deepEqual(p.errors, []);
 });
 
+test('Esc twice opens the list to rewind, but not if it closed something, came late or the agent can not', async (t) => {
+  const p = panel(t);
+  const rewinds = () => p.sent.splice(0).filter((m) => m.type === 'rewind');
+  p.key('Escape');
+  assert.deepEqual(rewinds(), []);
+  p.key('Escape');
+  assert.deepEqual(rewinds(), [{ type: 'rewind' }]);
+  p.key('Escape');
+  assert.deepEqual(rewinds(), [], 'a third one does not count with the second');
+  p.key('a');
+  p.key('Escape');
+  p.type('/');
+  p.key('Escape'); // closes the menu
+  p.key('Escape');
+  assert.deepEqual(rewinds(), []);
+  await new Promise((r) => setTimeout(r, 850));
+  p.key('Escape');
+  assert.deepEqual(rewinds(), []);
+  p.$('#mapDialog').setAttribute('open', '');
+  p.key('Escape');
+  p.$('#mapDialog').removeAttribute('open');
+  p.key('Escape');
+  assert.deepEqual(rewinds(), []);
+  p.post({ type: 'meta', meta: { ...META, agent: { ...META.agent, can: { ...can, rewind: false } } } });
+  p.key('Escape');
+  assert.deepEqual(rewinds(), []);
+});
+
 test('messages Claude has received can be rewound to', (t) => {
   const p = panel(t);
   p.post(

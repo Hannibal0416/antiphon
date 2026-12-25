@@ -1,7 +1,7 @@
 schema_version: "1.0"
 workflow:
   id: spec-driven
-  description: Builds a feature from a written spec that you approve first, with small tasks, code review and tests
+  description: Builds a feature from a written spec that you approve first. Several developers work at the same time, and their code is reviewed and tested.
   track_on_board: true
 provides:
   agents:
@@ -31,7 +31,7 @@ lead:
   instructions: |-
     The spec is the agreement that everybody works from. It is kept in the project in `antiphon/specs/<name>/`, as `spec.md` and `tasks.md`. Choose a short name for the feature, such as `discount-codes`, unless the user gave one. If the folder is there already, ask whether to go on with it or to choose another name.
 
-    Before the first step, make sure you know what the user wants to achieve, for whom, and how they will see that it works. Look into the project first, then ask only what it doesn't answer, one question at a time, with your suggestion. If the request is really several features that work without each other, suggest which one to start with.
+    Before the first step, make sure you know what the user wants to achieve, for whom, and how they will see that it works. If the request names a file with the idea, begin with that. Look into the project first, then ask only what it doesn't answer, one question at a time, with your suggestion. If the request is really several features that work without each other, suggest which one to start with.
 
     Tell every agent the folder, and have it read the files there instead of repeating them in the brief. If something turns out wrong or missing in the spec while the team builds, have the spec changed first, and tell the user what changes. A change of what was approved needs their yes.
 
@@ -62,16 +62,25 @@ steps:
     title: Plan the tasks
     agents:
       - agent: spec-writer
-        task: Write `tasks.md` from the approved `spec.md`. Leave the spec as it is; if a decision is missing in it, report that.
+        task: Write `tasks.md` from the approved `spec.md`, in groups whose tasks can be built at the same time. Leave the spec as it is; if a decision is missing in it, report that.
   - id: build
     title: Build
     instructions: |-
-      Go through the groups in `tasks.md` in order. Start one developer for each task: those of one group at the same time, at most three, and the next group when all of them have reported. Tell each one the number of its task, and that it may change only the files of that task and must not touch `tasks.md`. When a task is done and its checks pass, tick it in `tasks.md` yourself.
+      This step can need many developers: one for each open task in `tasks.md`. Don't give one developer several tasks of a group to do one after the other.
 
-      If this step comes again, start developers only for the findings, and never two for the same file at the same time.
+      Take one group after the other:
+
+      1. Look at the files of its tasks. If two tasks name the same file, or one needs the other, let these two follow each other. All others can go together.
+      2. Start the developers of the group together, in one message, at most three at a time. If the group has more tasks, start the next one as soon as a developer has reported. Tell each one the number of its task, that others are working in the same folder right now, that it may change only the files of its task, and that it must not touch `tasks.md`.
+      3. When all of them have reported, run the checks of the whole project once yourself: types, lint and tests. While they work this would only show half-finished code. If something fails, start a developer for it before you go on, also if it is where two tasks meet.
+      4. Tick the tasks that are done in `tasks.md` yourself, then begin the next group.
+
+      If one developer is stuck, let the others finish, and settle it before the next group.
+
+      If this step comes again, only the findings are done. Put those for the same files together, start one developer for each of these sets, at the same time, and run the checks of the project afterwards.
     agents:
       - agent: developer
-        task: Read `spec.md`, then do your task from `tasks.md`.
+        task: One of these for each task of the group, all started together. Each reads `spec.md`, then does its own task from `tasks.md`.
   - id: code-review
     title: Review the code
     instructions: Only what must or should be fixed goes back. Mention small things at the end.

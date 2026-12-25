@@ -180,7 +180,7 @@ async function page(t: TestContext, runs: ListedRun[]) {
     'accounts.signedIn': () => [],
     'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }),
     'workflows.list': () => ({ workflows: [], projectDir: '', userDir: '' }),
-    'workflows.teamSettings': () => [], 'workflows.ready': () => [],
+    'workflows.teamSettings': () => [], 'workflows.asking': () => ({ places: {} }), 'workflows.ready': () => [],
     'workflows.teamTrack': () => true,
     'runs.list': () => state.runs,
     'runs.showAgent': ({ agent }) => agent !== 'p',

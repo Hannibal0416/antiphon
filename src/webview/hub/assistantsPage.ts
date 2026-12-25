@@ -47,6 +47,7 @@ export const assistantsPage: Page = {
   title: 'Assistants',
   about: 'An assistant knows a part of the project and answers questions about it: yours here or in the chat, and those from a Slack channel. It keeps notes from one question to the next.',
   add: { label: 'New assistant', run: () => showNew() },
+  actions: [{ key: 'import', label: 'Import…', run: () => void readPackage() }],
   open(el) {
     split.mount(el);
     // An agent may note something in the files, or the user edits them.
@@ -107,7 +108,7 @@ function showNew(from?: typeof importing): void {
 
 function newAssistant(): HTMLElement[] {
   if (!open.has('')) open.set('', opened('edit', EMPTY));
-  return [head('New assistant', 'It only looks and changes nothing, and nothing is posted in Slack before you send it.' + (ready.length ? ' You can also start with a ready-made one from the list.' : ''), [keyed(button('Import…', 'secondary', () => void readPackage()), 'import')]), formOf(open.get('')!)];
+  return [head('New assistant', 'It only looks and changes nothing, and nothing is posted in Slack before you send it.' + (ready.length ? ' You can also start with a ready-made one from the list.' : ''), []), formOf(open.get('')!)];
 }
 
 async function readPackage(): Promise<void> {

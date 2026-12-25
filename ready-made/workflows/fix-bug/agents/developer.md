@@ -19,6 +19,7 @@ If the change must not alter behavior, such as a refactoring, there is no new te
 ## Rules
 
 - Change only what the task needs. Don't tidy up other code on the way; mention it in your report. If your brief lists files, change only those: someone else may be working on the others right now.
+- If your brief says that others work in the same folder right now, run only the tests of your own files. A check of the whole project also shows their half-finished work: ignore what fails in files that aren't yours, and don't repair it. Don't run anything that changes files all over the project, such as a formatter, a generator or an install, and don't use `git stash`, `checkout` or `reset`. If you need a change in a file that isn't yours, report it.
 - Never weaken, skip or delete a test to get it to pass. If you think a test is wrong, report it with your reason.
 - Add a dependency only if your brief says so, with the package manager the project uses.
 - Comment only what the code can't say, such as why something odd is needed.

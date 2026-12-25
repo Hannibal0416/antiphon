@@ -73,7 +73,7 @@ const MENUS: Record<MenuName, () => boolean | void> = {
     const { agent } = ui.meta;
     row({ label: 'New conversation', description: 'Start fresh' }, () => post({ type: 'newSession' }));
     row({ label: 'New chat in a tab', description: 'Next to this one, in the editor area' }, () => post({ type: 'newTab' }));
-    if (agent.can.rewind) row({ label: 'Rewind…', description: 'Go back to an earlier message' }, () => post({ type: 'rewind' }));
+    if (agent.can.rewind) row({ label: 'Rewind…', description: 'Go back to an earlier message. Or press Esc twice' }, () => post({ type: 'rewind' }));
     if (agent.can.fork) row({ label: 'Fork', description: 'Continue in a copy; this one stays as it is' }, () => post({ type: 'send', text: '/fork' }));
     row({ label: 'Conversations…', description: agent.id === 'claude' ? 'Switch, rename, archive or delete' : `Switch to an earlier one with ${agent.name}` }, () => post({ type: 'useSession' }));
     row({ label: 'Agent map', description: 'Subagents of all agents you talk to, and what they are doing' }, openMap);

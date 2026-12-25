@@ -46,16 +46,20 @@ export class SlackSignIn {
   }
 
   async channels() {
-    return (await this.slack()).channels();
+    return (await this.api()).channels();
+  }
+
+  async members(channel: string) {
+    return (await this.api()).members(channel);
   }
 
   async reply(channel: string, thread: string, text: string): Promise<void> {
-    await (await this.slack()).reply(channel, thread, text);
+    await (await this.api()).reply(channel, thread, text);
   }
 
-  private async slack(): Promise<Slack> {
+  async api(): Promise<Slack> {
     const account = await this.account();
-    if (!account) throw new Error('connect Slack first');
+    if (!account) throw new Error('Slack is not connected. Connect it on the Connectors page');
     return new Slack(account.token, this.o.get);
   }
 }

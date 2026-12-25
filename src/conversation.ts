@@ -582,6 +582,11 @@ export class Conversation extends EventEmitter {
     return this.tracker.run;
   }
 
+  /** The workflow that is led here, such as /fix-bug. */
+  get workflowName(): string | undefined {
+    return this.tracker.workflow;
+  }
+
   /** Stops the run and everything that works on it. */
   async endRun(how: 'suspended' | 'aborted'): Promise<void> {
     const running = this.tasks.filter((t) => t.kind === 'agent' && t.status === 'running' && !t.parent);
@@ -908,6 +913,7 @@ export class Conversation extends EventEmitter {
 
   dispose(): void {
     this.disposed = true;
+    this.emit('disposed');
     this.sessionGen++;
     this.helpers.clear();
     this.asking.stopAll();

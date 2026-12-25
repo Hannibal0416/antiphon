@@ -1,0 +1,241 @@
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+import { MaybePosted, Slack } from '../../src/inbox/slack';
+import { AskInSlack } from '../../src/runs/askInSlack';
+import type { AskPlace, SavedWorkflow } from '../../src/workflows/api';
+import { allPlaces, cleanPlace, keepPlace, placeFor } from '../../src/workflows/askPlaces';
+import { fakeConversation, tick } from '../helpers/conversation';
+import { openHub } from '../helpers/hub';
+import { TEMPLATES } from '../helpers/templates';
+
+const PLACE: AskPlace = { channel: 'C1', name: 'builds', person: 'U1', personName: 'Kim' };
+const TRACK = { name: '/build', steps: [{ title: 'Plan', agents: ['Plan'] }, { title: 'You approve', agents: [] }, { title: 'Build', agents: ['dev'] }], offBoard: true };
+
+/** A conversation that leads /build, and a Slack that only remembers. */
+function start(t: TestContext, waits = { after: 30, settled: 10, every: 10 }) {
+  const f = fakeConversation();
+  const { conversation: c } = f;
+  const inside = c as any;
+  const s = { place: PLACE as AskPlace | undefined, posts: [] as { text: string; thread?: string; to?: string; ts: string }[], replies: [] as { user: string; ts: number; text: string }[], problems: [] as string[], looks: 0, fail: undefined as Error | undefined };
+  let now = 100;
+  const asking = new AskInSlack({
+    waits,
+    place: (name) => (name === '/build' ? s.place : undefined),
+    slack: async () => ({
+      post: async (_channel, text, o = {}) => {
+        if (s.fail) throw s.fail;
+        s.posts.push({ text, ...o, ts: String(++now) });
+        return String(now);
+      },
+      replyBy: async (person, _channel, _thread, after) => (s.looks++, s.replies.find((r) => r.user === person && r.ts > Number(after))?.text),
+    }),
+    problem: (text) => s.problems.push(text),
+  });
+  asking.follow(c);
+  t.after(() => asking.dispose());
+  inside.tracker.requested('Add a login', TRACK, true);
+  const reply = (text: string, user = 'U1') => void s.replies.push({ user, ts: ++now, text });
+  return { ...f, c, inside, s, asking, reply };
+}
+
+test('an unanswered question goes to Slack with what it is about, and only the chosen person’s reply counts', async (t) => {
+  const f = start(t);
+  f.c.emit('assistantText', 'First I look.');
+  f.c.emit('tool', {});
+  f.c.emit('assistantText', 'The plan: ');
+  f.c.emit('assistantText', 'two steps.');
+  f.c.emit('tool', {});
+  const result = f.questions(2);
+  await tick(5);
+  assert.equal(f.s.posts.length, 0, 'not at once');
+  await tick(50);
+  const [first] = f.s.posts;
+  assert.deepEqual([f.s.posts.length, first.to, first.thread], [1, 'U1', undefined]);
+  assert.equal(first.text, '/build\n\nThe plan: two steps.\n\n**Q0** (1 of 2)\n1. Red\n2. Blue\n\nReply in this thread with a number or in your own words.');
+  f.reply('1', 'U2');
+  await tick(40);
+  assert.equal(f.s.posts.length, 1, 'someone else can not decide');
+  f.reply('2');
+  await tick(40);
+  // The next one comes at once, in the same thread, without the plan, and the old reply doesn't answer it.
+  assert.deepEqual(f.s.posts.slice(1).map((p) => [p.text.split('\n')[0], p.thread]), [['Got it: Blue', first.ts], ['**Q1** (2 of 2)', first.ts]]);
+  await tick(30);
+  assert.equal(result.done, undefined);
+  f.reply('only the green one');
+  await tick(40);
+  assert.deepEqual(result.answers, { Q0: 'Blue', Q1: 'only the green one' });
+  const { looks } = f.s;
+  await tick(40);
+  assert.equal(f.s.looks, looks, 'Slack is left alone when nothing waits');
+});
+
+test('nothing is posted if it is answered here in time, or without a channel; a later answer here is said in Slack', async (t) => {
+  const f = start(t);
+  f.questions(1);
+  f.c.answerQuestion(f.asked()!.id, 'Red');
+  f.s.place = undefined;
+  f.questions(1);
+  await tick(50);
+  f.c.answerQuestion(f.asked()!.id, 'Red');
+  assert.equal(f.s.posts.length, 0);
+  f.s.place = PLACE;
+  f.questions(1);
+  await tick(50);
+  f.c.answerQuestion(f.asked()!.id, 'Red');
+  await tick();
+  assert.match(f.s.posts[1].text, /no longer waits/);
+  f.reply('Blue');
+  await tick(40);
+  assert.equal(f.s.posts.length, 2);
+  // Switched off while it waits: a reply no longer counts.
+  const result = f.questions(1);
+  await tick(50);
+  f.s.place = undefined;
+  f.reply('Blue');
+  await tick(40);
+  assert.equal(result.done, undefined);
+});
+
+test('a permission is never given in Slack, and the channel does not see what it is for', async (t) => {
+  const f = start(t);
+  const result = f.permission('/secret/key.ts');
+  await tick(50);
+  assert.match(f.s.posts[0].text, /permission for something\. Allow or deny it in VS Code/);
+  assert.doesNotMatch(f.s.posts[0].text, /secret|key/);
+  f.reply('yes');
+  await tick(50);
+  assert.deepEqual([f.s.looks, result.answer], [0, undefined]);
+});
+
+test('a lead that waits for words gets them, and never as a command', async (t) => {
+  const f = start(t);
+  f.inside.tracker.job = { run: { id: 'r', workflow: '/build', title: 'Add a login', state: 'waiting', steps: TRACK.steps, at: 1, agents: [] }, request: f.inside.tracker.request, begun: true };
+  f.c.emit('assistantText', '## Plan\nTwo steps. Go on?');
+  f.c.emit('assistantEnd');
+  await tick(70);
+  assert.match(f.s.posts[0].text, /^\/build: Add a login\n\n## Plan\nTwo steps\. Go on\?\n\nReply in this thread in your own words\.$/);
+  const said: string[] = [];
+  f.c.sendText = async (text: string) => void said.push(text);
+  f.reply('/clear');
+  await tick(40);
+  assert.deepEqual([said, f.s.posts[1].text], [['My answer: /clear'], 'Got it. It goes on.']);
+});
+
+test('Slack is tried again, unless it may have the message already, and the problem is said once', async (t) => {
+  const f = start(t);
+  f.s.fail = new Error('Slack can not be reached.');
+  f.questions(1);
+  await tick(80);
+  assert.equal(f.s.problems.length, 1);
+  assert.match(f.s.problems[0], /^\/build waits for you, but .*reached/);
+  f.s.fail = undefined;
+  await tick(30);
+  assert.equal(f.s.posts.length, 1);
+  f.c.answerQuestion(f.asked()!.id, 'Red');
+  await tick();
+  f.s.posts.splice(0);
+  f.s.fail = new MaybePosted('not clear');
+  f.questions(1);
+  await tick(50);
+  f.s.fail = undefined;
+  await tick(50);
+  assert.deepEqual(f.s.posts, []);
+});
+
+test('a conversation that is closed asks no more', async (t) => {
+  const f = start(t);
+  f.questions(1);
+  f.c.dispose();
+  await tick(60);
+  assert.deepEqual(f.s.posts, []);
+});
+
+test('Slack: posts notify one person, and only a reply that they wrote themselves is read', async () => {
+  const asked: { method: string; body: Record<string, string> }[] = [];
+  let messages: unknown[] = [];
+  const user = (id: string, more = {}) => ({ id, name: `${id}-name`, team_id: 'T1', profile: { display_name: 'Kim' }, ...more });
+  const users: Record<string, unknown> = { U1: user('U1'), U2: user('U2', { is_restricted: true }), U3: user('U3', { is_bot: true }), U4: user('U4', { is_stranger: true }) };
+  const get = (async (url: string, o: any) => {
+    const method = url.replace('https://slack.com/api/', '');
+    const body = Object.fromEntries(o.body);
+    asked.push({ method, body });
+    const answers: Record<string, unknown> = { 'chat.postMessage': { ts: '5.1' }, 'conversations.replies': { messages }, 'conversations.members': { members: Object.keys(users) }, 'users.info': { user: users[body.user] } };
+    return new Response(JSON.stringify({ ok: true, ...(answers[method] as object) }));
+  }) as typeof fetch;
+  const slack = new Slack('xoxb-1', get);
+  assert.equal(await slack.post('C1', '## The **plan**\n**Go on**, <!channel>?', { to: 'U1', thread: '1.1' }), '5.1');
+  const { body } = asked.at(-1)!;
+  assert.deepEqual([body.text, body.thread_ts], ['<@U1> *The plan*\n*Go on*, &lt;!channel&gt;?', '1.1']);
+  messages = [
+    { user: 'U1', ts: '5.0', text: 'too early' }, { user: 'U2', ts: '5.2', text: 'not theirs' }, { user: 'U1', bot_id: 'B1', ts: '5.3', text: 'an app' },
+    { user: 'U1', ts: '5.4', text: 'yes &amp; <https://a.b|a link>' }, { user: 'U1', ts: '5.5', text: 'later' },
+  ];
+  assert.equal(await slack.replyBy('U1', 'C1', '1.1', '5.1'), 'yes & a link (https://a.b)');
+  messages = messages.slice(0, 3);
+  assert.equal(await slack.replyBy('U1', 'C1', '1.1', '5.1'), undefined);
+  assert.deepEqual(await slack.members('C1'), [{ id: 'U1', name: 'Kim (U1-name)' }], 'no guests, apps or strangers');
+});
+
+test('the channel is kept by the name of the workflow, outside its file', () => {
+  const kept: Record<string, unknown> = {};
+  const m = { recall: <T>(key: string) => kept[key] as T | undefined, remember: (key: string, value: unknown) => void (kept[key] = value) };
+  keepPlace(m, 'one', PLACE);
+  keepPlace(m, 'two', PLACE, 'one');
+  assert.deepEqual([placeFor(m, '/one'), placeFor(m, '/two'), placeFor(m, 'constructor')], [undefined, PLACE, undefined]);
+  keepPlace(m, 'two', undefined);
+  assert.deepEqual(allPlaces(m), {});
+  assert.deepEqual([cleanPlace({ ...PLACE, person: '' }), cleanPlace({ ...PLACE, channel: '<!channel>' })], [undefined, undefined]);
+});
+
+test('the editor chooses the channel and who answers, and saves both', async (t) => {
+  let files: SavedWorkflow[] = [{ ...structuredClone(TEMPLATES[1].workflow), name: 'one', file: '/p/one.md', source: 'project', editedByHand: false }];
+  const state = { slack: undefined as string | undefined, places: {} as Record<string, AskPlace> };
+  const p = await openHub('workflows', {
+    'accounts.signedIn': () => [], 'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }), 'workflows.list': () => ({ workflows: files, projectDir: '', userDir: '' }),
+    'workflows.keepDrafts': () => {}, 'workflows.teamSettings': () => [], 'workflows.ready': () => [], 'workflows.teamTrack': () => true, 'runs.list': () => [],
+    'workflows.asking': () => state,
+    'slack.channels': () => [{ id: 'C1', name: 'builds' }], 'slack.members': () => [{ id: 'U1', name: 'Kim' }],
+    'workflows.save': ({ workflow, ask }) => {
+      if (ask) state.places[workflow.name] = ask;
+      else delete state.places[workflow.name];
+      files = [{ ...files[0], ...workflow }];
+      return files[0];
+    },
+  });
+  t.after(() => {
+    assert.deepEqual(p.errors, []);
+    p.close();
+  });
+  await p.settle(10);
+  p.$('.main .template').click();
+  p.button('Edit').click();
+  assert.equal(p.$('[data-key=ask]').disabled, true);
+  assert.match(p.text('.askInSlack'), /Slack is not connected/);
+  state.slack = 'Acme';
+  p.post({ type: 'changed', topic: 'inbox' });
+  await p.settle(10);
+  assert.equal(p.calls.some((c) => c.name.startsWith('slack.')), false, 'Slack is only asked once somebody wants this');
+  p.$('[data-key=ask]').click();
+  await p.settle(10);
+  p.button('Save').click();
+  assert.match(p.text('.note.error'), /Choose the Slack channel/);
+  p.fill('[data-key="ask.channel"]', 'C1');
+  await p.settle(10);
+  p.button('Save').click();
+  assert.match(p.text('.note.error'), /Choose who answers/);
+  p.fill('[data-key="ask.person"]', 'U1');
+  p.button('Save').click();
+  await p.settle(10);
+  const saves = () => p.calls.filter((c) => c.name === 'workflows.save').map((c) => c.args[0].ask);
+  assert.deepEqual(saves(), [PLACE]);
+  assert.equal(p.$('.page-workflows').classList.contains('building'), false);
+  assert.match(p.text('.main'), /Asks Kim in #builds on Slack/);
+  p.button('Edit').click();
+  assert.equal(p.$('[data-key="ask.person"]').value, 'U1');
+  p.$('[data-key=ask]').click();
+  assert.match(p.text('.status'), /Not saved/);
+  p.button('Save').click();
+  await p.settle(10);
+  assert.deepEqual(saves(), [PLACE, undefined]);
+  assert.doesNotMatch(p.text('.main'), /Asks Kim/);
+});

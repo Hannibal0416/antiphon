@@ -11,7 +11,7 @@ import { installPlugin } from '../helpers/plugin';
 import type { AgentInfo, AgentSettings } from '../../src/library/api';
 import { copyPlaces, listCopies } from '../../src/library/copies';
 import { agentsHandlers } from '../../src/library/handlers';
-import { editableAgent, listAgents, saveAgent, type Places } from '../../src/library/store';
+import { editableAgent, listAgents, readAgentFile, saveAgent, type Places } from '../../src/library/store';
 
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'antiphon-agents-')));
 after(() => fs.rmSync(base, { recursive: true, force: true }));
@@ -171,7 +171,7 @@ test('the extension tells the others about changes, and deletes into the Trash',
     accountChanged: () => {},
     runs: undefined as never,
     inbox: () => undefined,
-    slack: { signIn: async () => {}, signOut: async () => {}, channels: async () => [] }, askAssistant: async () => ({ text: '', remember: [] }), openUrl: async () => {}, openFolder: () => {},
+    slack: { signIn: async () => {}, signOut: async () => {}, channels: async () => [], members: async () => [], account: async () => undefined }, askAssistant: async () => ({ text: '', remember: [] }), openUrl: async () => {}, openFolder: () => {},
   });
   const mine = put('project/.claude/agents/qa.md', agent('qa'));
   await h['agents.delete']({ file: mine });
@@ -250,4 +250,24 @@ test('the agent it runs with is kept in its file, and the file in the folder of 
   assert.equal(get('project/.agents/agents/a.md'), agent('a'));
   put('project/.claude/agents/b.md', agent('b', 'runs-with: toString\n'));
   assert.equal(only('b').by, undefined);
+});
+
+test('the file of a sub-agent is read in any format, without what could run by itself', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'read-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const read = (name: string, text: string) => {
+    fs.writeFileSync(path.join(dir, name), text);
+    return readAgentFile(path.join(dir, name));
+  };
+  const claude = read('a.md', '---\r\nname: qa\r\ndescription: Tests\r\nmodel: haiku\r\nskills: tidy\r\nhooks:\r\n  Stop:\r\n    - x\r\npermissionMode: bypassPermissions\r\nclaude-mcpServers: x\r\nmaxTurns: 5\r\n---\r\nTest it.\r\n');
+  assert.deepEqual(claude.dropped, ['hooks', 'permissionMode', 'claude-mcpServers']);
+  const { name, model, skills, extra, prompt } = claude.settings;
+  assert.deepEqual([name, model, skills, extra, prompt], ['qa', 'haiku', ['tidy'], 'maxTurns: 5', 'Test it.']);
+  const copilot = read('dev.agent.md', '---\ndescription: Builds\nmodel: gpt-x\n---\nBuild it.\n').settings;
+  assert.deepEqual([copilot.name, copilot.by], ['dev', { agent: 'copilot', model: 'gpt-x', effort: '' }]);
+  const codex = read('look.toml', 'name = "look"\ndescription = "Looks"\ndeveloper_instructions = "Only look."\n').settings;
+  assert.deepEqual([codex.name, codex.by?.agent, codex.prompt], ['look', 'codex', 'Only look.']);
+  // A copy that was made from another one is one of its own here.
+  assert.doesNotMatch(JSON.stringify(read('b.md', '---\n# antiphon-copy /x/a.md 0123456789ab\nname: b\ndescription: B\n---\nx\n')), /antiphon-copy/);
+  assert.throws(() => read('README.md', '# Hello\n'), /not a sub-agent/);
 });

@@ -7,6 +7,7 @@ import { installedPlugins } from '../agents/claude/plugins';
 import type { HubContext } from '../hub/context';
 import type { Handlers } from '../hub/messages';
 import type { Draft, WorkflowsApi } from './api';
+import { allPlaces, cleanPlace, keepPlace } from './askPlaces';
 import { workflowRequest } from './helper';
 import { importPackage, packWorkflow, readPackage, viewPackage, writePackage, type Package } from './package';
 import { listReady, readReady } from './ready';
@@ -39,9 +40,11 @@ export function workflowsHandlers(ctx: HubContext, home = os.homedir()): Handler
     'workflows.keepDrafts': ({ drafts }) => ctx.remember(DRAFTS, drafts),
     'workflows.save': (p) => {
       const saved = saveWorkflow(places(), p);
+      keepPlace(ctx, saved.name, cleanPlace(p.ask), p.file && path.basename(p.file, '.md'));
       changed();
       return saved;
     },
+    'workflows.asking': async () => ({ slack: (await ctx.slack.account())?.team, places: allPlaces(ctx) }),
     'workflows.export': async ({ file }) => {
       const w = ownWorkflow(places(), file);
       const [to] = (await vscode.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, title: `Export ${w.name}`, openLabel: 'Export here' })) ?? [];
@@ -73,6 +76,7 @@ export function workflowsHandlers(ctx: HubContext, home = os.homedir()): Handler
       if (!read) throw new Error('choose the workflow again');
       const saved = importPackage(places(), read, p);
       read = undefined;
+      keepPlace(ctx, saved.name, undefined); // of one that had this name before
       changed();
       ctx.changed('agents');
       return saved;
@@ -86,6 +90,7 @@ export function workflowsHandlers(ctx: HubContext, home = os.homedir()): Handler
     'workflows.delete': async ({ file }) => {
       const found = ownWorkflow(places(), file);
       await vscode.workspace.fs.delete(vscode.Uri.file(found.file), { useTrash: true });
+      keepPlace(ctx, found.name, undefined);
       changed();
       return true;
     },

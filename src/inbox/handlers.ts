@@ -31,6 +31,7 @@ export function inboxHandlers(ctx: HubContext): Handlers<InboxApi> {
       ctx.changed('inbox');
     },
     'slack.channels': () => ctx.slack.channels(),
+    'slack.members': ({ channel }) => ctx.slack.members(channel),
     'inbox.start': async ({ id, workflow, where }) => {
       await inbox().start(id, workflow, where);
       ctx.remember(LAST_PLACE, where);

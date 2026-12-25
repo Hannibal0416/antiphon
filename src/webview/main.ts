@@ -113,5 +113,17 @@ function show(ev: PanelEvent): void {
 
 window.addEventListener('message', (e: MessageEvent<PanelEvent>) => show(e.data));
 window.addEventListener('focus', () => post({ type: 'focus' }));
+
+/** Esc twice goes back to an earlier message, as in Claude Code. */
+const TWICE_MS = 800;
+let escapedAt = -Infinity;
+window.addEventListener('keydown', (e) => {
+  if (e.repeat) return;
+  // One that closes a menu or a window, or ends Chinese/Japanese input, was meant for that.
+  const counts = e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && !document.querySelector('dialog[open]');
+  const twice = counts && e.timeStamp - escapedAt < TWICE_MS;
+  escapedAt = counts && !twice ? e.timeStamp : -Infinity;
+  if (twice && ui.meta.agent.can.rewind) post({ type: 'rewind' });
+});
 post({ type: 'ready' });
 if (document.body.classList.contains('tab')) input.focus();

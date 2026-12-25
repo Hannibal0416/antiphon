@@ -15,7 +15,7 @@ import { otherSettings, setOtherSettings } from './settingsText';
 import { IGNORED_IN_PLUGINS } from './fields';
 import { runsWith } from '../agents/common/abilities';
 import type { EffortSetting } from '../types';
-import type { AgentInfo, AgentsApi, AgentSettings } from './api';
+import type { AgentInfo, AgentsApi, AgentSettings, ReadAgent } from './api';
 import { RUNS_WITH as BY } from '../agents/common/files';
 import { agentFolders, closed, fileName, fits, homeOf, opened, stemOf, type AgentFolder } from './homes';
 import { COPY_MARK, filesIn, type Own, type Places } from './places';
@@ -73,6 +73,28 @@ export function agentText(places: Places, file: string): string | undefined {
   const text = readRaw(file);
   const folder = agentFolders(places).find((f) => inside(f.dir, file));
   return text === undefined || !folder ? text : opened(text, folder, file).text;
+}
+
+const MAX_BYTES = 500_000;
+
+/** One from anywhere, which may come from anyone: without what runs by itself, gives more rights or may hold a key. */
+export function readAgentFile(file: string): Omit<ReadAgent, 'missing'> {
+  if (fs.statSync(file).size > MAX_BYTES) throw new Error('the file is too large');
+  const raw = readRaw(file)?.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+  if (raw === undefined) throw new Error("the file can't be read as text");
+  const { text, locked } = opened(raw.replace(COPY_MARK, ''), folderLike(file, raw), file);
+  const f = parseFrontmatter(text);
+  if (!f.entries.some((e) => e.key)) throw new Error('this is not a sub-agent: its settings, such as name and description, are missing at the top');
+  const risky = f.entries.flatMap(({ key }) => (key && IGNORED_IN_PLUGINS.includes(key.replace(/^claude-/, '')) ? [key] : []));
+  f.entries = f.entries.filter((e) => !e.key || !risky.includes(e.key));
+  return { settings: settingsOf(f, stemOf(file)), dropped: [...risky, ...(locked ? ['settings that only its own agent knows'] : [])] };
+}
+
+/** Its name, its place or a setting says whose format it has. */
+function folderLike(file: string, raw: string): AgentFolder {
+  const agent = file.endsWith('.toml') ? 'codex' : file.endsWith('.agent.md') ? 'copilot' : /\/\.gemini\/config\/agents\//.test(file) ? 'antigravity' : undefined;
+  const shared = !agent && byOf(parseFrontmatter(raw))?.agent === 'antigravity';
+  return { dir: path.dirname(file), source: 'project', shared, ...(agent && { agent }) };
 }
 
 /** Where a new one goes, and how to write it there. */

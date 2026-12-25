@@ -1,4 +1,4 @@
-import type { Connector, Item, SlackChannel } from './api';
+import type { Connector, Item, SlackChannel, SlackMember } from './api';
 import type { Source } from './github';
 
 const PAGE = 200;
@@ -6,6 +6,8 @@ const MAX_PAGES = 5;
 const MAX_BACKLOG = 20;
 const MAX_TEXT = 8000;
 const MAX_TITLE = 100;
+const MAX_MEMBERS = 100;
+const AT_ONCE = 10;
 /** Messages of people and of apps, such as alerts. The others say that someone joined, and the like. */
 const KINDS = [undefined, 'bot_message', 'file_share', 'thread_broadcast'];
 
@@ -31,10 +33,10 @@ export interface SlackAccount {
   url: string;
 }
 
-/** Opens Slack's page for a new app, with only the rights that are needed: to read, and to post answers. */
+/** Opens Slack's page for a new app, with only the rights that are needed: to read, and to post answers and questions. */
 export function newAppUrl(): string {
   const manifest = {
-    display_information: { name: 'Antiphon Inbox', description: 'Brings messages of chosen channels to the Antiphon inbox, and posts the answers that its user approves.' },
+    display_information: { name: 'Antiphon Inbox', description: 'Brings messages of chosen channels to the Antiphon inbox, and posts the answers that its user approves and the questions of their workflows.' },
     features: { bot_user: { display_name: 'Antiphon Inbox', always_online: false } },
     oauth_config: { scopes: { bot: ['channels:history', 'channels:read', 'groups:history', 'groups:read', 'users:read', 'chat:write'] } },
     settings: { org_deploy_enabled: false, socket_mode_enabled: false, token_rotation_enabled: false },
@@ -42,13 +44,18 @@ export function newAppUrl(): string {
   return `https://api.slack.com/apps?new_app=1&manifest_json=${encodeURIComponent(JSON.stringify(manifest))}`;
 }
 
+/** It may have been posted, so it must not be tried again by itself. */
+export class MaybePosted extends Error {}
+
 interface Person {
   name: string;
+  /** Theirs alone, unlike the name. */
+  handle: string;
   /** The workspace that they are a full member of. */
   team: string;
 }
 
-/** Slack's web API. Everything only reads, except `reply`. */
+/** Slack's web API. Everything only reads, except `post` and `reply`. */
 export class Slack {
   private readonly people = new Map<string, Person>();
 
@@ -96,6 +103,7 @@ export class Slack {
     const u = r?.user;
     const person: Person = {
       name: String(u?.profile?.display_name || u?.real_name || u?.name || id),
+      handle: String(u?.name ?? id),
       // Guests, apps and people of other companies in a shared channel have none.
       team: u && !u.is_bot && !u.is_restricted && !u.is_ultra_restricted && !u.is_stranger ? String(u.team_id ?? '') : '',
     };
@@ -103,14 +111,42 @@ export class Slack {
     return person;
   }
 
+  /** People of the workspace who are in the channel, without guests and apps. Only the first of a big one. */
+  async members(channel: string): Promise<SlackMember[]> {
+    const { members = [] } = await this.call('conversations.members', { channel, limit: String(MAX_MEMBERS) });
+    const found: SlackMember[] = [];
+    for (let i = 0; i < members.length; i += AT_ONCE) {
+      const ids: string[] = members.slice(i, i + AT_ONCE).map(String);
+      const people = await Promise.all(ids.map((id) => this.person(id)));
+      people.forEach((p, k) => p.team && found.push({ id: ids[k], name: p.name === p.handle ? p.name : `${p.name} (${p.handle})` }));
+    }
+    return found.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** What this person wrote first in the thread after a message. Nothing that an app wrote for them. */
+  async replyBy(person: string, channel: string, thread: string, after: string): Promise<string | undefined> {
+    const r = await this.call('conversations.replies', { channel, ts: thread, oldest: after, limit: String(PAGE) });
+    const m = (r.messages ?? []).find((x: any) => x.user === person && !x.bot_id && !x.app_id && (!x.subtype || x.subtype === 'thread_broadcast') && Number(x.ts) > Number(after) && x.text?.trim());
+    return m && readable(String(m.text), new Map()).trim().slice(0, MAX_TEXT);
+  }
+
   /** Posts in the thread of a message, exactly this text. */
   async reply(channel: string, thread: string, text: string): Promise<void> {
+    await this.send(channel, escaped(text), thread);
+  }
+
+  /** Posts a text with Markdown, and says which message it is. `to` is notified, and nobody else. */
+  async post(channel: string, text: string, { thread, to }: { thread?: string; to?: string } = {}): Promise<string> {
+    const marked = escaped(text).replace(/^#{1,6} +(.+)$/gm, (_, title: string) => `*${title.replace(/\*\*/g, '')}*`).replace(/\*\*(\S(?:.*?\S)?)\*\*/g, '*$1*');
+    return this.send(channel, `${to ? `<@${to}> ` : ''}${marked}`, thread);
+  }
+
+  private async send(channel: string, text: string, thread = ''): Promise<string> {
     // Reading first shows whether Slack can be reached, and which way: a post must not be tried twice.
     await this.call('auth.test', {});
-    // Otherwise something like <!channel> would call everyone.
-    const plain = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const lost = 'It is not clear whether Slack got it. Look in the thread before you send it again.';
-    await this.call('chat.postMessage', { channel, thread_ts: thread, text: plain, unfurl_links: 'false', unfurl_media: 'false' }, { unreachable: lost, missing_scope: MAY_NOT_POST });
+    const sent = await this.call('chat.postMessage', { channel, thread_ts: thread, text, unfurl_links: 'false', unfurl_media: 'false' }, { unreachable: lost, missing_scope: MAY_NOT_POST });
+    return String(sent.ts ?? '');
   }
 
   private async call(method: string, params: Record<string, string>, problems: Record<string, string> = {}): Promise<any> {
@@ -119,11 +155,11 @@ export class Slack {
     try {
       r = await this.get(`https://slack.com/api/${method}`, { method: 'POST', headers: { authorization: `Bearer ${this.token}` }, body, redirect: 'error', signal: AbortSignal.timeout(20_000) });
     } catch {
-      throw new Error(problems.unreachable ?? 'Slack can not be reached.');
+      throw problems.unreachable ? new MaybePosted(problems.unreachable) : new Error('Slack can not be reached.');
     }
     if (r.status === 429) throw new Error(problems.unreachable ? 'Slack asks to wait a little. Send it again in a minute.' : 'Slack asks to wait a little. The next check tries again.');
     const answer: any = await r.json().catch(() => undefined);
-    if (!answer && problems.unreachable) throw new Error(problems.unreachable);
+    if (!answer && problems.unreachable) throw new MaybePosted(problems.unreachable);
     if (!answer?.ok) throw new Error(problems[answer?.error] ?? PROBLEMS[answer?.error] ?? `Slack answered: ${answer?.error ?? r.status}`);
     return answer;
   }
@@ -180,6 +216,9 @@ export function placeOf({ key, thread }: Item): { channel: string; thread: strin
   const [channel, ts] = key.split(' ');
   return { channel, thread: thread ?? ts };
 }
+
+/** Otherwise something like <!channel> would call everyone. */
+const escaped = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** Apps often put what they say in attachments. */
 const textOf = (m: any): string => [m.text, ...(m.attachments ?? []).map((a: any) => a.text || a.fallback)].filter(Boolean).join('\n');

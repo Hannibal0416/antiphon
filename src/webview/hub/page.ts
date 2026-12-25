@@ -9,6 +9,8 @@ export interface Page {
   about?: string;
   /** The main button, on the right of the title. */
   add?: { label: string; run(): void };
+  /** What else the page can do, in front of that button. The list on the left is only for things to open. */
+  actions?: { key: string; label: string; run(): void }[];
   /** Builds the page inside `root`; called once, when it is first shown. */
   open(root: HTMLElement): void;
   /** Shows one thing on it, after it was opened. Its data may not be there yet. */

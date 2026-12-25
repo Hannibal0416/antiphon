@@ -2,15 +2,18 @@
 
 ## 0.0.2 (beta)
 
-- **Ready-made workflows:** build a feature from a spec that you approve, fix a bug, review a change, or refactor safely. They are on the **Workflows** page, need no plugin, and work with any agent. Add one and change it as you like. They bring three skills, for tests, for finding the cause of a bug, and for design.
+- **Ready-made workflows:** brainstorm what to build next, build a feature from a spec that you approve with several developers at the same time, fix a bug, review a change, or refactor safely. They are on the **Workflows** page, need no plugin, and work with any agent. Add one and change it as you like. They bring three skills, for tests, for finding the cause of a bug, and for design.
 - **Auto:** choose it with the people icon, and the agent suggests the workflow that fits each request, asks you first, and leads it for that request only.
+- **Answer a workflow from Slack:** choose a channel when you edit a workflow. If you don't answer a question or an approval in VS Code within a minute, you are asked there, and your reply in the thread lets the work go on. Only the person you choose can answer, and permissions are still only given in VS Code.
 - **A report for each run:** a completed run opens with what to look at first, the result, the checks, and who worked on each step and for how long. Steps, agents, plan and files each have a tab of their own, and the files include those that agents wrote with a command.
+- **Esc twice to rewind:** press it in the chat to go back to an earlier message, as in Claude Code.
 - **New messages while you read further up:** the chat has a button that leads to the latest message, with a dot if something new came. It also no longer stops following when a question or a longer text of yours takes room.
 - **Fixed:** the reports of Claude's sub-agents were missing under **Runs** and in the agent map with newer versions of Claude Code. Links to files in the replies of Antigravity open now.
 - **Ready-made assistants:** one shows newcomers around, one says what a change would affect, one remembers decisions, one answers questions about the product in plain words, one keeps what you want remembered, and one says how your workflow runs are doing. They are in the list on the **Assistants** page.
 - **The chat asks your assistants:** when one fits what you ask or say, the agent asks it by itself and tells you who answered. You can switch this off under **Preferences**.
 - **Assistants can do more:** tell one what to change or forget in its memory, and let one see the workflow runs of the project.
 - **Export and import assistants:** take an assistant to another project or share it. Its memory only goes along if you say so.
+- **Import sub-agents:** bring in the file of a sub-agent, in the format of any of the agents, and read it before it is saved. **Import…** is now at the top of its page, also for workflows and assistants, next to the button for a new one.
 - **Shared workflows bring their skills:** **Export…** and **Import…** now include the skills that the agents use, without hooks, permissions or scripts.
 
 ## 0.0.1 (beta)

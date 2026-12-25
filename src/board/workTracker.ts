@@ -101,6 +101,11 @@ export class WorkTracker implements BoardTools {
     return this.job?.run;
   }
 
+  /** Whose lead talks to the user now, also before its work has begun. */
+  get workflow(): string | undefined {
+    return this.request?.team.name;
+  }
+
   // ---- what happens in the conversation
 
   /** The user sent a message. No team: a regular chat, or a workflow that isn't tracked. */

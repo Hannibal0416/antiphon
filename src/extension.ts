@@ -30,6 +30,7 @@ import { slackFetch } from './inbox/slackFetch';
 import { SlackSignIn } from './inbox/slackSignIn';
 import { InboxStore } from './inbox/store';
 import { WatchStatus } from './inbox/watch';
+import { placeFor } from './workflows/askPlaces';
 import { listWorkflows } from './workflows/store';
 import { takeOver } from './oldName';
 import type { Chat } from './panel/chat';
@@ -38,6 +39,7 @@ import type { PanelEvent } from './panel/messages';
 import { sideMenu } from './panel/sideMenu';
 import type { VoiceState } from './types';
 import type { Run, Where } from './runs/api';
+import { AskInSlack } from './runs/askInSlack';
 import { Background } from './runs/background';
 import { Copies } from './runs/copies';
 import { changedSince, lookBefore } from './runs/changes';
@@ -205,6 +207,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   const slackLog = (text: string) => output.appendLine(`[slack] ${new Date().toLocaleTimeString()} ${text}`);
   const reachSlack = slackFetch(slackLog);
   const slack = new SlackSignIn(context.secrets, slackLog, { get: reachSlack });
+  const askInSlack = new AskInSlack({
+    place: (workflow) => placeFor({ recall: (key) => context.workspaceState.get(key) }, workflow),
+    slack: () => slack.api(),
+    problem: (text) => {
+      slackLog(text);
+      void vscode.window.showWarningMessage(text);
+    },
+  });
   /** The one the user talks to, unless it can't be used. */
   const usable = () => signedIn.ids.find((x) => x === talkingTo().id) ?? signedIn.ids[0] ?? (talkingTo().id as AgentId);
   /** Who does what comes from connectors. The one the user chose for that is never replaced: another one would get the project's content. */
@@ -378,7 +388,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     recall: (key) => context.workspaceState.get(key),
   });
   share.refresh();
-  context.subscriptions.push(all, all.register(), all.restoreTabs(), sideMenu(() => hub.reveal()), share, review, hub, watching, runs.watch(runsChanged), { dispose: () => clearInterval(ticking) }, { dispose: () => background?.dispose() });
+  context.subscriptions.push(all, all.register(), all.restoreTabs(), sideMenu(() => hub.reveal()), share, review, hub, watching, runs.watch(runsChanged), { dispose: () => clearInterval(ticking) }, { dispose: () => background?.dispose() }, askInSlack);
 
   /** The list of runs, and the agent map in the chat. */
   function runsChanged(): void {
@@ -429,6 +439,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     c.workflow = (command) => teams().command(command);
     // Without an open folder there is no project, so no board either.
     c.boardFolder = () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    askInSlack.follow(c);
     return c;
   }
 
