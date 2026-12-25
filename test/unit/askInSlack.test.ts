@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { MaybePosted, Slack } from '../../src/inbox/slack';
 import { AskInSlack } from '../../src/runs/askInSlack';
-import type { AskPlace, SavedWorkflow } from '../../src/workflows/api';
-import { allPlaces, cleanPlace, keepPlace, placeFor } from '../../src/workflows/askPlaces';
+import type { AskChoice, AskPlace, SavedWorkflow } from '../../src/workflows/api';
+import { allPlaces, ASK_PROJECT, cleanChoice, cleanPlace, keepPlace, placeFor } from '../../src/workflows/askPlaces';
 import { fakeConversation, tick } from '../helpers/conversation';
 import { openHub } from '../helpers/hub';
 import { TEMPLATES } from '../helpers/templates';
@@ -185,15 +185,27 @@ test('the channel is kept by the name of the workflow, outside its file', () => 
   keepPlace(m, 'two', undefined);
   assert.deepEqual(allPlaces(m), {});
   assert.deepEqual([cleanPlace({ ...PLACE, person: '' }), cleanPlace({ ...PLACE, channel: '<!channel>' })], [undefined, undefined]);
+
+  const other = { ...PLACE, channel: 'C2', name: 'specs' };
+  keepPlace(m, 'quiet', cleanChoice('off'));
+  keepPlace(m, 'own', cleanChoice(other));
+  assert.deepEqual([placeFor(m, '/any'), placeFor(m, '/quiet')], [undefined, undefined], 'nothing is asked in Slack until the user wants it');
+  m.remember(ASK_PROJECT, PLACE);
+  assert.deepEqual([placeFor(m, '/any'), placeFor(m, '/own'), placeFor(m, '/quiet')], [PLACE, other, undefined], 'the workflow counts more than the project');
+  keepPlace(m, 'quiet', undefined);
+  assert.deepEqual(placeFor(m, '/quiet'), PLACE);
+  m.remember(ASK_PROJECT, undefined);
+  assert.deepEqual([placeFor(m, '/any'), placeFor(m, '/own')], [undefined, other]);
 });
 
 test('the editor chooses the channel and who answers, and saves both', async (t) => {
   let files: SavedWorkflow[] = [{ ...structuredClone(TEMPLATES[1].workflow), name: 'one', file: '/p/one.md', source: 'project', editedByHand: false }];
-  const state = { slack: undefined as string | undefined, places: {} as Record<string, AskPlace> };
+  const state = { slack: undefined as string | undefined, project: undefined as AskPlace | undefined, places: {} as Record<string, NonNullable<AskChoice>> };
   const p = await openHub('workflows', {
     'accounts.signedIn': () => [], 'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }), 'workflows.list': () => ({ workflows: files, projectDir: '', userDir: '' }),
     'workflows.keepDrafts': () => {}, 'workflows.teamSettings': () => [], 'workflows.ready': () => [], 'workflows.teamTrack': () => true, 'runs.list': () => [],
-    'workflows.asking': () => state,
+    'workflows.asking': () => structuredClone(state),
+    'workflows.askProject': ({ ask }) => void (state.project = ask),
     'slack.channels': () => [{ id: 'C1', name: 'builds' }], 'slack.members': () => [{ id: 'U1', name: 'Kim' }],
     'workflows.save': ({ workflow, ask }) => {
       if (ask) state.places[workflow.name] = ask;
@@ -206,36 +218,65 @@ test('the editor chooses the channel and who answers, and saves both', async (t)
     assert.deepEqual(p.errors, []);
     p.close();
   });
-  await p.settle(10);
+  await p.settle(60); // a save takes several calls
   p.$('.main .template').click();
   p.button('Edit').click();
   assert.equal(p.$('[data-key=ask]').disabled, true);
   assert.match(p.text('.askInSlack'), /Slack is not connected/);
   state.slack = 'Acme';
   p.post({ type: 'changed', topic: 'inbox' });
-  await p.settle(10);
+  await p.settle(60);
   assert.equal(p.calls.some((c) => c.name.startsWith('slack.')), false, 'Slack is only asked once somebody wants this');
-  p.$('[data-key=ask]').click();
-  await p.settle(10);
+  p.fill('[data-key=ask]', 'own');
+  await p.settle(60);
   p.button('Save').click();
   assert.match(p.text('.note.error'), /Choose the Slack channel/);
   p.fill('[data-key="ask.channel"]', 'C1');
-  await p.settle(10);
+  await p.settle(60);
   p.button('Save').click();
   assert.match(p.text('.note.error'), /Choose who answers/);
   p.fill('[data-key="ask.person"]', 'U1');
   p.button('Save').click();
-  await p.settle(10);
+  await p.settle(60);
   const saves = () => p.calls.filter((c) => c.name === 'workflows.save').map((c) => c.args[0].ask);
   assert.deepEqual(saves(), [PLACE]);
   assert.equal(p.$('.page-workflows').classList.contains('building'), false);
   assert.match(p.text('.main'), /Asks Kim in #builds on Slack/);
   p.button('Edit').click();
   assert.equal(p.$('[data-key="ask.person"]').value, 'U1');
-  p.$('[data-key=ask]').click();
+  p.fill('[data-key=ask]', '');
   assert.match(p.text('.status'), /Not saved/);
   p.button('Save').click();
-  await p.settle(10);
+  await p.settle(60);
   assert.deepEqual(saves(), [PLACE, undefined]);
   assert.doesNotMatch(p.text('.main'), /Asks Kim/);
+
+  // The same for all workflows of the project.
+  p.button('Questions in Slack').click();
+  p.$('[data-key="ask.project"]').click();
+  p.fill('[data-key="ask.channel"]', 'C1');
+  p.button('Save').click();
+  assert.match(p.text('.note.error'), /Choose who answers/);
+  assert.equal(state.project, undefined);
+  p.fill('[data-key="ask.person"]', 'U1');
+  p.button('Save').click();
+  await p.settle(60);
+  assert.deepEqual(state.project, PLACE);
+  assert.doesNotMatch(p.text('.main'), /Not saved|choice of their own/);
+  p.button('All workflows').click();
+  p.$('.main .template').click();
+  assert.match(p.text('.main'), /Asks Kim in #builds on Slack.*All workflows of this project do/);
+  p.button('Edit').click();
+  assert.match(p.text('.askInSlack'), /Yes, as in the whole project: Kim in #builds/);
+  assert.equal(p.$('[data-key="ask.channel"]'), null);
+  p.fill('[data-key=ask]', 'off');
+  p.button('Save').click();
+  await p.settle(60);
+  assert.deepEqual(saves().at(-1), 'off');
+  assert.match(p.text('.main'), /Never asks in Slack/);
+  p.button('Questions in Slack').click();
+  assert.match(p.text('.main'), /choice of their own.*\/one: not in Slack/);
+  p.$('[data-key="ask.project"]').click();
+  p.button('Cancel').click();
+  assert.equal(p.$('[data-key="ask.project"]').checked, true);
 });
