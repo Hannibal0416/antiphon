@@ -34,7 +34,7 @@ Your agent gets a picture with each message if something has changed, not a vide
 - **Show it what you mean:** the open file, your selection, pictures and screenshots, or [your screen](#share-your-screen).
 - **Several chats at once,** as tabs in the editor.
 - **Teams of agents:** workflows whose steps are done by different agents, on a board and an agent map.
-- **Work from outside:** new GitHub issues and messages from Slack, Discord or Telegram arrive in an inbox, and your assistants can answer questions there. No answer is posted without your approval. If you like, a workflow asks you in Slack, Discord or Telegram and goes on with your reply.
+- **Work from outside:** new GitHub issues and messages from Slack, Discord or Telegram arrive in an inbox, and your assistants can answer questions there. No answer is posted without your approval. If you like, a workflow asks you in Slack, Discord or Telegram and goes on with your reply. In Telegram, you can both use voice messages.
 
 ## Get started
 

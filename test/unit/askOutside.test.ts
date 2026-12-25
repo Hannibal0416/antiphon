@@ -17,7 +17,7 @@ function start(t: TestContext, waits = { after: 30, settled: 10, every: 10 }) {
   const f = fakeConversation();
   const { conversation: c } = f;
   const inside = c as any;
-  const s = { place: PLACE as AskPlace | undefined, posts: [] as { text: string; thread?: string; to?: string; ts: string }[], replies: [] as { user: string; ts: number; text: string }[], problems: [] as string[], looks: 0, fail: undefined as Error | undefined };
+  const s = { place: PLACE as AskPlace | undefined, posts: [] as { text: string; thread?: string; to?: string; aloud?: string; ts: string }[], replies: [] as { user: string; ts: number; text: string; spoken?: boolean; problem?: string }[], problems: [] as string[], looks: 0, fail: undefined as Error | undefined };
   let now = 100;
   const asking = new AskOutside({
     waits,
@@ -28,14 +28,14 @@ function start(t: TestContext, waits = { after: 30, settled: 10, every: 10 }) {
         s.posts.push({ text, ...o, ts: String(++now) });
         return String(now);
       },
-      replyBy: async (person, _channel, _thread, after) => (s.looks++, s.replies.find((r) => r.user === person && r.ts > Number(after))?.text),
+      replyBy: async (person, _channel, _thread, after) => (s.looks++, s.replies.find((r) => r.user === person && r.ts > Number(after))),
     }),
     problem: (text) => s.problems.push(text),
   });
   asking.follow(c);
   t.after(() => asking.dispose());
   inside.tracker.requested('Add a login', TRACK, true);
-  const reply = (text: string, user = 'U1') => void s.replies.push({ user, ts: ++now, text });
+  const reply = (text: string, user = 'U1', more = {}) => void s.replies.push({ user, ts: ++now, text, ...more });
   return { ...f, c, inside, s, asking, reply };
 }
 
@@ -151,6 +151,56 @@ test('a conversation that is closed asks no more', async (t) => {
   assert.deepEqual(f.s.posts, []);
 });
 
+test('what was heard only counts once the user confirms it, and typed answers as before', async (t) => {
+  const f = start(t);
+  f.s.place = { ...PLACE, on: 'telegram', aloud: true };
+  const posted = () => f.s.posts.at(-1)!;
+  const says = async (text: string, more: object = { spoken: true }) => {
+    f.reply(text, 'U1', more);
+    await tick(40);
+  };
+  f.c.emit('assistantText', `${'Long story. '.repeat(100)}The end.`);
+  const first = f.questions(1);
+  await tick(50);
+  assert.match(posted().aloud!, /^build\.\nThe start is in the text\.\nLong story\..*The end\.\n\nQ0 Option 1: Red\. Option 2: Blue\.$/s);
+  assert.ok(posted().aloud!.length < 800);
+  await says('Two.');
+  assert.equal(posted().text, 'I heard: “Two.”, which is **Blue**. Is that right?\n\nReply to this message with yes, or answer again.');
+  assert.equal(posted().aloud, 'I heard: Two., which is **Blue**. Is that right?');
+  await says('No.');
+  assert.match(posted().text, /^\*\*Q0\*\*/, 'asked again');
+  await says('', { spoken: true, problem: 'no sox' });
+  assert.match(posted().text, /^I could not understand that/);
+  assert.match(f.s.problems.at(-1)!, /no sox/);
+  await says('One.');
+  await says('Two.');
+  assert.match(posted().text, /“Two\.”, which is \*\*Blue/, 'another answer has to be confirmed too');
+  assert.equal(first.done, undefined);
+  await says('Yes.');
+  assert.deepEqual([first.answers, posted().text, posted().aloud], [{ Q0: 'Blue' }, 'Got it: Blue', undefined]);
+
+  const second = f.questions(1);
+  await tick(50);
+  await says('Say it again.');
+  assert.match(posted().text, /^\*\*Q0\*\*/);
+  await says('two');
+  await says('red', {});
+  assert.deepEqual(second.answers, { Q0: 'Red' }, 'a written one needs no yes');
+});
+
+test('a word that is one of the options is an answer, and does not confirm another one', async (t) => {
+  const f = start(t);
+  const result = f.questions(1);
+  const asked = f.asked()! as any;
+  asked.options = [{ label: 'Left' }, { label: 'Right' }];
+  await tick(50);
+  f.reply('left', 'U1', { spoken: true });
+  await tick(40);
+  f.reply('right');
+  await tick(40);
+  assert.deepEqual(result.answers, { Q0: 'Right' });
+});
+
 test('Slack: posts notify one person, and only a reply that they wrote themselves is read', async () => {
   const asked: { method: string; body: Record<string, string> }[] = [];
   let messages: unknown[] = [];
@@ -171,7 +221,7 @@ test('Slack: posts notify one person, and only a reply that they wrote themselve
     { user: 'U1', ts: '5.0', text: 'too early' }, { user: 'U2', ts: '5.2', text: 'not theirs' }, { user: 'U1', bot_id: 'B1', ts: '5.3', text: 'an app' },
     { user: 'U1', ts: '5.4', text: 'yes &amp; <https://a.b|a link>' }, { user: 'U1', ts: '5.5', text: 'later' },
   ];
-  assert.equal(await slack.replyBy('U1', 'C1', '1.1', '5.1'), 'yes & a link (https://a.b)');
+  assert.deepEqual(await slack.replyBy('U1', 'C1', '1.1', '5.1'), { text: 'yes & a link (https://a.b)' });
   messages = messages.slice(0, 3);
   assert.equal(await slack.replyBy('U1', 'C1', '1.1', '5.1'), undefined);
   assert.deepEqual(await slack.members('C1'), [{ id: 'U1', name: 'Kim (U1-name)' }], 'no guests, apps or strangers');
@@ -282,4 +332,29 @@ test('the editor chooses the channel and who answers, and saves both', async (t)
   p.$('[data-key="ask.project"]').click();
   p.button('Cancel').click();
   assert.equal(p.$('[data-key="ask.project"]').checked, true);
+
+  // Voice is a choice only where Antiphon can speak.
+  p.button('All workflows').click();
+  p.$('.main .template').click();
+  p.button('Edit').click();
+  p.fill('[data-key=ask]', 'own');
+  assert.equal(p.$('[data-key="ask.aloud"]'), null);
+  state.connected.telegram = '@my_bot';
+  p.post({ type: 'changed', topic: 'inbox' });
+  await p.settle(60);
+  p.fill('[data-key="ask.on"]', 'telegram');
+  await p.settle(60);
+  p.fill('[data-key="ask.channel"]', 'C1');
+  await p.settle(60);
+  p.fill('[data-key="ask.person"]', 'U1');
+  assert.equal(p.$('[data-key="ask.aloud"]').value, '');
+  p.button('Save').click();
+  await p.settle(60);
+  p.button('Edit').click();
+  p.fill('[data-key="ask.aloud"]', 'voice');
+  assert.match(p.text('.status'), /Not saved/, 'it is a change by itself');
+  p.button('Save').click();
+  await p.settle(60);
+  assert.deepEqual(saves().slice(-2), [{ ...PLACE, on: 'telegram' }, { ...PLACE, on: 'telegram', aloud: true }]);
+  assert.match(p.text('.main'), /on Telegram, with voice and text, when/);
 });

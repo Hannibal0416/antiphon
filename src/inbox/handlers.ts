@@ -26,7 +26,7 @@ export function inboxHandlers(ctx: HubContext): Handlers<InboxApi> {
       ctx.remember(LAST_PLACE, where);
     },
     'inbox.draft': ({ id }) => inbox().draft(id),
-    'inbox.reply': ({ id, text, remember }) => inbox().reply(id, text, remember),
+    'inbox.reply': ({ id, text, remember, aloud }) => inbox().reply(id, text, remember, aloud === true),
     'inbox.noReply': ({ id }) => inbox().noReply(id),
     'inbox.ignore': ({ id }) => inbox().ignore(id),
     'inbox.sort': ({ id }) => inbox().sortAgain(id),

@@ -61,6 +61,8 @@ export interface AskPlace {
   name: string;
   person: string;
   personName: string;
+  /** Also as a voice message, where that is possible. */
+  aloud?: boolean;
 }
 
 /** What a workflow does about that: a place of its own, only in VS Code, or undefined for the place of the project, if there is one. */

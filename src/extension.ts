@@ -34,6 +34,7 @@ import { isDiscordPost, isSlackPost, isTelegramPost, reachFetch } from './messen
 import { SlackSignIn } from './messengers/slackSignIn';
 import { TelegramSignIn } from './messengers/telegramSignIn';
 import { InboxStore } from './inbox/store';
+import { clips } from './voice/clips';
 import { WatchStatus } from './inbox/watch';
 import { placeFor } from './workflows/askPlaces';
 import { listWorkflows } from './workflows/store';
@@ -214,7 +215,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   const logOf = (id: MessengerId | 'asking') => (text: string) => output.appendLine(`[${id}] ${new Date().toLocaleTimeString()} ${text}`);
   const slack = new SlackSignIn(context.secrets, logOf('slack'), { get: reachFetch(MESSENGERS.slack, isSlackPost, logOf('slack')) });
   const discord = new DiscordSignIn(context.secrets, logOf('discord'), { get: reachFetch(MESSENGERS.discord, isDiscordPost, logOf('discord')) });
-  const telegram = new TelegramSignIn(context.secrets, logOf('telegram'), { get: reachFetch(MESSENGERS.telegram, isTelegramPost, logOf('telegram')), dir: vscode.Uri.joinPath(context.globalStorageUri, 'telegram').fsPath });
+  const telegram = new TelegramSignIn(context.secrets, logOf('telegram'), { get: reachFetch(MESSENGERS.telegram, isTelegramPost, logOf('telegram')), dir: vscode.Uri.joinPath(context.globalStorageUri, 'telegram').fsPath, clips: clips(readConfig) });
   const messengers = { slack, discord, telegram };
   const askOutside = new AskOutside({
     place: (workflow) => placeFor({ recall: (key) => context.workspaceState.get(key) }, workflow),
@@ -264,9 +265,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
         new AssistantStore(folder).learn(name, notes);
         hub.changed('assistants');
       },
-      post: async (item, text) => {
+      post: async (item, text, aloud) => {
         const { channel, message } = placeOf(item);
-        await (await messengers[messengerOf(item.kind)!].api()).reply(channel, message, text);
+        await (await messengers[messengerOf(item.kind)!].api()).reply(channel, message, text, aloud);
       },
       ask: (question) => {
         const { agent, config, model } = forBackground();

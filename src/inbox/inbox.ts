@@ -40,7 +40,7 @@ export interface InboxHost {
   /** It remembers this from now on. */
   learn(assistant: string, notes: string[]): void;
   /** Posts an answer to a message, where that one is. */
-  post(item: Item, text: string): Promise<void>;
+  post(item: Item, text: string, aloud: boolean): Promise<void>;
   changed(): void;
   /** So many are waiting for the user now that weren't before. */
   news(count: number): void;
@@ -195,7 +195,7 @@ export class Inbox {
   }
 
   /** The user approved this text. It is marked first, so it is never posted twice by itself. */
-  async reply(id: string, text: string, remember: string[] = []): Promise<void> {
+  async reply(id: string, text: string, remember: string[] = [], aloud = false): Promise<void> {
     if (!text.trim()) throw new Error('write an answer first');
     let event!: InboxEvent;
     this.changeEvent(id, (e) => {
@@ -209,7 +209,7 @@ export class Inbox {
     });
     const { reply } = event;
     try {
-      await this.host.post(event, reply!.text);
+      await this.host.post(event, reply!.text, aloud);
     } catch (err) {
       const problem = errMessage(err);
       this.changeEvent(id, (e) => Object.assign(e.reply!, { sending: undefined, problem }));
@@ -337,6 +337,7 @@ export class Inbox {
       const c = connectors.find((x) => x.id === e.connector)!;
       const recent = (c.starts ?? []).filter((at) => this.now - at < DAY);
       if (!this.host.assistants().includes(assistant)) held = `There is no assistant called ${assistant} any more. Choose another one for this connector.`;
+      else if (!wanted && e.kind !== 'github' && !e.text.trim()) held = 'There is no text in it, such as only a picture, or a voice message that could not be understood.';
       // Two apps could go on answering each other.
       else if (!wanted && !e.trusted && (e.app || !(c.kind !== 'github' && c.anyone))) held = `${e.author} is not known to be on your team, so ${assistant} did not look at it. It does if you press Let ${assistant} Answer.`;
       else if (!wanted && recent.length >= MAX_ANSWERS) held = `${assistant} has answered ${MAX_ANSWERS} questions from here in 24 hours, which is the limit.`;

@@ -1,4 +1,5 @@
 import type * as vscode from 'vscode';
+import type { Clips } from '../voice/clips';
 import { MESSENGERS, type Account, type MessengerId } from './api';
 
 const KEYCHAIN = 'macOS may be asking for your password in another window, because VS Code keeps it in the Keychain';
@@ -9,6 +10,8 @@ export interface SignInOptions {
   get?: typeof fetch;
   /** Where one may keep something outside of the secret storage. */
   dir?: string;
+  /** For voice messages, where there are some. */
+  clips?: Clips;
 }
 
 /** The account of a messenger, for every project. The page passes a new token on, and never gets it back. */

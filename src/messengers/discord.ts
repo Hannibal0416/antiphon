@@ -1,4 +1,4 @@
-import { MaybePosted, partsOf, postParts, type Account, type Channel, type Message, type Messenger, type Person, type ReadOptions } from './api';
+import { MaybePosted, partsOf, postParts, type Account, type Channel, type Message, type Messenger, type Person, type ReadOptions, type Reply } from './api';
 
 export const NEW_APP = 'https://discord.com/developers/applications';
 const API = 'https://discord.com/api/v10';
@@ -154,11 +154,11 @@ export class Discord implements Messenger {
     return found.sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  async replyBy(person: string, _channel: string, thread: string, after: string): Promise<string | undefined> {
+  async replyBy(person: string, _channel: string, thread: string, after: string): Promise<Reply | undefined> {
     const all: any[] = await this.look(`/channels/${thread}/messages?after=${after}&limit=${PAGE}`);
     const theirs = all.reverse().filter((m) => String(m.author?.id) === person && !m.author.bot && !m.webhook_id && KINDS.includes(m.type));
     const m = theirs.find((x) => x.content?.trim());
-    if (m) return readable(m).trim().slice(0, MAX_TEXT);
+    if (m) return { text: readable(m).trim().slice(0, MAX_TEXT) };
     // The right to read was taken away since: they answered, and it looks as if they said nothing.
     if (theirs.some(isBare)) throw new Error(`Your reply on Discord arrives without its text. ${SWITCH_ON}`);
     return undefined;

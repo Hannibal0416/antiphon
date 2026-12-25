@@ -12,7 +12,7 @@ export class TelegramSignIn extends SignIn<TelegramAccount, Telegram> implements
   }
 
   protected open({ token }: TelegramAccount): Telegram {
-    return new Telegram(token, this.o.get, undefined, this.taken(token));
+    return new Telegram(token, this.o.get, undefined, this.taken(token), this.o.clips);
   }
 
   /** Its messages don't stay here without it. */

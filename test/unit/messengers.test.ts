@@ -8,7 +8,7 @@ import { MaybePosted, partsOf } from '../../src/messengers/api';
 import { Discord, inviteUrl } from '../../src/messengers/discord';
 import { DiscordSignIn } from '../../src/messengers/discordSignIn';
 import { messengersHandlers } from '../../src/messengers/handlers';
-import { isDiscordPost, reachFetch } from '../../src/messengers/reach';
+import { isDiscordPost, isTelegramPost, reachFetch } from '../../src/messengers/reach';
 import { TakenUpdates } from '../../src/messengers/taken';
 import { Telegram } from '../../src/messengers/telegram';
 import { TelegramSignIn } from '../../src/messengers/telegramSignIn';
@@ -27,7 +27,9 @@ const failing = (status: number, body: unknown) => ({ status, body });
 function web(base: string, answers: Record<string, unknown>) {
   const asked: Asked[] = [];
   const get = (async (url: string, o: any) => {
-    const a = { method: o.method, path: url.replace(base, ''), body: o.body && JSON.parse(o.body) };
+    // A form is read by the rules of the web, and not by ours.
+    const form = o.body instanceof Uint8Array && (await new Response(o.body, { headers: o.headers }).formData());
+    const a = { method: o.method, path: url.replace(base, ''), body: form ? Object.fromEntries(form) : o.body && JSON.parse(o.body) };
     asked.push(a);
     const found = answers[`${a.method} ${a.path}`] ?? answers[a.path];
     const answer: any = typeof found === 'function' ? (found as Answer)(a) : found;
@@ -92,7 +94,7 @@ test('Discord: only what this person wrote after the question counts', async () 
   all = [said('502', '14', 'not theirs'), said('503', '13', 'joined', { type: 7 }), said('504', '13', 'a bot', { author: { id: '13', bot: true } }), said('505', '13', '', { attachments: [{}] })];
   assert.equal(await reply(), undefined);
   all.push(said('506', '13', ' yes <@14> <:ok:77>', { type: 19, mentions: [{ id: '14', username: 'lee' }] }), said('507', '13', 'later'));
-  assert.equal(await reply(), 'yes @lee :ok:');
+  assert.deepEqual(await reply(), { text: 'yes @lee :ok:' });
   all = [said('506', '13', '')];
   await assert.rejects(reply(), /without its text.*Message Content Intent/);
 });
@@ -223,7 +225,7 @@ test('Telegram: only a reply to the question itself counts, as other workflows c
   ];
   assert.equal(await reply(), undefined);
   all.push(update({ ...to(6), text: ' 2 ' }));
-  assert.equal(await reply(), '2');
+  assert.deepEqual(await reply(), { text: '2' });
 });
 
 test('Telegram: what other windows may still need stays there, and two at a time take turns', async () => {
@@ -238,9 +240,9 @@ test('Telegram: what other windows may still need stays there, and two at a time
     },
   });
   const api = new Telegram(BOT, get, 1);
-  assert.equal(await api.replyBy('13', '13', '1', '129'), 'm129', 'the newest arrives although there are more than one page');
+  assert.deepEqual(await api.replyBy('13', '13', '1', '129'), { text: 'm129' }, 'the newest arrives although there are more than one page');
   assert.equal(from, 50, 'and the last ones are left');
-  assert.equal(await api.replyBy('13', '13', '1', '129'), 'm129');
+  assert.deepEqual(await api.replyBy('13', '13', '1', '129'), { text: 'm129' });
   assert.ok(asked.length < 6);
   conflicts = 99;
   await assert.rejects(api.channels(), /Another program/);
@@ -291,6 +293,112 @@ test('Telegram: messages of a chat come in, without Start and the replies to que
   await assert.rejects(read(), /does not see what is written in this group.*administrator/);
 });
 
+const SOUND = Uint8Array.from({ length: 256 }, (_, i) => i);
+/** Speaks and hears without a sound. */
+function fakeClips() {
+  const c = { spoken: [] as string[], heard: 0, says: 'Two.' as string | Error, sound: SOUND as Uint8Array | undefined | Error };
+  const or = <T>(x: T | Error): T => {
+    if (x instanceof Error) throw x;
+    return x;
+  };
+  return Object.assign(c, { speak: async (text: string) => (c.spoken.push(text), or(c.sound)), hear: async (sound: Uint8Array) => (c.heard++, assert.deepEqual(sound, SOUND), or(c.says)) });
+}
+
+test('Telegram: a question can be a voice message with its text, and is still asked without a voice', async () => {
+  let n = 5;
+  const all: unknown[] = [];
+  let voice: unknown = () => ({ message_id: ++n });
+  const w = telegram({ sendVoice: (a: Asked) => (typeof voice === 'function' ? voice(a) : voice), sendMessage: () => ({ message_id: ++n }), getUpdates: () => all });
+  const clips = fakeClips();
+  const api = new Telegram(BOT, w.get, undefined, undefined, clips);
+  assert.equal(await api.post('13', '**Go on** & on?', { to: '13', thread: '3', aloud: 'Go on?' }), '6');
+  const { voice: file, ...fields } = w.posts().at(-1)!.body;
+  assert.deepEqual(fields, { chat_id: '13', caption: '<b>Go on</b> &amp; on?', parse_mode: 'HTML', reply_parameters: '{"message_id":3,"allow_sending_without_reply":true}', reply_markup: '{"force_reply":true}' });
+  assert.deepEqual([clips.spoken, file.type, new Uint8Array(await file.arrayBuffer())], [['Go on?'], 'audio/mp4', SOUND]);
+
+  // Too long for below a voice message: a reply to any of them is the answer.
+  const id = await api.post('13', 'word '.repeat(900), { to: '13', aloud: 'Words.' });
+  const sent = w.posts().filter((p) => p.path.startsWith('/send')).slice(1);
+  assert.deepEqual(sent.map((p) => [p.path, !!p.body.caption, !!p.body.reply_markup]), [['/sendVoice', false, false], ['/sendMessage', false, false], ['/sendMessage', false, true]]);
+  assert.equal(id, '9');
+  all.push(update({ text: 'fine', reply_to_message: { message_id: 7 } }));
+  assert.deepEqual(await api.replyBy('13', '13', '3', id), { text: 'fine' });
+
+  const paths = () => w.posts().map((p) => p.path).filter((p) => p.startsWith('/send'));
+  clips.sound = new Error('no voice');
+  await api.post('13', 'Go on?', { to: '13', aloud: 'Go on?' });
+  assert.equal(paths().at(-1), '/sendMessage');
+  clips.sound = SOUND;
+  voice = failing(400, { ok: false, description: 'Bad Request: VOICE_MESSAGES_FORBIDDEN' });
+  await api.post('13', 'Go on?', { to: '13', aloud: 'Go on?' });
+  assert.deepEqual(paths().slice(-2), ['/sendVoice', '/sendMessage']);
+  voice = new Error('gone');
+  await assert.rejects(api.post('13', 'Go on?', { to: '13', aloud: 'Go on?' }), MaybePosted);
+  assert.equal(paths().at(-1), '/sendVoice', 'it could be there already');
+});
+
+test('Telegram: an answer with a voice is not sent without one, as the user chose it', async () => {
+  let n = 5;
+  const w = telegram({ sendVoice: () => ({ message_id: ++n }), sendMessage: () => ({ message_id: ++n }) });
+  const clips = fakeClips();
+  const api = new Telegram(BOT, w.get, undefined, undefined, clips);
+  const sent = () => w.posts().filter((p) => p.path.startsWith('/send'));
+  await api.reply('-77', '5', '<b>a</b>', true);
+  const { caption, parse_mode, reply_parameters } = sent()[0].body;
+  assert.deepEqual([caption, parse_mode, JSON.parse(reply_parameters).message_id], ['<b>a</b>', undefined, 5]);
+  await api.reply('-77', '5', 'word '.repeat(300), true);
+  assert.deepEqual(sent().slice(1).map((p) => [p.path, !!p.body.reply_parameters]), [['/sendVoice', true], ['/sendMessage', false]]);
+  clips.sound = undefined; // only code: nothing to say
+  await api.reply('-77', '5', '`x`', true);
+  assert.equal(sent().at(-1)!.path, '/sendMessage');
+  clips.sound = new Error('no voice');
+  await assert.rejects(api.reply('-77', '5', 'Hi', true), /no voice/);
+  assert.equal(sent().length, 4);
+  await api.reply('-77', '5', 'Hi');
+  assert.equal(sent().at(-1)!.path, '/sendMessage');
+});
+
+test('Telegram: a voice message is understood once, and one that is not comes in too', async () => {
+  const T0 = Date.parse(FROM) / 1000;
+  const voice = (id: string, more = {}) => ({ file_id: `f-${id}`, file_unique_id: id, duration: 3, ...more });
+  const all = [update({ message_id: 1, date: T0 + 1, voice: voice('a') }), update({ message_id: 2, date: T0 + 2, text: 'two, written' }), update({ message_id: 3, date: T0 + 3, voice: voice('b', { duration: 900 }) }), update({ message_id: 4, date: T0 + 4, voice: voice('c'), reply_to_message: { message_id: 9, from: { id: 123456 } } })];
+  const w = telegram({ getUpdates: () => all, getFile: { file_path: 'voice/1.oga' }, getChat: KIM });
+  let isDown = false;
+  const get = (async (url: string, o: any) => {
+    if (!String(url).includes('/file/')) return w.get(url, o);
+    assert.equal(url, `https://api.telegram.org/file/bot${BOT}/voice/1.oga`);
+    if (isDown) throw new Error(url);
+    return new Response(SOUND);
+  }) as typeof fetch;
+  const clips = fakeClips();
+  const api = new Telegram(BOT, get, undefined, undefined, clips);
+  const read = async (word: string) => (await api.read('13', { from: FROM, word })).messages.map((m) => [m.text, !!m.spoken, m.file]);
+  const long = ['', true, 'a voice message'];
+  assert.deepEqual(await read(''), [['Two.', true, undefined], ['two, written', false, undefined], long]);
+  assert.deepEqual(await read('two'), [['Two.', true, undefined], ['two, written', false, undefined], long]);
+  assert.deepEqual(await read('three'), [long], 'the text to look for can be spoken too');
+  assert.equal(clips.heard, 1);
+  clips.says = 'Workflow admin, how are my workflows?';
+  const other = new Telegram(BOT, get, undefined, undefined, clips);
+  assert.deepEqual((await other.read('13', { from: FROM, word: 'workflow-admin' })).messages.map((m) => m.text), [clips.says, ''], 'nobody says a hyphen');
+  clips.says = 'Two.';
+  const later = new Date((T0 + 100) * 1000).toISOString();
+  assert.deepEqual((await api.read('13', { from: later, word: 'two', latest: 2 })).messages.map((m) => m.text), ['two, written', '']);
+
+  isDown = true;
+  const lost = await api.replyBy('13', '13', '1', '9');
+  assert.deepEqual([lost?.text, lost?.spoken], ['', true]);
+  assert.match(lost!.problem!, /could not be loaded/);
+  assert.ok(!lost!.problem!.includes(BOT), 'the address holds the token');
+  isDown = false;
+  assert.deepEqual(await api.replyBy('13', '13', '1', '9'), { text: 'Two.', spoken: true }, 'a problem is not kept');
+  assert.equal(await new Telegram(BOT, get).replyBy('13', '13', '1', '9'), undefined);
+});
+
+test('a voice message is a post, so it goes one way only', () => {
+  assert.deepEqual(['sendVoice', 'sendMessage', 'getFile', 'getUpdates'].map((m) => isTelegramPost(`https://api.telegram.org/bot1/${m}`)), [true, true, false, false]);
+});
+
 test('Telegram: what is taken from there stays for others, and goes when it is disconnected', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'telegram-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -326,6 +434,9 @@ test('a place names a messenger that is known, and one from before is in Slack',
   assert.ok(cleanPlace({ ...place, on: 'telegram', channel: '-1001234567890', person: '13' }));
   const kept: Record<string, unknown> = { [ASK_PLACES]: { a: place, b: 'off', c: { ...place, person: '' } } };
   assert.deepEqual(allPlaces({ recall: <T>(key: string) => kept[key] as T }), { a: { on: 'slack', ...place }, b: 'off' });
+  const spoken = { on: 'telegram', channel: '123456', name: 'Kim', person: '123456', personName: 'Kim', aloud: true } as const;
+  assert.equal(cleanPlace(spoken)!.aloud, true);
+  assert.equal(cleanPlace({ ...spoken, on: 'discord', channel: '123456789012345678', person: '123456789012345679' })!.aloud, undefined, 'only where Antiphon can speak');
 });
 
 test('the page connects Discord by its own steps, and the token goes only to the extension', async (t) => {

@@ -1,4 +1,4 @@
-import { isChannel, type MessengerId } from '../messengers/api';
+import { isChannel, SPEAKS, type MessengerId } from '../messengers/api';
 import type { AskChoice, AskPlace } from './api';
 
 /** Kept for this project on this Mac, by the name of the workflow; the key is from when there was only Slack. Its file can be shared or committed, and says nothing about where its user is asked. */
@@ -19,7 +19,7 @@ export function cleanPlace(p: (Omit<AskPlace, 'on'> & { on?: MessengerId }) | un
   // Slack was the only one at first, so it was not written down.
   const on = p?.on ?? 'slack';
   if (!p || !isChannel(on, p.channel) || !PERSON[on].test(p.person)) return undefined;
-  return { on, channel: p.channel, name: String(p.name).slice(0, 100), person: p.person, personName: String(p.personName).slice(0, 100) };
+  return { on, channel: p.channel, name: String(p.name).slice(0, 100), person: p.person, personName: String(p.personName).slice(0, 100), ...(p.aloud === true && SPEAKS.includes(on) && { aloud: true }) };
 }
 
 export const cleanChoice = (c: AskChoice): AskChoice => (c === 'off' ? c : cleanPlace(c));

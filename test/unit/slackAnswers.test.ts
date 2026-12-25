@@ -23,7 +23,7 @@ function start(t: TestContext) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'answers-'));
   t.after(() => fs.rmSync(dir, { recursive: true }));
   const s = {
-    now: Date.parse('2026-01-01T00:00:00Z'), items: [] as Item[], asked: [] as Ask[], questions: [] as string[], posts: [] as string[], learned: [] as string[], news: 0, runs: [] as Run[], assistants: ['scout'],
+    now: Date.parse('2026-01-01T00:00:00Z'), items: [] as Item[], asked: [] as Ask[], questions: [] as string[], posts: [] as string[], aloud: [] as boolean[], learned: [] as string[], news: 0, runs: [] as Run[], assistants: ['scout'],
     answer: async (): Promise<Answer> => ({ text: 'It is in a.ts.', remember: ['Kim owns billing', 'Two'] }),
     post: async () => {},
   };
@@ -35,7 +35,8 @@ function start(t: TestContext) {
     assistants: () => s.assistants,
     answer: async (name, item) => (s.questions.push(`${name}: ${item.text}`), s.answer()),
     learn: (name, notes) => s.learned.push(`${name}: ${notes.join()}`),
-    post: async (item, text) => {
+    post: async (item, text, aloud) => {
+      s.aloud.push(aloud);
       s.posts.push(`${placeOf(item).message} ${text}`);
       await s.post();
     },
@@ -70,6 +71,45 @@ test('an assistant answers, and nothing is posted or remembered before the user 
 
   inbox.noReply(guest.id);
   assert.deepEqual([(await event('Q2')).state, s.posts.length], ['ignored', 1]);
+});
+
+test('a voice message goes to the assistant as text, and one that was not understood waits for the user', async (t) => {
+  const { s, inbox, event } = start(t);
+  s.items = [message(1, { spoken: true }), message(2, { spoken: true, title: 'File: a voice message', text: '' })];
+  inbox.save({ settings: { ...SETTINGS, assistant: 'scout' } });
+  await tick(20);
+  assert.deepEqual(s.questions, ['scout: Question 1']);
+  assert.match((await event('File: a voice message')).reason!, /could not be understood/);
+  await inbox.reply((await event('Q1')).id, 'Yes', [], true);
+  await inbox.reply((await event('File: a voice message')).id, 'Again?');
+  assert.deepEqual(s.aloud, [true, false]);
+});
+
+test('the Inbox: a voice message is answered with a voice, unless the user wants only text', async (t) => {
+  const event: ListedEvent = { ...message(1, { kind: 'telegram', what: 'voice message in Kim, only with the bot', spoken: true }), id: 'e1', connector: 'c', received: 1, attempts: 0, state: 'answer', reply: { text: 'Draft', by: 'scout' } };
+  const typed: ListedEvent = { ...event, id: 'e2', title: 'Typed', what: 'message in Kim, only with the bot', spoken: undefined };
+  const view: InboxView = { connectors: [{ ...SETTINGS, kind: 'telegram', assistant: 'scout', id: 'c', active: true, from: '' }], events: [event, typed], workflows: [], assistants: ['scout'], repo: '', connected: { telegram: '@my_bot' } };
+  const p = await openHub('inbox', { 'runs.places': () => ({ copy: true, last: 'copy' }), 'inbox.list': () => view, 'inbox.reply': () => {}, 'hub.confirm': () => true });
+  t.after(() => {
+    assert.deepEqual(p.errors, []);
+    p.close();
+  });
+  const click = async (key: string) => {
+    p.$(`[data-key="${key}"]`).click();
+    await p.settle(10);
+  };
+  const last = (name: string) => p.calls.filter((c) => c.name === name).at(-1)!.args[0];
+  await p.settle(10);
+  await click('open.e1');
+  assert.equal(p.$('[data-key="aloud.e1"]').value, 'voice');
+  await click('send.e1');
+  assert.match(last('hub.confirm').message, /^Post this as voice and text in Kim, only with the bot on Telegram/);
+  assert.deepEqual(last('inbox.reply'), { id: 'e1', text: 'Draft', remember: [], aloud: true });
+  p.fill('[data-key="aloud.e1"]', '');
+  await click('send.e1');
+  assert.deepEqual(last('inbox.reply'), { id: 'e1', text: 'Draft', remember: [] });
+  await click('open.e2');
+  assert.equal(p.$('[data-key="aloud.e2"]').value, '');
 });
 
 test('people from outside are answered too if the user allows that, but no apps', async (t) => {
@@ -187,6 +227,7 @@ test('the Inbox: an answer is edited, shown once more and then sent', async (t) 
   assert.match(p.text('.entry'), /Answer ready/);
   await click('open.e1');
   assert.match(p.text('.runDetails'), /written by scout/);
+  assert.equal(p.$('[data-key="aloud.e1"]'), null, 'there is no voice in Slack');
   assert.match(p.text('.moreList'), /Ask scout Again/);
   p.fill('[data-key="reply.e1"]', 'Better');
   await click('note.e1.One');

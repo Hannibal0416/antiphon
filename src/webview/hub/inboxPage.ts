@@ -1,7 +1,8 @@
 import { messengerOf, type InboxView, type ListedEvent } from '../../inbox/api';
-import { MESSENGERS, type MessengerId } from '../../messengers/api';
+import { MESSENGERS, SPEAKS, type MessengerId } from '../../messengers/api';
 import { button, make } from '../elements';
 import { ago, nameOf } from './connectorsPage';
+import { aloudSelect } from './messengers';
 import { attempt, goTo, showProblem, type Page } from './page';
 import { call } from './rpc';
 import { head, keepFocus, keyed, Split, type Entry } from './split';
@@ -21,7 +22,7 @@ let filter: Filter = 'mine';
 /** Workflows the user picked but didn't start yet, by event. */
 const picked = new Map<string, string>();
 /** Answers as the user is writing them, and what the assistant should not remember, by event. */
-const answers = new Map<string, { text: string; skip: Set<string> }>();
+const answers = new Map<string, { text: string; skip: Set<string>; aloud?: boolean }>();
 /** A suggestion or a post is on its way. */
 const busy = new Set<string>();
 let places: { copy: boolean; last: Where } = { copy: false, last: 'chat' };
@@ -187,7 +188,9 @@ function answerOf(e: ListedEvent, view: InboxView, on: MessengerId): HTMLElement
     el.append(bar);
     return el;
   }
-  const now = mine ?? { text: reply?.text ?? '', skip: new Set<string>() };
+  const now = mine ?? { text: reply?.text ?? '', skip: new Set<string>(), aloud: undefined };
+  // Whoever speaks most likely wants to listen.
+  const aloud = SPEAKS.includes(on) && (now.aloud ?? !!e.spoken);
   const waiting = busy.has(e.id) || !!reply?.sending;
   const box = textArea(`reply.${e.id}`, now.text, 'Write an answer, or have one suggested', 5, (text) => answers.set(e.id, Object.assign(now, { text })));
   box.setAttribute('aria-label', 'Answer');
@@ -206,15 +209,18 @@ function answerOf(e: ListedEvent, view: InboxView, on: MessengerId): HTMLElement
     el.append(label);
   }
   if (reply?.problem) el.append(make('p', 'note error', reply.problem));
-  const send = keyed(button(`Send to ${name}…`, '', () => void sendAnswer(e, name, now.text, (reply?.remember ?? []).filter((n) => !now.skip.has(n)))), `send.${e.id}`);
+  const send = keyed(button(`Send to ${name}…`, '', () => void sendAnswer(e, name, now.text, (reply?.remember ?? []).filter((n) => !now.skip.has(n)), aloud)), `send.${e.id}`);
   const suggest = keyed(button(reply?.text ? 'Suggest another' : 'Suggest an answer', 'secondary', () => void suggestAnswer(e)), `suggest.${e.id}`);
   const none = keyed(button('No answer', 'secondary', () => {
     answers.delete(e.id);
     void act('Could not save that', () => call('inbox.noReply', { id: e.id }));
   }), `none.${e.id}`);
+  const how = aloudSelect(on, `aloud.${e.id}`, aloud, (to) => redraw(() => answers.set(e.id, Object.assign(now, { aloud: to }))));
+  how?.setAttribute('aria-label', 'Send as');
   send.disabled = suggest.disabled = none.disabled = waiting;
+  if (how) how.disabled = waiting;
   // An assistant looks again with its own button above.
-  bar.append(send, ...(reply?.by ? [] : [suggest]), none);
+  bar.append(...(how ? [how] : []), send, ...(reply?.by ? [] : [suggest]), none);
   if (waiting) bar.append(make('span', 'dim', 'One moment…'));
   el.append(bar);
   return el;
@@ -229,11 +235,11 @@ async function during(e: ListedEvent, problem: string, work: () => Promise<unkno
   await load();
 }
 
-async function sendAnswer(e: ListedEvent, name: string, text: string, remember: string[]): Promise<void> {
+async function sendAnswer(e: ListedEvent, name: string, text: string, remember: string[], aloud: boolean): Promise<void> {
   if (!text.trim()) return void attempt('Could not send it', async () => { throw new Error('write an answer first'); });
-  const where = e.what.replace(/^message in /, '');
-  const sure = await attempt('Could not ask', () => call('hub.confirm', { message: `Post this in ${where} on ${name}, as an answer to ${e.author}?`, detail: text.trim(), action: 'Post' }));
-  if (sure) await during(e, 'Could not post it', () => call('inbox.reply', { id: e.id, text, remember }));
+  const where = e.what.replace(/^(voice )?message in /, '');
+  const sure = await attempt('Could not ask', () => call('hub.confirm', { message: `Post this ${aloud ? 'as voice and text ' : ''}in ${where} on ${name}, as an answer to ${e.author}?`, detail: text.trim(), action: 'Post' }));
+  if (sure) await during(e, 'Could not post it', () => call('inbox.reply', { id: e.id, text, remember, ...(aloud && { aloud }) }));
 }
 
 const suggestAnswer = (e: ListedEvent) => during(e, 'Could not suggest an answer', () => call('inbox.draft', { id: e.id }));

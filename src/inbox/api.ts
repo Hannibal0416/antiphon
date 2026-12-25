@@ -78,6 +78,8 @@ export interface Item {
   author: string;
   /** Where an answer belongs, if that is not the message itself. */
   thread?: string;
+  /** It was a voice message, so words can be wrong. */
+  spoken?: boolean;
   /** An app wrote it, not a person. */
   app?: boolean;
   /** The author belongs to the team. Missing if that isn't known. */
@@ -166,8 +168,8 @@ export interface InboxApi {
   'inbox.check'(p: { id: string }): void;
   /** Has a model suggest an answer to a message. */
   'inbox.draft'(p: { id: string }): void;
-  /** Posts exactly this text in the thread of the message. */
-  'inbox.reply'(p: { id: string; text: string; remember: string[] }): void;
+  /** Posts exactly this text as an answer to the message. `aloud`: also as a voice message. */
+  'inbox.reply'(p: { id: string; text: string; remember: string[]; aloud?: boolean }): void;
   'inbox.noReply'(p: { id: string }): void;
   'inbox.start'(p: { id: string; workflow: string; where: Where }): void;
   'inbox.ignore'(p: { id: string }): void;

@@ -1,7 +1,8 @@
-import { MESSENGERS, type Channel, type MessengerId } from '../../messengers/api';
+import { MESSENGERS, SPEAKS, type Channel, type MessengerId } from '../../messengers/api';
 import { button } from '../elements';
 import { attempt } from './page';
 import { call } from './rpc';
+import { select } from './workflows/parts';
 
 /** What each messenger is connected to. */
 export type Connected = Partial<Record<MessengerId, string>>;
@@ -42,6 +43,11 @@ export const choicesOf = (connected: Connected): [string, string][] => IDS.map((
 export function withChosen(list: Channel[] | undefined, id: string, name: string): Channel[] {
   const known = list ?? [];
   return id && !known.some((x) => x.id === id) ? [{ id, name }, ...known] : known;
+}
+
+/** Text always comes along, so that nothing has to be listened to. Nothing where Antiphon can't speak. */
+export function aloudSelect(on: MessengerId, key: string, aloud: boolean, change: (aloud: boolean) => void): HTMLSelectElement | undefined {
+  return SPEAKS.includes(on) ? select(key, [['', 'Text'], ['voice', 'Voice and text']], aloud ? 'voice' : '', (to) => change(!!to)) : undefined;
 }
 
 export function inviteButton(on: MessengerId, cls: string, key: string): HTMLElement[] {

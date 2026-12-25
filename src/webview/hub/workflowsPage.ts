@@ -210,7 +210,7 @@ const find = (file: string) => saved.find((w) => w.file === file);
 const plain = (w: Workflow): Workflow => cleanWorkflow(w)!;
 const same = (a: Workflow, b: Workflow) => JSON.stringify(plain(a)) === JSON.stringify(plain(b));
 const fromFile = (w: SavedWorkflow): Open => ({ file: w.file, source: w.source, workflow: plain(w), base: plain(w), ask: asking.places[w.name] });
-const askKey = (a: AskChoice) => (a && a !== 'off' ? `${a.on} ${a.channel} ${a.person}` : a);
+const askKey = (a: AskChoice) => (a && a !== 'off' ? `${a.on} ${a.channel} ${a.person} ${!!a.aloud}` : a);
 const sameAsk = (a: AskChoice, b: AskChoice) => askKey(a) === askKey(b);
 
 function isChanged(o: Open): boolean {

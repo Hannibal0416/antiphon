@@ -1,4 +1,4 @@
-import { MaybePosted, type Account, type Channel, type Message, type Messenger, type Person as Member, type ReadOptions } from './api';
+import { MaybePosted, type Account, type Channel, type Message, type Messenger, type Person as Member, type ReadOptions, type Reply } from './api';
 
 const PAGE = 200;
 const MAX_PAGES = 5;
@@ -147,10 +147,10 @@ export class Slack implements Messenger {
   }
 
   /** What this person wrote first in the thread after a message. Nothing that an app wrote for them. */
-  async replyBy(person: string, channel: string, thread: string, after: string): Promise<string | undefined> {
+  async replyBy(person: string, channel: string, thread: string, after: string): Promise<Reply | undefined> {
     const r = await this.call('conversations.replies', { channel, ts: thread, oldest: after, limit: String(PAGE) });
     const m = (r.messages ?? []).find((x: any) => x.user === person && !x.bot_id && !x.app_id && (!x.subtype || x.subtype === 'thread_broadcast') && Number(x.ts) > Number(after) && x.text?.trim());
-    return m && readable(String(m.text), new Map()).trim().slice(0, MAX_TEXT);
+    return m && { text: readable(String(m.text), new Map()).trim().slice(0, MAX_TEXT) };
   }
 
   async reply(channel: string, thread: string, text: string): Promise<void> {

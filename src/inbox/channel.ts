@@ -23,7 +23,7 @@ function toItem({ kind, channel, name }: { kind: MessengerId; channel: string; n
     kind,
     key: `${channel} ${id}`,
     ...(thread && { thread }),
-    what: `message in ${channelName(kind, name)}`,
+    what: `${m.spoken ? 'voice message' : 'message'} in ${channelName(kind, name)}`,
     title: title.length > MAX_TITLE ? `${title.slice(0, MAX_TITLE - 1)}…` : title,
   };
 }

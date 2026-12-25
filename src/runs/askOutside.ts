@@ -1,6 +1,6 @@
-import { parseReply, type AskView } from '../agents/common/asks';
+import { normalize, parseReply, speakableQuestion, type AskView } from '../agents/common/asks';
 import type { Conversation } from '../conversation';
-import { MaybePosted, MESSENGERS, type Messenger, type MessengerId } from '../messengers/api';
+import { MaybePosted, MESSENGERS, type Messenger, type MessengerId, type Reply } from '../messengers/api';
 import { errMessage } from '../util';
 import type { AskPlace } from '../workflows/api';
 
@@ -13,6 +13,11 @@ const EVERY_MS = 10_000;
 const SOON_MS = 10 * 60_000;
 const LATER_MS = 30_000;
 const MAX_SAID = 3000;
+/** Listening takes longer than reading, and the text comes along. */
+const MAX_ALOUD = 700;
+/** Only these words alone. "Yes, but in blue" is another answer. */
+const CONFIRMS = new Set(['yes', 'yeah', 'yep', 'yes please', 'yes it is', "yes that's right", 'yes that is right', "that's right", 'that is right', 'right', 'correct', 'yes correct', 'ok', 'okay', 'sure', '是', '是的', '对', '对的', '好', '好的', '没错', '正确']);
+const DENIES = new Set(['no', 'nope', 'wrong', "no that's wrong", 'no that is wrong', "that's wrong", 'that is wrong', 'not right', '不', '不是', '不对', '错', '错了']);
 
 interface Host {
   /** Where the user wants to be asked by this workflow. */
@@ -29,6 +34,8 @@ interface Open {
   place: AskPlace;
   /** The message with it; only replies after that count. */
   ts?: string;
+  /** What was understood of a voice message. It only counts once the user has confirmed it. */
+  heard?: string;
   posted?: number;
   timer?: NodeJS.Timeout;
   closed?: boolean;
@@ -146,16 +153,26 @@ class Follower {
     const { place, ask } = open;
     const { run } = this.c;
     if (this.thread && (this.thread.channel !== place.channel || (this.thread.run && this.thread.run !== run?.id))) this.thread = undefined;
+    open.heard = undefined;
     const isFirst = !this.thread;
     const title = `${this.c.workflowName}${run?.title ? `: ${run.title}` : ''}`;
     // What is asked for could hold a key or a path, and the whole channel would see it.
     const text = ask?.kind === 'permission' ? 'It needs your permission for something. Allow or deny it in VS Code.' : questionText(ask, this.said, place.on);
+    const spoken = ask?.kind === 'permission' ? text : aloudText(ask, this.said);
+    // The Mac may be offline for a moment.
+    if (!(await this.post(open, isFirst ? `${title}\n\n${text}` : text, isFirst ? `${title.replace(/^\//, '')}.\n${spoken}` : spoken, () => void this.put(open)))) return;
+    if (ask?.kind !== 'permission') this.lookLater(open);
+  }
+
+  /** Only replies after this message count then. False if it isn't there, or nothing waits any more. */
+  private async post(open: Open, text: string, aloud: string, again: () => void): Promise<boolean> {
+    const { place } = open;
     const work = this.posting.then(async () => {
       if (open.closed) return;
-      const ts = await (await this.host.messenger(place.on)).post(place.channel, isFirst ? `${title}\n\n${text}` : text, { thread: this.thread?.ts, to: place.person });
+      const ts = await (await this.host.messenger(place.on)).post(place.channel, text, { thread: this.thread?.ts, to: place.person, ...(place.aloud && { aloud }) });
       open.ts = ts;
       open.posted = Date.now();
-      this.thread = { run: run?.id, on: place.on, channel: place.channel, ts: this.thread?.ts ?? ts };
+      this.thread = { run: this.c.run?.id, on: place.on, channel: place.channel, ts: this.thread?.ts ?? ts };
       this.told = this.said = ''; // with the next question it isn't said again
     });
     this.posting = work.catch(() => {});
@@ -163,15 +180,11 @@ class Follower {
       await work;
     } catch (err) {
       this.problem(place.on, err);
-      // The Mac may be offline for a moment.
-      if (!open.closed && !(err instanceof MaybePosted)) open.timer = setTimeout(() => void this.put(open), this.waits.every || LATER_MS);
-      return;
+      if (!open.closed && !(err instanceof MaybePosted)) open.timer = setTimeout(again, this.waits.every || LATER_MS);
+      return false;
     }
-    if (open.closed) {
-      if (open.ts) this.note('This no longer waits for you. It was answered or stopped in VS Code.');
-      return;
-    }
-    if (ask?.kind !== 'permission') this.lookLater(open);
+    if (open.closed && open.ts) this.note('This no longer waits for you. It was answered or stopped in VS Code.');
+    return !open.closed;
   }
 
   private lookLater(open: Open): void {
@@ -181,7 +194,7 @@ class Follower {
 
   private async look(open: Open): Promise<void> {
     if (!this.isWanted(open)) return this.open === open ? this.close() : undefined;
-    let reply: string | undefined;
+    let reply: Reply | undefined;
     try {
       reply = await (await this.host.messenger(open.place.on)).replyBy(open.place.person, open.place.channel, this.thread!.ts, open.ts!);
       this.told = '';
@@ -191,6 +204,36 @@ class Follower {
     if (open.closed) return;
     // Also not if it was switched off meanwhile.
     if (!reply || !this.isWanted(open)) return this.lookLater(open);
+    const { ask, heard } = open;
+    const said = normalize(reply.text);
+    // With the options left and right, "right" is another answer. A plain yes or no was asked for.
+    const isOption = said !== 'yes' && said !== 'no' && ask?.kind === 'question' && ask.options.some((o) => normalize(o.label) === said);
+    if (heard !== undefined && !isOption) {
+      if (CONFIRMS.has(said)) return this.take(open, heard);
+      if (DENIES.has(said)) return this.put(open);
+    }
+    if (!reply.spoken) return this.take(open, reply.text);
+    if (reply.problem) this.problem(open.place.on, reply.problem);
+    // The question again needs no yes.
+    if (reply.text && ask?.kind === 'question' && parseReply(reply.text, ask).type === 'repeat') return this.put(open);
+    await this.confirm(open, reply.text);
+  }
+
+  /** One wrong word could decide for the wrong thing, and nobody is at the Mac to notice it. */
+  private async confirm(open: Open, heard: string): Promise<void> {
+    const { ask, place } = open;
+    const reply = place.on === 'telegram' ? 'Reply to this message' : 'Reply in this thread';
+    const r = ask?.kind === 'question' ? parseReply(heard, ask) : undefined;
+    const means = r?.type === 'skip' ? ', which skips the question' : r?.type === 'answer' && r.text !== heard ? `, which is **${r.text}**` : '';
+    const text = heard ? `I heard: “${heard}”${means}. Is that right?\n\n${reply} with yes, or answer again.` : `I could not understand that. ${reply} and say it again, or write it.`;
+    const aloud = heard ? `I heard: ${heard}${means}. Is that right?` : 'I could not understand that. Say it again, or write it.';
+    // If this can't be posted, the same reply is found again.
+    if (!(await this.post(open, text, aloud, () => void this.look(open)))) return;
+    open.heard = heard || undefined;
+    this.lookLater(open);
+  }
+
+  private async take(open: Open, reply: string): Promise<void> {
     const { ask } = open;
     if (ask?.kind === 'question') {
       const r = parseReply(reply, ask);
@@ -226,11 +269,21 @@ class Follower {
 
 function questionText(ask: Extract<AskView, { kind: 'question' }> | undefined, said: string, on: MessengerId): string {
   const before = said.trim();
-  const parts = [before.length > MAX_SAID ? `…${before.slice(-MAX_SAID)}` : before];
+  // Nothing was said since, such as when the question comes again.
+  const parts = [before.length > MAX_SAID ? `…${before.slice(-MAX_SAID)}` : before || (ask ? '' : 'It waits for your answer.')];
   if (ask) {
     const of = ask.total > 1 ? ` (${ask.number} of ${ask.total})` : '';
     parts.push([`**${ask.question.replace(/\s+/g, ' ').trim()}**${of}`, ...ask.options.map((o, i) => `${i + 1}. ${o.label}${o.description ? `: ${o.description}` : ''}`)].join('\n'));
   }
   const how = ask?.options.length ? `with ${ask.multiSelect ? 'one or more numbers, such as 1, 3,' : 'a number'} or in your own words` : 'in your own words';
   return [...parts, `${on === 'telegram' ? 'Reply to this message' : 'Reply in this thread'} ${how}.`].filter(Boolean).join('\n\n');
+}
+
+/** The same for the ear: the end of what was said, from the start of a sentence, and the question. */
+function aloudText(ask: Extract<AskView, { kind: 'question' }> | undefined, said: string): string {
+  const before = said.trim();
+  const end = before.slice(-MAX_ALOUD);
+  const start = before.length > MAX_ALOUD ? /[.!?。！？]\s|\n/.exec(end) : undefined;
+  const heard = start ? `The start is in the text.\n${end.slice(start.index + start[0].length)}` : end;
+  return [heard || (ask ? '' : 'It waits for your answer.'), ask && speakableQuestion(ask)].filter(Boolean).join('\n\n');
 }
