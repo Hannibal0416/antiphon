@@ -623,8 +623,16 @@ export class Conversation extends EventEmitter {
     this.changed();
   }
 
-  /** Goes on with a run that stopped. Its conversation has to be open. */
-  async resumeRun(run: Run): Promise<void> {
+  /**
+   * Goes on with a run that stopped. Its conversation has to be open.
+   * `model`: another model of the same agent goes on with the same conversation. It is not remembered for the chat.
+   */
+  async resumeRun(run: Run, model?: string): Promise<void> {
+    if (model) {
+      this.assertIdle();
+      await this.setModel(model, undefined, false);
+      run = { ...run, model: this.config.model || model };
+    }
     const team = this.team();
     const { teams } = this.agent.can;
     const from = (teams && this.workflow(run.workflow.replace(/^\//, ''))) || (team?.name === run.workflow ? team : teams ? this.findTeam(run.workflow) : undefined);
@@ -691,15 +699,15 @@ export class Conversation extends EventEmitter {
     return session.supportedModels();
   }
 
-  /** Switch model now (keeps the conversation). Empty string = Claude Code's default. */
-  async setModel(value: string, label?: string): Promise<void> {
+  /** Switch model now (keeps the conversation). Empty string = Claude Code's default. `remember`: also for new conversations. */
+  async setModel(value: string, label?: string, remember = true): Promise<void> {
     let model = value === 'default' ? '' : value;
     const session = await this.liveSession();
     model = (await session?.setModel(model || undefined)) || model;
     this.config = { ...this.config, model };
     this.runningModel = undefined;
     this.emit('info', `Switched to ${label ?? (model ? this.meta.modelLabel : 'the default model')}.`);
-    this.emit('setting', MODEL_SETTING[this.config.agent], model);
+    if (remember) this.emit('setting', MODEL_SETTING[this.config.agent], model);
     this.emit('cache', undefined); // each model has its own cache
     this.metaChanged();
     void this.refreshContext(this.session); // and its own context size

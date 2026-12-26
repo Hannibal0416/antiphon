@@ -17,7 +17,7 @@ function start(t: TestContext, waits = { after: 30, settled: 10, every: 10 }) {
   const f = fakeConversation();
   const { conversation: c } = f;
   const inside = c as any;
-  const s = { place: PLACE as AskPlace | undefined, posts: [] as { text: string; thread?: string; to?: string; aloud?: string; ts: string }[], replies: [] as { user: string; ts: number; text: string; spoken?: boolean; problem?: string }[], problems: [] as string[], looks: 0, fail: undefined as Error | undefined };
+  const s = { place: PLACE as AskPlace | undefined, posts: [] as { text: string; thread?: string; to?: string; aloud?: string; ts: string }[], replies: [] as { user: string; ts: number; text: string; spoken?: boolean; problem?: string; tagged?: string }[], problems: [] as string[], looks: 0, fail: undefined as Error | undefined };
   let now = 100;
   const asking = new AskOutside({
     waits,
@@ -28,7 +28,8 @@ function start(t: TestContext, waits = { after: 30, settled: 10, every: 10 }) {
         s.posts.push({ text, ...o, ts: String(++now) });
         return String(now);
       },
-      replyBy: async (person, _channel, _thread, after) => (s.looks++, s.replies.find((r) => r.user === person && r.ts > Number(after))),
+      // A reply with `tagged` was a new message that began with the start of a run's id.
+      replyBy: async (person, _channel, _thread, after, tag) => (s.looks++, s.replies.find((r) => r.user === person && r.ts > Number(after) && (!r.tagged || !!tag?.startsWith(r.tagged)))),
     }),
     problem: (text) => s.problems.push(text),
   });
@@ -52,14 +53,14 @@ test('an unanswered question goes to Slack with what it is about, and only the c
   await tick(50);
   const [first] = f.s.posts;
   assert.deepEqual([f.s.posts.length, first.to, first.thread], [1, 'U1', undefined]);
-  assert.equal(first.text, '/build\n\nThe plan: two steps.\n\n**Q0** (1 of 2)\n1. Red\n2. Blue\n\nReply in this thread with a number or in your own words.');
+  assert.equal(first.text, '[/build]\n\nThe plan: two steps.\n\n**Q0** (1 of 2)\n1. Red\n2. Blue\n\nReply in this thread with a number or in your own words.');
   f.reply('1', 'U2');
   await tick(40);
   assert.equal(f.s.posts.length, 1, 'someone else can not decide');
   f.reply('2');
   await tick(40);
   // The next one comes at once, in the same thread, without the plan, and the old reply doesn't answer it.
-  assert.deepEqual(f.s.posts.slice(1).map((p) => [p.text.split('\n')[0], p.thread]), [['Got it: Blue', first.ts], ['**Q1** (2 of 2)', first.ts]]);
+  assert.deepEqual(f.s.posts.slice(1).map((p) => [p.text.split('\n')[0], p.thread]), [['Got it: Blue', first.ts], ['[/build]', first.ts]]);
   await tick(30);
   assert.equal(result.done, undefined);
   f.reply('only the green one');
@@ -68,6 +69,51 @@ test('an unanswered question goes to Slack with what it is about, and only the c
   const { looks } = f.s;
   await tick(40);
   assert.equal(f.s.looks, looks, 'Slack is left alone when nothing waits');
+});
+
+/** It works on a run of the project "app", whose id begins with `id`. */
+function onRun(f: ReturnType<typeof start>, id: string, title = 'Add a login') {
+  f.inside.tracker.job = { run: { id, workflow: '/build', title, folder: '/projects/app', state: 'working', steps: TRACK.steps, at: 0, agents: [] }, request: f.inside.tracker.request, begun: true };
+}
+
+test('every question says which run asks, and a new message that begins with its id answers it', async (t) => {
+  const f = start(t);
+  onRun(f, '1a2b3c4d-0000-4000-8000-000000000000');
+  const result = f.questions(2);
+  await tick(50);
+  const label = '[app · /build: Add a login · 1a2b3c4d]';
+  assert.equal(f.s.posts[0].text, `${label}\n\n**Q0** (1 of 2)\n1. Red\n2. Blue\n\nReply in this thread with a number or in your own words. Or write a new message that starts with 1a2b, such as “1a2b 1”.`);
+  f.reply('2', 'U1', { tagged: '1a2b' });
+  await tick(40);
+  assert.deepEqual(f.s.posts.slice(1).map((p) => p.text.split('\n')[0]), ['Got it for /build: Add a login: Blue', label], 'the later question is labelled too');
+  f.reply('Red', 'U1', { tagged: '9f9f' });
+  await tick(40);
+  assert.equal(result.done, undefined, 'another run’s id answers nothing');
+  f.reply('Red', 'U1', { tagged: '1a2b3c4d' });
+  await tick(40);
+  assert.deepEqual(result.answers, { Q0: 'Blue', Q1: 'Red' });
+});
+
+test('an id that fits two waiting runs answers neither, until more of it is written', async (t) => {
+  const f = start(t);
+  onRun(f, '1a2b3c4d-0000-4000-8000-000000000000');
+  const other = fakeConversation();
+  f.asking.follow(other.conversation);
+  t.after(() => other.conversation.dispose());
+  (other.conversation as any).tracker.requested('Add a logout', TRACK, true);
+  (other.conversation as any).tracker.job = { run: { id: '1a2b9999-0000-4000-8000-000000000000', workflow: '/build', title: 'Add a logout', folder: '/projects/app', state: 'working', steps: TRACK.steps, at: 0, agents: [] }, request: (other.conversation as any).tracker.request, begun: true };
+  const first = f.questions(1);
+  const second = other.questions(1);
+  await tick(50);
+  assert.equal(f.s.posts.length, 2);
+  f.reply('Blue', 'U1', { tagged: '1a2b' });
+  await tick(40);
+  assert.deepEqual([first.done, second.done], [undefined, undefined]);
+  const asks = f.s.posts.slice(2);
+  assert.ok(asks.length === 2 && asks.every((p) => /^“1a2b” is the start of more than one run/.test(p.text)), 'both ask for more of the id');
+  f.reply('Blue', 'U1', { tagged: '1a2b9' });
+  await tick(40);
+  assert.deepEqual([first.answers, second.answers], [undefined, { Q0: 'Blue' }]);
 });
 
 test('nothing is posted if it is answered here in time, or without a channel; a later answer here is said in Slack', async (t) => {
@@ -114,7 +160,7 @@ test('a lead that waits for words gets them, and never as a command', async (t) 
   f.c.emit('assistantText', '## Plan\nTwo steps. Go on?');
   f.c.emit('assistantEnd');
   await tick(70);
-  assert.match(f.s.posts[0].text, /^\/build: Add a login\n\n## Plan\nTwo steps\. Go on\?\n\nReply in this thread in your own words\.$/);
+  assert.match(f.s.posts[0].text, /^\[\/build: Add a login · r\]\n\n## Plan\nTwo steps\. Go on\?\n\nReply in this thread in your own words\.$/);
   const said: string[] = [];
   f.c.sendText = async (text: string) => void said.push(text);
   f.reply('/clear');
@@ -168,7 +214,7 @@ test('what was heard only counts once the user confirms it, and typed answers as
   assert.equal(posted().text, 'I heard: “Two.”, which is **Blue**. Is that right?\n\nReply to this message with yes, or answer again.');
   assert.equal(posted().aloud, 'I heard: Two., which is **Blue**. Is that right?');
   await says('No.');
-  assert.match(posted().text, /^\*\*Q0\*\*/, 'asked again');
+  assert.match(posted().text, /^\[\/build\]\n\n\*\*Q0\*\*/, 'asked again');
   await says('', { spoken: true, problem: 'no sox' });
   assert.match(posted().text, /^I could not understand that/);
   assert.match(f.s.problems.at(-1)!, /no sox/);
@@ -182,7 +228,7 @@ test('what was heard only counts once the user confirms it, and typed answers as
   const second = f.questions(1);
   await tick(50);
   await says('Say it again.');
-  assert.match(posted().text, /^\*\*Q0\*\*/);
+  assert.match(posted().text, /^\[\/build\]\n\n\*\*Q0\*\*/);
   await says('two');
   await says('red', {});
   assert.deepEqual(second.answers, { Q0: 'Red' }, 'a written one needs no yes');

@@ -46,11 +46,12 @@ export function runsHandlers(ctx: HubContext): Handlers<RunsApi> {
       await open(plain(find(id)));
     },
     'runs.showAgent': ({ id, agent }) => ctx.runs.showAgent(id, agent),
-    'runs.resume': ({ id }) => {
+    'runs.resume': ({ id, model }) => {
       const run = find(id);
       if (run.live) throw new Error('it is still running');
-      // It may be open in the chat by now.
-      return run.background && !inChat(id) ? behind().resume(plain(run)) : resume(plain(run));
+      const chosen = model?.trim() || undefined;
+      // It may be open in the chat by now. In the background, the model is in the run, and its new conversation uses it.
+      return run.background && !inChat(id) ? behind().resume({ ...plain(run), ...(chosen && { model: chosen }) }) : resume(plain(run), chosen);
     },
     'runs.end': async ({ id, how }) => {
       if (how !== 'suspended' && how !== 'aborted') throw new Error('unknown state');

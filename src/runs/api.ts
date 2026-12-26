@@ -92,6 +92,11 @@ export interface Run {
   /** Who leads it, and in which conversation. */
   agent: AgentId;
   session?: string;
+  /**
+   * The model of `agent` that it was resumed with, for this run only: after a usage limit another model can take over
+   * the same conversation. Missing = the one the chat or the Background work preference chose.
+   */
+  model?: string;
   /** The project. */
   folder: string;
   /** Where it works, if that isn't the project's folder. */
@@ -158,8 +163,8 @@ export interface RunsApi {
   'runs.list'(): ListedRun[];
   /** Shows its conversation in the panel. */
   'runs.open'(p: { id: string }): void;
-  /** Goes on where it stopped, in its own conversation. */
-  'runs.resume'(p: { id: string }): void;
+  /** Goes on where it stopped, in its own conversation. `model`: with another model of its agent, from now on, for this run only. */
+  'runs.resume'(p: { id: string; model?: string }): void;
   /** Shows one of its agents in the agent map, or without one its lead. False if the map doesn't have it any more. */
   'runs.showAgent'(p: { id: string; agent?: string }): boolean;
   'runs.end'(p: { id: string; how: 'suspended' | 'aborted' }): void;

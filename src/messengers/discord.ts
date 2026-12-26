@@ -1,5 +1,5 @@
 import type { Clip, Clips } from '../voice/clips';
-import { MaybePosted, MAX_TEXT, partsOf, postParts, type Account, type Channel, type Message, type Messenger, type Person, type ReadOptions, type Reply } from './api';
+import { MaybePosted, MAX_TEXT, partsOf, postParts, taggedBy, type Account, type Channel, type Message, type Messenger, type Person, type ReadOptions, type Reply } from './api';
 import { formWith, hasWord, Spoken } from './spoken';
 
 export const NEW_APP = 'https://discord.com/developers/applications';
@@ -183,13 +183,22 @@ export class Discord implements Messenger {
     return found.sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  async replyBy(person: string, _channel: string, thread: string, after: string): Promise<Reply | undefined> {
+  /** With `tag`, see `Messenger.replyBy`. The thread is a channel of its own, so the channel itself has none of its answers. */
+  async replyBy(person: string, channel: string, thread: string, after: string, tag?: string): Promise<Reply | undefined> {
+    const by = (m: any) => String(m.author?.id) === person && !m.author.bot && !m.webhook_id;
     const all: any[] = await this.look(`/channels/${thread}/messages?after=${after}&limit=${PAGE}`);
-    const theirs = all.reverse().filter((m) => String(m.author?.id) === person && !m.author.bot && !m.webhook_id && KINDS.includes(m.type));
+    const theirs = all.reverse().filter((m) => by(m) && KINDS.includes(m.type));
     const m = theirs.find((x) => x.content?.trim() || (this.voice && voiceOf(x)));
     if (m) return this.wordsOf(m, m.content ? readable(m) : '');
     // The right to read was taken away since: they answered, and it looks as if they said nothing.
     if (theirs.some(isBare)) throw new Error(`Your reply on Discord arrives without its text. ${SWITCH_ON}`);
+    if (!tag || channel === thread) return undefined;
+    // Ids are times, so one in the channel after the question is newer. A reply to another message belongs to that one.
+    const there: any[] = await this.look(`/channels/${channel}/messages?after=${after}&limit=${PAGE}`);
+    for (const x of there.reverse()) {
+      const found = by(x) && x.type === 0 && x.content && taggedBy(readable(x), tag);
+      if (found) return { text: found.text.slice(0, MAX_TEXT), tagged: found.tagged };
+    }
     return undefined;
   }
 

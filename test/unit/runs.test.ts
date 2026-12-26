@@ -330,3 +330,64 @@ test('in the middle of a click a run is not drawn again', async (t) => {
   await p.settle(10);
   assert.deepEqual(p.titles(), ['Renamed']);
 });
+
+test('a run can be resumed with another model of its agent, in the chat or in the background', async (t) => {
+  const store = new RunStore(folder(t));
+  store.save(run('chat', { state: 'failed' }));
+  store.save(run('behind', { state: 'suspended', background: 'copy' }));
+  const did: unknown[] = [];
+  const background = { has: () => false, shown: () => [], talk: () => undefined, resume: (r: Run) => void did.push(['background', r.id, r.model]) };
+  const h = runsHandlers({
+    cwd: () => '/p',
+    runs: { store, background: () => background, inChat: () => false, resume: async (r: Run, model?: string) => void did.push(['chat', r.id, model]) },
+  } as unknown as HubContext);
+  await h['runs.resume']({ id: 'chat', model: 'sonnet' });
+  await h['runs.resume']({ id: 'behind', model: 'sonnet' });
+  await h['runs.resume']({ id: 'behind', model: ' ' });
+  assert.deepEqual(did, [['chat', 'chat', 'sonnet'], ['background', 'behind', 'sonnet'], ['background', 'behind', undefined]]);
+});
+
+test('a conversation resumed with another model keeps its history, and the chat does not remember the model', async () => {
+  const { conversation, sent } = fakeConversation();
+  const inside = conversation as any;
+  const saved: Run[] = [];
+  const settings: unknown[] = [];
+  conversation.saveRun = (r) => saved.push(r);
+  conversation.on('setting', (key: string, value: string) => settings.push([key, value]));
+  conversation.workflow = (name) => (name === 'look' ? { brief: 'The brief', track: TEAM } : undefined);
+  const models: (string | undefined)[] = [];
+  inside.session.setModel = async (m: string | undefined) => (models.push(m), m);
+  inside.session.contextUsage = async () => undefined;
+  inside.session.stopTask = async () => {};
+  await conversation.sendText('/look find dogs');
+  inside.showTasks(inside.session, [{ id: 'a', kind: 'agent', title: 'x', agentType: 'Explore', status: 'running', startedAt: 1, steps: [] }]);
+  await conversation.endRun('suspended');
+  await conversation.resumeRun(saved.at(-1)!, 'sonnet');
+  assert.deepEqual([models, settings, saved.at(-1)!.model, saved.at(-1)!.state], [['sonnet'], [], 'sonnet', 'working']);
+  assert.equal(sent.at(-1)!.text, 'Go on with /look from where it stopped.');
+});
+
+test('the page resumes a stopped run with the model chosen next to Resume', async (t) => {
+  const state = { runs: [run('b', { state: 'failed', model: 'opus' })] };
+  const p = await openHub('runs', {
+    'accounts.signedIn': () => ['claude'],
+    'accounts.models': () => [{ value: '', label: 'Default', description: '', efforts: [] }, { value: 'sonnet', label: 'Sonnet 4.6', description: '', efforts: [] }],
+    'runs.list': () => state.runs,
+    'runs.resume': () => {},
+    'runs.showAgent': () => false,
+  });
+  t.after(() => {
+    assert.deepEqual(p.errors, []);
+    p.close();
+  });
+  await p.settle(10);
+  p.$('[data-key="open.b"]').click();
+  await p.settle(10);
+  assert.match(p.text('.detail'), /· with opus ·/);
+  const picker = '[data-key="runs.model.b"]';
+  assert.deepEqual(p.all(`${picker} option`).map((o) => o.textContent), ['With its model: opus', 'Sonnet 4.6']);
+  p.fill(picker, 'sonnet');
+  p.$('[data-key="runs.Resume.b"]').click();
+  await p.settle(10);
+  assert.deepEqual(p.calls.filter((c) => c.name === 'runs.resume').map((c) => c.args[0]), [{ id: 'b', model: 'sonnet' }]);
+});

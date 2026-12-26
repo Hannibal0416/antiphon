@@ -51,7 +51,8 @@ export interface HubContext {
     open(run: Run): Promise<void>;
     /** In the agent map of a chat; without an agent, its lead. False if no map has it. */
     showAgent(id: string, agent?: string): boolean;
-    resume(run: Run): Promise<void>;
+    /** `model`: another model of its agent, for this run only. */
+    resume(run: Run, model?: string): Promise<void>;
     /** Its changes are in the project; whoever holds the run has to know. */
     brought(id: string, copy: ProjectCopy): void;
   };

@@ -3,7 +3,7 @@ import { button, make } from '../../elements';
 import { attempt } from '../page';
 import { call } from '../rpc';
 import { head, keepFocus, Split } from '../split';
-import { nameOf } from '../otherAgents';
+import { fillModels, nameOf } from '../otherAgents';
 import { select, textArea } from './parts';
 import { agentKey, runModel } from '../steps/model';
 import { StepsPicture } from '../steps/picture';
@@ -37,6 +37,8 @@ export class Runs {
   private readonly ticked = new Set<string>();
   /** What became of bringing changes into the project. */
   private readonly brought = new Map<string, string>();
+  /** The model chosen to resume a run with, by run, until it is resumed. */
+  private readonly resumeWith = new Map<string, string>();
   readonly picture = new StepsPicture();
   private readonly tools = make('div', 'tools');
   readonly split = new Split({ what: 'runs', tools: this.tools, show: (id) => this.details(this.list.find((r) => r.id === id)!), none: () => this.nothing() });
@@ -95,7 +97,7 @@ export class Runs {
 
   private details(r: ListedRun): HTMLElement[] {
     const el = make('div', 'runDetails');
-    const about = [r.workflow, r.background && 'in the background', r.auto && 'started by a connector', stepText(r), whenText(r)].filter(Boolean).join(' · ');
+    const about = [r.workflow, r.background && 'in the background', r.auto && 'started by a connector', r.model && `with ${r.model}`, stepText(r), whenText(r)].filter(Boolean).join(' · ');
     const top = head(r.title, about, [this.badge(r)]);
     el.append(this.actions(r));
     // What needs the user is above the parts, so that none of them hides it.
@@ -308,7 +310,15 @@ export class Runs {
     const add = (label: string, cls: string, run: () => void) => bar.append(this.button(label, cls, `${label}.${r.id}`, run));
     const { id } = r;
     const stopped = r.state === 'suspended' || r.state === 'failed' || r.state === 'aborted';
-    if (stopped) add('Resume', '', () => void this.act('Could not resume it', () => call('runs.resume', { id })));
+    if (stopped) {
+      // After a usage limit another model of the same agent can go on with the same conversation. Another agent can't.
+      const model = this.modelPicker(r);
+      bar.append(model);
+      add('Resume', '', () => void this.act('Could not resume it', async () => {
+        await call('runs.resume', { id, ...(model.value && model.value !== 'note' && { model: model.value }) });
+        this.resumeWith.delete(id);
+      }));
+    }
     const inChat = r.state === 'waiting' && !r.background;
     // One that works in the background can't be in the chat too.
     if (r.session && !(r.talk && (r.state === 'working' || r.talk.ask))) add(inChat ? 'Answer in the chat' : r.talk ? 'Move to the chat' : 'Open chat', inChat ? '' : 'secondary', () => void this.act('Could not open the chat', () => call('runs.open', { id })));
@@ -316,6 +326,17 @@ export class Runs {
     if (r.live || r.state === 'suspended') add('Abort', 'secondary', () => void this.act('Could not abort it', () => call('runs.end', { id, how: 'aborted' })));
     if (!r.live) add('Delete…', 'secondary', () => void this.remove([r]));
     return bar;
+  }
+
+  /** The models of the run's agent. Choosing none goes on with the one it had. */
+  private modelPicker(r: ListedRun): HTMLSelectElement {
+    const el = make('select', '');
+    el.dataset.key = `runs.model.${r.id}`;
+    el.setAttribute('aria-label', 'Resume with');
+    el.title = 'Resume with another model of the same agent, for this run only. It goes on with the same conversation.';
+    el.addEventListener('change', () => this.resumeWith.set(r.id, el.value));
+    fillModels(r.agent, el, document.createElement('select'), { model: this.resumeWith.get(r.id) ?? '', effort: '' }, undefined, r.model ? `With its model: ${r.model}` : 'With the model it had');
+    return el;
   }
 
   private async act(problem: string, work: () => Promise<unknown>): Promise<void> {

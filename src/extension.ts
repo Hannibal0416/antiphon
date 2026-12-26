@@ -45,8 +45,10 @@ import type { PanelEvent } from './panel/messages';
 import { sideMenu } from './panel/sideMenu';
 import type { VoiceState } from './types';
 import type { Run, Where } from './runs/api';
-import { AskOutside } from './runs/askOutside';
+import { AskOutside, isRunAnswer } from './runs/askOutside';
 import { FailureNotices } from './runs/failureNotice';
+import { matchModel } from './runs/models';
+import { modelsOf } from './accounts/models';
 import { runsHandlers } from './runs/handlers';
 import { carryOut } from './runs/manage';
 import { Background } from './runs/background';
@@ -260,7 +262,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   const makeInbox = (folder: string) =>
     new Inbox({
       store: new InboxStore(vscode.Uri.joinPath(context.globalStorageUri, 'inbox').fsPath, folder),
-      sources: { github: new GitHubSource(runGh), channel: new ChannelSource((on) => messengers[on].api()) },
+      sources: { github: new GitHubSource(runGh), channel: new ChannelSource((on) => messengers[on].api(), (on, channel, text) => isRunAnswer(text, on, channel, runs.list(folder, isHere), askPlace)) },
       workflows: () =>
         listWorkflows(folder, voiceConfigDir(readConfig().configDir)).map((w) => ({ name: w.name, description: w.description, steps: w.steps.map((s) => s.title) })),
       assistants: () => new AssistantStore(folder).list().map((a) => a.name),
@@ -318,6 +320,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
           c.useAgent(run.agent);
           const chosen = run.auto ? readBackground() : undefined;
           if (chosen?.model && chosen.agent === run.agent) c.useModel(chosen.model);
+          // One chosen for the run itself, when it was resumed after a limit, counts more.
+          if (run.model) c.useModel(run.model);
           c.setReplyMode('text');
           // What a stranger wrote may have started it: it may edit its copy, and asks for the rest, also if the chat needs no asking.
           void c.setPermissionMode(run.auto ? 'acceptEdits' : all.current.opened?.meta.permissionMode ?? readConfig().permissionMode);
@@ -390,7 +394,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
         all.side.page.post({ type: 'openMap', key });
         return true;
       },
-      resume: async (run) => (await openRun(run)).resumeRun(run),
+      resume: async (run, model) => (await openRun(run)).resumeRun(run, model),
       brought: (id, copy) => {
         background?.brought(id, copy);
         all.withRun(id)?.opened?.runBrought(copy);
@@ -426,9 +430,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
         return choice === undefined ? undefined : choice === 'Continue';
       },
       // The same handler as Resume on the Runs page. A failed resume rejects, so that the notices can report it.
-      resume: async (id) => {
+      resume: async (id, model) => {
         const { 'runs.resume': resume } = runsHandlers({ ...hubContext, changed: (topic) => hub.changed(topic) });
-        await resume({ id });
+        await resume({ id, model });
+      },
+      // The same list as the model pickers have. Only the run's own agent: another one would get the project.
+      model: async (run, word) => {
+        const models = await modelsOf(agents[run.agent], readConfig(run.agent));
+        return { found: matchModel(models, word), known: models.filter((m) => m.value).map((m) => m.label) };
       },
       tell: (text) => void vscode.window.showInformationMessage(text),
       problem: logOf('asking'),

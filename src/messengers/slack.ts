@@ -1,5 +1,5 @@
 import type { Clips } from '../voice/clips';
-import { MaybePosted, MAX_TEXT, type Account, type Channel, type Message, type Messenger, type Person as Member, type ReadOptions, type Reply } from './api';
+import { MaybePosted, MAX_TEXT, taggedBy, type Account, type Channel, type Message, type Messenger, type Person as Member, type ReadOptions, type Reply } from './api';
 import { hasWord, Spoken } from './spoken';
 
 const PAGE = 200;
@@ -189,11 +189,19 @@ export class Slack implements Messenger {
     return found.sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  /** What this person wrote first in the thread after a message. Nothing that an app wrote for them. */
-  async replyBy(person: string, channel: string, thread: string, after: string): Promise<Reply | undefined> {
+  /** What this person wrote first in the thread after a message. Nothing that an app wrote for them. With `tag`, see `Messenger.replyBy`. */
+  async replyBy(person: string, channel: string, thread: string, after: string, tag?: string): Promise<Reply | undefined> {
+    const theirs = (x: any) => x.user === person && !x.bot_id && !x.app_id && (!x.subtype || x.subtype === 'thread_broadcast' || x.subtype === 'file_share') && Number(x.ts) > Number(after);
     const r = await this.call('conversations.replies', { channel, ts: thread, oldest: after, limit: String(PAGE) });
-    const m = (r.messages ?? []).find((x: any) => x.user === person && !x.bot_id && !x.app_id && (!x.subtype || x.subtype === 'thread_broadcast' || x.subtype === 'file_share') && Number(x.ts) > Number(after) && (x.text?.trim() || (this.voice && voiceOf(x))));
-    return m && this.wordsOf(m, readable(String(m.text ?? ''), new Map()).trim().slice(0, MAX_TEXT));
+    const m = (r.messages ?? []).find((x: any) => theirs(x) && (x.text?.trim() || (this.voice && voiceOf(x))));
+    if (m) return this.wordsOf(m, readable(String(m.text ?? ''), new Map()).trim().slice(0, MAX_TEXT));
+    if (!tag) return undefined;
+    // In the channel itself: a message that started a thread of its own is still one there, an answer in another thread is not.
+    for (const x of (await this.messages(channel, after, 1)).reverse()) {
+      const found = theirs(x) && (!x.thread_ts || x.thread_ts === x.ts) && taggedBy(readable(String(x.text ?? ''), new Map()), tag);
+      if (found) return { text: found.text.slice(0, MAX_TEXT), tagged: found.tagged };
+    }
+    return undefined;
   }
 
   /** The voice is uploaded first, which nobody sees yet: if that fails, nothing is posted, and the user can send only the text. */
