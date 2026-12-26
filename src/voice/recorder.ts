@@ -83,17 +83,13 @@ export class Recorder {
     const peak = num('Maximum amplitude');
     if (!Number.isFinite(rms) || !Number.isFinite(peak)) return { start: '2%', stop: '1%' };
     if (peak === 0) {
-      throw new Error(
-        'The microphone is sending pure silence. Allow VS Code under System Settings → Privacy & Security → Microphone, then restart VS Code.',
-      );
+      throw new Error('The microphone is sending pure silence. Allow VS Code under System Settings → Privacy & Security → Microphone, then restart VS Code.');
     }
     const pct = Math.min(6, Math.max(0.5, Math.max(rms * 4, peak * 1.2) * 100));
     // Stop level: comfortably above the background hum, well below the start level.
     const stopPct = Math.min(pct * 0.7, Math.max(0.4, rms * 2 * 100, pct * 0.5));
     const t = { start: `${pct.toFixed(1)}%`, stop: `${stopPct.toFixed(2)}%` };
-    this.onDebug?.(
-      `Background noise: rms ${(rms * 100).toFixed(2)}%, peak ${(peak * 100).toFixed(2)}% → start at ${t.start}, stop below ${t.stop}.`,
-    );
+    this.onDebug?.(`Background noise: rms ${(rms * 100).toFixed(2)}%, peak ${(peak * 100).toFixed(2)}% → start at ${t.start}, stop below ${t.stop}.`);
     return t;
   }
 
@@ -119,9 +115,16 @@ export class Recorder {
     } else {
       args.push(
         // Wait for 0.15 s above the threshold to start; stop after the pause.
-        'silence', '1', '0.15', opts.startThreshold,
-        '1', seconds(opts.silenceSeconds), opts.stopThreshold,
-        'trim', '0', seconds(MAX_UTTERANCE_SECONDS),
+        'silence',
+        '1',
+        '0.15',
+        opts.startThreshold,
+        '1',
+        seconds(opts.silenceSeconds),
+        opts.stopThreshold,
+        'trim',
+        '0',
+        seconds(MAX_UTTERANCE_SECONDS),
       );
     }
     const startTimeoutMs = 'manual' in opts ? undefined : opts.startTimeoutMs;
@@ -154,11 +157,7 @@ export class Recorder {
       proc.on('error', (err) => {
         if (startTimer) clearTimeout(startTimer);
         this.proc = undefined;
-        reject(
-          (err as NodeJS.ErrnoException).code === 'ENOENT'
-            ? new Error('`rec` (sox) not found. Install it with: brew install sox')
-            : err,
-        );
+        reject((err as NodeJS.ErrnoException).code === 'ENOENT' ? new Error('`rec` (sox) not found. Install it with: brew install sox') : err);
       });
       proc.on('close', (code, signal) => {
         if (signal) cancelled = true; // stopped before sox was ready, so there is no audio
@@ -215,16 +214,8 @@ function run(cmd: string, args: string[]): Promise<string> {
     let stderr = '';
     const p = spawn(cmd, args, { env: toolEnv() });
     p.stderr.on('data', (d) => (stderr += d.toString()));
-    p.on('error', (err) =>
-      reject(
-        (err as NodeJS.ErrnoException).code === 'ENOENT'
-          ? new Error(`\`${cmd}\` (sox) not found. Install it with: brew install sox`)
-          : err,
-      ),
-    );
-    p.on('close', (code) =>
-      code === 0 ? resolve(stderr) : reject(new Error(`${cmd} exited with code ${code}: ${stderr.trim()}`)),
-    );
+    p.on('error', (err) => reject((err as NodeJS.ErrnoException).code === 'ENOENT' ? new Error(`\`${cmd}\` (sox) not found. Install it with: brew install sox`) : err));
+    p.on('close', (code) => (code === 0 ? resolve(stderr) : reject(new Error(`${cmd} exited with code ${code}: ${stderr.trim()}`))));
   });
 }
 

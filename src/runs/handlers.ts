@@ -11,7 +11,9 @@ export function runsHandlers(ctx: HubContext): Handlers<RunsApi> {
   const list = () => {
     const b = background();
     const inMap = new Set(b?.shown().map((r) => r.id));
-    return store.list(ctx.cwd(), (id) => inChat(id) || !!b?.has(id)).map((r): ListedRun => ({ ...r, ...(b?.has(r.id) && { talk: b.talk(r.id) }), ...((inMap.has(r.id) || inChat(r.id)) && { inMap: true }) }));
+    return store
+      .list(ctx.cwd(), (id) => inChat(id) || !!b?.has(id))
+      .map((r): ListedRun => ({ ...r, ...(b?.has(r.id) && { talk: b.talk(r.id) }), ...((inMap.has(r.id) || inChat(r.id)) && { inMap: true }) }));
   };
   const find = (id: string): ListedRun => {
     const run = list().find((r) => r.id === id);

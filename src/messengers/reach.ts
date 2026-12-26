@@ -13,7 +13,12 @@ const UPLOAD_SECONDS = 25;
  * Reaches a messenger like `fetch`, and through the curl of macOS if that doesn't answer: in some windows the one of VS Code
  * never does. Asking twice does no harm, except for a post, which goes the way that worked for the question before it.
  */
-export function reachFetch(name: string, isPost: (url: string, init?: RequestInit) => boolean, log: (text: string) => void, o: { fetch?: typeof fetch; curl?: typeof curl; waitMs?: number } = {}): typeof fetch {
+export function reachFetch(
+  name: string,
+  isPost: (url: string, init?: RequestInit) => boolean,
+  log: (text: string) => void,
+  o: { fetch?: typeof fetch; curl?: typeof curl; waitMs?: number } = {},
+): typeof fetch {
   let blocked = false;
   return async (url, init) => {
     if (!blocked && isPost(String(url), init)) return (o.fetch ?? fetch)(url, init);
@@ -56,7 +61,9 @@ async function curl(url: string, init: RequestInit = {}): Promise<Response> {
     ...(init.method === 'GET' ? [] : [file ? `data-binary = ${quoted(`@${file}`)}` : `data-raw = ${quoted(String(init.body ?? ''))}`]),
     'write-out = "\\n%{http_code}"',
   ].join('\n');
-  const { code, stdout } = await run('/usr/bin/curl', ['--disable', '--config', '-'], { env: toolEnv(), input: config, bytes: true }).finally(() => upload && fs.rmSync(upload, { recursive: true, force: true }));
+  const { code, stdout } = await run('/usr/bin/curl', ['--disable', '--config', '-'], { env: toolEnv(), input: config, bytes: true }).finally(
+    () => upload && fs.rmSync(upload, { recursive: true, force: true }),
+  );
   const end = stdout.lastIndexOf('\n');
   const status = Number(stdout.slice(end + 1));
   if (code !== 0 || !(status >= 200)) throw new Error(`curl stopped with ${code}`);

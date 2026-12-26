@@ -102,7 +102,8 @@ export class Inbox {
     const settings = checkSettings(p.settings);
     const from = `${new Date(this.now).toISOString().slice(0, 19)}Z`; // as GitHub writes it
     let { id } = p;
-    if (settings.kind !== 'github' && (settings.workflow || settings.assistant) && this.host.isRemote?.(settings.kind, settings.channel)) throw new Error('you talk to your agent in this one. Choose another');
+    if (settings.kind !== 'github' && (settings.workflow || settings.assistant) && this.host.isRemote?.(settings.kind, settings.channel))
+      throw new Error('you talk to your agent in this one. Choose another');
     if (settings.kind !== 'github' && settings.workflow) this.assertFree(settings.kind, settings.channel);
     this.change(({ connectors }) => {
       const isWork = (c: ConnectorSettings) => c.kind !== 'github' && !!c.workflow;
@@ -159,7 +160,12 @@ export class Inbox {
   }
 
   async checkAll(): Promise<void> {
-    await Promise.all(this.host.store.read().connectors.filter((c) => c.active).map((c) => this.check(c.id)));
+    await Promise.all(
+      this.host.store
+        .read()
+        .connectors.filter((c) => c.active)
+        .map((c) => this.check(c.id)),
+    );
     await this.sort();
   }
 
@@ -178,7 +184,14 @@ export class Inbox {
     // Chosen for the remote chat since, maybe in another project. What the user writes there is for their agent, also
     // once the remote chat moves on, so it is passed over and not kept for later.
     if (c.kind !== 'github' && this.host.isRemote?.(c.kind, c.channel)) {
-      return this.changeConnector(id, (now) => Object.assign(now, { from: `${new Date(this.now).toISOString().slice(0, 19)}Z`, cursor: undefined, checked: this.now, problem: 'You talk to your agent in this chat now, and a chat has one job. Choose another channel here, or delete this.' }));
+      return this.changeConnector(id, (now) =>
+        Object.assign(now, {
+          from: `${new Date(this.now).toISOString().slice(0, 19)}Z`,
+          cursor: undefined,
+          checked: this.now,
+          problem: 'You talk to your agent in this chat now, and a chat has one job. Choose another channel here, or delete this.',
+        }),
+      );
     }
     this.checking.add(id);
     try {
@@ -462,7 +475,8 @@ export class Inbox {
       if (!this.host.assistants().includes(assistant)) held = `There is no assistant called ${assistant} any more. Choose another one for this connector.`;
       else if (!wanted && e.kind !== 'github' && !e.text.trim()) held = 'There is no text in it, such as only a picture, or a voice message that could not be understood.';
       // Two apps could go on answering each other.
-      else if (!wanted && !e.trusted && (e.app || !(c.kind !== 'github' && c.anyone))) held = `${e.author} is not known to be on your team, so ${assistant} did not look at it. It does if you press Let ${assistant} Answer.`;
+      else if (!wanted && !e.trusted && (e.app || !(c.kind !== 'github' && c.anyone)))
+        held = `${e.author} is not known to be on your team, so ${assistant} did not look at it. It does if you press Let ${assistant} Answer.`;
       else if (!wanted && recent.length >= MAX_ANSWERS) held = `${assistant} has answered ${MAX_ANSWERS} questions from here in 24 hours, which is the limit.`;
       if (!held) c.starts = [...recent, this.now];
     });

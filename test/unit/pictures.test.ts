@@ -7,25 +7,55 @@ import { drawStatus, makePicture, runsNow, statusLine, statusNow, type Shape } f
 import { windowOf, windowPicture, type Look } from '../../src/screen/windowPicture';
 
 const NOW = Date.parse('2026-01-01T12:00:00Z');
-const run = (id: string, state: string, more: Partial<LiveRun> = {}): LiveRun => ({ id, workflow: '/build', title: `Task ${id}`, state, agent: 'claude', steps: ['Plan', 'Build', 'Check'], at: 1, started: NOW - 12 * 60_000, updated: NOW - 4 * 60_000, ...more });
+const run = (id: string, state: string, more: Partial<LiveRun> = {}): LiveRun => ({
+  id,
+  workflow: '/build',
+  title: `Task ${id}`,
+  state,
+  agent: 'claude',
+  steps: ['Plan', 'Build', 'Check'],
+  at: 1,
+  started: NOW - 12 * 60_000,
+  updated: NOW - 4 * 60_000,
+  ...more,
+});
 const windowWith = (project: string, runs: LiveRun[]) => ({ project, runs }) as LiveWindow;
 const words = (shapes: Shape[]) => shapes.flatMap((s) => (s.kind === 'text' ? [s.text] : []));
 
 test('/status shows what works or waits in all windows, what waits for the user first', () => {
   const both = run('a', 'working', { working: ['developer'] });
   const runs = runsNow([windowWith('antiphon', [both, run('b', 'done')]), windowWith('web', [run('c', 'queued', { at: -1 }), run('d', 'waiting'), both])]);
-  assert.deepEqual(runs.map((r) => [r.id, r.project]), [['d', 'web'], ['a', 'antiphon'], ['c', 'web']]);
+  assert.deepEqual(
+    runs.map((r) => [r.id, r.project]),
+    [
+      ['d', 'web'],
+      ['a', 'antiphon'],
+      ['c', 'web'],
+    ],
+  );
   assert.equal(statusLine(runs), '1 waits for you, 1 working, 1 in line');
   assert.equal(statusLine([]), 'No workflow works or waits now.');
   const text = words(drawStatus(runs, 'mini', NOW).shapes);
   assert.equal(text[0], '3 workflows');
   assert.ok(text.includes('/build · antiphon') && text.includes('● waits for you'));
-  assert.ok(text.some((x) => /^Step 2 of 3: Build · developer works · started 12 min ago$/.test(x)), text.join('\n'));
+  assert.ok(
+    text.some((x) => /^Step 2 of 3: Build · developer works · started 12 min ago$/.test(x)),
+    text.join('\n'),
+  );
 });
 
 test('/status: everything is inside the picture, and many runs end with how many more there are', () => {
   for (const n of [1, 3, 8, 20]) {
-    const d = drawStatus(runsNow([windowWith('p', Array.from({ length: n }, (_, i) => run(String(i), 'working')))]), 'mini', NOW);
+    const d = drawStatus(
+      runsNow([
+        windowWith(
+          'p',
+          Array.from({ length: n }, (_, i) => run(String(i), 'working')),
+        ),
+      ]),
+      'mini',
+      NOW,
+    );
     for (const s of d.shapes) {
       const h = s.kind === 'box' ? s.h : s.size * 1.2;
       assert.ok(s.x >= 0 && s.y >= 0 && s.x + s.w <= d.width && s.y + h <= d.height, `${n}: ${JSON.stringify(s)}`);
@@ -37,11 +67,34 @@ test('/status: everything is inside the picture, and many runs end with how many
 test('/status still says it in words if no picture can be made', async () => {
   const said: string[] = [];
   const windows = [windowWith('web', [run('a', 'waiting')])];
-  assert.deepEqual(await statusNow(windows, 'mini', () => {}, async () => '/x.jpg'), { text: '1 waits for you', picture: '/x.jpg' });
-  const plain = await statusNow(windows, 'mini', (x) => said.push(x), async () => Promise.reject(new Error('no AppKit')));
+  assert.deepEqual(
+    await statusNow(
+      windows,
+      'mini',
+      () => {},
+      async () => '/x.jpg',
+    ),
+    { text: '1 waits for you', picture: '/x.jpg' },
+  );
+  const plain = await statusNow(
+    windows,
+    'mini',
+    (x) => said.push(x),
+    async () => Promise.reject(new Error('no AppKit')),
+  );
   assert.deepEqual([plain.picture, plain.text], [undefined, '1 waits for you\n- /build · web: Task a (waits for you)']);
   assert.match(said[0], /no AppKit/);
-  assert.equal((await statusNow([], 'mini', () => {}, async () => assert.fail('nothing to draw'))).picture, undefined);
+  assert.equal(
+    (
+      await statusNow(
+        [],
+        'mini',
+        () => {},
+        async () => assert.fail('nothing to draw'),
+      )
+    ).picture,
+    undefined,
+  );
 });
 
 test('/status is drawn as a JPEG on a Mac', { skip: process.platform !== 'darwin' && 'needs macOS' }, async () => {

@@ -95,8 +95,7 @@ export class GitHubBoards {
       .map(({ id, name, options }) => ({ id, name, options }));
     const views = nodes(project.views).filter((v) => v.layout === 'BOARD_LAYOUT');
     const wanted = [columnsBy, ...views.map((v) => nodes(v.verticalGroupByFields)[0]?.id)];
-    const field =
-      wanted.map((w) => fields.find((f) => f.id === w)).find(Boolean) ?? fields.find((f) => f.name === 'Status') ?? fields[0];
+    const field = wanted.map((w) => fields.find((f) => f.id === w)).find(Boolean) ?? fields.find((f) => f.name === 'Status') ?? fields[0];
     return {
       id,
       title: project.title,
@@ -196,12 +195,12 @@ export function explain(ran: Ran, errors: { type?: string; message?: string }[] 
   if (type('INSUFFICIENT_SCOPES') || /required scopes/i.test(said)) {
     return 'gh is not allowed to use projects yet. Run "gh auth refresh -s project" in a terminal.';
   }
-  if (type('RATE_LIMITED') || type('RATE_LIMIT') || /rate limit/i.test(said)) return 'GitHub\'s hourly limit is used up. Try again later.';
+  if (type('RATE_LIMITED') || type('RATE_LIMIT') || /rate limit/i.test(said)) return "GitHub's hourly limit is used up. Try again later.";
   if (/SAML|SSO/.test(said)) return 'The organization asks for single sign-on. Run "gh auth refresh" in a terminal.';
   if (type('FORBIDDEN') || /HTTP 403/.test(said)) return 'You are not allowed to do this on GitHub.';
   if (type('NOT_FOUND')) return 'GitHub did not find it. It may have been deleted, or you have no access.';
   if (/dial tcp|no such host|connection (refused|reset)|network is|error connecting|i\/o timeout/i.test(said)) {
-    return 'GitHub can\'t be reached. Check your internet connection.';
+    return "GitHub can't be reached. Check your internet connection.";
   }
   const first = (errors[0]?.message ?? ran.stderr).trim().split('\n')[0].replace(/^gh: /, '');
   return first ? `GitHub refused: ${first}` : 'GitHub gave no usable answer. Try again.';
@@ -228,7 +227,9 @@ function toCard(item: any): Card {
     labels: nodes(c.labels).map(({ name, color }) => ({ name, color })),
     assignees: nodes(c.assignees).map(toPerson),
     milestone: c.milestone?.title,
-    values: nodes(item.fieldValues).filter((v) => v.field?.name !== undefined && v.field.name !== 'Title').map(toValue),
+    values: nodes(item.fieldValues)
+      .filter((v) => v.field?.name !== undefined && v.field.name !== 'Title')
+      .map(toValue),
     subIssues: total ? { done: completed, total } : undefined,
     pulls: nodes(c.closedByPullRequestsReferences).map((p) => p.number),
   };
@@ -249,4 +250,3 @@ export function repoOf(remote: string): { owner: string; name: string } | undefi
   const m = /github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(remote.trim());
   return m ? { owner: m[1], name: m[2] } : undefined;
 }
-

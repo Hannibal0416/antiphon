@@ -14,9 +14,30 @@ import type { TaskInfo } from '../../src/types';
 import { fakeConversation, tick } from '../helpers/conversation';
 import { openHub } from '../helpers/hub';
 
-const TEAM: TrackedTeam = { name: '/look', steps: [{ title: 'Search', agents: ['Explore'] }, { title: 'Write', agents: ['writer'] }], offBoard: true };
+const TEAM: TrackedTeam = {
+  name: '/look',
+  steps: [
+    { title: 'Search', agents: ['Explore'] },
+    { title: 'Write', agents: ['writer'] },
+  ],
+  offBoard: true,
+};
 const run = (id: string, more: Partial<ListedRun> = {}): ListedRun => ({
-  id, workflow: '/look', steps: TEAM.steps, at: 0, state: 'done', title: `Run ${id}`, request: `Run ${id}`, agent: 'claude', session: `s-${id}`, folder: '/p', agents: [], started: 1, updated: Date.now(), thisProject: true, ...more,
+  id,
+  workflow: '/look',
+  steps: TEAM.steps,
+  at: 0,
+  state: 'done',
+  title: `Run ${id}`,
+  request: `Run ${id}`,
+  agent: 'claude',
+  session: `s-${id}`,
+  folder: '/p',
+  agents: [],
+  started: 1,
+  updated: Date.now(),
+  thisProject: true,
+  ...more,
 });
 function folder(t: TestContext) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'runs-'));
@@ -31,7 +52,9 @@ function track(t: TestContext) {
   const tracker = new WorkTracker({ board: () => new LocalBoard(dir), folder: () => dir, info: () => {}, pause: 5, lead: () => ({ agent: 'copilot', session }), save: (r) => store.save(r) });
   const tasks: TaskInfo[] = [];
   return {
-    dir, store, tracker,
+    dir,
+    store,
+    tracker,
     session: (id: string) => (session = id),
     list: () => store.list(dir, (id) => id === tracker.run?.id),
     agent(agentType: string) {
@@ -61,7 +84,13 @@ test('a run is kept from start to end, also without the board', (t) => {
   tracker.turnEnded(false);
   const [r] = list();
   assert.deepEqual([r.state, r.live, r.at, r.summary, r.session, r.pid], ['done', undefined, 1, 'All done.', 'abc', undefined]);
-  assert.deepEqual(r.agents.map((a) => [a.name, a.status, a.report, a.step]), [['Explore', 'completed', 'Found it', 0], ['writer', 'completed', 'Found it', 1]]);
+  assert.deepEqual(
+    r.agents.map((a) => [a.name, a.status, a.report, a.step]),
+    [
+      ['Explore', 'completed', 'Found it', 0],
+      ['writer', 'completed', 'Found it', 1],
+    ],
+  );
   assert.equal(fs.existsSync(path.join(dir, '.claude')), false, 'no board');
 });
 
@@ -77,7 +106,20 @@ test('what the lead reports at the end is kept, and when that was', (t) => {
   assert.equal(list()[0].ended, undefined, 'it goes on');
 
   // Kept by an earlier version, in place of the report.
-  store.save(run('old', { agents: [{ id: 'x', name: 'writer', title: 'Go', status: 'completed', started: 1, report: 'This agent\'s report was delivered to you as a message from "x" (its SubagentHandback call). Read it there; it is not repeated here.' }] }));
+  store.save(
+    run('old', {
+      agents: [
+        {
+          id: 'x',
+          name: 'writer',
+          title: 'Go',
+          status: 'completed',
+          started: 1,
+          report: 'This agent\'s report was delivered to you as a message from "x" (its SubagentHandback call). Read it there; it is not repeated here.',
+        },
+      ],
+    }),
+  );
   assert.equal(store.read('old')!.agents[0].report, undefined);
 });
 
@@ -112,7 +154,12 @@ test('runs of other windows are live only while those are open', async (t) => {
   const file = (r: Run) => path.join((store as any).dir, `${r.id}.json`);
   const other = spawn('sleep', ['30']);
   t.after(() => other.kill());
-  for (const [id, pid, more] of [['open', other.pid, {}], ['gone', 2 ** 30, {}], ['mine', process.pid, {}], ['restarted', other.pid, { updated: 5 }]] as const) {
+  for (const [id, pid, more] of [
+    ['open', other.pid, {}],
+    ['gone', 2 ** 30, {}],
+    ['mine', process.pid, {}],
+    ['restarted', other.pid, { updated: 5 }],
+  ] as const) {
     const r = run(id, { state: 'working', ...more });
     store.save(r);
     fs.writeFileSync(file(r), JSON.stringify({ ...r, pid }));
@@ -141,7 +188,14 @@ test('the page can not touch a run of another window, and never deletes a live o
   fs.writeFileSync(there, JSON.stringify({ ...run('there', { state: 'working' }), pid: other.pid }));
   const h = runsHandlers({
     cwd: () => '/p',
-    runs: { store, background: () => undefined, inChat: (id: string) => id === 'here', end: async (_id: string, how: string) => void did.push(how), open: async (r: Run) => void did.push(`open ${r.id}`), resume: async (r: Run) => void did.push(`resume ${r.id}`) },
+    runs: {
+      store,
+      background: () => undefined,
+      inChat: (id: string) => id === 'here',
+      end: async (_id: string, how: string) => void did.push(how),
+      open: async (r: Run) => void did.push(`open ${r.id}`),
+      resume: async (r: Run) => void did.push(`resume ${r.id}`),
+    },
   } as unknown as HubContext);
   await assert.rejects(async () => h['runs.end']({ id: 'there', how: 'aborted' }), /another VS Code window/);
   await assert.rejects(async () => h['runs.resume']({ id: 'here' }), /still running/);
@@ -180,27 +234,46 @@ async function page(t: TestContext, runs: ListedRun[]) {
     'accounts.signedIn': () => [],
     'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }),
     'workflows.list': () => ({ workflows: [], projectDir: '', userDir: '' }),
-    'workflows.teamSettings': () => [], 'workflows.asking': () => ({ connected: {}, places: {} }), 'workflows.ready': () => [],
+    'workflows.teamSettings': () => [],
+    'workflows.asking': () => ({ connected: {}, places: {} }),
+    'workflows.ready': () => [],
     'workflows.teamTrack': () => true,
     'runs.list': () => state.runs,
     'runs.showAgent': ({ agent }) => agent !== 'p',
-    'runs.end': () => {}, 'runs.resume': () => {}, 'runs.open': () => {},
+    'runs.end': () => {},
+    'runs.resume': () => {},
+    'runs.open': () => {},
     'runs.delete': ({ ids }) => void (state.runs = state.runs.filter((r) => !ids.includes(r.id))),
-    'hub.confirm': () => true, 'hub.openFile': () => {},
+    'hub.confirm': () => true,
+    'hub.openFile': () => {},
   });
   t.after(() => {
     assert.deepEqual(p.errors, []);
     p.close();
   });
   await p.settle(10);
-  return { ...p, state, titles: () => p.all('.entry strong').map((x) => x.textContent), show: (id: string) => p.$(`[data-key="open.${id}"]`).click(), did: () => p.calls.filter((c) => c.name.startsWith('runs.') && c.name !== 'runs.list').map((c) => [c.name, c.args[0]]) };
+  return {
+    ...p,
+    state,
+    titles: () => p.all('.entry strong').map((x) => x.textContent),
+    show: (id: string) => p.$(`[data-key="open.${id}"]`).click(),
+    did: () => p.calls.filter((c) => c.name.startsWith('runs.') && c.name !== 'runs.list').map((c) => [c.name, c.args[0]]),
+  };
 }
 
 test('the page shows runs by state, workflow and project', async (t) => {
-  const p = await page(t, [run('a', { state: 'working', live: 'here' }), run('b'), run('c', { workflow: '/other', state: 'failed', problem: 'No more tokens' }), run('d', { thisProject: false, folder: '/q' })]);
+  const p = await page(t, [
+    run('a', { state: 'working', live: 'here' }),
+    run('b'),
+    run('c', { workflow: '/other', state: 'failed', problem: 'No more tokens' }),
+    run('d', { thisProject: false, folder: '/q' }),
+  ]);
   assert.equal(p.text('[data-tab=runs] .count'), '1');
   assert.deepEqual(p.titles(), ['Run a', 'Run b', 'Run c']);
-  assert.deepEqual(p.all('[data-key="runs.state"] option').map((x) => x.textContent), ['All states (3)', 'In line (0)', 'Working (1)', 'Your turn (0)', 'Suspended (0)', 'Completed (1)', 'Aborted (0)', 'Failed (1)']);
+  assert.deepEqual(
+    p.all('[data-key="runs.state"] option').map((x) => x.textContent),
+    ['All states (3)', 'In line (0)', 'Working (1)', 'Your turn (0)', 'Suspended (0)', 'Completed (1)', 'Aborted (0)', 'Failed (1)'],
+  );
   p.fill('[data-key="runs.state"]', 'failed');
   assert.deepEqual(p.titles(), ['Run c']);
   assert.match(p.text('.detail'), /No more tokens/);
@@ -227,23 +300,44 @@ test('a run has the buttons that make sense for its state, and history can be de
   await p.settle(10);
   p.button('Delete these 2').click();
   await p.settle(10);
-  assert.deepEqual(p.did(), [['runs.end', { id: 'a', how: 'suspended' }], ['runs.resume', { id: 'b' }], ['runs.delete', { ids: ['b', 'c'] }]]);
+  assert.deepEqual(p.did(), [
+    ['runs.end', { id: 'a', how: 'suspended' }],
+    ['runs.resume', { id: 'b' }],
+    ['runs.delete', { ids: ['b', 'c'] }],
+  ]);
   assert.deepEqual(p.titles(), ['Run a', 'Run d']);
 });
 
 test('a run is a picture of its steps, whose agents open in the agent map', async (t) => {
   const agent = (id: string, name: string, more: Partial<RunAgent>): RunAgent => ({ id, name, title: `Task ${id}`, status: 'completed', started: 1, ended: 5000, report: `Report ${id}`, ...more });
-  const steps = [{ title: 'Plan', agents: ['Plan'] }, { title: 'Approve', agents: [] }, { title: 'Build', agents: ['developer', 'crew:tester'] }, { title: 'Review', agents: ['reviewer'] }];
+  const steps = [
+    { title: 'Plan', agents: ['Plan'] },
+    { title: 'Approve', agents: [] },
+    { title: 'Build', agents: ['developer', 'crew:tester'] },
+    { title: 'Review', agents: ['reviewer'] },
+  ];
   const agents = [
-    agent('p', 'Plan', { step: 0 }), agent('d1', 'developer', { step: 2 }), agent('v', 'reviewer', { step: 3, by: 'Copilot', started: 6000, ended: 7000 }),
+    agent('p', 'Plan', { step: 0 }),
+    agent('d1', 'developer', { step: 2 }),
+    agent('v', 'reviewer', { step: 3, by: 'Copilot', started: 6000, ended: 7000 }),
     agent('d2', 'developer', { step: 2, status: 'running', started: 8000, ended: undefined, report: undefined }),
   ];
-  const p = await page(t, [run('a', { steps, agents, at: 2, state: 'working', live: 'here', inMap: true }), run('old', { steps, at: 3, agents: [agent('d1', 'developer', {}), agent('x', 'stranger', {})] })]);
+  const p = await page(t, [
+    run('a', { steps, agents, at: 2, state: 'working', live: 'here', inMap: true }),
+    run('old', { steps, at: 3, agents: [agent('d1', 'developer', {}), agent('x', 'stranger', {})] }),
+  ]);
   p.show('a');
   const nodes = () => p.all('.stepsFlat .node').map((n) => `${n.getAttribute('role')} ${n.getAttribute('aria-label')}`);
   assert.deepEqual(nodes(), [
-    'button Team lead, Claude', 'img 1. Plan, Done', 'button Plan, Done, 5 s', 'img 2. Approve, Done',
-    'img 3. Build, Working', 'button developer, Working · 2×', 'img tester, Not started', 'img 4. Review, Next', 'button reviewer, Copilot · Done, 1 s',
+    'button Team lead, Claude',
+    'img 1. Plan, Done',
+    'button Plan, Done, 5 s',
+    'img 2. Approve, Done',
+    'img 3. Build, Working',
+    'button developer, Working · 2×',
+    'img tester, Not started',
+    'img 4. Review, Next',
+    'button reviewer, Copilot · Done, 1 s',
   ]);
   assert.equal(p.all('.stepsFlat .line.live').length, 2, 'to the step and to the agent that work');
   const click = async (key: string) => {
@@ -252,7 +346,10 @@ test('a run is a picture of its steps, whose agents open in the agent map', asyn
   };
   await click('a.d2 8000');
   await click('a.lead');
-  assert.deepEqual(p.did(), [['runs.showAgent', { id: 'a', agent: 'd2' }], ['runs.showAgent', { id: 'a', agent: undefined }]]);
+  assert.deepEqual(p.did(), [
+    ['runs.showAgent', { id: 'a', agent: 'd2' }],
+    ['runs.showAgent', { id: 'a', agent: undefined }],
+  ]);
   assert.equal(p.all('.runAgent[open]').length, 0);
   // The map has forgotten this one.
   await click('a.p 1');
@@ -260,20 +357,51 @@ test('a run is a picture of its steps, whose agents open in the agent map', asyn
 
   p.show('old');
   p.$('[data-key="runs.part.steps.old"]').click();
-  assert.deepEqual(nodes(), ['img Team lead, Claude', 'img 1. Plan, Done', 'img 2. Approve, Done', 'img 3. Build, Done', 'button developer, Done, 5 s', 'img 4. Review, Done'], 'from before steps were noted');
+  assert.deepEqual(
+    nodes(),
+    ['img Team lead, Claude', 'img 1. Plan, Done', 'img 2. Approve, Done', 'img 3. Build, Done', 'button developer, Done, 5 s', 'img 4. Review, Done'],
+    'from before steps were noted',
+  );
   await click('old.d1 1');
   assert.match(p.text('.runAgent[open]'), /Report d1/);
 });
 
 test('a run that is done shows its report, and the rest in parts', async (t) => {
   const min = 60_000;
-  const agent = (id: string, name: string, step: number, from: number, to: number, more: Partial<RunAgent> = {}): RunAgent => ({ id, name, step, title: `Task ${id}`, status: 'completed', started: from * min, ended: to * min, report: `Report **${id}**`, ...more });
-  const steps = [{ title: 'Build', agents: ['developer'] }, { title: 'Approve', agents: [] }, { title: 'Review', agents: ['reviewer'] }];
-  const agents = [agent('d1', 'developer', 0, 1, 5), agent('d2', 'developer', 0, 2, 4), agent('v1', 'reviewer', 2, 5, 6, { by: 'Copilot' }), agent('d3', 'developer', 0, 6, 8), agent('v2', 'reviewer', 2, 8, 9, { by: 'Copilot' })];
+  const agent = (id: string, name: string, step: number, from: number, to: number, more: Partial<RunAgent> = {}): RunAgent => ({
+    id,
+    name,
+    step,
+    title: `Task ${id}`,
+    status: 'completed',
+    started: from * min,
+    ended: to * min,
+    report: `Report **${id}**`,
+    ...more,
+  });
+  const steps = [
+    { title: 'Build', agents: ['developer'] },
+    { title: 'Approve', agents: [] },
+    { title: 'Review', agents: ['reviewer'] },
+  ];
+  const agents = [
+    agent('d1', 'developer', 0, 1, 5),
+    agent('d2', 'developer', 0, 2, 4),
+    agent('v1', 'reviewer', 2, 5, 6, { by: 'Copilot' }),
+    agent('d3', 'developer', 0, 6, 8),
+    agent('v2', 'reviewer', 2, 8, 9, { by: 'Copilot' }),
+  ];
   const base = { steps, agents, at: 2, request: 'Please build it', plan: '1. Build', started: 0, ended: 70 * min, files: [{ path: 'src/a.ts', made: true }], cwd: '/copy' };
   const report: Run['report'] = {
-    checks: [{ name: 'npm test', result: 'passed', detail: '12 tests' }, { name: 'Lint', result: 'failed' }, { name: 'On a phone', result: 'skipped' }],
-    look: [{ title: 'Small', why: 'Taste', severity: 'low' }, { title: 'Guess', why: 'No `limit` was named', where: 'src/a.ts:4', severity: 'high' }],
+    checks: [
+      { name: 'npm test', result: 'passed', detail: '12 tests' },
+      { name: 'Lint', result: 'failed' },
+      { name: 'On a phone', result: 'skipped' },
+    ],
+    look: [
+      { title: 'Small', why: 'Taste', severity: 'low' },
+      { title: 'Guess', why: 'No `limit` was named', where: 'src/a.ts:4', severity: 'high' },
+    ],
     next: ['Commit it'],
   };
   const p = await page(t, [run('a', { ...base, state: 'working', live: 'here' }), run('plain', { ...base, ended: undefined, summary: 'It **works**. <img src=x>' })]);
@@ -286,12 +414,29 @@ test('a run that is done shows its report, and the rest in parts', async (t) => 
   await p.settle(10);
   assert.deepEqual(parts(), ['Report*', 'Steps', 'Agents (5)', 'Request and plan', 'Files'], 'it comes by itself');
   const rows = (n: number) => [...p.all('.reportTable')[n].querySelectorAll('tbody tr')].map((r: any) => [...r.children].map((c: any) => c.textContent));
-  assert.deepEqual(p.all('.reportTiles > div').map((x) => x.textContent), ['Took1 h 10 min', 'Agents started5', 'Checks passed1 of 2', 'To look at2']);
-  assert.deepEqual(p.all('.reportLook strong').map((x) => x.textContent), ['Guess', 'Small'], 'what matters most is first');
-  assert.deepEqual(rows(0), [['npm test', 'Passed', '12 tests'], ['Lint', 'Failed', ''], ['On a phone', 'Skipped', '']]);
-  assert.deepEqual(rows(1), [
-    ['1. Build', 'developer (Claude), started 3 times', '2', '6 min'], ['2. Approve', 'You', '', ''], ['3. Review', 'reviewer (Copilot), started 2 times', '2', '2 min'],
-  ], 'agents at the same time count once');
+  assert.deepEqual(
+    p.all('.reportTiles > div').map((x) => x.textContent),
+    ['Took1 h 10 min', 'Agents started5', 'Checks passed1 of 2', 'To look at2'],
+  );
+  assert.deepEqual(
+    p.all('.reportLook strong').map((x) => x.textContent),
+    ['Guess', 'Small'],
+    'what matters most is first',
+  );
+  assert.deepEqual(rows(0), [
+    ['npm test', 'Passed', '12 tests'],
+    ['Lint', 'Failed', ''],
+    ['On a phone', 'Skipped', ''],
+  ]);
+  assert.deepEqual(
+    rows(1),
+    [
+      ['1. Build', 'developer (Claude), started 3 times', '2', '6 min'],
+      ['2. Approve', 'You', '', ''],
+      ['3. Review', 'reviewer (Copilot), started 2 times', '2', '2 min'],
+    ],
+    'agents at the same time count once',
+  );
 
   p.$('.reportLook .link').click();
   p.$('[data-key="runs.part.agents.a"]').click();
@@ -301,18 +446,43 @@ test('a run that is done shows its report, and the rest in parts', async (t) => 
   p.show('a');
   assert.ok(parts().includes('Agents (5)*'), 'the choice stays');
   await p.settle(10);
-  p.state.runs = [run('all', { ...base, allFiles: true, files: [{ path: 'src/a.ts', made: true }, { path: 'old.ts', made: false, gone: true }] })];
+  p.state.runs = [
+    run('all', {
+      ...base,
+      allFiles: true,
+      files: [
+        { path: 'src/a.ts', made: true },
+        { path: 'old.ts', made: false, gone: true },
+      ],
+    }),
+  ];
   p.post({ type: 'changed', topic: 'runs' });
   await p.settle(10);
   assert.match(p.text('.reportTiles'), /Files changed2/);
   p.$('[data-key="runs.part.files.all"]').click();
   assert.match(p.text('.runPart'), /Everything that changed/);
-  assert.deepEqual(p.all('.runFiles li').map((x) => [x.textContent, !!x.querySelector('button')]), [['src/a.ts new', true], ['old.ts deleted', false]]);
-  assert.deepEqual(p.calls.filter((c) => c.name === 'hub.openFile').map((c) => c.args[0].path), ['/copy/src/a.ts:4']);
+  assert.deepEqual(
+    p.all('.runFiles li').map((x) => [x.textContent, !!x.querySelector('button')]),
+    [
+      ['src/a.ts new', true],
+      ['old.ts deleted', false],
+    ],
+  );
+  assert.deepEqual(
+    p.calls.filter((c) => c.name === 'hub.openFile').map((c) => c.args[0].path),
+    ['/copy/src/a.ts:4'],
+  );
 });
 
 test('what needs the user is there whichever part is shown', async (t) => {
-  const p = await page(t, [run('a', { state: 'waiting', live: 'here', agents: [{ id: 'x', name: 'writer', title: 'Go', status: 'completed', started: 1, ended: 5 }], talk: { said: 'Shall I?', now: [], ask: { id: 1, kind: 'question', number: 1, total: 1, question: 'Go on?', header: '', multiSelect: false, options: [] } } })]);
+  const p = await page(t, [
+    run('a', {
+      state: 'waiting',
+      live: 'here',
+      agents: [{ id: 'x', name: 'writer', title: 'Go', status: 'completed', started: 1, ended: 5 }],
+      talk: { said: 'Shall I?', now: [], ask: { id: 1, kind: 'question', number: 1, total: 1, question: 'Go on?', header: '', multiSelect: false, options: [] } },
+    }),
+  ]);
   p.$('[data-key="runs.part.agents.a"]').click();
   assert.match(p.text('.runAsk'), /Go on\?/);
 });
@@ -344,7 +514,11 @@ test('a run can be resumed with another model of its agent, in the chat or in th
   await h['runs.resume']({ id: 'chat', model: 'sonnet' });
   await h['runs.resume']({ id: 'behind', model: 'sonnet' });
   await h['runs.resume']({ id: 'behind', model: ' ' });
-  assert.deepEqual(did, [['chat', 'chat', 'sonnet'], ['background', 'behind', 'sonnet'], ['background', 'behind', undefined]]);
+  assert.deepEqual(did, [
+    ['chat', 'chat', 'sonnet'],
+    ['background', 'behind', 'sonnet'],
+    ['background', 'behind', undefined],
+  ]);
 });
 
 test('a conversation resumed with another model keeps its history, and the chat does not remember the model', async () => {
@@ -371,7 +545,10 @@ test('the page resumes a stopped run with the model chosen next to Resume', asyn
   const state = { runs: [run('b', { state: 'failed', model: 'opus' })] };
   const p = await openHub('runs', {
     'accounts.signedIn': () => ['claude'],
-    'accounts.models': () => [{ value: '', label: 'Default', description: '', efforts: [] }, { value: 'sonnet', label: 'Sonnet 4.6', description: '', efforts: [] }],
+    'accounts.models': () => [
+      { value: '', label: 'Default', description: '', efforts: [] },
+      { value: 'sonnet', label: 'Sonnet 4.6', description: '', efforts: [] },
+    ],
     'runs.list': () => state.runs,
     'runs.resume': () => {},
     'runs.showAgent': () => false,
@@ -385,16 +562,25 @@ test('the page resumes a stopped run with the model chosen next to Resume', asyn
   await p.settle(10);
   assert.match(p.text('.detail'), /· with opus ·/);
   const picker = '[data-key="runs.model.b"]';
-  assert.deepEqual(p.all(`${picker} option`).map((o) => o.textContent), ['With its model: opus', 'Sonnet 4.6']);
+  assert.deepEqual(
+    p.all(`${picker} option`).map((o) => o.textContent),
+    ['With its model: opus', 'Sonnet 4.6'],
+  );
   p.fill(picker, 'sonnet');
   p.$('[data-key="runs.Resume.b"]').click();
   await p.settle(10);
-  assert.deepEqual(p.calls.filter((c) => c.name === 'runs.resume').map((c) => c.args[0]), [{ id: 'b', model: 'sonnet' }]);
+  assert.deepEqual(
+    p.calls.filter((c) => c.name === 'runs.resume').map((c) => c.args[0]),
+    [{ id: 'b', model: 'sonnet' }],
+  );
 });
 
 test('the report shows where the time went, and what the run used as its lead reported it', async (t) => {
   const min = 60_000;
-  const steps = [{ title: 'Build', agents: ['developer'] }, { title: 'Review', agents: ['reviewer'] }];
+  const steps = [
+    { title: 'Build', agents: ['developer'] },
+    { title: 'Review', agents: ['reviewer'] },
+  ];
   const agents: RunAgent[] = [
     { id: 'd1', name: 'developer', step: 0, title: 'Build', status: 'completed', started: 10 * min, ended: 40 * min, tokens: 120_000 },
     { id: 'v1', name: 'reviewer', step: 1, title: 'Review', status: 'completed', started: 45 * min, ended: 55 * min, by: 'Copilot' },
@@ -411,19 +597,32 @@ test('the report shows where the time went, and what the run used as its lead re
   const tiles = () => p.all('.reportTiles > div').map((x) => x.textContent);
   assert.deepEqual(tiles().slice(0, 4), ['Took1 h 0 min', 'Waited for you5 min', 'Cost$3.50', 'Agents started2']);
   assert.match(p.text('.reportTimeline p'), /^1 h 0 min, of which 5 min waiting for you, from .+ to .+$/);
-  assert.deepEqual(p.all('.reportLegend li').map((x) => x.textContent), ['Lead alone: 15 min', '1. Build: 30 min', '2. Review: 10 min', 'Waiting for you: 5 min']);
-  assert.deepEqual(p.all('.reportPhases span').map((x) => (x as HTMLElement).style.width), ['25%', '50%', '16.6667%', '8.33333%']);
+  assert.deepEqual(
+    p.all('.reportLegend li').map((x) => x.textContent),
+    ['Lead alone: 15 min', '1. Build: 30 min', '2. Review: 10 min', 'Waiting for you: 5 min'],
+  );
+  assert.deepEqual(
+    p.all('.reportPhases span').map((x) => (x as HTMLElement).style.width),
+    ['25%', '50%', '16.6667%', '8.33333%'],
+  );
   assert.deepEqual(tiles().slice(-4), ['Cost$3.50', 'All input tokens1,001,000', 'Input read from the cache89.9%', 'Output tokens30,500']);
   assert.deepEqual([...p.all('.reportTable').at(-2)!.querySelectorAll('th')].map((x) => x.textContent).slice(1, 2), ['Input, not cached']);
   const rows = (n: number) => [...p.all('.reportTable')[n].querySelectorAll('tbody tr')].map((r: any) => [...r.children].map((c: any) => c.textContent));
   const tables = p.all('.reportTable').length;
-  assert.deepEqual(rows(tables - 2), [
-    ['claude-opus <img src=x>', '2,000', '98,000', '900,000', '30,000', '$3.50'],
-    ['claude-haiku', '1,000', '0', '0', '500', 'under $0.01'],
-    ['All', '3,000', '98,000', '900,000', '30,500', '$3.50'],
-  ], 'the most expensive first');
+  assert.deepEqual(
+    rows(tables - 2),
+    [
+      ['claude-opus <img src=x>', '2,000', '98,000', '900,000', '30,000', '$3.50'],
+      ['claude-haiku', '1,000', '0', '0', '500', 'under $0.01'],
+      ['All', '3,000', '98,000', '900,000', '30,500', '$3.50'],
+    ],
+    'the most expensive first',
+  );
   assert.equal(p.$('.runPart img'), null, 'never as HTML');
-  assert.deepEqual(rows(tables - 1), [['developer (Claude)', '1. Build', '120,000'], ['reviewer (Copilot)', '2. Review', 'Not reported']]);
+  assert.deepEqual(rows(tables - 1), [
+    ['developer (Claude)', '1. Build', '120,000'],
+    ['reviewer (Copilot)', '2. Review', 'Not reported'],
+  ]);
   assert.match(p.text('.runPart'), /an estimate, not a bill[\s\S]*Agents that Copilot ran are not counted/);
 
   p.show('c');
@@ -438,12 +637,19 @@ test("in the report, a pause is not the lead's time, and an agent belongs to who
     { id: 'd1', name: 'developer', step: 0, title: 'Build', status: 'completed', started: 10 * min, ended: 20 * min, tokens: 1_000 },
     { id: 'd2', name: 'developer', step: 0, title: 'Build', status: 'completed', started: 14 * 60 * min + 30 * min, ended: 14 * 60 * min + 40 * min },
   ];
-  const leads = [{ agent: 'claude' as const, from: 0 }, { agent: 'codex' as const, from: 14 * 60 * min, reason: 'limit' as const }];
+  const leads = [
+    { agent: 'claude' as const, from: 0 },
+    { agent: 'codex' as const, from: 14 * 60 * min, reason: 'limit' as const },
+  ];
   const usage = { 'claude-opus': { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 0.5 } };
   const p = await page(t, [run('a', { steps, agents, leads, agent: 'codex', started: 0, ended: 14 * 60 * min + 50 * min, paused: 14 * 60 * min, usage, summary: 'Done' })]);
   p.show('a');
   assert.match(p.text('.reportTimeline p'), /^14 h 50 min, of which 14 h 0 min stopped, from/);
-  assert.deepEqual(p.all('.reportLegend li').map((x) => x.textContent), ['Lead alone: 30 min', '1. Build: 20 min', 'Stopped or waiting for a usage limit: 14 h 0 min'], 'not 14 h for the lead');
+  assert.deepEqual(
+    p.all('.reportLegend li').map((x) => x.textContent),
+    ['Lead alone: 30 min', '1. Build: 20 min', 'Stopped or waiting for a usage limit: 14 h 0 min'],
+    'not 14 h for the lead',
+  );
   const rows = [...p.all('.reportTable').at(-1)!.querySelectorAll('tbody tr')].map((r: any) => r.children[0].textContent);
   assert.deepEqual(rows, ['developer (Claude)', 'developer (Codex)']);
   assert.match(p.text('.runPart'), /As Claude Code reported it[\s\S]*What Codex led is not in here/);

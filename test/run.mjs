@@ -64,14 +64,31 @@ async function restart() {
   const driver = path.join(profile, 'driver');
   const workspace = path.join(profile, 'workspace');
   for (const d of [driver, workspace]) fs.mkdirSync(d);
-  fs.writeFileSync(path.join(driver, 'package.json'), JSON.stringify({ name: 'driver', publisher: 'test', version: '0.0.1', engines: { vscode: '^1.90.0' }, activationEvents: ['onStartupFinished'], main: './main.js' }));
+  fs.writeFileSync(
+    path.join(driver, 'package.json'),
+    JSON.stringify({ name: 'driver', publisher: 'test', version: '0.0.1', engines: { vscode: '^1.90.0' }, activationEvents: ['onStartupFinished'], main: './main.js' }),
+  );
   await esbuild.build({ ...common, entryPoints: ['test/vscode/restart.ts'], outfile: path.join(driver, 'main.js'), external: ['vscode'] });
   let text = '';
   for (const phase of ['before', 'after']) {
     const report = path.join(profile, `${phase}.txt`);
     const env = { ...process.env, TEST_WORKSPACE: workspace, TEST_REPORT: report, TEST_PHASE: phase, CLAUDE_CONFIG_DIR: path.join(profile, 'claude') };
     for (const name of Object.keys(env)) if (name === 'ELECTRON_RUN_AS_NODE' || name.startsWith('VSCODE_')) delete env[name];
-    const child = spawn(vscodeApp(), [workspace, `--extensionDevelopmentPath=${root}`, `--extensionDevelopmentPath=${driver}`, `--user-data-dir=${profile}/data`, `--extensions-dir=${profile}/extensions`, '--disable-extensions', '--skip-welcome', '--skip-release-notes', '--disable-workspace-trust'], { env, stdio: 'ignore' });
+    const child = spawn(
+      vscodeApp(),
+      [
+        workspace,
+        `--extensionDevelopmentPath=${root}`,
+        `--extensionDevelopmentPath=${driver}`,
+        `--user-data-dir=${profile}/data`,
+        `--extensions-dir=${profile}/extensions`,
+        '--disable-extensions',
+        '--skip-welcome',
+        '--skip-release-notes',
+        '--disable-workspace-trust',
+      ],
+      { env, stdio: 'ignore' },
+    );
     const timer = setTimeout(() => child.kill(), 40_000);
     await new Promise((resolve) => child.on('exit', resolve));
     clearTimeout(timer);
@@ -99,7 +116,12 @@ async function inVSCode(tests) {
   fs.mkdirSync(workspace);
   // What the extension kept under its old name, for the test that it takes this over.
   const before = {
-    'data/User/settings.json': JSON.stringify({ 'claudeVoice.silenceSeconds': 3, 'claudeVoice.codexPath': '/none/codex', 'claudeVoice.whisperModel': '~/.cache/claude-voice/other.bin', 'claudeVoice.gone': 1 }),
+    'data/User/settings.json': JSON.stringify({
+      'claudeVoice.silenceSeconds': 3,
+      'claudeVoice.codexPath': '/none/codex',
+      'claudeVoice.whisperModel': '~/.cache/claude-voice/other.bin',
+      'claudeVoice.gone': 1,
+    }),
     'data/User/globalStorage/local.claude-voice/runs/kept.json': '{}',
     'workspace/.agents/claude-voice/assistants/old/assistant.md': '---\ndescription: d\n---\nx\n',
   };

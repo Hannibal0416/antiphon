@@ -51,7 +51,10 @@ export function packWorkflow(places: Places, w: Workflow): { files: Map<string, 
   const used = usedAgents(w);
   const own = all.filter((a) => a.source !== 'plugin' && used.includes(a.ref));
   const packed = own.map((a) => ({ ...agentOf(agentText(places, a.file) ?? ''), name: a.name }));
-  const needs = missingAgents(w, own.map((a) => a.ref));
+  const needs = missingAgents(
+    w,
+    own.map((a) => a.ref),
+  );
   const wanted = [...new Set(packed.flatMap((a) => a.skills))];
   const skills = wanted.flatMap((name) => ownSkill(places, name) ?? []);
   const others = wanted.filter((name) => !skills.some((s) => s.name === name));
@@ -74,7 +77,11 @@ export function packWorkflow(places: Places, w: Workflow): { files: Map<string, 
       ...(s.repeat && { repeat: { from: s.repeat.step, max_rounds: s.repeat.maxRounds } }),
     })),
   };
-  const files = new Map([[MANIFEST, stringify(manifest, { lineWidth: 0 })], ...packed.map((a): [string, string] => [`agents/${a.name}.md`, a.text]), ...skills.map((s): [string, string] => [`skills/${s.name}/SKILL.md`, s.text])]);
+  const files = new Map([
+    [MANIFEST, stringify(manifest, { lineWidth: 0 })],
+    ...packed.map((a): [string, string] => [`agents/${a.name}.md`, a.text]),
+    ...skills.map((s): [string, string] => [`skills/${s.name}/SKILL.md`, s.text]),
+  ]);
   return { files, dropped: [...packed, ...skills].flatMap((a) => a.dropped.map((d) => `${d} of ${a.name}`)), needs: [...needs, ...others.map((s) => `the skill ${s}`)] };
 }
 
@@ -186,12 +193,20 @@ export function readFile(dir: string, file: string): string {
   const stat = fs.statSync(full, { throwIfNoEntry: false });
   if (!stat?.isFile()) throw new Error(`the file ${file} is missing`);
   if (stat.size > MAX_BYTES) throw new Error(`the file ${file} is too large`);
-  return fs.readFileSync(full, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+  return fs
+    .readFileSync(full, 'utf8')
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n/g, '\n');
 }
 
 /** What importing would do, to show it first. */
 export function viewPackage(places: Places, p: Package): PackageView {
-  const known = [...listAgents(places).filter((a) => !a.problem).map((a) => a.ref), ...p.agents.map((a) => a.name)];
+  const known = [
+    ...listAgents(places)
+      .filter((a) => !a.problem)
+      .map((a) => a.ref),
+    ...p.agents.map((a) => a.name),
+  ];
   const skills = new Set([...listSkills(places).map((s) => (s.plugin ? `${s.plugin}:${s.name}` : s.name)), ...p.skills.map((s) => s.name)]);
   const plans = { project: planOf(places, 'project', p), user: planOf(places, 'user', p) };
   const as = (kind: 'agents' | 'skills', name: string) => ({ project: place(plans.project[kind], name), user: place(plans.user[kind], name) });
@@ -199,7 +214,15 @@ export function viewPackage(places: Places, p: Package): PackageView {
     workflow: p.workflow,
     agents: p.agents.map(({ name, description, by, dropped }) => ({ name, description, by, dropped, as: as('agents', name) })),
     skills: p.skills.map(({ name, description, dropped }) => ({ name, description, dropped, as: as('skills', name) })),
-    needs: [...missingAgents(p.workflow, known).map((a) => `the agent ${a}`), ...new Set(p.agents.flatMap((a) => a.skills).filter((s) => !skills.has(s)).map((s) => `the skill ${s}`))],
+    needs: [
+      ...missingAgents(p.workflow, known).map((a) => `the agent ${a}`),
+      ...new Set(
+        p.agents
+          .flatMap((a) => a.skills)
+          .filter((s) => !skills.has(s))
+          .map((s) => `the skill ${s}`),
+      ),
+    ],
   };
 }
 
@@ -222,7 +245,10 @@ const place = (all: Map<string, Placed<unknown>>, name: string) => {
 function planOf(places: Places, source: Source, p: Package): Plan {
   const skills = new Map(p.skills.map((s) => [s.name, { item: s, ...skillPlace(places, source, s) }]));
   const agents = p.agents.map((a): [string, Placed<PackedAgent>] => {
-    const item = withSkills(a, a.skills.map((s) => skills.get(s)?.name ?? s));
+    const item = withSkills(
+      a,
+      a.skills.map((s) => skills.get(s)?.name ?? s),
+    );
     return [a.name, { item, ...placeOf(places, source, item) }];
   });
   return { agents: new Map(agents), skills };
@@ -238,7 +264,8 @@ function withSkills(agent: PackedAgent, skills: string[]): PackedAgent {
 /** Like placeOf. A command with its name would be in its way too. */
 function skillPlace(places: Places, source: Source, skill: PackedSkill): { name: string; there: boolean } {
   const own = listSkills(places).filter((s) => s.source === source || (source === 'project' && s.source === 'user'));
-  const taken = (name: string) => folders(places, 'skills').some((f) => fs.existsSync(path.join(f.dir, name))) || folders(places, 'commands').some((f) => fs.existsSync(path.join(f.dir, `${name}.md`)));
+  const taken = (name: string) =>
+    folders(places, 'skills').some((f) => fs.existsSync(path.join(f.dir, name))) || folders(places, 'commands').some((f) => fs.existsSync(path.join(f.dir, `${name}.md`)));
   for (let n = 1; ; n++) {
     const name = n === 1 ? skill.name : `${skill.name}-${n}`;
     const old = own.find((s) => s.name === name);

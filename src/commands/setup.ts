@@ -31,10 +31,7 @@ export async function checkPrerequisites(): Promise<boolean> {
   if (!(await hasCommand('whisper-cli', ['--help']))) missing.push('whisper-cpp');
   if (missing.length) {
     const cmd = `brew install ${missing.join(' ')}`;
-    const pick = await vscode.window.showErrorMessage(
-      `Antiphon needs ${missing.join(' and ')}. Install with: ${cmd}`,
-      'Run in Terminal',
-    );
+    const pick = await vscode.window.showErrorMessage(`Antiphon needs ${missing.join(' and ')}. Install with: ${cmd}`, 'Run in Terminal');
     if (pick) {
       const term = vscode.window.createTerminal('Antiphon setup');
       term.show();
@@ -45,10 +42,7 @@ export async function checkPrerequisites(): Promise<boolean> {
 
   const model = readConfig().whisperModel;
   if (!fs.existsSync(model)) {
-    const pick = await vscode.window.showWarningMessage(
-      `The Whisper speech model isn't downloaded yet (${model}, about 142 MB).`,
-      'Download',
-    );
+    const pick = await vscode.window.showWarningMessage(`The Whisper speech model isn't downloaded yet (${model}, about 142 MB).`, 'Download');
     if (pick !== 'Download') return false;
     return downloadModel(model);
   }

@@ -52,12 +52,7 @@ function replace(text: string, from: string, to: string, all: boolean): string |
  * The tool input that makes the file what the user turned the proposal into.
  * Undefined = they didn't change it; 'none' = they undid all of it.
  */
-export function editedInput(
-  toolName: string,
-  input: Record<string, unknown>,
-  p: Proposal,
-  text: string,
-): Record<string, unknown> | 'none' | undefined {
+export function editedInput(toolName: string, input: Record<string, unknown>, p: Proposal, text: string): Record<string, unknown> | 'none' | undefined {
   const edited = lf(text);
   if (edited === p.proposed) return undefined;
   if (edited === (p.original ?? '')) return 'none';

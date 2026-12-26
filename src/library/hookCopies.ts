@@ -27,49 +27,53 @@ const TRUST = 'Only in a folder that you trust in Copilot: start copilot there o
 
 /** The hooks in the user's settings. Those of others are JSON, so a copy is found by what it holds, and has no comment. */
 export function hookCopies(places: CopyPlaces, to: Other[]): HookCopy[] {
-  return hookPlaces(places).flatMap(raws(places)).map((h) => {
-    const target = (id: Other) => targetOf(places, h, id);
-    const state = (id: Other): CopyRow['to'][Other] => {
-      if (id === 'copilot' && h.place !== 'user') return { state: 'reads', why: TRUST };
-      const t = target(id);
-      if (typeof t === 'string') return { state: 'no', why: t };
-      return { state: groups(t.file, h.event).some((g) => equal(g, t.entry)) ? 'copied' : 'missing', path: t.file, why: t.note };
-    };
-    const change = (id: Other, edit: (list: unknown[], entry: Json) => unknown[]) => {
-      const t = target(id);
-      if (typeof t === 'string') throw new Error(t);
-      if (h.place !== 'user') checkInside(path.resolve(places.cwd), t.file);
-      const data = (readJson(t.file) ?? {}) as Json;
-      const hooks = (data.hooks ?? {}) as Json;
-      if (!isMap(data) || !isMap(hooks) || (fs.existsSync(t.file) && !readJson(t.file))) throw new Error(`${t.file} can't be read. Correct it first`);
-      const list = edit(groups(t.file, h.event), t.entry);
-      const next = { ...hooks, [h.event]: list };
-      if (!list.length) delete next[h.event];
-      writeWhole(fs.existsSync(t.file) ? fs.realpathSync(t.file) : t.file, `${JSON.stringify({ ...(id === 'copilot' && { version: 1 }), ...data, hooks: next }, null, 2)}\n`);
-    };
-    return {
-      row: {
-        kind: 'hook',
-        key: JSON.stringify([h.place, h.event, h.matcher, h.raw]),
-        name: `${h.event}${h.matcher ? ` (${h.matcher})` : ''}: ${runOf(h.raw)}`,
-        source: h.place === 'user' ? 'user' : 'project',
-        file: h.file,
-        to: Object.fromEntries(to.map((id) => [id, state(id)])),
-      },
-      add: (id) => change(id, (list, entry) => (list.some((g) => equal(g, entry)) ? list : [...list, entry])),
-      remove: (id) => change(id, (list, entry) => list.filter((g) => !equal(g, entry))),
-    };
-  });
+  return hookPlaces(places)
+    .flatMap(raws(places))
+    .map((h) => {
+      const target = (id: Other) => targetOf(places, h, id);
+      const state = (id: Other): CopyRow['to'][Other] => {
+        if (id === 'copilot' && h.place !== 'user') return { state: 'reads', why: TRUST };
+        const t = target(id);
+        if (typeof t === 'string') return { state: 'no', why: t };
+        return { state: groups(t.file, h.event).some((g) => equal(g, t.entry)) ? 'copied' : 'missing', path: t.file, why: t.note };
+      };
+      const change = (id: Other, edit: (list: unknown[], entry: Json) => unknown[]) => {
+        const t = target(id);
+        if (typeof t === 'string') throw new Error(t);
+        if (h.place !== 'user') checkInside(path.resolve(places.cwd), t.file);
+        const data = (readJson(t.file) ?? {}) as Json;
+        const hooks = (data.hooks ?? {}) as Json;
+        if (!isMap(data) || !isMap(hooks) || (fs.existsSync(t.file) && !readJson(t.file))) throw new Error(`${t.file} can't be read. Correct it first`);
+        const list = edit(groups(t.file, h.event), t.entry);
+        const next = { ...hooks, [h.event]: list };
+        if (!list.length) delete next[h.event];
+        writeWhole(fs.existsSync(t.file) ? fs.realpathSync(t.file) : t.file, `${JSON.stringify({ ...(id === 'copilot' && { version: 1 }), ...data, hooks: next }, null, 2)}\n`);
+      };
+      return {
+        row: {
+          kind: 'hook',
+          key: JSON.stringify([h.place, h.event, h.matcher, h.raw]),
+          name: `${h.event}${h.matcher ? ` (${h.matcher})` : ''}: ${runOf(h.raw)}`,
+          source: h.place === 'user' ? 'user' : 'project',
+          file: h.file,
+          to: Object.fromEntries(to.map((id) => [id, state(id)])),
+        },
+        add: (id) => change(id, (list, entry) => (list.some((g) => equal(g, entry)) ? list : [...list, entry])),
+        remove: (id) => change(id, (list, entry) => list.filter((g) => !equal(g, entry))),
+      };
+    });
 }
 
-const raws = (places: CopyPlaces) => (place: HookPlace): Hook[] => {
-  const file = hooksFile(places, place);
-  const events = (readJson(file) as { hooks?: unknown } | undefined)?.hooks;
-  if (!isMap(events)) return [];
-  return Object.entries(events).flatMap(([event, list]) =>
-    (Array.isArray(list) ? list : []).flatMap((g) => (Array.isArray(g?.hooks) ? g.hooks : []).filter(isMap).map((raw: Json) => ({ place, file, event, matcher: matcherOf(g), raw }))),
-  );
-};
+const raws =
+  (places: CopyPlaces) =>
+  (place: HookPlace): Hook[] => {
+    const file = hooksFile(places, place);
+    const events = (readJson(file) as { hooks?: unknown } | undefined)?.hooks;
+    if (!isMap(events)) return [];
+    return Object.entries(events).flatMap(([event, list]) =>
+      (Array.isArray(list) ? list : []).flatMap((g) => (Array.isArray(g?.hooks) ? g.hooks : []).filter(isMap).map((raw: Json) => ({ place, file, event, matcher: matcherOf(g), raw }))),
+    );
+  };
 
 /** What to write where, or why that is not possible. */
 function targetOf(places: CopyPlaces, h: Hook, to: Other): { file: string; entry: Json; note?: string } | string {

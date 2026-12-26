@@ -50,7 +50,10 @@ export interface DiscordAccount extends Account {
 export const inviteUrl = (app: string): string => `https://discord.com/oauth2/authorize?client_id=${encodeURIComponent(app)}&scope=bot&permissions=${RIGHTS}`;
 
 class Refused extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
     super(message);
   }
 }
@@ -106,7 +109,10 @@ export class Discord implements Messenger {
     // Not for a single one, which can be of a kind that is not known here.
     if (people.some(isBare) && !people.some((m) => m.content?.trim())) throw new Error(`Messages from Discord arrive without their text. ${SWITCH_ON}`);
     // Of the old voice messages only the last ones are listened to.
-    const old = theirs.filter((m) => !isNew(m)).filter((m, i) => (voiceOf(m) ? i < latest : hasWord({ text: textOf(m) }, word))).slice(0, latest);
+    const old = theirs
+      .filter((m) => !isNew(m))
+      .filter((m, i) => (voiceOf(m) ? i < latest : hasWord({ text: textOf(m) }, word)))
+      .slice(0, latest);
     const found: any[] = [];
     const said = new Map<any, Reply>();
     for (const m of [...theirs.filter(isNew), ...old].reverse()) {
@@ -118,7 +124,10 @@ export class Discord implements Messenger {
     }
     if (!found.length) return { messages: [], cursor: newest(all, isNew) ?? cursor };
     const place = await this.look(`/channels/${channel}`);
-    const isTeam = await this.team(place, found.filter((m) => !isApp(m)).map((m) => String(m.author.id)));
+    const isTeam = await this.team(
+      place,
+      found.filter((m) => !isApp(m)).map((m) => String(m.author.id)),
+    );
     const messages = found.map((m): Message => ({
       id: String(m.id),
       ...fileOf(m, said.get(m)!),
@@ -217,7 +226,9 @@ export class Discord implements Messenger {
     const ids = await postParts(partsOf(`${to ? `<@${to}> ` : ''}${text}`, MAX_POST), async (content) => {
       const sent = await this.call('POST', `/channels/${thread ?? channel}/messages`, { content, flags: NO_PREVIEWS, allowed_mentions: { parse: [], users: to ? [to] : [] } });
       if (!thread) {
-        await this.call('POST', `/channels/${channel}/messages/${sent.id}/threads`, { name: text.split('\n')[0].trim().slice(0, 100) || 'Antiphon', auto_archive_duration: WEEK_MINUTES }).catch(partly);
+        await this.call('POST', `/channels/${channel}/messages/${sent.id}/threads`, { name: text.split('\n')[0].trim().slice(0, 100) || 'Antiphon', auto_archive_duration: WEEK_MINUTES }).catch(
+          partly,
+        );
         thread = String(sent.id);
       }
       return String(sent.id);
@@ -252,7 +263,12 @@ export class Discord implements Messenger {
   async postPicture(channel: string, file: string, text: string): Promise<void> {
     await this.look('/users/@me');
     const [first, ...more] = partsOf(text, MAX_POST);
-    await this.call('POST', `/channels/${channel}/messages`, { content: first, allowed_mentions: { parse: [] }, attachments: [{ id: 0, filename: 'antiphon.jpg' }] }, { ...pictureFile(file), problem: NO_FILES });
+    await this.call(
+      'POST',
+      `/channels/${channel}/messages`,
+      { content: first, allowed_mentions: { parse: [] }, attachments: [{ id: 0, filename: 'antiphon.jpg' }] },
+      { ...pictureFile(file), problem: NO_FILES },
+    );
     for (const content of more) await this.call('POST', `/channels/${channel}/messages`, { content, flags: NO_PREVIEWS, allowed_mentions: { parse: [] } });
   }
 

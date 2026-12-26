@@ -42,14 +42,17 @@ export function mergeFiles(folder: string, known: RunFile[] = [], found: RunFile
   const all = new Map(known.map((f) => [f.path, f]));
   for (const f of found) {
     const made = !!all.get(f.path)?.made;
-    if (f.gone && made) all.delete(f.path); // only there for a while
+    if (f.gone && made)
+      all.delete(f.path); // only there for a while
     else all.set(f.path, f.gone ? f : { path: f.path, made: made || f.made });
   }
-  return [...all.values()]
-    // Git doesn't name an ignored file that was edited, nor one that was made and deleted again.
-    .filter((f) => f.gone || fs.existsSync(path.resolve(folder, f.path)))
-    .sort((a, b) => (a.path < b.path ? -1 : 1))
-    .slice(0, MAX_FILES);
+  return (
+    [...all.values()]
+      // Git doesn't name an ignored file that was edited, nor one that was made and deleted again.
+      .filter((f) => f.gone || fs.existsSync(path.resolve(folder, f.path)))
+      .sort((a, b) => (a.path < b.path ? -1 : 1))
+      .slice(0, MAX_FILES)
+  );
 }
 
 /** The commit to compare with, or the empty tree before the first one. Undefined without git. */
@@ -99,9 +102,11 @@ const GONE = 'gone';
 
 /** What tells a changed file from the one before, without reading it. */
 async function prints(folder: string, names: Iterable<string>): Promise<Record<string, string>> {
-  const all = await Promise.all([...names].map(async (name) => {
-    const s = await fs.promises.lstat(path.resolve(folder, name)).catch(() => undefined);
-    return [name, s ? `${s.mtimeMs} ${s.size}` : GONE] as const;
-  }));
+  const all = await Promise.all(
+    [...names].map(async (name) => {
+      const s = await fs.promises.lstat(path.resolve(folder, name)).catch(() => undefined);
+      return [name, s ? `${s.mtimeMs} ${s.size}` : GONE] as const;
+    }),
+  );
   return Object.fromEntries(all);
 }

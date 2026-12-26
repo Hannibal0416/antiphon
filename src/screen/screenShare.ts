@@ -37,10 +37,7 @@ export interface Pointer {
 
 /** What Claude could see at one moment. `same` = nothing worth sending since the last picture. */
 export type Look = { target: ShareTarget; /** Its title right now. */ label: string } & (
-  | { type: 'picture'; picture: Picture; thumb: Thumb; pointer?: Pointer }
-  | { type: 'same'; pointer?: Pointer }
-  | { type: 'gone' }
-  | { type: 'failed'; error: string }
+  { type: 'picture'; picture: Picture; thumb: Thumb; pointer?: Pointer } | { type: 'same'; pointer?: Pointer } | { type: 'gone' } | { type: 'failed'; error: string }
 );
 
 /**
@@ -289,8 +286,6 @@ export function screenNote(look: Look): string {
 
 function run(cmd: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(cmd, args, { env: toolEnv(), timeout: 5_000, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) =>
-      err ? reject(new Error(stderr.trim() || err.message)) : resolve(stdout),
-    );
+    execFile(cmd, args, { env: toolEnv(), timeout: 5_000, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => (err ? reject(new Error(stderr.trim() || err.message)) : resolve(stdout)));
   });
 }

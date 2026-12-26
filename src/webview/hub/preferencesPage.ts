@@ -40,39 +40,86 @@ async function set(changed: Partial<Preferences>): Promise<void> {
 }
 
 function draw(p: Preferences): void {
-  keepFocus(root, () => root.replaceChildren(
-    section('Look', 'How Home shows what goes on, and workflows their steps.', looks(p)),
-    section(
-      'Agent', '',
-      choice(p, 'agent', 'Start new conversations with', agentsWith('One that is signed in', p.agent)),
-      choice(p, 'permissionMode', 'What it may do', [['ask', 'Ask before changes'], ['acceptEdits', 'Edit files without asking'], ['plan', 'Plan first, change nothing'], ['auto', 'Decide by itself when to ask'], ['readOnly', 'Only read']]),
-      choice(p, 'sessionOnStart', 'Pressing Start in a new window', [['ask', 'Asks which conversation'], ['latest', 'Goes on with the latest one'], ['new', 'Starts a new one']]),
-      onOff(p, 'shareEditor', 'Tell the agent what I have open', 'The file, and the lines I have selected, go along with each message.'),
-      onOff(p, 'askAssistants', 'Ask my assistants when one fits', 'The agent in the chat asks them by itself. Each question is a request of its own, so it takes longer and counts against your limits.'),
-      buttons(keyed(button('Models and accounts', 'secondary', () => goTo('accounts')), 'accounts')),
+  keepFocus(root, () =>
+    root.replaceChildren(
+      section('Look', 'How Home shows what goes on, and workflows their steps.', looks(p)),
+      section(
+        'Agent',
+        '',
+        choice(p, 'agent', 'Start new conversations with', agentsWith('One that is signed in', p.agent)),
+        choice(p, 'permissionMode', 'What it may do', [
+          ['ask', 'Ask before changes'],
+          ['acceptEdits', 'Edit files without asking'],
+          ['plan', 'Plan first, change nothing'],
+          ['auto', 'Decide by itself when to ask'],
+          ['readOnly', 'Only read'],
+        ]),
+        choice(p, 'sessionOnStart', 'Pressing Start in a new window', [
+          ['ask', 'Asks which conversation'],
+          ['latest', 'Goes on with the latest one'],
+          ['new', 'Starts a new one'],
+        ]),
+        onOff(p, 'shareEditor', 'Tell the agent what I have open', 'The file, and the lines I have selected, go along with each message.'),
+        onOff(
+          p,
+          'askAssistants',
+          'Ask my assistants when one fits',
+          'The agent in the chat asks them by itself. Each question is a request of its own, so it takes longer and counts against your limits.',
+        ),
+        buttons(
+          keyed(
+            button('Models and accounts', 'secondary', () => goTo('accounts')),
+            'accounts',
+          ),
+        ),
+      ),
+      section(
+        'Background work',
+        'Sorting what connectors bring in, the workflows they start, and assistants without an agent of their own.',
+        ...background(p),
+        number(p, 'maxBackgroundRuns', 'Workflows at once in the background', [1, 2, 3, 5, 8]),
+      ),
+      section(
+        'Scheduler',
+        'Starts workflows or asks assistants at set times, while VS Code is open and the Mac is awake.',
+        onOff(p, 'schedules', 'Run schedules', 'Each run uses your limits. While this is off, your schedules are kept but nothing starts.'),
+        buttons(
+          keyed(
+            button('Set up schedules', 'secondary', () => goTo('schedules')),
+            'openSchedules',
+          ),
+        ),
+      ),
+      section(
+        'Voice',
+        '',
+        choice(p, 'replyMode', 'Answers', [
+          ['voice', 'Are read aloud'],
+          ['text', 'Are only shown'],
+        ]),
+        choice(p, 'micMode', 'Microphone', [
+          ['handsFree', 'Hands-free, listens all the time'],
+          ['tapToTalk', 'Tap to talk'],
+        ]),
+        number(p, 'speechRate', 'Speaking speed', [150, 170, 190, 210, 240, 280], (n) => `${n} words a minute`),
+        number(p, 'silenceSeconds', 'A pause ends what I say after', [1, 1.5, 2, 3, 4], (n) => `${n} seconds`),
+        language(p),
+        onOff(p, 'bargeIn', 'Stop talking when I speak', 'You can interrupt at any time in hands-free mode.'),
+        buttons(
+          keyed(
+            button(`Choose the voice… (${p.voice || 'system voice'})`, 'secondary', () => void attempt('Could not list the voices', () => call('preferences.chooseVoice'))),
+            'voice',
+          ),
+        ),
+      ),
+      buttons(
+        keyed(
+          button('All settings in VS Code', 'link', () => void attempt('Could not open the settings', () => call('preferences.openAll'))),
+          'all',
+        ),
+      ),
     ),
-    section(
-      'Background work', 'Sorting what connectors bring in, the workflows they start, and assistants without an agent of their own.',
-      ...background(p),
-      number(p, 'maxBackgroundRuns', 'Workflows at once in the background', [1, 2, 3, 5, 8]),
-    ),
-    section(
-      'Scheduler', 'Starts workflows or asks assistants at set times, while VS Code is open and the Mac is awake.',
-      onOff(p, 'schedules', 'Run schedules', 'Each run uses your limits. While this is off, your schedules are kept but nothing starts.'),
-      buttons(keyed(button('Set up schedules', 'secondary', () => goTo('schedules')), 'openSchedules')),
-    ),
-    section(
-      'Voice', '',
-      choice(p, 'replyMode', 'Answers', [['voice', 'Are read aloud'], ['text', 'Are only shown']]),
-      choice(p, 'micMode', 'Microphone', [['handsFree', 'Hands-free, listens all the time'], ['tapToTalk', 'Tap to talk']]),
-      number(p, 'speechRate', 'Speaking speed', [150, 170, 190, 210, 240, 280], (n) => `${n} words a minute`),
-      number(p, 'silenceSeconds', 'A pause ends what I say after', [1, 1.5, 2, 3, 4], (n) => `${n} seconds`),
-      language(p),
-      onOff(p, 'bargeIn', 'Stop talking when I speak', 'You can interrupt at any time in hands-free mode.'),
-      buttons(keyed(button(`Choose the voice… (${p.voice || 'system voice'})`, 'secondary', () => void attempt('Could not list the voices', () => call('preferences.chooseVoice'))), 'voice')),
-    ),
-    buttons(keyed(button('All settings in VS Code', 'link', () => void attempt('Could not open the settings', () => call('preferences.openAll'))), 'all')),
-  ));
+  );
 }
 
 function section(title: string, about: string, ...content: HTMLElement[]): HTMLElement {
@@ -89,7 +136,10 @@ function looks(p: Preferences): HTMLElement {
   el.setAttribute('aria-label', 'Look');
   const chosen = lookOf(p.look);
   for (const l of LOOKS) {
-    const b = keyed(button('', 'lookChoice', () => void set({ look: l.id })), `look.${l.id}`);
+    const b = keyed(
+      button('', 'lookChoice', () => void set({ look: l.id })),
+      `look.${l.id}`,
+    );
     b.setAttribute('aria-pressed', String(l === chosen));
     const picture = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     picture.setAttribute('viewBox', '0 0 120 64');
@@ -102,7 +152,10 @@ function looks(p: Preferences): HTMLElement {
 }
 
 function choice(p: Preferences, key: keyof Preferences, label: string, options: [string, string][]): HTMLElement {
-  return field(label, select(key, options, String(p[key]), (v) => void set({ [key]: v })));
+  return field(
+    label,
+    select(key, options, String(p[key]), (v) => void set({ [key]: v })),
+  );
 }
 
 const agentsWith = (none: string, chosen: string): [string, string][] => [
@@ -113,7 +166,10 @@ const agentsWith = (none: string, chosen: string): [string, string][] => [
 function background(p: Preferences): HTMLElement[] {
   const agent = p.backgroundAgent as AgentId | '';
   // The models of one agent mean nothing to another one.
-  const who = field('Agent', select('backgroundAgent', agentsWith('The same as in the chat', agent), agent, (v) => void set({ backgroundAgent: v, backgroundModel: '' })));
+  const who = field(
+    'Agent',
+    select('backgroundAgent', agentsWith('The same as in the chat', agent), agent, (v) => void set({ backgroundAgent: v, backgroundModel: '' })),
+  );
   if (!agent) return [who];
   const model = select('backgroundModel', [], '', (v) => void set({ backgroundModel: v }));
   fillModels(agent, model, document.createElement('select'), { model: p.backgroundModel, effort: '' });
@@ -122,7 +178,15 @@ function background(p: Preferences): HTMLElement[] {
 
 function number(p: Preferences, key: 'maxBackgroundRuns' | 'speechRate' | 'silenceSeconds', label: string, usual: number[], text: (n: number) => string = String): HTMLElement {
   const all = [...new Set([...usual, p[key]])].sort((a, b) => a - b);
-  return field(label, select(key, all.map((n) => [String(n), text(n)]), String(p[key]), (v) => void set({ [key]: Number(v) })));
+  return field(
+    label,
+    select(
+      key,
+      all.map((n) => [String(n), text(n)]),
+      String(p[key]),
+      (v) => void set({ [key]: Number(v) }),
+    ),
+  );
 }
 
 const onOff = (p: Preferences, key: 'bargeIn' | 'shareEditor' | 'askAssistants' | 'schedules', label: string, hint: string) => toggle(key, label, hint, p[key], (on) => void set({ [key]: on }));

@@ -60,7 +60,10 @@ function checkHooks(hooks: unknown): void {
 
 /** The settings without those in `shown`, as text. */
 export function otherSettings(f: Frontmatter, shown: string[]): string {
-  return f.entries.flatMap((e) => (e.key && !shown.includes(e.key) ? e.lines : [])).join('\n').trimEnd();
+  return f.entries
+    .flatMap((e) => (e.key && !shown.includes(e.key) ? e.lines : []))
+    .join('\n')
+    .trimEnd();
 }
 
 /** Replaces them. Those in `shown`, comments and unchanged ones stay where they are. */

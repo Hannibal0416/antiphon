@@ -25,7 +25,10 @@ function open(t: TestContext) {
 
 test('looking creates nothing, the first change creates the file', (t) => {
   const { board, file, json, load } = open(t);
-  assert.deepEqual(load().fields[0].options.map((o) => o.name), ['Backlog', 'Ready', 'In progress', 'In review', 'Done']);
+  assert.deepEqual(
+    load().fields[0].options.map((o) => o.name),
+    ['Backlog', 'Ready', 'In progress', 'In review', 'Done'],
+  );
   assert.equal(fs.existsSync(file), false);
   const card = board.add('First', 'status', 'ready');
   assert.equal(json().version, 1);
@@ -98,7 +101,10 @@ test('a removed column gives its cards to the one that was chosen', (t) => {
   board.removeColumn('in-review', 'done');
   assert.equal(json().cards[0].column, 'done');
   board.removeColumn('ready', undefined);
-  assert.deepEqual(json().columns.map((c: any) => c.id), ['backlog', 'in-progress', 'done']);
+  assert.deepEqual(
+    json().columns.map((c: any) => c.id),
+    ['backlog', 'in-progress', 'done'],
+  );
 });
 
 test('columns are added, changed and put in order', (t) => {
@@ -108,7 +114,12 @@ test('columns are added, changed and put in order', (t) => {
   assert.throws(() => board.saveColumn(undefined, 'qa CHECK', 'RED', ''), /already/);
   board.saveColumn('qa-check', 'QA', 'RED', '');
   board.moveColumn('qa-check', -1);
-  assert.deepEqual(json().columns.slice(4).map((c: any) => c.id), ['qa-check', 'done']);
+  assert.deepEqual(
+    json()
+      .columns.slice(4)
+      .map((c: any) => c.id),
+    ['qa-check', 'done'],
+  );
 });
 
 test('cards are edited, commented and deleted', (t) => {

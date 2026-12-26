@@ -57,7 +57,12 @@ export function boards(deps: BoardDeps): Handlers<BoardApi> {
     'board.add': ({ board, title, field, option }) => {
       if (!title.trim()) throw new Error('a card needs a title');
       if (board === LOCAL) return local().add(title.trim(), field, option);
-      return github.add(board, title.trim(), fields.get(board)?.find((f) => f.id === field), option);
+      return github.add(
+        board,
+        title.trim(),
+        fields.get(board)?.find((f) => f.id === field),
+        option,
+      );
     },
     'board.comment': async ({ board, card, text }) => {
       if (!text.trim()) throw new Error('the comment is empty');
@@ -90,7 +95,11 @@ export function boards(deps: BoardDeps): Handlers<BoardApi> {
       deps.remember('board.linked', [...linked().filter((b) => b.id !== id), { id, title, url }]);
       deps.remember('board.current', id);
     },
-    'board.unlink': ({ board }) => deps.remember('board.linked', linked().filter((b) => b.id !== board)),
+    'board.unlink': ({ board }) =>
+      deps.remember(
+        'board.linked',
+        linked().filter((b) => b.id !== board),
+      ),
   };
 }
 

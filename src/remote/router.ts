@@ -143,7 +143,9 @@ export class RemoteRouter {
   /** For the lists, or the user would wonder where a chat is. */
   private oldOnes(): string {
     const n = this.host.windows().length - this.windows().length;
-    return n ? `\n\n${n === 1 ? 'A VS Code window still runs' : `${n} VS Code windows still run`} an older Antiphon, so ${n === 1 ? 'its' : 'their'} chats are not here. Reload ${n === 1 ? 'it' : 'them'} on the Mac.` : '';
+    return n
+      ? `\n\n${n === 1 ? 'A VS Code window still runs' : `${n} VS Code windows still run`} an older Antiphon, so ${n === 1 ? 'its' : 'their'} chats are not here. Reload ${n === 1 ? 'it' : 'them'} on the Mac.`
+      : '';
   }
 
   private isGone(window: string): boolean {
@@ -191,7 +193,13 @@ export class RemoteRouter {
       else if (target && target !== 'away') next = this.sendKept(next, target, from);
     }
     const old = next.kept.filter((k) => now - k.at > KEEP_MS);
-    if (old.length) next = this.say({ ...next, kept: next.kept.filter((k) => !old.includes(k)) }, old[0].id, `Nobody was picked for an hour, so I dropped ${old.length === 1 ? quoted(old[0].text) : `${old.length} messages`}. Write again when you like.`, now);
+    if (old.length)
+      next = this.say(
+        { ...next, kept: next.kept.filter((k) => !old.includes(k)) },
+        old[0].id,
+        `Nobody was picked for an hour, so I dropped ${old.length === 1 ? quoted(old[0].text) : `${old.length} messages`}. Write again when you like.`,
+        now,
+      );
     return next === l ? undefined : next;
   }
 
@@ -228,7 +236,12 @@ export class RemoteRouter {
     if (!l.pick) return undefined;
     if (isOpening(l.pick)) return 'away';
     const { pick } = l;
-    const to = (window: LiveWindow, chat: LiveChat): Target => ({ window, chat, pick: listed(window, chat), letter: ({ text, spoken }, from) => ({ kind: 'say', chat: chat.id, text, from, ...(spoken && { spoken }) }) });
+    const to = (window: LiveWindow, chat: LiveChat): Target => ({
+      window,
+      chat,
+      pick: listed(window, chat),
+      letter: ({ text, spoken }, from) => ({ kind: 'say', chat: chat.id, text, from, ...(spoken && { spoken }) }),
+    });
     const own = windows.find((w) => w.id === pick.window);
     const same = own?.chats.find((c) => c.id === pick.chat);
     if (same) return to(own!, same);
@@ -338,7 +351,14 @@ export class RemoteRouter {
 
   /** What is written meanwhile waits for the new chat, and doesn't go to the one from before. */
   private open(id: string, l: Ledger, w: LiveWindow, from: From, asked = false): Ledger {
-    return { ...l, pick: { opening: id }, with: undefined, ask: undefined, choosing: undefined, letters: [...l.letters, { id, window: w.id, letter: { kind: 'new', from, ...(asked && { asked }) }, state: 'sent', at: this.now() }] };
+    return {
+      ...l,
+      pick: { opening: id },
+      with: undefined,
+      ask: undefined,
+      choosing: undefined,
+      letters: [...l.letters, { id, window: w.id, letter: { kind: 'new', from, ...(asked && { asked }) }, state: 'sent', at: this.now() }],
+    };
   }
 
   /** Undefined if it isn't one after all, so that it goes on as a message. */
@@ -358,18 +378,32 @@ export class RemoteRouter {
         if (w) return this.open(id, l, w, from, true);
         if (!slashed) return undefined;
         // What is written next is not for the chat from before, which the user wanted to leave.
-        return this.say({ ...l, pick: undefined, with: undefined, ask: true }, id, `No window has the project ${c.project} open. These do: ${[...new Set(windows.map((x) => x.project).filter(Boolean))].join(', ') || 'none'}.`);
+        return this.say(
+          { ...l, pick: undefined, with: undefined, ask: true },
+          id,
+          `No window has the project ${c.project} open. These do: ${[...new Set(windows.map((x) => x.project).filter(Boolean))].join(', ') || 'none'}.`,
+        );
       }
       case 'waiting': {
         const asks = asksIn(this.host.windows(), from.on, from.channel);
-        return this.say(l, id, asks.length ? `${this.host.mac}: ${asks.length} waiting for you\n${asks.map((a) => `- ${a.label}`).join('\n')}\n\nReply to the question, or write its id and your answer, such as “${asks[0].tag?.slice(0, 4) ?? '1a2b'} yes”.` : 'Nothing waits for you here.');
+        return this.say(
+          l,
+          id,
+          asks.length
+            ? `${this.host.mac}: ${asks.length} waiting for you\n${asks.map((a) => `- ${a.label}`).join('\n')}\n\nReply to the question, or write its id and your answer, such as “${asks[0].tag?.slice(0, 4) ?? '1a2b'} yes”.`
+            : 'Nothing waits for you here.',
+        );
       }
       case 'assistants': {
         const assistants = assistantsOf(windows);
         if (!assistants.length) return this.say(l, id, 'The open projects have no assistants.');
         const several = new Set(assistants.map((a) => a.folder)).size > 1;
         const lines = assistants.map((a, i) => `${i + 1}. ${a.name}${several ? ` (${a.project || 'no folder'})` : ''}`);
-        return this.say({ ...l, assistants, choosing: { what: 'assistants', at: this.now() } }, id, `Assistants\n${lines.join('\n')}\n\nReply with a number to talk to one. /with off goes back to the chat.`);
+        return this.say(
+          { ...l, assistants, choosing: { what: 'assistants', at: this.now() } },
+          id,
+          `Assistants\n${lines.join('\n')}\n\nReply with a number to talk to one. /with off goes back to the chat.`,
+        );
       }
       case 'ask':
       case 'with': {
@@ -396,7 +430,11 @@ export class RemoteRouter {
       }
       case 'schedules': {
         const lines = windows.flatMap((w) => w.schedules.map((s) => `- ${nameOf(w)}: ${s.name}, ${s.next ? `next ${new Date(s.next).toLocaleString()}` : 'not again'}`));
-        return this.say(l, id, lines.length ? `Schedules:\n${lines.join('\n')}\n\n/run name starts one now.` : 'There are no schedules, or the scheduler is off. Turn it on under Preferences in VS Code.');
+        return this.say(
+          l,
+          id,
+          lines.length ? `Schedules:\n${lines.join('\n')}\n\n/run name starts one now.` : 'There are no schedules, or the scheduler is off. Turn it on under Preferences in VS Code.',
+        );
       }
       case 'run': {
         const isIt = (s: { name: string }) => s.name.toLowerCase() === c.name.toLowerCase();
@@ -480,8 +518,14 @@ export class RemoteRouter {
 const nameOf = (w: LiveWindow): string => w.project || 'no folder';
 
 const listed = (w: LiveWindow, c: LiveChat): Listed => ({
-  window: w.id, chat: c.id, title: c.title, project: w.project, folder: w.folder,
-  ...(c.session && { session: c.session }), ...(c.agentId && { agent: c.agentId }), ...(c.cwd && { cwd: c.cwd }),
+  window: w.id,
+  chat: c.id,
+  title: c.title,
+  project: w.project,
+  folder: w.folder,
+  ...(c.session && { session: c.session }),
+  ...(c.agentId && { agent: c.agentId }),
+  ...(c.cwd && { cwd: c.cwd }),
 });
 
 /** All chats of all windows, in a stable order. */
@@ -509,7 +553,9 @@ function lostText(letter: Letter, taken: boolean, stuck: boolean): string {
   switch (letter.kind) {
     case 'say':
     case 'ask':
-      return taken ? `VS Code was closed or reloaded before I could post an answer to ${quoted(letter.text)}. Look at what is done before you write it again.` : `${quoted(letter.text)} didn’t arrive: ${why}. Write it again.`;
+      return taken
+        ? `VS Code was closed or reloaded before I could post an answer to ${quoted(letter.text)}. Look at what is done before you write it again.`
+        : `${quoted(letter.text)} didn’t arrive: ${why}. Write it again.`;
     case 'new':
       return `No new chat was opened: ${why}.`;
     case 'screenshot':

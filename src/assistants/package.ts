@@ -34,4 +34,9 @@ export function readAssistant(chosen: string, taken: string[]): PackedAssistant 
 }
 
 const nameFrom = (folder: string, length: number) =>
-  folder.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-/, '').slice(0, length).replace(/-$/, '') || 'assistant';
+  folder
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-/, '')
+    .slice(0, length)
+    .replace(/-$/, '') || 'assistant';

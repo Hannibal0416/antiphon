@@ -91,7 +91,10 @@ test('copies with the old mark are still ours, and hooks for Copilot stay in the
   x.put(copy, x.get(copy).replace('# antiphon-copy', '# claude-voice-copy'));
   fs.renameSync(x.at('h/.copilot/hooks/antiphon.json'), x.at('h/.copilot/hooks/claude-voice.json'));
   const states = () => listCopies(places, ['copilot', 'codex']).map((r) => [r.kind, r.to.copilot?.state, r.to.codex?.state]);
-  assert.deepEqual(states(), [['agent', 'copied', 'copied'], ['hook', 'copied', 'copied']]);
+  assert.deepEqual(states(), [
+    ['agent', 'copied', 'copied'],
+    ['hook', 'copied', 'copied'],
+  ]);
   assert.deepEqual(makeCopies(places, wanted), []);
   assert.deepEqual(fs.readdirSync(x.at('h/.copilot/hooks')), ['claude-voice.json'], 'not a second time, or it would run twice');
   x.put('h/.claude/agents/qa.md', '---\nname: qa\ndescription: d\n---\nTest twice.\n');

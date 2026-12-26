@@ -9,7 +9,7 @@ export function plus(a: UsageByModel | undefined, b: UsageByModel): UsageByModel
   for (const [model, u] of Object.entries(b)) {
     const was = sum[model] ?? NONE;
     const cost = was.cost === undefined && u.cost === undefined ? undefined : (was.cost ?? 0) + (u.cost ?? 0);
-    sum[model] = { ...Object.fromEntries(COUNTS.map((k) => [k, was[k] + u[k]])) as Omit<ModelTokens, 'cost'>, ...(cost !== undefined && { cost }) };
+    sum[model] = { ...(Object.fromEntries(COUNTS.map((k) => [k, was[k] + u[k]])) as Omit<ModelTokens, 'cost'>), ...(cost !== undefined && { cost }) };
   }
   return sum;
 }
@@ -23,10 +23,12 @@ export function since(now: UsageByModel, before: UsageByModel): UsageByModel {
   for (const [model, u] of Object.entries(now)) {
     const was = before[model];
     const again = !was || COUNTS.some((k) => u[k] < was[k]) || (u.cost ?? 0) < (was.cost ?? 0);
-    const part: ModelTokens = again ? u : {
-      ...Object.fromEntries(COUNTS.map((k) => [k, u[k] - was[k]])) as Omit<ModelTokens, 'cost'>,
-      ...(u.cost !== undefined && { cost: u.cost - (was.cost ?? 0) }),
-    };
+    const part: ModelTokens = again
+      ? u
+      : {
+          ...(Object.fromEntries(COUNTS.map((k) => [k, u[k] - was[k]])) as Omit<ModelTokens, 'cost'>),
+          ...(u.cost !== undefined && { cost: u.cost - (was.cost ?? 0) }),
+        };
     if (COUNTS.some((k) => part[k] > 0) || (part.cost ?? 0) > 0) used[model] = part;
   }
   return used;

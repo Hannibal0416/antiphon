@@ -33,7 +33,7 @@ const write = (file: string, text: string) => {
 
 test('a workflow comes back from its file as it was', () => {
   const p = places();
-  const w = flow({ description: 'Baut "alles": schnell --> 新しい機能 <b>', lead: { agent: 'plug:lead', instructions: 'It\'s\n---\n--> end <!-- antiphon-workflow 0\n{}\n-->\n日本語 🎉' } });
+  const w = flow({ description: 'Baut "alles": schnell --> 新しい機能 <b>', lead: { agent: 'plug:lead', instructions: "It's\n---\n--> end <!-- antiphon-workflow 0\n{}\n-->\n日本語 🎉" } });
   w.steps[0].instructions = 'Costs $1, uses $ARGUMENTS and !`rm -rf x`\n# Title';
   w.steps[0].members.push({ agent: 'plug:dev', model: 'opus', effort: 'xhigh', task: 'line one\nline two --> "x"' });
   const saved = saveWorkflow(p, { source: 'project', workflow: w });
@@ -59,7 +59,11 @@ test('a file that was changed by hand is noticed, other commands are not workflo
   const list = () => listWorkflows(p.cwd, p.configDir);
   const text = fs.readFileSync(file, 'utf8');
   fs.writeFileSync(file, text.replace(/\n/g, '\r\n'));
-  assert.deepEqual(list().map((w) => [w.name, w.editedByHand]), [['build-and-review', false]], 'line ends do not count');
+  assert.deepEqual(
+    list().map((w) => [w.name, w.editedByHand]),
+    [['build-and-review', false]],
+    'line ends do not count',
+  );
   fs.writeFileSync(file, text.replace('You are the team lead', 'You are the boss'));
   assert.equal(list()[0].editedByHand, true);
   fs.writeFileSync(file, text.replace('"maxRounds": 3', '"maxRounds": 2'));
@@ -83,7 +87,10 @@ test('renaming and moving leave one file, and never replace another command', ()
 
   const moved = saveWorkflow(p, { file: first.file, source: 'user', workflow: flow({ name: 'renamed' }) });
   assert.equal(fs.existsSync(first.file), false);
-  assert.deepEqual(listWorkflows(p.cwd, p.configDir).map((w) => w.file), [moved.file]);
+  assert.deepEqual(
+    listWorkflows(p.cwd, p.configDir).map((w) => w.file),
+    [moved.file],
+  );
 });
 
 test('nothing outside the folders for them is written or taken', () => {
@@ -155,7 +162,10 @@ test('steps and members can be added, moved and removed', () => {
   assert.equal(short(edit.removeMember(w, bc, 0)), 'a ? c');
   assert.equal(short(edit.changeMember(w, bc, 1, { agent: 'x' })), 'a ? b+x');
   const back = edit.changeStep(w, bc, { repeat: { step: a, maxRounds: 2 } });
-  assert.deepEqual(edit.removeStep(back, a).steps.map((s) => s.repeat), [undefined, undefined]);
+  assert.deepEqual(
+    edit.removeStep(back, a).steps.map((s) => s.repeat),
+    [undefined, undefined],
+  );
   assert.match(edit.findErrors(edit.moveStep(back, bc, 0)).join(), /does not come before/);
   assert.deepEqual(w, before, 'the old one is left as it was');
 });
@@ -181,7 +191,10 @@ test('the plugin team: narrower files win, and a reset brings the wider value ba
   let t = setTeamValue(p, 'local', 'models.qa', 'sonnet');
   assert.deepEqual(t.settings['models.qa'], { value: 'sonnet', from: 'local' });
   assert.deepEqual(t.own, ['models.qa']);
-  assert.deepEqual(readTeam(p, 'user').files, (['user', 'project', 'local'] as const).map((scope) => ({ scope, file: teamFile(p, scope) })));
+  assert.deepEqual(
+    readTeam(p, 'user').files,
+    (['user', 'project', 'local'] as const).map((scope) => ({ scope, file: teamFile(p, scope) })),
+  );
   assert.equal(fs.readFileSync(t.file, 'utf8'), '{\n  "models": {\n    "qa": "sonnet"\n  }\n}\n');
   assert.equal(fs.readFileSync(path.join(path.dirname(t.file), '.gitignore'), 'utf8'), '*\n');
   assert.deepEqual(readTeam(p, 'user').settings['models.qa'], { value: 'opus', from: 'user', overriddenBy: 'local' });
@@ -194,15 +207,27 @@ test('the plugin team: narrower files win, and a reset brings the wider value ba
 
   setTeamValue(p, 'user', 'efforts.qa', 'default');
   assert.deepEqual(JSON.parse(fs.readFileSync(teamFile(p, 'user'), 'utf8')), {
-    mine: { keep: 1 }, models: { qa: 'opus', extra: 'x' }, max_parallel: 5, efforts: { qa: 'default' },
+    mine: { keep: 1 },
+    models: { qa: 'opus', extra: 'x' },
+    max_parallel: 5,
+    efforts: { qa: 'default' },
   });
 });
 
 test('the plugin team takes only known settings with valid values', () => {
   const p = places();
   const bad: [string, unknown][] = [
-    ['nope', 1], ['__proto__.x', 1], ['models', {}], ['models.qa', 'gpt'], ['efforts.qa', ''], ['max_parallel', 0], ['max_parallel', 1.5], ['max_parallel', '3'],
-    ['test_first', 'yes'], ['check_commands', [1]], ['auto_lead.autocompact', '5000'],
+    ['nope', 1],
+    ['__proto__.x', 1],
+    ['models', {}],
+    ['models.qa', 'gpt'],
+    ['efforts.qa', ''],
+    ['max_parallel', 0],
+    ['max_parallel', 1.5],
+    ['max_parallel', '3'],
+    ['test_first', 'yes'],
+    ['check_commands', [1]],
+    ['auto_lead.autocompact', '5000'],
   ];
   for (const [key, value] of bad) assert.throws(() => setTeamValue(p, 'user', key, value), Error, key);
   assert.equal(fs.existsSync(teamFile(p, 'user')), false);
@@ -266,7 +291,13 @@ test('every start of the wizard gives a workflow that can be saved', () => {
     for (const s of KINDS[kind].steps) a.on[s.id] = s.on === 'always' || s.id === 'approvePlan';
     const small = wizardWorkflow(a);
     assert.deepEqual(edit.findErrors(small), [], kind);
-    assert.deepEqual(small.steps.map((s) => [s.id, s.repeat]), [['approvePlan', undefined], ['work', undefined]]);
+    assert.deepEqual(
+      small.steps.map((s) => [s.id, s.repeat]),
+      [
+        ['approvePlan', undefined],
+        ['work', undefined],
+      ],
+    );
   }
   assert.equal(suggestName({ goal: '', kind: 'research' }, ['research']), 'research-2');
   assert.equal(suggestName({ goal: '检查链接', kind: 'build' }, []), 'build');

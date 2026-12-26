@@ -15,10 +15,18 @@ const work = fs.mkdtempSync(path.join(os.tmpdir(), 'antiphon-gifs-'));
 process.on('exit', () => fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
 
 // The pages as the extension makes them, apart from the rules about where scripts may come from.
-await esbuild.build({ stdin: { contents: "export { pageHtml } from './src/panel/html'; export { hubHtml } from './src/hub/html';", resolveDir: root, loader: 'ts' }, bundle: true, format: 'esm', platform: 'node', outfile: path.join(work, 'html.mjs'), logLevel: 'error' });
+await esbuild.build({
+  stdin: { contents: "export { pageHtml } from './src/panel/html'; export { hubHtml } from './src/hub/html';", resolveDir: root, loader: 'ts' },
+  bundle: true,
+  format: 'esm',
+  platform: 'node',
+  outfile: path.join(work, 'html.mjs'),
+  logLevel: 'error',
+});
 const { pageHtml, hubHtml } = await import(path.join(work, 'html.mjs'));
 const css = ['hub', 'agents', 'skills', 'hooks', 'copies', 'workflows', 'runs', 'inbox', 'assistants', 'board', 'accounts', 'schedules'].map((s) => `/media/${s}.css`);
-const inside = (html) => html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '<link rel="stylesheet" href="/scripts/gifs/theme.css"><script>window.acquireVsCodeApi = () => parent.pageApi(window);</script>');
+const inside = (html) =>
+  html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '<link rel="stylesheet" href="/scripts/gifs/theme.css"><script>window.acquireVsCodeApi = () => parent.pageApi(window);</script>');
 const pages = {
   '/panel': () => inside(pageHtml({ css: '/media/panel.css', script: '/dist/panel.js', cspSource: '', nonce: 'n' })),
   '/hub': () => inside(hubHtml({ css: [...css, '/dist/hub.css'], dist: '/dist', script: '/dist/hub.js', cspSource: '', nonce: 'n', folded: true })),
@@ -36,7 +44,11 @@ const base = `http://127.0.0.1:${server.address().port}/scripts/gifs/stage.html`
 
 const make = async (name) => {
   const WIDTH = name === 'board' || name === 'workflow' ? 1220 : 1120; // room for its columns
-  const chrome = spawn(process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${work}/${name}-chrome`, '--no-first-run', '--hide-scrollbars', `--window-size=${WIDTH},${HEIGHT}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const chrome = spawn(
+    process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${work}/${name}-chrome`, '--no-first-run', '--hide-scrollbars', `--window-size=${WIDTH},${HEIGHT}`, 'about:blank'],
+    { stdio: ['ignore', 'ignore', 'pipe'] },
+  );
   try {
     const port = await new Promise((resolve, reject) => {
       let text = '';
@@ -55,10 +67,11 @@ const make = async (name) => {
       waiting.get(m.id)?.(m);
       waiting.delete(m.id);
     };
-    const call = (method, params = {}) => new Promise((resolve, reject) => {
-      waiting.set(++last, (m) => (m.error ? reject(new Error(m.error.message)) : resolve(m.result)));
-      ws.send(JSON.stringify({ id: last, method, params }));
-    });
+    const call = (method, params = {}) =>
+      new Promise((resolve, reject) => {
+        waiting.set(++last, (m) => (m.error ? reject(new Error(m.error.message)) : resolve(m.result)));
+        ws.send(JSON.stringify({ id: last, method, params }));
+      });
     const run = async (expression) => {
       const r = await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
       if (r.exceptionDetails) throw new Error(`${name}: ${r.exceptionDetails.exception?.description}`);
@@ -74,7 +87,7 @@ const make = async (name) => {
     // Equal pictures become one that stays longer.
     const list = [];
     let before = '';
-    for (let more = true; more; ) {
+    for (let more = true; more;) {
       more = await run(`tick(${STEP})`);
       const { data } = await call('Page.captureScreenshot', { format: 'png' });
       if (data === before) list.at(-1).ms += STEP;
@@ -90,7 +103,22 @@ const make = async (name) => {
     // The last one twice: ffmpeg ignores the time of the last.
     fs.writeFileSync(all, `${list.map((p) => `file '${p.file}'\nduration ${p.ms / 1000}`).join('\n')}\nfile '${list.at(-1).file}'\n`);
     const gif = path.join(root, 'docs/images', `${name}.gif`);
-    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', all, '-vf', 'fps=10,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=200:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle', '-loop', '0', gif]);
+    execFileSync('ffmpeg', [
+      '-y',
+      '-loglevel',
+      'error',
+      '-f',
+      'concat',
+      '-safe',
+      '0',
+      '-i',
+      all,
+      '-vf',
+      'fps=10,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=200:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle',
+      '-loop',
+      '0',
+      gif,
+    ]);
     if (process.env.KEEP) fs.cpSync(work, process.env.KEEP, { recursive: true, filter: (f) => f === work || f.endsWith('.png') });
     console.log(`${name}.gif: ${list.length} pictures, ${(list.reduce((n, p) => n + p.ms, 0) / 1000).toFixed(1)} s, ${(fs.statSync(gif).size / 1e6).toFixed(2)} MB`);
   } finally {

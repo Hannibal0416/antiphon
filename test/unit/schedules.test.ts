@@ -28,7 +28,10 @@ test('times: what can’t run is refused, and each kind reads plainly', () => {
   assert.equal(checkWhen({ kind: 'weekdays', days: [], at: '08:00' }), 'at least one day of the week');
   assert.equal(checkWhen({ kind: 'hours', every: 0 }), 'every 1 to 168 hours');
   assert.equal(checkWhen({ kind: 'daily', at: '7:05' }), undefined);
-  assert.deepEqual([describe({ kind: 'daily', at: '08:00' }), describe({ kind: 'weekdays', days: [5, 1], at: '09:00' }), describe({ kind: 'hours', every: 1 })], ['every day at 08:00', 'on Monday, Friday at 09:00', 'every hour']);
+  assert.deepEqual(
+    [describe({ kind: 'daily', at: '08:00' }), describe({ kind: 'weekdays', days: [5, 1], at: '09:00' }), describe({ kind: 'hours', every: 1 })],
+    ['every day at 08:00', 'on Monday, Friday at 09:00', 'every hour'],
+  );
   assert.equal(dayOf(at(2026, 1, 5, 23, 59)), '2026-01-05');
 });
 
@@ -47,7 +50,15 @@ function scheduler(t: TestContext, o: { enabled?: boolean; now?: number } = {}) 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'schedules-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const kept: Record<string, unknown> = {};
-  const w = { now: o.now ?? at(2026, 12, 26, 7), enabled: o.enabled ?? true, started: [] as string[], asked: [] as string[], posts: [] as string[], tells: [] as string[], fail: undefined as Error | undefined };
+  const w = {
+    now: o.now ?? at(2026, 12, 26, 7),
+    enabled: o.enabled ?? true,
+    started: [] as string[],
+    asked: [] as string[],
+    posts: [] as string[],
+    tells: [] as string[],
+    fail: undefined as Error | undefined,
+  };
   const claims = new Claims(path.join(dir, 'claims'));
   const host: SchedulerHost = {
     enabled: () => w.enabled,
@@ -158,7 +169,11 @@ test('scheduler: a new time, or being turned on again, counts from now, so nothi
   s.save({ ...b, on: true });
   await s.tick();
   assert.deepEqual(w.started, []);
-  assert.deepEqual(s.list().map((x) => x.name), ['A', 'B'], 'and they stay in their order');
+  assert.deepEqual(
+    s.list().map((x) => x.name),
+    ['A', 'B'],
+    'and they stay in their order',
+  );
   s.save({ ...s.list()[0], name: 'A2' });
   w.now = at(2026, 12, 27, 8, 31);
   await s.tick();

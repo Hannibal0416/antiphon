@@ -48,7 +48,8 @@ export const map: Look = {
       if (focused) nodes.find((g) => g.dataset.key === focused)?.focus();
     };
     update(first);
-    const sizes = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => host.clientWidth && host.clientWidth !== width && requestAnimationFrame(() => svg.isConnected && update(graph)));
+    const sizes =
+      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => host.clientWidth && host.clientWidth !== width && requestAnimationFrame(() => svg.isConnected && update(graph)));
     sizes?.observe(host);
     return {
       update,

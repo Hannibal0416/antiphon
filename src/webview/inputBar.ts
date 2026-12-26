@@ -87,11 +87,7 @@ export function renderBar(): void {
   $('label').textContent = state === 'listening' && tap ? 'Listening… tap the mic to send' : labels(ui.meta.agent.name)[state];
   mic.classList.toggle('live', live);
   mic.classList.toggle('off', !tap && active && muted);
-  mic.title = !active
-    ? 'Start talking'
-    : tap
-      ? live ? 'Tap to send' : 'Tap to talk'
-      : muted ? 'Microphone is muted. Click to unmute' : 'Mute the microphone';
+  mic.title = !active ? 'Start talking' : tap ? (live ? 'Tap to send' : 'Tap to talk') : muted ? 'Microphone is muted. Click to unmute' : 'Mute the microphone';
   $('modelName').textContent = meta.modelLabel;
   $('effortName').textContent = meta.effort ? EFFORTS[meta.effort] : '';
   $('mode').textContent = MODES.find((m) => m.value === meta.permissionMode)?.label ?? meta.permissionMode;
@@ -142,7 +138,11 @@ export function renderTeam(): void {
   const el = $('team');
   el.hidden = !leads;
   el.classList.toggle('on', auto || !!team);
-  el.title = auto ? `${agent.name} suggests a workflow when one fits your request. Click to change` : team ? `${agent.name} leads the agent team ${team.name}. Click to change` : 'Use an agent team instead of a regular chat';
+  el.title = auto
+    ? `${agent.name} suggests a workflow when one fits your request. Click to change`
+    : team
+      ? `${agent.name} leads the agent team ${team.name}. Click to change`
+      : 'Use an agent team instead of a regular chat';
   el.setAttribute('aria-label', el.title);
 }
 

@@ -39,7 +39,9 @@ async function setup(t: TestContext, agents: AgentInfo[], more: Partial<Handlers
     ...p,
     state,
     async open(name: string) {
-      p.all('.item').find((i) => i.querySelector('.name').textContent === name).click();
+      p.all('.item')
+        .find((i) => i.querySelector('.name').textContent === name)
+        .click();
       await p.settle(10);
       mark();
     },
@@ -63,7 +65,10 @@ test('groups, searches and marks agents', async (t) => {
   const groups = () => p.all('.group h3').map((h) => h.textContent);
   assert.deepEqual(groups(), ['This project', 'Personal', 'team']);
   assert.ok(p.$('.item .dot.red'));
-  assert.deepEqual(p.all('.item .badge').map((b) => b.textContent), ['haiku', 'not used']);
+  assert.deepEqual(
+    p.all('.item .badge').map((b) => b.textContent),
+    ['haiku', 'not used'],
+  );
   p.fill('.side input', 'team: ABOUT');
   assert.deepEqual(groups(), ['team']);
   p.fill('.side input', 'nothing');
@@ -146,7 +151,10 @@ test('read-only agents can only be duplicated', async (t) => {
   const p = await setup(t, [info({ name: 'qa' }), qa]);
   p.all('.item')[1].click();
   await p.settle(10);
-  const buttons = p.all('.editor .buttons button').filter((b) => !b.hidden).map((b) => b.textContent);
+  const buttons = p
+    .all('.editor .buttons button')
+    .filter((b) => !b.hidden)
+    .map((b) => b.textContent);
   assert.deepEqual(buttons, ['Duplicate to this project', 'Duplicate to personal', 'Open file']);
   assert.match(p.text('.notes'), /Read-only\. Because\. To change it, duplicate it/);
   assert.ok(p.all('.editor .form :is(input, textarea, select)').every((c) => c.disabled || c.readOnly));
@@ -238,9 +246,16 @@ test('a sub-agent can run with another agent and one of its models', async (t) =
     'accounts.signedIn': () => ['claude', 'copilot'],
     'accounts.models': () => new Promise((r) => (answer = r as typeof answer)),
   });
-  const shown = () => p.all('.editor .row > label.field').filter((l) => !l.hidden).map((l) => l.querySelector('span').textContent);
+  const shown = () =>
+    p
+      .all('.editor .row > label.field')
+      .filter((l) => !l.hidden)
+      .map((l) => l.querySelector('span').textContent);
   const options = (n: number) => [...p.all('.editor .row select')[n].options].map((o: any) => o.textContent);
-  assert.deepEqual(p.all('.item .badge').map((b) => b.textContent), ['opus', 'Codex']);
+  assert.deepEqual(
+    p.all('.item .badge').map((b) => b.textContent),
+    ['opus', 'Codex'],
+  );
   await p.open('a');
   assert.deepEqual(shown(), ['Runs with', 'Model with Claude', 'Effort', 'Colour']);
   assert.deepEqual(options(0), ['The agent that leads', 'Claude', 'Copilot']);
@@ -251,7 +266,10 @@ test('a sub-agent can run with another agent and one of its models', async (t) =
   };
   pick(runs, 'copilot');
   assert.match(options(3).join(), /Loading models/);
-  answer([{ value: '', label: 'Default', description: '', efforts: ['low', 'high'], resolved: 'gpt-6-luna' }, { value: 'gpt-6-luna', label: 'GPT-6 Luna', description: '', efforts: ['low', 'high'] }]);
+  answer([
+    { value: '', label: 'Default', description: '', efforts: ['low', 'high'], resolved: 'gpt-6-luna' },
+    { value: 'gpt-6-luna', label: 'GPT-6 Luna', description: '', efforts: ['low', 'high'] },
+  ]);
   await p.settle(10);
   assert.deepEqual(options(3), ['Its usual model: GPT-6 Luna', 'GPT-6 Luna']);
   assert.deepEqual(shown(), ['Runs with', 'Model', 'Effort', 'Colour']);
@@ -262,7 +280,13 @@ test('a sub-agent can run with another agent and one of its models', async (t) =
   assert.deepEqual([settings.model, settings.by], ['opus', { agent: 'copilot', model: 'gpt-6-luna', effort: 'high' }], "Claude's model stays for plain Claude Code");
   assert.equal(p.text('[role=status]'), 'Saved');
   await p.open('b');
-  assert.deepEqual([options(0), options(3)], [['The agent that leads', 'Claude', 'Copilot', 'Codex (not signed in)'], ['Its usual model', 'gpt-x']]);
+  assert.deepEqual(
+    [options(0), options(3)],
+    [
+      ['The agent that leads', 'Claude', 'Copilot', 'Codex (not signed in)'],
+      ['Its usual model', 'gpt-x'],
+    ],
+  );
   assert.match(p.text('.form'), /not signed in to Codex/);
   assert.equal(p.text('[role=status]'), '');
 });

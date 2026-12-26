@@ -133,8 +133,16 @@ function mark(id: TabId, n: number, about: string): void {
   el.title = about;
   item.append(el);
 }
-const countInbox = () => call('inbox.list').then((view) => mark('inbox', view.events.filter(waiting).length, 'Waiting for you'), () => {});
-const countRuns = () => call('runs.list').then((list) => mark('runs', list.filter((r) => r.live && r.thisProject).length, 'Working, or waiting for you'), () => {});
+const countInbox = () =>
+  call('inbox.list').then(
+    (view) => mark('inbox', view.events.filter(waiting).length, 'Waiting for you'),
+    () => {},
+  );
+const countRuns = () =>
+  call('runs.list').then(
+    (list) => mark('runs', list.filter((r) => r.live && r.thisProject).length, 'Working, or waiting for you'),
+    () => {},
+  );
 
 listen((event) => {
   if (event.type === 'show') {

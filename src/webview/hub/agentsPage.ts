@@ -43,7 +43,10 @@ export const agentsPage: Page = {
     root.append(side, main);
     // A file may have been edited in the meantime.
     window.addEventListener('focus', () => void load());
-    void loadSignedIn().then(() => editor?.signedIn(), () => {}); // then only Claude can be chosen
+    void loadSignedIn().then(
+      () => editor?.signedIn(),
+      () => {},
+    ); // then only Claude can be chosen
     void load();
   },
   select(file) {
@@ -51,7 +54,11 @@ export const agentsPage: Page = {
     openWanted();
   },
   changed(topic) {
-    if (topic === 'signedIn') void loadSignedIn().then(() => editor?.signedIn(), () => {});
+    if (topic === 'signedIn')
+      void loadSignedIn().then(
+        () => editor?.signedIn(),
+        () => {},
+      );
     if (topic === 'agents') void load();
   },
 };
@@ -119,21 +126,23 @@ function renderOverview(): void {
 
 /** Opens an agent, or with undefined the overview. Ask `leave` first. */
 function show(draft: Draft | undefined): void {
-  editor = draft && new Editor(draft, {
-    sources: sources(),
-    duplicate: (agent, to) => void duplicate(agent, to),
-    saved: () => {
-      renderList();
-      void load();
-    },
-    asked: () => (before = new Set(data?.agents.map((a) => a.file))),
-    close: () => show(undefined),
-    deleted: () => {
-      show(undefined);
-      void load();
-    },
-    reload: () => void load(),
-  });
+  editor =
+    draft &&
+    new Editor(draft, {
+      sources: sources(),
+      duplicate: (agent, to) => void duplicate(agent, to),
+      saved: () => {
+        renderList();
+        void load();
+      },
+      asked: () => (before = new Set(data?.agents.map((a) => a.file))),
+      close: () => show(undefined),
+      deleted: () => {
+        show(undefined);
+        void load();
+      },
+      reload: () => void load(),
+    });
   if (editor) main.replaceChildren(editor.el);
   else renderOverview();
   main.scrollTop = 0;

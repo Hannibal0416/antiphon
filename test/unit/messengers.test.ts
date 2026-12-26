@@ -68,21 +68,42 @@ test('Discord: a bot that could not read replies is not connected, and a link as
   const bad = discord({ '/applications/@me': failing(401, { message: '401: Unauthorized', code: 0 }) });
   await assert.rejects(Discord.signIn(TOKEN, bad.get), (e: Error) => /Connect Discord again/.test(e.message) && !e.message.includes('secret'));
   const rights = BigInt(new URL(inviteUrl('900')).searchParams.get('permissions')!);
-  assert.deepEqual([3n, 5n, 10n, 11n, 13n, 15n, 16n, 17n, 35n, 38n, 46n].filter((bit) => rights & (1n << bit)), [10n, 11n, 15n, 16n, 35n, 38n, 46n]);
+  assert.deepEqual(
+    [3n, 5n, 10n, 11n, 13n, 15n, 16n, 17n, 35n, 38n, 46n].filter((bit) => rights & (1n << bit)),
+    [10n, 11n, 15n, 16n, 35n, 38n, 46n],
+  );
 });
 
 test('Discord: lists text channels, and who made the bot, owns the server or wrote lately', async () => {
   const member = (id: string, more = {}) => ({ user: { id, username: `u${id}`, global_name: `Name ${id}` }, ...more });
   const { get, asked } = discord({
-    '/users/@me/guilds': [{ id: '1', name: 'Home' }, { id: '2', name: 'Work' }],
-    '/guilds/1/channels': [{ id: '101', type: 0, name: 'general' }, { id: '102', type: 2, name: 'voice' }], '/guilds/2/channels': [{ id: '201', type: 0, name: 'builds' }],
-    '/channels/201': { id: '201', guild_id: '2' }, '/guilds/2': { id: '2', owner_id: '12' },
+    '/users/@me/guilds': [
+      { id: '1', name: 'Home' },
+      { id: '2', name: 'Work' },
+    ],
+    '/guilds/1/channels': [
+      { id: '101', type: 0, name: 'general' },
+      { id: '102', type: 2, name: 'voice' },
+    ],
+    '/guilds/2/channels': [{ id: '201', type: 0, name: 'builds' }],
+    '/channels/201': { id: '201', guild_id: '2' },
+    '/guilds/2': { id: '2', owner_id: '12' },
     '/channels/201/messages?limit=100': [said('1', '13', 'Hi'), said('2', '14', 'Bye'), said('3', '900', 'x', { author: { id: '900', bot: true } }), said('4', '15', 'x', { webhook_id: '5' })],
-    '/guilds/2/members/11': failing(404, { code: 10007, message: 'Unknown Member' }), '/guilds/2/members/12': member('12'), '/guilds/2/members/13': member('13', { nick: 'Kim' }), '/guilds/2/members/14': { user: { id: '14', username: 'lee' } },
+    '/guilds/2/members/11': failing(404, { code: 10007, message: 'Unknown Member' }),
+    '/guilds/2/members/12': member('12'),
+    '/guilds/2/members/13': member('13', { nick: 'Kim' }),
+    '/guilds/2/members/14': { user: { id: '14', username: 'lee' } },
   });
   const api = new Discord(TOKEN, get);
-  assert.deepEqual(await api.channels(), [{ id: '201', name: 'builds (Work)' }, { id: '101', name: 'general (Home)' }]);
-  assert.deepEqual(await api.members('201'), [{ id: '13', name: 'Kim (u13)' }, { id: '14', name: 'lee' }, { id: '12', name: 'Name 12 (u12)' }]);
+  assert.deepEqual(await api.channels(), [
+    { id: '201', name: 'builds (Work)' },
+    { id: '101', name: 'general (Home)' },
+  ]);
+  assert.deepEqual(await api.members('201'), [
+    { id: '13', name: 'Kim (u13)' },
+    { id: '14', name: 'lee' },
+    { id: '12', name: 'Name 12 (u12)' },
+  ]);
   assert.ok(asked.every((a) => a.method === 'GET'));
 });
 
@@ -92,7 +113,10 @@ test('Discord: a question notifies one person and opens a thread, and long ones 
   const api = new Discord(TOKEN, get);
   const long = `/build: Add a login\n\n${'word '.repeat(500)}\n1. Go on @everyone`;
   assert.equal(await api.post('201', long, { to: '13' }), '501');
-  assert.deepEqual(posts().map((p) => p.path), ['/channels/201/messages', '/channels/201/messages/501/threads', '/channels/501/messages']);
+  assert.deepEqual(
+    posts().map((p) => p.path),
+    ['/channels/201/messages', '/channels/201/messages/501/threads', '/channels/501/messages'],
+  );
   const [first, thread, rest] = posts().map((p) => p.body);
   assert.match(first.content, /^<@13> \/build: Add a login\n/);
   assert.ok(first.content.length <= 2000 && rest.content.endsWith('1. Go on @everyone'));
@@ -133,21 +157,50 @@ test('Discord: what may have been posted is not posted twice, and a short wait i
 const FROM = '2026-01-01T00:00:00Z';
 const idAt = (s: number) => String(BigInt(Date.parse(FROM) + s * 1000 - 1_420_070_400_000) << 22n);
 const VIEW = 1 << 10;
-const GUILD = { id: '2', owner_id: '12', features: [], roles: [{ id: '2', permissions: String(VIEW) }, { id: '7', permissions: String(1 << 5) }] };
+const GUILD = {
+  id: '2',
+  owner_id: '12',
+  features: [],
+  roles: [
+    { id: '2', permissions: String(VIEW) },
+    { id: '7', permissions: String(1 << 5) },
+  ],
+};
 /** A message at so many seconds after the connector was made. */
-const at = (s: number, author: string, content: string, more: any = {}) => said(idAt(s), author, content, { timestamp: new Date(Date.parse(FROM) + s * 1000).toISOString(), ...more, author: { id: author, username: `u${author}`, ...more.author } });
+const at = (s: number, author: string, content: string, more: any = {}) =>
+  said(idAt(s), author, content, { timestamp: new Date(Date.parse(FROM) + s * 1000).toISOString(), ...more, author: { id: author, username: `u${author}`, ...more.author } });
 
 test('Discord: new messages come in the oldest first, without its own, and only what is new next time', async () => {
   const all = [
-    at(50, '13', 'Bug: <@14> saw it', { mentions: [{ id: '14', username: 'lee' }] }), at(40, '900', 'a question of a workflow', { author: { bot: true } }),
-    at(30, '77', '', { webhook_id: '1', embeds: [{ title: 'Alert', description: 'a bug at night' }] }), at(20, '13', '', { attachments: [{ filename: 'a.png' }] }), at(10, '13', 'joined', { type: 7 }), at(-5, '13', 'old bug'), at(-9, '13', 'older'),
+    at(50, '13', 'Bug: <@14> saw it', { mentions: [{ id: '14', username: 'lee' }] }),
+    at(40, '900', 'a question of a workflow', { author: { bot: true } }),
+    at(30, '77', '', { webhook_id: '1', embeds: [{ title: 'Alert', description: 'a bug at night' }] }),
+    at(20, '13', '', { attachments: [{ filename: 'a.png' }] }),
+    at(10, '13', 'joined', { type: 7 }),
+    at(-5, '13', 'old bug'),
+    at(-9, '13', 'older'),
   ];
-  const { get, asked } = discord({ '/channels/201/messages?limit=100': () => all, '/channels/201': { id: '201', guild_id: '2' }, '/guilds/2': GUILD, '/guilds/2/members/13': { user: { id: '13' }, roles: [] } });
+  const { get, asked } = discord({
+    '/channels/201/messages?limit=100': () => all,
+    '/channels/201': { id: '201', guild_id: '2' },
+    '/guilds/2': GUILD,
+    '/guilds/2/members/13': { user: { id: '13' }, roles: [] },
+  });
   const api = new Discord(TOKEN, get);
   const { messages, cursor } = await api.read('201', { from: FROM, word: '' });
-  assert.deepEqual(messages.map((m) => [m.author, m.text, m.file, !!m.app, m.trusted]), [['u13', '', 'a.png', false, false], ['u77', 'Alert\na bug at night', undefined, true, false], ['u13', 'Bug: @lee saw it', undefined, false, false]]);
+  assert.deepEqual(
+    messages.map((m) => [m.author, m.text, m.file, !!m.app, m.trusted]),
+    [
+      ['u13', '', 'a.png', false, false],
+      ['u77', 'Alert\na bug at night', undefined, true, false],
+      ['u13', 'Bug: @lee saw it', undefined, false, false],
+    ],
+  );
   assert.deepEqual([messages[2].url, messages[2].at, cursor], [`https://discord.com/channels/2/201/${idAt(50)}`, '2026-01-01T00:00:50.000Z', idAt(50)]);
-  assert.deepEqual((await api.read('201', { from: FROM, word: 'BUG', latest: 20 })).messages.map((m) => m.text), ['old bug', 'Alert\na bug at night', 'Bug: @lee saw it']);
+  assert.deepEqual(
+    (await api.read('201', { from: FROM, word: 'BUG', latest: 20 })).messages.map((m) => m.text),
+    ['old bug', 'Alert\na bug at night', 'Bug: @lee saw it'],
+  );
   asked.splice(0);
   assert.deepEqual(await api.read('201', { from: FROM, word: '', cursor }), { messages: [], cursor });
   assert.equal(asked.length, 1, 'a look without news asks for nothing else');
@@ -161,8 +214,12 @@ test('Discord: the team is who manages the server, and everybody only in a priva
   const messages = [at(9, '11', 'made the bot'), at(8, '12', 'owns it'), at(7, '13', 'manages'), at(6, '14', 'anyone'), at(5, '15', 'left')];
   const trusted = async (place: object, server: object) => {
     const { get } = discord({
-      '/channels/201/messages?limit=100': messages, '/channels/201': { id: '201', guild_id: '2', ...place }, '/guilds/2': { ...GUILD, ...server },
-      '/guilds/2/members/13': { user: { id: '13' }, roles: ['7'] }, '/guilds/2/members/14': { user: { id: '14' }, roles: [] }, '/guilds/2/members/15': failing(404, { code: 10007 }),
+      '/channels/201/messages?limit=100': messages,
+      '/channels/201': { id: '201', guild_id: '2', ...place },
+      '/guilds/2': { ...GUILD, ...server },
+      '/guilds/2/members/13': { user: { id: '13' }, roles: ['7'] },
+      '/guilds/2/members/14': { user: { id: '14' }, roles: [] },
+      '/guilds/2/members/15': failing(404, { code: 10007 }),
     });
     return (await new Discord(TOKEN, get).read('201', { from: FROM, word: '' })).messages.filter((m) => m.trusted).map((m) => m.author);
   };
@@ -178,7 +235,13 @@ test('Discord and Telegram: an answer belongs to its message, is sent as it is, 
   const w = discord({ '/channels/201/messages': { id: '9' } });
   await new Discord(TOKEN, w.get).reply('201', '5', `@everyone **a**${' word'.repeat(500)}`);
   const [first, second] = w.posts().map((p) => p.body);
-  assert.deepEqual([first.message_reference, first.allowed_mentions], [{ message_id: '5', fail_if_not_exists: false }, { parse: [], replied_user: true }]);
+  assert.deepEqual(
+    [first.message_reference, first.allowed_mentions],
+    [
+      { message_id: '5', fail_if_not_exists: false },
+      { parse: [], replied_user: true },
+    ],
+  );
   assert.deepEqual([second.message_reference, second.allowed_mentions.replied_user], [undefined, false]);
   assert.match(first.content, /^@everyone \*\*a\*\*/);
   let sent = 0;
@@ -194,12 +257,19 @@ test('Discord and Telegram: an answer belongs to its message, is sent as it is, 
 test('Discord: a question comes as text that mentions, and then as a voice message in its thread', async () => {
   let n = 500;
   let voice: unknown;
-  const w = discord({ '/channels/201/messages': () => ({ id: String(++n) }), '/channels/501/messages': (a: Asked) => (a.body.payload_json && voice) || { id: String(++n) }, '/channels/201/messages/501/threads': { id: '501' } });
+  const w = discord({
+    '/channels/201/messages': () => ({ id: String(++n) }),
+    '/channels/501/messages': (a: Asked) => (a.body.payload_json && voice) || { id: String(++n) },
+    '/channels/201/messages/501/threads': { id: '501' },
+  });
   const clips = fakeClips();
   const log: string[] = [];
   const api = new Discord(TOKEN, w.get, clips, (text) => log.push(text));
   assert.equal(await api.post('201', 'Go on?', { to: '13', aloud: 'Go on aloud?' }), '501', 'every reply after the text counts');
-  assert.deepEqual(w.posts().map((p) => p.path), ['/channels/201/messages', '/channels/201/messages/501/threads', '/channels/501/messages']);
+  assert.deepEqual(
+    w.posts().map((p) => p.path),
+    ['/channels/201/messages', '/channels/201/messages/501/threads', '/channels/501/messages'],
+  );
   const { payload_json, 'files[0]': file, ...rest } = w.posts().at(-1)!.body;
   assert.deepEqual([rest, JSON.parse(payload_json)], [{}, { flags: 8192, attachments: [{ id: 0, filename: 'voice.ogg', duration_secs: 2.4, waveform: 'AP8=' }] }]);
   assert.deepEqual([clips.spoken, file.type, new Uint8Array(await file.arrayBuffer())], [['Go on aloud?'], 'audio/ogg', SOUND]);
@@ -228,9 +298,23 @@ test('Discord: an answer with a voice is not sent without one, as the user chose
 });
 
 test('Discord: a voice message is understood once, and its file is loaded without the token', async () => {
-  const voice = (id: string, more = {}) => ({ flags: 8192, attachments: [{ id, filename: 'voice-message.ogg', url: 'https://cdn.discordapp.com/attachments/1/2/voice-message.ogg?ex=1', duration_secs: 3.1, ...more }] });
-  const all = [at(40, '13', '', voice('d', { url: 'https://example.com/x' })), at(30, '13', '', voice('c', { duration_secs: 900 })), at(20, '13', 'written, billing-expert'), at(10, '13', '', voice('a'))];
-  const w = discord({ '/channels/201/messages?limit=100': () => all, '/channels/201': { id: '201', guild_id: '2' }, '/guilds/2': GUILD, '/guilds/2/members/13': { user: { id: '13' }, roles: [] }, '/channels/501/messages?after=501&limit=100': () => [said('502', '13', '', voice('a'))] });
+  const voice = (id: string, more = {}) => ({
+    flags: 8192,
+    attachments: [{ id, filename: 'voice-message.ogg', url: 'https://cdn.discordapp.com/attachments/1/2/voice-message.ogg?ex=1', duration_secs: 3.1, ...more }],
+  });
+  const all = [
+    at(40, '13', '', voice('d', { url: 'https://example.com/x' })),
+    at(30, '13', '', voice('c', { duration_secs: 900 })),
+    at(20, '13', 'written, billing-expert'),
+    at(10, '13', '', voice('a')),
+  ];
+  const w = discord({
+    '/channels/201/messages?limit=100': () => all,
+    '/channels/201': { id: '201', guild_id: '2' },
+    '/guilds/2': GUILD,
+    '/guilds/2/members/13': { user: { id: '13' }, roles: [] },
+    '/channels/501/messages?after=501&limit=100': () => [said('502', '13', '', voice('a'))],
+  });
   const loads: unknown[] = [];
   const get = (async (url: string, o: any) => {
     if (url.startsWith('https://discord.com/')) return w.get(url, o);
@@ -252,7 +336,11 @@ test('Discord: a voice message is understood once, and its file is loaded withou
 
 test('a post goes one way only, also for Discord, where reading and posting share an address', async () => {
   const ways: string[] = [];
-  const reach = reachFetch('Discord', isDiscordPost, () => {}, { fetch: (async (_: string, o: any) => (ways.push(`fetch ${o.method}`), Promise.reject(new Error('no')))) as any, curl: async (_, o) => (ways.push(`curl ${o?.method}`), new Response('{}')), waitMs: 50 });
+  const reach = reachFetch('Discord', isDiscordPost, () => {}, {
+    fetch: (async (_: string, o: any) => (ways.push(`fetch ${o.method}`), Promise.reject(new Error('no')))) as any,
+    curl: async (_, o) => (ways.push(`curl ${o?.method}`), new Response('{}')),
+    waitMs: 50,
+  });
   await assert.rejects(reach('https://discord.com/x', { method: 'POST' }));
   await reach('https://discord.com/x', { method: 'GET' });
   await reach('https://discord.com/x', { method: 'POST' });
@@ -262,10 +350,15 @@ test('a post goes one way only, also for Discord, where reading and posting shar
 const BOT = '123456:abcdefghij-klmnopqrst_uv';
 const ME = { id: 1, is_bot: true, username: 'my_bot' };
 const telegram = (answers: Record<string, unknown>) => {
-  const wrapped = Object.fromEntries(Object.entries({ getMe: ME, getWebhookInfo: { url: '' }, ...answers }).map(([k, v]) => [`/${k}`, (a: Asked) => {
-    const x: any = typeof v === 'function' ? (v as Answer)(a) : v;
-    return x instanceof Error || x?.status ? x : { ok: true, result: x };
-  }]));
+  const wrapped = Object.fromEntries(
+    Object.entries({ getMe: ME, getWebhookInfo: { url: '' }, ...answers }).map(([k, v]) => [
+      `/${k}`,
+      (a: Asked) => {
+        const x: any = typeof v === 'function' ? (v as Answer)(a) : v;
+        return x instanceof Error || x?.status ? x : { ok: true, result: x };
+      },
+    ]),
+  );
   return web(`https://api.telegram.org/bot${BOT}`, wrapped);
 };
 const KIM = { id: 13, first_name: 'Kim', last_name: 'Lee', username: 'kim' };
@@ -275,12 +368,30 @@ const update = (message: any) => ({ update_id: ++last, message: { from: KIM, cha
 
 test('Telegram: chats are those where something happened, and a bot that others read is refused', async () => {
   const { get } = telegram({
-    getUpdates: [update({ text: '/start' }), update({ chat: GROUP, text: '/start', from: { id: 14, first_name: 'Sam' } }), { update_id: ++last, my_chat_member: { chat: { id: -78, type: 'group', title: 'Old' }, new_chat_member: { status: 'member' } } }, { update_id: ++last, my_chat_member: { chat: { id: -78, title: 'Old' }, new_chat_member: { status: 'kicked' } } }],
-    getChat: KIM, getChatAdministrators: [{ user: KIM }, { user: { id: 9, is_bot: true, first_name: 'B' } }],
+    getUpdates: [
+      update({ text: '/start' }),
+      update({ chat: GROUP, text: '/start', from: { id: 14, first_name: 'Sam' } }),
+      { update_id: ++last, my_chat_member: { chat: { id: -78, type: 'group', title: 'Old' }, new_chat_member: { status: 'member' } } },
+      { update_id: ++last, my_chat_member: { chat: { id: -78, title: 'Old' }, new_chat_member: { status: 'kicked' } } },
+    ],
+    getChat: KIM,
+    getChatAdministrators: [{ user: KIM }, { user: { id: 9, is_bot: true, first_name: 'B' } }],
   });
   const api = new Telegram(BOT, get);
-  assert.deepEqual(await api.channels(), [{ id: '13', name: 'Kim (private)' }, { id: '-77', name: 'Team' }]);
-  assert.deepEqual([await api.members('13'), await api.members('-77')], [[{ id: '13', name: 'Kim Lee (kim)' }], [{ id: '13', name: 'Kim Lee (kim)' }, { id: '14', name: 'Sam' }]]);
+  assert.deepEqual(await api.channels(), [
+    { id: '13', name: 'Kim (private)' },
+    { id: '-77', name: 'Team' },
+  ]);
+  assert.deepEqual(
+    [await api.members('13'), await api.members('-77')],
+    [
+      [{ id: '13', name: 'Kim Lee (kim)' }],
+      [
+        { id: '13', name: 'Kim Lee (kim)' },
+        { id: '14', name: 'Sam' },
+      ],
+    ],
+  );
   assert.deepEqual(await Telegram.signIn(BOT, get), { token: BOT, team: '@my_bot', bot: 'my_bot' });
   await assert.rejects(Telegram.signIn(BOT, telegram({ getWebhookInfo: { url: 'https://x' } }).get), /another service/);
   await assert.rejects(Telegram.signIn('nope', get), /not a bot token/);
@@ -294,8 +405,11 @@ test('Telegram: only a reply to the question itself counts, as other workflows c
   const reply = () => new Telegram(BOT, get).replyBy('13', '-77', '5', '6');
   const to = (id: number) => ({ chat: GROUP, reply_to_message: { message_id: id } });
   all = [
-    update({ chat: GROUP, text: 'yes' }), update({ ...to(5), text: 'to another question' }), update({ ...to(6), text: 'someone else', from: { id: 14 } }),
-    update({ ...to(6), chat: { id: 13 }, text: 'another chat' }), update({ ...to(6), text: 'an app', via_bot: { id: 3 } }),
+    update({ chat: GROUP, text: 'yes' }),
+    update({ ...to(5), text: 'to another question' }),
+    update({ ...to(6), text: 'someone else', from: { id: 14 } }),
+    update({ ...to(6), chat: { id: 13 }, text: 'another chat' }),
+    update({ ...to(6), text: 'an app', via_bot: { id: 3 } }),
   ];
   assert.equal(await reply(), undefined);
   all.push(update({ ...to(6), text: ' 2 ' }));
@@ -345,24 +459,44 @@ test('Telegram: messages of a chat come in, without Start and the replies to que
   let status = 'administrator';
   const inGroup = { chat: GROUP };
   const all = [
-    message(-5, { ...inGroup, text: 'old' }), message(1, { ...inGroup, text: '/start@my_bot' }), message(2, { ...inGroup, text: '1', reply_to_message: { message_id: 1, from: { id: 123456, is_bot: true } } }),
-    message(3, { ...inGroup, text: 'It breaks' }), message(4, { ...inGroup, caption: 'See', photo: [{}], from: { id: 14, first_name: 'Sam' } }), message(5, { ...inGroup, voice: {} }), message(6, { ...inGroup, new_chat_members: [KIM] }),
-    message(7, { ...inGroup, text: 'as the group', from: { id: 1087968824, is_bot: true, first_name: 'Group' }, sender_chat: GROUP }), message(8, { text: 'only for the bot' }),
+    message(-5, { ...inGroup, text: 'old' }),
+    message(1, { ...inGroup, text: '/start@my_bot' }),
+    message(2, { ...inGroup, text: '1', reply_to_message: { message_id: 1, from: { id: 123456, is_bot: true } } }),
+    message(3, { ...inGroup, text: 'It breaks' }),
+    message(4, { ...inGroup, caption: 'See', photo: [{}], from: { id: 14, first_name: 'Sam' } }),
+    message(5, { ...inGroup, voice: {} }),
+    message(6, { ...inGroup, new_chat_members: [KIM] }),
+    message(7, { ...inGroup, text: 'as the group', from: { id: 1087968824, is_bot: true, first_name: 'Group' }, sender_chat: GROUP }),
+    message(8, { text: 'only for the bot' }),
   ];
   const { get } = telegram({ getUpdates: () => all, getChat: () => chat, getChatMember: () => failing(200, { ok: true, result: { status } }), getChatAdministrators: [{ user: KIM }] });
   const api = new Telegram(BOT, get);
   const read = async (o: object = {}, channel = '-77') => api.read(channel, { from: FROM, word: '', ...o });
   const { messages, cursor } = await read();
-  assert.deepEqual(messages.map((m) => [m.author, m.text, m.file, m.trusted]), [['Kim Lee', 'It breaks', undefined, true], ['Sam', 'See', 'a picture', true], ['Kim Lee', '', 'a voice message', true], ['Team', 'as the group', undefined, false]]);
+  assert.deepEqual(
+    messages.map((m) => [m.author, m.text, m.file, m.trusted]),
+    [
+      ['Kim Lee', 'It breaks', undefined, true],
+      ['Sam', 'See', 'a picture', true],
+      ['Kim Lee', '', 'a voice message', true],
+      ['Team', 'as the group', undefined, false],
+    ],
+  );
   assert.deepEqual([cursor, messages[0].url, messages[0].at], ['8', '', '2026-01-01T00:00:03.000Z']);
-  assert.deepEqual((await read({ latest: 20, word: 'O' })).messages.map((m) => m.text), ['old', 'as the group']);
+  assert.deepEqual(
+    (await read({ latest: 20, word: 'O' })).messages.map((m) => m.text),
+    ['old', 'as the group'],
+  );
   assert.deepEqual((await read({ cursor })).messages, []);
   const alone = (await read({}, '13')).messages;
   assert.deepEqual([alone.map((m) => [m.text, m.trusted]), alone[0].url], [[['only for the bot', true]], 'https://t.me/my_bot']);
 
   // Anyone can join a public one.
   chat = { ...GROUP, username: 'team' };
-  assert.deepEqual((await read()).messages.map((m) => m.trusted), [true, false, true, false]);
+  assert.deepEqual(
+    (await read()).messages.map((m) => m.trusted),
+    [true, false, true, false],
+  );
   status = 'member';
   await assert.rejects(read(), /does not see what is written in this group.*administrator/);
 });
@@ -377,18 +511,39 @@ test('Telegram: a question can be a voice message with its text, and is still as
   const api = new Telegram(BOT, w.get, undefined, undefined, clips, (text) => log.push(text));
   assert.equal(await api.post('13', '**Go on** & on?', { to: '13', thread: '3', aloud: 'Go on?' }), '6');
   const { voice: file, ...fields } = w.posts().at(-1)!.body;
-  assert.deepEqual(fields, { chat_id: '13', caption: '<b>Go on</b> &amp; on?', parse_mode: 'HTML', duration: '2', reply_parameters: '{"message_id":3,"allow_sending_without_reply":true}', reply_markup: '{"force_reply":true}' });
+  assert.deepEqual(fields, {
+    chat_id: '13',
+    caption: '<b>Go on</b> &amp; on?',
+    parse_mode: 'HTML',
+    duration: '2',
+    reply_parameters: '{"message_id":3,"allow_sending_without_reply":true}',
+    reply_markup: '{"force_reply":true}',
+  });
   assert.deepEqual([clips.spoken, file.type, new Uint8Array(await file.arrayBuffer())], [['Go on?'], 'audio/ogg', SOUND]);
 
   // Too long for below a voice message: a reply to any of them is the answer.
   const id = await api.post('13', 'word '.repeat(900), { to: '13', aloud: 'Words.' });
-  const sent = w.posts().filter((p) => p.path.startsWith('/send')).slice(1);
-  assert.deepEqual(sent.map((p) => [p.path, !!p.body.caption, !!p.body.reply_markup]), [['/sendVoice', false, false], ['/sendMessage', false, false], ['/sendMessage', false, true]]);
+  const sent = w
+    .posts()
+    .filter((p) => p.path.startsWith('/send'))
+    .slice(1);
+  assert.deepEqual(
+    sent.map((p) => [p.path, !!p.body.caption, !!p.body.reply_markup]),
+    [
+      ['/sendVoice', false, false],
+      ['/sendMessage', false, false],
+      ['/sendMessage', false, true],
+    ],
+  );
   assert.equal(id, '9');
   all.push(update({ text: 'fine', reply_to_message: { message_id: 7 } }));
   assert.deepEqual(await api.replyBy('13', '13', '3', id), { text: 'fine' });
 
-  const paths = () => w.posts().map((p) => p.path).filter((p) => p.startsWith('/send'));
+  const paths = () =>
+    w
+      .posts()
+      .map((p) => p.path)
+      .filter((p) => p.startsWith('/send'));
   clips.sound = new Error('no voice');
   await api.post('13', 'Go on?', { to: '13', aloud: 'Go on?' });
   assert.equal(paths().at(-1), '/sendMessage');
@@ -399,7 +554,11 @@ test('Telegram: a question can be a voice message with its text, and is still as
   voice = new Error('gone');
   await assert.rejects(api.post('13', 'Go on?', { to: '13', aloud: 'Go on?' }), MaybePosted);
   assert.equal(paths().at(-1), '/sendVoice', 'it could be there already');
-  assert.deepEqual(log.map((x) => /^without a voice: (no voice|Telegram answered: .*FORBIDDEN)$/.test(x)), [true, true], 'so that the user can find out why');
+  assert.deepEqual(
+    log.map((x) => /^without a voice: (no voice|Telegram answered: .*FORBIDDEN)$/.test(x)),
+    [true, true],
+    'so that the user can find out why',
+  );
 });
 
 test('Telegram: an answer with a voice is not sent without one, as the user chose it', async () => {
@@ -412,7 +571,15 @@ test('Telegram: an answer with a voice is not sent without one, as the user chos
   const { caption, parse_mode, reply_parameters } = sent()[0].body;
   assert.deepEqual([caption, parse_mode, JSON.parse(reply_parameters).message_id], ['<b>a</b>', undefined, 5]);
   await api.reply('-77', '5', 'word '.repeat(300), true);
-  assert.deepEqual(sent().slice(1).map((p) => [p.path, !!p.body.reply_parameters]), [['/sendVoice', true], ['/sendMessage', false]]);
+  assert.deepEqual(
+    sent()
+      .slice(1)
+      .map((p) => [p.path, !!p.body.reply_parameters]),
+    [
+      ['/sendVoice', true],
+      ['/sendMessage', false],
+    ],
+  );
   clips.sound = undefined; // only code: nothing to say
   await api.reply('-77', '5', '`x`', true);
   assert.equal(sent().at(-1)!.path, '/sendMessage');
@@ -426,7 +593,12 @@ test('Telegram: an answer with a voice is not sent without one, as the user chos
 test('Telegram: a voice message is understood once, and one that is not comes in too', async () => {
   const T0 = Date.parse(FROM) / 1000;
   const voice = (id: string, more = {}) => ({ file_id: `f-${id}`, file_unique_id: id, duration: 3, ...more });
-  const all = [update({ message_id: 1, date: T0 + 1, voice: voice('a') }), update({ message_id: 2, date: T0 + 2, text: 'two, written' }), update({ message_id: 3, date: T0 + 3, voice: voice('b', { duration: 900 }) }), update({ message_id: 4, date: T0 + 4, voice: voice('c'), reply_to_message: { message_id: 9, from: { id: 123456 } } })];
+  const all = [
+    update({ message_id: 1, date: T0 + 1, voice: voice('a') }),
+    update({ message_id: 2, date: T0 + 2, text: 'two, written' }),
+    update({ message_id: 3, date: T0 + 3, voice: voice('b', { duration: 900 }) }),
+    update({ message_id: 4, date: T0 + 4, voice: voice('c'), reply_to_message: { message_id: 9, from: { id: 123456 } } }),
+  ];
   const w = telegram({ getUpdates: () => all, getFile: { file_path: 'voice/1.oga' }, getChat: KIM });
   let isDown = false;
   const get = (async (url: string, o: any) => {
@@ -445,10 +617,17 @@ test('Telegram: a voice message is understood once, and one that is not comes in
   assert.equal(clips.heard, 1);
   clips.says = 'Workflow admin, how are my workflows?';
   const other = new Telegram(BOT, get, undefined, undefined, clips);
-  assert.deepEqual((await other.read('13', { from: FROM, word: 'workflow-admin' })).messages.map((m) => m.text), [clips.says, ''], 'nobody says a hyphen');
+  assert.deepEqual(
+    (await other.read('13', { from: FROM, word: 'workflow-admin' })).messages.map((m) => m.text),
+    [clips.says, ''],
+    'nobody says a hyphen',
+  );
   clips.says = 'Two.';
   const later = new Date((T0 + 100) * 1000).toISOString();
-  assert.deepEqual((await api.read('13', { from: later, word: 'two', latest: 2 })).messages.map((m) => m.text), ['two, written', '']);
+  assert.deepEqual(
+    (await api.read('13', { from: later, word: 'two', latest: 2 })).messages.map((m) => m.text),
+    ['two, written', ''],
+  );
 
   isDown = true;
   const lost = await api.replyBy('13', '13', '1', '9');
@@ -461,8 +640,16 @@ test('Telegram: a voice message is understood once, and one that is not comes in
 });
 
 test('a voice message is a post, so it goes one way only', () => {
-  assert.deepEqual(['https://slack.com/api/files.completeUploadExternal', 'https://files.slack.com/upload/v1/a', 'https://slack.com/api/files.getUploadURLExternal', 'https://files.slack.com/files-tmb/a'].map((url) => isSlackPost(url)), [true, true, false, false]);
-  assert.deepEqual(['sendVoice', 'sendMessage', 'getFile', 'getUpdates'].map((m) => isTelegramPost(`https://api.telegram.org/bot1/${m}`)), [true, true, false, false]);
+  assert.deepEqual(
+    ['https://slack.com/api/files.completeUploadExternal', 'https://files.slack.com/upload/v1/a', 'https://slack.com/api/files.getUploadURLExternal', 'https://files.slack.com/files-tmb/a'].map(
+      (url) => isSlackPost(url),
+    ),
+    [true, true, false, false],
+  );
+  assert.deepEqual(
+    ['sendVoice', 'sendMessage', 'getFile', 'getUpdates'].map((m) => isTelegramPost(`https://api.telegram.org/bot1/${m}`)),
+    [true, true, false, false],
+  );
 });
 
 test('Telegram: what is taken from there stays for others, and goes when it is disconnected', async (t) => {
@@ -513,7 +700,10 @@ test('the page connects Discord by its own steps, and the token goes only to the
   const account = new DiscordSignIn(secrets, (x) => log.push(x), { get: discord({}).get });
   const h = messengersHandlers({ messengers: { discord: account }, openUrl: async (url: string) => void urls.push(url), changed: () => {} } as unknown as HubContext);
   const p = await openHub('connectors', {
-    'runs.places': () => ({ copy: true, last: 'copy' }), 'hub.confirm': () => true, ...h, 'messengers.channels': () => [],
+    'runs.places': () => ({ copy: true, last: 'copy' }),
+    'hub.confirm': () => true,
+    ...h,
+    'messengers.channels': () => [],
     'inbox.list': async () => ({ connectors: [], events: [], workflows: [], assistants: [], repo: '', connected: { discord: (await account.account())?.team } }),
   });
   t.after(() => {
@@ -537,7 +727,10 @@ test('the page connects Discord by its own steps, and the token goes only to the
   await click('form.invite');
   await click('chat.cancel');
   assert.match(p.text('.kinds'), /Connected to Antiphon\./);
-  assert.deepEqual(urls.map((u) => new URL(u).pathname), ['/developers/applications', '/oauth2/authorize']);
+  assert.deepEqual(
+    urls.map((u) => new URL(u).pathname),
+    ['/developers/applications', '/oauth2/authorize'],
+  );
   assert.ok(kept.has('antiphon.discord') && !log.join().includes(TOKEN) && !p.text('body').includes(TOKEN));
   await click('discord.disconnect');
   assert.equal(kept.size, 0);
@@ -559,13 +752,17 @@ function slackWeb(answers: Record<string, unknown>) {
   return { asked, get };
 }
 const UPLOAD = 'https://files.slack.com/upload/v1/abc';
-const sending = (more: Record<string, unknown> = {}) => slackWeb({ 'auth.test': {}, 'chat.postMessage': { ts: '5.1' }, 'files.getUploadURLExternal': { upload_url: UPLOAD, file_id: 'F1' }, [UPLOAD]: SOUND, 'files.completeUploadExternal': {}, ...more });
+const sending = (more: Record<string, unknown> = {}) =>
+  slackWeb({ 'auth.test': {}, 'chat.postMessage': { ts: '5.1' }, 'files.getUploadURLExternal': { upload_url: UPLOAD, file_id: 'F1' }, [UPLOAD]: SOUND, 'files.completeUploadExternal': {}, ...more });
 
 test('Slack: a question comes as text, and then as a voice message in its thread', async () => {
   const w = sending();
   const clips = fakeClips();
   assert.equal(await new Slack('xoxb-1', w.get, clips).post('C1', '**Go on?**', { to: 'U1', aloud: 'Go on aloud?' }), '5.1');
-  assert.deepEqual(w.asked.map((a) => a.to), ['auth.test', 'chat.postMessage', 'files.getUploadURLExternal', UPLOAD, 'files.completeUploadExternal']);
+  assert.deepEqual(
+    w.asked.map((a) => a.to),
+    ['auth.test', 'chat.postMessage', 'files.getUploadURLExternal', UPLOAD, 'files.completeUploadExternal'],
+  );
   assert.deepEqual([clips.spoken, w.asked[2].body, w.asked[3].body, w.asked[3].auth], [['Go on aloud?'], { filename: 'voice.m4a', length: '256' }, SOUND, false]);
   assert.deepEqual(w.asked[4].body, { files: '[{"id":"F1","title":"Voice message"}]', channel_id: 'C1', thread_ts: '5.1' });
   const log: string[] = [];
@@ -577,7 +774,10 @@ test('Slack: a question comes as text, and then as a voice message in its thread
 test('Slack: an answer with a voice is not sent without one, as the user chose it', async () => {
   const w = sending();
   await new Slack('xoxb-1', w.get, fakeClips()).reply('C1', '1.1', 'Hi', true);
-  assert.deepEqual(w.asked.map((a) => a.to), ['files.getUploadURLExternal', UPLOAD, 'auth.test', 'chat.postMessage', 'files.completeUploadExternal']);
+  assert.deepEqual(
+    w.asked.map((a) => a.to),
+    ['files.getUploadURLExternal', UPLOAD, 'auth.test', 'chat.postMessage', 'files.completeUploadExternal'],
+  );
   for (const more of [{ 'files.getUploadURLExternal': { ok: false, error: 'missing_scope' } }, { [UPLOAD]: new Error('gone') }]) {
     const old = sending(more);
     await assert.rejects(new Slack('xoxb-1', old.get, fakeClips()).reply('C1', '1.1', 'Hi', true), (e: Error) => !(e instanceof MaybePosted));
@@ -590,12 +790,22 @@ test('Slack: an answer with a voice is not sent without one, as the user chose i
 test('Slack: a voice message is understood once, and the token goes only to Slack', async () => {
   const T0 = Date.parse(FROM) / 1000;
   const COPY = 'https://files.slack.com/files-tmb/T1-F1/audio_message_audio.mp4';
-  const voice = (ts: number, id = 'F1', more = {}) => ({ user: 'U1', ts: `${T0 + ts}.000100`, subtype: 'file_share', text: '', files: [{ id, subtype: 'slack_audio', name: 'audio_message.webm', duration_ms: 2280 }], ...more });
+  const voice = (ts: number, id = 'F1', more = {}) => ({
+    user: 'U1',
+    ts: `${T0 + ts}.000100`,
+    subtype: 'file_share',
+    text: '',
+    files: [{ id, subtype: 'slack_audio', name: 'audio_message.webm', duration_ms: 2280 }],
+    ...more,
+  });
   let file: unknown = { mimetype: 'audio/webm' };
   let looks = 0;
   const w = slackWeb({
-    'auth.test': { bot_id: 'B1', team_id: 'T1', url: 'https://acme.slack.com/' }, 'users.info': { user: { id: 'U1', name: 'kim', team_id: 'T1' } },
-    'conversations.history': { messages: [{ ...voice(30, 'F3'), files: [{ id: 'F3', name: 'song.mp3', mimetype: 'audio/mpeg' }] }, { user: 'U1', ts: `${T0 + 20}.000100`, text: 'written, billing-expert' }, voice(10)] },
+    'auth.test': { bot_id: 'B1', team_id: 'T1', url: 'https://acme.slack.com/' },
+    'users.info': { user: { id: 'U1', name: 'kim', team_id: 'T1' } },
+    'conversations.history': {
+      messages: [{ ...voice(30, 'F3'), files: [{ id: 'F3', name: 'song.mp3', mimetype: 'audio/mpeg' }] }, { user: 'U1', ts: `${T0 + 20}.000100`, text: 'written, billing-expert' }, voice(10)],
+    },
     'conversations.replies': { messages: [voice(40, 'F1', { bot_id: 'B1' }), voice(50)] },
     // Slack makes the copy a moment later.
     'files.info': () => (looks++, looks === 2 && (file = { mimetype: 'audio/webm', aac: COPY }), { file }),
@@ -606,12 +816,20 @@ test('Slack: a voice message is understood once, and the token goes only to Slac
   const slack = () => new Slack('xoxb-1', w.get, clips, undefined, 1);
   const api = slack();
   const read = async (word: string) => (await api.read('C1', { from: FROM, word })).messages.map((m) => [m.text, !!m.spoken, m.file]);
-  assert.deepEqual(await read(''), [[clips.says, true, undefined], ['written, billing-expert', false, undefined], ['', false, 'song.mp3']]);
+  assert.deepEqual(await read(''), [
+    [clips.says, true, undefined],
+    ['written, billing-expert', false, undefined],
+    ['', false, 'song.mp3'],
+  ]);
   assert.deepEqual((await read('billing-expert')).length, 2);
   assert.deepEqual(await api.replyBy('U1', 'C1', '1.1', '1.1'), { text: clips.says, spoken: true });
   assert.deepEqual([clips.heard, looks, w.asked.filter((a) => a.to === COPY).map((a) => a.auth)], [1, 2, [true]]);
 
-  for (const [other, problem] of [[{ aac: 'https://files.slack.com.example.com/x' }, /not kept by Slack/], [{ mimetype: 'audio/mp4', url_private: 'https://example.com/x', is_external: true }, /not kept by Slack/], [{ mimetype: 'audio/webm' }, /not prepared/]] as const) {
+  for (const [other, problem] of [
+    [{ aac: 'https://files.slack.com.example.com/x' }, /not kept by Slack/],
+    [{ mimetype: 'audio/mp4', url_private: 'https://example.com/x', is_external: true }, /not kept by Slack/],
+    [{ mimetype: 'audio/webm' }, /not prepared/],
+  ] as const) {
     file = other;
     assert.match((await slack().replyBy('U1', 'C1', '1.1', '1.1'))!.problem!, problem);
   }
@@ -647,7 +865,10 @@ test('a message that begins with the start of a run’s id is an answer to that 
   let history: unknown[] = [];
   const s = slackWeb({ 'conversations.replies': { messages: [] }, 'conversations.history': () => ({ messages: [...history].reverse() }) });
   const slackReply = () => new Slack('xoxb-1', s.get).replyBy('U1', 'C1', '1.1', '5.1', ID);
-  history = [{ user: 'U1', ts: '5.2', thread_ts: '2.2', text: '1a2b in another thread' }, { user: 'U2', ts: '5.3', text: '1a2b not theirs' }];
+  history = [
+    { user: 'U1', ts: '5.2', thread_ts: '2.2', text: '1a2b in another thread' },
+    { user: 'U2', ts: '5.3', text: '1a2b not theirs' },
+  ];
   assert.equal(await slackReply(), undefined);
   history.push({ user: 'U1', ts: '5.4', text: '1a2b yes &amp; more' }, { user: 'U1', ts: '5.5', text: '1a2b later' });
   assert.deepEqual(await slackReply(), { text: 'yes & more', tagged: '1a2b' });
@@ -668,7 +889,11 @@ test('a plain message answers the only question that waits, in Slack, Discord an
   let all: unknown[] = [];
   const t = telegram({ getUpdates: () => all });
   const telegramReply = (plain: boolean) => new Telegram(BOT, t.get).replyBy('13', '-77', '5', '6', undefined, plain);
-  all = [update({ chat: GROUP, text: 'too early', message_id: 4 }), update({ chat: GROUP, text: 'someone else', message_id: 8, from: { id: 14 } }), update({ chat: GROUP, text: '/sessions', message_id: 9 })];
+  all = [
+    update({ chat: GROUP, text: 'too early', message_id: 4 }),
+    update({ chat: GROUP, text: 'someone else', message_id: 8, from: { id: 14 } }),
+    update({ chat: GROUP, text: '/sessions', message_id: 9 }),
+  ];
   assert.equal(await telegramReply(true), undefined);
   all.push(update({ chat: GROUP, text: 'Blue', message_id: 10 }));
   assert.equal(await telegramReply(false), undefined, 'only when one question waits');
@@ -678,7 +903,10 @@ test('a plain message answers the only question that waits, in Slack, Discord an
   let history: unknown[] = [];
   const s = slackWeb({ 'conversations.replies': { messages: [] }, 'conversations.history': () => ({ messages: [...history].reverse() }) });
   const slackReply = (plain: boolean) => new Slack('xoxb-1', s.get).replyBy('U1', 'C1', '1.1', '5.1', undefined, plain);
-  history = [{ user: 'U1', ts: '5.2', thread_ts: '2.2', text: 'in another thread' }, { user: 'U2', ts: '5.3', text: 'not theirs' }];
+  history = [
+    { user: 'U1', ts: '5.2', thread_ts: '2.2', text: 'in another thread' },
+    { user: 'U2', ts: '5.3', text: 'not theirs' },
+  ];
   assert.equal(await slackReply(true), undefined);
   history.push({ user: 'U1', ts: '5.4', text: 'the blue one' });
   assert.equal(await slackReply(false), undefined);
@@ -696,7 +924,11 @@ test('a plain message answers the only question that waits, in Slack, Discord an
 });
 
 test('each messenger says who wrote a message by id, so that the remote chat can keep to one person', async () => {
-  const s = slackWeb({ 'auth.test': { user_id: 'B', bot_id: 'B1', url: 'https://x.slack.com/', team_id: 'T1' }, 'conversations.history': { messages: [{ user: 'U1', ts: '9.1', text: 'hi' }] }, 'users.info': { user: { id: 'U1', name: 'kim', team_id: 'T1', profile: {} } } });
+  const s = slackWeb({
+    'auth.test': { user_id: 'B', bot_id: 'B1', url: 'https://x.slack.com/', team_id: 'T1' },
+    'conversations.history': { messages: [{ user: 'U1', ts: '9.1', text: 'hi' }] },
+    'users.info': { user: { id: 'U1', name: 'kim', team_id: 'T1', profile: {} } },
+  });
   const [slackMessage] = (await new Slack('xoxb-1', s.get).read('C1', { from: FROM, word: '' })).messages;
   assert.equal(slackMessage?.authorId, 'U1');
   const tg = telegram({ getUpdates: [update({ text: 'hello', message_id: 3, date: Date.parse(FROM) / 1000 + 5 })], getChat: KIM });
@@ -728,7 +960,11 @@ test('re-review: a window that reads while another merges the journal still gets
   });
   const ids = new TakenUpdates(dir).read().map((u) => u.update_id);
   assert.ok(merged, 'the merge ran in the middle of the read');
-  assert.deepEqual(ids.filter((i) => i < 80), Array.from({ length: 80 }, (_, i) => i), 'nothing that was there is missed');
+  assert.deepEqual(
+    ids.filter((i) => i < 80),
+    Array.from({ length: 80 }, (_, i) => i),
+    'nothing that was there is missed',
+  );
 });
 
 test('each messenger posts a picture with its text', async (t) => {
@@ -744,7 +980,17 @@ test('each messenger posts a picture with its text', async (t) => {
   assert.deepEqual([photo.path, photo.body.chat_id, photo.body.caption, await bytes(photo.body.photo)], ['/sendPhoto', '13', '2 working', ['antiphon.jpg', 'image/jpeg', 256]]);
   // A picture takes only a short text.
   await new Telegram(BOT, tg.get).postPicture('13', file, 'x'.repeat(2000));
-  assert.deepEqual(tg.posts().filter((a) => a.path.startsWith('/send')).slice(-2).map((a) => [a.path, !!a.body.caption]), [['/sendPhoto', false], ['/sendMessage', false]]);
+  assert.deepEqual(
+    tg
+      .posts()
+      .filter((a) => a.path.startsWith('/send'))
+      .slice(-2)
+      .map((a) => [a.path, !!a.body.caption]),
+    [
+      ['/sendPhoto', false],
+      ['/sendMessage', false],
+    ],
+  );
 
   const d = discord({ 'POST /channels/201/messages': { id: '1' } });
   await new Discord(TOKEN, d.get).postPicture('201', file, '2 working');

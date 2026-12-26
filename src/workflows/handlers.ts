@@ -24,8 +24,7 @@ export const TRACK_PLUGIN = 'workflows.trackPlugin';
 export function workflowsHandlers(ctx: HubContext, home = os.homedir()): Handlers<WorkflowsApi> {
   const places = () => ({ cwd: ctx.cwd(), configDir: ctx.configDir() });
   const teamPlaces = () => ({ home, cwd: ctx.cwd() });
-  const teamIsLoaded = () =>
-    installedPlugins(ctx.configDir(), ctx.cwd()).some((p) => p.name === TEAM_PLUGIN);
+  const teamIsLoaded = () => installedPlugins(ctx.configDir(), ctx.cwd()).some((p) => p.name === TEAM_PLUGIN);
   const changed = () => {
     ctx.setupChanged();
     ctx.changed('workflows');
@@ -60,7 +59,11 @@ export function workflowsHandlers(ctx: HubContext, home = os.homedir()): Handler
       const dir = path.join(to.fsPath, w.name);
       const { files, dropped, needs } = packWorkflow(places(), w);
       const there = [...files.keys()].filter((f) => fs.existsSync(path.join(dir, f)));
-      if (there.length && (await vscode.window.showWarningMessage(`Replace the workflow in ${dir}?`, { modal: true, detail: `These files are replaced: ${there.join(', ')}` }, 'Replace')) !== 'Replace') return false;
+      if (
+        there.length &&
+        (await vscode.window.showWarningMessage(`Replace the workflow in ${dir}?`, { modal: true, detail: `These files are replaced: ${there.join(', ')}` }, 'Replace')) !== 'Replace'
+      )
+        return false;
       writePackage(dir, files);
       const notes = [dropped.length && `Left out, as they can run commands or hold keys: ${dropped.join(', ')}.`, needs.length && `Not included: ${needs.join(', ')}.`].filter(Boolean);
       const show = 'Show in Finder';

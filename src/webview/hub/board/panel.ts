@@ -123,7 +123,10 @@ export class CardPanel {
       if (this.card?.id !== card.id || this.details) return; // the old text stays
       const problem = make('p', '', `The card could not be loaded: ${(err as Error).message}`);
       problem.setAttribute('role', 'alert');
-      this.text.replaceChildren(problem, button('Try again', 'secondary', () => void this.loadDetails()));
+      this.text.replaceChildren(
+        problem,
+        button('Try again', 'secondary', () => void this.loadDetails()),
+      );
     }
   }
 

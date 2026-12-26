@@ -79,7 +79,10 @@ export class WorkflowHelper implements WorkflowTools {
 
   save(idea: WorkflowIdea): string {
     const w = workflowOf(idea);
-    const missing = missingAgents(w, listAgents(this.host.places()).map((a) => a.ref));
+    const missing = missingAgents(
+      w,
+      listAgents(this.host.places()).map((a) => a.ref),
+    );
     if (missing.length) throw new Error(`there is no agent named ${missing.join(', ')}. Use one from the list, or make it first`);
     const { name } = saveWorkflow(this.host.places(), { source: idea.personal ? 'user' : 'project', workflow: w });
     this.host.saved();
@@ -127,12 +130,14 @@ export function workflowOf(idea: WorkflowIdea): Workflow {
 /** Also given when the user starts from the Workflows page. */
 export const HOW_TO = [
   'A workflow is for a kind of work, not for one request, so leave the details of this request out of it.',
-  'Keep it small: usually two to five steps. Agents that do not need each other\'s results go in one step and work at the same time. Let another agent check the result, and send problems back to the step that can fix them (`back_to`). Add an approval where a wrong turn would be costly.',
+  "Keep it small: usually two to five steps. Agents that do not need each other's results go in one step and work at the same time. Let another agent check the result, and send problems back to the step that can fix them (`back_to`). Add an approval where a wrong turn would be costly.",
   'Use agents from the list above where they fit. `general-purpose` with a clear task is often enough. Make a new agent only for a role that needs instructions of its own; a skill for knowledge or a way of working that several agents or conversations need; a hook for something that must happen every time without anyone thinking of it, such as formatting. Most workflows need no new skills or hooks: suggest one only if you can say what it is good for here.',
   'Show the user the steps, who does what, and what would be new, and get their OK. For each new agent, skill or hook, call `how_to_create` and follow it, before you save the workflow. Then call `save`.',
   `Claude's models can be ${MODELS.join(', ')}, efforts ${EFFORTS.join(', ')}; leave them out unless there is a reason.`,
   'An agent can work with Copilot, Codex or Antigravity instead of Claude (`with`), for example to review what Claude made. Each needs an account of its own, so do that only if the user wants it. `model` and `effort` are then those of that program: give them only if the user named them.',
-].map((l) => `- ${l}`).join('\n');
+]
+  .map((l) => `- ${l}`)
+  .join('\n');
 
 /** What Claude is told when the user describes a new workflow on the page. */
 export function workflowRequest(idea: string, personal: boolean): { text: string; note: string } {

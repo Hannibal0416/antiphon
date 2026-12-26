@@ -156,7 +156,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
       output,
       create: (chat) =>
         Object.assign(
-          equip(new Conversation(workspaceDir(), (message, detail, always) => askPermission(chat.title === undefined ? message : `In “${chat.title}”: ${message}`, detail, always), agents), () => chat.teams),
+          equip(
+            new Conversation(workspaceDir(), (message, detail, always) => askPermission(chat.title === undefined ? message : `In “${chat.title}”: ${message}`, detail, always), agents),
+            () => chat.teams,
+          ),
           { assistants: chatAssistants },
         ),
       trackPlugin: () => context.workspaceState.get(TRACK_PLUGIN) !== false,
@@ -251,8 +254,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   /** This window, among all windows of all VS Code installs on the Mac. */
   const windowId = `${process.pid}-${randomUUID().slice(0, 8)}`;
   // Telegram answers one reader per bot, so one window on the Mac reads it for all of them, by a lease in ~/.antiphon.
-  const botOwners = new BotOwners(sharedDir('telegram'), windowId, { changed: (bot, owner) => logOf('telegram')(`${owner ? 'this window reads' : 'another window reads'} bot ${bot} for the windows on this Mac`) });
-  const telegram = new TelegramSignIn(context.secrets, logOf('telegram'), { get: reachFetch(MESSENGERS.telegram, isTelegramPost, logOf('telegram')), dir: sharedDir('telegram'), oldDir: vscode.Uri.joinPath(context.globalStorageUri, 'telegram').fsPath, mayRead: (bot) => botOwners.isOwner(bot), clips: voices });
+  const botOwners = new BotOwners(sharedDir('telegram'), windowId, {
+    changed: (bot, owner) => logOf('telegram')(`${owner ? 'this window reads' : 'another window reads'} bot ${bot} for the windows on this Mac`),
+  });
+  const telegram = new TelegramSignIn(context.secrets, logOf('telegram'), {
+    get: reachFetch(MESSENGERS.telegram, isTelegramPost, logOf('telegram')),
+    dir: sharedDir('telegram'),
+    oldDir: vscode.Uri.joinPath(context.globalStorageUri, 'telegram').fsPath,
+    mayRead: (bot) => botOwners.isOwner(bot),
+    clips: voices,
+  });
   /** What all windows share: set once the rest of this window is ready. */
   let here: Here | undefined;
   /** The failure notices of this project, if a folder is open. */
@@ -290,7 +301,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   const askNamed = async (folder: string, name: string, question: Question, signal?: AbortSignal, manage = true) => {
     const a = new AssistantStore(folder).get(name);
     const { agent, config } = a.agent ? { agent: a.agent, config: readConfig(a.agent) } : forBackground();
-    const now = a.seesRuns ? statusOf(runs.list(folder, isHere).map((r) => ({ ...r, talk: background?.talk(r.id) })), undefined, a.managesRuns) : undefined;
+    const now = a.seesRuns
+      ? statusOf(
+          runs.list(folder, isHere).map((r) => ({ ...r, talk: background?.talk(r.id) })),
+          undefined,
+          a.managesRuns,
+        )
+      : undefined;
     const { orders, ...answer } = await askAssistant(agents[agent], a, { ...question, runs: now }, config, folder, { signal });
     // The user may have stopped it, or taken this right from it, while it answered.
     if (!manage || !orders?.length || signal?.aborted || !new AssistantStore(folder).get(name).managesRuns) return answer;
@@ -310,9 +327,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   const makeInbox = (folder: string) =>
     new Inbox({
       store: new InboxStore(vscode.Uri.joinPath(context.globalStorageUri, 'inbox').fsPath, folder),
-      sources: { github: new GitHubSource(runGh), channel: new ChannelSource((on) => messengers[on].api(), (on, channel, text): boolean => [isRunAnswer, ...(inbox?.startsWork(on, channel) ? [isAboutRun] : [])].some((is) => is(text, on, channel, runs.list(folder, isHere), askPlace))) },
-      workflows: () =>
-        listWorkflows(folder, voiceConfigDir(readConfig().configDir)).map((w) => ({ name: w.name, description: w.description, steps: w.steps.map((s) => s.title) })),
+      sources: {
+        github: new GitHubSource(runGh),
+        channel: new ChannelSource(
+          (on) => messengers[on].api(),
+          (on, channel, text): boolean => [isRunAnswer, ...(inbox?.startsWork(on, channel) ? [isAboutRun] : [])].some((is) => is(text, on, channel, runs.list(folder, isHere), askPlace)),
+        ),
+      },
+      workflows: () => listWorkflows(folder, voiceConfigDir(readConfig().configDir)).map((w) => ({ name: w.name, description: w.description, steps: w.steps.map((s) => s.title) })),
       assistants: () => new AssistantStore(folder).list().map((a) => a.name),
       // Never empty: without a name it would count as asked by the user, who may do more.
       answer: (name, item) => askNamed(folder, name, { text: item.text, from: item.author || 'Someone', on: MESSENGERS[messengerOf(item.kind)!] }),
@@ -376,7 +398,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
           if (run.model) c.useModel(run.model);
           c.setReplyMode('text');
           // What a stranger wrote may have started it: it may edit its copy, and asks for the rest, also if the chat needs no asking.
-          void c.setPermissionMode(run.auto ? 'acceptEdits' : all.current.opened?.meta.permissionMode ?? readConfig().permissionMode);
+          void c.setPermissionMode(run.auto ? 'acceptEdits' : (all.current.opened?.meta.permissionMode ?? readConfig().permissionMode));
           c.on('error', (message: string) => output.appendLine(`${name}: ${message}`));
           return c;
         },
@@ -451,7 +473,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
       handOver: async (run) => {
         // The run's own chat, found by the session it had before, or a new tab: never the chat that the user has open.
         const own = chatForHandover(run, all);
-        if (own && (own.conversation.busy || own.conversation.waitingForAnswer)) throw new Error(`${own.conversation.agent.name} is working on something else in the chat of this run. Stop that first, or wait until it has finished`);
+        if (own && (own.conversation.busy || own.conversation.waitingForAnswer))
+          throw new Error(`${own.conversation.agent.name} is working on something else in the chat of this run. Stop that first, or wait until it has finished`);
         const note = handoverNote(run, await diffOf(run.copy, run.cwd ?? run.folder));
         await inRunChat(
           own,
@@ -528,7 +551,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
       // The same list as the model pickers have. Only the run's own agent: another one would get the project.
       model: async (run, word) => {
         // Another agent that the user is signed in to, such as "continue with codex", takes over from a handover note.
-        const other = agentNamed(word, signedIn.ids.filter((id) => id !== run.agent));
+        const other = agentNamed(
+          word,
+          signedIn.ids.filter((id) => id !== run.agent),
+        );
         if (other) {
           const theirs = other.model ? matchModel(await modelsOf(agents[other.agent], readConfig(other.agent)), other.model) : undefined;
           if (other.model && !theirs) return { known: [] };
@@ -543,7 +569,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     });
     const held = notices;
     const noticing = setInterval(() => void held.tick().catch((err: unknown) => output.appendLine(`Notices: ${errMessage(err)}`)), 10_000);
-    context.subscriptions.push({ dispose: () => { clearInterval(noticing); held.dispose(); } });
+    context.subscriptions.push({
+      dispose: () => {
+        clearInterval(noticing);
+        held.dispose();
+      },
+    });
   }
   const schedulesOn = () => vscode.workspace.getConfiguration('antiphon').get('schedules', false);
   const scheduler = openFolder
@@ -573,7 +604,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
 
   /** Read again only now and then: the secret storage may ask the Keychain. */
   let bot: { at: number; value?: { id: string; name: string } } = { at: 0 };
-  const deskChatOf = (chat: Chat): DeskChat => ({ key: chat, title: chat.title ?? 'The chat in the side bar', agent: chat.agent.name, model: chat.opened?.meta.modelLabel ?? '', opened: chat.opened, open: () => chat.conversation, usedOutside: (isUsed) => chat.teams.suggest(isUsed) });
+  const deskChatOf = (chat: Chat): DeskChat => ({
+    key: chat,
+    title: chat.title ?? 'The chat in the side bar',
+    agent: chat.agent.name,
+    model: chat.opened?.meta.modelLabel ?? '',
+    opened: chat.opened,
+    open: () => chat.conversation,
+    usedOutside: (isUsed) => chat.teams.suggest(isUsed),
+  });
   /** When the user was in this window last: of two windows with one project, a chat from outside opens in that one. */
   let used = vscode.window.state.focused ? Date.now() : 0;
   context.subscriptions.push(vscode.window.onDidChangeWindowState(() => (used = Date.now())));
@@ -584,8 +623,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
           .filter((r) => r.live === 'here' || (r.thisProject && !r.live && ['suspended', 'failed', 'aborted'].includes(r.state)))
           .slice(0, 30)
           .map((r) => ({
-            id: r.id, workflow: r.workflow, title: r.title, state: r.state, agent: r.agent, ...(r.model && { model: r.model }),
-            ...(r.live === 'here' && { steps: r.steps.map((s) => s.title), at: r.at, started: r.started, updated: r.updated, working: [...new Set(r.agents.filter((a) => a.status === 'running').map((a) => a.name))].slice(0, 3) }),
+            id: r.id,
+            workflow: r.workflow,
+            title: r.title,
+            state: r.state,
+            agent: r.agent,
+            ...(r.model && { model: r.model }),
+            ...(r.live === 'here' && {
+              steps: r.steps.map((s) => s.title),
+              at: r.at,
+              started: r.started,
+              updated: r.updated,
+              working: [...new Set(r.agents.filter((a) => a.status === 'running').map((a) => a.name))].slice(0, 3),
+            }),
           }))
       : [];
   let assistantNames: { at: number; names: string[] } = { at: 0, names: [] };
@@ -596,11 +646,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     let model: string | undefined;
     let agent: AgentId | undefined;
     if (withWhat) {
-      const other = agentNamed(withWhat, signedIn.ids.filter((x) => x !== run.agent));
+      const other = agentNamed(
+        withWhat,
+        signedIn.ids.filter((x) => x !== run.agent),
+      );
       const by = other?.agent ?? run.agent;
       const word = other ? other.model : withWhat;
       const found = word ? matchModel(await modelsOf(agents[by], readConfig(by)), word) : undefined;
-      if (word && !found) return other ? `I don't know “${word}” as a model of ${agents[by].name}.` : `I don't know “${withWhat}” as a model of ${agents[run.agent].name} or as another agent you are signed in to.`;
+      if (word && !found)
+        return other ? `I don't know “${word}” as a model of ${agents[by].name}.` : `I don't know “${withWhat}” as a model of ${agents[run.agent].name} or as another agent you are signed in to.`;
       agent = other?.agent;
       model = found?.value;
     }
@@ -642,7 +696,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
       return assistantNames.names;
     },
     schedules: () => scheduler?.live() ?? [],
-    work: () => inbox?.starters().filter((s) => s.active).map(({ on, channel }) => ({ on, channel })) ?? [],
+    work: () =>
+      inbox
+        ?.starters()
+        .filter((s) => s.active)
+        .map(({ on, channel }) => ({ on, channel })) ?? [],
     // The chosen person asks from their own phone, so the answer goes to them at once. Runs are changed only with /resume there.
     ask: async (name, text) => {
       const folder = openFolder ?? workspaceDir();
@@ -668,7 +726,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   context.subscriptions.push({ dispose: () => here?.dispose() });
 
   share.refresh();
-  context.subscriptions.push(all, all.register(), all.restoreTabs(), sideMenu(() => hub.reveal()), share, review, hub, watching, runs.watch(runsChanged), { dispose: () => clearInterval(ticking) }, { dispose: () => background?.dispose() }, askOutside);
+  context.subscriptions.push(
+    all,
+    all.register(),
+    all.restoreTabs(),
+    sideMenu(() => hub.reveal()),
+    share,
+    review,
+    hub,
+    watching,
+    runs.watch(runsChanged),
+    { dispose: () => clearInterval(ticking) },
+    { dispose: () => background?.dispose() },
+    askOutside,
+  );
 
   /** The list of runs, the agent map in the chat, and the count in the status bar. */
   function runsChanged(): void {

@@ -10,7 +10,11 @@ const choices = (values?: string[], titled?: { const: string; title?: string }[]
   titled?.map((o) => ({ value: o.const, label: o.title ?? o.const })) ?? values?.map((v) => ({ value: v, label: v })) ?? [];
 
 function choicesOf(f: Field): Choice[] {
-  if (f.type === 'boolean') return [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }];
+  if (f.type === 'boolean')
+    return [
+      { value: 'true', label: 'Yes' },
+      { value: 'false', label: 'No' },
+    ];
   return f.type === 'array' ? choices(f.items?.enum, f.items?.anyOf) : choices(f.enum, f.oneOf);
 }
 
@@ -31,7 +35,9 @@ export function formQuestions({ message, requestedSchema }: FormParams): { quest
     return {
       question: fields.length > 1 && i === 0 && !companion(key) ? `${message}\n\n${own}` : own,
       header: companion(key) ? '' : name,
-      options: choicesOf(f).filter((c) => !companion(key) || c.label !== NONE).map((c) => ({ label: c.label, description: '' })),
+      options: choicesOf(f)
+        .filter((c) => !companion(key) || c.label !== NONE)
+        .map((c) => ({ label: c.label, description: '' })),
       multiSelect: f.type === 'array',
     };
   });
@@ -46,7 +52,12 @@ export function formQuestions({ message, requestedSchema }: FormParams): { quest
           const known = choicesOf(f);
           if (!words || known.some((c) => c.label === answer) || f.type === 'array') return [[key, valueOf(f, answer)]];
           const none = known.find((c) => c.label === NONE);
-          return none ? [[key, none.value], [words, answer]] : [[words, answer]];
+          return none
+            ? [
+                [key, none.value],
+                [words, answer],
+              ]
+            : [[words, answer]];
         }),
       ),
   };

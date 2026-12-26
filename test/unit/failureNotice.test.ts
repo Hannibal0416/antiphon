@@ -135,7 +135,8 @@ function setup(t: TestContext) {
       },
       // As the extension does: a signed-in agent's name is another agent, which then takes over.
       otherAgents: () => world.others,
-      model: async (_run, word) => (word === 'codex' ? { found: { value: '', label: 'Codex', agent: 'codex' as const }, known: [] } : { found: matchModel(MODELS, word), known: MODELS.filter((m) => m.value).map((m) => m.label) }),
+      model: async (_run, word) =>
+        word === 'codex' ? { found: { value: '', label: 'Codex', agent: 'codex' as const }, known: [] } : { found: matchModel(MODELS, word), known: MODELS.filter((m) => m.value).map((m) => m.label) },
       tell: (text) => {
         if (world.tellError) throw world.tellError;
         world.tells.push(text);
@@ -182,7 +183,8 @@ function run(over: Partial<Run> = {}): Run {
 /** The first line of each message of run r1, which says whose it is. */
 const LABEL = (id = 'r1', title = ': Add a login') => `[app · /build${title} · ${id}]`;
 /** A limit says that another model can continue now. */
-const WITH_ANOTHER = 'To continue now with another Claude model, reply “continue with” and its name, such as “continue with sonnet”. Another agent can take over too, such as “continue with codex”, for this run only.';
+const WITH_ANOTHER =
+  'To continue now with another Claude model, reply “continue with” and its name, such as “continue with sonnet”. Another agent can take over too, such as “continue with codex”, for this run only.';
 const FAILED_TEXT = (reason: string, last = ENDING, id = 'r1') => `${LABEL(id)}\n\n${reason}\n\n${last}${/429/.test(reason) ? `\n\n${WITH_ANOTHER}` : ''}`;
 
 const LIMIT: Failure = { kind: 'limit', resetsAt: RESET };
@@ -461,7 +463,10 @@ test('a wait is posted at once, with its reset time, by the window that works on
   store.save(run({ id: 'waiting', state: 'working', failure: undefined, ended: undefined, limitUntil: RESET }));
   world.here.add('waiting');
   await open().tick();
-  assert.deepEqual(world.posts.map((p) => p.text), [`${LABEL('waiting')}\n\n${WAIT}`]);
+  assert.deepEqual(
+    world.posts.map((p) => p.text),
+    [`${LABEL('waiting')}\n\n${WAIT}`],
+  );
 });
 
 test('several retries of one wait post it once, also after a restart', async (t) => {
@@ -484,7 +489,10 @@ test('a later reset time is posted as one more wait', async (t) => {
   await notices.tick();
   store.save(run({ id: 'waiting', state: 'working', failure: undefined, ended: undefined, limitUntil: RESET + 3600_000 }));
   await notices.tick();
-  assert.deepEqual(world.posts.map((p) => p.text.split('\n\n')[1]), [WAIT, WAIT.replace('14:00', '15:00')]);
+  assert.deepEqual(
+    world.posts.map((p) => p.text.split('\n\n')[1]),
+    [WAIT, WAIT.replace('14:00', '15:00')],
+  );
 });
 
 test('a wait is spoken too, to the person, when the channel has a voice', async (t) => {
@@ -669,7 +677,10 @@ test('after the reset the question is asked once, and the time of the first ask 
   world.now = ASK;
   await window.tick();
   await window.tick();
-  assert.deepEqual(world.askers.map((a) => a.text), [ASKED]);
+  assert.deepEqual(
+    world.askers.map((a) => a.text),
+    [ASKED],
+  );
   assert.equal(noticeOf(notices).asked, ASK);
 });
 
@@ -711,8 +722,15 @@ test('a question for a reset while VS Code was closed is asked at once, however 
   store.save(run({ failure: LIMIT }));
   world.now = ASK;
   await open().tick();
-  assert.deepEqual(world.askers.map((a) => a.text), [ASKED]);
-  assert.deepEqual(world.posts.map((p) => p.text), [`${LABEL()}\n\n${QUESTION}`], 'a new message, as the failure was never posted');
+  assert.deepEqual(
+    world.askers.map((a) => a.text),
+    [ASKED],
+  );
+  assert.deepEqual(
+    world.posts.map((p) => p.text),
+    [`${LABEL()}\n\n${QUESTION}`],
+    'a new message, as the failure was never posted',
+  );
 });
 
 test('a question that could not be posted as the failure message is a new message with the title', async (t) => {
@@ -1172,7 +1190,10 @@ test('a kept yes by button is told in the thread once, when it is resumed', asyn
   world.busy = false;
   await window.tick();
   await window.tick();
-  assert.deepEqual(world.posts.filter((p) => p.text === DEALT).map((p) => p.thread), [world.posts[0].ts]);
+  assert.deepEqual(
+    world.posts.filter((p) => p.text === DEALT).map((p) => p.thread),
+    [world.posts[0].ts],
+  );
 });
 
 test('an answer when yes is already kept does nothing, and the next tick resumes the run', async (t) => {
@@ -1425,7 +1446,10 @@ test('a run that changed while a tick posts is not acted on from the list the ti
   store.save(run({ id: 'r2', title: 'Second', state: 'working', failure: undefined, ended: undefined }));
   release();
   await pass;
-  assert.deepEqual(world.posts.map((p) => p.text), [`${LABEL('r1', ': First')}\n\nIt failed with an error.\n\n${ENDING}`]);
+  assert.deepEqual(
+    world.posts.map((p) => p.text),
+    [`${LABEL('r1', ': First')}\n\nIt failed with an error.\n\n${ENDING}`],
+  );
 });
 
 test('a run whose check throws is reported, and the other runs are still checked', async (t) => {
@@ -1464,7 +1488,10 @@ test('an answer that throws is reported, not left as an unhandled rejection', as
   world.resumeError = new Error('resume failed');
   world.tellError = new Error('chat gone');
   await press(0, true);
-  assert.ok(world.problems.some((p) => p === '/build: chat gone'), world.problems.join('\n'));
+  assert.ok(
+    world.problems.some((p) => p === '/build: chat gone'),
+    world.problems.join('\n'),
+  );
 });
 
 test('dispose keeps the owner file until an answer that is being handled has finished', async (t) => {
@@ -1750,7 +1777,10 @@ test('the whole story: a limit is posted, a new window asks after the reset, a y
   assert.equal(world.askers.length, 0, 'not asked before the reset');
   world.now = ASK;
   await second.tick();
-  assert.deepEqual(world.askers.map((a) => a.text), [ASKED]);
+  assert.deepEqual(
+    world.askers.map((a) => a.text),
+    [ASKED],
+  );
   // Kim says yes in the thread. The run is resumed once, and then works again, as the host makes it.
   say('yes');
   world.now = ASK + 10_000;
@@ -1767,13 +1797,16 @@ test('the whole story: a limit is posted, a new window asks after the reset, a y
   await second.tick();
   world.now = next + MINUTE;
   await second.tick();
-  assert.deepEqual(world.posts.map((p) => p.text), [
-    FAILED_TEXT('It failed: the token limit is reached (429).', 'It resets on Sat 26 Dec at 14:00. I will ask you then whether to continue.'),
-    QUESTION,
-    CONTINUING,
-    FAILED_TEXT('It failed: the token limit is reached (429).', 'It resets on Sun 27 Dec at 14:00. I will ask you then whether to continue.'),
-    QUESTION,
-  ]);
+  assert.deepEqual(
+    world.posts.map((p) => p.text),
+    [
+      FAILED_TEXT('It failed: the token limit is reached (429).', 'It resets on Sat 26 Dec at 14:00. I will ask you then whether to continue.'),
+      QUESTION,
+      CONTINUING,
+      FAILED_TEXT('It failed: the token limit is reached (429).', 'It resets on Sun 27 Dec at 14:00. I will ask you then whether to continue.'),
+      QUESTION,
+    ],
+  );
   assert.deepEqual([world.askers.length, world.resumed, noticeOf(notices).ended], [2, ['r1'], ASK + 30_000]);
 });
 
@@ -1804,7 +1837,10 @@ test('before the reset, a model it does not have and other words get help, and o
   say('continue with gpt-9');
   world.now = at(70);
   await window.tick();
-  assert.equal(world.posts.at(-1)!.text, 'I don\'t know “gpt-9” as a model of Claude or as another agent you are signed in to, or it fits more than one. It has Opus 4.7, Sonnet 4.6. Reply “continue with” and one of them.');
+  assert.equal(
+    world.posts.at(-1)!.text,
+    "I don't know “gpt-9” as a model of Claude or as another agent you are signed in to, or it fits more than one. It has Opus 4.7, Sonnet 4.6. Reply “continue with” and one of them.",
+  );
   say('yes');
   world.now = at(80);
   await window.tick();
@@ -1894,7 +1930,10 @@ test('review: a notice that waits for a reply says so, so that a plain message i
   const window = open();
   world.now = at(60);
   await window.tick();
-  assert.deepEqual(window.listening().map((a) => [a.on, a.channel, a.tag]), [[PLACE.on, PLACE.channel, 'r1']]);
+  assert.deepEqual(
+    window.listening().map((a) => [a.on, a.channel, a.tag]),
+    [[PLACE.on, PLACE.channel, 'r1']],
+  );
   say('continue with sonnet');
   world.now = at(70);
   await window.tick();

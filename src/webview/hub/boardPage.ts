@@ -177,24 +177,33 @@ async function move(card: Card, to: Move): Promise<void> {
   drawColumns();
   panel.update(on, false);
   announce(card.id);
-  const sent = await send(() => call('board.move', { board: on.id, card: card.id, ...to, reorderOnly }), (err) => {
-    on.cards = putBack(on.cards, before, card.id);
-    if (board !== on) return;
-    drawColumns();
-    panel.update(on, false);
-    showProblem(`"${card.title}" could not be moved and is back where it was`, err);
-  });
+  const sent = await send(
+    () => call('board.move', { board: on.id, card: card.id, ...to, reorderOnly }),
+    (err) => {
+      on.cards = putBack(on.cards, before, card.id);
+      if (board !== on) return;
+      drawColumns();
+      panel.update(on, false);
+      showProblem(`"${card.title}" could not be moved and is back where it was`, err);
+    },
+  );
   if (sent) clearProblem();
 }
 
 async function edit(card: Card, change: CardChange): Promise<boolean> {
-  return send(() => call('board.edit', { card: card.id, change }), (err) => showProblem('The card could not be saved', err));
+  return send(
+    () => call('board.edit', { card: card.id, change }),
+    (err) => showProblem('The card could not be saved', err),
+  );
 }
 
 async function remove(card: Card): Promise<void> {
   const sure = await call('hub.confirm', { message: `Delete "${card.title}"?`, detail: 'Its description and comments are deleted too.', action: 'Delete' });
   if (!sure) return;
-  const done = await send(() => call('board.delete', { card: card.id }), (err) => showProblem('The card could not be deleted', err));
+  const done = await send(
+    () => call('board.delete', { card: card.id }),
+    (err) => showProblem('The card could not be deleted', err),
+  );
   if (done) panel.hide();
 }
 
@@ -265,7 +274,10 @@ function drawBar(): void {
   parts.push(picker);
   const on = board;
   if (on && on.fields.length > 1) {
-    const by = select(on.fields.map((f) => ({ value: f.id, text: f.name })), on.columnsBy ?? '');
+    const by = select(
+      on.fields.map((f) => ({ value: f.id, text: f.name })),
+      on.columnsBy ?? '',
+    );
     by.addEventListener('change', () => {
       on.columnsBy = by.value;
       adding = undefined;
@@ -279,7 +291,10 @@ function drawBar(): void {
   // Moving the box in the page would take its focus, so it keeps its place and the rest is put around it.
   const rest: HTMLElement[] = [];
   if (current !== LOCAL) {
-    rest.push(updated, button('Refresh', 'secondary', () => void load()));
+    rest.push(
+      updated,
+      button('Refresh', 'secondary', () => void load()),
+    );
     const url = on?.url ?? boards.find((b) => b.id === current)?.url;
     if (url) rest.push(button('Open on GitHub', 'secondary', () => void attempt('GitHub could not be opened', () => call('hub.openUrl', { url }))));
     rest.push(button('Unlink', 'secondary', () => void unlink()));
@@ -320,7 +335,10 @@ function notice(text: string, file?: string): void {
 /** The columns with the cards that pass the filter. */
 function visible(on: Board): Column[] {
   const terms = parseFilter(filter.value);
-  return columnsOf(on, on.cards.filter((c) => matches(c, terms, on.me)));
+  return columnsOf(
+    on,
+    on.cards.filter((c) => matches(c, terms, on.me)),
+  );
 }
 
 function drawColumns(): void {

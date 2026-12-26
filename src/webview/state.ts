@@ -11,7 +11,11 @@ export const ui = {
   shareEditor: true,
   meta: {
     agent: { id: 'claude', name: 'Claude', can: { teams: true, tools: true, rewind: true, fork: true, background: true, stopTasks: true, claudePanel: true, compactAt: true } },
-    model: '', modelLabel: 'Default model', effort: '', permissionMode: 'ask', micMode: 'handsFree',
+    model: '',
+    modelLabel: 'Default model',
+    effort: '',
+    permissionMode: 'ask',
+    micMode: 'handsFree',
   } as SessionMeta,
   cache: undefined as CacheInfo | undefined,
   context: undefined as ContextInfo | undefined,

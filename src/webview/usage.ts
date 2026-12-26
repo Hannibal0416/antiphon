@@ -33,9 +33,7 @@ export function renderContext(): void {
   el.hidden = percent < 50;
   used.style.strokeDasharray = `${percent} 100`;
   el.className = `tool ${context ? level(context.percentLeft) : ''}`;
-  el.title = context
-    ? `${context.percentLeft}% of context remaining${context.autoCompact ? ' until auto-compact' : ''}. Click to see usage or compact.`
-    : 'Context and plan usage';
+  el.title = context ? `${context.percentLeft}% of context remaining${context.autoCompact ? ' until auto-compact' : ''}. Click to see usage or compact.` : 'Context and plan usage';
   el.setAttribute('aria-label', el.title);
 }
 

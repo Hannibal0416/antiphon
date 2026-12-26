@@ -21,7 +21,7 @@ export const antigravityFiles: CopyFiles = {
   names: unused('model', 'tools', 'skills', 'hooks', 'mcpServers'),
   inWords: ['skills', 'tools'],
   copy(a, original) {
-    if (original !== undefined && listOf(parseFrontmatter(original), 'tools')) throw new Error('it can\'t start with a list of tools. Write them in one line, separated by commas');
+    if (original !== undefined && listOf(parseFrontmatter(original), 'tools')) throw new Error("it can't start with a list of tools. Write them in one line, separated by commas");
     const text = markdown(a, instructions(a, antigravityFiles));
     // Next to the original, which has settings that it can't read.
     return original === undefined ? { file: `${a.name}.md`, text, rival: `${a.name}/agent.md` } : { file: `${a.name}/agent.md`, text };

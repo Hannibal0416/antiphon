@@ -81,10 +81,7 @@ export const TEMPLATES: { title: string; about: string; workflow: Workflow }[] =
           kind: 'agents',
           title: 'Research',
           instructions: 'Give each agent its own part of the question, so they do not do the same work.',
-          members: [
-            newMember('Explore', 'Find what the code of this project says about it.'),
-            newMember('general-purpose', 'Find what the documentation and the web say about it.'),
-          ],
+          members: [newMember('Explore', 'Find what the code of this project says about it.'), newMember('general-purpose', 'Find what the documentation and the web say about it.')],
         },
         {
           id: 'check',

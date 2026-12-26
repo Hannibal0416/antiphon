@@ -19,7 +19,7 @@ export function workflowServer(sdk: Sdk, t: WorkflowTools): McpSdkServerConfigWi
   const agent = z.object({
     agent: z.string().describe('Its name, exactly as in the list'),
     task: z.string().describe('What it does in this step'),
-    model: z.string().optional().describe('One of Claude\'s; together with `with`, one of that program'),
+    model: z.string().optional().describe("One of Claude's; together with `with`, one of that program"),
     effort: z.string().optional(),
     with: z.enum(OTHERS_THAN_CLAUDE).optional().describe('Works with this program instead of Claude; only if the user wants that'),
   });

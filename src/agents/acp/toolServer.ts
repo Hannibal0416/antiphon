@@ -50,7 +50,10 @@ export class ToolServer {
       command: process.execPath,
       args: [path.join(__dirname, '..', 'helpers', 'tools.mjs')],
       // VS Code's own binary acts as plain Node with the first one.
-      env: [{ name: 'ELECTRON_RUN_AS_NODE', value: '1' }, { name: 'ANTIPHON_TOOLS', value: socket }],
+      env: [
+        { name: 'ELECTRON_RUN_AS_NODE', value: '1' },
+        { name: 'ANTIPHON_TOOLS', value: socket },
+      ],
     };
   }
 

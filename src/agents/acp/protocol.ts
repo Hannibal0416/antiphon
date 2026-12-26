@@ -17,10 +17,7 @@ export interface ConfigOption {
 
 export type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
 
-export type ToolContent =
-  | { type: 'content'; content: { type: string; text?: string } }
-  | { type: 'diff'; path: string; oldText?: string | null; newText: string }
-  | { type: 'terminal' };
+export type ToolContent = { type: 'content'; content: { type: string; text?: string } } | { type: 'diff'; path: string; oldText?: string | null; newText: string } | { type: 'terminal' };
 
 export interface ToolInfo {
   toolCallId: string;

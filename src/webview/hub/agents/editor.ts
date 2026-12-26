@@ -178,9 +178,7 @@ export class Editor {
       );
     }
     if (agent) {
-      const copies = sources.map((s) =>
-        button(`Duplicate to ${s === 'project' ? 'this project' : 'personal'}`, this.editable ? 'secondary' : '', () => this.on.duplicate(agent, s)),
-      );
+      const copies = sources.map((s) => button(`Duplicate to ${s === 'project' ? 'this project' : 'personal'}`, this.editable ? 'secondary' : '', () => this.on.duplicate(agent, s)));
       const rare: HTMLElement[] = [];
       // One that can't be changed is there to be copied.
       (this.editable ? rare : buttons).push(...copies);

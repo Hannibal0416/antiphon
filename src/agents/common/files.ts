@@ -83,7 +83,9 @@ const CHANGING = ['bash', 'write', 'edit', 'multiedit', 'notebookedit', 'execute
 
 /** What a setting says, for agents that have no such setting. */
 export function inWords(skills: string[], tools?: string[]): string {
-  return [skills.length && `Use these skills: ${skills.join(', ')}.`, changesNothing(tools) && 'Only look and report: do not change any files, and run nothing that changes something.'].filter(Boolean).join('\n\n');
+  return [skills.length && `Use these skills: ${skills.join(', ')}.`, changesNothing(tools) && 'Only look and report: do not change any files, and run nothing that changes something.']
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 /** The instructions of a subagent, with what this agent has no settings for. */

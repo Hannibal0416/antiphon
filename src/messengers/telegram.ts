@@ -129,7 +129,10 @@ export class Telegram implements Messenger {
   private async checkSight(channel: string, bot: any, me: string): Promise<void> {
     if (isPrivate(channel) || bot.can_read_all_group_messages) return;
     const { status } = await this.call('getChatMember', { chat_id: channel, user_id: Number(me) });
-    if (status !== 'administrator') throw new Error('The Telegram bot does not see what is written in this group. Make it an administrator there. Or send /setprivacy to BotFather, choose Disable, and add the bot to the group again.');
+    if (status !== 'administrator')
+      throw new Error(
+        'The Telegram bot does not see what is written in this group. Make it an administrator there. Or send /setprivacy to BotFather, choose Disable, and add the bot to the group again.',
+      );
   }
 
   /** The person of a chat, and in a private group everybody, as someone let them in. Anyone can join a public one, or come from the channel that it belongs to. */
@@ -276,7 +279,13 @@ export class Telegram implements Messenger {
     for (let tried = 1; ; tried++) {
       let r: Response;
       try {
-        r = await this.get(`https://api.telegram.org/bot${this.token}/${method}`, { method: 'POST', headers: { 'content-type': type }, body, redirect: 'error', signal: AbortSignal.timeout(file ? 30_000 : 20_000) });
+        r = await this.get(`https://api.telegram.org/bot${this.token}/${method}`, {
+          method: 'POST',
+          headers: { 'content-type': type },
+          body,
+          redirect: 'error',
+          signal: AbortSignal.timeout(file ? 30_000 : 20_000),
+        });
       } catch {
         // Its address holds the token, so nothing of the error is shown.
         throw posts ? lost() : new Error('Telegram can not be reached.');
@@ -333,5 +342,7 @@ const asHtml = (text: string): string =>
 
 /** Of a message that the bot posted. */
 function firstLine(m: any): string {
-  return String(m.text ?? m.caption ?? '').split('\n')[0].slice(0, 200);
+  return String(m.text ?? m.caption ?? '')
+    .split('\n')[0]
+    .slice(0, 200);
 }

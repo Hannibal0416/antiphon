@@ -31,7 +31,10 @@ const NO_FILES =
 /** Opens Slack's page for a new app, with only the rights that are needed: to read, and to post answers and questions, also as voice messages. */
 export function newAppUrl(): string {
   const manifest = {
-    display_information: { name: 'Antiphon Inbox', description: 'Brings messages of chosen channels to the Antiphon inbox, and posts the answers that its user approves and the questions of their workflows.' },
+    display_information: {
+      name: 'Antiphon Inbox',
+      description: 'Brings messages of chosen channels to the Antiphon inbox, and posts the answers that its user approves and the questions of their workflows.',
+    },
     features: { bot_user: { display_name: 'Antiphon Inbox', always_online: false } },
     oauth_config: { scopes: { bot: ['channels:history', 'channels:read', 'groups:history', 'groups:read', 'users:read', 'chat:write', 'files:read', 'files:write'] } },
     settings: { org_deploy_enabled: false, socket_mode_enabled: false, token_rotation_enabled: false },
@@ -86,8 +89,7 @@ export class Slack implements Messenger {
     const me = await this.whoAmI();
     const since = cursor ?? String(Date.parse(from) / 1000);
     const fresh = await this.messages(channel, since, MAX_PAGES);
-    const isTheirs = (m: any) =>
-      KINDS.includes(m.subtype) && (!m.thread_ts || m.thread_ts === m.ts || m.subtype === 'thread_broadcast') && !(m.bot_id && m.bot_id === me.bot);
+    const isTheirs = (m: any) => KINDS.includes(m.subtype) && (!m.thread_ts || m.thread_ts === m.ts || m.subtype === 'thread_broadcast') && !(m.bot_id && m.bot_id === me.bot);
     const before = latest ? (await this.messages(channel, '', 1)).filter((m) => Number(m.ts) <= Number(since) && isTheirs(m)) : [];
     // Of the old voice messages only the last ones are listened to.
     const old = before.filter((m, i) => (voiceOf(m) ? i < latest : hasWord({ text: textOf(m) }, word))).slice(0, latest);
@@ -195,7 +197,13 @@ export class Slack implements Messenger {
     const theirs = (x: any) => x.user === person && !x.bot_id && !x.app_id && (!x.subtype || x.subtype === 'thread_broadcast' || x.subtype === 'file_share') && Number(x.ts) > Number(after);
     const r = await this.call('conversations.replies', { channel, ts: thread, oldest: after, limit: String(PAGE) });
     const m = (r.messages ?? []).find((x: any) => theirs(x) && (x.text?.trim() || (this.voice && voiceOf(x))));
-    if (m) return this.wordsOf(m, readable(String(m.text ?? ''), new Map()).trim().slice(0, MAX_TEXT));
+    if (m)
+      return this.wordsOf(
+        m,
+        readable(String(m.text ?? ''), new Map())
+          .trim()
+          .slice(0, MAX_TEXT),
+      );
     if (!tag && !plain) return undefined;
     // In the channel itself: a message that started a thread of its own is still one there, an answer in another thread is not.
     for (const x of (await this.messages(channel, after, 1)).reverse()) {
@@ -223,7 +231,9 @@ export class Slack implements Messenger {
    * message a file is in, so a voice message comes after the text, in its thread. The question is asked also without it.
    */
   async post(channel: string, text: string, { thread, to, aloud }: { thread?: string; to?: string; aloud?: string } = {}): Promise<string> {
-    const marked = escaped(text).replace(/^#{1,6} +(.+)$/gm, (_, title: string) => `*${title.replace(/\*\*/g, '')}*`).replace(/\*\*(\S(?:.*?\S)?)\*\*/g, '*$1*');
+    const marked = escaped(text)
+      .replace(/^#{1,6} +(.+)$/gm, (_, title: string) => `*${title.replace(/\*\*/g, '')}*`)
+      .replace(/\*\*(\S(?:.*?\S)?)\*\*/g, '*$1*');
     const ts = await this.send(channel, `${to ? `<@${to}> ` : ''}${marked}`, thread);
     if (aloud && this.voice) {
       try {
@@ -245,18 +255,32 @@ export class Slack implements Messenger {
 
   private async load(data: Uint8Array, filename: string, what: string): Promise<string> {
     const { upload_url, file_id } = await this.call('files.getUploadURLExternal', { filename, length: String(data.length) }, { missing_scope: NO_FILES });
-    const r = await this.get(String(upload_url), { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: new Uint8Array(data), redirect: 'error', signal: AbortSignal.timeout(30_000) }).catch(() => undefined);
+    const r = await this.get(String(upload_url), {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream' },
+      body: new Uint8Array(data),
+      redirect: 'error',
+      signal: AbortSignal.timeout(30_000),
+    }).catch(() => undefined);
     if (!r?.ok) throw new Error(`${what} could not be sent to Slack.`);
     return String(file_id);
   }
 
   async postPicture(channel: string, file: string, text: string): Promise<void> {
     const id = await this.load(pictureFile(file).data, 'antiphon.jpg', 'The picture');
-    await this.call('files.completeUploadExternal', { files: JSON.stringify([{ id, title: 'Antiphon' }]), channel_id: channel, initial_comment: escaped(text) }, { unreachable: 'It is not clear whether Slack got the picture. Look in the channel.', missing_scope: NO_FILES });
+    await this.call(
+      'files.completeUploadExternal',
+      { files: JSON.stringify([{ id, title: 'Antiphon' }]), channel_id: channel, initial_comment: escaped(text) },
+      { unreachable: 'It is not clear whether Slack got the picture. Look in the channel.', missing_scope: NO_FILES },
+    );
   }
 
   private async share(file: string, channel: string, thread: string): Promise<void> {
-    await this.call('files.completeUploadExternal', { files: JSON.stringify([{ id: file, title: 'Voice message' }]), channel_id: channel, thread_ts: thread }, { unreachable: 'It is not clear whether Slack got it. Look in the thread.', missing_scope: NO_FILES });
+    await this.call(
+      'files.completeUploadExternal',
+      { files: JSON.stringify([{ id: file, title: 'Voice message' }]), channel_id: channel, thread_ts: thread },
+      { unreachable: 'It is not clear whether Slack got it. Look in the thread.', missing_scope: NO_FILES },
+    );
   }
 
   private async send(channel: string, text: string, thread = ''): Promise<string> {

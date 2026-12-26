@@ -94,7 +94,14 @@ export function people(persons: Person[]): HTMLElement {
 export function avatar(p: Person): HTMLElement {
   const initials = () => {
     const words = p.name.split(/[\s\-_.@]+/).filter(Boolean);
-    const el = make('span', 'avatar', words.slice(0, 2).map((w) => [...w][0].toUpperCase()).join(''));
+    const el = make(
+      'span',
+      'avatar',
+      words
+        .slice(0, 2)
+        .map((w) => [...w][0].toUpperCase())
+        .join(''),
+    );
     el.title = p.name;
     return el;
   };

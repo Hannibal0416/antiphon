@@ -58,8 +58,18 @@ async function load(): Promise<void> {
     const group = (g: Omit<Group, 'entries'>, own: SkillInfo[]): Group => ({ ...g, entries: own.map((s) => ({ key: s.file, name: s.name, about: s.description })) });
     split.draw([
       // The user's own are there even if empty.
-      ...sources.map((s) => group({ key: s, title: SOURCES[s], none: 'No skills yet.' }, skills.filter((x) => x.source === s))),
-      ...plugins.map((name) => group({ key: `plugin ${name}`, title: name, from: 'plugin', open: false }, skills.filter((s) => s.plugin === name))),
+      ...sources.map((s) =>
+        group(
+          { key: s, title: SOURCES[s], none: 'No skills yet.' },
+          skills.filter((x) => x.source === s),
+        ),
+      ),
+      ...plugins.map((name) =>
+        group(
+          { key: `plugin ${name}`, title: name, from: 'plugin', open: false },
+          skills.filter((s) => s.plugin === name),
+        ),
+      ),
     ]);
   } catch (err) {
     showProblem("Couldn't read the skills", err);
@@ -93,11 +103,17 @@ function settings(s: SkillInfo): HTMLElement {
   keyed(text, `settings.${s.file}`);
   text.value = typed.get(s.file)?.text ?? s.settings;
   text.rows = Math.min(20, Math.max(6, text.value.split('\n').length + 1));
-  const save = keyed(button('Save', '', () => void run()), `save.${s.file}`);
-  const undo = keyed(button('Undo changes', 'secondary', () => {
-    typed.delete(s.file);
-    split.draw();
-  }), `undo.${s.file}`);
+  const save = keyed(
+    button('Save', '', () => void run()),
+    `save.${s.file}`,
+  );
+  const undo = keyed(
+    button('Undo changes', 'secondary', () => {
+      typed.delete(s.file);
+      split.draw();
+    }),
+    `undo.${s.file}`,
+  );
   const update = () => (save.disabled = undo.disabled = !typed.has(s.file));
   text.addEventListener('input', () => {
     // Saving compares with what was there when the typing began.

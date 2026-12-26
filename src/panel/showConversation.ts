@@ -9,12 +9,7 @@ import { tilde } from '../util';
 import type { Chat } from './chat';
 
 /** Passes on what happens in a conversation to the panel, the log and the rest of VS Code. */
-export function showConversation(
-  c: Conversation,
-  chat: Chat,
-  output: vscode.OutputChannel,
-  sharing: (label?: string) => void,
-): void {
+export function showConversation(c: Conversation, chat: Chat, output: vscode.OutputChannel, sharing: (label?: string) => void): void {
   const { page: panel, changes } = chat;
   c.on('toolOutput', (o: ToolOutput) => panel.post({ type: 'toolOutput', ...o }));
   c.on('toolResult', (r: ToolResult) => panel.post({ type: 'toolResult', ...r }));
@@ -51,9 +46,7 @@ export function showConversation(
   c.on('cache', (info?: CacheInfo) => panel.post({ type: 'cache', info }));
   c.on('context', (info?: ContextInfo) => panel.post({ type: 'context', info }));
   c.on('usage', (info: UsageInfo) => panel.post({ type: 'usage', info }));
-  c.on('attachments', (list: Attachment[]) =>
-    panel.post({ type: 'attachments', items: list.map((a) => ({ id: a.id, label: a.label, title: tilde(a.path) })) }),
-  );
+  c.on('attachments', (list: Attachment[]) => panel.post({ type: 'attachments', items: list.map((a) => ({ id: a.id, label: a.label, title: tilde(a.path) })) }));
   c.on('sharing', (label?: string) => {
     panel.post({ type: 'sharing', label });
     sharing(label);

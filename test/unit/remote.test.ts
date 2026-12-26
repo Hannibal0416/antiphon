@@ -27,7 +27,14 @@ const tmp = (t: TestContext) => {
 // ---- Questions across windows (the leftovers of PR #4)
 
 const PLACE: AskPlace = { on: 'telegram', channel: '13', name: 'Kim', person: '13', personName: 'Kim' };
-const TRACK = { name: '/build', steps: [{ title: 'Plan', agents: ['Plan'] }, { title: 'Build', agents: ['dev'] }], offBoard: true };
+const TRACK = {
+  name: '/build',
+  steps: [
+    { title: 'Plan', agents: ['Plan'] },
+    { title: 'Build', agents: ['dev'] },
+  ],
+  offBoard: true,
+};
 
 function asking(t: TestContext, o: { elsewhere?: LiveAsk[]; remote?: boolean; notices?: LiveAsk[]; onLook?: () => void } = {}) {
   const posts: { text: string; thread?: string }[] = [];
@@ -85,7 +92,11 @@ test('windows: a plain message answers the only question that waits in the chat,
   const result = f.questions(1);
   await tick(40);
   assert.equal(s.looked.at(-1)?.plain, true, 'only this question waits, in all windows');
-  assert.deepEqual(s.a.waiting().map((w) => [w.on, w.channel, w.tag]), [['telegram', '13', '1a2b3c4d']], 'the other windows are told what waits');
+  assert.deepEqual(
+    s.a.waiting().map((w) => [w.on, w.channel, w.tag]),
+    [['telegram', '13', '1a2b3c4d']],
+    'the other windows are told what waits',
+  );
   s.reply('Blue', { plain: true });
   await tick(40);
   assert.deepEqual(result.answers, { Q0: 'Blue' });
@@ -107,7 +118,10 @@ test('windows: with two questions in the chat, or one in another window, a plain
   const other = asking(t, { elsewhere: [{ on: 'telegram', channel: '13', label: '[x]', ts: '1' }] });
   other.run('aaaa0000-0000-4000-8000-000000000000', 'Fix it').questions(1);
   await tick(40);
-  assert.ok(other.looked.every((l) => !l.plain), 'another window asks in the same chat');
+  assert.ok(
+    other.looked.every((l) => !l.plain),
+    'another window asks in the same chat',
+  );
 });
 
 test('windows: in the remote chat a plain message is never an answer, as it goes to the picked chat', async (t) => {
@@ -162,51 +176,78 @@ function routing(t: TestContext, windows: LiveWindow[], { take = true, on = 'tel
   const inbox: Message[] = [];
   const o = { now: undefined as number | undefined, offline: false, since: undefined as number | undefined, off: false };
   let id = 0;
-  const router = new RemoteRouter(file, {
-    place: () => (o.off ? undefined : { ...PLACE, on, ...(on === 'slack' && { channel: 'C1' }) }),
-    since: () => o.since,
-    messenger: async () => ({
-      read: async (_c, { cursor, from }) => ({ messages: inbox.filter((m) => (cursor ? Number(m.id) > Number(cursor) : m.at >= from!)), cursor: inbox.at(-1)?.id ?? cursor }),
-      post: async (_c, text) => {
-        if (o.offline) throw new Error('offline');
-        return posted.push(text), 'x';
-      },
-      postPicture: async (_c, picture, text) => void posted.push(`${text} (${picture})`),
-    }),
-    windows: () => windows,
-    mac: 'MacBook Pro',
-    bot: async () => 'my_bot',
-    now: () => o.now ?? Date.now(),
-    status: async () => ({ text: '1 working' }),
-    problem: (text) => void problems.push(text),
-  }, alone);
+  const router = new RemoteRouter(
+    file,
+    {
+      place: () => (o.off ? undefined : { ...PLACE, on, ...(on === 'slack' && { channel: 'C1' }) }),
+      since: () => o.since,
+      messenger: async () => ({
+        read: async (_c, { cursor, from }) => ({ messages: inbox.filter((m) => (cursor ? Number(m.id) > Number(cursor) : m.at >= from!)), cursor: inbox.at(-1)?.id ?? cursor }),
+        post: async (_c, text) => {
+          if (o.offline) throw new Error('offline');
+          return (posted.push(text), 'x');
+        },
+        postPicture: async (_c, picture, text) => void posted.push(`${text} (${picture})`),
+      }),
+      windows: () => windows,
+      mac: 'MacBook Pro',
+      bot: async () => 'my_bot',
+      now: () => o.now ?? Date.now(),
+      status: async () => ({ text: '1 working' }),
+      problem: (text) => void problems.push(text),
+    },
+    alone,
+  );
   const ticks = async (n = 1) => {
     for (let i = 0; i < n; i++) await router.tick();
     const fresh = file.read().letters.filter((l) => !sent.some((s) => s.id === l.id));
     sent.push(...fresh.map(({ window, letter, id }) => ({ window, letter, id })));
-    if (take) endLetters(file, fresh.filter((l) => l.letter.kind !== 'new').map((l) => l.id));
+    if (take)
+      endLetters(
+        file,
+        fresh.filter((l) => l.letter.kind !== 'new').map((l) => l.id),
+      );
   };
   const write = async (text: string, more: Partial<Message> = {}) => {
     inbox.push({ id: String(++id), text, author: 'Kim', authorId: '13', trusted: true, url: '', at: new Date().toISOString(), ...more });
     await ticks();
   };
-  return { dir, file, router, sent, posted, problems, write, ticks, o, inbox, letters: () => sent.map((s) => ({ window: s.window, letter: s.letter })), picked: () => file.read().pick as { chat: string } | undefined };
+  return {
+    dir,
+    file,
+    router,
+    sent,
+    posted,
+    problems,
+    write,
+    ticks,
+    o,
+    inbox,
+    letters: () => sent.map((s) => ({ window: s.window, letter: s.letter })),
+    picked: () => file.read().pick as { chat: string } | undefined,
+  };
 }
 
 const chat = (id: string, title: string, more: Partial<LiveChat> = {}): LiveChat => ({ id, title, agent: 'Claude', model: 'Opus 4.7', busy: false, waiting: false, ...more });
 
 test('router: /sessions lists the chats of all windows, /use picks one, and then a message goes to its window', async (t) => {
-  const windows = [windowOf('antiphon', { chats: [chat('c1', 'Fix the tests'), chat('c2', 'Docs', { busy: true })] }), windowOf('web', { app: 'Visual Studio Code - Insiders', chats: [chat('c3', 'Landing page')] })];
+  const windows = [
+    windowOf('antiphon', { chats: [chat('c1', 'Fix the tests'), chat('c2', 'Docs', { busy: true })] }),
+    windowOf('web', { app: 'Visual Studio Code - Insiders', chats: [chat('c3', 'Landing page')] }),
+  ];
   const r = routing(t, windows);
   await r.write('/sessions');
-  assert.equal(r.posted.at(-1), [
-    'MacBook Pro: 3 open chats',
-    '1. antiphon (VS Code) · Fix the tests · Claude, Opus 4.7 · idle',
-    '2. antiphon (VS Code) · Docs · Claude, Opus 4.7 · busy',
-    '3. web (Insiders) · Landing page · Claude, Opus 4.7 · idle',
-    '',
-    'Reply with a number to pick one.',
-  ].join('\n'));
+  assert.equal(
+    r.posted.at(-1),
+    [
+      'MacBook Pro: 3 open chats',
+      '1. antiphon (VS Code) · Fix the tests · Claude, Opus 4.7 · idle',
+      '2. antiphon (VS Code) · Docs · Claude, Opus 4.7 · busy',
+      '3. web (Insiders) · Landing page · Claude, Opus 4.7 · idle',
+      '',
+      'Reply with a number to pick one.',
+    ].join('\n'),
+  );
   await r.write('/use 3');
   assert.equal(r.posted.at(-1), 'Now talking to [web · Landing page].');
   await r.write('make the button blue');
@@ -243,7 +284,10 @@ test('router: a picked chat that was closed keeps the message and asks, also wit
   assert.equal(r.sent.length, 0, 'never to another chat by itself');
   await r.write('/sessions');
   await r.write('1');
-  assert.deepEqual(r.sent.map((x) => (x.letter as any).text), ['still there?']);
+  assert.deepEqual(
+    r.sent.map((x) => (x.letter as any).text),
+    ['still there?'],
+  );
   await r.write('/use off');
   await r.write('hello');
   assert.equal(r.sent.length, 1);
@@ -274,7 +318,10 @@ test('several chats: the bot asks once who a message is for, keeps all that is w
   assert.match(r.posted.at(-1)!, /^MacBook Pro: 3 open chats\n1\. [\s\S]*Reply with a number to pick one\.$/);
   await r.write('3');
   assert.equal(r.posted.at(-1), 'Now talking to [web · Landing page]. Your messages go there.');
-  assert.deepEqual(texts(r), [['c3', 'make the button blue'], ['c3', 'and bigger']]);
+  assert.deepEqual(texts(r), [
+    ['c3', 'make the button blue'],
+    ['c3', 'and bigger'],
+  ]);
   await r.write('2');
   assert.deepEqual(texts(r).at(-1), ['c3', '2'], 'the list was used, so now a number is a message, such as the answer to a question');
 });
@@ -324,11 +371,21 @@ test('one window: its only chat gets a message at once, without a chat one is op
   const r = routing(t, windows);
   await r.write('hello');
   await r.write('and this');
-  assert.deepEqual(r.sent.map((x) => x.letter.kind), ['new']);
+  assert.deepEqual(
+    r.sent.map((x) => x.letter.kind),
+    ['new'],
+  );
   windows[0].chats.push(chat('c1', 'New chat'));
   openedChat(r.file, '1-new', { window: 'antiphon', chat: 'c1', title: 'New chat', project: 'antiphon', folder: '/p/antiphon' });
   await r.ticks();
-  assert.deepEqual(texts(r), [['c1', 'hello'], ['c1', 'and this']], 'in their order');
+  assert.deepEqual(
+    texts(r),
+    [
+      ['c1', 'hello'],
+      ['c1', 'and this'],
+    ],
+    'in their order',
+  );
   assert.deepEqual(r.posted, [], 'nothing to say about it');
 
   const both = routing(t, [windowOf('antiphon', { chats: [chat('c1', 'Fix')] }), windowOf('web')]);
@@ -370,7 +427,10 @@ test('reload: a message waits for the window, then goes to the same conversation
   assert.equal(r.sent.length + r.posted.length, 1, 'only the pick was answered: a reload takes a few seconds');
   windows.push({ ...web, id: 'web2', chats: [{ ...web.chats[0], id: 'd1' }] });
   await r.ticks();
-  assert.deepEqual(r.sent.map((x) => [x.window, (x.letter as any).chat]), [['web2', 'd1']]);
+  assert.deepEqual(
+    r.sent.map((x) => [x.window, (x.letter as any).chat]),
+    [['web2', 'd1']],
+  );
 
   // Closed for good, but the project is open in another window: the conversation is opened there.
   windows.splice(1, 1, { ...web, id: 'web3', chats: [] });
@@ -458,23 +518,32 @@ test('storm: whatever closes when, no message is lost without a word, doubled, o
     const open = (project: string, chats = [chat('', 'Chat', { session: `${project}-1`, agentId: 'claude' })]) => {
       const id = `${project}-w${++gen}`;
       const w = windowOf(id, { project, folder: `/p/${project}`, chats: chats.map((c, i) => ({ ...c, id: `${id}-${i}` })) });
-      const c: { w: LiveWindow; closed: boolean; hand: { id: string; text: string; session: string; typed: boolean }[]; router: RemoteRouter } = { w, closed: false, hand: [], router: undefined as any };
-      c.router = new RemoteRouter(file, {
-        place: () => PLACE,
-        messenger: async () => {
-          // It can close whenever it waits for the messenger, and then nothing of it goes on.
-          const gone = async () => (await Promise.resolve(), c.closed ? new Promise<never>(() => {}) : undefined);
-          return {
-            read: async (_c, { cursor }) => (await gone(), { messages: inbox.filter((m) => Number(m.id) > Number(cursor ?? 0)), cursor: inbox.at(-1)?.id ?? cursor }),
-            post: async (_c, text) => (await gone(), heard.push(text), await gone(), 'x'),
-            postPicture: async () => {},
-          };
+      const c: { w: LiveWindow; closed: boolean; hand: { id: string; text: string; session: string; typed: boolean }[]; router: RemoteRouter } = {
+        w,
+        closed: false,
+        hand: [],
+        router: undefined as any,
+      };
+      c.router = new RemoteRouter(
+        file,
+        {
+          place: () => PLACE,
+          messenger: async () => {
+            // It can close whenever it waits for the messenger, and then nothing of it goes on.
+            const gone = async () => (await Promise.resolve(), c.closed ? new Promise<never>(() => {}) : undefined);
+            return {
+              read: async (_c, { cursor }) => (await gone(), { messages: inbox.filter((m) => Number(m.id) > Number(cursor ?? 0)), cursor: inbox.at(-1)?.id ?? cursor }),
+              post: async (_c, text) => (await gone(), heard.push(text), await gone(), 'x'),
+              postPicture: async () => {},
+            };
+          },
+          windows: () => cells.filter((x) => !x.closed).map((x) => x.w),
+          mac: 'M',
+          status: async () => ({ text: '' }),
+          problem: (text) => assert.fail(text),
         },
-        windows: () => cells.filter((x) => !x.closed).map((x) => x.w),
-        mac: 'M',
-        status: async () => ({ text: '' }),
-        problem: (text) => assert.fail(text),
-      }, 0);
+        0,
+      );
       return c;
     };
     const cells: ReturnType<typeof open>[] = [];
@@ -530,7 +599,7 @@ test('storm: whatever closes when, no message is lost without a word, doubled, o
           if (script.length < 6) script.push({ text: `m${script.length}` });
           break;
         case 4:
-          if (gen < 7) (c.closed = true), (cells[i] = open(c.w.project, random(2) ? c.w.chats.filter((x) => x.session) : []));
+          if (gen < 7) ((c.closed = true), (cells[i] = open(c.w.project, random(2) ? c.w.chats.filter((x) => x.session) : [])));
           break;
         case 5:
           if (!random(3)) c.w.chats.pop();
@@ -543,7 +612,8 @@ test('storm: whatever closes when, no message is lost without a word, doubled, o
         default:
           void c.router.tick();
       }
-      while (inbox.length < script.length) inbox.push({ id: String(inbox.length + 1), text: script[inbox.length].text, author: 'Kim', authorId: '13', trusted: true, url: '', at: new Date().toISOString() });
+      while (inbox.length < script.length)
+        inbox.push({ id: String(inbox.length + 1), text: script[inbox.length].text, author: 'Kim', authorId: '13', trusted: true, url: '', at: new Date().toISOString() });
     };
     for (let step = 0; step < 60; step++) {
       act();
@@ -563,7 +633,10 @@ test('storm: whatever closes when, no message is lost without a word, doubled, o
       const kept = l.kept.some((k) => k.text === text);
       assert.ok(kept || heard.some((h) => h.includes(`“${text}”`)), `round ${round}: nobody heard about ${text}`);
       // After /new, only into that chat, unless something was picked after it, for which the user was asked.
-      const before = script.slice(0, i).filter((x) => x.pick).at(-1)?.pick;
+      const before = script
+        .slice(0, i)
+        .filter((x) => x.pick)
+        .at(-1)?.pick;
       const later = script.slice(i).some((x) => x.pick);
       if (where.length && before && before !== 'any' && !later) assert.equal(where[0].session, before, `round ${round}: ${text} went to another chat`);
     }
@@ -626,7 +699,17 @@ test('after a restart the only window there is waits for the others before it ta
   await alone.write('and tell me');
   alone.o.now += 15_000;
   await alone.ticks();
-  assert.deepEqual([texts(alone), alone.posted], [[['c1', 'deploy it'], ['c1', 'and tell me']], []], 'nobody else came');
+  assert.deepEqual(
+    [texts(alone), alone.posted],
+    [
+      [
+        ['c1', 'deploy it'],
+        ['c1', 'and tell me'],
+      ],
+      [],
+    ],
+    'nobody else came',
+  );
 });
 
 test('stopped and started again: what was written in between is not for the agent', async (t) => {
@@ -639,7 +722,10 @@ test('stopped and started again: what was written in between is not for the agen
   r.o.off = false;
   r.o.since = at - 20_000;
   await r.write('two', { at: new Date(at - 10_000).toISOString() });
-  assert.deepEqual(texts(r), [['c1', 'one'], ['c1', 'two']]);
+  assert.deepEqual(texts(r), [
+    ['c1', 'one'],
+    ['c1', 'two'],
+  ]);
 
   const store = new RemotePlace(path.join(tmp(t), 'chat.json'));
   store.write(PLACE);
@@ -683,7 +769,11 @@ test('another chat is picked while one waits for an answer: the user is told how
 
 test('router: /new, /waiting, /assistants, /ask and /with go to the right project', async (t) => {
   const windows = [
-    windowOf('antiphon', { chats: [chat('c1', 'Fix the tests')], assistants: ['workflow-admin', 'memory-keeper'], asks: [{ on: 'telegram', channel: '13', label: '[antiphon · /fix: Login · 1a2b3c4d]', tag: '1a2b3c4d', ts: '3' }] }),
+    windowOf('antiphon', {
+      chats: [chat('c1', 'Fix the tests')],
+      assistants: ['workflow-admin', 'memory-keeper'],
+      asks: [{ on: 'telegram', channel: '13', label: '[antiphon · /fix: Login · 1a2b3c4d]', tag: '1a2b3c4d', ts: '3' }],
+    }),
     windowOf('web', { assistants: ['workflow-admin'] }),
   ];
   const r = routing(t, windows);
@@ -699,7 +789,11 @@ test('router: /new, /waiting, /assistants, /ask and /with go to the right projec
   assert.match(r.posted.at(-1)!, /is in more than one project: antiphon, web/, 'it asks which project');
   await r.write('/use 1');
   await r.write('/ask workflow-admin how are my runs?');
-  assert.deepEqual(r.letters().at(-1), { window: 'antiphon', letter: { kind: 'ask', assistant: 'workflow-admin', text: 'how are my runs?', from: { on: 'telegram', channel: '13', person: '13' }, author: 'you' } }, 'the picked chat’s project');
+  assert.deepEqual(
+    r.letters().at(-1),
+    { window: 'antiphon', letter: { kind: 'ask', assistant: 'workflow-admin', text: 'how are my runs?', from: { on: 'telegram', channel: '13', person: '13' }, author: 'you' } },
+    'the picked chat’s project',
+  );
   await r.write('/with memory-keeper');
   await r.write('what did we decide?');
   assert.equal((r.sent.at(-1)!.letter as any).assistant, 'memory-keeper');
@@ -710,7 +804,10 @@ test('router: /new, /waiting, /assistants, /ask and /with go to the right projec
 
 test('router: /resume goes to the window that knows the run, and /run to the window with the schedule', async (t) => {
   const windows = [
-    windowOf('antiphon', { runs: [{ id: '1a2b3c4d-x', workflow: '/fix', title: 'Login', state: 'failed', agent: 'claude' }], schedules: [{ id: 's1', name: 'Morning report', next: Date.parse('2026-12-27T08:00:00Z') }] }),
+    windowOf('antiphon', {
+      runs: [{ id: '1a2b3c4d-x', workflow: '/fix', title: 'Login', state: 'failed', agent: 'claude' }],
+      schedules: [{ id: 's1', name: 'Morning report', next: Date.parse('2026-12-27T08:00:00Z') }],
+    }),
     windowOf('web', { runs: [{ id: '1a2b9999-y', workflow: '/fix', title: 'Page', state: 'suspended', agent: 'codex' }] }),
   ];
   const r = routing(t, windows);
@@ -769,12 +866,19 @@ test('the page starts the chat only once the bot could write there', async (t) =
   const posted: string[] = [];
   let problem: Error | undefined = new Error('not_in_channel');
   let access = false;
-  const api = { post: async (_: string, text: string) => {
-    if (problem) throw problem;
-    posted.push(text);
-    return '1';
-  } };
-  const ctx = { remote: () => store, changed: () => {}, inbox: () => ({ setActive: (...p: unknown[]) => off.push(p) }), messengers: { telegram: { api: async () => api }, slack: { api: async () => api } } } as unknown as HubContext;
+  const api = {
+    post: async (_: string, text: string) => {
+      if (problem) throw problem;
+      posted.push(text);
+      return '1';
+    },
+  };
+  const ctx = {
+    remote: () => store,
+    changed: () => {},
+    inbox: () => ({ setActive: (...p: unknown[]) => off.push(p) }),
+    messengers: { telegram: { api: async () => api }, slack: { api: async () => api } },
+  } as unknown as HubContext;
   const h = remoteHandlers(ctx, async () => access);
   assert.deepEqual(await h['remote.read'](), { screenshots: false });
   await assert.rejects(async () => h['remote.start']({ place: { ...PLACE, person: '' }, off: [] }), /choose your chat/);
@@ -935,7 +1039,19 @@ test('a chat that is used from the remote chat asks its questions there at once,
 test('desk: when the chat asked something, a plain “2” or “yes” is the answer, also in a turn that began in VS Code', async () => {
   const s = desk();
   s.c.busy = s.c.waitingForAnswer = true;
-  s.c.openAsk = { kind: 'question', id: 4, number: 1, total: 1, question: 'Use a workflow?', header: '', multiSelect: false, options: [{ label: 'Use /build', description: '' }, { label: 'Go on without', description: '' }] };
+  s.c.openAsk = {
+    kind: 'question',
+    id: 4,
+    number: 1,
+    total: 1,
+    question: 'Use a workflow?',
+    header: '',
+    multiSelect: false,
+    options: [
+      { label: 'Use /build', description: '' },
+      { label: 'Go on without', description: '' },
+    ],
+  };
   await s.receive({ kind: 'say', chat: s.id(), text: '2', from: FROM });
   assert.deepEqual([s.c.answers, s.c.sent], [['Go on without'], []]);
   s.c.answer('Done.');
@@ -947,7 +1063,19 @@ test('desk: a spoken answer only counts after a yes, however that comes', async 
   const s = desk();
   const ask = (id: number) => {
     s.c.busy = s.c.waitingForAnswer = true;
-    s.c.openAsk = { kind: 'question', id, number: 1, total: 1, question: 'Which?', header: '', multiSelect: false, options: [{ label: 'Red', description: '' }, { label: 'Blue', description: '' }] };
+    s.c.openAsk = {
+      kind: 'question',
+      id,
+      number: 1,
+      total: 1,
+      question: 'Which?',
+      header: '',
+      multiSelect: false,
+      options: [
+        { label: 'Red', description: '' },
+        { label: 'Blue', description: '' },
+      ],
+    };
   };
   const say = (text: string, spoken = false) => s.receive({ kind: 'say', chat: s.id(), text, from: FROM, spoken });
   ask(4);
@@ -982,7 +1110,10 @@ test('desk: a long question to an assistant holds up nothing else', async () => 
   let done = () => {};
   s.o.asking = new Promise((r) => (done = r));
   const letter = (id: string, l: Letter) => ({ id, window: 'w1', letter: l, state: 'sent' as const, at: 0 });
-  s.ledger.change((l) => ({ ...l, letters: [letter('a', { kind: 'ask', assistant: 'scout', text: 'how?', from: FROM, author: 'you' }), letter('b', { kind: 'say', chat: s.id(), text: 'go on', from: FROM })] }));
+  s.ledger.change((l) => ({
+    ...l,
+    letters: [letter('a', { kind: 'ask', assistant: 'scout', text: 'how?', from: FROM, author: 'you' }), letter('b', { kind: 'say', chat: s.id(), text: 'go on', from: FROM })],
+  }));
   s.d.collect();
   await tick(5);
   assert.deepEqual([s.c.sent, s.posts], [['go on'], []]);
@@ -1040,7 +1171,7 @@ test('ledger: of two windows that change it at once both changes count, and a br
   const [a, b] = [new LedgerFile(dir), new LedgerFile(dir)];
   let raced = false;
   a.change((l) => {
-    if (!raced) (raced = true), b.change((x) => ({ ...x, done: [...x.done, 'b'] }));
+    if (!raced) ((raced = true), b.change((x) => ({ ...x, done: [...x.done, 'b'] })));
     return { ...l, done: [...l.done, 'a'] };
   });
   assert.deepEqual(a.read().done, ['b', 'a']);
@@ -1076,7 +1207,11 @@ test('review: two routers at once, as when a slow poll outlasted a heartbeat, ty
   await b.tick();
   gate();
   await first;
-  assert.deepEqual(file.read().letters.map((x) => (x.letter as any).text), ['one', 'two', 'three'], 'the second router finds them done');
+  assert.deepEqual(
+    file.read().letters.map((x) => (x.letter as any).text),
+    ['one', 'two', 'three'],
+    'the second router finds them done',
+  );
 });
 
 test('review: a router that lost its lease while it read stops before the next message', async (t) => {
@@ -1086,7 +1221,11 @@ test('review: a router that lost its lease while it read stops before the next m
   const file = new LedgerFile(dir);
   const r = new RemoteRouter(file, {
     place: () => PLACE,
-    messenger: async () => ({ read: async () => ({ messages: ['/use 1', 'one', 'two'].map((text, i) => ({ id: String(i + 1), text, author: 'Kim', authorId: '13', trusted: true, url: '', at: '' })) }), post: async () => ((owner = false), 'x'), postPicture: async () => {} }),
+    messenger: async () => ({
+      read: async () => ({ messages: ['/use 1', 'one', 'two'].map((text, i) => ({ id: String(i + 1), text, author: 'Kim', authorId: '13', trusted: true, url: '', at: '' })) }),
+      post: async () => ((owner = false), 'x'),
+      postPicture: async () => {},
+    }),
     windows: () => windows,
     status: async () => ({ text: '' }),
     mac: 'M',
@@ -1103,7 +1242,11 @@ test('review: in the remote chat a Telegram reply to the agent’s answer goes t
   const r = routing(t, windows);
   await r.write('/use 1');
   await r.write('and also the docs', { replyTo: '41' });
-  assert.deepEqual(r.sent.map((x) => x.letter.kind), ['say'], 'a reply to its answer');
+  assert.deepEqual(
+    r.sent.map((x) => x.letter.kind),
+    ['say'],
+    'a reply to its answer',
+  );
   await r.write('Blue', { replyTo: '40' });
   assert.equal(r.sent.length, 1, 'the reply to the question is for the run that asked');
   await r.write('who wrote this?', { authorId: undefined });
@@ -1124,13 +1267,28 @@ test('re-review: a reply to an answered question, an old notice or the first par
   assert.equal(r.posted.at(-1), 'That question is not waiting any more, so it did not go into the chat. /waiting lists what waits now.');
   // A reply to the chat's own answer still goes to it.
   await r.write('and the docs', { replyTo: '41', replyToLine: '[antiphon · Fix the tests]' });
-  assert.deepEqual(r.sent.map((x) => x.letter.kind), ['say']);
+  assert.deepEqual(
+    r.sent.map((x) => x.letter.kind),
+    ['say'],
+  );
 });
 
 test('re-review: Telegram tells the first line of the bot message a reply is to', async () => {
   const KIM = { id: 13, first_name: 'Kim', is_bot: false };
   const CHAT = { id: 13, type: 'private', first_name: 'Kim' };
-  const updates = [{ update_id: 1, message: { message_id: 50, date: 2_000_000_000, from: KIM, chat: CHAT, text: 'yes', reply_to_message: { message_id: 49, from: { id: 123456, is_bot: true }, text: '[antiphon · /build · 9f9f0000]\n\nShall I go on?' } } }];
+  const updates = [
+    {
+      update_id: 1,
+      message: {
+        message_id: 50,
+        date: 2_000_000_000,
+        from: KIM,
+        chat: CHAT,
+        text: 'yes',
+        reply_to_message: { message_id: 49, from: { id: 123456, is_bot: true }, text: '[antiphon · /build · 9f9f0000]\n\nShall I go on?' },
+      },
+    },
+  ];
   const get = (async (url: string) => {
     const method = url.split('/').at(-1)!;
     const result = method === 'getUpdates' ? updates : method === 'getMe' ? { id: 123456, is_bot: true, username: 'my_bot' } : KIM;
@@ -1145,7 +1303,9 @@ test('re-review: Telegram tells the first line of the bot message a reply is to'
 test('review: Telegram gives replies to the bot to the remote chat only when asked, with what they reply to', async () => {
   const KIM = { id: 13, first_name: 'Kim', is_bot: false };
   const CHAT = { id: 13, type: 'private', first_name: 'Kim' };
-  const updates = [{ update_id: 1, message: { message_id: 50, date: 2_000_000_000, from: KIM, chat: CHAT, text: 'more please', reply_to_message: { message_id: 49, from: { id: 123456, is_bot: true } } } }];
+  const updates = [
+    { update_id: 1, message: { message_id: 50, date: 2_000_000_000, from: KIM, chat: CHAT, text: 'more please', reply_to_message: { message_id: 49, from: { id: 123456, is_bot: true } } } },
+  ];
   const get = (async (url: string) => {
     const method = url.split('/').at(-1)!;
     const result = method === 'getUpdates' ? updates : method === 'getMe' ? { id: 123456, is_bot: true, username: 'my_bot' } : KIM;

@@ -39,9 +39,7 @@ export function helperChoices(chosen?: AgentId): [id: string, name: string][] {
 export const signedInAgents = (): AgentId[] => signedIn;
 
 export const byHint = (by: AgentId): string =>
-  signedIn.includes(by)
-    ? `Works with your ${HELPER_AGENTS[by]} account, whoever leads the workflow.`
-    : `You are not signed in to ${HELPER_AGENTS[by]}. Sign in under Accounts, or choose another one.`;
+  signedIn.includes(by) ? `Works with your ${HELPER_AGENTS[by]} account, whoever leads the workflow.` : `You are not signed in to ${HELPER_AGENTS[by]}. Sign in under Accounts, or choose another one.`;
 
 /** Such as "Copilot · gpt-6-luna". */
 export const nameOf = (by: AgentId, model: string): string => [HELPER_AGENTS[by], model].filter(Boolean).join(' · ');

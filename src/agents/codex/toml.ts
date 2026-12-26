@@ -10,19 +10,30 @@ const TOML = /([\w-]+)[ \t]*=[ \t]*(?:"""\n?([\s\S]*?(?:[^\\]|\\\\))??"""|'''\n?
 
 export function toToml(f: Frontmatter): string {
   const get = (key: string) => getText(f, key);
-  return tomlOf({ name: get('name') ?? '', description: get('description') ?? '', model: get(RUNS_WITH.model), effort: get(RUNS_WITH.effort), prompt: f.body.trimEnd(), rest: f.entries.flatMap((e) => (e.key && !NATIVE.includes(e.key) ? e.lines : [])).join('\n') });
+  return tomlOf({
+    name: get('name') ?? '',
+    description: get('description') ?? '',
+    model: get(RUNS_WITH.model),
+    effort: get(RUNS_WITH.effort),
+    prompt: f.body.trimEnd(),
+    rest: f.entries.flatMap((e) => (e.key && !NATIVE.includes(e.key) ? e.lines : [])).join('\n'),
+  });
 }
 
 export function tomlOf(a: { name: string; description: string; model?: string; effort?: string; prompt: string; rest?: string }): string {
-  return [
-    // It knows no other settings, so they are in a comment.
-    a.rest && REST + JSON.stringify(a.rest),
-    `name = ${quoted(a.name)}`,
-    `description = ${quoted(a.description)}`,
-    a.model && `model = ${quoted(a.model)}`,
-    a.effort && `model_reasoning_effort = ${quoted(a.effort)}`,
-    `developer_instructions = """\n${clean(a.prompt).replace(/\\/g, '\\\\').replace(/"""/g, '""\\"')}\n"""`,
-  ].filter(Boolean).join('\n') + '\n';
+  return (
+    [
+      // It knows no other settings, so they are in a comment.
+      a.rest && REST + JSON.stringify(a.rest),
+      `name = ${quoted(a.name)}`,
+      `description = ${quoted(a.description)}`,
+      a.model && `model = ${quoted(a.model)}`,
+      a.effort && `model_reasoning_effort = ${quoted(a.effort)}`,
+      `developer_instructions = """\n${clean(a.prompt).replace(/\\/g, '\\\\').replace(/"""/g, '""\\"')}\n"""`,
+    ]
+      .filter(Boolean)
+      .join('\n') + '\n'
+  );
 }
 const clean = (s: string) => s.replace(/\r\n?/g, '\n').replace(/[\0-\x08\x0b-\x1f\x7f]/g, '');
 const quoted = (s: string) => JSON.stringify(clean(s));
@@ -45,7 +56,7 @@ export function fromToml(raw: string, stem: string): { file: Frontmatter; locked
     }
     const m = TOML.exec(text);
     if (!m) break;
-    found[m[1]] = m[2] !== undefined ? plain(m[2]) : m[3] ?? (m[4] !== undefined ? plain(m[4]) : m[5]) ?? '';
+    found[m[1]] = m[2] !== undefined ? plain(m[2]) : (m[3] ?? (m[4] !== undefined ? plain(m[4]) : m[5]) ?? '');
     at = TOML.lastIndex;
   }
   const known = ['name', 'description', 'model', 'model_reasoning_effort', 'developer_instructions'];

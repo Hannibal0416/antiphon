@@ -42,7 +42,13 @@ async function load(): Promise<void> {
   const n = ++last;
   try {
     const [inbox, runs, workflows, agents, assistants, { look: chosen }, signedIn] = await Promise.all([
-      call('inbox.list'), call('runs.list'), call('workflows.list'), call('agents.list'), call('assistants.list'), call('preferences.read'), call('accounts.signedIn'),
+      call('inbox.list'),
+      call('runs.list'),
+      call('workflows.list'),
+      call('agents.list'),
+      call('assistants.list'),
+      call('preferences.read'),
+      call('accounts.signedIn'),
     ]);
     if (n !== last || root.hidden) return;
     data = { inbox, waiting: inbox.events.filter(waiting).length, runs, workflows: workflows.workflows, agents: agents.agents, assistants };

@@ -176,6 +176,10 @@ test('a reload in the middle: the same conversation goes on, and a message that 
   (one as any).leaseTick();
   await round(8);
   assert.ok(p.posts.some((x) => x.startsWith('VS Code was closed or reloaded before I could post an answer to “write the changelog”')));
-  assert.deepEqual(again.map((x) => [x.title, x.c.savedSessionId, x.c.sent]), [['Docs', 's-docs', ['and the readme']]], 'the same conversation, opened again in the new window');
+  assert.deepEqual(
+    again.map((x) => [x.title, x.c.savedSessionId, x.c.sent]),
+    [['Docs', 's-docs', ['and the readme']]],
+    'the same conversation, opened again in the new window',
+  );
   assert.equal(p.posts.at(-1), '[web · Docs]\n\nDone: and the readme');
 });

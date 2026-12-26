@@ -100,7 +100,10 @@ export function readWorkflow(file: string, source: Source): SavedWorkflow | unde
 
 function namesIn(dir: string): string[] {
   try {
-    return fs.readdirSync(dir).filter((n) => n.endsWith('.md') && !n.startsWith('.')).sort();
+    return fs
+      .readdirSync(dir)
+      .filter((n) => n.endsWith('.md') && !n.startsWith('.'))
+      .sort();
   } catch {
     return [];
   }

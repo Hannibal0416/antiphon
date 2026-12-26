@@ -57,8 +57,11 @@ export function limitField(at: number | undefined, picked: (at: number | undefin
   if (now && !offered.includes(now)) offered.push(now); // from its file
   const options = offered.sort((a, b) => a - b).map((n): [string, string] => [String(n), tokens(n) + (n === COMPACT_AT ? ' (usual)' : '')]);
   const control = select('compactAt', [...options, ['0', 'Claude decides']], String(now), (v) => picked(Number(v) === COMPACT_AT ? undefined : Number(v)));
-  return field('Summarize the conversation at', control,
-    'Every step costs again what is in the conversation, so a small one saves tokens. Claude Code begins about 30,000 before the limit. It counts for the team lead and for each sub-agent, and only when Claude leads. For a lower limit of one sub-agent, open it and use Add… under More settings.');
+  return field(
+    'Summarize the conversation at',
+    control,
+    'Every step costs again what is in the conversation, so a small one saves tokens. Claude Code begins about 30,000 before the limit. It counts for the team lead and for each sub-agent, and only when Claude leads. For a lower limit of one sub-agent, open it and use Add… under More settings.',
+  );
 }
 
 /** The same in words, where it can't be changed. */
@@ -83,7 +86,12 @@ export function byField(key: string, by: AgentId | undefined, file: RunsWith | u
   const others = helperChoices(by);
   if (!others.length) return [];
   const own = file ? `As in its file (${HELPER_AGENTS[file.agent]})` : 'The team lead’s own';
-  return [field('Runs with', select(key, [['', own], ...others], by ?? '', (v) => picked((v || undefined) as AgentId | undefined)))];
+  return [
+    field(
+      'Runs with',
+      select(key, [['', own], ...others], by ?? '', (v) => picked((v || undefined) as AgentId | undefined)),
+    ),
+  ];
 }
 
 /** The model and effort of a member that works with another agent. */
@@ -100,7 +108,13 @@ export function byNote(m: Member, file: RunsWith | undefined): HTMLElement[] {
   if (m.by) return [make('p', 'hint byHint', byHint(m.by))];
   if (!file) return [];
   const name = nameOf(file.agent, file.model);
-  return [make('p', 'hint byHint', m.model ? `Its file says ${name}, but with a Claude model chosen here, Claude does it.` : `Its file says ${name}. Choose a Claude model here to have Claude do it instead. ${byHint(file.agent)}`)];
+  return [
+    make(
+      'p',
+      'hint byHint',
+      m.model ? `Its file says ${name}, but with a Claude model chosen here, Claude does it.` : `Its file says ${name}. Choose a Claude model here to have Claude do it instead. ${byHint(file.agent)}`,
+    ),
+  ];
 }
 
 export function option(value: string, label: string): HTMLOptionElement {

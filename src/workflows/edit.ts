@@ -25,7 +25,9 @@ export const LEAST_COMPACT_AT = 100_000;
 
 /** Commands of Claude Code itself; a file with such a name would not be reached. */
 export const TAKEN = new Set(
-  'add-dir agents btw bug clear compact config context cost doctor exit export fast help hooks ide init insights login logout loop mcp memory model permissions plan plugin quit rename resume review rewind sandbox security-review simplify skills stats status statusline tasks theme usage vim'.split(' '),
+  'add-dir agents btw bug clear compact config context cost doctor exit export fast help hooks ide init insights login logout loop mcp memory model permissions plan plugin quit rename resume review rewind sandbox security-review simplify skills stats status statusline tasks theme usage vim'.split(
+    ' ',
+  ),
 );
 
 export const newMember = (agent: string, task = ''): Member => ({ agent, model: '', effort: '', task });

@@ -24,7 +24,10 @@ export function changes(env: NodeJS.ProcessEnv): Record<string, string | null> {
 
 function onPath(file: string, env: NodeJS.ProcessEnv): string {
   if (file.includes('/')) return file;
-  const found = (env.PATH ?? '').split(':').map((dir) => path.join(dir, file)).find((f) => fs.existsSync(f));
+  const found = (env.PATH ?? '')
+    .split(':')
+    .map((dir) => path.join(dir, file))
+    .find((f) => fs.existsSync(f));
   if (!found) throw new Error(`${file} is not installed`);
   return found;
 }

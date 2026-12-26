@@ -28,7 +28,10 @@ export const copilotSubagents: SubagentRules = {
     const status = /, status: (\w+)/.exec(result.split('\n')[0])?.[1];
     if (!status || status === 'running' || /\n\s*No turns starting at/.test(result)) return undefined;
     // From the second turn on, what it was asked stands before its answer.
-    const report = result.split(/\n\[Turn \d+\]\n/).pop()!.replace(/^\[Message\]\n[^]*?\n\[Response\]\n/, '');
+    const report = result
+      .split(/\n\[Turn \d+\]\n/)
+      .pop()!
+      .replace(/^\[Message\]\n[^]*?\n\[Response\]\n/, '');
     return { id: rawInput.agent_id, failed: status === 'failed', report };
   },
 };

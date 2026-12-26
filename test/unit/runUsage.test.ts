@@ -17,7 +17,14 @@ function track(t: TestContext) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-'));
   t.after(() => fs.rmSync(dir, { recursive: true }));
   const saved: Run[] = [];
-  const tracker = new WorkTracker({ board: () => undefined, folder: () => dir, info: () => {}, pause: 5, lead: () => ({ agent: 'claude', session: 's' }), save: (r) => saved.push(structuredClone(r)) });
+  const tracker = new WorkTracker({
+    board: () => undefined,
+    folder: () => dir,
+    info: () => {},
+    pause: 5,
+    lead: () => ({ agent: 'claude', session: 's' }),
+    save: (r) => saved.push(structuredClone(r)),
+  });
   const tasks: TaskInfo[] = [];
   return {
     tracker,

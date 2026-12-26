@@ -176,7 +176,11 @@ test('a changed note takes the place of the old one', async (t) => {
   store.save(undefined, SCOUT);
   store.saveMemory('scout', '- 2026-12-24: Kim owns billing', '');
   let changes = 0;
-  const h = assistantsHandlers({ cwd: () => dir, changed: () => changes++, askAssistant: async () => ({ text: 'Noted.', remember: ['Kim owns billing and tax'], forget: ['2026-12-24: Kim owns billing', 'never there'] }) } as unknown as HubContext);
+  const h = assistantsHandlers({
+    cwd: () => dir,
+    changed: () => changes++,
+    askAssistant: async () => ({ text: 'Noted.', remember: ['Kim owns billing and tax'], forget: ['2026-12-24: Kim owns billing', 'never there'] }),
+  } as unknown as HubContext);
   assert.deepEqual(await h['assistants.ask']({ name: 'scout', question: 'Kim has tax too' }), { text: 'Noted.', remember: ['Kim owns billing and tax'], forget: ['2026-12-24: Kim owns billing'] });
   assert.match(store.get('scout').memory, /^- \d{4}-\d\d-\d\d: Kim owns billing and tax$/);
   assert.equal(changes, 1);
@@ -184,15 +188,22 @@ test('a changed note takes the place of the old one', async (t) => {
 
 test('it may only look, uses its own model, and leaves no conversation behind', async () => {
   const seen: any = { deleted: [] };
-  const agentThat = (reply: (s: EventEmitter) => void) => ({
-    name: 'Copilot',
-    session: (options: any) => {
-      seen.options = options;
-      const s: any = Object.assign(new EventEmitter(), { sessionId: 's1', start: async () => {}, setModel: async (m: string) => (seen.model = m), send: () => setImmediate(() => reply(s)), closeAndWait: async () => (seen.closed = true) });
-      return s;
-    },
-    saved: () => ({ delete: async (id: string) => seen.deleted.push(id) }),
-  }) as unknown as CodingAgent;
+  const agentThat = (reply: (s: EventEmitter) => void) =>
+    ({
+      name: 'Copilot',
+      session: (options: any) => {
+        seen.options = options;
+        const s: any = Object.assign(new EventEmitter(), {
+          sessionId: 's1',
+          start: async () => {},
+          setModel: async (m: string) => (seen.model = m),
+          send: () => setImmediate(() => reply(s)),
+          closeAndWait: async () => (seen.closed = true),
+        });
+        return s;
+      },
+      saved: () => ({ delete: async (id: string) => seen.deleted.push(id) }),
+    }) as unknown as CodingAgent;
   const a = { ...SCOUT, file: '', memory: '' };
   const ask = (reply: (s: EventEmitter) => void, wait?: number, signal?: AbortSignal) => askAssistant(agentThat(reply), a, { text: 'Q' }, readConfig('copilot'), '/p', { wait, signal });
   const answer = await ask((s) => {
@@ -205,25 +216,45 @@ test('it may only look, uses its own model, and leaves no conversation behind', 
   const { cwd, permissionMode, onlyFiles, helper } = seen.options;
   assert.deepEqual([cwd, permissionMode, onlyFiles, helper, seen.model, seen.closed, seen.deleted], ['/p', 'readOnly', true, true, 'gpt-6-luna', true, ['s1']]);
   assert.deepEqual(await seen.options.askPermission(), { answer: 'no' });
-  await assert.rejects(ask((s) => s.emit('turnEnd', {})), /gave no answer/);
-  await assert.rejects(ask((s) => s.emit('turnEnd', { error: 'limit reached' })), /limit reached/);
-  await assert.rejects(ask(() => {}, 20), /didn't answer/);
+  await assert.rejects(
+    ask((s) => s.emit('turnEnd', {})),
+    /gave no answer/,
+  );
+  await assert.rejects(
+    ask((s) => s.emit('turnEnd', { error: 'limit reached' })),
+    /limit reached/,
+  );
+  await assert.rejects(
+    ask(() => {}, 20),
+    /didn't answer/,
+  );
   const stop = new AbortController();
   seen.closed = false;
-  await assert.rejects(ask(() => stop.abort(), undefined, stop.signal), /the user stopped it/);
+  await assert.rejects(
+    ask(() => stop.abort(), undefined, stop.signal),
+    /the user stopped it/,
+  );
   assert.equal(seen.closed, true);
   seen.closed = false;
-  await assert.rejects(ask(() => assert.fail('nothing is sent'), undefined, AbortSignal.abort()), /the user stopped it/);
+  await assert.rejects(
+    ask(() => assert.fail('nothing is sent'), undefined, AbortSignal.abort()),
+    /the user stopped it/,
+  );
 });
 
 test('the Assistants page makes one, asks it and shows what it remembers', async (t) => {
   let all: Assistant[] = [];
   let answer = (_: unknown) => {};
   const p = await openHub('assistants', {
-    'assistants.ready': () => [], 'assistants.list': () => all, 'accounts.signedIn': () => ['claude', 'copilot'], 'accounts.models': () => [{ value: 'gpt-6-luna', label: 'Luna', description: '', efforts: [] }],
+    'assistants.ready': () => [],
+    'assistants.list': () => all,
+    'accounts.signedIn': () => ['claude', 'copilot'],
+    'accounts.models': () => [{ value: 'gpt-6-luna', label: 'Luna', description: '', efforts: [] }],
     'assistants.save': ({ settings }) => void (all = [{ ...settings, file: '/x', memory: '- 2026-12-24: Kim owns billing' }]),
     'assistants.ask': () => new Promise<any>((r) => (answer = r)),
-    'assistants.saveMemory': () => {}, 'assistants.delete': () => void (all = []), 'hub.confirm': () => true,
+    'assistants.saveMemory': () => {},
+    'assistants.delete': () => void (all = []),
+    'hub.confirm': () => true,
   });
   t.after(() => {
     assert.deepEqual(p.errors, []);
@@ -281,8 +312,11 @@ test('the Assistants page shows what comes in before it is imported', async (t) 
   let chosen: typeof packed | undefined;
   let taken = true;
   const p = await openHub('assistants', {
-    'assistants.ready': () => [], 'assistants.list': () => all, 'accounts.signedIn': () => ['claude'],
-    'assistants.export': () => true, 'assistants.readPackage': () => chosen,
+    'assistants.ready': () => [],
+    'assistants.list': () => all,
+    'accounts.signedIn': () => ['claude'],
+    'assistants.export': () => true,
+    'assistants.readPackage': () => chosen,
     'assistants.import': ({ name }) => {
       if (taken) throw new Error('there already is one with this name');
       all = [...all, { ...packed, name, file: '/y', memory: '' }];
@@ -317,7 +351,10 @@ test('the Assistants page shows what comes in before it is imported', async (t) 
   await p.settle(10);
   await click('import.memory');
   await click('import.run');
-  assert.deepEqual(did('assistants.import'), [{ name: 'guide', memory: false }, { name: 'guide', memory: true }]);
+  assert.deepEqual(did('assistants.import'), [
+    { name: 'guide', memory: false },
+    { name: 'guide', memory: true },
+  ]);
   assert.equal(p.text('.head h2'), 'guide');
   p.button('New assistant').click();
   assert.equal(p.$('[data-key="name."]').value, 'draft', 'what was typed is still there');
@@ -330,9 +367,12 @@ test('ready-made assistants are offered until they are added', async (t) => {
   const guide = { ...SCOUT, name: 'guide', description: 'Shows you around', agent: '' as const, model: '', instructions: 'Start with the README.', memory: '', seesRuns: true };
   let all: Assistant[] = [];
   const p = await openHub('assistants', {
-    'assistants.list': () => all, 'accounts.signedIn': () => ['claude'], 'assistants.ready': () => [guide, { ...guide, name: 'keeper' }],
+    'assistants.list': () => all,
+    'accounts.signedIn': () => ['claude'],
+    'assistants.ready': () => [guide, { ...guide, name: 'keeper' }],
     'assistants.addReady': ({ id }) => void (all = [{ ...guide, name: id, file: '/x' }]),
-    'assistants.delete': () => void (all = []), 'hub.confirm': () => true,
+    'assistants.delete': () => void (all = []),
+    'hub.confirm': () => true,
   });
   t.after(() => {
     assert.deepEqual(p.errors, []);
@@ -352,7 +392,10 @@ test('ready-made assistants are offered until they are added', async (t) => {
   await p.settle(10);
   assert.equal(p.text('.head h2'), 'guide', 'it stays open');
   await click('add.guide');
-  assert.deepEqual(p.calls.filter((c) => c.name === 'assistants.addReady').map((c) => c.args[0]), [{ id: 'guide' }]);
+  assert.deepEqual(
+    p.calls.filter((c) => c.name === 'assistants.addReady').map((c) => c.args[0]),
+    [{ id: 'guide' }],
+  );
   assert.ok(p.$('[data-key="question.guide"]'), 'it can be asked at once');
   assert.deepEqual(names(), ['guide', 'keeper']);
   await click('delete.guide');
@@ -366,9 +409,13 @@ test('an assistant gets a channel from its own form', async (t) => {
   let slack: string | undefined;
   let connectors = [connector];
   const p = await openHub('assistants', {
-    'assistants.ready': () => [], 'assistants.list': () => [scout, { ...scout, name: 'other' }], 'accounts.signedIn': () => [], 'runs.places': () => ({ copy: false }) as never,
+    'assistants.ready': () => [],
+    'assistants.list': () => [scout, { ...scout, name: 'other' }],
+    'accounts.signedIn': () => [],
+    'runs.places': () => ({ copy: false }) as never,
     'inbox.list': () => ({ connectors, events: [], workflows: [], assistants: ['scout', 'other'], repo: '', connected: { slack } }),
-    'messengers.connect': () => void (slack = 'Acme'), 'messengers.channels': () => [{ id: 'C2', name: 'questions' }],
+    'messengers.connect': () => void (slack = 'Acme'),
+    'messengers.channels': () => [{ id: 'C2', name: 'questions' }],
     'inbox.saveConnector': ({ settings }) => void (connectors = [...connectors, { ...connector, ...(settings as typeof connector), id: 'c2' }]),
   });
   t.after(() => {
@@ -393,7 +440,10 @@ test('an assistant gets a channel from its own form', async (t) => {
   assert.match(p.text('.page-connectors .detail'), /A channel for other.*Each message there is a question/);
   assert.equal(p.$('[data-key="form.channel"]').value, 'C2', 'the only one is chosen');
   await click('form.save');
-  assert.deepEqual(p.calls.filter((c) => c.name === 'inbox.saveConnector').map((c) => c.args[0].settings), [{ kind: 'slack', channel: 'C2', name: 'questions', word: '', assistant: 'other', every: 1 }]);
+  assert.deepEqual(
+    p.calls.filter((c) => c.name === 'inbox.saveConnector').map((c) => c.args[0].settings),
+    [{ kind: 'slack', channel: 'C2', name: 'questions', word: '', assistant: 'other', every: 1 }],
+  );
   p.post({ type: 'changed', topic: 'inbox' });
   p.$('[data-tab="assistants"]').click();
   await p.settle(20);
@@ -420,7 +470,8 @@ test('only an assistant that manages runs can have something done with them, and
   assert.deepEqual(readAnswer(said), { text: 'I have it resumed.', remember: [], orders: [{ do: 'resume', run: '1a2b3c4d' }] });
   assert.ok(readAnswer('```antiphon-runs\nresume 1a2b3c4d\n```').text);
   const agent = {
-    name: 'X', saved: () => ({}),
+    name: 'X',
+    saved: () => ({}),
     session: () => {
       const s: any = Object.assign(new EventEmitter(), { start: async () => {}, setModel: async () => {}, closeAndWait: async () => {}, send: () => (s.emit('text', said), s.emit('turnEnd', {})) });
       return s;

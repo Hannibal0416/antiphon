@@ -382,7 +382,8 @@ export class FailureNotices {
       return this.decide(run, current, true, 'reply', place, named.found);
     }
     const said = normalize(text);
-    if (confirmed || (!early && CONFIRMS.has(said))) return early ? this.replyPost(run, place, notice, earlyHint(run, this.other(run)), { heard: undefined }, early) : this.decide(run, notice, true, 'reply', place);
+    if (confirmed || (!early && CONFIRMS.has(said)))
+      return early ? this.replyPost(run, place, notice, earlyHint(run, this.other(run)), { heard: undefined }, early) : this.decide(run, notice, true, 'reply', place);
     if (DENIES.has(said)) return this.decide(run, notice, false, 'reply', place);
     return this.replyPost(run, place, notice, early ? earlyHint(run, this.other(run)) : ASK_AGAIN, { heard: undefined }, early);
   }
@@ -656,9 +657,7 @@ function when(ms: number): string {
 
 function failureText(run: Run, failure: Failure, other?: string): string {
   const ending =
-    failure.kind === 'limit' && failure.resetsAt
-      ? `It resets on ${when(failure.resetsAt)}. I will ask you then whether to continue.`
-      : 'Open Runs in VS Code to read more and to resume it.';
+    failure.kind === 'limit' && failure.resetsAt ? `It resets on ${when(failure.resetsAt)}. I will ask you then whether to continue.` : 'Open Runs in VS Code to read more and to resume it.';
   // Most limits are of one model, so another one of the same agent can go on with the same conversation at once.
   const now = failure.kind === 'limit' ? `\n\n${withAnother(run, other)}` : '';
   return `${labelOf(run.workflow, run)}\n\n${REASONS[failure.kind]}\n\n${ending}${now}`;
@@ -700,6 +699,15 @@ function byId(run: Run, what: string): string {
 
 /** A voice message says the workflow and title in place of the label, without the slash, and a full stop ends that line. */
 const aloudOf = (text: string, workflow?: string): string => {
-  const said = workflow ? text.replace(/^\[[^\]\n]*\]/, (label) => label.slice(1, -1).split(' · ').find((p) => p.startsWith(workflow)) ?? '') : text;
+  const said = workflow
+    ? text.replace(
+        /^\[[^\]\n]*\]/,
+        (label) =>
+          label
+            .slice(1, -1)
+            .split(' · ')
+            .find((p) => p.startsWith(workflow)) ?? '',
+      )
+    : text;
   return said.replace(/^\//, '').replace('\n', '.\n');
 };

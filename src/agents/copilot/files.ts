@@ -61,5 +61,5 @@ export const copilotFiles: CopyFiles = {
     }),
   }),
   hooks,
-  howToWrite: `It is a custom agent of GitHub Copilot: one Markdown file. ${onlyThese('optionally tools (separated by commas, from Read, Grep, Glob, Edit, Write, Bash; leave it out for all tools); and model, only if the user names one of Copilot\'s models')}`,
+  howToWrite: `It is a custom agent of GitHub Copilot: one Markdown file. ${onlyThese("optionally tools (separated by commas, from Read, Grep, Glob, Edit, Write, Bash; leave it out for all tools); and model, only if the user names one of Copilot's models")}`,
 };

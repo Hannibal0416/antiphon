@@ -57,13 +57,16 @@ export function viewOf(saved: SavedWorkflow, agents: AgentInfo[] | undefined): W
         const about = s.repeat && to >= 0 ? `Or back to ${to + 1}` : s.kind === 'approval' ? 'Waits for you' : n > 1 ? `${n} at once` : '1 agent';
         return {
           node: { key: `step.${i}`, name: `${i + 1}. ${s.title.trim() || (s.kind === 'approval' ? 'You approve' : 'Step')}`, about, more: back(s), state: 'ready' },
-          agents: s.kind === 'approval' ? [] : s.members.map((m, k) => {
-            const key = `${i}.${k}`;
-            const file = agents?.find((a) => a.ref === m.agent)?.file;
-            if (file) files.set(key, file);
-            const own = model(m);
-            return { key, name: short(m.agent), about: m.by ? nameOf(m.by, m.model) : own === SAME ? "Lead's model" : own, more: m.task.trim(), state: 'ready', opens: !!file };
-          }),
+          agents:
+            s.kind === 'approval'
+              ? []
+              : s.members.map((m, k) => {
+                  const key = `${i}.${k}`;
+                  const file = agents?.find((a) => a.ref === m.agent)?.file;
+                  if (file) files.set(key, file);
+                  const own = model(m);
+                  return { key, name: short(m.agent), about: m.by ? nameOf(m.by, m.model) : own === SAME ? "Lead's model" : own, more: m.task.trim(), state: 'ready', opens: !!file };
+                }),
         };
       }),
     },
@@ -101,15 +104,15 @@ export function teamViewOf(t: TeamSettings): WorkflowView {
     steps: {
       key: 'openspec-team',
       lead: { key: 'lead', name: 'Team lead', about: 'Talks to you', state: 'ready' },
-      steps: ([
-        ['Write the spec', 'V'], ['Review it', 'Trish'], ['You approve'], ['Plan the tasks', 'Nico'], ['Build and review', 'Nero', 'Vergil'], ['Test and fix', 'Lady', 'Nero'],
-      ] as const).map(([title, ...who], i) => ({
-        node: { key: `step.${i}`, name: `${i + 1}. ${title}`, about: who.length ? '' : 'Waits for you', state: 'ready' },
-        agents: who.map((name, k) => {
-          const r = ROLES.find((x) => x.who === name)!;
-          return { key: `${i}.${k}`, name, about: capital(value('models', r.id, r.model)), more: r.does, state: 'ready' };
+      steps: ([['Write the spec', 'V'], ['Review it', 'Trish'], ['You approve'], ['Plan the tasks', 'Nico'], ['Build and review', 'Nero', 'Vergil'], ['Test and fix', 'Lady', 'Nero']] as const).map(
+        ([title, ...who], i) => ({
+          node: { key: `step.${i}`, name: `${i + 1}. ${title}`, about: who.length ? '' : 'Waits for you', state: 'ready' },
+          agents: who.map((name, k) => {
+            const r = ROLES.find((x) => x.who === name)!;
+            return { key: `${i}.${k}`, name, about: capital(value('models', r.id, r.model)), more: r.does, state: 'ready' };
+          }),
         }),
-      })),
+      ),
     },
     rows: [
       { who: 'Team lead', does: 'Talks to you and hands out the work', model: SAME, effort: SAME },

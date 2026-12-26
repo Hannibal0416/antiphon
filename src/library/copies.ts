@@ -60,7 +60,10 @@ const cellOf = ({ reads, plan }: Item, id: AgentId) => (reads(id) ? { state: 're
 export function makeCopies(places: CopyPlaces, wanted: CopyItem[]): string[] {
   const problems: string[] = [];
   const all = items(places);
-  const hooks = hookCopies(places, [...new Set(wanted.map((w) => w.to))].filter((id): id is Other => id !== 'claude'));
+  const hooks = hookCopies(
+    places,
+    [...new Set(wanted.map((w) => w.to))].filter((id): id is Other => id !== 'claude'),
+  );
   for (const w of wanted) {
     try {
       if (w.kind === 'hook') {
@@ -72,7 +75,7 @@ export function makeCopies(places: CopyPlaces, wanted: CopyItem[]): string[] {
       const { state } = stateOf(plan, w.to);
       // Several agents can read the same copy, which was just made for one of them.
       if (reads(w.to) || state === 'copied' || state === 'linked') continue;
-      if (state !== 'missing' && state !== 'old') throw new Error(SAFE[state] ?? 'it can\'t be copied');
+      if (state !== 'missing' && state !== 'old') throw new Error(SAFE[state] ?? "it can't be copied");
       write(plan(w.to));
     } catch (err) {
       problems.push(`${w.name}: ${(err as Error).message}`);
@@ -183,7 +186,18 @@ function items(places: CopyPlaces): Item[] {
     ),
     // For Claude they are slash commands; Antiphon gives them to the others itself.
     ...listWorkflows(places.cwd, places.configDir, places.home)
-      .map((w) => make('commands', w.file, { kind: 'workflow', key: w.file, name: w.name, source: w.source, file: w.file }, () => { throw new Error('it is only used here'); }, () => true, (to) => to === 'claude'))
+      .map((w) =>
+        make(
+          'commands',
+          w.file,
+          { kind: 'workflow', key: w.file, name: w.name, source: w.source, file: w.file },
+          () => {
+            throw new Error('it is only used here');
+          },
+          () => true,
+          (to) => to === 'claude',
+        ),
+      )
       .filter((w) => w.shared),
   ];
 }
@@ -203,7 +217,9 @@ export interface Original {
 
 /** What is kept in .agents. */
 export function originals(places: CopyPlaces): Original[] {
-  return items(places).filter((i) => i.shared).map((item) => ({ row: item.row, by: item.by, text: readRaw(item.row.file) ?? '', made: madeFrom(item) }));
+  return items(places)
+    .filter((i) => i.shared)
+    .map((item) => ({ row: item.row, by: item.by, text: readRaw(item.row.file) ?? '', made: madeFrom(item) }));
 }
 
 /** The same for one that may be anywhere, such as in Claude's folder. */
@@ -243,7 +259,12 @@ const skillsRoot = (places: CopyPlaces, source: Source) => path.join(source === 
 
 function skillPlan(places: CopyPlaces, source: Source, folder: string, files: Files, kind: string): Plan {
   const main = files.get('SKILL.md')!;
-  const f = parseFrontmatter(main.data.toString('utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n'));
+  const f = parseFrontmatter(
+    main.data
+      .toString('utf8')
+      .replace(/^\uFEFF/, '')
+      .replace(/\r\n/g, '\n'),
+  );
   if (!getText(f, 'description')) throw new Error('it has no description, which other agents need');
   if (!getText(f, 'name')) setText(f, 'name', folder);
   const all: Files = new Map([...files, ['SKILL.md', { ...main, data: Buffer.from(formatFrontmatter({ ...f, body: explained(f.body) })) }]]);
@@ -275,7 +296,7 @@ function explained(body: string): string {
 // ---- subagents
 
 function agentPlan(places: CopyPlaces, a: AgentInfo, to: Other, shared: boolean): Plan {
-  if (!/^[\w-]+$/.test(a.name)) throw new Error('its name can\'t be used as a file name');
+  if (!/^[\w-]+$/.test(a.name)) throw new Error("its name can't be used as a file name");
   const root = a.source === 'project' ? path.resolve(places.cwd) : undefined;
   const files = copyFiles[to];
   const own = root ? files.project : files.personal!(places);

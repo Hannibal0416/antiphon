@@ -47,5 +47,7 @@ function valuesOf(card: Card, key: string): string[] {
     // "Claimed By" is written claimed-by, as on GitHub.
     return card.values.filter((v) => v.name.toLowerCase().replace(/\s+/g, '-') === key).map((v) => v.text);
   };
-  return values().filter(Boolean).map((v) => v.toLowerCase());
+  return values()
+    .filter(Boolean)
+    .map((v) => v.toLowerCase());
 }

@@ -12,13 +12,21 @@ export function watchText({ connectors, paused }: { connectors: Connector[]; pau
   if (!active.length) return undefined;
   const count = active.length === 1 ? '1 connector' : `${active.length} connectors`;
   const lines = active.map((c) => {
-    const when = paused ? '' : c.problem ? `: could not be read. ${c.problem}` : `, every ${c.every === 1 ? 'minute' : `${c.every} minutes`}${c.checked ? `, last at ${new Date(c.checked).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}`;
+    const when = paused
+      ? ''
+      : c.problem
+        ? `: could not be read. ${c.problem}`
+        : `, every ${c.every === 1 ? 'minute' : `${c.every} minutes`}${c.checked ? `, last at ${new Date(c.checked).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}`;
     return placeOf(c) + when;
   });
   const icon = paused ? '$(debug-pause)' : active.some((c) => c.problem) ? '$(warning)' : '$(inbox)';
   return {
     text: paused ? `${icon} ${count} paused` : `${icon} Watching ${count}`,
-    tooltip: [paused ? 'Antiphon reads nothing new and sorts nothing until you resume.' : 'Antiphon reads what is new in this project\'s connectors. This is not the microphone.', ...lines, 'Click to pause or resume.'].join('\n'),
+    tooltip: [
+      paused ? 'Antiphon reads nothing new and sorts nothing until you resume.' : "Antiphon reads what is new in this project's connectors. This is not the microphone.",
+      ...lines,
+      'Click to pause or resume.',
+    ].join('\n'),
   };
 }
 

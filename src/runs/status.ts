@@ -51,9 +51,27 @@ export function statusOf(all: ListedRun[], now = Date.now(), ids = false): strin
   const section = (title: string, rows: string[], more = 0) => rows.length && [`## ${title}`, ...rows, ...(more > 0 ? [`(${more} more are not listed here)`] : [])].join('\n\n');
   const parts = [
     `It is ${time(now)}. Runs in this project: ${open.length} not finished, ${ended.length} ended.`,
-    section('Not finished', open.slice(0, OPEN).map((r) => detail(r, now, time, ids)), open.length - OPEN),
-    section('Ended last', ended.slice(0, ENDED).map((r) => detail(r, now, time, ids))),
-    section('Ended before', older.length ? [older.slice(0, OLDER).map((r) => `- ${r.workflow}, "${short(r.title, 100)}": ${STATES[r.state]}, ${time(endOf(r))}`).join('\n')] : [], older.length - OLDER),
+    section(
+      'Not finished',
+      open.slice(0, OPEN).map((r) => detail(r, now, time, ids)),
+      open.length - OPEN,
+    ),
+    section(
+      'Ended last',
+      ended.slice(0, ENDED).map((r) => detail(r, now, time, ids)),
+    ),
+    section(
+      'Ended before',
+      older.length
+        ? [
+            older
+              .slice(0, OLDER)
+              .map((r) => `- ${r.workflow}, "${short(r.title, 100)}": ${STATES[r.state]}, ${time(endOf(r))}`)
+              .join('\n'),
+          ]
+        : [],
+      older.length - OLDER,
+    ),
   ];
   return parts.filter(Boolean).join('\n\n');
 }
@@ -78,7 +96,12 @@ function detail(r: ListedRun, now: number, time: (at: number) => string, ids: bo
     r.state !== 'done' && r.steps.length && (step ? `At step ${r.at + 1} of ${r.steps.length}: ${step.title}` : `At none of its ${r.steps.length} steps yet`),
     r.steps.length && `Steps: ${r.steps.map((s, i) => `${i + 1}. ${s.title}${s.agents.length ? ` (${s.agents.join(', ')})` : ' (the user approves)'}`).join('; ')}`,
     ask && `It asks the user: ${short(ask.kind === 'permission' ? ask.title : ask.question, 300)}`,
-    !over && r.agents.length && `Agents: ${r.agents.slice(-8).map((a) => `${a.name}, ${AGENTS[a.status]}: ${short(a.title, 80)}`).join('; ')}`,
+    !over &&
+      r.agents.length &&
+      `Agents: ${r.agents
+        .slice(-8)
+        .map((a) => `${a.name}, ${AGENTS[a.status]}: ${short(a.title, 80)}`)
+        .join('; ')}`,
     r.problem && `Problem: ${short(r.problem, 300)}`,
     r.summary && `Result: ${short(r.summary, 600)}`,
     bad.length && `Checks that failed: ${bad.map((c) => short(c.name, 80)).join('; ')}`,

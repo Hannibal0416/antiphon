@@ -40,7 +40,10 @@ test('rewinding, forking and managing conversations', async (t) => {
   await first;
   await say(`Use Write to set ${file} to exactly: second`);
   const saved = await users();
-  assert.deepEqual(saved.map((l) => l.id), ids);
+  assert.deepEqual(
+    saved.map((l) => l.id),
+    ids,
+  );
   assert.match(saved[0].text, /^Use Write/, 'the notes we add are not shown');
 
   // Rewind the code to before the second message.

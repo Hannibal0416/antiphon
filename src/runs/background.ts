@@ -76,7 +76,11 @@ export class Background {
       return saved && STAYS.includes(saved.state) ? [{ run: saved, tasks }] : [];
     });
     return [...this.jobs.values(), ...ended].map(({ run, tasks }) => ({
-      id: run.id, workflow: run.workflow, title: run.title, agent: run.agent, state: run.state,
+      id: run.id,
+      workflow: run.workflow,
+      title: run.title,
+      agent: run.agent,
+      state: run.state,
       // Two conversations can use the same IDs, and the chat has none of their tool calls.
       tasks: tasks.map((t) => ({ ...t, id: `${run.id} ${t.id}`, parent: t.parent && `${run.id} ${t.parent}`, toolId: undefined })),
     }));
@@ -88,8 +92,20 @@ export class Background {
     if (!team) throw new Error(`there is no workflow /${workflow}`);
     const now = Date.now();
     this.add({
-      id: randomUUID(), workflow: `/${workflow}`, steps: team.track.steps, at: -1, state: 'queued', title: titleOf(request), request,
-      agent: this.host.agent(auto), folder: this.host.folder, background: place, agents: [], started: now, updated: now, ...(auto && { auto }),
+      id: randomUUID(),
+      workflow: `/${workflow}`,
+      steps: team.track.steps,
+      at: -1,
+      state: 'queued',
+      title: titleOf(request),
+      request,
+      agent: this.host.agent(auto),
+      folder: this.host.folder,
+      background: place,
+      agents: [],
+      started: now,
+      updated: now,
+      ...(auto && { auto }),
     });
   }
 
@@ -140,7 +156,8 @@ export class Background {
     this.closed = true;
     clearTimeout(this.timer);
     for (const job of this.jobs.values()) {
-      if (job.c) job.c.dispose(); // suspends it
+      if (job.c)
+        job.c.dispose(); // suspends it
       else this.host.store.save({ ...job.run, state: 'suspended' });
     }
     this.jobs.clear();

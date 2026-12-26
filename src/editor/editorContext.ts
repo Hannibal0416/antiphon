@@ -111,8 +111,7 @@ export class EditorShare implements vscode.Disposable {
     if (!editor) {
       // Images, PDFs and notebooks aren't text editors, but their tab knows the file.
       const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
-      const uri =
-        input instanceof vscode.TabInputCustom || input instanceof vscode.TabInputNotebook ? input.uri : undefined;
+      const uri = input instanceof vscode.TabInputCustom || input instanceof vscode.TabInputNotebook ? input.uri : undefined;
       return uri?.scheme === 'file' ? { label: path.basename(uri.fsPath), file: uri.fsPath, unsaved: false } : undefined;
     }
     const { document, selection } = editor;

@@ -26,7 +26,11 @@ export function settingsBox(title: string, fields: Field[], docs: string): { el:
   });
   const top = make('div', 'settingsTop');
   top.append(make('strong', '', title), add);
-  const hint = make('p', 'hint', 'Written as in the file (YAML). Hooks run commands on this Mac by themselves. Those of a project run only if you trust its folder: start claude there once and accept. ');
+  const hint = make(
+    'p',
+    'hint',
+    'Written as in the file (YAML). Hooks run commands on this Mac by themselves. Those of a project run only if you trust its folder: start claude there once and accept. ',
+  );
   hint.append(button('All settings', 'link', () => void attempt("Couldn't open the page", () => call('hub.openUrl', { url: docs }))));
   el.append(top, text, hint);
   return { el, text };

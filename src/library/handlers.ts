@@ -47,7 +47,9 @@ export function agentsHandlers(ctx: HubContext): Handlers<AgentsApi> {
     };
     const patterns = [
       ...dirs.map((dir) => [dir, '**/*.{md,toml}']),
-      ...hookPlaces(places()).map((p) => hooksFile(places(), p)).map((file) => [path.dirname(file), path.basename(file)]),
+      ...hookPlaces(places())
+        .map((p) => hooksFile(places(), p))
+        .map((file) => [path.dirname(file), path.basename(file)]),
     ];
     watchers = patterns.flatMap(([dir, pattern]) => {
       const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(dir), pattern));
@@ -73,7 +75,10 @@ export function agentsHandlers(ctx: HubContext): Handlers<AgentsApi> {
       return listCopies(copyPlaces(places()), others(to));
     },
     'copies.make': ({ items }) => {
-      const problems = makeCopies(copyPlaces(places()), items.filter((i) => others([i.to]).length));
+      const problems = makeCopies(
+        copyPlaces(places()),
+        items.filter((i) => others([i.to]).length),
+      );
       ctx.setupChanged(); // the agent the user talks to may be one of them
       return problems;
     },
@@ -113,7 +118,8 @@ export function agentsHandlers(ctx: HubContext): Handlers<AgentsApi> {
       const name = agent?.name ?? (p.file && editableSkill(places(), p.file).name);
       const by = p.what === 'agent' ? (agent ?? p.draft)?.by?.agent : undefined;
       // One that is kept elsewhere is written the way that everyone reads.
-      const own = by && Object.hasOwn(HELPER_AGENTS, by) && (!agent || agent.file.startsWith(homeOf(places(), source, by).dir + path.sep)) ? howToWrite(by, homeOf(places(), source, by).dir) : undefined;
+      const own =
+        by && Object.hasOwn(HELPER_AGENTS, by) && (!agent || agent.file.startsWith(homeOf(places(), source, by).dir + path.sep)) ? howToWrite(by, homeOf(places(), source, by).dir) : undefined;
       const { text, note } = chatRequest(p, { name, dir: newDir(places(), p.what === 'skill' ? 'skills' : 'agents', source), own }, ctx.maker());
       await ctx.send(text, note);
     },
@@ -164,7 +170,11 @@ export function agentsHandlers(ctx: HubContext): Handlers<AgentsApi> {
       const by = p.settings.by?.agent;
       // One that is set to one agent is only for that one from now on.
       const made = old && by && by !== old.by?.agent ? madeOf(copyPlaces(places()), old.file).places : [];
-      const saved = saveAgent(places(), p, made.map((m) => m.target));
+      const saved = saveAgent(
+        places(),
+        p,
+        made.map((m) => m.target),
+      );
       made.filter((m) => m.target !== saved.file).forEach(unmake);
       changed();
       return saved;

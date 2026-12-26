@@ -65,7 +65,9 @@ test('only our own tool is used without asking the user, also in read-only mode'
   a.session.on('tool', (c) => seen.push(c));
   const { name } = (a.session as any).tools as ToolServer;
   let id = 0;
-  const call = (ServerName: string, ToolName = 'ask') => ({ tool: { toolCallId: `${++id}`, kind: 'execute', title: 'MCP Tool ask', rawInput: { ServerName, ToolName, Arguments: { assistant: 'keeper', question: 'Tabs?' } } } });
+  const call = (ServerName: string, ToolName = 'ask') => ({
+    tool: { toolCallId: `${++id}`, kind: 'execute', title: 'MCP Tool ask', rawInput: { ServerName, ToolName, Arguments: { assistant: 'keeper', question: 'Tabs?' } } },
+  });
   await a.say([call(name)]);
   assert.deepEqual([a.asked.length, seen[0].name, seen[0].summary], [0, 'Ask an assistant', 'keeper: Tabs?']);
   await a.say([call('antiphon'), call(name, 'delete')]);
@@ -79,6 +81,9 @@ test('Copilot: that our server is blocked is not shown, but that others are is',
   const blocked = (...names: string[]) => `Warning: ${names.length} MCP server${names.length > 1 ? 's were' : ' was'} blocked by policy: ${names.map((n) => `'${n}'`).join(', ')}`;
   const ours = new ToolServer([]);
   ours.close();
-  assert.deepEqual([[ours.name], ['jira'], ['jira', ours.name]].map((n) => NOISE.test(blocked(...n))), [true, false, false]);
+  assert.deepEqual(
+    [[ours.name], ['jira'], ['jira', ours.name]].map((n) => NOISE.test(blocked(...n))),
+    [true, false, false],
+  );
   assert.ok(NOISE.test('Info: Operation cancelled by user'));
 });

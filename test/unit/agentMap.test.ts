@@ -11,8 +11,15 @@ test('the subagents of an agent stay in the map while the user talks to another 
   const sessions: any[] = [];
   const session = () => {
     const s = Object.assign(new EventEmitter(), {
-      busy: false, start: async () => {}, close() {}, closeAndWait: async () => {}, interrupt: async () => {}, send() {},
-      contextUsage: async () => ({}), supportedModels: async () => [], supportedCommands: async () => [],
+      busy: false,
+      start: async () => {},
+      close() {},
+      closeAndWait: async () => {},
+      interrupt: async () => {},
+      send() {},
+      contextUsage: async () => ({}),
+      supportedModels: async () => [],
+      supportedCommands: async () => [],
     });
     sessions.push(s);
     return s;

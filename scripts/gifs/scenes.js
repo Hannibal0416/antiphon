@@ -1,8 +1,28 @@
 const can = { teams: true, rewind: true, fork: true, background: true, stopTasks: true, claudePanel: true };
-const meta = (id, name, modelLabel) => ({ type: 'meta', meta: { agent: { id, name, can }, model: 'm', modelLabel, effort: '', permissionMode: 'ask', micMode: 'handsFree', models: [], commands: [] } });
-const AGENTS = [{ id: 'claude', name: 'Claude' }, { id: 'copilot', name: 'Copilot' }, { id: 'antigravity', name: 'Antigravity' }];
+const meta = (id, name, modelLabel) => ({
+  type: 'meta',
+  meta: { agent: { id, name, can }, model: 'm', modelLabel, effort: '', permissionMode: 'ask', micMode: 'handsFree', models: [], commands: [] },
+});
+const AGENTS = [
+  { id: 'claude', name: 'Claude' },
+  { id: 'copilot', name: 'Copilot' },
+  { id: 'antigravity', name: 'Antigravity' },
+];
 const state = (s, more = {}) => post({ type: 'state', state: s, muted: false, active: true, replyMode: 'voice', ...more });
-const CODE = ['export interface Item {', '  price: number;', '  count: number;', '}', '', 'export function total(items: Item[]) {', '  let sum = 0;', '  for (const item of items) {', '    sum += item.price;', '  }', '  return sum;', '}'];
+const CODE = [
+  'export interface Item {',
+  '  price: number;',
+  '  count: number;',
+  '}',
+  '',
+  'export function total(items: Item[]) {',
+  '  let sum = 0;',
+  '  for (const item of items) {',
+  '    sum += item.price;',
+  '  }',
+  '  return sum;',
+  '}',
+];
 const FIXED = CODE.map((l) => (l.includes('sum +=') ? '    sum += item.price * item.count;' : l));
 
 let ids = 0;
@@ -26,18 +46,52 @@ async function answer(who, text) {
   post({ type: 'assistantEnd' });
 }
 
-const agent = (name, description) => ({ file: `/shop/.agents/agents/${name}.md`, name, ref: name, description, source: 'project', editable: true, model: '', effort: '', skills: [], color: '', prompt: '', extra: '' });
+const agent = (name, description) => ({
+  file: `/shop/.agents/agents/${name}.md`,
+  name,
+  ref: name,
+  description,
+  source: 'project',
+  editable: true,
+  model: '',
+  effort: '',
+  skills: [],
+  color: '',
+  prompt: '',
+  extra: '',
+});
 const option = (id, name, color) => ({ id, name, color, description: '' });
 const columns = [option('todo', 'To do', 'GRAY'), option('doing', 'In progress', 'YELLOW'), option('review', 'In review', 'PURPLE'), option('done', 'Done', 'GREEN')];
-const card = (id, title, column, more = {}) => ({ id, kind: 'card', title, labels: [], assignees: [], values: [{ field: 'status', name: 'Status', text: column, option: column }], pulls: [], ...more });
+const card = (id, title, column, more = {}) => ({
+  id,
+  kind: 'card',
+  title,
+  labels: [],
+  assignees: [],
+  values: [{ field: 'status', name: 'Status', text: column, option: column }],
+  pulls: [],
+  ...more,
+});
 
 /** Answers for the settings page, which `more` adds to. */
 function serve(more = {}) {
   const handlers = {
-    'accounts.signedIn': () => ['claude', 'copilot'], 'accounts.models': () => [{ value: 'gpt-6-luna', label: 'GPT-6 Luna', description: '', efforts: [] }],
+    'accounts.signedIn': () => ['claude', 'copilot'],
+    'accounts.models': () => [{ value: 'gpt-6-luna', label: 'GPT-6 Luna', description: '', efforts: [] }],
     'agents.list': () => ({ agents: [agent('developer', 'Builds'), agent('reviewer', 'Reviews')], projectDir: '', userDir: '' }),
-    'workflows.list': () => ({ workflows: [], projectDir: '', userDir: '' }), 'workflows.keepDrafts': () => {}, 'workflows.teamSettings': () => [], 'workflows.asking': () => ({ connected: {}, places: {} }), 'workflows.ready': () => [], 'workflows.teamTrack': () => true,
-    'copies.of': () => [], 'preferences.read': () => ({ look: 'map' }), 'runs.list': () => [], 'inbox.list': () => ({ connectors: [], events: [], workflows: [], assistants: [], repo: '' }), 'remote.read': () => ({ screenshots: false }), 'assistants.list': () => [], 'assistants.ready': () => [],
+    'workflows.list': () => ({ workflows: [], projectDir: '', userDir: '' }),
+    'workflows.keepDrafts': () => {},
+    'workflows.teamSettings': () => [],
+    'workflows.asking': () => ({ connected: {}, places: {} }),
+    'workflows.ready': () => [],
+    'workflows.teamTrack': () => true,
+    'copies.of': () => [],
+    'preferences.read': () => ({ look: 'map' }),
+    'runs.list': () => [],
+    'inbox.list': () => ({ connectors: [], events: [], workflows: [], assistants: [], repo: '' }),
+    'remote.read': () => ({ screenshots: false }),
+    'assistants.list': () => [],
+    'assistants.ready': () => [],
     ...more,
   };
   onMessage = (m) => {
@@ -51,7 +105,12 @@ function serve(more = {}) {
 const scenes = {
   async talk() {
     code(CODE);
-    post(meta('claude', 'Claude', 'Opus 5.6'), { type: 'agents', items: AGENTS }, { type: 'teams', items: [] }, { type: 'editor', enabled: true, item: { label: 'cart.ts', title: 'src/cart.ts', selection: false } });
+    post(
+      meta('claude', 'Claude', 'Opus 5.6'),
+      { type: 'agents', items: AGENTS },
+      { type: 'teams', items: [] },
+      { type: 'editor', enabled: true, item: { label: 'cart.ts', title: 'src/cart.ts', selection: false } },
+    );
     state('listening');
     caption('', 'Hands-free: just talk');
     await wait(1400);
@@ -63,14 +122,27 @@ const scenes = {
     await wait(1500);
     await say('Yes, and run the tests.');
     code(CODE.flatMap((l) => (l.includes('sum +=') ? [`-${l}`, '+    sum += item.price * item.count;'] : [l])));
-    post({ type: 'tool', id: 't2', name: 'Edit', summary: 'src/cart.ts', title: '' }, { type: 'ask', ask: { id: 1, kind: 'permission', title: 'Claude wants to edit cart.ts.', detail: 'src/cart.ts', diff: true } });
+    post(
+      { type: 'tool', id: 't2', name: 'Edit', summary: 'src/cart.ts', title: '' },
+      { type: 'ask', ask: { id: 1, kind: 'permission', title: 'Claude wants to edit cart.ts.', detail: 'src/cart.ts', diff: true } },
+    );
     state('waiting');
     caption('Claude says', '“Claude wants to edit cart.ts.”');
     await wait(2300);
     caption('You say', '“Yes.”');
     await wait(1100);
     code(FIXED);
-    post({ type: 'ask' }, { type: 'toolResult', id: 't2', text: '', isError: false, file: 'src/cart.ts', diff: ['   for (const item of items) {', '-    sum += item.price;', '+    sum += item.price * item.count;', '   }'] });
+    post(
+      { type: 'ask' },
+      {
+        type: 'toolResult',
+        id: 't2',
+        text: '',
+        isError: false,
+        file: 'src/cart.ts',
+        diff: ['   for (const item of items) {', '-    sum += item.price;', '+    sum += item.price * item.count;', '   }'],
+      },
+    );
     state('thinking');
     await wait(900);
     caption('', 'You see every command and its output');
@@ -90,7 +162,8 @@ const scenes = {
   async screen() {
     const page = (fixed) => {
       $('#tab').textContent = 'Shop, in the browser';
-      $('#code').innerHTML = `<div class="shop"><h1>Your cart</h1><p><span>2 × Blue mug</span><b>$18.00</b></p><p><span>1 × Tea pot</span><b>$24.00</b></p><p class="sum"><span>Total</span><b>$42.00</b></p><button class="${fixed ? '' : 'cutOff'}">Continue to payment</button></div>`;
+      $('#code').innerHTML =
+        `<div class="shop"><h1>Your cart</h1><p><span>2 × Blue mug</span><b>$18.00</b></p><p><span>1 × Tea pot</span><b>$24.00</b></p><p class="sum"><span>Total</span><b>$42.00</b></p><button class="${fixed ? '' : 'cutOff'}">Continue to payment</button></div>`;
     };
     page(false);
     const m = meta('claude', 'Claude', 'Opus 5.6');
@@ -102,7 +175,12 @@ const scenes = {
     caption('You say', '“Share this window.”');
     await wait(1500);
     const label = 'Code: shop';
-    post({ type: 'user', text: 'Share this window.', id: 's1' }, { type: 'sent', id: 's1' }, { type: 'sharing', label }, { type: 'info', text: `Sharing ${label}. Claude gets a picture of it with your messages whenever it has changed. The pictures are sent to Claude and stay in the conversation.` });
+    post(
+      { type: 'user', text: 'Share this window.', id: 's1' },
+      { type: 'sent', id: 's1' },
+      { type: 'sharing', label },
+      { type: 'info', text: `Sharing ${label}. Claude gets a picture of it with your messages whenever it has changed. The pictures are sent to Claude and stay in the conversation.` },
+    );
     caption('', 'A red bar shows what it can see, until you stop');
     await wait(2600);
     await point('.shop button');
@@ -128,7 +206,13 @@ const scenes = {
 
   async agents() {
     code(FIXED);
-    post(meta('claude', 'Claude', 'Opus 5.6'), { type: 'agents', items: AGENTS }, { type: 'teams', items: [] }, { type: 'history', role: 'user', text: 'Fix the total in the cart.', id: 'h1' }, { type: 'history', role: 'assistant', text: 'Fixed. The total now counts every piece, and all three tests pass.', id: 'h2' });
+    post(
+      meta('claude', 'Claude', 'Opus 5.6'),
+      { type: 'agents', items: AGENTS },
+      { type: 'teams', items: [] },
+      { type: 'history', role: 'user', text: 'Fix the total in the cart.', id: 'h1' },
+      { type: 'history', role: 'assistant', text: 'Fixed. The total now counts every piece, and all three tests pass.', id: 'h2' },
+    );
     state('off', { active: false });
     onMessage = (m) => {
       if (m.type !== 'agent') return;
@@ -154,9 +238,34 @@ const scenes = {
   async team() {
     code(FIXED);
     const t0 = Date.now() - 42_000;
-    const task = (id, title, now, more) => ({ id, kind: 'agent', title, agentType: 'general-purpose', status: 'running', startedAt: t0, steps: ['Read src/cart.ts', 'Grep total('], prompt: title, now, writes: 'direct', ...more });
-    const tasks = (notes, last = {}) => post({ type: 'tasks', tasks: [task('s1', 'Write the checkout tests', 'Edit test/checkout.test.ts', { prompt: 'Write tests for the checkout: empty cart, one item, several items.', notes }), task('s2', 'Review the checkout', 'Read src/checkout.ts', { by: 'Copilot', model: 'GPT-6 Luna', ...last })] });
-    post(meta('claude', 'Claude', 'Opus 5.6'), { type: 'agents', items: AGENTS }, { type: 'teams', items: [] }, { type: 'history', role: 'user', text: 'Add tests for the checkout and have them reviewed.', id: 'h1' }, { type: 'history', role: 'assistant', text: 'Two sub-agents are on it: one writes the tests, the other reviews the checkout with Copilot.', id: 'h2' });
+    const task = (id, title, now, more) => ({
+      id,
+      kind: 'agent',
+      title,
+      agentType: 'general-purpose',
+      status: 'running',
+      startedAt: t0,
+      steps: ['Read src/cart.ts', 'Grep total('],
+      prompt: title,
+      now,
+      writes: 'direct',
+      ...more,
+    });
+    const tasks = (notes, last = {}) =>
+      post({
+        type: 'tasks',
+        tasks: [
+          task('s1', 'Write the checkout tests', 'Edit test/checkout.test.ts', { prompt: 'Write tests for the checkout: empty cart, one item, several items.', notes }),
+          task('s2', 'Review the checkout', 'Read src/checkout.ts', { by: 'Copilot', model: 'GPT-6 Luna', ...last }),
+        ],
+      });
+    post(
+      meta('claude', 'Claude', 'Opus 5.6'),
+      { type: 'agents', items: AGENTS },
+      { type: 'teams', items: [] },
+      { type: 'history', role: 'user', text: 'Add tests for the checkout and have them reviewed.', id: 'h1' },
+      { type: 'history', role: 'assistant', text: 'Two sub-agents are on it: one writes the tests, the other reviews the checkout with Copilot.', id: 'h2' },
+    );
     state('thinking');
     tasks();
     let sent;
@@ -188,24 +297,71 @@ const scenes = {
     serve({
       'workflows.list': () => ({ workflows: flows, projectDir: '', userDir: '' }),
       'workflows.save': ({ source, workflow }) => (flows.push({ ...workflow, source, file: `/shop/.agents/commands/${workflow.name}.md`, editedByHand: false }), flows.at(-1)),
-      'runs.places': () => ({ copy: true, last: 'copy' }), 'runs.start': () => {}, 'runs.list': () => runs,
+      'runs.places': () => ({ copy: true, last: 'copy' }),
+      'runs.start': () => {},
+      'runs.list': () => runs,
       'runs.answer': () => {},
       'workflows.ready': () => [
-        { id: 'fix-bug', description: 'Finds the real cause of a bug, and fixes it with a test after you approve the fix', steps: ['Find the cause', 'You approve the fix', 'Fix it', 'Review the fix'] },
-        { id: 'refactor-safely', description: 'Improves the structure of code in small steps, with tests that prove it still does the same', steps: ['Pin down what it does', 'Plan small steps', 'You approve the plan', 'Refactor', 'Check that nothing changed'] },
-        { id: 'review-change', description: "Three reviewers look at a change, then their findings are checked, so false alarms don't reach you. Changes nothing.", steps: ['Review', 'Check the findings'] },
-        { id: 'spec-driven', description: 'Builds a feature from a written spec that you approve first, with small tasks, code review and tests', steps: ['Write the spec', 'Review the spec', 'You approve the spec', 'Plan the tasks', 'Build', 'Review the code', 'Test'] },
+        {
+          id: 'fix-bug',
+          description: 'Finds the real cause of a bug, and fixes it with a test after you approve the fix',
+          steps: ['Find the cause', 'You approve the fix', 'Fix it', 'Review the fix'],
+        },
+        {
+          id: 'refactor-safely',
+          description: 'Improves the structure of code in small steps, with tests that prove it still does the same',
+          steps: ['Pin down what it does', 'Plan small steps', 'You approve the plan', 'Refactor', 'Check that nothing changed'],
+        },
+        {
+          id: 'review-change',
+          description: "Three reviewers look at a change, then their findings are checked, so false alarms don't reach you. Changes nothing.",
+          steps: ['Review', 'Check the findings'],
+        },
+        {
+          id: 'spec-driven',
+          description: 'Builds a feature from a written spec that you approve first, with small tasks, code review and tests',
+          steps: ['Write the spec', 'Review the spec', 'You approve the spec', 'Plan the tasks', 'Build', 'Review the code', 'Test'],
+        },
       ],
     });
     /** `ended` are the steps that are done, each with its agent's report. */
     const show = (at, state, reports, more = {}) => {
-      const team = [['Plan', '', 'Study the code', 0], ['developer', '', 'Build it', 2], ['reviewer', 'Copilot', 'Review it', 3]];
-      runs = [{
-        id: 'r1', workflow: '/feature', title: request, request, state, at, inMap: true, live: state === 'done' ? undefined : 'here', thisProject: true, folder: '/shop', agent: 'claude', background: 'copy', started, updated: started,
-        steps: flows[0].steps.map((s) => ({ title: s.title, agents: s.members.map((m) => m.agent) })),
-        agents: team.slice(0, reports.length).map(([name, by, title, step], i) => ({ id: `a${i}`, step, name, by: by || undefined, title, status: reports[i] ? 'completed' : 'running', started, ended: reports[i] ? started + (i + 1) * 41_000 : undefined, report: reports[i] || undefined })),
-        ...more,
-      }];
+      const team = [
+        ['Plan', '', 'Study the code', 0],
+        ['developer', '', 'Build it', 2],
+        ['reviewer', 'Copilot', 'Review it', 3],
+      ];
+      runs = [
+        {
+          id: 'r1',
+          workflow: '/feature',
+          title: request,
+          request,
+          state,
+          at,
+          inMap: true,
+          live: state === 'done' ? undefined : 'here',
+          thisProject: true,
+          folder: '/shop',
+          agent: 'claude',
+          background: 'copy',
+          started,
+          updated: started,
+          steps: flows[0].steps.map((s) => ({ title: s.title, agents: s.members.map((m) => m.agent) })),
+          agents: team.slice(0, reports.length).map(([name, by, title, step], i) => ({
+            id: `a${i}`,
+            step,
+            name,
+            by: by || undefined,
+            title,
+            status: reports[i] ? 'completed' : 'running',
+            started,
+            ended: reports[i] ? started + (i + 1) * 41_000 : undefined,
+            report: reports[i] || undefined,
+          })),
+          ...more,
+        },
+      ];
       post({ type: 'changed', topic: 'runs' });
     };
 
@@ -244,7 +400,25 @@ const scenes = {
     await click(request);
     await wait(1200);
     const plan = '1. A table with the codes\n2. Check the code in the checkout\n3. Tests for expired and unknown codes';
-    show(1, 'waiting', [plan], { talk: { said: plan, now: [], ask: { id: 1, kind: 'question', number: 1, total: 1, question: 'Shall the team build it like this?', header: 'Plan', multiSelect: false, options: [{ label: 'Yes, build it', description: '' }, { label: 'Change the plan', description: '' }] } } });
+    show(1, 'waiting', [plan], {
+      talk: {
+        said: plan,
+        now: [],
+        ask: {
+          id: 1,
+          kind: 'question',
+          number: 1,
+          total: 1,
+          question: 'Shall the team build it like this?',
+          header: 'Plan',
+          multiSelect: false,
+          options: [
+            { label: 'Yes, build it', description: '' },
+            { label: 'Change the plan', description: '' },
+          ],
+        },
+      },
+    });
     caption('', 'It shows you the plan, and waits for your yes');
     await wait(2500);
     await click('Yes, build it');
@@ -254,7 +428,14 @@ const scenes = {
     show(3, 'working', [plan, 'Built, with 4 tests.', ''], { talk: { said: '', now: ['reviewer: Read src/checkout.ts'] } });
     caption('', '…and another one reviews it');
     await wait(1900);
-    show(3, 'done', [plan, 'Built, with 4 tests.', 'No problems found.'], { copy: { root: '/copy', repo: '/shop', base: 'x', placed: [] }, summary: 'Discount codes work in the checkout. The review found no problems.', files: [{ path: 'src/discounts.ts', made: true }, { path: 'src/checkout.ts', made: false }] });
+    show(3, 'done', [plan, 'Built, with 4 tests.', 'No problems found.'], {
+      copy: { root: '/copy', repo: '/shop', base: 'x', placed: [] },
+      summary: 'Discount codes work in the checkout. The review found no problems.',
+      files: [
+        { path: 'src/discounts.ts', made: true },
+        { path: 'src/checkout.ts', made: false },
+      ],
+    });
     caption('', 'Done. You decide when the changes go into your project');
     await wait(3200);
   },
@@ -263,7 +444,20 @@ const scenes = {
     let main = ['doing', { state: 'working', done: 0, total: 4 }];
     serve({
       'board.list': () => ({ boards: [{ id: 'local', title: 'Board' }], current: 'local' }),
-      'board.load': () => ({ id: 'local', title: 'Board', file: '.agents/antiphon/board.json', columnsBy: 'status', fields: [{ id: 'status', name: 'Status', options: columns }], can: { change: true, edit: true }, cards: [card('c2', 'Show prices with tax', 'todo'), card('c3', 'Faster search', 'todo'), card('c1', 'Discount codes in the checkout', main[0], { work: main[1] }), card('c4', 'Fix the total of the cart', 'done')] }),
+      'board.load': () => ({
+        id: 'local',
+        title: 'Board',
+        file: '.agents/antiphon/board.json',
+        columnsBy: 'status',
+        fields: [{ id: 'status', name: 'Status', options: columns }],
+        can: { change: true, edit: true },
+        cards: [
+          card('c2', 'Show prices with tax', 'todo'),
+          card('c3', 'Faster search', 'todo'),
+          card('c1', 'Discount codes in the checkout', main[0], { work: main[1] }),
+          card('c4', 'Fix the total of the cart', 'done'),
+        ],
+      }),
       'board.details': () => ({ text: '', comments: [], olderComments: 0, canComment: true }),
     });
     const move = async (column, state, done, ms) => {

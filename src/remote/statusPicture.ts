@@ -72,7 +72,11 @@ export function drawStatus(runs: Shown[], mac: string, now: number): Drawing {
     shapes.push({ kind: 'text', x, y: y + 98, w, size: 14, fill: DIM, text: about(r, at, steps, now) });
   });
   if (more > 0) shapes.push({ kind: 'text', x: PAD, y: 68 + shown.length * (CARD + GAP) + 2, w: inner, size: 15, fill: DIM, text: `and ${more} more` });
-  return { width: WIDTH, height: 68 + shown.length * (CARD + GAP) - GAP + PAD + (more > 0 ? 34 : 0), shapes: [{ kind: 'box', x: 0, y: 0, w: WIDTH, h: 68 + shown.length * (CARD + GAP) - GAP + PAD + (more > 0 ? 34 : 0), round: 0, fill: BACK }, ...shapes] };
+  return {
+    width: WIDTH,
+    height: 68 + shown.length * (CARD + GAP) - GAP + PAD + (more > 0 ? 34 : 0),
+    shapes: [{ kind: 'box', x: 0, y: 0, w: WIDTH, h: 68 + shown.length * (CARD + GAP) - GAP + PAD + (more > 0 ? 34 : 0), round: 0, fill: BACK }, ...shapes],
+  };
 }
 
 /** Such as "Step 2 of 3: Build · developer works · started 12 min ago". */
@@ -128,7 +132,9 @@ export async function makePicture(d: Drawing): Promise<string> {
   const base = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'antiphon-status-')), 'status');
   fs.writeFileSync(`${base}.json`, JSON.stringify(d), { mode: 0o600 });
   await new Promise<void>((resolve, reject) => {
-    execFile('osascript', ['-l', 'JavaScript', '-e', DRAW, `${base}.json`, `${base}.jpg`], { env: toolEnv(), timeout: 20_000 }, (err, _out, stderr) => (err ? reject(new Error(stderr.trim() || err.message)) : resolve()));
+    execFile('osascript', ['-l', 'JavaScript', '-e', DRAW, `${base}.json`, `${base}.jpg`], { env: toolEnv(), timeout: 20_000 }, (err, _out, stderr) =>
+      err ? reject(new Error(stderr.trim() || err.message)) : resolve(),
+    );
   }).finally(() => fs.rmSync(`${base}.json`, { force: true }));
   if (!fs.existsSync(`${base}.jpg`)) throw new Error('macOS made no picture');
   return `${base}.jpg`;

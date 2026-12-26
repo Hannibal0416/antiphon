@@ -17,7 +17,13 @@ let pressed = false;
 let waiting = false;
 
 const RUN_STATUS: Record<BackgroundRun['state'], string> = {
-  queued: 'Waiting in line', working: 'Working', waiting: 'Waiting for you', suspended: 'Suspended', done: 'Finished', aborted: 'Given up', failed: 'Failed',
+  queued: 'Waiting in line',
+  working: 'Working',
+  waiting: 'Waiting for you',
+  suspended: 'Suspended',
+  done: 'Finished',
+  aborted: 'Given up',
+  failed: 'Failed',
 };
 const RUN_DOT: Partial<Record<BackgroundRun['state'], string>> = { working: 'running', done: 'completed', failed: 'failed' };
 

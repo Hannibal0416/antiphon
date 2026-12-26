@@ -181,11 +181,7 @@ export class Listener {
    * Records one utterance and transcribes it. Resolves with the text ('' if
    * Whisper found no words), or null if nothing was recorded.
    */
-  private async captureOnce(
-    current: () => boolean,
-    startTimeoutMs?: number,
-    tap = false,
-  ): Promise<string | null> {
+  private async captureOnce(current: () => boolean, startTimeoutMs?: number, tap = false): Promise<string | null> {
     let file: string | null;
     try {
       const { silenceSeconds, silenceThreshold } = this.host.config();
@@ -194,9 +190,7 @@ export class Listener {
         this.duplex.ready && !tap
           ? await this.duplex.record({ silenceSeconds, timeoutMs: startTimeoutMs, start: fixed ? Number(fixed[1]) / 100 : undefined })
           : await this.recorder.record(
-              tap
-                ? { manual: true, wanted: () => this.tapping }
-                : { silenceSeconds, startThreshold: this.thresholds.start, stopThreshold: this.thresholds.stop, startTimeoutMs },
+              tap ? { manual: true, wanted: () => this.tapping } : { silenceSeconds, startThreshold: this.thresholds.start, stopThreshold: this.thresholds.stop, startTimeoutMs },
             );
     } finally {
       this.hearing = false;

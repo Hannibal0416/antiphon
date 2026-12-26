@@ -34,7 +34,7 @@ function setup(t: TestContext, ...ids: AgentId[]) {
   const start = () => new Share({ places: () => places, ids: () => ids, problem: (p) => problems.push(p) });
   /** Everything there is, with where links lead. */
   const tree = (dir: string): string[] =>
-    (fs.existsSync(at(dir)) ? (fs.readdirSync(at(dir), { recursive: true, withFileTypes: true })) : [])
+    (fs.existsSync(at(dir)) ? fs.readdirSync(at(dir), { recursive: true, withFileTypes: true }) : [])
       .filter((e) => !e.isDirectory() && fs.realpathSync(e.parentPath) === e.parentPath)
       .map((e) => `${path.relative(at(dir), path.join(e.parentPath, e.name))}${e.isSymbolicLink() ? ` -> ${fs.readlinkSync(path.join(e.parentPath, e.name))}` : ''}`)
       .sort();
@@ -50,9 +50,20 @@ test('without Claude, what is new goes to .agents and nothing to .claude', (t) =
   saveWorkflow(x.places, { source: 'project', workflow: { ...TEMPLATES[1].workflow, name: 'flow' } });
   x.put('p/.agents/skills/tidy/SKILL.md', '---\nname: tidy\ndescription: Tidies\n---\nTidy\n');
   assert.equal(share.sync(), true);
-  assert.deepEqual(x.tree('p'), ['.agents/agents/qa.md', '.agents/commands/flow.md', '.agents/commands/standup.md', '.agents/skills/standup/SKILL.md', '.agents/skills/tidy/SKILL.md', '.github/agents/qa.agent.md']);
+  assert.deepEqual(x.tree('p'), [
+    '.agents/agents/qa.md',
+    '.agents/commands/flow.md',
+    '.agents/commands/standup.md',
+    '.agents/skills/standup/SKILL.md',
+    '.agents/skills/tidy/SKILL.md',
+    '.github/agents/qa.agent.md',
+  ]);
   assert.equal(share.sync(), false, 'nothing is new any more');
-  assert.deepEqual(listSkills(x.places).map((s) => s.name), ['tidy'], 'a copy is not listed as one of its own');
+  assert.deepEqual(
+    listSkills(x.places).map((s) => s.name),
+    ['tidy'],
+    'a copy is not listed as one of its own',
+  );
   assert.deepEqual(x.problems, []);
 });
 
@@ -65,12 +76,23 @@ test('Claude gets links, which work for everyone who has the project, and nothin
   saveWorkflow(x.places, { source: 'project', workflow: { ...TEMPLATES[1].workflow, name: 'flow' } });
   x.put('p/.agents/skills/tidy/SKILL.md', '---\nname: tidy\ndescription: Tidies\n---\nTidy\n');
   share.sync();
-  assert.deepEqual(x.tree('p/.claude'), ['agents/qa.md -> ../../.agents/agents/qa.md', 'commands/flow.md -> ../../.agents/commands/flow.md', 'commands/git/tidy.md -> ../../../.agents/commands/git/tidy.md', 'skills/tidy -> ../../.agents/skills/tidy']);
+  assert.deepEqual(x.tree('p/.claude'), [
+    'agents/qa.md -> ../../.agents/agents/qa.md',
+    'commands/flow.md -> ../../.agents/commands/flow.md',
+    'commands/git/tidy.md -> ../../../.agents/commands/git/tidy.md',
+    'skills/tidy -> ../../.agents/skills/tidy',
+  ]);
   assert.deepEqual(x.tree('h/.claude'), [`agents/mine.md -> ${x.at('h/.agents/agents/mine.md')}`]);
   assert.equal(fs.existsSync(x.at('p/.github')), false, "Copilot follows Claude's link");
   assert.deepEqual(x.tree('h/.copilot'), ['agents/mine.agent.md']);
   assert.match(x.get('p/.claude/skills/tidy/SKILL.md'), /Tidies/);
-  assert.deepEqual(listAgents(x.places).map((a) => [a.file, a.editable, a.problem]), [[x.at('p/.agents/agents/qa.md'), true, undefined], [x.at('h/.agents/agents/mine.md'), true, undefined]]);
+  assert.deepEqual(
+    listAgents(x.places).map((a) => [a.file, a.editable, a.problem]),
+    [
+      [x.at('p/.agents/agents/qa.md'), true, undefined],
+      [x.at('h/.agents/agents/mine.md'), true, undefined],
+    ],
+  );
   assert.deepEqual([listCommands(x.places).length, listWorkflows(x.places.cwd, x.places.configDir, x.places.home).length, listSkills(x.places).length], [1, 1, 1]);
 });
 
@@ -86,7 +108,10 @@ test('links and copies follow a change, a new name and a deletion', (t) => {
 
   const changed = saveAgent(x.places, { file: made.file, source: 'project', settings: { ...made, name: 'tester', prompt: 'Test twice.' } });
   share.sync();
-  assert.deepEqual([x.tree('p/.claude/agents'), x.tree('p/.codex'), x.tree('p/.agents/agents')], [['tester.md -> ../../.agents/agents/tester.md'], ['agents/tester.toml'], ['tester.md', 'tester/agent.md']]);
+  assert.deepEqual(
+    [x.tree('p/.claude/agents'), x.tree('p/.codex'), x.tree('p/.agents/agents')],
+    [['tester.md -> ../../.agents/agents/tester.md'], ['agents/tester.toml'], ['tester.md', 'tester/agent.md']],
+  );
   assert.match(x.get('p/.codex/agents/tester.toml'), /Test twice/);
   assert.equal(fs.existsSync(x.at('p/.agents/agents/qa')), false);
 
@@ -159,7 +184,10 @@ test('what Antigravity can not use is said, not copied in vain', (t) => {
   x.put('p/.agents/agents/flow.md', '---\nname: flow\ndescription: d\ntools: [Read]\n---\nx\n');
   x.put('p/.agents/agents/text.md', '---\nname: text\ndescription: d\ntools: Read\n---\nx\n');
   x.put('p/.agents/agents/plain.md', '---\nname: plain\ndescription: d\nruns-with: copilot\nmaxTurns: 3\n---\nx\n');
-  assert.deepEqual(['lines', 'flow', 'text', 'plain'].map((n) => state(n).state), ['no', 'no', 'missing', 'reads']);
+  assert.deepEqual(
+    ['lines', 'flow', 'text', 'plain'].map((n) => state(n).state),
+    ['no', 'no', 'missing', 'reads'],
+  );
   assert.match(state('lines').why!, /one line, separated by commas/);
 });
 

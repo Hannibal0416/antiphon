@@ -20,8 +20,26 @@ import { openHub } from '../helpers/hub';
 
 const can = { pictures: true, teams: false, tools: false, rewind: false, fork: false, background: false, stopTasks: false, claudePanel: false, compactAt: false };
 const CARDS: AgentCard[] = [
-  { id: 'claude', name: 'Claude', can: { ...can, teams: true }, current: true, signIn: [{ label: 'With a plan', about: 'Pro' }, { label: 'For the API', about: 'Paid by use' }], shared: 'Claude Code too.' },
-  { id: 'copilot', name: 'Copilot', can, current: false, install: { line: 'brew install it', url: 'https://example.com' }, signIn: [{ label: 'Sign in with GitHub', about: 'Needs a plan' }], shared: 'The terminal too.' },
+  {
+    id: 'claude',
+    name: 'Claude',
+    can: { ...can, teams: true },
+    current: true,
+    signIn: [
+      { label: 'With a plan', about: 'Pro' },
+      { label: 'For the API', about: 'Paid by use' },
+    ],
+    shared: 'Claude Code too.',
+  },
+  {
+    id: 'copilot',
+    name: 'Copilot',
+    can,
+    current: false,
+    install: { line: 'brew install it', url: 'https://example.com' },
+    signIn: [{ label: 'Sign in with GitHub', about: 'Needs a plan' }],
+    shared: 'The terminal too.',
+  },
 ];
 
 async function page(t: TestContext, accounts: Partial<Record<AgentId, Account>>, more: object = {}) {
@@ -98,7 +116,10 @@ test('asks before it replaces an account', async (t) => {
   const other = p.$('[data-key="copilot Use another account"]');
   other.click();
   await p.settle(10);
-  assert.deepEqual(asked().map((c) => c.name), ['hub.confirm']);
+  assert.deepEqual(
+    asked().map((c) => c.name),
+    ['hub.confirm'],
+  );
   yes = true;
   other.click();
   await p.settle(10);
@@ -106,12 +127,16 @@ test('asks before it replaces an account', async (t) => {
 });
 
 test('says why an agent could not be checked', async (t) => {
-  const { card } = await page(t, { claude: { state: 'missing', problem: 'Wrong path.' }, copilot: { state: 'ready' } }, {
-    'accounts.check': ({ id }: { id: AgentId }) => {
-      if (id === 'copilot') throw new Error('it crashed');
-      return { state: 'missing', problem: 'Wrong path.' };
+  const { card } = await page(
+    t,
+    { claude: { state: 'missing', problem: 'Wrong path.' }, copilot: { state: 'ready' } },
+    {
+      'accounts.check': ({ id }: { id: AgentId }) => {
+        if (id === 'copilot') throw new Error('it crashed');
+        return { state: 'missing', problem: 'Wrong path.' };
+      },
     },
-  });
+  );
   assert.match(card('claude'), /Wrong path\./);
   assert.match(card('copilot'), /it crashed.*Couldn't check/);
 });
@@ -179,7 +204,11 @@ test('the version for others takes Claude only with a key or a cloud provider', 
   assert.equal(read({ loggedIn: true, authMethod: 'oauth_token', apiProvider: 'firstParty' }, { token: true }).state, 'ready', 'a gateway');
 
   // As the running Claude reports them. The first two had a key set as well, which did not count.
-  const uses = (a: UsedAccount) => checkAccount({ accountInfo: async () => a }, false).then(() => 'goes on', () => 'refused');
+  const uses = (a: UsedAccount) =>
+    checkAccount({ accountInfo: async () => a }, false).then(
+      () => 'goes on',
+      () => 'refused',
+    );
   assert.equal(await uses({ apiProvider: 'firstParty' }), 'refused');
   assert.equal(await uses({ tokenSource: 'CLAUDE_CODE_OAUTH_TOKEN', apiProvider: 'firstParty' }), 'refused');
   assert.equal(await uses({ tokenSource: 'claude.ai', apiKeySource: 'none', apiProvider: 'firstParty' }), 'refused');
@@ -246,7 +275,10 @@ test('entering a key needs no terminal and no question', async (t) => {
   card('claude');
   p.$('[data-key="claude Use another account"]').click();
   await p.settle();
-  assert.deepEqual(asked().map((c) => c.name), ['accounts.signIn', 'accounts.signIn']);
+  assert.deepEqual(
+    asked().map((c) => c.name),
+    ['accounts.signIn', 'accounts.signIn'],
+  );
 });
 
 test('Copilot: not installed, not signed in, ready, and a real answer', async (t) => {

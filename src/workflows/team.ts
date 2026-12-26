@@ -43,7 +43,9 @@ export function readTeam(places: TeamPlaces, scope: TeamScope): TeamSettings {
     file: teamFile(places, scope),
     files: files.filter((f) => Object.keys(f.data).length).map((f) => ({ scope: f.scope, file: teamFile(places, f.scope) })),
     values,
-    own: allKeys().map((k) => k.key).filter((key) => get(own, key) !== undefined && !isObject(get(own, key))),
+    own: allKeys()
+      .map((k) => k.key)
+      .filter((key) => get(own, key) !== undefined && !isObject(get(own, key))),
     settings,
   };
 }

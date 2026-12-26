@@ -21,10 +21,19 @@ export async function pickChat(api: Messenger, id: MessengerId, titles: { chat: 
     void vscode.window.showInformationMessage(id === 'telegram' ? 'Open the chat with your bot in Telegram, press Start, and try again.' : `The ${MESSENGERS[id]} app sees no channels yet.`);
     return undefined;
   }
-  const channel = await vscode.window.showQuickPick(channels.map((c) => ({ label: c.name, id: c.id })), { title: titles.chat });
+  const channel = await vscode.window.showQuickPick(
+    channels.map((c) => ({ label: c.name, id: c.id })),
+    { title: titles.chat },
+  );
   if (!channel) return undefined;
   const people = await api.members(channel.id);
-  const person = people.length === 1 ? { label: people[0].name, id: people[0].id } : await vscode.window.showQuickPick(people.map((p) => ({ label: p.name, id: p.id })), { title: titles.person });
+  const person =
+    people.length === 1
+      ? { label: people[0].name, id: people[0].id }
+      : await vscode.window.showQuickPick(
+          people.map((p) => ({ label: p.name, id: p.id })),
+          { title: titles.person },
+        );
   if (!person) return undefined;
   return { on: id, channel: channel.id, name: channel.label, person: person.id, personName: person.label };
 }

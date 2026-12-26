@@ -36,7 +36,8 @@ export async function extensionTests(check: Check): Promise<void> {
   const known = ROWS.filter((r) => !registered.has(`antiphon.${r.command}`));
   check(registered.has('workbench.view.extension.antiphonMenu') && !known.length, 'extension: the logo in the activity bar opens a menu whose commands exist', known.map((r) => r.command).join());
 
-  for (const command of ['home', 'runs', 'preferences', 'agents', 'skills', 'commands', 'hooks', 'workflows', 'connectors', 'inbox', 'board', 'schedules', 'accounts']) await vscode.commands.executeCommand(`antiphon.${command}`);
+  for (const command of ['home', 'runs', 'preferences', 'agents', 'skills', 'commands', 'hooks', 'workflows', 'connectors', 'inbox', 'board', 'schedules', 'accounts'])
+    await vscode.commands.executeCommand(`antiphon.${command}`);
   await sleep(1000);
   const pages = vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.label === 'Antiphon');
   check(pages.length === 1, 'extension: Home, the runs and the preferences share one page', `${pages.length} tabs`);
@@ -47,7 +48,10 @@ export async function extensionTests(check: Check): Promise<void> {
   await preferences['preferences.set']({ look: 'simple', speechRate: 210 });
   const changed = await preferences['preferences.read']();
   check(before.look === 'map' && changed.look === 'simple' && changed.speechRate === 210, 'preferences: changes are kept in the settings', JSON.stringify([before, changed]));
-  const refused = await Promise.resolve(preferences['preferences.set']({ claudePath: '/x' } as object)).then(() => false, () => true);
+  const refused = await Promise.resolve(preferences['preferences.set']({ claudePath: '/x' } as object)).then(
+    () => false,
+    () => true,
+  );
   check(refused, 'preferences: the page can change no other settings');
   await preferences['preferences.set']({ look: before.look, speechRate: before.speechRate });
 
@@ -71,12 +75,18 @@ async function chatTabs(check: Check): Promise<void> {
   for (let i = 0; i < 50 && tabs().length < 2; i++) await sleep(200);
   await sleep(1500); // for the pages to load
   const [side, one, two] = chats.all;
-  check(tabs().length === 2 && chats.all.length === 3 && chats.current === two, 'chats: the button opens a new one each time', `${tabs().length} tabs, ${chats.all.length} chats, number ${chats.all.indexOf(chats.current)} is the current one, the window ${vscode.window.state.focused ? 'has' : 'does not have'} the focus`);
+  check(
+    tabs().length === 2 && chats.all.length === 3 && chats.current === two,
+    'chats: the button opens a new one each time',
+    `${tabs().length} tabs, ${chats.all.length} chats, number ${chats.all.indexOf(chats.current)} is the current one, the window ${vscode.window.state.focused ? 'has' : 'does not have'} the focus`,
+  );
   check(one.opened && two.opened && one.opened !== two.opened && one.opened !== side.opened, 'chats: the page of each has loaded, with a conversation of its own');
 
   one.conversation.emit('user', 'Fix the   login page, which is broken since last week', 'u1');
   await sleep(500);
-  const labels = tabs().map((t) => t.label).sort();
+  const labels = tabs()
+    .map((t) => t.label)
+    .sort();
   check(labels.join('|') === 'Fix the login page, which is br…|New chat', 'chats: a tab is named after the first message', labels.join('|'));
 
   one.changes.edited(path.join(workspace, 'said.txt'), 'before');
@@ -112,7 +122,10 @@ async function chatTabs(check: Check): Promise<void> {
   await vscode.window.tabGroups.close(tabs());
   await sleep(500);
   check(chats.all.length === 1 && chats.current === side, 'chats: closing the tabs leaves the one in the side bar');
-  const late = await one.conversation.loadMeta().then(() => 'started', (err: Error) => err.message);
+  const late = await one.conversation.loadMeta().then(
+    () => 'started',
+    (err: Error) => err.message,
+  );
   check(late === 'the chat was closed', 'chats: nothing starts in a closed one', late);
   await vscode.commands.executeCommand('antiphon.home');
 }

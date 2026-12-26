@@ -5,12 +5,7 @@ import * as path from 'node:path';
 import { createInterface } from 'node:readline';
 import { safeUnlink } from './recorder';
 
-type Event =
-  | { event: 'ready' }
-  | { event: 'speech' }
-  | { event: 'played'; id: number }
-  | { event: 'recorded'; id: number; found: boolean }
-  | { event: 'error'; message: string };
+type Event = { event: 'ready' } | { event: 'speech' } | { event: 'played'; id: number } | { event: 'recorded'; id: number; found: boolean } | { event: 'error'; message: string };
 
 /**
  * Speaks and listens at the same time, through native/voice-io.swift. It takes Claude's own voice

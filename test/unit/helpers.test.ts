@@ -18,15 +18,33 @@ function pretend(fail?: string) {
   const sessions: any[] = [];
   const session = (options: any) => {
     const s: any = Object.assign(new EventEmitter(), {
-      options, sent: [] as string[], modes: [] as string[], closed: false, busy: false,
-      start: async () => { if (fail) throw new Error(fail); }, set: [] as string[],
-      setModel: async (m: string) => { if (m === 'gone') throw new Error('Copilot has no model "gone"'); s.set.push(m); },
-      setEffort: async (e: string) => { if (e === 'max') throw new Error('no'); s.set.push(e); },
-      send: (text: string) => s.sent.push(text), steer: (text: string, delivered: () => void) => s.steered.push({ text, delivered }), steered: [] as any[],
+      options,
+      sent: [] as string[],
+      modes: [] as string[],
+      closed: false,
+      busy: false,
+      start: async () => {
+        if (fail) throw new Error(fail);
+      },
+      set: [] as string[],
+      setModel: async (m: string) => {
+        if (m === 'gone') throw new Error('Copilot has no model "gone"');
+        s.set.push(m);
+      },
+      setEffort: async (e: string) => {
+        if (e === 'max') throw new Error('no');
+        s.set.push(e);
+      },
+      send: (text: string) => s.sent.push(text),
+      steer: (text: string, delivered: () => void) => s.steered.push({ text, delivered }),
+      steered: [] as any[],
       close: () => (s.closed = true),
-      closeAndWait: async () => {}, interrupt: async () => {},
+      closeAndWait: async () => {},
+      interrupt: async () => {},
       setPermissionMode: async (m: string) => s.modes.push(m),
-      contextUsage: async () => ({}), supportedModels: async () => [], supportedCommands: async () => [],
+      contextUsage: async () => ({}),
+      supportedModels: async () => [],
+      supportedCommands: async () => [],
     });
     sessions.push(s);
     return s;
@@ -38,7 +56,11 @@ function start(fail?: string) {
   const { sessions, session } = pretend(fail);
   const edited: string[] = [];
   const asked: string[] = [];
-  const roles: Record<string, Partial<AgentInfo>> = { reviewer: { prompt: 'Be strict.', tools: ['Read', 'Grep'] }, dev: { prompt: 'Build it.', tools: ['Read', 'Bash(npm:*)'] }, tester: { prompt: 'Test it.', by: { agent: 'copilot', model: 'luna', effort: 'low' } } };
+  const roles: Record<string, Partial<AgentInfo>> = {
+    reviewer: { prompt: 'Be strict.', tools: ['Read', 'Grep'] },
+    dev: { prompt: 'Build it.', tools: ['Read', 'Bash(npm:*)'] },
+    tester: { prompt: 'Test it.', by: { agent: 'copilot', model: 'luna', effort: 'low' } },
+  };
   const helpers = new Helpers({
     agents: { copilot: { id: 'copilot', name: 'Copilot', session } } as any,
     config: () => ({ model: 'm' }) as any,
@@ -84,11 +106,14 @@ test('a helper gets its role and task, and the lead gets its last message', asyn
   await waiting;
   assert.match(reports, /## Step 1: go\n\nCopilot has reported\.\n\nAll good\.\n\n## Step 1: build\n\nCopilot failed: no more requests\./);
   assert.deepEqual(edited, ['/p/x']);
-  assert.deepEqual(helpers.tasks.map((t) => [t.id, t.parent, t.status, t.by]), [
-    ['helper-1', undefined, 'completed', 'Copilot'],
-    ['helper-2', undefined, 'failed', 'Copilot'],
-    ['helper-2.t', 'helper-2', 'stopped', 'Copilot'],
-  ]);
+  assert.deepEqual(
+    helpers.tasks.map((t) => [t.id, t.parent, t.status, t.by]),
+    [
+      ['helper-1', undefined, 'completed', 'Copilot'],
+      ['helper-2', undefined, 'failed', 'Copilot'],
+      ['helper-2.t', 'helper-2', 'stopped', 'Copilot'],
+    ],
+  );
   assert.ok(a.closed && b.closed);
   assert.match(await helpers.wait(), /you have all reports/);
   assert.equal(await helpers.leftOver(), undefined);
@@ -141,7 +166,13 @@ test('in a conversation: the map, the question, and reports the lead did not wai
 });
 
 test('the lead is told which agents work with Copilot', () => {
-  const step = { id: 'a', kind: 'agents' as const, title: 'Check', instructions: '', members: [{ ...newMember('reviewer', 'Check it'), model: 'gpt-6-luna', effort: 'high' as const, by: 'copilot' as const }] };
+  const step = {
+    id: 'a',
+    kind: 'agents' as const,
+    title: 'Check',
+    instructions: '',
+    members: [{ ...newMember('reviewer', 'Check it'), model: 'gpt-6-luna', effort: 'high' as const, by: 'copilot' as const }],
+  };
   const w = cleanWorkflow({ ...emptyWorkflow(), name: 'x', steps: [step] })!;
   assert.deepEqual(w.steps[0].members[0], { agent: 'reviewer', model: 'gpt-6-luna', effort: 'high', by: 'copilot', task: 'Check it' });
   assert.match(leadBrief(w), /mcp__team__start[\s\S]*- `reviewer` \(with: `copilot`, model: `gpt-6-luna`, effort: `high`\): Check it/);
@@ -157,12 +188,19 @@ test('a helper uses the model of its step, or else the one in its file', async (
   await helpers.start(task('dev'));
   await helpers.start(task('tester'));
   await helpers.start({ ...task('tester'), model: 'terra', effort: 'high' });
-  assert.deepEqual(sessions.map((s) => [s.options.model, ...s.set]), [['m'], [undefined, 'luna', 'low'], [undefined, 'terra', 'high']]);
+  assert.deepEqual(
+    sessions.map((s) => [s.options.model, ...s.set]),
+    [['m'], [undefined, 'luna', 'low'], [undefined, 'terra', 'high']],
+  );
   sessions[0].supportedModels = async () => [{ value: 'm', label: 'Model M', description: '', efforts: [] }];
   sessions[0].emit('model', 'm');
   sessions[1].emit('model', 'luna');
   await tick();
-  assert.deepEqual(helpers.tasks.map((t) => t.model), ['Model M', 'luna', undefined], 'the map can say which one it is');
+  assert.deepEqual(
+    helpers.tasks.map((t) => t.model),
+    ['Model M', 'luna', undefined],
+    'the map can say which one it is',
+  );
   assert.match(await helpers.start({ ...task('dev'), effort: 'max' }), /no effort "max", so it uses its default/);
   await assert.rejects(helpers.start({ ...task('dev'), model: 'gone' }), /can't be used: Copilot has no model "gone"/);
   assert.ok(sessions.at(-1).closed);
@@ -181,7 +219,8 @@ test('what the file of an agent says counts, unless the workflow says otherwise'
   assert.deepEqual(real({ agent: 'dev' }), [undefined, '', '']);
 });
 
-const BLOCK = '```antiphon-start\n[{"with": "Claude", "agent": "dev", "effort": "huge", "description": "Step 1: go", "prompt": "Use\\n```js\\nx\\n```"}, {"with": "copilot", "agent": "dev", "model": "luna", "description": "Step 1: two", "prompt": "Do"}]\n```';
+const BLOCK =
+  '```antiphon-start\n[{"with": "Claude", "agent": "dev", "effort": "huge", "description": "Step 1: go", "prompt": "Use\\n```js\\nx\\n```"}, {"with": "copilot", "agent": "dev", "model": "luna", "description": "Step 1: two", "prompt": "Do"}]\n```';
 
 test('a block that starts agents is taken out of the reply, however it arrives', () => {
   const text = `I hand it out.\n\n${BLOCK}\nMore to come, with \`\`\`js\ncode\n\`\`\` in it.`;
@@ -192,7 +231,13 @@ test('a block that starts agents is taken out of the reply, however it arrives',
     for (let i = 0; i < text.length; i += size) shown += blocks.push(text.slice(i, i + size));
     shown += blocks.end();
     assert.equal(shown, 'I hand it out.\n\nMore to come, with ```js\ncode\n``` in it.', `pieces of ${size}`);
-    assert.deepEqual(got.map((t) => [t.with, t.model, t.effort, t.prompt]), [['claude', undefined, undefined, 'Use\n```js\nx\n```'], ['copilot', 'luna', undefined, 'Do']]);
+    assert.deepEqual(
+      got.map((t) => [t.with, t.model, t.effort, t.prompt]),
+      [
+        ['claude', undefined, undefined, 'Use\n```js\nx\n```'],
+        ['copilot', 'luna', undefined, 'Do'],
+      ],
+    );
   }
   const got: any[] = [];
   const blocks = new StartBlocks((t) => got.push(t));
@@ -279,7 +324,7 @@ test('an agent of a later step waits for those of earlier ones, whatever the lea
 
 test('Claude is told about agents that it can not find itself', () => {
   const { helpers } = start();
-  const text = othersPrompt([...helpers.others().map((a) => ({ ...a, ref: 'tester', description: 'Tests\nall' })), ]);
+  const text = othersPrompt([...helpers.others().map((a) => ({ ...a, ref: 'tester', description: 'Tests\nall' }))]);
   assert.match(text, /mcp__team__start[\s\S]*\n- tester \(with: copilot, model: luna, effort: low\): Tests all$/);
   assert.equal(othersPrompt([]), '');
 });
@@ -351,16 +396,35 @@ test('Copilot chooses a workflow with Auto: the block is not shown, and it gets 
 });
 
 test('each lead is told how to start the others, and what is its own', () => {
-  const w = { ...emptyWorkflow(), name: 'x', steps: [{ id: 's1', kind: 'agents' as const, title: 'Do', instructions: '', members: [
-    { ...newMember('Explore'), by: 'claude' as const, model: 'opus', effort: 'high' as const },
-    { ...newMember('dev'), by: 'copilot' as const },
-    { ...newMember('dev'), by: 'copilot' as const, model: 'gpt-6-luna' },
-    newMember('Explore'),
-  ] }] };
+  const w = {
+    ...emptyWorkflow(),
+    name: 'x',
+    steps: [
+      {
+        id: 's1',
+        kind: 'agents' as const,
+        title: 'Do',
+        instructions: '',
+        members: [
+          { ...newMember('Explore'), by: 'claude' as const, model: 'opus', effort: 'high' as const },
+          { ...newMember('dev'), by: 'copilot' as const },
+          { ...newMember('dev'), by: 'copilot' as const, model: 'gpt-6-luna' },
+          newMember('Explore'),
+        ],
+      },
+    ],
+  };
   const forCopilot = leadBrief(w, COPILOT_LEADS);
   const got: any[] = [];
   new StartBlocks((task) => got.push(task)).push(forCopilot);
-  assert.deepEqual(got.map((t) => [t.with, t.agent, t.model, t.effort, t.description]), [['claude', 'Explore', 'opus', 'high', 'Step 1: Explore'], ['copilot', 'dev', 'gpt-6-luna', undefined, 'Step 1: dev']], 'the block can be used as it is');
+  assert.deepEqual(
+    got.map((t) => [t.with, t.agent, t.model, t.effort, t.description]),
+    [
+      ['claude', 'Explore', 'opus', 'high', 'Step 1: Explore'],
+      ['copilot', 'dev', 'gpt-6-luna', undefined, 'Step 1: dev'],
+    ],
+    'the block can be used as it is',
+  );
   assert.match(forCopilot, /start these 2 agents at the same time, in the same turn:\n\n- `dev`\n- `explore`$/);
   const forClaude = leadBrief(w, CLAUDE_LEADS);
   assert.match(forClaude, /- `Explore` \(model: `opus`, effort: `high`\)\n- `dev` \(with: `copilot`\)/);
@@ -382,7 +446,10 @@ test('the user writes to a helper, and the lead hears about it from us', async (
   s.emit('text', 'New report');
   helpers.tell(id, 'Too late');
   s.emit('turnEnd', {});
-  assert.deepEqual(helpers.tasks[0].notes!.map((n) => n.state), ['delivered', 'missed']);
+  assert.deepEqual(
+    helpers.tasks[0].notes!.map((n) => n.state),
+    ['delivered', 'missed'],
+  );
   const report = await helpers.wait();
   assert.match(report, /the user wrote to it: "Use tabs"\n\nNew report$/);
   assert.doesNotMatch(report, /Old report|Too late/);

@@ -30,8 +30,7 @@ export function normalize(text: string): string {
 
 // ------------------------------------------------------------ permissions
 
-const YES =
-  /^(?:yes|yeah|yep|yup|sure|ok|okay|go ahead|do it|allow(?: it)?|approve(?: it)?|please do|go for it|sounds good)\b|^(?:是|是的|对|好|好的|好吧|可以|行|同意|允许)$/;
+const YES = /^(?:yes|yeah|yep|yup|sure|ok|okay|go ahead|do it|allow(?: it)?|approve(?: it)?|please do|go for it|sounds good)\b|^(?:是|是的|对|好|好的|好吧|可以|行|同意|允许)$/;
 const NO = /^(?:no|nope|don't|dont|do not|deny|stop|cancel|never mind)\b|^(?:不|不行|不要|不可以|别|取消|拒绝)$/;
 const DONT_ASK = "(?:don't|dont|do not|never) ask(?: me)?(?: again| anymore)?(?: (?:for|about) (?:this|that|it))?";
 const ALWAYS = new RegExp(
@@ -65,16 +64,40 @@ const REPEAT = /^(?:(?:please )?(?:repeat|say)(?: (?:it|that|the question|the op
 const FILLER =
   /^(?:(?:um|uh|i think|i'd like|i would like|i want|i'll take|i'll go with|i'd go with|let's go with|go with|let's use|use|choose|pick|select|take|my answer is|it's|the|option|number|answer) )+/;
 const CARDINALS: Record<string, number> = {
-  '1': 1, one: 1, won: 1, 一: 1, 选一: 1,
-  '2': 2, two: 2, to: 2, too: 2, 二: 2, 选二: 2,
-  '3': 3, three: 3, 三: 3, 选三: 3,
-  '4': 4, four: 4, for: 4, 四: 4, 选四: 4,
+  '1': 1,
+  one: 1,
+  won: 1,
+  一: 1,
+  选一: 1,
+  '2': 2,
+  two: 2,
+  to: 2,
+  too: 2,
+  二: 2,
+  选二: 2,
+  '3': 3,
+  three: 3,
+  三: 3,
+  选三: 3,
+  '4': 4,
+  four: 4,
+  for: 4,
+  四: 4,
+  选四: 4,
 };
 const ORDINALS: Record<string, number> = {
-  first: 1, '1st': 1, 第一个: 1,
-  second: 2, '2nd': 2, 第二个: 2,
-  third: 3, '3rd': 3, 第三个: 3,
-  fourth: 4, '4th': 4, 第四个: 4,
+  first: 1,
+  '1st': 1,
+  第一个: 1,
+  second: 2,
+  '2nd': 2,
+  第二个: 2,
+  third: 3,
+  '3rd': 3,
+  第三个: 3,
+  fourth: 4,
+  '4th': 4,
+  第四个: 4,
 };
 
 export type Reply = { type: 'answer'; text: string } | { type: 'skip' } | { type: 'repeat' };
@@ -100,7 +123,11 @@ function pickSeveral(text: string, q: Question): string[] | undefined {
   if (/^(?:all|everything|all of them|all of the above|全部|都要)$/.test(t) || (/^both(?: of them)?$/.test(t) && q.options.length === 2)) {
     return q.options.map((o) => o.label);
   }
-  const found = text.split(/[,，、&+]|\band\b|\bplus\b|和/i).map(normalize).filter(Boolean).map((p) => pick(p, q));
+  const found = text
+    .split(/[,，、&+]|\band\b|\bplus\b|和/i)
+    .map(normalize)
+    .filter(Boolean)
+    .map((p) => pick(p, q));
   if (!found.length || found.includes(undefined)) return undefined;
   const labels = new Set(found.flat());
   return q.options.map((o) => o.label).filter((l) => labels.has(l));

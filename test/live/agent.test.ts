@@ -116,7 +116,10 @@ for (const { agent } of AGENTS) {
       const id = first.session.sessionId!;
       await first.session.closeAndWait();
       const saved = agent.saved(readConfig());
-      assert.deepEqual((await saved.list(cwd)).map((s) => s.id), [id]);
+      assert.deepEqual(
+        (await saved.list(cwd)).map((s) => s.id),
+        [id],
+      );
       assert.match((await saved.history(id, cwd))[0].text, /heron/);
       const { session, seen, say } = await liveSession(t, { agent, cwd, resume: id });
       await say('Which word did I ask you to remember? One word.');
@@ -135,7 +138,11 @@ for (const { agent } of AGENTS) {
       // Antigravity passes on neither what its subagents write nor what they read.
       const quiet = agent.id === 'antigravity';
       if (!quiet) assert.match(task.report ?? '', /pelican/i);
-      if (!quiet) assert.ok(task.steps.some((s) => s.includes('a.txt')), task.steps.join());
+      if (!quiet)
+        assert.ok(
+          task.steps.some((s) => s.includes('a.txt')),
+          task.steps.join(),
+        );
       assert.doesNotMatch(seen.text, /pelican/i, 'its report is in the reply');
       // Nor when the conversation is opened again.
       const saved = agent.saved(readConfig());

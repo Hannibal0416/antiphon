@@ -14,8 +14,26 @@ import { listAgents, saveAgent } from '../../src/library/store';
 import { importPackage, packWorkflow, readPackage, viewPackage, writePackage } from '../../src/workflows/package';
 import { TEMPLATES } from '../helpers/templates';
 
-const NEW: AgentSettings = { name: 'qa', description: 'Tests: "all" of it', model: '', effort: '', tools: undefined, skills: [], color: '', extra: '', prompt: 'Test C:\\new """now""".\n\nThen report.' };
-const FULL: AgentSettings = { ...NEW, model: 'opus', effort: 'high', tools: ['Read', 'Bash(git log:*)', 'mcp__db__query'], skills: ['tidy', 'sum'], color: 'red', extra: 'maxTurns: 3\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: "true"' };
+const NEW: AgentSettings = {
+  name: 'qa',
+  description: 'Tests: "all" of it',
+  model: '',
+  effort: '',
+  tools: undefined,
+  skills: [],
+  color: '',
+  extra: '',
+  prompt: 'Test C:\\new """now""".\n\nThen report.',
+};
+const FULL: AgentSettings = {
+  ...NEW,
+  model: 'opus',
+  effort: 'high',
+  tools: ['Read', 'Bash(git log:*)', 'mcp__db__query'],
+  skills: ['tidy', 'sum'],
+  color: 'red',
+  extra: 'maxTurns: 3\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: "true"',
+};
 const MODELS: Record<AgentId, string> = { claude: 'haiku', copilot: 'gpt-6-luna', codex: 'gpt-6', antigravity: 'gemini-4-hydrogen' };
 const PLACE: Record<AgentId, [project: string, personal: string]> = {
   claude: ['p/.claude/agents/qa.md', 'h/.claude/agents/qa.md'],
@@ -36,7 +54,12 @@ function setup(t: TestContext) {
   fs.mkdirSync(at('p'));
   const places = { cwd: at('p'), configDir: at('h/.claude'), home: at('h'), copilotHome: at('h/.copilot'), codexHome: at('h/.codex') };
   const by = (agent: AgentId, more: Partial<AgentSettings> = {}): AgentSettings => ({ ...NEW, by: { agent, model: MODELS[agent], effort: 'low' }, ...more });
-  const files = () => (fs.readdirSync(root, { recursive: true, withFileTypes: true })).filter((e) => !e.isDirectory()).map((e) => path.relative(root, path.join(e.parentPath, e.name))).sort();
+  const files = () =>
+    fs
+      .readdirSync(root, { recursive: true, withFileTypes: true })
+      .filter((e) => !e.isDirectory())
+      .map((e) => path.relative(root, path.join(e.parentPath, e.name)))
+      .sort();
   return { root, at, put, get: (f: string) => fs.readFileSync(at(f), 'utf8'), places, by, files };
 }
 /** Without the model for when Claude leads, which has no meaning then. */
@@ -45,21 +68,23 @@ const settings = (a: AgentSettings): AgentSettings => Object.fromEntries((Object
 
 test('one that runs with an agent is one file, in the folder and format of that agent, and nothing is lost', (t) => {
   const x = setup(t);
-  for (const agent of IDS) for (const source of ['project', 'user'] as const) for (const base of [NEW, FULL]) {
-    const wanted = x.by(agent, base);
-    const saved = saveAgent(x.places, { source, settings: { ...base, by: wanted.by } });
-    const where = PLACE[agent][source === 'project' ? 0 : 1];
-    assert.deepEqual(x.files(), [where]);
-    assert.deepEqual(settings(saved), settings({ ...base, model: '', effort: '', by: wanted.by }), `${agent} ${source}`);
-    assert.deepEqual([saved.source, saved.editable, saved.problem], [source, true, undefined]);
-    // Saving again without a change, or with one, keeps everything else.
-    const text = x.get(where);
-    saveAgent(x.places, { file: saved.file, source, settings: settings(saved) });
-    assert.equal(x.get(where), text);
-    const changed = saveAgent(x.places, { file: saved.file, source, settings: { ...settings(saved), prompt: 'New.' } });
-    assert.deepEqual(settings(changed), { ...settings(saved), prompt: 'New.' });
-    fs.rmSync(saved.file);
-  }
+  for (const agent of IDS)
+    for (const source of ['project', 'user'] as const)
+      for (const base of [NEW, FULL]) {
+        const wanted = x.by(agent, base);
+        const saved = saveAgent(x.places, { source, settings: { ...base, by: wanted.by } });
+        const where = PLACE[agent][source === 'project' ? 0 : 1];
+        assert.deepEqual(x.files(), [where]);
+        assert.deepEqual(settings(saved), settings({ ...base, model: '', effort: '', by: wanted.by }), `${agent} ${source}`);
+        assert.deepEqual([saved.source, saved.editable, saved.problem], [source, true, undefined]);
+        // Saving again without a change, or with one, keeps everything else.
+        const text = x.get(where);
+        saveAgent(x.places, { file: saved.file, source, settings: settings(saved) });
+        assert.equal(x.get(where), text);
+        const changed = saveAgent(x.places, { file: saved.file, source, settings: { ...settings(saved), prompt: 'New.' } });
+        assert.deepEqual(settings(changed), { ...settings(saved), prompt: 'New.' });
+        fs.rmSync(saved.file);
+      }
 });
 
 test('each file has only what its agent can read', (t) => {
@@ -77,7 +102,11 @@ test('each file has only what its agent can read', (t) => {
   const antigravity = x.get('p/.agents/agents/for-antigravity.md');
   assert.match(antigravity, /^runs-with-model: gemini-4-hydrogen$/m);
   assert.doesNotMatch(antigravity, /^(model|tools|skills|hooks):/m);
-  const codex = x.get('p/.codex/agents/for-codex.toml').split('\n').filter((l) => !l.startsWith('#')).join('\n');
+  const codex = x
+    .get('p/.codex/agents/for-codex.toml')
+    .split('\n')
+    .filter((l) => !l.startsWith('#'))
+    .join('\n');
   assert.match(codex, /^name = "for-codex"\ndescription = "Tests: \\"all\\" of it"\nmodel = "gpt-6"\nmodel_reasoning_effort = "low"\ndeveloper_instructions = """\nTest C:\\\\new ""\\"now""\\"\./);
   assert.equal(listHooks(x.places).find((g) => g.source === 'inside')?.hooks.length, 1, 'only Claude runs these');
 
@@ -103,12 +132,22 @@ test('choosing another agent moves it, takes back copies made here, and replaces
   // What the page does: the copy for Codex may be replaced, the one for Copilot goes.
   const places = copyPlaces(x.places);
   const row = listCopies(places, IDS).find((r) => r.name === 'qa')!;
-  assert.deepEqual(makeCopies(places, (['claude', 'copilot', 'codex'] as AgentId[]).map((to) => ({ ...row, to }))), []);
+  assert.deepEqual(
+    makeCopies(
+      places,
+      (['claude', 'copilot', 'codex'] as AgentId[]).map((to) => ({ ...row, to })),
+    ),
+    [],
+  );
   const made = madeOf(places, now.file).places;
   const codex = { ...settings(now), by: x.by('codex').by };
   assert.throws(() => saveAgent(x.places, { file: now.file, source: 'project', settings: codex }), /already a file/);
   assert.ok(fs.existsSync(now.file));
-  now = saveAgent(x.places, { file: now.file, source: 'project', settings: codex }, made.map((m) => m.target));
+  now = saveAgent(
+    x.places,
+    { file: now.file, source: 'project', settings: codex },
+    made.map((m) => m.target),
+  );
   made.filter((m) => m.target !== now.file).forEach(unmake);
   assert.deepEqual(x.files(), ['p/.codex/agents/qa.toml']);
 });
@@ -135,9 +174,18 @@ test('only the agent it runs with gets it by itself; the others when the user as
   const places = copyPlaces(x.places);
   const rows = listCopies(places, IDS);
   const states = (name: string) => IDS.map((id) => listCopies(places, IDS).find((r) => r.name === name)!.to[id]!.state).join(' ');
-  assert.deepEqual(IDS.map((id) => states(`for-${id}`)), ['reads reads missing missing', 'missing reads missing missing', 'missing missing reads missing', 'missing missing missing reads']);
+  assert.deepEqual(
+    IDS.map((id) => states(`for-${id}`)),
+    ['reads reads missing missing', 'missing reads missing missing', 'missing missing reads missing', 'missing missing missing reads'],
+  );
   // Claude can't read the formats of the others, so it gets a copy and not a link.
-  assert.deepEqual(makeCopies(places, rows.filter((r) => r.name !== 'for-claude').map((r) => ({ ...r, to: 'claude' as const }))), []);
+  assert.deepEqual(
+    makeCopies(
+      places,
+      rows.filter((r) => r.name !== 'for-claude').map((r) => ({ ...r, to: 'claude' as const })),
+    ),
+    [],
+  );
   assert.equal(states('for-codex'), 'copied reads reads missing', 'Copilot looks there too');
   assert.equal(fs.lstatSync(x.at('p/.claude/agents/for-codex.md')).isSymbolicLink(), false);
   assert.match(x.get('p/.claude/agents/for-codex.md'), /^---\n# antiphon-copy agent \w{12}\nname: for-codex\n[\s\S]*^runs-with: codex$/m);
@@ -182,7 +230,13 @@ test('a chat is told the folder and the format', (t) => {
   // What it may write then, without anything of ours.
   x.put('p/.agents/agents/made.md', '---\nname: made\ndescription: d\nruns-with: antigravity\n---\nx\n');
   x.put('p/.codex/agents/own.toml', 'name = "own"\ndescription = "d"\ndeveloper_instructions = """\nx\n"""\n');
-  assert.deepEqual(listAgents(x.places).map((a) => [a.name, a.by!.agent, a.editable]), [['made', 'antigravity', true], ['own', 'codex', true]]);
+  assert.deepEqual(
+    listAgents(x.places).map((a) => [a.name, a.by!.agent, a.editable]),
+    [
+      ['made', 'antigravity', true],
+      ['own', 'codex', true],
+    ],
+  );
 });
 
 test('a workflow takes them along, and each goes to its own folder again', (t) => {
@@ -193,11 +247,17 @@ test('a workflow takes them along, and each goes to its own folder again', (t) =
   const { files } = packWorkflow(x.places, workflow);
   writePackage(x.at('pack'), files);
   const p = readPackage(x.at('pack'));
-  assert.deepEqual(viewPackage(x.places, p).agents.map((a) => a.as.project.there), [true, true, true, true]);
+  assert.deepEqual(
+    viewPackage(x.places, p).agents.map((a) => a.as.project.there),
+    [true, true, true, true],
+  );
   const before = IDS.map((id) => settings(listAgents(x.places).find((a) => a.name === `for-${id}`)!));
   fs.rmSync(x.at('p'), { recursive: true });
   fs.mkdirSync(x.at('p'));
   importPackage(x.places, p, { name: 'flow', source: 'project' });
-  assert.deepEqual(IDS.map((id) => settings(listAgents(x.places).find((a) => a.name === `for-${id}`)!)), before);
+  assert.deepEqual(
+    IDS.map((id) => settings(listAgents(x.places).find((a) => a.name === `for-${id}`)!)),
+    before,
+  );
   assert.ok(fs.existsSync(x.at('p/.codex/agents/for-codex.toml')));
 });

@@ -40,9 +40,16 @@ export const clips = (config: () => Pick<VoiceConfig, 'voice' | 'speechRate' | '
       const { voice, speechRate } = config();
       const [wav, file] = [path.join(dir, 'said.wav'), path.join(dir, `said.${as}`)];
       // The words go in on standard input, where other programs can't see them.
-      const { code, stderr } = await run('say', ['-f', '-', '-o', wav, '--file-format=WAVE', `--data-format=LEI16@${RATE}`, '-r', String(speechRate), ...(voice ? ['-v', voice] : [])], { env: toolEnv(), input: words, ms: MAX_MS });
+      const { code, stderr } = await run('say', ['-f', '-', '-o', wav, '--file-format=WAVE', `--data-format=LEI16@${RATE}`, '-r', String(speechRate), ...(voice ? ['-v', voice] : [])], {
+        env: toolEnv(),
+        input: words,
+        ms: MAX_MS,
+      });
       if (code !== 0) throw new Error(`the voice of this Mac gave no sound: ${stderr.trim() || code}`);
-      const made = await run('/usr/bin/afconvert', [...(as === 'ogg' ? ['-f', 'caff', '-d', `opus@${RATE}`, '-b', '32000'] : ['-f', 'm4af', '-d', 'aac@44100']), '-c', '1', wav, file], { env: toolEnv(), ms: MAX_MS });
+      const made = await run('/usr/bin/afconvert', [...(as === 'ogg' ? ['-f', 'caff', '-d', `opus@${RATE}`, '-b', '32000'] : ['-f', 'm4af', '-d', 'aac@44100']), '-c', '1', wav, file], {
+        env: toolEnv(),
+        ms: MAX_MS,
+      });
       if (made.code !== 0) throw new Error(`the voice could not be made into a voice message: ${made.stderr.trim() || made.code}`);
       const sound = fs.readFileSync(file);
       return { sound: as === 'ogg' ? oggOf(sound) : new Uint8Array(sound), ...shapeOf(fs.readFileSync(wav)) };

@@ -1,6 +1,20 @@
 import {
-  BoxGeometry, Color, DirectionalLight, Group, HemisphereLight, Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry,
-  QuadraticBezierCurve3, Scene, ShadowMaterial, SphereGeometry, TubeGeometry, Vector3, WebGLRenderer,
+  BoxGeometry,
+  Color,
+  DirectionalLight,
+  Group,
+  HemisphereLight,
+  Mesh,
+  MeshStandardMaterial,
+  PerspectiveCamera,
+  PlaneGeometry,
+  QuadraticBezierCurve3,
+  Scene,
+  ShadowMaterial,
+  SphereGeometry,
+  TubeGeometry,
+  Vector3,
+  WebGLRenderer,
 } from 'three';
 import { button, make } from '../../../elements';
 import { nothingMoves } from '../look';
@@ -114,7 +128,10 @@ window.antiphonMap3d = {
         camera.updateProjectionMatrix();
         camera.updateMatrixWorld();
         const fits = corners.every((c) => {
-          const p = c.clone().applyAxisAngle(new Vector3(0, 1, 0), angle).project(camera);
+          const p = c
+            .clone()
+            .applyAxisAngle(new Vector3(0, 1, 0), angle)
+            .project(camera);
           return Math.abs(p.x) < 0.94 && p.y < 0.84 && p.y > -0.96;
         });
         if (fits) break;

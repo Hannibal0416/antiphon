@@ -24,8 +24,7 @@ export function hooksIn(events: unknown, file: string): HookInfo[] {
   );
 }
 
-export const matcherOf = (group: { matcher?: unknown } | null) =>
-  typeof group?.matcher === 'string' && group.matcher !== '*' ? group.matcher : '';
+export const matcherOf = (group: { matcher?: unknown } | null) => (typeof group?.matcher === 'string' && group.matcher !== '*' ? group.matcher : '');
 export const runOf = (h: Record<string, unknown> | null) => String(h?.command ?? h?.url ?? h?.prompt ?? h?.type ?? '');
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined ? [] : [v]);
 

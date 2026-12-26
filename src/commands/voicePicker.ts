@@ -8,9 +8,7 @@ interface VoiceItem extends vscode.QuickPickItem {
 }
 
 async function listVoices(): Promise<VoiceItem[]> {
-  const out = await new Promise<string>((resolve) =>
-    execFile('say', ['-v', '?'], (_err, stdout) => resolve(stdout ?? '')),
-  );
+  const out = await new Promise<string>((resolve) => execFile('say', ['-v', '?'], (_err, stdout) => resolve(stdout ?? '')));
   const items: VoiceItem[] = [];
   for (const line of out.split('\n')) {
     // "Zoe (Premium)       en_US    # Hello! My name is Zoe."
@@ -21,8 +19,7 @@ async function listVoices(): Promise<VoiceItem[]> {
   }
   // Put high-quality voices and the user's language first.
   const lang = vscode.env.language.split('-')[0];
-  const score = (v: VoiceItem) =>
-    (/(Premium|Enhanced)/.test(v.voice) ? 0 : 2) + (v.description?.startsWith(lang) ? 0 : 1);
+  const score = (v: VoiceItem) => (/(Premium|Enhanced)/.test(v.voice) ? 0 : 2) + (v.description?.startsWith(lang) ? 0 : 1);
   return items.sort((a, b) => score(a) - score(b) || a.label.localeCompare(b.label));
 }
 
@@ -53,9 +50,7 @@ export async function chooseVoice(changed: () => void): Promise<void> {
   qp.dispose();
   preview?.kill();
   if (!picked) return;
-  await vscode.workspace
-    .getConfiguration('antiphon')
-    .update('voice', picked.voice, vscode.ConfigurationTarget.Global);
+  await vscode.workspace.getConfiguration('antiphon').update('voice', picked.voice, vscode.ConfigurationTarget.Global);
   changed();
   void vscode.window.showInformationMessage(`Antiphon will now speak as ${picked.label}.`);
 }

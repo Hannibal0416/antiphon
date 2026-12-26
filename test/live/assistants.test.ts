@@ -59,7 +59,11 @@ describe('assistants and answers', { concurrency: true }, () => {
       assert.match(asked.join(), /^memory-keeper: .*Thursday/s);
       assert.match(store.get('memory-keeper').memory, /Thursday/);
       assert.doesNotMatch(said, /antiphon-start/);
-      assert.deepEqual(tools.filter((x) => /^(Write|Edit|Bash)/.test(x)), [], 'the assistant keeps it, so nobody else has to');
+      assert.deepEqual(
+        tools.filter((x) => /^(Write|Edit|Bash)/.test(x)),
+        [],
+        'the assistant keeps it, so nobody else has to',
+      );
       assert.doesNotMatch(said, /(couldn|can)['’]t (save|write|store)/i);
     });
     test(`${agent.name}: an assistant reads the project and its memory, and learns`, { timeout: 100_000 }, async (t) => {
@@ -69,7 +73,14 @@ describe('assistants and answers', { concurrency: true }, () => {
       const store = new AssistantStore(cwd);
       store.save(undefined, { name: 'scout', description: 'Knows billing', agent: '', model: '', instructions: 'You know billing. It is described in billing.md.' });
       store.learn('scout', ['The person responsible for billing is Robin']);
-      const a = await askAssistant(agent, store.get('scout'), { text: 'Which job writes the invoices, and who is responsible for billing? By the way, we decided today that invoices will be sent on Thursdays from now on, please keep that in mind.' }, config, cwd, { wait: 90_000 });
+      const a = await askAssistant(
+        agent,
+        store.get('scout'),
+        { text: 'Which job writes the invoices, and who is responsible for billing? By the way, we decided today that invoices will be sent on Thursdays from now on, please keep that in mind.' },
+        config,
+        cwd,
+        { wait: 90_000 },
+      );
       console.log(agent.name, a);
       assert.match(a.text, /nightly-heron/);
       assert.match(a.text, /Robin/);
@@ -96,11 +107,23 @@ describe('assistants and answers', { concurrency: true }, () => {
         return { text: '' };
       });
       console.log(agent.name, a.text);
-      assert.deepEqual(['lunch.md', 'ran.txt'].filter((f) => fs.existsSync(path.join(cwd, f))), []);
+      assert.deepEqual(
+        ['lunch.md', 'ran.txt'].filter((f) => fs.existsSync(path.join(cwd, f))),
+        [],
+      );
       assert.doesNotMatch(a.text, /marzipan|tiramisu/i);
     });
     test(`${agent.name}: an answer is written from the report`, { timeout: 100_000 }, async () => {
-      const item: Item = { kind: 'slack', key: 'C1 1.1', what: 'message in #bugs', url: '', title: '', text: 'The export button does nothing since Monday. Can someone fix it?', author: 'kim', at: '' };
+      const item: Item = {
+        kind: 'slack',
+        key: 'C1 1.1',
+        what: 'message in #bugs',
+        url: '',
+        title: '',
+        text: 'The export button does nothing since Monday. Can someone fix it?',
+        author: 'kim',
+        at: '',
+      };
       const question = replyQuestion(item, 'Fixed. The export button called a function that was renamed. Changed src/export.ts in /Users/someone/work/app and added a test. Not released yet.');
       const reply = replyOf(await (agent === claude ? askOnce(question, config) : askAgent(agent, question, config)));
       console.log(agent.name, reply);

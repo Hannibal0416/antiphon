@@ -44,7 +44,8 @@ export function leadBrief(from: Workflow, words = CLAUDE_LEADS, files: AgentFile
   if (w.lead.instructions.trim()) parts.push(w.lead.instructions.trim());
   const rules = rulesFor(words);
   if (files.length) rules.push(words.byFile ? agentFiles(files) : unknownAgents(files));
-  if (!words.claudeTools && w.name) rules.push(`These instructions may also be offered as a skill or command called \`${w.name}\`. You already have them, so do not open it, and tell every agent not to either.`);
+  if (!words.claudeTools && w.name)
+    rules.push(`These instructions may also be offered as a skill or command called \`${w.name}\`. You already have them, so do not open it, and tell every agent not to either.`);
   if (!words.claudeTools && w.steps.some((s) => s.members.some((m) => m.by))) rules.push(otherAgentsByText(words));
   if (words.claudeTools && w.steps.some((s) => s.members.some((m) => m.by))) rules.push(OTHER_AGENTS + (w.steps.some((s) => s.members.some((m) => m.by && (m.model || m.effort))) ? OTHER_MODELS : ''));
   if (w.track && !words.numbered) rules.push(`Begin the \`description\` of every ${words.call} with the number of its step, such as "Step 2: review the report".`);
@@ -78,9 +79,9 @@ const rulesFor = (words: LeadWords) => [
   words.start,
   'Agents do not see this conversation. Give each one a brief that stands on its own: the goal, what the user asked for, the files and decisions that matter, what earlier steps found, its own task, and what to report back.',
   `Start all agents of one step at the same time, with several ${words.call}s in one message. Wait until every one of them has reported before you go on. Do the steps in order and skip none.`,
-  'Do not do an agent\'s work yourself. If one fails or its report is not usable, start a new one, once, with a better brief. If that fails too, tell the user.',
+  "Do not do an agent's work yourself. If one fails or its report is not usable, start a new one, once, with a better brief. If that fails too, tell the user.",
   NEW_TASK_NEW_AGENT,
-  'If the user stops an agent, or tells you to stop one, only that one stops: the others go on. Leave it stopped, do not write to it, and do not start another one for the same task by yourself. A later task for its role goes to a new agent. If a step can\'t be finished without the work that was stopped, ask the user how to go on.',
+  "If the user stops an agent, or tells you to stop one, only that one stops: the others go on. Leave it stopped, do not write to it, and do not start another one for the same task by yourself. A later task for its role goes to a new agent. If a step can't be finished without the work that was stopped, ask the user how to go on.",
   `When you need a decision from the user, ask with ${words.ask}.`,
   'At the end, give the user a short summary: what was done, how it was checked, and what is still open.',
 ];
@@ -116,11 +117,10 @@ export const ON_THE_BOARD =
   'Without these tools, leave the board alone, and do not mention that.';
 
 function leadAgent(ref: string, file?: string): string {
-  if (file) return `Lead in the way the agent \`${ref}\` is described. Before you start the team, read its instructions once: they are in ${file}. Do not start it as an agent: you take its role. Where it differs from what is written here, this text decides.`;
+  if (file)
+    return `Lead in the way the agent \`${ref}\` is described. Before you start the team, read its instructions once: they are in ${file}. Do not start it as an agent: you take its role. Where it differs from what is written here, this text decides.`;
   const [plugin, name] = ref.includes(':') ? ref.split(/:(.*)/s) : ['', ref];
-  const where = plugin
-    ? `the \`agents\` folder of the plugin \`${plugin}\``
-    : '`.claude/agents` in the project, or else the `agents` folder in the Claude config folder (normally `~/.claude`)';
+  const where = plugin ? `the \`agents\` folder of the plugin \`${plugin}\`` : '`.claude/agents` in the project, or else the `agents` folder in the Claude config folder (normally `~/.claude`)';
   return `Lead in the way the agent \`${ref}\` is described. Before you start the team, read its instructions once: they are in the file for \`${name}\` in ${where}. Do not start it as an agent: you take its role. Where it differs from what is written here, this text decides. If you cannot find the file, say so and go on without it.`;
 }
 
@@ -129,7 +129,8 @@ function step(w: Workflow, s: Step, index: number, words: LeadWords): string {
   if (s.instructions.trim()) parts.push(s.instructions.trim());
   if (s.kind === 'approval') {
     parts.push(
-      (index ? 'Show the user a short summary of the results so far' : 'Show the user your plan') + ` and ask with ${words.ask} whether to go on. Do not go on without a clear yes.` +
+      (index ? 'Show the user a short summary of the results so far' : 'Show the user your plan') +
+        ` and ask with ${words.ask} whether to go on. Do not go on without a clear yes.` +
         (s.repeat ? '' : index ? ' If they want changes, have the agents of the step before make them, then ask again.' : ' If they want changes, change the plan and ask again.'),
     );
   } else {
@@ -147,13 +148,18 @@ function step(w: Workflow, s: Step, index: number, words: LeadWords): string {
 
 /** Ready to copy, because a small model often doesn't follow a description of it. */
 function startBlock(members: Member[], index: number, first: boolean): string {
-  const entries = members.map((m) => JSON.stringify({ with: m.by, agent: m.agent, ...(m.model && { model: m.model }), ...(m.effort && { effort: m.effort }), description: `Step ${index + 1}: ${m.agent}`, prompt: '<your brief>' }));
+  const entries = members.map((m) =>
+    JSON.stringify({ with: m.by, agent: m.agent, ...(m.model && { model: m.model }), ...(m.effort && { effort: m.effort }), description: `Step ${index + 1}: ${m.agent}`, prompt: '<your brief>' }),
+  );
   const tasks = members.filter((m) => m.task.trim()).map((m) => `- \`${m.agent}\` with ${m.by}: ${m.task.trim().replace(/\n/g, '\n  ')}`);
   return `${first ? 'First write' : 'Write'} this block into your reply, which starts ${members.length === 1 ? 'an agent' : `${members.length} agents`} of another program:\n\n${START_FENCE}\n[${entries.join(',\n ')}]\n\`\`\`${tasks.length ? `\n\nWhat it is for:\n\n${tasks.join('\n')}` : ''}`;
 }
 
 function repeat(w: Workflow, s: Step, { step: id, maxRounds }: NonNullable<Step['repeat']>, words: LeadWords): string {
-  const to = stepName(w, w.steps.findIndex((x) => x.id === id));
+  const to = stepName(
+    w,
+    w.steps.findIndex((x) => x.id === id),
+  );
   const times = maxRounds === 1 ? 'once' : `${maxRounds} times`;
   return s.kind === 'approval'
     ? `If they want changes, go back to ${to}, pass on what they said, and work through the steps from there again. Do this at most ${times}, then ask the user how to continue.`

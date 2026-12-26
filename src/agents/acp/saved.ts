@@ -41,7 +41,10 @@ export function acpConversations(profile: Profile): SavedConversations {
         .filter((s) => !isHelperTitle(s.title ?? undefined) && !(profile.ownTitles && isHelper(s.sessionId)))
         .map((s) => ({
           id: s.sessionId,
-          title: clean(s.title ?? '').replace(/\s+/g, ' ').slice(0, 120) || 'Untitled conversation',
+          title:
+            clean(s.title ?? '')
+              .replace(/\s+/g, ' ')
+              .slice(0, 120) || 'Untitled conversation',
           folder: s.cwd,
           lastModified: Date.parse(s.updatedAt ?? '') || 0,
         }))

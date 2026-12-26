@@ -44,8 +44,6 @@ export async function captureWindow(dest: string): Promise<boolean> {
 
 function run(cmd: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(cmd, args, { env: toolEnv(), timeout: 10_000 }, (err, stdout, stderr) =>
-      err ? reject(new Error(stderr.trim() || err.message)) : resolve(stdout),
-    );
+    execFile(cmd, args, { env: toolEnv(), timeout: 10_000 }, (err, stdout, stderr) => (err ? reject(new Error(stderr.trim() || err.message)) : resolve(stdout)));
   });
 }

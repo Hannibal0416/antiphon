@@ -24,7 +24,8 @@ const isLoaded = new Promise((resolve) => (loaded = resolve));
 window.pageApi = () => ({ postMessage: (m) => (m.type === 'ready' ? loaded() : onMessage(structuredClone(m))), setState: () => {} });
 const post = (...events) => events.forEach((data) => frame.contentWindow.postMessage(data, '*'));
 const inPage = (s) => frame.contentDocument.querySelector(s);
-const buttonOf = (text) => [...frame.contentDocument.querySelectorAll('button, [role^="menuitem"], summary, .template')].find((b) => b.textContent.trim().startsWith(text) && b.getClientRects().length);
+const buttonOf = (text) =>
+  [...frame.contentDocument.querySelectorAll('button, [role^="menuitem"], summary, .template')].find((b) => b.textContent.trim().startsWith(text) && b.getClientRects().length);
 
 function caption(who, text = '') {
   const b = $('#caption b');
@@ -91,14 +92,16 @@ async function type(selector, text) {
 
 function code(lines) {
   let n = 0;
-  $('#code').replaceChildren(...lines.map((l) => {
-    const el = document.createElement('div');
-    const kind = { '+': 'new', '-': 'old' }[l[0]];
-    if (kind) el.className = kind;
-    el.dataset.n = kind === 'old' ? '' : ++n;
-    el.textContent = kind ? l.slice(1) : l;
-    return el;
-  }));
+  $('#code').replaceChildren(
+    ...lines.map((l) => {
+      const el = document.createElement('div');
+      const kind = { '+': 'new', '-': 'old' }[l[0]];
+      if (kind) el.className = kind;
+      el.dataset.n = kind === 'old' ? '' : ++n;
+      el.textContent = kind ? l.slice(1) : l;
+      return el;
+    }),
+  );
 }
 
 let failed;
@@ -106,7 +109,10 @@ async function play(scene, page) {
   if (page === 'hub') document.body.classList.add('hub');
   frame.src = `/${page}`;
   await isLoaded;
-  scene().then(() => (done = true), (err) => (failed = err));
+  scene().then(
+    () => (done = true),
+    (err) => (failed = err),
+  );
   await new Promise((r) => setTimeout(r, 400));
   window.ready = true;
 }

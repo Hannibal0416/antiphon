@@ -25,7 +25,7 @@ export function oggOf(caf: Buffer): Uint8Array {
 
 function readCaf(caf: Buffer): { samples: number; before: number; length: number; packets: Buffer[] } {
   const chunks = new Map<string, Buffer>();
-  for (let i = 8; i + 12 <= caf.length; ) {
+  for (let i = 8; i + 12 <= caf.length;) {
     const size = Number(caf.readBigInt64BE(i + 4));
     const end = size < 0 ? caf.length : i + 12 + size; // the last one may leave out its size
     chunks.set(caf.toString('latin1', i, i + 4), caf.subarray(i + 12, end));

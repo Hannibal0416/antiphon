@@ -7,13 +7,29 @@ import { toolEnv } from '../config';
 const NOISE_ONLY = /^(\s*(\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|♪+))*\s*$/;
 // Phrases Whisper commonly invents from background noise.
 const HALLUCINATIONS = new Set([
-  'you', 'thank you', 'thanks', 'thank you very much', 'thanks for watching', 'thank you for watching',
-  'bye', 'so', 'uh', 'um', 'hmm', '谢谢', '谢谢观看', '字幕', 'ご視聴ありがとうございました',
+  'you',
+  'thank you',
+  'thanks',
+  'thank you very much',
+  'thanks for watching',
+  'thank you for watching',
+  'bye',
+  'so',
+  'uh',
+  'um',
+  'hmm',
+  '谢谢',
+  '谢谢观看',
+  '字幕',
+  'ご視聴ありがとうございました',
 ]);
 
 function isNoise(text: string): boolean {
   if (NOISE_ONLY.test(text)) return true;
-  const norm = text.toLowerCase().replace(/[.,!?。，！？…\s]+/g, ' ').trim();
+  const norm = text
+    .toLowerCase()
+    .replace(/[.,!?。，！？…\s]+/g, ' ')
+    .trim();
   return norm === '' || HALLUCINATIONS.has(norm);
 }
 

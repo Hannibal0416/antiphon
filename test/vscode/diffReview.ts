@@ -60,5 +60,8 @@ export async function diffReviewTests(check: Check): Promise<void> {
   check(changes.edited(added, null) === 2, 'changes: a new file counts');
   await changes.show();
   await sleep(1500);
-  check(allTabs().some((t) => t.label.includes("Claude's changes")), 'changes: shown together');
+  check(
+    allTabs().some((t) => t.label.includes("Claude's changes")),
+    'changes: shown together',
+  );
 }

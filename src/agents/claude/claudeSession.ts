@@ -34,8 +34,19 @@ import { WORKFLOW_TOOLS, workflowServer } from './workflowServer';
 import { fileEdit, permissionRequest, resultText, summarizeTool } from './toolText';
 
 const READ_ONLY_TOOLS = new Set([
-  'Read', 'Glob', 'Grep', 'LS', 'WebSearch', 'WebFetch', 'TodoWrite', 'NotebookRead',
-  'BashOutput', 'ListMcpResourcesTool', 'ReadMcpResourceTool', 'ToolSearch', 'Skill',
+  'Read',
+  'Glob',
+  'Grep',
+  'LS',
+  'WebSearch',
+  'WebFetch',
+  'TodoWrite',
+  'NotebookRead',
+  'BashOutput',
+  'ListMcpResourcesTool',
+  'ReadMcpResourceTool',
+  'ToolSearch',
+  'Skill',
 ]);
 
 /** Claude Code's own mode for each setting. Read-only is enforced by canUseTool. */
@@ -79,10 +90,18 @@ export function compactOptions(compactAt: number | undefined): Pick<Options, 'se
 
 /** Claude Code's totals for this conversation, in the words of the runs. */
 export function usageOf(models: Record<string, ModelUsage>): UsageByModel {
-  return Object.fromEntries(Object.entries(models).map(([model, u]) => [model, {
-    input: u.inputTokens, output: u.outputTokens, cacheRead: u.cacheReadInputTokens, cacheWrite: u.cacheCreationInputTokens,
-    ...(Number.isFinite(u.costUSD) && { cost: u.costUSD }),
-  }]));
+  return Object.fromEntries(
+    Object.entries(models).map(([model, u]) => [
+      model,
+      {
+        input: u.inputTokens,
+        output: u.outputTokens,
+        cacheRead: u.cacheReadInputTokens,
+        cacheWrite: u.cacheCreationInputTokens,
+        ...(Number.isFinite(u.costUSD) && { cost: u.costUSD }),
+      },
+    ]),
+  );
 }
 
 /** A conversation with Claude Code. */
@@ -135,7 +154,13 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
       enableFileCheckpointing: true, // for rewinding
       permissionMode: CLI_MODE[this.mode],
       canUseTool: this.canUseTool,
-      systemPrompt: { type: 'preset', preset: 'claude_code', append: [!this.opts.helper && VOICE_PROMPT, !this.opts.helper && WRITTEN_TO, this.opts.workflows && SUGGEST_WORKFLOWS, this.opts.helpers && othersPrompt(this.opts.helpers.others())].filter(Boolean).join('\n\n') },
+      systemPrompt: {
+        type: 'preset',
+        preset: 'claude_code',
+        append: [!this.opts.helper && VOICE_PROMPT, !this.opts.helper && WRITTEN_TO, this.opts.workflows && SUGGEST_WORKFLOWS, this.opts.helpers && othersPrompt(this.opts.helpers.others())]
+          .filter(Boolean)
+          .join('\n\n'),
+      },
       settingSources: ['user', 'project', 'local'],
       hooks: {
         PostToolUse: [{ matcher: 'Write|Edit|MultiEdit', hooks: [this.agentEdited] }, { hooks: [this.betweenSteps] }],
@@ -201,9 +226,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
           context || picture
             ? [
                 ...(context ? [{ type: 'text', text: context }] : []),
-                ...(picture
-                  ? [{ type: 'image', source: { type: 'base64', media_type: picture.mediaType, data: picture.data } }]
-                  : []),
+                ...(picture ? [{ type: 'image', source: { type: 'base64', media_type: picture.mediaType, data: picture.data } }] : []),
                 { type: 'text', text },
               ]
             : text,
@@ -233,9 +256,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
   /** Slash commands and skills available in this folder. */
   async supportedCommands(): Promise<AgentCommand[]> {
     if (!this.query) throw new Error('Session not started');
-    return (await this.query.supportedCommands())
-      .filter((c) => !c.name.startsWith('__'))
-      .map((c) => ({ name: c.name, description: c.description, hint: c.argumentHint }));
+    return (await this.query.supportedCommands()).filter((c) => !c.name.startsWith('__')).map((c) => ({ name: c.name, description: c.description, hint: c.argumentHint }));
   }
 
   async contextUsage(): Promise<ContextInfo> {
@@ -251,9 +272,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
       percentLeft: Math.round(Math.min(1, Math.max(0, left)) * 100),
       autoCompact,
       windowTokens: u.maxTokens,
-      categories: u.categories.flatMap(({ id, name, kind, tokens }) =>
-        kind === 'deferred' || tokens <= 0 ? [] : [{ id: id ?? '', name, kind, tokens }],
-      ),
+      categories: u.categories.flatMap(({ id, name, kind, tokens }) => (kind === 'deferred' || tokens <= 0 ? [] : [{ id: id ?? '', name, kind, tokens }])),
     };
   }
 
@@ -281,11 +300,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
       ['Week, Sonnet', r.seven_day_sonnet],
       ...(r.model_scoped ?? []).map((m) => [`Week, ${m.display_name}`, m] as [string, typeof m]),
     ];
-    return rows.flatMap(([label, w]) =>
-      w && w.utilization !== null
-        ? [{ label, percentUsed: Math.round(w.utilization), resetsAt: w.resets_at ?? undefined }]
-        : [],
-    );
+    return rows.flatMap(([label, w]) => (w && w.utilization !== null ? [{ label, percentUsed: Math.round(w.utilization), resetsAt: w.resets_at ?? undefined }] : []));
   }
 
   /** Change how hard Claude thinks, for this session. '' = the model's default. */
@@ -626,9 +641,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
   private canUseTool: CanUseTool = async (toolName, input, options): Promise<PermissionResult> => {
     if (toolName === 'AskUserQuestion') {
       const answers = await this.opts.askQuestions(parseQuestions(input), options.signal);
-      return answers
-        ? { behavior: 'allow', updatedInput: { ...input, answers } }
-        : { behavior: 'deny', message: 'The user chose not to answer. Do not ask the same question again.' };
+      return answers ? { behavior: 'allow', updatedInput: { ...input, answers } } : { behavior: 'deny', message: 'The user chose not to answer. Do not ask the same question again.' };
     }
     // Claude Code reads files of the project without asking, so this is about something else, such as a file outside of it.
     if (this.opts.onlyFiles) return { behavior: 'deny', message: 'Only files of this project can be read here.' };
@@ -640,10 +653,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
       return { behavior: 'deny', message: 'Voice mode is set to read-only; this tool is not allowed.' };
     }
 
-    const always =
-      options.suppressAlwaysAllowRule || options.defaultToNo || options.matchedAskRule
-        ? undefined
-        : describeAlways(options.suggestions);
+    const always = options.suppressAlwaysAllowRule || options.defaultToNo || options.matchedAskRule ? undefined : describeAlways(options.suggestions);
     const { answer, input: changed } = await this.opts.askPermission(permissionRequest(toolName, input, always), options.signal);
     if (answer === 'no') return { behavior: 'deny', message: 'The user declined this action.' };
     return {

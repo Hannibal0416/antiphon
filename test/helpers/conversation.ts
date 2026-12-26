@@ -15,11 +15,7 @@ export const WINDOW = { kind: 'window', id: 1, label: 'App: one', bounds: {} } a
  */
 export function fakeConversation() {
   const notifications: { message: string; always?: string; answer: (a: 'yes' | 'no') => void }[] = [];
-  const conversation = new Conversation(
-    '/tmp',
-    (message, _detail, always) => new Promise((answer) => notifications.push({ message, always, answer })),
-    agents,
-  );
+  const conversation = new Conversation('/tmp', (message, _detail, always) => new Promise((answer) => notifications.push({ message, always, answer })), agents);
   const inside = conversation as any;
   const views: (AskView | undefined)[] = [];
   const info: string[] = [];
@@ -41,7 +37,16 @@ export function fakeConversation() {
   };
   // A new session would be a real agent. Tests about this put their own stand-in here.
   const real = agents[inside.config.agent as keyof typeof agents];
-  inside.agents = { ...agents, [real.id]: { ...real, can: { ...real.can, compactAt: false }, session: () => { throw new Error('a test tried to start a real agent'); } } };
+  inside.agents = {
+    ...agents,
+    [real.id]: {
+      ...real,
+      can: { ...real.can, compactAt: false },
+      session: () => {
+        throw new Error('a test tried to start a real agent');
+      },
+    },
+  };
 
   /** What the next pictures of the shared window look like. */
   const screen = { type: 'picture', label: WINDOW.label, delay: 0, count: 0 };
@@ -65,9 +70,7 @@ export function fakeConversation() {
     permission(file: string, opts: { session?: unknown; signal?: AbortSignal; always?: string } = {}) {
       const result: { answer?: string; input?: Record<string, unknown> } = {};
       const signal = opts.signal ?? new AbortController().signal;
-      void inside
-        .asks.askPermission(opts.session ?? 1, permissionRequest('Edit', { file_path: file }, opts.always), signal)
-        .then((r: object) => Object.assign(result, r));
+      void inside.asks.askPermission(opts.session ?? 1, permissionRequest('Edit', { file_path: file }, opts.always), signal).then((r: object) => Object.assign(result, r));
       return result;
     },
     /** Claude asks multiple-choice questions, each with the options Red and Blue. */
@@ -82,9 +85,7 @@ export function fakeConversation() {
         ],
         multiSelect: false,
       }));
-      void inside
-        .asks.askQuestions(1, list, new AbortController().signal)
-        .then((answers?: Answers) => Object.assign(result, { done: true, answers }));
+      void inside.asks.askQuestions(1, list, new AbortController().signal).then((answers?: Answers) => Object.assign(result, { done: true, answers }));
       return result;
     },
     /** The microphone heard this. `whileAsked`: it was said after the current question came up. */

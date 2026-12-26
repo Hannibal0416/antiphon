@@ -84,22 +84,13 @@ export async function pickSession(c: Conversation, autoPickLatest: boolean, else
   await showHistory(c);
   const where = cwd === here ? '' : ` (working in ${tilde(cwd)})`;
   c.emit('info', `Talking in: ${picked.title}${where}`);
-  if (c.agent.can.claudePanel) void vscode.window.showInformationMessage(
-    'If this conversation is open in a Claude Code tab, close that tab while you talk. Use "Open in Claude Code" to switch back.',
-  );
+  if (c.agent.can.claudePanel) void vscode.window.showInformationMessage('If this conversation is open in a Claude Code tab, close that tab while you talk. Use "Open in Claude Code" to switch back.');
   return picked.id;
 }
 
 type SessionChoice = { session?: SavedConversation; action?: SessionAction } | 'toggleArchived' | undefined;
 
-async function chooseSession(
-  c: Conversation,
-  here: string,
-  configDir: string,
-  archived: boolean,
-  local: SavedConversation[],
-  others: SavedConversation[],
-): Promise<SessionChoice> {
+async function chooseSession(c: Conversation, here: string, configDir: string, archived: boolean, local: SavedConversation[], others: SavedConversation[]): Promise<SessionChoice> {
   const current = c.currentSessionId;
   const toItem = (s: SavedConversation, showFolder: boolean): SessionItem => {
     const isCurrent = s.id === current;
@@ -107,20 +98,13 @@ async function chooseSession(
     return {
       label: (isCurrent ? '$(mic-filled) ' : '$(comment-discussion) ') + s.title,
       description: [showFolder && folder ? `$(folder) ${folder}` : '', timeAgo(s.lastModified), s.branch].filter(Boolean).join(' · '),
-      detail: isCurrent
-        ? 'Current voice conversation'
-        : activeJustNow(s)
-          ? '$(warning) Active just now. If it is still running in a Claude Code tab or terminal, stop it there first.'
-          : undefined,
+      detail: isCurrent ? 'Current voice conversation' : activeJustNow(s) ? '$(warning) Active just now. If it is still running in a Claude Code tab or terminal, stop it there first.' : undefined,
       session: s,
       buttons: [
         ...(c.saved.rename ? [sessionButton('edit', 'Rename', 'rename')] : []),
         ...(isCurrent || !c.saved.delete
           ? []
-          : [
-              archived ? sessionButton('inbox', 'Unarchive', 'unarchive') : sessionButton('archive', 'Archive', 'archive'),
-              sessionButton('trash', 'Delete…', 'delete'),
-            ]),
+          : [archived ? sessionButton('inbox', 'Unarchive', 'unarchive') : sessionButton('archive', 'Archive', 'archive'), sessionButton('trash', 'Delete…', 'delete')]),
       ],
     };
   };
@@ -130,10 +114,11 @@ async function chooseSession(
   if (others.length) items.push(separator('Other folders'), ...others.map((s) => toItem(s, true)));
 
   const qp = vscode.window.createQuickPick<SessionItem>();
-  qp.title = archived
-    ? 'Antiphon: archived conversations'
-    : `Antiphon: which conversation do you want to talk in? (${c.agent.id === 'claude' ? tilde(voiceConfigDir(configDir)) : c.agent.name})`;
-  qp.placeholder = archived && !items.length ? 'Nothing is archived' : `Your ${c.agent.id === 'claude' ? 'Claude Code sessions' : `${c.agent.name} conversations`}, most recent first. Type to filter by title or folder.`;
+  qp.title = archived ? 'Antiphon: archived conversations' : `Antiphon: which conversation do you want to talk in? (${c.agent.id === 'claude' ? tilde(voiceConfigDir(configDir)) : c.agent.name})`;
+  qp.placeholder =
+    archived && !items.length
+      ? 'Nothing is archived'
+      : `Your ${c.agent.id === 'claude' ? 'Claude Code sessions' : `${c.agent.name} conversations`}, most recent first. Type to filter by title or folder.`;
   qp.items = items;
   qp.matchOnDescription = true;
   if (c.saved.setArchived) qp.buttons = [{ iconPath: new vscode.ThemeIcon(archived ? 'arrow-left' : 'archive'), tooltip: archived ? 'Back' : 'Show archived' }];
