@@ -41,11 +41,13 @@ export function workflowsHandlers(ctx: HubContext, home = os.homedir()): Handler
     'workflows.keepDrafts': ({ drafts }) => ctx.remember(DRAFTS, drafts),
     'workflows.save': (p) => {
       const saved = saveWorkflow(places(), p);
-      keepPlace(ctx, saved.name, cleanChoice(p.ask), p.file && path.basename(p.file, '.md'));
+      const was = p.file && path.basename(p.file, '.md');
+      keepPlace(ctx, saved.name, cleanChoice(p.ask), was);
+      if (was && was !== saved.name) ctx.inbox()?.workflowRenamed(was, saved.name);
       changed();
       return saved;
     },
-    'workflows.asking': async () => ({ connected: await connectedOf(ctx.messengers), project: projectPlace(ctx), places: allPlaces(ctx) }),
+    'workflows.asking': async () => ({ connected: await connectedOf(ctx.messengers), project: projectPlace(ctx), places: allPlaces(ctx), starters: ctx.inbox?.()?.starters() ?? [] }),
     'workflows.askProject': ({ ask }) => {
       const place = cleanPlace(ask);
       if (ask && !place) throw new Error('choose a channel and who answers');

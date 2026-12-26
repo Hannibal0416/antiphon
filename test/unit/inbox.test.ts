@@ -5,12 +5,14 @@ import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { Ran } from '../../src/board/gh';
 import type { ConnectorSettings, InboxView, Item } from '../../src/inbox/api';
+import { ChannelSource } from '../../src/inbox/channel';
 import { GitHubSource } from '../../src/inbox/github';
 import { checkSettings } from '../../src/inbox/settings';
 import { Inbox } from '../../src/inbox/inbox';
 import { watchText } from '../../src/inbox/watch';
 import { InboxStore } from '../../src/inbox/store';
 import { decisionOf, requestOf, triageQuestion, type Ask } from '../../src/inbox/triage';
+import type { Message } from '../../src/messengers/api';
 import type { Run } from '../../src/runs/api';
 import { fakeConversation, tick } from '../helpers/conversation';
 import { openHub } from '../helpers/hub';
@@ -383,4 +385,118 @@ test('the status bar says what is watched', async (t) => {
   assert.match(says()!.text, /1 connector paused/);
   inbox.setActive(inbox.watched().connectors[0].id, false);
   assert.equal(says(), undefined, 'none is active');
+});
+
+/** An inbox with a channel whose messages start a workflow. */
+function channelInbox(t: TestContext, claim?: (job: string) => boolean) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inbox-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const s = { now: Date.parse('2026-01-01T00:00:00Z'), messages: [] as Message[], started: [] as string[][], posted: [] as string[], runs: [] as Run[], flows: FLOWS, canCopy: true, startFails: '', postFails: undefined as Error | undefined, asked: 0, news: 0 };
+  const read = async (_: string, o: { word: string }) => ({ messages: s.messages.filter((m) => m.text.includes(o.word)) });
+  const inbox: Inbox = new Inbox({
+    store: new InboxStore(dir, '/p'),
+    sources: { github: { check: async () => ({ items: [] }) }, channel: new ChannelSource(async () => ({ read }), (_on, _channel, text) => text.startsWith('1a2b')) },
+    assistants: () => [], answer: async () => ({ text: '', remember: [] }), learn: () => {},
+    post: async (_e, text) => {
+      if (s.postFails) throw s.postFails;
+      s.posted.push(text);
+    },
+    workflows: () => s.flows,
+    ask: async () => (s.asked++, {}),
+    start: async (...p) => {
+      if (s.startFails) throw new Error(s.startFails);
+      s.started.push(p.map(String));
+    },
+    canCopy: async () => s.canCopy, started: () => {}, runs: () => s.runs, repo: async () => '', changed: () => {}, news: (n) => (s.news += n), now: () => s.now,
+    claim, isRemote: (_on, channel) => channel === '13',
+  });
+  let last = 0;
+  const say = (text: string, more: Partial<Message> = {}) => s.messages.push({ id: String(++last), text, author: 'Kim', authorId: '5', trusted: true, url: '', at: '2026-01-01T00:00:00Z', ...more });
+  const next = async () => {
+    s.now += 60_000;
+    await inbox.tick();
+    await tick(20);
+  };
+  return { s, inbox, say, next, events: async () => (await inbox.list()).events.map((e) => `${e.text} ${e.state}`).sort() };
+}
+const STARTS = { kind: 'telegram' as const, channel: '-77', name: 'Fixes', word: '', every: 1, workflow: 'fix-bug', person: '5', personName: 'Kim' };
+
+test('the channel of a workflow: each message of the user starts it once, and the result comes back', async (t) => {
+  const { s, inbox, say, next, events } = channelInbox(t);
+  assert.throws(() => inbox.save({ settings: { ...STARTS, person: '' } }), /who you are/);
+  assert.throws(() => inbox.save({ settings: { ...STARTS, channel: '13' } }), /you talk to your agent/);
+  inbox.save({ settings: STARTS });
+  assert.throws(() => inbox.save({ settings: { ...STARTS, workflow: 'other' } }), /already has another job/);
+  const { id } = (await inbox.list()).connectors[0];
+  inbox.setActive(id, false);
+  inbox.save({ settings: { kind: 'telegram', channel: '-77', name: 'Fixes', word: 'x', every: 5 } });
+  assert.throws(() => inbox.setActive(id, true), /another job now/);
+  inbox.remove((await inbox.list()).connectors[1].id);
+  inbox.setActive(id, true);
+  say('The button is dead');
+  say('Mine too', { authorId: '6' });
+  say('From an app', { app: true });
+  say('1a2b yes');
+  await next();
+  await next();
+  assert.deepEqual(await events(), ['The button is dead started'], 'only the user starts work, and an answer to a run is none');
+  assert.equal(s.started.length, 1);
+  const [workflow, request, where] = s.started[0];
+  assert.deepEqual([workflow, where, request.split('\n')[0], s.asked], ['fix-bug', 'copy', 'The button is dead', 0]);
+  assert.match(s.posted[0], /fix-bug works on it now/);
+
+  // Its questions go there too, and only those of its runs.
+  assert.deepEqual(inbox.channelOf(request), { on: 'telegram', channel: '-77', name: 'Fixes', person: '5', personName: 'Kim' });
+  assert.equal(inbox.channelOf('something else'), undefined);
+  assert.deepEqual([inbox.startsWork('telegram', '-77'), inbox.startsWork('slack', '-77')], [true, false]);
+  assert.deepEqual(inbox.starters().map((x) => [x.workflow, x.on, x.name, x.active]), [['fix-bug', 'telegram', 'Fixes', true]]);
+
+  // The result is tried again while the Mac is offline, and then posted once.
+  s.runs = [{ id: 'r', workflow: '/fix-bug', state: 'done', request, summary: 'It works again.', updated: s.now } as Run];
+  s.postFails = new Error('offline');
+  await next();
+  assert.equal(s.posted.length, 1);
+  s.postFails = undefined;
+  await next();
+  await next();
+  assert.deepEqual(s.posted.slice(1), ['/fix-bug is done.\n\nIt works again.']);
+
+  inbox.workflowRenamed('fix-bug', 'repair');
+  assert.equal(inbox.starters()[0].workflow, 'repair');
+});
+
+test('the channel of a workflow says there why nothing could start', async (t) => {
+  const { s, inbox, say, next, events } = channelInbox(t);
+  inbox.save({ settings: STARTS });
+  s.canCopy = false;
+  say('one');
+  await next();
+  assert.match(s.posted.at(-1)!, /could not start: No copy of the project/);
+  s.canCopy = true;
+  s.startFails = 'not signed in';
+  say('two');
+  await next();
+  assert.match(s.posted.at(-1)!, /could not start: not signed in/);
+  s.flows = [];
+  say('three');
+  await next();
+  assert.match(s.posted.at(-1)!, /no workflow \/fix-bug any more/);
+  say('', { file: 'photo.jpg' });
+  await next();
+  assert.match(s.posted.at(-1)!, /no text in it/);
+  assert.deepEqual([await events(), s.started.length, s.news], [[' ask', 'one ask', 'three ask', 'two ask'], 0, 4]);
+});
+
+test('two windows read the channel of a workflow, and only one starts it', async (t) => {
+  const taken = new Set<string>();
+  const claim = (job: string) => !taken.has(job) && !!taken.add(job);
+  const [a, b] = [channelInbox(t, claim), channelInbox(t, claim)];
+  for (const w of [a, b]) {
+    w.inbox.save({ settings: STARTS });
+    w.say('The button is dead');
+  }
+  await Promise.all([a.next(), b.next()]);
+  assert.equal(a.s.started.length + b.s.started.length, 1);
+  assert.equal(a.s.posted.length + b.s.posted.length, 1);
+  assert.deepEqual([...(await a.events()), ...(await b.events())].sort(), ['The button is dead ignored', 'The button is dead started']);
 });

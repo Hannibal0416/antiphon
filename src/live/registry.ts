@@ -21,6 +21,10 @@ export interface LiveChat {
   busy: boolean;
   /** It waits for an answer to a question or a permission. */
   waiting: boolean;
+  /** Its conversation, once something was said in it. With it the chat is found again after a reload, or opened again. */
+  session?: string;
+  agentId?: string;
+  cwd?: string;
 }
 
 /** A run that works or waits in a window, or one of its project that can be resumed. */
@@ -31,6 +35,13 @@ export interface LiveRun {
   state: string;
   agent: string;
   model?: string;
+  /** For the picture of /status: the titles of its steps, the one it is at (-1 before the first), and when it began and changed. */
+  steps?: string[];
+  at?: number;
+  started?: number;
+  updated?: number;
+  /** The agents that work on it now. */
+  working?: string[];
 }
 
 /** A question of this window that waits in a messenger for an answer. */
@@ -68,6 +79,8 @@ export interface LiveWindow {
   asks: LiveAsk[];
   assistants: string[];
   schedules: LiveSchedule[];
+  /** When the user was in it last, in ms. */
+  used?: number;
   /** When it wrote this, in ms. */
   beat: number;
 }

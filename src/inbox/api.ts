@@ -35,6 +35,11 @@ export interface ChannelSettings {
   assistant?: string;
   /** It also answers people who don't belong to the team, without asking the user first. The answer still waits for a yes. */
   anyone?: boolean;
+  /** Each message of `person` starts this workflow, whose questions and result come back here. */
+  workflow?: string;
+  /** Who that is, by the messenger's id: only the user's own messages start work. */
+  person?: string;
+  personName?: string;
   every: number;
 }
 /** What the user sets for a place that work comes from. */
@@ -82,6 +87,8 @@ export interface Item {
   spoken?: boolean;
   /** An app wrote it, not a person. */
   app?: boolean;
+  /** The messenger's id of the author. */
+  authorId?: string;
   /** The author belongs to the team. Missing if that isn't known. */
   trusted?: boolean;
   at: string;

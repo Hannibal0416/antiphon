@@ -1,5 +1,5 @@
 import type { AgentInfo } from '../../library/api';
-import type { AskChoice, AskPlace, Draft, PackageView, ReadyWorkflow, SavedWorkflow, TeamSettings, Workflow } from '../../workflows/api';
+import type { AskChoice, AskPlace, Draft, PackageView, ReadyWorkflow, SavedWorkflow, Starter, TeamSettings, Workflow } from '../../workflows/api';
 import { leadBrief } from '../../workflows/brief';
 import { cleanWorkflow, emptyWorkflow, findErrors, freeName, missingAgents } from '../../workflows/edit';
 import type { TeamScope } from '../../workflows/teamKeys';
@@ -7,6 +7,7 @@ import { channelName, MESSENGERS } from '../../messengers/api';
 import { openspecCopy } from '../../workflows/openspecCopy';
 import { button, make } from '../elements';
 import { chatBox } from './chatBox';
+import { openConnector } from './connectorsPage';
 import { attempt, goTo, showProblem, type Page } from './page';
 import { call } from './rpc';
 import { more } from './split';
@@ -81,7 +82,7 @@ let teams: TeamSettings[] = [];
 let ready: ReadyWorkflow[] = [];
 let teamTrack = true;
 /** Where the project's workflows ask the user outside VS Code, and what single ones do instead, by their names. */
-let asking: { connected: Connected; project?: AskPlace; places: Record<string, NonNullable<AskChoice>> } = { connected: {}, places: {} };
+let asking: { connected: Connected; project?: AskPlace; places: Record<string, NonNullable<AskChoice>>; starters?: Starter[] } = { connected: {}, places: {} };
 /** The place of the project while it is changed and not saved. */
 let askEdit: { ask: AskPlace | undefined; checked?: boolean } | undefined;
 let scope: TeamScope = 'user';
@@ -125,9 +126,10 @@ export const workflowsPage: Page = {
     // A messenger may be connected now, or no longer.
     if (topic === 'inbox') {
       const was = JSON.stringify(asking.connected);
+      const before = JSON.stringify(asking.starters);
       void loadAsking().then(() => {
-        if (JSON.stringify(asking.connected) === was) return;
-        forgetMessengers();
+        if (JSON.stringify(asking.connected) !== was) forgetMessengers();
+        else if (JSON.stringify(asking.starters) === before) return;
         if (!main.contains(document.activeElement)) draw();
       }, () => {});
     }
@@ -468,7 +470,7 @@ function drawCurrent(o: Open, now: SavedWorkflow): void {
     tool('Delete', 'secondary', () => void remove(o, now)),
     ]),
   ];
-  main.replaceChildren(...drawView(...pictured(viewOf(now, agents)), buttons, notesFor(o), trackToggle(now.track, (on) => void setTrack(o, on)), [askText(o.ask, asking.project), limitText(now.compactAt)].filter(Boolean).join(' ')), briefOf());
+  main.replaceChildren(...drawView(...pictured(viewOf(now, agents)), buttons, notesFor(o), trackToggle(now.track, (on) => void setTrack(o, on)), [startsText(now.name), askText(o.ask, asking.project), limitText(now.compactAt)].filter(Boolean).join(' ')), briefOf());
 }
 
 /** Saved at once, without the editor. */
@@ -538,10 +540,37 @@ function drawBuilder(o: Open): void {
   });
   status = make('div', 'status');
   flow = drawFlow(host);
-  main.replaceChildren(status, about, track, limit, ask, flow, briefOf());
+  main.replaceChildren(status, about, track, limit, ask, startersOf(o), flow, briefOf());
   drawStatus();
   drawLoops(flow, o.workflow);
   flow.querySelectorAll('.card').forEach((c) => sizes?.observe(c));
+}
+
+const startersFor = (name: string) => (asking.starters ?? []).filter((s) => s.workflow === name);
+const startsText = (name: string): string => {
+  const on = startersFor(name).filter((s) => s.active);
+  return on.length ? `Starts on each of your messages in ${on.map((s) => `${channelName(s.on, s.name)} on ${MESSENGERS[s.on]}`).join(' and ')}.` : '';
+};
+
+/** Channels in which a message of the user starts it. They are connectors, so their form opens there. */
+function startersOf(o: Open): HTMLElement {
+  const el = make('div', 'askOutside');
+  const list = make('div', 'toolbar');
+  // By the name of the file, as the one that is typed may not be saved yet.
+  const name = o.file && find(o.file)?.name;
+  if (name) {
+    for (const s of startersFor(name)) {
+      const b = button(`${MESSENGERS[s.on]}: ${channelName(s.on, s.name)}${s.active ? '' : ' (inactive)'}`, 'secondary', () => openConnector({ id: s.id }));
+      b.dataset.key = `channel.${s.id}`;
+      b.title = 'Change this channel';
+      list.append(b);
+    }
+    const add = button('Add channel…', 'secondary', () => openConnector({ workflow: name }));
+    add.dataset.key = 'addChannel';
+    list.append(add);
+  }
+  el.append(make('strong', '', 'Start it from a channel'), ...(name ? [list] : []), make('p', 'hint', name ? 'In Slack, Discord or Telegram: what you write there is the request, and the questions and the result come back to the channel.' : 'To start it from Slack, Discord or Telegram, save it first, then press Edit.'));
+  return el;
 }
 
 const usualPlace = (): AskPlace | undefined => asking.project ?? Object.values(asking.places).find((x) => x !== 'off');

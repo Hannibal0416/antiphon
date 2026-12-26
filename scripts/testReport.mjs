@@ -13,7 +13,7 @@ const FEATURES = [
   {
     title: 'Windows that know about each other',
     plain: 'We opened pretend VS Code windows and checked that each one can see the others, and forgets one that went away.',
-    match: [/^files:/, /^registry:/, /^mail:/, /^claims:/],
+    match: [/^files:/, /^registry:/, /^claims:/],
   },
   {
     title: 'Only one window reads Telegram',
@@ -28,7 +28,32 @@ const FEATURES = [
   {
     title: 'Chat with VS Code from your phone',
     plain: 'We pretended to type /sessions, /use 2 and a message on a phone, and checked that the right chat got it and its answer came back to the phone.',
-    match: [/^commands:/, /^router: \/sessions/, /^router: without a pick/, /^router: only the chosen/, /^router: a picked chat/, /^router: each message/, /^router: a command for another bot/, /^router: a window that opens/, /^router: \/resume/, /^desk: a message is typed/, /^desk: a message for a busy/, /^the remote place/, /^the whole story/, /^a chat that is used from the remote chat/, /^each messenger says who wrote/],
+    match: [/^commands:/, /^router: \/sessions/, /^router: without a pick/, /^router: only the chosen/, /^router: a picked chat/, /^router: each message/, /^router: a command for another bot/, /^router: \/resume/, /^desk: a message is typed/, /^desk: a message for a busy/, /^the remote place/, /^the whole story/, /^a chat that is used from the remote chat/, /^each messenger says who wrote/],
+  },
+  {
+    title: 'Setting up the chat takes two steps',
+    plain: 'We connected a pretend chat app on the Connectors page and checked that it goes straight on to your chat, asks nothing about workflows or assistants, and only starts once the bot could say hello.',
+    match: [/^connecting a chat app goes on/, /^the only chat is chosen by itself/, /^the page starts the chat/, /^GitHub needs two answers/, /^the Connectors page shows/, /^main chat: connecting a chat app asks nothing/, /^the page connects Discord/],
+  },
+  {
+    title: 'Several windows, and no message lost',
+    plain: 'We opened several pretend windows, closed and reloaded them at bad moments, and checked that the bot asks which chat you mean, keeps what you wrote, and never loses a message without a word, sends it twice, or puts it into the wrong chat.',
+    match: [/^several chats:/, /^one window:/, /^\/new:/, /^reload:/, /^a reload in the middle/, /^a window that closes:/, /^a notice that can/, /^storm:/, /^ledger:/, /^desk: a window that can/],
+  },
+  {
+    title: 'Plain answers, and workflows suggested only when one fits',
+    plain: 'When the agent asks something, we checked that “2” or “yes” from the phone answers it. We also checked what the agent is told about suggesting workflows. Whether it then suggests the right one needs a real agent.',
+    match: [/^desk: when the chat asked something/, /^desk: a permission is never/, /^a chat used from a chat app suggests/, /^Slack and Discord: the same words/],
+  },
+  {
+    title: 'Pictures: /status and /screenshot',
+    plain: 'We checked what is in the picture of your workflows, that each chat app gets it, and that a screenshot is only sent when you allowed it for that chat. Drawing it and taking the screenshot need a Mac.',
+    match: [/^\/status/, /^\/screenshot/, /^screenshots are off/, /^each messenger posts a picture/],
+  },
+  {
+    title: 'Channels of their own for workflows and assistants',
+    plain: 'We wrote into a pretend channel and checked that your message starts the workflow once, also with two windows, that messages of others start nothing, and that questions and the result come back there.',
+    match: [/^the channel of a workflow/, /^two windows read the channel of a workflow/, /^a workflow and an assistant get a channel/, /^an assistant gets a channel/, /^a run that began in the channel/],
   },
   {
     title: 'Talk to one assistant',

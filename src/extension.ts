@@ -37,6 +37,7 @@ import { TelegramSignIn } from './messengers/telegramSignIn';
 import { InboxStore } from './inbox/store';
 import { clips } from './voice/clips';
 import { WatchStatus } from './inbox/watch';
+import type { AskPlace } from './workflows/api';
 import { placeFor } from './workflows/askPlaces';
 import { listWorkflows } from './workflows/store';
 import { takeOver } from './oldName';
@@ -62,6 +63,7 @@ import { Here } from './live/here';
 import { BotOwners } from './live/lease';
 import type { LiveRun } from './live/registry';
 import type { DeskChat } from './remote/desk';
+import { windowPicture } from './screen/windowPicture';
 import { chooseRemoteChat } from './remote/choose';
 import { CloseNotifier, runningHere, runningStatus, shutDown } from './runs/closing';
 import { chooseMainChat, offerMainChat } from './workflows/chooseMain';
@@ -85,6 +87,8 @@ const STATUS: Record<VoiceState, { icon: string; text: string }> = {
 let chats: Chats | undefined;
 /** Posts in the chat apps that this window's runs were suspended. Set once the window is ready. */
 let closing: CloseNotifier | undefined;
+/** The remote chat of this window. */
+let leaving: (() => void) | undefined;
 
 /** What it returns is only for the tests: VS Code allows one diff view of this kind. */
 export async function activate(context: vscode.ExtensionContext): Promise<{ review: DiffReview; chats: Chats; hub: Hub }> {
@@ -255,14 +259,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   let notices: FailureNotices | undefined;
   const messengers = { slack, discord, telegram };
   // Shared by AskOutside and FailureNotices, so both ask in the same place.
-  const askPlace = (workflow: string) => placeFor({ recall: (key) => context.workspaceState.get(key) }, workflow);
+  // A run that began in the channel of its workflow goes on there.
+  const askPlace = (workflow: string, request?: string): AskPlace | undefined => inbox?.channelOf(request) ?? placeFor({ recall: (key) => context.workspaceState.get(key) }, workflow);
   const askMessenger = (id: MessengerId) => messengers[id].api();
   const askOutside = new AskOutside({
     place: askPlace,
     messenger: askMessenger,
     elsewhere: () => here?.elsewhere() ?? [],
     alsoWaiting: () => notices?.listening() ?? [],
-    isRemote: (on, channel) => !!here?.isRemote(on, channel),
+    isRemote: (on, channel) => !!here?.isRemote(on, channel) || !!inbox?.startsWork(on, channel),
+    isAway: (request) => !!inbox?.channelOf(request),
     chatPlace: (c) => here?.chatPlace(c),
     changed: () => here?.registry.beat(),
     problem: (text) => {
@@ -330,6 +336,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
         const r = repoOf(await runGit(folder, ['remote', 'get-url', 'origin']));
         return r ? `${r.owner}/${r.name}` : '';
       },
+      claim: (job) => here?.claims.claim(job, windowId) ?? true,
+      isRemote: (on, channel) => !!here?.isRemote(on, channel),
       changed: () => {
         hub.changed('inbox');
         watching.refresh();
@@ -478,7 +486,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
         hasRemote: () => !!here?.remote.read(),
       },
     messengers,
-    messengerConnected: () => offerMain(),
+    remote: () => here?.remote,
     askAssistant: (name, question) => askNamed(workspaceDir(), name, question),
     openUrl: async (url) => void (await vscode.env.openExternal(vscode.Uri.parse(url, true))),
     openFolder: (folder) => void vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(folder), { forceNewWindow: true }),
@@ -561,14 +569,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
 
   /** Read again only now and then: the secret storage may ask the Keychain. */
   let bot: { at: number; value?: { id: string; name: string } } = { at: 0 };
-  const deskChatOf = (chat: Chat): DeskChat => ({ key: chat, title: chat.title ?? 'The chat in the side bar', agent: chat.agent.name, model: chat.opened?.meta.modelLabel ?? '', opened: chat.opened, open: () => chat.conversation });
+  const deskChatOf = (chat: Chat): DeskChat => ({ key: chat, title: chat.title ?? 'The chat in the side bar', agent: chat.agent.name, model: chat.opened?.meta.modelLabel ?? '', opened: chat.opened, open: () => chat.conversation, usedOutside: () => chat.teams.suggest() });
+  /** When the user was in this window last: of two windows with one project, a chat from outside opens in that one. */
+  let used = vscode.window.state.focused ? Date.now() : 0;
+  context.subscriptions.push(vscode.window.onDidChangeWindowState(() => (used = Date.now())));
   const liveRuns = (): LiveRun[] =>
     openFolder
       ? runs
           .list(openFolder, isHere)
           .filter((r) => r.live === 'here' || (r.thisProject && !r.live && ['suspended', 'failed', 'aborted'].includes(r.state)))
           .slice(0, 30)
-          .map((r) => ({ id: r.id, workflow: r.workflow, title: r.title, state: r.state, agent: r.agent, ...(r.model && { model: r.model }) }))
+          .map((r) => ({
+            id: r.id, workflow: r.workflow, title: r.title, state: r.state, agent: r.agent, ...(r.model && { model: r.model }),
+            ...(r.live === 'here' && { steps: r.steps.map((s) => s.title), at: r.at, started: r.started, updated: r.updated, working: [...new Set(r.agents.filter((a) => a.status === 'running').map((a) => a.name))].slice(0, 3) }),
+          }))
       : [];
   let assistantNames: { at: number; names: string[] } = { at: 0, names: [] };
   /** For /resume in the remote chat: "sonnet" is a model of its agent, "codex" or "codex gpt-5" another agent. */
@@ -598,6 +612,23 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     owners: botOwners,
     chats: () => all.all.map(deskChatOf),
     newChat: () => deskChatOf(all.newTab()),
+    reopen: async ({ agent, session, cwd, title }) => {
+      const open = all.withSession(session);
+      if (open) return deskChatOf(open);
+      if (!Object.hasOwn(agents, agent)) throw new Error('its agent is not known here');
+      const tab = all.newTab();
+      try {
+        await tab.load(agent as AgentId, session, cwd);
+      } catch (err) {
+        all.closeTab(tab);
+        throw err;
+      }
+      tab.page.setTitle(title);
+      return deskChatOf(tab);
+    },
+    screenshot: () => windowPicture(openFolder ? path.basename(openFolder) : '', vscode.env.appName ?? 'VS Code'),
+    answered: (c, answer) => askOutside.answeredThere(c, answer),
+    used: () => used,
     messenger: (on) => messengers[on].api(),
     waiting: () => [...askOutside.waiting(), ...(notices?.listening() ?? [])],
     runs: liveRuns,
@@ -628,6 +659,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     problem: logOf('remote'),
   });
   here.start();
+  leaving = () => here?.leave();
   context.subscriptions.push({ dispose: () => here?.dispose() });
 
   share.refresh();
@@ -651,7 +683,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     // Read now, while there is time: a closing window may not get the secret storage in time.
     void closing?.prepare();
     // The first run here that would ask in the project's main chat app, while it has none, is when to ask which one.
-    const first = runningHere(now).find((r) => !offeredFor.has(r.id) && needsMainFor(workspaceMemory, r.workflow));
+    const first = runningHere(now).find((r) => !offeredFor.has(r.id) && !inbox?.channelOf(r.request) && needsMainFor(workspaceMemory, r.workflow));
     if (first) {
       offeredFor.add(first.id);
       offerMain();
@@ -663,7 +695,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   const offeredFor = new Set<string>();
   // Only where a chat app is set up for the project or the workflow; otherwise nothing is posted.
   closing = openFolder ? new CloseNotifier({ runs: () => runs.list(openFolder, isHere), placeFor: askPlace, messenger: askMessenger }) : undefined;
-  /** Asked once, when several chat apps are connected and the project has no channel yet: when a run would ask there, or a chat app was just connected. */
+  /** Asked once, when several chat apps are connected and the project has no channel yet: when a run would ask there, never just because a chat app was connected. */
   function offerMain(): void {
     if (!openFolder) return;
     offerMainChat(workspaceMemory, messengers, here?.remote)
@@ -804,6 +836,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
 export async function deactivate(): Promise<void> {
   const notifier = closing;
   closing = undefined;
+  leaving?.();
   await shutDown(notifier && (() => notifier.notify()), () => {
     try {
       chats?.dispose();

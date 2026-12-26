@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { Run, Where } from '../runs/api';
 import { errMessage } from '../util';
 import type { Answer } from '../assistants/api';
-import type { MessengerId } from '../messengers/api';
+import { MaybePosted, type MessengerId } from '../messengers/api';
+import type { AskPlace, Starter } from '../workflows/api';
 import { DAY, messengerOf, type AutoStart, type Connector, type ConnectorSettings, type InboxEvent, type InboxView, type Item } from './api';
 import type { Source } from './github';
 import { checkSettings, readsOf } from './settings';
@@ -13,6 +14,8 @@ import { decisionOf, requestOf, triageQuestion, type Ask, type Choice } from './
 const MINUTE = 60_000;
 const MAX_ATTEMPTS = 3;
 const MAX_SEEN = 2000;
+/** Of the result of a run in a channel. The rest is under Runs. */
+const MAX_RESULT = 6000;
 /** Answers of assistants in 24 hours, for each connector. */
 const MAX_ANSWERS = 30;
 /** A post takes less, so after this it was cut off. */
@@ -41,6 +44,10 @@ export interface InboxHost {
   learn(assistant: string, notes: string[]): void;
   /** Posts an answer to a message, where that one is. */
   post(item: Item, text: string, aloud: boolean): Promise<void>;
+  /** The first window that asks may do it: two of them can have this project open. */
+  claim?(job: string): boolean;
+  /** The remote chat, where each message is for the user's agent. */
+  isRemote?(on: MessengerId, channel: string): boolean;
   changed(): void;
   /** So many are waiting for the user now that weren't before. */
   news(count: number): void;
@@ -93,7 +100,11 @@ export class Inbox {
     const settings = checkSettings(p.settings);
     const from = `${new Date(this.now).toISOString().slice(0, 19)}Z`; // as GitHub writes it
     let { id } = p;
+    if (settings.kind !== 'github' && (settings.workflow || settings.assistant) && this.host.isRemote?.(settings.kind, settings.channel)) throw new Error('you talk to your agent in this one. Choose another');
     this.change(({ connectors }) => {
+      const isWork = (c: ConnectorSettings) => c.kind !== 'github' && !!c.workflow;
+      const there = connectors.find((c) => c.id !== p.id && c.active && c.kind !== 'github' && settings.kind === c.kind && c.channel === settings.channel);
+      if (there && (isWork(there) || isWork(settings))) throw new Error('this channel already has another job. Choose another one, or delete the connector that reads it');
       const same = connectors.find((c) => c.id !== p.id && readsOf(c) === readsOf(settings));
       if (same) throw new Error('there already is a connector for this');
       const old = connectors.find((c) => c.id === p.id);
@@ -105,12 +116,20 @@ export class Inbox {
       }
       // It reads something else now, so its place there means nothing.
       if (readsOf(old) !== readsOf(settings)) Object.assign(old, { from, cursor: undefined, backlog: undefined, checked: undefined });
-      Object.assign(old, { auto: undefined, assistant: undefined, anyone: undefined }, settings, { problem: undefined });
+      Object.assign(old, { auto: undefined, assistant: undefined, anyone: undefined, workflow: undefined, person: undefined, personName: undefined }, settings, { problem: undefined });
     });
     this.goOn(id!);
   }
 
   setActive(id: string, active: boolean): void {
+    const { connectors } = this.host.store.read();
+    const it = connectors.find((c) => c.id === id);
+    if (active && it && it.kind !== 'github') {
+      const { kind, channel } = it;
+      if (this.host.isRemote?.(kind, channel)) throw new Error('you talk to your agent in this chat, and a chat has one job');
+      const others = connectors.filter((c) => c.id !== id && c.active && c.kind === kind && c.channel === channel);
+      if (others.length && [it, ...others].some((c) => c.kind !== 'github' && c.workflow)) throw new Error('this channel has another job now');
+    }
     this.changeConnector(id, (c) => {
       c.active = active;
       c.problem = undefined;
@@ -169,6 +188,43 @@ export class Inbox {
     } finally {
       this.checking.delete(id);
     }
+  }
+
+  /** Where the message came from that a run works on, if it started in the channel of its workflow. Its questions and result go there. */
+  channelOf(request: string | undefined): AskPlace | undefined {
+    if (!request) return undefined;
+    const { connectors, events } = this.saved();
+    const e = events.find((x) => x.request === request);
+    const c = e && connectors.find((x) => x.id === e.connector);
+    if (!c || c.kind === 'github' || !c.workflow) return undefined;
+    return { on: c.kind, channel: c.channel, name: c.name, person: c.person!, personName: c.personName! };
+  }
+
+  /** A channel whose messages start a workflow. A plain message there is new work, never an answer. */
+  startsWork(on: MessengerId, channel: string): boolean {
+    return this.saved().connectors.some((c) => c.active && c.kind === on && c.channel === channel && !!c.workflow);
+  }
+
+  /** For those who only want to know whether something is there. The page says it if the file is damaged; questions of runs go on without it. */
+  private saved(): Pick<Saved, 'connectors' | 'events'> {
+    try {
+      return this.host.store.read();
+    } catch {
+      return { connectors: [], events: [] };
+    }
+  }
+
+  /** The channels that start workflows, for the Workflows page. */
+  starters(): Starter[] {
+    return this.saved().connectors.flatMap((c) => (c.kind !== 'github' && c.workflow ? [{ id: c.id, workflow: c.workflow, on: c.kind, name: c.name, active: c.active }] : []));
+  }
+
+  /** A workflow has another name now. */
+  workflowRenamed(old: string, name: string): void {
+    if (!this.host.store.read().connectors.some((c) => c.kind !== 'github' && c.workflow === old)) return;
+    this.change(({ connectors }) => {
+      for (const c of connectors) if (c.kind !== 'github' && c.workflow === old) c.workflow = name;
+    });
   }
 
   /** An assistant has another name now. */
@@ -232,11 +288,21 @@ export class Inbox {
 
   /** Work that a person asked for in a message is done: an answer is suggested, once. */
   private async draftDone(): Promise<void> {
-    const { events } = this.host.store.read();
+    const { events, connectors } = this.host.store.read();
+    const isWork = (e: InboxEvent) => connectors.some((c) => c.id === e.connector && c.kind !== 'github' && !!c.workflow);
     let news = 0;
     for (const e of events) {
       const run = messengerOf(e.kind) && e.state === 'started' && !e.app && !e.reply ? this.runOf(e) : undefined;
-      if (run?.state !== 'done' || !run.summary || this.now - run.updated > DAY) continue;
+      if (run?.state !== 'done' || (!run.summary && !isWork(e)) || this.now - run.updated > DAY) continue;
+      if (isWork(e)) {
+        // The user waits for it there, and only they started it.
+        await this.reply(e.id, `${run.workflow} is done.\n\n${(run.summary ?? '').slice(0, MAX_RESULT)}`).catch((err) => {
+          if (err instanceof MaybePosted) news++;
+          // The Mac may be offline for a moment, so it is tried again at the next check.
+          else this.changeEvent(e.id, (now) => delete now.reply);
+        });
+        continue;
+      }
       try {
         await this.draft(e.id);
       } catch (err) {
@@ -301,6 +367,11 @@ export class Inbox {
       const workflows = this.host.workflows();
       try {
         const c = this.host.store.read().connectors.find((x) => x.id === e.connector);
+        if (c && c.kind !== 'github' && c.workflow) {
+          if (!(await this.work(e, c.workflow))) news++;
+          this.wanted.delete(id);
+          continue;
+        }
         if (c && c.kind !== 'github' && c.assistant) {
           await this.answer(e, c.assistant);
           news++;
@@ -326,6 +397,42 @@ export class Inbox {
       }
     }
     if (news) this.host.news(news);
+  }
+
+  /** Starts the workflow of the channel on what the user wrote there, and says so there. False if it waits for the user in VS Code. */
+  private async work(e: InboxEvent, workflow: string): Promise<boolean> {
+    const { id, kind, key } = e;
+    // Marked first, so whatever goes wrong then, it is never started twice.
+    const request = `${e.text.trim()}\n\n(The user wrote this in a chat app, ${e.what}, ${e.at}.)`;
+    const problem = !e.text.trim()
+      ? 'There is no text in it, such as only a picture, or a voice message that could not be understood.'
+      : !this.host.workflows().some((w) => w.name === workflow)
+        ? `There is no workflow /${workflow} any more.`
+        : !(await this.host.canCopy().catch(() => false))
+          ? 'No copy of the project can be made. That needs a git repository with a commit.'
+          : undefined;
+    const tell = (text: string) => this.host.post(e, text, false).catch(() => {});
+    if (problem) {
+      this.changeNew(id, (now) => Object.assign(now, { state: 'ask', reason: problem, problem: undefined }));
+      await tell(`This could not start: ${problem}`);
+      return false;
+    }
+    // The user may have it tried again here.
+    if (!this.wanted.has(id) && this.host.claim && !this.host.claim(`work-${kind}-${key}-${workflow}`)) {
+      this.changeNew(id, (now) => Object.assign(now, { state: 'ignored', reason: 'Another window with this project started it.' }));
+      return true;
+    }
+    this.changeNew(id, (now) => Object.assign(now, { state: 'started', workflow, request, problem: undefined }));
+    try {
+      await this.host.start(workflow, request, 'copy');
+    } catch (err) {
+      const why = errMessage(err);
+      this.changeEvent(id, (now) => Object.assign(now, { state: 'ask', request: undefined, reason: `It could not start: ${why}` }));
+      await tell(`This could not start: ${why}`);
+      return false;
+    }
+    await tell(`/${workflow} works on it now. I ask here if something is unclear, and post the result.`);
+    return true;
   }
 
   /** Has an assistant write an answer, if this person may ask it. */

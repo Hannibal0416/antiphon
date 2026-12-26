@@ -279,7 +279,7 @@ test('Telegram: chats are those where something happened, and a bot that others 
     getChat: KIM, getChatAdministrators: [{ user: KIM }, { user: { id: 9, is_bot: true, first_name: 'B' } }],
   });
   const api = new Telegram(BOT, get);
-  assert.deepEqual(await api.channels(), [{ id: '13', name: 'Kim, only with the bot' }, { id: '-77', name: 'Team' }]);
+  assert.deepEqual(await api.channels(), [{ id: '13', name: 'Kim (private)' }, { id: '-77', name: 'Team' }]);
   assert.deepEqual([await api.members('13'), await api.members('-77')], [[{ id: '13', name: 'Kim Lee (kim)' }], [{ id: '13', name: 'Kim Lee (kim)' }, { id: '14', name: 'Sam' }]]);
   assert.deepEqual(await Telegram.signIn(BOT, get), { token: BOT, team: '@my_bot', bot: 'my_bot' });
   await assert.rejects(Telegram.signIn(BOT, telegram({ getWebhookInfo: { url: 'https://x' } }).get), /another service/);
@@ -513,7 +513,7 @@ test('the page connects Discord by its own steps, and the token goes only to the
   const account = new DiscordSignIn(secrets, (x) => log.push(x), { get: discord({}).get });
   const h = messengersHandlers({ messengers: { discord: account }, openUrl: async (url: string) => void urls.push(url), changed: () => {} } as unknown as HubContext);
   const p = await openHub('connectors', {
-    'runs.places': () => ({ copy: true, last: 'copy' }), 'hub.confirm': () => true, ...h,
+    'runs.places': () => ({ copy: true, last: 'copy' }), 'hub.confirm': () => true, ...h, 'messengers.channels': () => [],
     'inbox.list': async () => ({ connectors: [], events: [], workflows: [], assistants: [], repo: '', connected: { discord: (await account.account())?.team } }),
   });
   t.after(() => {
@@ -531,8 +531,12 @@ test('the page connects Discord by its own steps, and the token goes only to the
   await click('discord.newApp');
   p.fill('[data-key="discord.token"]', TOKEN);
   await click('discord.connect');
-  assert.match(p.text('.kinds'), /Connected to Antiphon\..*press Add/);
-  await click('discord.invite');
+  // The next step comes by itself, and says how the bot gets into a server.
+  assert.match(p.text('.detail'), /Chat from Discord.*The bot is in no server yet.*Start chatting/);
+  assert.equal(p.$('[data-key="chat.start"]').disabled, true);
+  await click('form.invite');
+  await click('chat.cancel');
+  assert.match(p.text('.kinds'), /Connected to Antiphon\./);
   assert.deepEqual(urls.map((u) => new URL(u).pathname), ['/developers/applications', '/oauth2/authorize']);
   assert.ok(kept.has('antiphon.discord') && !log.join().includes(TOKEN) && !p.text('body').includes(TOKEN));
   await click('discord.disconnect');
@@ -725,4 +729,32 @@ test('re-review: a window that reads while another merges the journal still gets
   const ids = new TakenUpdates(dir).read().map((u) => u.update_id);
   assert.ok(merged, 'the merge ran in the middle of the read');
   assert.deepEqual(ids.filter((i) => i < 80), Array.from({ length: 80 }, (_, i) => i), 'nothing that was there is missed');
+});
+
+test('each messenger posts a picture with its text', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'picture-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const file = path.join(dir, 'status.jpg');
+  fs.writeFileSync(file, SOUND);
+  const bytes = async (x: any) => [x.name, x.type, new Uint8Array(await x.arrayBuffer()).length];
+
+  const tg = telegram({ sendPhoto: { message_id: 1 }, sendMessage: { message_id: 2 } });
+  await new Telegram(BOT, tg.get).postPicture('13', file, '2 working');
+  const photo = tg.posts().at(-1)!;
+  assert.deepEqual([photo.path, photo.body.chat_id, photo.body.caption, await bytes(photo.body.photo)], ['/sendPhoto', '13', '2 working', ['antiphon.jpg', 'image/jpeg', 256]]);
+  // A picture takes only a short text.
+  await new Telegram(BOT, tg.get).postPicture('13', file, 'x'.repeat(2000));
+  assert.deepEqual(tg.posts().filter((a) => a.path.startsWith('/send')).slice(-2).map((a) => [a.path, !!a.body.caption]), [['/sendPhoto', false], ['/sendMessage', false]]);
+
+  const d = discord({ 'POST /channels/201/messages': { id: '1' } });
+  await new Discord(TOKEN, d.get).postPicture('201', file, '2 working');
+  const { body } = d.posts().at(-1)!;
+  assert.deepEqual([JSON.parse(body.payload_json).content, await bytes(body['files[0]'])], ['2 working', ['antiphon.jpg', 'image/jpeg', 256]]);
+  const refused = discord({ 'POST /channels/201/messages': failing(403, { code: 50013, message: 'Missing Permissions' }) });
+  await assert.rejects(new Discord(TOKEN, refused.get).postPicture('201', file, 'x'), /may not send pictures here.*Attach Files/);
+
+  const s = sending();
+  await new Slack('xoxb-1', s.get).postPicture('C1', file, '2 working');
+  const done = s.asked.at(-1)!;
+  assert.deepEqual([done.to, done.body.channel_id, done.body.initial_comment, s.asked.find((a) => a.to === UPLOAD)!.auth], ['files.completeUploadExternal', 'C1', '2 working', false]);
 });

@@ -118,7 +118,7 @@ export class FailureNotices {
       runs(): ListedRun[];
       isInChat(id: string): boolean;
       chatBusy(run: Run): boolean;
-      place(workflow: string): AskPlace | undefined;
+      place(workflow: string, request?: string): AskPlace | undefined;
       messenger(id: MessengerId): Promise<Pick<Messenger, 'post' | 'replyBy'>>;
       ask(text: string): Promise<boolean | undefined>;
       /** `model`: another model of the run's agent, for this run only. */
@@ -255,7 +255,7 @@ export class FailureNotices {
     if (notice.ended === ended && notice.told) return this.question(run, failure, ended);
     // A wait that was posted before keeps its reset time, whatever failed since.
     const base: Notice = notice.ended === ended ? notice : { waited: notice.waited };
-    const place = this.host.place(run.workflow);
+    const place = this.host.place(run.workflow, run.request);
     // Nothing is posted here, so the question can go on at once.
     if (!place || now - ended >= DAY_MS) {
       this.write(id, { ...base, ended, told: true });
@@ -279,7 +279,7 @@ export class FailureNotices {
     if (!this.fresh(id, (r) => r.state === 'failed' && r.ended === ended)) return;
     let notice = this.read(id);
     if (notice.ended !== ended || notice.over) return;
-    const place = this.host.place(run.workflow);
+    const place = this.host.place(run.workflow, run.request);
     if (notice.asked !== undefined && now - notice.asked >= DAY_MS) {
       this.write(id, { ...notice, over: true });
       if (notice.yes) return this.yesOver(run, place, notice, notice.yes, NOT_CONTINUED);
@@ -316,7 +316,7 @@ export class FailureNotices {
     if (!this.take(id) || !this.fresh(id, (r) => r.state === 'failed' && r.ended === ended)) return;
     const notice = this.read(id);
     if (notice.ended !== ended || notice.over || !notice.told) return;
-    const place = this.host.place(run.workflow);
+    const place = this.host.place(run.workflow, run.request);
     if (notice.yes) return this.decide(run, notice, true, notice.yes, place, notice.model);
     if (failure.resetsAt === undefined && this.now() - ended >= DAY_MS) return this.write(id, { ...notice, over: true });
     return this.hear(run, place, true);
@@ -351,7 +351,7 @@ export class FailureNotices {
     if (!reply || current.yes !== undefined || current.over || stillAfter !== after) return;
     // The run and the channel are read again too: a resume in VS Code or a changed channel makes the reply stale.
     // Then nothing is posted or resumed from it; the next tick tells the thread, or asks the new channel.
-    const nowPlace = this.host.place(run.workflow);
+    const nowPlace = this.host.place(run.workflow, run.request);
     if (this.gone || !this.mine.has(id) || !nowPlace || !samePlace(nowPlace, notice.place) || !this.fresh(id, (r) => r.state === 'failed' && r.ended === current.ended)) return;
     const said = normalize(reply.text);
     const again = early ? earlyHint(run, this.other(run)) : ASK_AGAIN;
@@ -426,7 +426,7 @@ export class FailureNotices {
     const run = this.host.runs().find((r) => r.id === id);
     // A kept yes is not changed by a later answer: the tick resumes it.
     if (!run || notice.ended !== ended || notice.over || notice.yes !== undefined || run.state !== 'failed' || run.ended !== ended) return;
-    await this.decide(run, notice, yes, 'button', this.host.place(run.workflow));
+    await this.decide(run, notice, yes, 'button', this.host.place(run.workflow, run.request));
   }
 
   /**
@@ -468,7 +468,7 @@ export class FailureNotices {
     const { id } = run;
     const now = this.now();
     if (until <= now || until <= (this.read(id).waited ?? 0) || (this.retryAt.get(id) ?? 0) > now) return;
-    const place = this.host.place(run.workflow);
+    const place = this.host.place(run.workflow, run.request);
     if (!place || !this.take(id)) return;
     if (!this.fresh(id, (r) => r.live === 'here' && r.limitUntil === until)) return;
     const notice = this.read(id);
@@ -488,7 +488,7 @@ export class FailureNotices {
     const notice = this.read(id);
     if (notice.asked === undefined || notice.over || notice.ended === ended) return;
     this.write(id, { ...notice, over: true });
-    if (notice.yes === undefined) await this.note(run, this.host.place(run.workflow), notice, DEALT);
+    if (notice.yes === undefined) await this.note(run, this.host.place(run.workflow, run.request), notice, DEALT);
   }
 
   /** Notices of runs that are gone are removed, by any window that may take them. */

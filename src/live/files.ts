@@ -40,6 +40,25 @@ export function createOnce(file: string, value: unknown): boolean {
   }
 }
 
+/**
+ * The same, but never half a file: it gets its name only once all of it is written. A disk that can't give a file a
+ * second name, as some outside disks can't, gets the plain way.
+ */
+export function createWhole(file: string, value: unknown): boolean {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(value), { mode: 0o600 });
+  try {
+    fs.linkSync(tmp, file);
+    return true;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'EEXIST') return false;
+    return createOnce(file, value);
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
 /** Only asks whether the process is there. After a restart of the Mac a number may belong to another program, which the callers allow for with a heartbeat. */
 export function isAlive(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false;

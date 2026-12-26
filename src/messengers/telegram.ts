@@ -1,6 +1,6 @@
 import { MaybePosted, MAX_TEXT, partsOf, postParts, taggedBy, type Account, type Channel, type Message, type Messenger, type Person, type ReadOptions, type Reply } from './api';
 import type { Clip, Clips } from '../voice/clips';
-import { formWith, hasWord, Spoken } from './spoken';
+import { formWith, hasWord, pictureFile, Spoken, voiceFile } from './spoken';
 import type { TakenUpdates } from './taken';
 
 export const NEW_BOT = 'https://t.me/BotFather';
@@ -68,7 +68,7 @@ export class Telegram implements Messenger {
       if (!chat || chat.type === 'channel') continue;
       const id = String(chat.id);
       if (['left', 'kicked'].includes(u.my_chat_member?.new_chat_member?.status)) found.delete(id);
-      else found.set(id, { id, name: chat.title ? String(chat.title) : `${nameOf(chat)}, only with the bot` });
+      else found.set(id, { id, name: chat.title ? String(chat.title) : `${nameOf(chat)} (private)` });
     }
     return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
   }
@@ -218,8 +218,15 @@ export class Telegram implements Messenger {
     });
   }
 
+  async postPicture(channel: string, file: string, text: string): Promise<void> {
+    await this.call('getMe');
+    const fits = text.length <= MAX_CAPTION;
+    await this.call('sendPhoto', { chat_id: channel, ...(fits && { caption: asHtml(text), parse_mode: 'HTML' }) }, { name: 'photo', ...pictureFile(file) });
+    if (!fits) await this.post(channel, text);
+  }
+
   private async sendVoice(sound: Clip, params: Record<string, unknown>): Promise<string> {
-    return String((await this.call('sendVoice', params, sound)).message_id);
+    return String((await this.call('sendVoice', { ...params, duration: Math.round(sound.seconds) }, { name: 'voice', ...voiceFile(sound) })).message_id);
   }
 
   /** Telegram answers only one at a time, so whoever asks meanwhile gets the same. */
@@ -262,14 +269,14 @@ export class Telegram implements Messenger {
     return [...all.values()].sort((a, b) => a.update_id - b.update_id);
   }
 
-  private async call(method: string, params: Record<string, unknown> = {}, sound?: Clip): Promise<any> {
+  private async call(method: string, params: Record<string, unknown> = {}, file?: { name: string } & Parameters<typeof formWith>[2]): Promise<any> {
     const posts = method.startsWith('send');
-    const { type, body } = sound ? formWith({ ...params, duration: Math.round(sound.seconds) }, 'voice', sound) : { type: 'application/json', body: JSON.stringify(params) };
+    const { type, body } = file ? formWith(params, file.name, file) : { type: 'application/json', body: JSON.stringify(params) };
     const lost = () => new MaybePosted('It is not clear whether Telegram got it. Look in the chat.');
     for (let tried = 1; ; tried++) {
       let r: Response;
       try {
-        r = await this.get(`https://api.telegram.org/bot${this.token}/${method}`, { method: 'POST', headers: { 'content-type': type }, body, redirect: 'error', signal: AbortSignal.timeout(sound ? 30_000 : 20_000) });
+        r = await this.get(`https://api.telegram.org/bot${this.token}/${method}`, { method: 'POST', headers: { 'content-type': type }, body, redirect: 'error', signal: AbortSignal.timeout(file ? 30_000 : 20_000) });
       } catch {
         // Its address holds the token, so nothing of the error is shown.
         throw posts ? lost() : new Error('Telegram can not be reached.');

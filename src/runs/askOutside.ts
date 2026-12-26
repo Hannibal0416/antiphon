@@ -24,7 +24,9 @@ export const DENIES = new Set(['no', 'nope', 'wrong', "no that's wrong", 'no tha
 
 interface Host {
   /** Where the user wants to be asked by this workflow. */
-  place(workflow: string): AskPlace | undefined;
+  place(workflow: string, request?: string): AskPlace | undefined;
+  /** The run works on what the user wrote in the channel of its workflow, so they are there and not at the Mac. */
+  isAway?(request: string | undefined): boolean;
   messenger(id: MessengerId): Promise<Pick<Messenger, 'post' | 'replyBy'>>;
   /** The messenger could not be asked. */
   problem(text: string): void;
@@ -33,7 +35,7 @@ interface Host {
   elsewhere?(): LiveAsk[];
   /** Other things of this window that wait for a reply in a messenger, such as a failure notice that asks whether to continue. */
   alsoWaiting?(): LiveAsk[];
-  /** The remote chat: a plain message there is for the chat that was picked, never an answer. */
+  /** The remote chat, or the channel of a workflow: a plain message there is for the chat that was picked, or new work, and never taken as an answer here. */
   isRemote?(on: MessengerId, channel: string): boolean;
   /** Where a chat that isn't a workflow asks, while it is used from the remote chat. */
   chatPlace?(c: Conversation): AskPlace | undefined;
@@ -46,11 +48,11 @@ interface Host {
  * does. It is the user's answer to that run, not news for the inbox of the channel. A run of this project counts only
  * where its workflow asks; that of another project is not known here, so its id alone counts.
  */
-export function isRunAnswer(text: string, on: MessengerId, channel: string, runs: ListedRun[], place: (workflow: string) => AskPlace | undefined): boolean {
+export function isRunAnswer(text: string, on: MessengerId, channel: string, runs: ListedRun[], place: (workflow: string, request?: string) => AskPlace | undefined): boolean {
   return runs.some((r) => {
     if (!mayWait(r) || !taggedBy(text, shortId(r.id))) return false;
     if (!r.thisProject) return true;
-    const p = place(r.workflow);
+    const p = place(r.workflow, r.request);
     return p?.on === on && p.channel === channel;
   });
 }
@@ -97,6 +99,11 @@ export class AskOutside {
       f.dispose();
       this.followed.delete(f);
     });
+  }
+
+  /** The user answered it from the remote chat, with a plain message: that is not "in VS Code", and they are still there. */
+  answeredThere(c: Conversation, answer: string): void {
+    for (const f of this.followed) f.answeredThere(c, answer);
   }
 
   /** What waits in a messenger now, for the other windows. */
@@ -180,6 +187,11 @@ class Follower {
     return !!this.open?.ts && !this.open.closed && !!this.open.tag?.startsWith(word);
   }
 
+  /** See `AskOutside.answeredThere`. */
+  answeredThere(c: Conversation, answer: string): void {
+    if (c === this.c && this.open) this.answered(this.open, `Got it: ${answer}`);
+  }
+
   /** What waits in a messenger now, if anything. */
   waiting(): LiveAsk | undefined {
     const { open } = this;
@@ -192,9 +204,9 @@ class Follower {
     return this.c.workflowName ? labelOf(this.c.workflowName, this.c.run) : `[${this.c.title ?? 'A chat'}]`;
   }
 
-  /** Where it asks now: the workflow's channel, or the remote chat for a chat that is used from there. */
+  /** Where it asks now: the remote chat for a chat that is used from there, also when it leads a workflow, or else the workflow's channel. */
   private placeNow(): AskPlace | undefined {
-    return this.c.workflowName ? this.host.place(this.c.workflowName) : this.host.chatPlace?.(this.c);
+    return this.host.chatPlace?.(this.c) ?? (this.c.workflowName ? this.host.place(this.c.workflowName, this.c.run?.request) : undefined);
   }
 
   private get waits() {
@@ -206,14 +218,15 @@ class Follower {
   }
 
   private begin(ask: AskView | undefined): void {
-    // A chat that isn't a workflow asks outside only a question, as its reply is posted at the end of the turn anyway.
-    const place = this.c.workflowName ? this.host.place(this.c.workflowName) : ask && this.host.chatPlace?.(this.c);
+    // In the remote chat only a question is asked, as the agent's reply is posted there at the end of the turn anyway.
+    const inRemote = !!this.host.chatPlace?.(this.c);
+    const place = inRemote && !ask ? undefined : this.placeNow();
     if (!place || this.gone) return;
     const { run } = this.c;
     const open: Open = { ask, place, ...(run && { tag: shortId(run.id) }) };
     this.open = open;
     // From the remote chat the user is away from the Mac, so nobody waits a minute for them to answer there.
-    const now = this.isThere || (!this.c.workflowName && !!this.host.chatPlace?.(this.c));
+    const now = this.isThere || inRemote || !!this.host.isAway?.(run?.request);
     open.timer = setTimeout(() => void this.put(open), now ? 0 : this.waits.after);
   }
 
@@ -247,7 +260,7 @@ class Follower {
     // Every question says whose it is: other runs may ask in the same chat meanwhile. Only the first one says it aloud.
     const label = this.label();
     // What is asked for could hold a key or a path, and the whole channel would see it.
-    const text = ask?.kind === 'permission' ? 'It needs your permission for something. Allow or deny it in VS Code.' : questionText(ask, this.said, place.on, open.tag);
+    const text = ask?.kind === 'permission' ? 'It needs your permission for something. Allow or deny it in VS Code.' : questionText(ask, this.said, place.on, open.tag, !!this.host.chatPlace?.(this.c));
     const spoken = ask?.kind === 'permission' ? text : aloudText(ask, this.said);
     // The Mac may be offline for a moment.
     if (!(await this.post(open, `${label}\n\n${text}`, isFirst ? `${title.replace(/^\//, '')}.\n${spoken}` : spoken, () => void this.put(open)))) return;
@@ -375,8 +388,8 @@ class Follower {
   }
 }
 
-/** `tag`: the run's short id, with which an answer needs no reply. */
-function questionText(ask: Extract<AskView, { kind: 'question' }> | undefined, said: string, on: MessengerId, tag?: string): string {
+/** `tag`: the run's short id, with which an answer needs no reply. `plain`: any message does, as it goes to the chat that asks. */
+function questionText(ask: Extract<AskView, { kind: 'question' }> | undefined, said: string, on: MessengerId, tag?: string, plain = false): string {
   const before = said.trim();
   // Nothing was said since, such as when the question comes again.
   const parts = [before.length > MAX_SAID ? `…${before.slice(-MAX_SAID)}` : before || (ask ? '' : 'It waits for your answer.')];
@@ -386,6 +399,7 @@ function questionText(ask: Extract<AskView, { kind: 'question' }> | undefined, s
   }
   const how = ask?.options.length ? `with ${ask.multiSelect ? 'one or more numbers, such as 1, 3,' : 'a number'} or in your own words` : 'in your own words';
   const or = tag && /^[0-9a-f]+$/.test(tag) && tag.length >= MIN_TAG ? ` Or write a new message that starts with ${tag.slice(0, MIN_TAG)}, such as “${tag.slice(0, MIN_TAG)} ${ask?.options.length ? '1' : 'yes'}”.` : '';
+  if (plain) return [...parts, `Answer ${how}.`].filter(Boolean).join('\n\n');
   return [...parts, `${on === 'telegram' ? 'Reply to this message' : 'Reply in this thread'} ${how}.${or}`].filter(Boolean).join('\n\n');
 }
 

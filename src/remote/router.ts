@@ -1,46 +1,36 @@
-import * as path from 'node:path';
-import { taggedBy, type Message, type Messenger } from '../messengers/api';
-import { readJson, writeJson } from '../live/files';
-import type { From, Letter } from '../live/mail';
-import { asksIn, type LiveWindow } from '../live/registry';
+import * as fs from 'node:fs';
+import { MaybePosted, taggedBy, type Message, type Messenger } from '../messengers/api';
+import { asksIn, type LiveChat, type LiveWindow } from '../live/registry';
 import type { AskPlace } from '../workflows/api';
-import { HELP, parseCommand, type Command } from './commands';
+import { commandsFor, HELP, numberIn, parseCommand, type Command } from './commands';
+import { empty, isOpening, type From, type Kept, type Ledger, type LedgerFile, type Letter, type Listed, type ListedAssistant, type Tell } from './ledger';
 
 /** Messages from before the remote chat was read the first time are not news. */
 const FIRST_LOOK_MS = 60_000;
 /** So many message ids are remembered as handled, in case a cursor is lost. */
 const MAX_DONE = 200;
+/** A message waits this long for a pick. Later nobody remembers what it was about. */
+const KEEP_MS = 60 * 60_000;
+/** While messages are kept, the user is asked again only after this long. */
+const ASK_AGAIN_MS = 10 * 60_000;
+/** A list that was shown longer ago is out of sight, so a number alone is no pick from it. */
+const CHOOSING_MS = 60 * 60_000;
+/** So often in a row a window must be missing before it counts as closed, about 15 seconds: a reload takes a few, and after the Mac slept not all windows say at once that they are there. */
+const MISSING_LOOKS = 5;
+/** A window that is there but took nothing for so long hangs. */
+const STUCK_MS = 10 * 60_000;
+/** A notice that can't be posted has no use after a day. */
+const TELL_MS = 24 * 60 * 60_000;
+/** One that may have been posted is tried only so often, or it could come again and again. */
+const MAX_MAYBE = 3;
 /** The first line of a run's message: "[antiphon · /fix-bug: Fix the login · 1a2b3c4d]". */
 const RUN_LABEL = /^\[[^\]\n]* · ([0-9a-f]{8})\]/i;
-/** The chat that is picked, in a file of its own. */
-const PICK = 'pick.json';
-
-/** A chat in the last list, by its number there. Kept by id, so that a pick survives a new list. */
-interface Listed {
-  window: string;
-  chat: string;
-  title: string;
-}
-
-/** What the router keeps between ticks, also for the window that takes over from it. */
-export interface RouterState {
-  /** Where the place was read up to. Only for the place it was read for. */
-  place?: string;
-  cursor?: string;
-  from?: string;
-  done: string[];
-  list: Listed[];
-  pick?: Listed;
-  /** The assistant that plain messages go to, in the window of its project. */
-  with?: { name: string; window: string };
-}
 
 export interface RouterHost {
   /** The remote chat, if the user chose one. */
   place(): AskPlace | undefined;
-  messenger(place: AskPlace): Promise<Pick<Messenger, 'read' | 'post'>>;
+  messenger(place: AskPlace): Promise<Pick<Messenger, 'read' | 'post' | 'postPicture'>>;
   windows(): LiveWindow[];
-  send(window: string, letter: Letter): void;
   /** Such as "MacBook Pro", at the top of lists, as two Macs may share a group. */
   mac: string;
   /** The Telegram bot's name, so that "/sessions@otherbot" is left to that one. */
@@ -48,19 +38,33 @@ export interface RouterHost {
   /** Whether this window still holds the router's lease, checked before each message. */
   stillOwner?(): boolean;
   now?(): number;
+  /** What the workflows do now, in words, and as a picture if one can be made. */
+  status(windows: LiveWindow[]): Promise<{ text: string; picture?: string }>;
   problem(text: string): void;
 }
+
+/** Where messages go now. */
+type Target =
+  | { window: LiveWindow; letter: (text: string, author: string, from: From) => Letter; chat?: LiveChat; pick?: Listed }
+  /** `away`: its window is gone for a moment, as in a reload. */
+  | 'away'
+  | 'gone';
 
 /**
  * Reads the remote chat for all windows on the Mac: one window at a time does this, the one that holds its lease. It
  * answers the commands from the live registry, and hands every other message to the window that has the chat that
  * was picked, which types it into that chat and posts the answer itself. Only the chosen person's messages count.
+ *
+ * It never guesses between several chats: it keeps the message and asks. Each step is one change of the ledger, from
+ * which any window can go on.
  */
 export class RemoteRouter {
   private busy = false;
+  /** How often in a row a window was missing. */
+  private readonly missing = new Map<string, number>();
 
   constructor(
-    private readonly dir: string,
+    private readonly file: LedgerFile,
     private readonly host: RouterHost,
   ) {}
 
@@ -76,55 +80,143 @@ export class RemoteRouter {
     }
   }
 
-  /** What the router keeps, with the chat that is picked now, as `/use` set it. */
-  state(): RouterState {
-    const { pick: _p, with: _w, ...rest } = readJson<RouterState>(this.file()) ?? { done: [], list: [] };
-    const picked = readJson<Pick<RouterState, 'pick' | 'with'>>(path.join(this.dir, PICK)) ?? {};
-    return { ...rest, ...(picked.pick && { pick: picked.pick }), ...(picked.with && { with: picked.with }) };
-  }
-
-  /**
-   * The rest of the state, which only the router writes. The pick has a file of its own, as a window that opens a
-   * new chat for /new picks it too, and one write must not undo the other.
-   */
-  private save(state: RouterState, before: Pick<RouterState, 'pick' | 'with'>): void {
-    const { pick, with: w, ...rest } = state;
-    writeJson(this.file(), rest);
-    if (JSON.stringify([pick, w]) !== JSON.stringify([before.pick, before.with])) writeJson(path.join(this.dir, PICK), { ...(pick && { pick }), ...(w && { with: w }) });
-  }
-
   private async pass(): Promise<void> {
     const place = this.host.place();
     if (!place) return;
     const key = `${place.on}:${place.channel}:${place.person}`;
-    let state = this.state();
     // Another chat was chosen: nothing of the old one counts there.
-    if (state.place !== key) state = { place: key, done: [], list: [], from: new Date(this.now() - FIRST_LOOK_MS).toISOString() };
-    const api = await this.host.messenger(place);
-    // Replies too: in the remote chat, a reply to one of the bot's answers is for the chat, unless it answers a question.
-    const { messages, cursor } = await api.read(place.channel, { from: state.from ?? new Date(this.now() - FIRST_LOOK_MS).toISOString(), cursor: state.cursor, word: '', replies: true });
-    const bot = await this.host.bot?.().catch(() => undefined);
+    if (this.file.read().place !== key) this.file.change((l) => (l.place === key ? undefined : { ...empty(), place: key, from: new Date(this.now() - FIRST_LOOK_MS).toISOString() }));
     const from: From = { on: place.on, channel: place.channel, person: place.person };
+    const api = await this.host.messenger(place);
+    this.look();
+    this.file.change((l) => this.settle(l, from));
+    await this.tell(api, place);
+    const { cursor: since, from: start } = this.file.read();
+    // Replies too: in the remote chat, a reply to one of the bot's answers is for the chat, unless it answers a question.
+    const { messages, cursor } = await api.read(place.channel, { from: start!, cursor: since, word: '', replies: true });
+    const bot = await this.host.bot?.().catch(() => undefined);
     for (const m of messages) {
       // Another window may have taken over meanwhile, as a slow messenger can outlast a heartbeat: it handles the rest.
-      if (this.host.stillOwner && !this.host.stillOwner()) return;
-      // Read again for each message: the done list and the pick may have changed in another window.
-      const now = this.state();
-      if (now.place === key) state = now;
-      if (state.done.includes(m.id)) continue;
-      state = { ...state, done: [...state.done, m.id].slice(-MAX_DONE) };
-      const before = { pick: state.pick, with: state.with };
-      // Saved first: a message is handled at most once, also if posting the answer fails.
-      this.save(state, before);
-      const whose = this.whose(m, place);
-      if (whose === 'over') await api.post(place.channel, 'That question is not waiting any more, so it did not go into the chat. /waiting lists what waits now.').catch((err: unknown) => this.host.problem(`The remote chat: ${(err as Error).message}`));
-      if (whose !== 'chat') continue;
-      state = await this.handle(m, state, from, bot, (text) => api.post(place.channel, text));
-      this.save(state, before);
+      if (!this.isOwner()) return;
+      this.file.change((l) => {
+        if (l.place !== key || l.done.includes(m.id)) return undefined;
+        const next = this.handle(m, { ...l, done: [...l.done, m.id].slice(-MAX_DONE) }, place, from, bot);
+        return this.settle(next, from) ?? next;
+      });
+      await this.tell(api, place);
     }
-    if (this.host.stillOwner && !this.host.stillOwner()) return;
-    const last = this.state();
-    this.save({ ...(last.place === key ? last : state), ...(cursor && { cursor }) }, last);
+    if (this.isOwner() && cursor && cursor !== since) this.file.change((l) => (l.place === key ? { ...l, cursor } : undefined));
+  }
+
+  private isOwner = (): boolean => !this.host.stillOwner || this.host.stillOwner();
+
+  /** Counts for how long each window that matters is missing. */
+  private look(): void {
+    const there = new Set(this.host.windows().map((w) => w.id));
+    const l = this.file.read();
+    const wanted = new Set([...l.letters.map((s) => s.window), ...(l.pick && !isOpening(l.pick) ? [l.pick.window] : []), ...(l.with ? [l.with.window] : [])]);
+    for (const id of this.missing.keys()) if (!wanted.has(id)) this.missing.delete(id);
+    for (const id of wanted) this.missing.set(id, there.has(id) ? 0 : (this.missing.get(id) ?? 0) + 1);
+  }
+
+  private isGone(window: string): boolean {
+    return (this.missing.get(window) ?? 0) >= MISSING_LOOKS;
+  }
+
+  /** Posts what the user still has to hear. Crossed off only then, so nothing is lost if this window closes in between. */
+  private async tell(api: Pick<Messenger, 'post' | 'postPicture'>, place: AskPlace): Promise<void> {
+    for (const t of this.file.read().tells) {
+      if (!this.isOwner()) return;
+      const cross = () => this.file.change((l) => ({ ...l, tells: l.tells.filter((x) => x.id !== t.id) }));
+      try {
+        const { text, picture } = t.status ? await this.host.status(this.host.windows()) : t;
+        await postWith(api, place.channel, commandsFor(place.on, text), picture);
+        cross();
+        if (picture) fs.rmSync(picture, { force: true });
+      } catch (err) {
+        this.host.problem(`The remote chat: ${(err as Error).message}`);
+        const tried = (t.tried ?? 0) + (err instanceof MaybePosted ? 1 : 0);
+        if (tried >= MAX_MAYBE || this.now() - t.at > TELL_MS) cross();
+        else if (tried !== t.tried) this.file.change((l) => ({ ...l, tells: l.tells.map((x) => (x.id === t.id ? { ...x, tried } : x)) }));
+        return; // the others would fail as well, and would then come before this one
+      }
+    }
+  }
+
+  /** What follows from the windows that are there now: letters that can't arrive, and messages that wait for a pick. */
+  private settle(l: Ledger, from: From): Ledger | undefined {
+    const now = this.now();
+    let next = l;
+    for (const s of l.letters) {
+      const isStuck = s.state === 'sent' && now - s.at > STUCK_MS;
+      if (!this.isGone(s.window) && !isStuck) continue;
+      next = { ...next, letters: next.letters.filter((x) => x.id !== s.id) };
+      const text = lostText(s.letter, s.state === 'taken', isStuck);
+      const isOpener = isOpening(next.pick) && next.pick.opening === s.id;
+      if (isOpener) next = { ...next, pick: undefined, ask: true };
+      next = isOpener && next.kept.length ? this.askWho(next, s.id, `${text} Who is this for?`) : this.say(next, s.id, text, now);
+    }
+    if (next.kept.length) {
+      const target = this.target(next);
+      if (target === 'gone') next = this.lostPick(next, next.kept.at(-1)!.id);
+      else if (target && target !== 'away') next = this.sendKept(next, target, from);
+    }
+    const old = next.kept.filter((k) => now - k.at > KEEP_MS);
+    if (old.length) next = this.say({ ...next, kept: next.kept.filter((k) => !old.includes(k)) }, old[0].id, `Nobody was picked for an hour, so I dropped ${old.length === 1 ? quoted(old[0].text) : `${old.length} messages`}. Write again when you like.`, now);
+    return next === l ? undefined : next;
+  }
+
+  /** The assistant or chat that messages go to. Undefined if nothing is picked. */
+  private target(l: Ledger): Target | undefined {
+    const windows = this.host.windows();
+    if (l.with) {
+      const { name, folder, window } = l.with;
+      const has = (w: LiveWindow) => w.assistants.includes(name);
+      const w = windows.find((x) => x.id === window && has(x)) ?? (windows.some((x) => x.id === window) || this.isGone(window) ? windows.find((x) => x.folder === folder && has(x)) : undefined);
+      if (w) return { window: w, letter: (text, author, from) => ({ kind: 'ask', assistant: name, text, from, author }) };
+      return windows.some((x) => x.id === window) || this.isGone(window) ? 'gone' : 'away';
+    }
+    if (!l.pick) return undefined;
+    if (isOpening(l.pick)) return 'away';
+    const { pick } = l;
+    const to = (window: LiveWindow, chat: LiveChat): Target => ({ window, chat, pick: listed(window, chat), letter: (text, _author, from) => ({ kind: 'say', chat: chat.id, text, from }) });
+    const own = windows.find((w) => w.id === pick.window);
+    const same = own?.chats.find((c) => c.id === pick.chat);
+    if (same) return to(own!, same);
+    // The same conversation in another window, or again in this one.
+    for (const w of windows) for (const c of w.chats) if (pick.session && c.session === pick.session) return to(w, c);
+    if (own) return 'gone';
+    if (!this.isGone(pick.window)) return 'away';
+    // Its window was reloaded, or the project is open in another one: the conversation goes on there.
+    const w = pick.session && pick.agent && pick.folder ? lastUsed(windows.filter((x) => x.folder === pick.folder)) : undefined;
+    if (!w) return 'gone';
+    const reopen = { agent: pick.agent!, session: pick.session!, ...(pick.cwd && { cwd: pick.cwd }), title: pick.title };
+    return { window: w, letter: (text, _author, from) => ({ kind: 'say', chat: '', text, from, reopen }) };
+  }
+
+  private sendKept(l: Ledger, target: Exclude<Target, string>, from: From): Ledger {
+    const letters = l.kept.map((k) => ({ id: k.id, window: target.window.id, letter: target.letter(k.text, k.author, from), state: 'sent' as const, at: this.now() }));
+    return { ...l, kept: [], askedAt: undefined, letters: [...l.letters, ...letters], ...(target.pick && { pick: target.pick }) };
+  }
+
+  /** The picked chat or assistant is closed. Never another one by itself: the message could be about another project. */
+  private lostPick(l: Ledger, id: string): Ledger {
+    const name = l.with ? l.with.name : l.pick && !isOpening(l.pick) ? `“${l.pick.title}”` : 'The chat';
+    return this.askWho({ ...l, pick: undefined, with: undefined, ask: true }, id, `${name} is closed. Who is this for?`);
+  }
+
+  private askWho(l: Ledger, id: string, first?: string): Ledger {
+    const windows = this.host.windows();
+    const chats = listOf(windows).length;
+    const count = (n: number, what: string) => `${n} ${what}${n === 1 ? ' is' : 's are'} open`;
+    const start = first ?? `${chats ? count(chats, 'chat') : count(windows.length, 'window')}. Who is this for?`;
+    const project = windows.find((w) => w.project)?.project;
+    const lines = [chats ? '/sessions: pick a chat' : project && `/new ${project}: open a chat`, windows.some((w) => w.assistants.length) && '/assistants: pick an assistant'].filter(Boolean);
+    return this.say({ ...l, ask: true, askedAt: this.now() }, id, `${start}\n${lines.join('\n')}\n\nI’ll pass your message on once you pick.`);
+  }
+
+  private say(l: Ledger, id: string, text: string, at = this.now()): Ledger {
+    return { ...l, tells: [...l.tells, { id: `${id}-${l.tells.length}-${l.n}`, at, text }] };
   }
 
   /**
@@ -143,166 +235,181 @@ export class RemoteRouter {
     return 'chat';
   }
 
-  private async handle(m: Message, state: RouterState, from: From, bot: string | undefined, post: (text: string) => Promise<string>): Promise<RouterState> {
+  private handle(m: Message, l: Ledger, place: AskPlace, from: From, bot: string | undefined): Ledger {
+    const whose = this.whose(m, place);
+    if (whose === 'over') return this.say(l, m.id, 'That question is not waiting any more, so it did not go into the chat. /waiting lists what waits now.');
+    if (whose !== 'chat') return l;
     // A voice message can hear the wrong word, so only writing is a command.
     const parsed = m.spoken ? undefined : parseCommand(m.text, bot);
     // A pick on the other Mac's bot: this Mac drops its own, so that only one Mac acts on what comes next.
-    if (parsed && 'other' in parsed) return /^\s*\/use@/i.test(m.text) ? { ...state, pick: undefined, with: undefined } : state;
+    if (parsed && 'other' in parsed) return /^\s*\/use@/i.test(m.text) ? { ...l, pick: undefined, with: undefined, ask: true } : l;
     const windows = this.host.windows();
-    const say = async (text: string) => void (await post(text).catch((err: unknown) => this.host.problem(`The remote chat: ${(err as Error).message}`)));
     if (parsed) {
-      const done = await this.command(parsed.command, parsed.slashed, state, windows, from, say);
+      const done = this.command(m.id, parsed.command, parsed.slashed, l, windows, from);
       if (done) return done;
     }
-    // An assistant that the user talks to comes first, then the chat they picked.
-    if (state.with) {
-      const w = windows.find((x) => x.id === state.with!.window && x.assistants.includes(state.with!.name));
-      if (!w) {
-        await say(`${state.with.name} is no longer open, so I stopped talking to it. /assistants lists the others.`);
-        return { ...state, with: undefined };
-      }
-      this.host.send(w.id, { kind: 'ask', assistant: state.with.name, text: m.text, from, author: m.author });
-      return state;
+    const n = m.spoken ? undefined : numberIn(m.text);
+    if (n !== undefined) {
+      const isShown = l.choosing && this.now() - l.choosing.at < CHOOSING_MS;
+      if (isShown) return l.choosing!.what === 'chats' ? this.pickChat(m.id, n, l, windows) : this.pickAssistant(m.id, n, l, windows);
+      // It answers "Who is this for?" without the list.
+      if (!l.pick && !l.with && l.kept.length) return this.showChats(m.id, l, windows);
     }
-    if (!state.pick) {
-      const list = listOf(windows);
-      await say(list.length ? `${this.sessions(windows, list)}\n\nPick one with /use and its number, then write again.` : this.sessions(windows, list));
-      return { ...state, list };
+    return this.message(m, l, windows, from);
+  }
+
+  /** Something for a chat or an assistant. */
+  private message(m: Message, l: Ledger, windows: LiveWindow[], from: From): Ledger {
+    const kept: Kept[] = [...l.kept, { id: m.id, text: m.text, author: m.author, at: this.now() }];
+    const next: Ledger = { ...l, kept, choosing: undefined };
+    if (!l.pick && !l.with && !l.ask && windows.length === 1) {
+      const [w] = windows;
+      if (!w.chats.length) return this.open(`${m.id}-new`, next, w, from);
+      if (w.chats.length === 1) next.pick = listed(w, w.chats[0]);
     }
-    const w = windows.find((x) => x.id === state.pick!.window);
-    const chat = w?.chats.find((c) => c.id === state.pick!.chat);
-    if (!w || !chat) {
-      const list = listOf(windows);
-      await say(`“${state.pick.title}” is no longer open.\n\n${this.sessions(windows, list)}`);
-      return { ...state, pick: undefined, list };
-    }
-    if (chat.busy || chat.waiting) await say(`[${w.project || 'no folder'} · ${chat.title}] is busy. Your message goes in when it has finished.`);
-    this.host.send(w.id, { kind: 'say', chat: chat.id, text: m.text, from });
-    return state;
+    const target = this.target(next);
+    if (!target) return l.kept.length && this.now() - (l.askedAt ?? 0) < ASK_AGAIN_MS ? { ...next, choosing: l.choosing } : this.askWho(next, m.id);
+    if (target === 'gone') return this.lostPick(next, m.id);
+    if (target === 'away') return next; // it goes there once the chat is back, see settle
+    const sent = this.sendKept(next, target, from);
+    const { chat, window } = target;
+    return chat?.busy && !chat.waiting ? this.say(sent, m.id, `[${nameOf(window)} · ${chat.title}] is busy. Your message goes in when it has finished.`) : sent;
+  }
+
+  /** What is written meanwhile waits for the new chat, and doesn't go to the one from before. */
+  private open(id: string, l: Ledger, w: LiveWindow, from: From, asked = false): Ledger {
+    return { ...l, pick: { opening: id }, with: undefined, ask: undefined, choosing: undefined, letters: [...l.letters, { id, window: w.id, letter: { kind: 'new', from, ...(asked && { asked }) }, state: 'sent', at: this.now() }] };
   }
 
   /** Undefined if it isn't one after all, so that it goes on as a message. */
-  private async command(c: Command, slashed: boolean, state: RouterState, windows: LiveWindow[], from: From, say: (text: string) => Promise<void>): Promise<RouterState | undefined> {
+  private command(id: string, c: Command, slashed: boolean, l: Ledger, windows: LiveWindow[], from: From): Ledger | undefined {
+    const send = (window: string, letter: Letter): Ledger => ({ ...l, letters: [...l.letters, { id, window, letter, state: 'sent', at: this.now() }] });
     switch (c.kind) {
       case 'help':
-        await say(HELP);
-        return state;
-      case 'sessions': {
-        const list = listOf(windows);
-        await say(this.sessions(windows, list));
-        return { ...state, list };
-      }
-      case 'use': {
-        const list = state.list.length ? state.list : listOf(windows);
-        const picked = list[c.n - 1];
-        const w = picked && windows.find((x) => x.id === picked.window);
-        if (!picked || !w?.chats.some((x) => x.id === picked.chat)) {
-          if (!slashed) return undefined;
-          await say(`There is no chat ${c.n} now.\n\n${this.sessions(windows, listOf(windows))}`);
-          return { ...state, list: listOf(windows) };
-        }
-        await say(`Now talking to [${w.project || 'no folder'} · ${picked.title}]. Write what you want it to do.`);
-        return { ...state, list, pick: picked, with: undefined };
-      }
+        return this.say(l, id, HELP);
+      case 'sessions':
+        return this.showChats(id, l, windows);
+      case 'use':
+        return this.pickChat(id, c.n, l.list.length ? l : { ...l, list: listOf(windows) }, windows);
       case 'unuse':
-        await say('No chat is picked now. /sessions lists them.');
-        return { ...state, pick: undefined, with: undefined };
+        return this.say({ ...l, pick: undefined, with: undefined, ask: true, choosing: undefined }, id, 'No chat is picked now. /sessions lists them.');
       case 'new': {
-        const w = windows.find((x) => x.project.toLowerCase() === c.project.toLowerCase());
-        if (!w) {
-          if (!slashed) return undefined;
-          await say(`No window has the project ${c.project} open. These do: ${windows.map((x) => x.project).filter(Boolean).join(', ') || 'none'}.`);
-          return state;
-        }
-        this.host.send(w.id, { kind: 'new', from });
-        return { ...state, with: undefined };
+        const w = lastUsed(windows.filter((x) => x.project.toLowerCase() === c.project.toLowerCase()));
+        if (w) return this.open(id, l, w, from, true);
+        if (!slashed) return undefined;
+        // What is written next is not for the chat from before, which the user wanted to leave.
+        return this.say({ ...l, pick: undefined, with: undefined, ask: true }, id, `No window has the project ${c.project} open. These do: ${[...new Set(windows.map((x) => x.project).filter(Boolean))].join(', ') || 'none'}.`);
       }
       case 'waiting': {
         const asks = windows.flatMap((w) => asksIn([w], from.on, from.channel));
-        await say(asks.length ? `${this.header()}: ${asks.length} waiting for you\n${asks.map((a) => `- ${a.label}`).join('\n')}\n\nReply to the question, or write its id and your answer, such as “${asks[0].tag?.slice(0, 4) ?? '1a2b'} yes”.` : 'Nothing waits for you here.');
-        return state;
+        return this.say(l, id, asks.length ? `${this.host.mac}: ${asks.length} waiting for you\n${asks.map((a) => `- ${a.label}`).join('\n')}\n\nReply to the question, or write its id and your answer, such as “${asks[0].tag?.slice(0, 4) ?? '1a2b'} yes”.` : 'Nothing waits for you here.');
       }
       case 'assistants': {
-        const lines = windows.filter((w) => w.assistants.length).map((w) => `- ${w.project || 'no folder'}: ${w.assistants.join(', ')}`);
-        await say(lines.length ? `Assistants of the open projects:\n${lines.join('\n')}\n\n/ask name your question, or /with name to keep talking to one.` : 'The open projects have no assistants.');
-        return state;
+        const assistants = assistantsOf(windows);
+        if (!assistants.length) return this.say(l, id, 'The open projects have no assistants.');
+        const several = new Set(assistants.map((a) => a.folder)).size > 1;
+        const lines = assistants.map((a, i) => `${i + 1}. ${a.name}${several ? ` (${a.project || 'no folder'})` : ''}`);
+        return this.say({ ...l, assistants, choosing: { what: 'assistants', at: this.now() } }, id, `Assistants\n${lines.join('\n')}\n\nReply with a number to talk to one. /with off goes back to the chat.`);
       }
       case 'ask':
       case 'with': {
-        const found = this.assistant(c.name, state, windows);
+        const found = this.assistant(c.name, l, windows);
         if (typeof found === 'string') {
           if (!slashed) return undefined;
-          await say(found);
-          return state;
+          return this.say(l, id, found);
         }
-        if (c.kind === 'with') {
-          await say(`Now talking to ${c.name} of ${found.project || 'no folder'}. /with off stops that.`);
-          return { ...state, with: { name: c.name, window: found.id } };
-        }
-        this.host.send(found.id, { kind: 'ask', assistant: c.name, text: c.text, from, author: 'you' });
-        return state;
+        const { window, name } = found;
+        if (c.kind === 'with') return this.talkTo(id, l, found);
+        return send(window, { kind: 'ask', assistant: name, text: c.text, from, author: 'you' });
       }
-      case 'without':
-        await say(state.pick ? `Back to [${state.pick.title}].` : 'Not talking to an assistant now.');
-        return { ...state, with: undefined };
+      case 'without': {
+        const { pick } = l;
+        const back = { ...l, with: undefined, choosing: undefined };
+        if (!l.with) return this.say(back, id, 'Not talking to an assistant now.');
+        return this.say(back, id, pick && !isOpening(pick) ? `Back to [${pick.project || 'no folder'} · ${pick.title}].` : 'No longer talking to an assistant.');
+      }
       case 'resume': {
         const holders = windows.filter((w) => w.runs.some((r) => r.id.startsWith(c.run)));
         const ids = new Set(holders.flatMap((w) => w.runs.filter((r) => r.id.startsWith(c.run)).map((r) => r.id)));
-        if (ids.size !== 1) {
-          await say(ids.size ? `“${c.run}” is the start of more than one run. Write more of its id.` : `No open window knows a run that starts with ${c.run}.`);
-          return state;
-        }
-        this.host.send(holders[0].id, { kind: 'resume', run: [...ids][0], ...(c.with && { with: c.with }), from });
-        return state;
+        if (ids.size !== 1) return this.say(l, id, ids.size ? `“${c.run}” is the start of more than one run. Write more of its id.` : `No open window knows a run that starts with ${c.run}.`);
+        return send(holders[0].id, { kind: 'resume', run: [...ids][0], ...(c.with && { with: c.with }), from });
       }
       case 'schedules': {
-        const lines = windows.flatMap((w) => w.schedules.map((s) => `- ${w.project || 'no folder'}: ${s.name}, ${s.next ? `next ${new Date(s.next).toLocaleString()}` : 'not again'}`));
-        await say(lines.length ? `Schedules:\n${lines.join('\n')}\n\n/run name starts one now.` : 'There are no schedules, or the scheduler is off. Turn it on under Preferences in VS Code.');
-        return state;
+        const lines = windows.flatMap((w) => w.schedules.map((s) => `- ${nameOf(w)}: ${s.name}, ${s.next ? `next ${new Date(s.next).toLocaleString()}` : 'not again'}`));
+        return this.say(l, id, lines.length ? `Schedules:\n${lines.join('\n')}\n\n/run name starts one now.` : 'There are no schedules, or the scheduler is off. Turn it on under Preferences in VS Code.');
       }
       case 'run': {
-        const holders = windows.filter((w) => w.schedules.some((s) => s.name.toLowerCase() === c.name.toLowerCase()));
-        if (holders.length !== 1) {
+        const isIt = (s: { name: string }) => s.name.toLowerCase() === c.name.toLowerCase();
+        const holders = windows.filter((w) => w.schedules.some(isIt));
+        if (holders.length === 1) return send(holders[0].id, { kind: 'schedule', schedule: holders[0].schedules.find(isIt)!.id, from });
+        if (!slashed) return undefined;
+        return this.say(l, id, holders.length ? `More than one project has a schedule named ${c.name}.` : `There is no schedule named ${c.name}. /schedules lists them.`);
+      }
+      case 'status': {
+        const told = this.say(l, id, '');
+        return { ...told, tells: told.tells.map((t, i) => (i === told.tells.length - 1 ? { ...t, status: true } : t)) };
+      }
+      case 'screenshot': {
+        const named = c.project && windows.filter((x) => x.project.toLowerCase() === c.project!.toLowerCase());
+        if (named && !named.length) {
           if (!slashed) return undefined;
-          await say(holders.length ? `More than one project has a schedule named ${c.name}.` : `There is no schedule named ${c.name}. /schedules lists them.`);
-          return state;
+          return this.say(l, id, `No window has the project ${c.project} open. These do: ${[...new Set(windows.map((x) => x.project).filter(Boolean))].join(', ') || 'none'}.`);
         }
-        const s = holders[0].schedules.find((x) => x.name.toLowerCase() === c.name.toLowerCase())!;
-        this.host.send(holders[0].id, { kind: 'schedule', schedule: s.id, from });
-        return state;
+        const picked = l.with?.window ?? (l.pick && !isOpening(l.pick) ? l.pick.window : undefined);
+        const w = named ? lastUsed(named) : (windows.find((x) => x.id === picked) ?? lastUsed(windows));
+        return w ? send(w.id, { kind: 'screenshot', from }) : l;
       }
     }
   }
 
-  /** The window of the project that has an assistant of this name: of the picked chat's project, if several have one. */
-  private assistant(name: string, state: RouterState, windows: LiveWindow[]): LiveWindow | string {
-    const holders = windows.filter((w) => w.assistants.some((a) => a.toLowerCase() === name.toLowerCase()));
-    if (!holders.length) return `No open project has an assistant named ${name}. /assistants lists them.`;
-    if (holders.length === 1) return holders[0];
-    const picked = holders.find((w) => w.id === state.pick?.window);
-    // Two windows of the same project are the same assistant.
-    if (picked || new Set(holders.map((w) => w.folder)).size === 1) return picked ?? holders[0];
-    return `${name} is in more than one project: ${holders.map((w) => w.project).join(', ')}. Pick a chat of the project first with /use.`;
+  private showChats(id: string, l: Ledger, windows: LiveWindow[]): Ledger {
+    const list = listOf(windows);
+    const text = this.sessions(windows, list);
+    if (!list.length) return this.say({ ...l, list }, id, text);
+    return this.say({ ...l, list, choosing: { what: 'chats', at: this.now() } }, id, `${text}\n\nReply with a number to pick one.`);
+  }
+
+  private pickChat(id: string, n: number, l: Ledger, windows: LiveWindow[]): Ledger {
+    const found = l.list[n - 1];
+    const w = found && windows.find((x) => x.id === found.window);
+    const chat = w?.chats.find((x) => x.id === found.chat);
+    // What is written next is not for the chat from before: the user just wanted another one.
+    if (!w || !chat) return this.showChats(id, this.say({ ...l, pick: undefined, with: undefined, ask: true }, id, `There is no chat ${n} now.`), windows);
+    const text = `Now talking to [${nameOf(w)} · ${chat.title}].${l.kept.length ? ` Your message${l.kept.length === 1 ? ' goes' : 's go'} there.` : ''}`;
+    return this.say({ ...l, pick: listed(w, chat), with: undefined, ask: undefined, choosing: undefined }, id, text);
+  }
+
+  private pickAssistant(id: string, n: number, l: Ledger, windows: LiveWindow[]): Ledger {
+    const found = l.assistants[n - 1];
+    const now = found && assistantsOf(windows).find((a) => a.name === found.name && a.folder === found.folder);
+    if (now) return this.talkTo(id, l, now);
+    return this.say({ ...l, pick: undefined, with: undefined, ask: true }, id, `There is no assistant ${n} now. /assistants lists them.`);
+  }
+
+  private talkTo(id: string, l: Ledger, a: ListedAssistant): Ledger {
+    const text = `Now talking to ${a.name} of ${a.project || 'no folder'}.${l.kept.length ? ` Your message${l.kept.length === 1 ? ' goes' : 's go'} there.` : ''} /with off stops that.`;
+    return this.say({ ...l, with: a, choosing: undefined }, id, text);
+  }
+
+  /** The assistant of this name: of the picked chat's project, if several have one. */
+  private assistant(name: string, l: Ledger, windows: LiveWindow[]): ListedAssistant | string {
+    const found = assistantsOf(windows).filter((a) => a.name.toLowerCase() === name.toLowerCase());
+    if (!found.length) return `No open project has an assistant named ${name}. /assistants lists them.`;
+    const folder = l.pick && !isOpening(l.pick) ? l.pick.folder : undefined;
+    const one = found.length === 1 ? found[0] : found.find((a) => a.folder === folder);
+    return one ?? `${name} is in more than one project: ${found.map((a) => a.project).join(', ')}. /assistants lists them, with a number to pick one.`;
   }
 
   /** The numbered list of open chats, headed by the Mac's name. */
   private sessions(windows: LiveWindow[], list: Listed[]): string {
-    if (!list.length) return `${this.header()}: no chats are open. Open VS Code and the Antiphon panel first.`;
-    const lines = list.map((l, i) => {
-      const w = windows.find((x) => x.id === l.window)!;
-      const c = w.chats.find((x) => x.id === l.chat)!;
-      const app = windows.some((x) => x.app !== w.app) ? ` (${w.app.replace(/^Visual Studio Code\s*-?\s*/, '') || 'VS Code'})` : '';
-      return `${i + 1}. ${w.project || 'no folder'}${app} · ${c.title} · ${c.agent}${c.model ? `, ${c.model}` : ''} · ${c.waiting ? 'waits for you' : c.busy ? 'busy' : 'idle'}`;
+    if (!list.length) return `${this.host.mac}: no chats are open. /new and the name of an open project opens one.`;
+    const lines = list.map((x, i) => {
+      const w = windows.find((y) => y.id === x.window)!;
+      const c = w.chats.find((y) => y.id === x.chat)!;
+      const app = windows.some((y) => y.app !== w.app) ? ` (${w.app.replace(/^Visual Studio Code\s*-?\s*/, '') || 'VS Code'})` : '';
+      return `${i + 1}. ${nameOf(w)}${app} · ${c.title} · ${c.agent}${c.model ? `, ${c.model}` : ''} · ${c.waiting ? 'waits for you' : c.busy ? 'busy' : 'idle'}`;
     });
-    return `${this.header()}: ${list.length} open chat${list.length === 1 ? '' : 's'}\n${lines.join('\n')}`;
-  }
-
-  private header(): string {
-    return this.host.mac;
-  }
-
-  private file(): string {
-    return path.join(this.dir, 'state.json');
+    return `${this.host.mac}: ${list.length} open chat${list.length === 1 ? '' : 's'}\n${lines.join('\n')}`;
   }
 
   private now(): number {
@@ -310,12 +417,58 @@ export class RemoteRouter {
   }
 }
 
+const nameOf = (w: LiveWindow): string => w.project || 'no folder';
+
+const listed = (w: LiveWindow, c: LiveChat): Listed => ({
+  window: w.id, chat: c.id, title: c.title, project: w.project, folder: w.folder,
+  ...(c.session && { session: c.session }), ...(c.agentId && { agent: c.agentId }), ...(c.cwd && { cwd: c.cwd }),
+});
+
 /** All chats of all windows, in a stable order. */
 export function listOf(windows: LiveWindow[]): Listed[] {
-  return windows.flatMap((w) => w.chats.map((c) => ({ window: w.id, chat: c.id, title: c.title })));
+  return windows.flatMap((w) => w.chats.map((c) => listed(w, c)));
 }
 
-/** A window picks the chat it just opened for the user, as if they had written /use. */
-export function pickChat(dir: string, pick: Listed): void {
-  writeJson(path.join(dir, PICK), { pick });
+/** Two windows of the same project have the same assistants. */
+function assistantsOf(windows: LiveWindow[]): ListedAssistant[] {
+  const all = windows.flatMap((w) => w.assistants.map((name) => ({ window: w.id, name, project: w.project, folder: w.folder })));
+  return all.filter((a, i) => all.findIndex((b) => b.name === a.name && b.folder === a.folder) === i);
+}
+
+/** Of several windows with one project, the one the user was in last. */
+const lastUsed = (windows: LiveWindow[]): LiveWindow | undefined => windows.reduce<LiveWindow | undefined>((a, b) => (a && (a.used ?? 0) >= (b.used ?? 0) ? a : b), undefined);
+
+/** Enough of a message to know which one is meant. */
+export function quoted(text: string): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  return `“${line.length > 60 ? `${line.slice(0, 60)}…` : line}”`;
+}
+
+function lostText(letter: Letter, taken: boolean, stuck: boolean): string {
+  const why = stuck ? 'its VS Code window doesn’t respond' : 'its VS Code window was closed or reloaded';
+  switch (letter.kind) {
+    case 'say':
+    case 'ask':
+      return taken ? `VS Code was closed or reloaded before I could post an answer to ${quoted(letter.text)}. Look at what is done before you write it again.` : `${quoted(letter.text)} didn’t arrive: ${why}. Write it again.`;
+    case 'new':
+      return `No new chat was opened: ${why}.`;
+    case 'screenshot':
+      return `There is no screenshot: ${why}.`;
+    default:
+      return taken ? `${cap(why)} while it did that. Look at Runs before you try it again.` : `That didn’t arrive: ${why}. Write it again.`;
+  }
+}
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+
+/** The words go below the picture. Without one, or if it can't be sent, they go alone. */
+export async function postWith(api: Pick<Messenger, 'post' | 'postPicture'>, channel: string, text: string, picture?: string): Promise<void> {
+  if (picture) {
+    try {
+      return await api.postPicture(channel, picture, text);
+    } catch (err) {
+      if (err instanceof MaybePosted) throw err;
+      text = `${text}\n\n(The picture could not be sent: ${(err as Error).message})`;
+    }
+  }
+  await api.post(channel, text);
 }

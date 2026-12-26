@@ -6,6 +6,8 @@ out/**
 .github/**
 esbuild.mjs
 scripts/**
+# A model for whoever changes the remote chat
+docs/tla/**
 tsconfig*.json
 **/*.map
 # Nothing in it is needed: what the extension uses is in dist/, and Anthropic's Agent SDK comes from npm.

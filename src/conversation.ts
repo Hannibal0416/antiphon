@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { AgentCommand, AgentModel, AgentSession, CodingAgent, RewindResult, SavedConversations, SessionOptions } from './agents/common/agent';
 import { AskQueue, type EditReviewer, type PermissionUi } from './agents/common/askQueue';
-import { normalize, type Answers, type PermissionAnswer, type Question } from './agents/common/asks';
+import { normalize, type Answers, type AskView, type PermissionAnswer, type Question } from './agents/common/asks';
 import { MODE_NOTES } from './agents/common/modeNotes';
 import { sessionMeta } from './agents/common/sessionMeta';
 import { LocalBoard } from './board/localBoard';
@@ -918,6 +918,11 @@ export class Conversation extends EventEmitter {
   /** The next message would be taken as the answer to a question or permission request. */
   get waitingForAnswer(): boolean {
     return this.asks.pending;
+  }
+
+  /** What waits for the user's answer now. A permission is given without what it is for, as only VS Code may show that. */
+  get openAsk(): AskView | undefined {
+    return this.asks.open;
   }
 
   private assertIdle(): void {

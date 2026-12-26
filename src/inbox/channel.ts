@@ -14,10 +14,10 @@ export class ChannelSource implements Source<MessengerId> {
   ) {}
 
   async check(c: Extract<Connector, { kind: MessengerId }>): Promise<{ items: Item[]; cursor?: string }> {
-    const { from, cursor, word } = c;
+    const { from, cursor, word, workflow, person } = c;
     const { messages, cursor: next } = await (await this.messenger(c.kind)).read(c.channel, { from, cursor, word, ...(c.backlog && { latest: MAX_BACKLOG }) });
     // Only written ones: a voice message never answers a run by its id.
-    const theirs = messages.filter((m) => m.spoken || !this.isAnswer(c.kind, c.channel, m.text));
+    const theirs = messages.filter((m) => (m.spoken || !this.isAnswer(c.kind, c.channel, m.text)) && (!workflow || (!m.app && m.authorId === person)));
     return { items: theirs.map((m) => toItem(c, m)), cursor: next };
   }
 }

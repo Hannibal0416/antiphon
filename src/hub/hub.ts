@@ -11,6 +11,7 @@ import { errMessage } from '../util';
 import { inboxHandlers } from '../inbox/handlers';
 import { messengersHandlers } from '../messengers/handlers';
 import { preferencesHandlers } from '../preferences/handlers';
+import { remoteHandlers } from '../remote/handlers';
 import { runsHandlers } from '../runs/handlers';
 import { schedulesHandlers } from '../schedules/handlers';
 import { workflowsHandlers } from '../workflows/handlers';
@@ -43,6 +44,7 @@ export class Hub implements vscode.Disposable {
       ...accountsHandlers(ctx, agents, runInTerminal),
       ...preferencesHandlers(),
       ...schedulesHandlers(ctx),
+      ...remoteHandlers(ctx),
       'hub.openFile': ({ path }) => openFile(path, ctx.cwd()),
       'hub.openInBrowser': ({ path }) => openInBrowser(path, ctx.cwd()),
       'hub.openUrl': async ({ url }) => {

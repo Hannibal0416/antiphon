@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { Claims } from '../../src/live/mail';
+import { Claims } from '../../src/live/claims';
 import { MAX_ANSWER, Scheduler, type SchedulerHost } from '../../src/schedules/scheduler';
 import { checkWhen, dayOf, describe, dueNow, nextTime, summaryOf, timesBetween } from '../../src/schedules/times';
 

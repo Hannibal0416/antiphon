@@ -390,10 +390,10 @@ test('an assistant gets a channel from its own form', async (t) => {
   await click('slack.steps');
   p.fill('[data-key="slack.token"]', 'xoxb-1');
   await click('slack.connect');
-  assert.equal(p.$('[data-key="form.assistant"]').value, 'other');
-  p.fill('[data-key="form.channel"]', 'C2');
+  assert.match(p.text('.page-connectors .detail'), /A channel for other.*Each message there is a question/);
+  assert.equal(p.$('[data-key="form.channel"]').value, 'C2', 'the only one is chosen');
   await click('form.save');
-  assert.deepEqual(p.calls.filter((c) => c.name === 'inbox.saveConnector').map((c) => c.args[0].settings), [{ kind: 'slack', channel: 'C2', name: 'questions', word: 'other', assistant: 'other', every: 5 }]);
+  assert.deepEqual(p.calls.filter((c) => c.name === 'inbox.saveConnector').map((c) => c.args[0].settings), [{ kind: 'slack', channel: 'C2', name: 'questions', word: '', assistant: 'other', every: 1 }]);
   p.post({ type: 'changed', topic: 'inbox' });
   p.$('[data-tab="assistants"]').click();
   await p.settle(20);

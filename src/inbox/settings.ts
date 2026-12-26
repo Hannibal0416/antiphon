@@ -1,4 +1,5 @@
 import { isChannel } from '../messengers/api';
+import { cleanPlace } from '../workflows/askPlaces';
 import { LIMITS, messengerOf, type AutoStart, type ConnectorSettings } from './api';
 
 /** Throws if it can't work. */
@@ -8,6 +9,11 @@ export function checkSettings(s: ConnectorSettings): ConnectorSettings {
   if (s.kind !== 'github') {
     if (!messengerOf(s.kind)) throw new Error('unknown kind of connector');
     if (!isChannel(s.kind, s.channel)) throw new Error('choose a channel');
+    if (s.workflow) {
+      const place = cleanPlace({ on: s.kind, channel: s.channel, name: s.name, person: String(s.person), personName: String(s.personName) });
+      if (!place) throw new Error('choose who you are there: only your messages start work');
+      return { kind: s.kind, channel: s.channel, name: s.name.trim(), word: '', every, workflow: String(s.workflow), person: place.person, personName: place.personName };
+    }
     const answers = s.assistant && { assistant: String(s.assistant), ...(s.anyone === true && { anyone: true }) };
     return { kind: s.kind, channel: s.channel, name: s.name.trim(), word: s.word.trim(), every, ...(answers || auto) };
   }

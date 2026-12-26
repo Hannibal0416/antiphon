@@ -10,6 +10,7 @@ import type { ProjectCopy, Run, Where } from '../runs/api';
 import type { Background } from '../runs/background';
 import type { Copies } from '../runs/copies';
 import type { RunStore } from '../runs/store';
+import type { RemotePlace } from '../remote/place';
 import type { SchedulesSource } from '../schedules/handlers';
 import type { Topic } from './messages';
 
@@ -67,8 +68,8 @@ export interface HubContext {
   schedules(): SchedulesSource | undefined;
   /** Where messages come from, and where answers and the questions of workflows go. */
   messengers: Record<MessengerId, MessengerAccount>;
-  /** A chat app was connected: with several, the project may need its main one. */
-  messengerConnected?(): void;
+  /** The chat of a chat app in which the user talks to their agent, for all windows of this Mac. */
+  remote(): RemotePlace | undefined;
   /** Has an assistant look into the project and answer. */
   askAssistant(name: string, question: Question): Promise<Answer>;
   /** In the browser. */

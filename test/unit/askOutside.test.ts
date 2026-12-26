@@ -13,7 +13,7 @@ const PLACE: AskPlace = { on: 'slack', channel: 'C1', name: 'builds', person: 'U
 const TRACK = { name: '/build', steps: [{ title: 'Plan', agents: ['Plan'] }, { title: 'You approve', agents: [] }, { title: 'Build', agents: ['dev'] }], offBoard: true };
 
 /** A conversation that leads /build, and a Slack that only remembers. */
-function start(t: TestContext, waits = { after: 30, settled: 10, every: 10 }) {
+function start(t: TestContext, waits = { after: 30, settled: 10, every: 10 }, isAway?: (request: string | undefined) => boolean) {
   const f = fakeConversation();
   const { conversation: c } = f;
   const inside = c as any;
@@ -32,6 +32,7 @@ function start(t: TestContext, waits = { after: 30, settled: 10, every: 10 }) {
       replyBy: async (person, _channel, _thread, after, tag) => (s.looks++, s.replies.find((r) => r.user === person && r.ts > Number(after) && (!r.tagged || !!tag?.startsWith(r.tagged)))),
     }),
     problem: (text) => s.problems.push(text),
+    isAway,
   });
   asking.follow(c);
   t.after(() => asking.dispose());
@@ -69,6 +70,19 @@ test('an unanswered question goes to Slack with what it is about, and only the c
   const { looks } = f.s;
   await tick(40);
   assert.equal(f.s.looks, looks, 'Slack is left alone when nothing waits');
+});
+
+test('a run that began in the channel of its workflow asks there at once', async (t) => {
+  const seen: (string | undefined)[] = [];
+  const f = start(t, { after: 60_000, settled: 10, every: 10 }, (request) => (seen.push(request), true));
+  onRun(f, '1a2b3c4d-1');
+  const result = f.questions(1);
+  await tick(30);
+  assert.equal(f.s.posts.length, 1, 'the user is there, and not at the Mac');
+  assert.ok(seen.includes(f.c.run?.request));
+  f.reply('1');
+  await tick(40);
+  assert.deepEqual(result.answers, { Q0: 'Red' });
 });
 
 /** It works on a run of the project "app", whose id begins with `id`. */

@@ -10,6 +10,9 @@
 :is(.page-connectors, .page-inbox) .switch input:checked::before { left: 13px; background: var(--vscode-button-foreground); }
 :is(.page-connectors, .page-inbox) .connectorForm { display: grid; gap: 10px; }
 :is(.page-connectors, .page-inbox) .connectorForm .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0 12px; }
+.page-connectors .connectorForm p { margin: 0; }
+.page-connectors .connectorForm summary { cursor: pointer; }
+.page-connectors .connectorForm details .row { margin-top: 8px; }
 :is(.page-connectors, .page-inbox) .connectorForm .field { margin: 0 0 6px; align-content: start; }
 :is(.page-connectors, .page-inbox) .connectorForm .field .link { justify-self: start; }
 :is(.page-connectors, .page-inbox) .theirs { max-height: 260px; overflow: auto; padding-left: 8px; border-left: 2px solid var(--vscode-panel-border); }

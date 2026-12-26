@@ -37,7 +37,7 @@ function serve(more = {}) {
     'accounts.signedIn': () => ['claude', 'copilot'], 'accounts.models': () => [{ value: 'gpt-6-luna', label: 'GPT-6 Luna', description: '', efforts: [] }],
     'agents.list': () => ({ agents: [agent('developer', 'Builds'), agent('reviewer', 'Reviews')], projectDir: '', userDir: '' }),
     'workflows.list': () => ({ workflows: [], projectDir: '', userDir: '' }), 'workflows.keepDrafts': () => {}, 'workflows.teamSettings': () => [], 'workflows.asking': () => ({ connected: {}, places: {} }), 'workflows.ready': () => [], 'workflows.teamTrack': () => true,
-    'copies.of': () => [], 'preferences.read': () => ({ look: 'map' }), 'runs.list': () => [], 'inbox.list': () => ({ connectors: [], events: [], workflows: [], assistants: [], repo: '' }), 'assistants.list': () => [], 'assistants.ready': () => [],
+    'copies.of': () => [], 'preferences.read': () => ({ look: 'map' }), 'runs.list': () => [], 'inbox.list': () => ({ connectors: [], events: [], workflows: [], assistants: [], repo: '' }), 'remote.read': () => ({ screenshots: false }), 'assistants.list': () => [], 'assistants.ready': () => [],
     ...more,
   };
   onMessage = (m) => {

@@ -105,6 +105,8 @@ export interface Messenger {
   members(channel: string): Promise<Person[]>;
   /** Posts a text with Markdown, and says which message it is. That also names its thread. `to` is notified, and nobody else. `aloud` is what a voice message with it says. */
   post(channel: string, text: string, o?: { thread?: string; to?: string; aloud?: string }): Promise<string>;
+  /** Posts a JPEG file with a text below it, which is part of the same message where that is possible. */
+  postPicture(channel: string, file: string, text: string): Promise<void>;
   /**
    * What this person wrote first in the thread after a message. Nothing that an app wrote for them.
    * `tag`: the short id of the run that asks. Then a message of theirs in the channel itself, after that message and

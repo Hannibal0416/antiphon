@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import type { Connector, InboxView, ListedConnector } from '../../src/inbox/api';
 import { checkSettings, readsOf } from '../../src/inbox/settings';
 import { ChannelSource } from '../../src/inbox/channel';
@@ -10,6 +10,10 @@ import { SlackSignIn } from '../../src/messengers/slackSignIn';
 import { requestOf } from '../../src/inbox/triage';
 import type { ListedRun } from '../../src/runs/api';
 import { isRunAnswer } from '../../src/runs/askOutside';
+import type { Api, Handlers } from '../../src/hub/messages';
+import type { RemoteView } from '../../src/remote/api';
+import type { Starter } from '../../src/workflows/api';
+import { TEMPLATES } from '../helpers/templates';
 import { openHub } from '../helpers/hub';
 
 const FROM = '2026-01-01T00:00:00Z';
@@ -102,83 +106,173 @@ test('settings are checked for each kind', () => {
   assert.equal(readsOf(a), readsOf({ ...a, name: 'renamed', every: 60 } as typeof a));
 });
 
-test('the Connectors page connects Slack, and adds, switches and changes connectors', async (t) => {
-  const view: InboxView = { connectors: [], events: [], workflows: ['fix-bug', 'release'], assistants: ['scout'], repo: 'acme/app' };
+const ADA = { id: 'U1', name: 'Ada' };
+
+/** The page with everything it can do. Changes go into `view` and `talk`. */
+async function connectorsHub(t: TestContext, view: InboxView, more: Partial<Handlers<Api>> = {}) {
+  const talk: { view: RemoteView } = { view: { screenshots: false } };
   const nothing = () => {};
-  let accepts = false;
   const p = await openHub('connectors', {
-    'runs.places': () => ({ copy: true, last: 'copy' }), 'inbox.list': () => view, 'inbox.saveConnector': nothing, 'inbox.setActive': nothing, 'inbox.check': nothing, 'messengers.newApp': nothing, 'messengers.disconnect': nothing,
-    'messengers.connect': () => {
-      if (!accepts) throw new Error('Slack does not accept this token.');
-      view.connected = { slack: 'Acme' };
-    },
-    'messengers.channels': () => [{ id: 'C0123456', name: 'bugs' }],
+    'runs.places': () => ({ copy: true, last: 'copy' }), 'inbox.list': () => view, 'inbox.saveConnector': nothing, 'inbox.setActive': nothing, 'inbox.check': nothing,
+    'messengers.newApp': nothing, 'messengers.disconnect': nothing, 'messengers.invite': nothing, 'messengers.members': () => [ADA],
+    'remote.read': () => talk.view,
+    'remote.start': ({ place }) => void (talk.view = { place, screenshots: false }),
+    'remote.stop': () => void (talk.view = { screenshots: false }),
+    ...more,
   });
   t.after(() => {
     assert.deepEqual(p.errors, []);
     p.close();
   });
-  const did = () => p.calls.filter((c) => c.name !== 'inbox.list' && c.name !== 'runs.places').map((c) => [c.name, c.args[0]]).at(-1);
+  const reads = ['inbox.list', 'runs.places', 'remote.read', 'messengers.channels', 'messengers.members'];
   const click = async (key: string) => {
     p.$(`[data-key="${key}"]`).click();
-    await p.settle(10);
+    await p.settle(20);
   };
-  await p.settle(10);
-  const add = (kind: string) => (p.button('New connector').click(), click(`add.${kind}`));
-  await add('github');
-  assert.equal(p.$('[data-key="form.repo"]').value, 'acme/app');
-  p.fill('[data-key="form.label"]', 'bug');
-  await click('form.backlog');
-  await click('form.save');
-  const github = { kind: 'github' as const, repo: 'acme/app', what: 'issues' as const, label: '', every: 5 };
-  assert.deepEqual(did(), ['inbox.saveConnector', { id: undefined, settings: { ...github, label: 'bug' }, backlog: true }]);
+  const fill = async (key: string, v: string) => {
+    p.fill(`[data-key="${key}"]`, v);
+    await p.settle(20);
+  };
+  await p.settle(20);
+  return { p, talk, click, fill, did: () => p.calls.filter((c) => !reads.includes(c.name)).map((c) => [c.name, c.args[0]]).at(-1) };
+}
 
-  // Starting by itself is off until it is chosen.
-  await add('github');
-  assert.equal(p.$('.autoFlows'), null);
-  await click('form.auto');
-  await click('form.auto.fix-bug');
-  p.fill('[data-key="form.limit"]', '5');
-  assert.doesNotMatch(p.text('.connectorForm'), /mislead/);
-  p.fill('[data-key="form.from"]', 'anyone');
-  assert.match(p.text('.connectorForm'), /mislead/);
-  await click('form.save');
-  const auto = { workflows: ['fix-bug'], from: 'anyone' as const, limit: 5 };
-  assert.deepEqual(did(), ['inbox.saveConnector', { id: undefined, settings: { ...github, auto } }]);
-
+test('connecting a chat app goes on to the chat with the agent, and asks nothing else', async (t) => {
+  let accepts = false;
+  const old = { ...connector, id: 'old', active: true, channel: 'C0123456', name: 'bugs' } as ListedConnector;
+  const view: InboxView = { connectors: [old], events: [], workflows: ['fix-bug'], assistants: ['scout'], repo: 'acme/app' };
+  let hello: string | undefined = 'not_in_channel';
+  const { p, talk, click, fill, did } = await connectorsHub(t, view, {
+    'messengers.connect': () => {
+      if (!accepts) throw new Error('Slack does not accept this token.');
+      view.connected = { slack: 'Acme' };
+    },
+    'messengers.channels': () => [{ id: 'C0123456', name: 'bugs' }, { id: 'C2', name: 'team' }],
+    'messengers.members': ({ channel }) => (channel === 'C2' ? [ADA, { id: 'U2', name: 'Kim' }] : [ADA]),
+    'remote.start': ({ place }) => {
+      if (hello) throw new Error(hello);
+      talk.view = { place, screenshots: false };
+    },
+    'remote.allowScreenshots': ({ on }) => {
+      talk.view.screenshots = on;
+      return false;
+    },
+  });
   p.button('New connector').click();
   await click('slack.steps');
   assert.match(p.text('.kinds'), /invite the app/);
   await click('slack.newApp');
   await click('slack.connect');
   assert.match(p.text('.kinds .note.error'), /Paste the token first/);
-  p.fill('[data-key="slack.token"]', 'xoxb-1');
+  await fill('slack.token', 'xoxb-1');
   assert.equal(p.$('[data-key="slack.token"]').type, 'password');
   await click('slack.connect');
   assert.match(p.text('.kinds .note.error'), /does not accept this token/);
   assert.equal(p.$('[data-key="slack.token"]').value, 'xoxb-1', 'it can be corrected');
   accepts = true;
   p.$('[data-key="slack.token"]').dispatchEvent(new p.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-  await p.settle(10);
+  await p.settle(40);
   assert.deepEqual(did(), ['messengers.connect', { on: 'slack', token: 'xoxb-1' }]);
-  assert.match(p.text('.kinds'), /Connected to Acme/);
-  await click('add.slack');
-  assert.deepEqual(p.all('[data-key="form.channel"] option').map((o) => o.textContent), ['Choose a channel', '#bugs']);
-  p.fill('[data-key="form.channel"]', 'C0123456');
-  p.fill('[data-key="form.word"]', 'bug:');
-  await click('form.save');
-  assert.deepEqual(did(), ['inbox.saveConnector', { id: undefined, settings: { kind: 'slack', channel: 'C0123456', name: 'bugs', word: 'bug:', every: 5 } }]);
 
-  // Questions go to an assistant, by its name, and start nothing.
-  await add('slack');
-  p.fill('[data-key="form.channel"]', 'C0123456');
-  p.fill('[data-key="form.assistant"]', 'scout');
-  assert.equal(p.$('[data-key="form.word"]').value, 'scout');
+  assert.match(p.text('.detail'), /Chat from Slack.*Write to the bot as you write in the panel/);
+  assert.doesNotMatch(p.text('.detail'), /workflow|assistant|Inbox/i);
+  assert.deepEqual(p.all('[data-key="form.channel"] option').map((o) => o.textContent), ['Choose a channel', '#bugs', '#team']);
+  assert.equal(p.$('[data-key="chat.start"]').disabled, true);
+  assert.doesNotMatch(p.text('.detail'), /invite @Antiphon/);
+  await click('form.help');
+  assert.match(p.text('.detail'), /invite @Antiphon/);
+  // With several people the user says who they are.
+  await fill('form.channel', 'C2');
+  assert.equal(p.$('[data-key="chat.start"]').disabled, true);
+  await fill('form.person', 'U1');
+  assert.equal(p.$('[data-key="chat.start"]').disabled, false);
+  assert.doesNotMatch(p.text('.detail'), /reads this chat too/);
+  // Alone there, nobody asks. A connector that reads it has to give way.
+  await fill('form.channel', 'C0123456');
+  assert.equal(p.$('[data-key="form.person"]'), null);
+  assert.match(p.text('.detail .note'), /Slack: #bugs reads this chat too/);
+  await click('chat.start');
+  assert.match(p.text('.detail .note.error'), /could not write there: not_in_channel/);
+  hello = undefined;
+  await click('chat.start');
+  const place = { on: 'slack', channel: 'C0123456', name: 'bugs', person: 'U1', personName: 'Ada' };
+  assert.deepEqual(did(), ['remote.start', { place, off: ['old'] }]);
+
+  assert.match(p.text('.detail'), /Chat from Slack.*Ada in #bugs/);
+  assert.doesNotMatch(p.text('.detail'), /\/status/, 'Slack takes what begins with a slash for itself');
+  assert.match(p.text('.entry'), /Slack: #bugs.*You talk to your agent here/);
+  assert.equal(p.$('[data-key="chat.screenshots"]').checked, false);
+  assert.match(p.text('.toggle'), /passwords, is sent to Slack.*private chat is the better place/);
+  await click('chat.screenshots');
+  assert.deepEqual(did(), ['remote.allowScreenshots', { on: true }]);
+  assert.match(p.text('.detail .note'), /System Settings.*quit VS Code/);
+  await click('chat.stop');
+  assert.deepEqual(did(), ['remote.stop', undefined]);
+  assert.doesNotMatch(p.text('.list'), /You talk to your agent here/);
+});
+
+test('the only chat is chosen by itself, and the chat of another app is only replaced with a word', async (t) => {
+  const view: InboxView = { connectors: [], events: [], workflows: [], assistants: [], repo: '', connected: { telegram: '@bot', slack: 'Acme' } };
+  const { p, talk, click, did } = await connectorsHub(t, view, { 'messengers.channels': ({ on }) => (on === 'telegram' ? [{ id: '13', name: 'Ada (private)' }] : [{ id: 'C1', name: 'me' }]) });
+  p.button('New connector').click();
+  await click('chat.telegram');
+  assert.equal(p.$('[data-key="form.person"]'), null);
+  await click('chat.start');
+  assert.deepEqual(did(), ['remote.start', { place: { on: 'telegram', channel: '13', name: 'Ada (private)', person: 'U1', personName: 'Ada' }, off: [] }]);
+  assert.match(p.text('.detail'), /Ada \(private\).*\/status/);
+  p.button('New connector').click();
+  assert.match(p.text('.kinds'), /You talk to your agent in Ada \(private\)/);
+  await click('chat.slack');
+  assert.match(p.text('.detail .note'), /in Ada \(private\) on Telegram now. This chat takes its place, in all windows/);
+  // Connected no longer: nothing is read there, and the page says so.
+  view.connected = {};
+  p.post({ type: 'changed', topic: 'inbox' });
+  await p.settle(20);
+  await click('open.chat');
+  assert.match(p.text('.detail .note.error'), /Telegram is not connected/);
+  assert.ok(talk.view.place);
+});
+
+test('GitHub needs two answers, and starting workflows is decided on the page of the connector', async (t) => {
+  const view: InboxView = { connectors: [], events: [], workflows: ['fix-bug', 'release'], assistants: ['scout'], repo: 'acme/app' };
+  const { p, click, fill, did } = await connectorsHub(t, view, { 'inbox.saveConnector': ({ id, settings }) => void (view.connectors = [{ ...settings, id: id ?? 'g', active: true, from: '' } as ListedConnector]) });
+  p.button('New connector').click();
+  await click('add.github');
+  assert.equal(p.$('[data-key="form.repo"]').value, 'acme/app');
+  assert.equal(p.all('.connectorForm > .row .field').length, 2);
+  assert.equal(p.$('.connectorForm details').open, false);
   assert.equal(p.$('[data-key="form.auto"]'), null);
-  assert.match(p.text('.connectorForm'), /waits in the Inbox until you send it/);
+  await fill('form.label', 'bug');
+  await click('form.backlog');
   await click('form.save');
-  assert.deepEqual(did(), ['inbox.saveConnector', { id: undefined, settings: { kind: 'slack', channel: 'C0123456', name: 'bugs', word: 'scout', every: 5, assistant: 'scout' } }]);
+  const github = { kind: 'github' as const, repo: 'acme/app', what: 'issues' as const, label: 'bug', every: 5 };
+  assert.deepEqual(did(), ['inbox.saveConnector', { id: undefined, settings: github, backlog: true }]);
 
+  // Off until it is chosen, and nothing is saved before Save.
+  await click('form.auto');
+  assert.equal(did()![0], 'inbox.saveConnector');
+  await click('form.auto.fix-bug');
+  await fill('form.limit', '5');
+  assert.doesNotMatch(p.text('.detail'), /mislead/);
+  await fill('form.from', 'anyone');
+  assert.match(p.text('.detail'), /mislead/);
+  await click('auto.save');
+  const auto = { workflows: ['fix-bug'], from: 'anyone' as const, limit: 5 };
+  assert.deepEqual(did(), ['inbox.saveConnector', { id: 'g', settings: { ...github, auto } }]);
+  assert.match(p.text('.detail'), /Starts \/fix-bug by itself, for anyone/);
+  // Editing the rest keeps it, and one click switches it off.
+  await click('edit.g');
+  await click('form.save');
+  assert.deepEqual((did()![1] as any).settings.auto, auto);
+  await click('form.auto');
+  assert.equal((did()![1] as any).settings.auto, undefined);
+});
+
+test('the Connectors page shows, switches and changes connectors', async (t) => {
+  const view: InboxView = { connectors: [], events: [], workflows: ['fix-bug', 'release'], assistants: ['scout'], repo: 'acme/app', connected: { slack: 'Acme' } };
+  const { p, click, fill, did } = await connectorsHub(t, view, { 'messengers.channels': () => [{ id: 'C0123456', name: 'bugs' }] });
+  const github = { kind: 'github' as const, repo: 'acme/app', what: 'issues' as const, label: '', every: 5 };
+  const auto = { workflows: ['fix-bug'], from: 'anyone' as const, limit: 5 };
   const state = { active: true, from: '', checked: Date.now() - 180_000 };
   const { seen: _, ...rest } = connector;
   view.connectors = [{ ...github, ...state, id: 'g', auto, starts: [Date.now() - 1000, 5] }, { ...rest, ...state, problem: 'Write /invite' } as ListedConnector];
@@ -189,6 +283,11 @@ test('the Connectors page connects Slack, and adds, switches and changes connect
   assert.match(p.all('.entry')[1].textContent, /Slack: #bugs.*Problem/);
   p.all('.entry')[1].click();
   assert.match(p.text('.detail'), /Slack: #bugs.*All messages.*Write \/invite/);
+  // One that brings messages into the Inbox can no longer be made, but still be changed.
+  await click(`edit.${connector.id}`);
+  await fill('form.word', 'bug:');
+  await click('form.save');
+  assert.deepEqual(did(), ['inbox.saveConnector', { id: connector.id, settings: { kind: 'slack', channel: 'C0123456', name: 'bugs', word: 'bug:', every: connector.every } }]);
   await click('open.g');
   await click('active.g');
   assert.deepEqual(did(), ['inbox.setActive', { id: 'g', active: false }]);
@@ -256,53 +355,59 @@ test('all connectors can be paused and resumed on their page', async (t) => {
   assert.deepEqual(p.errors, []);
 });
 
-test('a connector can read any messenger, and one that is not connected is connected first', async (t) => {
+test('a workflow and an assistant get a channel of their own, in any messenger', async (t) => {
   const view: InboxView = { connectors: [], events: [], workflows: ['fix-bug'], assistants: ['scout'], repo: '', connected: { slack: 'Acme', discord: 'Antiphon' } };
-  const p = await openHub('connectors', {
-    'runs.places': () => ({ copy: true, last: 'copy' }), 'inbox.list': () => view, 'inbox.saveConnector': () => {}, 'messengers.invite': () => {},
+  const saved = { ...structuredClone(TEMPLATES[1].workflow), name: 'fix-bug', file: '/p/fix-bug.md', source: 'project' as const, editedByHand: false };
+  const scout = { name: 'scout', description: '', agent: '' as const, model: '', instructions: 'x', file: '/x', memory: '' };
+  const starters: Starter[] = [{ id: 'w', workflow: 'fix-bug', on: 'slack', name: 'fixes', active: true }];
+  const { p, talk, click, fill } = await connectorsHub(t, view, {
     'messengers.connect': ({ on }) => void (view.connected = { ...view.connected, [on]: '@bot' }),
-    'messengers.channels': ({ on }) => (on === 'slack' ? [{ id: 'C1', name: 'bugs' }] : on === 'discord' ? [{ id: '123456789012345678', name: 'help' }] : [{ id: '-77', name: 'Team' }]),
+    'messengers.channels': ({ on }) => (on === 'slack' ? [{ id: 'C1', name: 'bugs' }] : on === 'discord' ? [{ id: '123456789012345678', name: 'help' }] : [{ id: '13', name: 'Ada (private)' }, { id: '-77', name: 'Team' }]),
+    'accounts.signedIn': () => [], 'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }), 'workflows.list': () => ({ workflows: [saved], projectDir: '', userDir: '' }), 'workflows.keepDrafts': () => {},
+    'workflows.teamSettings': () => [], 'workflows.asking': () => ({ connected: view.connected!, places: {}, starters }), 'workflows.ready': () => [], 'workflows.teamTrack': () => true, 'runs.list': () => [],
+    'assistants.list': () => [scout], 'assistants.ready': () => [],
   });
-  t.after(() => {
-    assert.deepEqual(p.errors, []);
-    p.close();
-  });
-  const click = async (key: string) => {
-    p.$(`[data-key="${key}"]`).click();
-    await p.settle(20);
+  const settings = () => p.calls.filter((c) => c.name === 'inbox.saveConnector').map((c) => c.args[0].settings).at(-1);
+  talk.view = { place: { on: 'telegram', channel: '13', name: 'Ada (private)', person: 'U1', personName: 'Ada' }, screenshots: false };
+  const tab = async (id: string) => {
+    p.$(`[data-tab="${id}"]`).click();
+    await p.settle(40);
   };
-  const fill = async (key: string, v: string) => {
-    p.fill(`[data-key="${key}"]`, v);
-    await p.settle(20);
-  };
-  const channels = () => p.all('[data-key="form.channel"] option').map((o) => o.textContent);
-  const saved = () => p.calls.filter((c) => c.name === 'inbox.saveConnector').map((c) => c.args[0].settings).at(-1);
+
+  await tab('workflows');
+  p.all('.page-workflows button').find((b) => /fix-bug/.test(b.textContent))!.click();
   await p.settle(20);
-  p.button('New connector').click();
-  await click('add.discord');
-  assert.deepEqual(channels(), ['Choose a channel', '#help']);
-  await fill('form.channel', '123456789012345678');
-  await fill('form.assistant', 'scout');
+  assert.match(p.text('.page-workflows .main'), /Starts on each of your messages in #fixes on Slack/);
+  await click('tool.Edit');
+  assert.match(p.text('[data-key="channel.w"]'), /Slack: #fixes/);
+  await click('addChannel');
+  assert.match(p.text('.page-connectors .detail'), /A channel for \/fix-bug.*Messages of others start nothing/);
+  assert.equal(p.$('.page-connectors details'), null, 'there is nothing else to choose');
+  await click('form.save');
+  assert.deepEqual(settings(), { kind: 'slack', channel: 'C1', name: 'bugs', word: '', every: 1, workflow: 'fix-bug', person: 'U1', personName: 'Ada' });
+
+  await tab('assistants');
+  await click('edit.scout');
+  await click('addChannel.scout');
+  // Another messenger has other channels. What it is for stays.
+  assert.match(p.text('[data-key="form.on"]'), /Telegram \(not connected\)/);
+  await fill('form.on', 'discord');
+  assert.equal(p.$('[data-key="form.channel"]').value, '123456789012345678');
   assert.match(p.text('.connectorForm'), /Your team: who manages the server/);
   await fill('form.anyone', 'yes');
   await click('form.save');
-  assert.deepEqual(saved(), { kind: 'discord', channel: '123456789012345678', name: 'help', word: 'scout', every: 5, assistant: 'scout', anyone: true });
+  assert.deepEqual(settings(), { kind: 'discord', channel: '123456789012345678', name: 'help', word: '', every: 1, assistant: 'scout', anyone: true });
 
-  // Another messenger has other channels. What it is for stays.
-  p.button('New connector').click();
-  await click('add.slack');
-  await fill('form.channel', 'C1');
-  await fill('form.assistant', 'scout');
-  assert.match(p.text('[data-key="form.on"]'), /Telegram \(not connected\)/);
+  await tab('assistants');
+  await click('addChannel.scout');
   await fill('form.on', 'telegram');
-  assert.match(p.text('.kinds'), /Connect|BotFather/);
+  assert.match(p.text('.kinds'), /BotFather/);
   assert.equal(p.$('[data-key="add.github"]'), null, 'nothing else is offered in between');
   await fill('telegram.token', '1:x');
   await click('telegram.connect');
-  assert.deepEqual([p.$('[data-key="form.on"]').value, p.$('[data-key="form.assistant"]').value, channels()], ['telegram', 'scout', ['Choose a chat', 'Team']]);
-  await fill('form.channel', '-77');
+  assert.deepEqual(p.all('[data-key="form.channel"] option').map((o) => o.textContent), ['Choose a chat', 'Team'], 'not where the user talks to their agent');
   await click('form.save');
-  assert.deepEqual(saved(), { kind: 'telegram', channel: '-77', name: 'Team', word: 'scout', every: 5, assistant: 'scout' });
+  assert.deepEqual(settings(), { kind: 'telegram', channel: '-77', name: 'Team', word: '', every: 1, assistant: 'scout' });
 });
 
 test('a message that answers a waiting run by its id stays out of the inbox of that channel', async () => {

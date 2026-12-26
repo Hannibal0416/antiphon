@@ -1,3 +1,5 @@
+import type { MessengerId } from '../messengers/api';
+
 /** What the user can write in the remote chat. Anything else goes to the chat they picked. */
 export type Command =
   | { kind: 'sessions' }
@@ -12,6 +14,8 @@ export type Command =
   | { kind: 'resume'; run: string; with?: string }
   | { kind: 'schedules' }
   | { kind: 'run'; name: string }
+  | { kind: 'status' }
+  | { kind: 'screenshot'; project?: string }
   | { kind: 'help' };
 
 /** A command, and whether it was written with a slash, as in Telegram. Without one it may be words that only look like a command. */
@@ -66,6 +70,10 @@ function commandOf(word: string, args: string): Command | undefined {
       return args ? undefined : { kind: 'schedules' };
     case 'run':
       return args && args.length <= 100 ? { kind: 'run', name: args } : undefined;
+    case 'status':
+      return args ? undefined : { kind: 'status' };
+    case 'screenshot':
+      return !args || NAME.test(args) ? { kind: 'screenshot', ...(args && { project: args }) } : undefined;
     case 'help':
     case 'start':
       return { kind: 'help' };
@@ -81,14 +89,26 @@ function isStrict(c: Command, args: string): boolean {
   return true;
 }
 
+/** A message that is only a number, which picks from the list that was just shown. */
+export function numberIn(text: string): number | undefined {
+  const m = /^\s*#?(\d{1,3})[.)]?\s*$/.exec(text);
+  return m ? Number(m[1]) : undefined;
+}
+
+const WORDS = 'sessions|use|new|waiting|assistants|ask|with|resume|schedules|run|status|screenshot|help';
+
+/** Slack takes a slash for its own commands, and Discord too, so there the same words are shown without it. */
+export const commandsFor = (on: MessengerId, text: string): string => (on === 'telegram' ? text : text.replace(new RegExp(`(^|[\\s(“])/(?=(?:${WORDS})\\b)`, 'g'), '$1'));
+
 export const HELP = [
-  'What you can write here:',
-  '/sessions lists the open chats in all VS Code windows on this Mac.',
-  '/use 2 picks one of them. Then anything else you write goes to that chat, and its answer comes back here. /use off stops that.',
-  '/new antiphon opens a new chat in the window of that project.',
-  '/waiting lists the questions of workflows that wait for you.',
-  '/assistants lists the assistants of the open projects. /ask name your question asks one of them once, and /with name keeps talking to it until /with off.',
-  '/resume 1a2b resumes a run, and /resume 1a2b sonnet or /resume 1a2b codex resumes it with another model or agent, for that run only.',
-  '/schedules lists the schedules, and /run name starts one now.',
-  'In Slack and Discord, write the same words without the slash.',
+  'What you can write here, besides what you would write in the panel:',
+  '/sessions: pick a chat, or /new shop to open one in that project',
+  '/assistants: pick an assistant, or /ask name and a question',
+  '',
+  '/status: a picture of the workflows that work or wait',
+  '/screenshot: the VS Code window, if you allowed that on the Mac',
+  '/waiting: the questions that wait for you',
+  '/resume 1a2b: go on with a run, also with another model or agent (/resume 1a2b codex)',
+  '/schedules: what starts by itself, and /run name to start it now',
+  '/use off: talk to no chat',
 ].join('\n');

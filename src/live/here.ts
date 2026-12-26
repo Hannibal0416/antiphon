@@ -1,16 +1,18 @@
 import * as os from 'node:os';
 import type { Messenger, MessengerId } from '../messengers/api';
 import { RemoteDesk, type DeskChat, type DeskHost } from '../remote/desk';
+import { LedgerFile } from '../remote/ledger';
 import { RemotePlace } from '../remote/place';
-import { pickChat, RemoteRouter } from '../remote/router';
+import { RemoteRouter } from '../remote/router';
 import { errMessage } from '../util';
+import { statusNow } from '../remote/statusPicture';
 import type { AskPlace } from '../workflows/api';
 import { sharedDir } from './files';
 import { BotOwners, OwnerLease } from './lease';
-import { Claims, WindowMail } from './mail';
+import { Claims } from './claims';
 import { BEAT_MS, LiveRegistry, projectName, type LiveAsk, type LiveRun, type LiveSchedule } from './registry';
 
-/** How often a window looks at its mail, and the router at the remote chat. */
+/** How often a window looks for what is for it, and the router at the remote chat. */
 const EVERY_MS = 3000;
 /** How often a window checks again that it can reach the remote chat's messenger. */
 const REACH_MS = 60_000;
@@ -24,6 +26,12 @@ export interface HereOptions {
   owners: BotOwners;
   chats(): DeskChat[];
   newChat(): DeskChat;
+  reopen: DeskHost['reopen'];
+  /** The window as it looks now. Only asked if the user allowed that for the remote chat. */
+  screenshot: DeskHost['screenshot'];
+  answered: DeskHost['answered'];
+  /** When the user was in this window last. */
+  used(): number;
   messenger(on: MessengerId): Promise<Messenger>;
   /** What this window's runs and chats ask in messengers now. */
   waiting(): LiveAsk[];
@@ -43,7 +51,7 @@ export interface HereOptions {
 }
 
 /**
- * This window's part in what all windows on the Mac share: its live file, its mail, the remote chat, and reading the
+ * This window's part in what all windows on the Mac share: its live file, what is for it in the ledger of the remote chat, the remote chat, and reading the
  * Telegram bot when it owns it. Each part is in its own file; this only starts them and ties them together.
  */
 export class Here {
@@ -51,7 +59,6 @@ export class Here {
   readonly claims = new Claims(sharedDir('live', 'claims'));
   readonly remote = new RemotePlace(sharedDir('remote', 'place.json'));
   readonly desk: RemoteDesk;
-  private readonly mail = new WindowMail(sharedDir('live', 'mail'));
   private readonly router: RemoteRouter;
   private readonly routerLease: OwnerLease;
   private timer: NodeJS.Timeout | undefined;
@@ -72,27 +79,33 @@ export class Here {
       asks: safe(() => o.waiting(), []),
       assistants: safe(() => o.assistants(), []),
       schedules: safe(() => o.schedules(), []),
+      used: o.used(),
     }));
+    const ledger = new LedgerFile(sharedDir('remote', 'ledger'));
     this.desk = new RemoteDesk({
       project: projectName(o.folder),
       window: o.id,
       chats: o.chats,
+      folder: o.folder,
       newChat: o.newChat,
+      reopen: o.reopen,
+      answered: o.answered,
+      ledger,
+      screenshot: async () => (this.remote.screenshots ? o.screenshot() : { text: 'Screenshots are off. At the Mac, turn on “Allow screenshots” next to this chat on the Connectors page. /status still works.' }),
       messenger: o.messenger,
       ask: o.ask,
       resume: o.resume,
       runSchedule: o.runSchedule,
       place: () => this.remote.read(),
-      picked: (p) => pickChat(sharedDir('remote'), p),
       problem: o.problem,
       changed: () => this.registry.beat(),
     });
-    this.router = new RemoteRouter(sharedDir('remote'), {
+    this.router = new RemoteRouter(ledger, {
       place: () => this.remote.read(),
       messenger: (p) => o.messenger(p.on),
       windows: () => this.registry.list(),
-      send: (window, letter) => this.mail.send(window, letter),
       mac: macName(),
+      status: (windows) => statusNow(windows, macName(), (text) => this.problem(text)),
       bot: async () => (this.remote.read()?.on === 'telegram' ? (await o.telegram())?.name : undefined),
       stillOwner: () => this.routerLease.isOwner,
       problem: (text) => this.problem(text),
@@ -134,7 +147,7 @@ export class Here {
     if (this.ticking) return;
     this.ticking = true;
     try {
-      for (const letter of this.mail.take(this.o.id)) await this.desk.receive(letter);
+      await this.desk.collect();
       this.desk.tick();
       await this.pump();
       const place = this.remote.read();
@@ -166,13 +179,18 @@ export class Here {
     if (this.told.first(text)) this.o.problem(text);
   }
 
+  /** Before the chats of a closing window are stopped, as what they were asked from outside is told by another window. */
+  leave(): void {
+    this.desk.dispose();
+  }
+
   dispose(): void {
+    this.leave();
     clearInterval(this.timer);
     clearInterval(this.leaseTimer);
     this.routerLease.release();
     this.o.owners.dispose();
     this.registry.dispose();
-    this.mail.forget(this.o.id);
   }
 }
 

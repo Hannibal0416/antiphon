@@ -41,10 +41,10 @@ export interface CloseNotice {
  * What to post when this window closes with runs that work or wait: one message for each chat, with the runs that ask there.
  * A run whose workflow asks only in VS Code, or a project with no chat app set up, gets nothing.
  */
-export function closeNotices(runs: ListedRun[], placeFor: (workflow: string) => AskPlace | undefined): CloseNotice[] {
+export function closeNotices(runs: ListedRun[], placeFor: (workflow: string, request?: string) => AskPlace | undefined): CloseNotice[] {
   const byChat = new Map<string, { place: AskPlace; runs: ListedRun[] }>();
   for (const run of runningHere(runs)) {
-    const place = placeFor(run.workflow);
+    const place = placeFor(run.workflow, run.request);
     if (!place) continue;
     const key = `${place.on}:${place.channel}`;
     const entry = byChat.get(key) ?? { place, runs: [] };
@@ -101,7 +101,7 @@ export class CloseNotifier {
   constructor(
     private readonly host: {
       runs(): ListedRun[];
-      placeFor(workflow: string): AskPlace | undefined;
+      placeFor(workflow: string, request?: string): AskPlace | undefined;
       messenger(on: MessengerId): Promise<Messenger>;
       now?(): number;
     },
@@ -113,7 +113,7 @@ export class CloseNotifier {
 
   /** Whenever the runs change. Resolves once all that was missing is read, for the tests. */
   async prepare(): Promise<void> {
-    const need = new Set(closeNotices(this.host.runs(), (w) => this.host.placeFor(w)).map((n) => n.place.on));
+    const need = new Set(closeNotices(this.host.runs(), (w, request) => this.host.placeFor(w, request)).map((n) => n.place.on));
     await Promise.allSettled(
       [...need]
         .filter((on) => !this.reading.has(on) && this.now() - (this.ready.get(on)?.at ?? -Infinity) >= READY_MS)
@@ -135,7 +135,7 @@ export class CloseNotifier {
    * A messenger that wasn't read ahead of time is left out.
    */
   notify(ms = CLOSE_POST_MS): Promise<number> {
-    const notices = closeNotices(this.host.runs(), (w) => this.host.placeFor(w)).filter((n) => this.ready.has(n.place.on));
+    const notices = closeNotices(this.host.runs(), (w, request) => this.host.placeFor(w, request)).filter((n) => this.ready.has(n.place.on));
     return postCloseNotices(notices, async (on) => this.ready.get(on)!.api, ms);
   }
 }
