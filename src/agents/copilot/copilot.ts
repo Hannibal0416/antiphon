@@ -8,6 +8,7 @@ import type { Account } from '../common/abilities';
 import type { CodingAgent, SessionOptions } from '../common/agent';
 import { toolEnv, type VoiceConfig } from '../../config';
 import { runProgram } from '../../runProgram';
+import { copyConversation } from './copy';
 import { COPILOT_LEADS } from './leading';
 import { voiceNote } from '../acp/voiceNote';
 import { copilotSubagents } from './subagents';
@@ -31,6 +32,7 @@ function profile(config: VoiceConfig, { helper, noTools, onlyFiles }: Pick<Sessi
   // It would allow everything, whatever the panel says.
   delete env.COPILOT_ALLOW_ALL;
   return {
+    id: 'copilot',
     name: 'Copilot',
     command: { file: config.copilotPath || 'copilot', args: ['--acp', '--stdio', ...(noTools ? NO_TOOLS : onlyFiles ? ONLY_FILES : helper ? HELPER : [])], env },
     install: HOW,
@@ -47,6 +49,12 @@ function profile(config: VoiceConfig, { helper, noTools, onlyFiles }: Pick<Sessi
     noise: NOISE,
     home: env.COPILOT_HOME || path.join(os.homedir(), '.copilot'),
     subagents: copilotSubagents,
+    // It has no other place for the server, and leaves it out of the question before the call.
+    mcpTool: ({ title, rawInput }) => {
+      const [, server, tool] = /^(?:(antiphon-[0-9a-f]{12})-)?(\w+)$/.exec(title ?? '') ?? [];
+      return tool ? { server, tool, input: rawInput } : undefined;
+    },
+    copy: (_request, id, cwd, end) => copyConversation({ file: config.copilotPath || 'copilot', args: [], env }, id, cwd, end),
   };
 }
 
@@ -78,7 +86,7 @@ async function account(config: VoiceConfig): Promise<Account> {
 export const copilot: CodingAgent = {
   id: 'copilot',
   name: 'Copilot',
-  can: { pictures: true, teams: true, tools: false, rewind: false, fork: false, background: false, stopTasks: false, claudePanel: false, compactAt: false },
+  can: { pictures: true, teams: true, tools: true, rewind: true, fork: true, background: false, stopTasks: false, claudePanel: false, compactAt: false },
   leads: COPILOT_LEADS,
   session: (options, config) => new AcpSession(options, profile(config, options)),
   saved: (config) => acpConversations(profile(config)),

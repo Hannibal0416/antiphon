@@ -1,7 +1,7 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { TaskInfo } from '../../types';
 import { isOnlyNotice, missed } from '../common/notes';
-import { summarizeTool } from './toolText';
+import { summarizeTool } from '../common/toolText';
 
 const MAX_TASKS = 60;
 const MAX_STEPS = 100;

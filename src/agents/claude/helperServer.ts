@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { OTHERS_THAN_CLAUDE } from '../common/abilities';
 import type { AgentInfo } from '../../library/api';
 import type { HelperTools } from '../common/helpers';
-import type { Sdk } from './boardTools';
+import type { Sdk } from './ownServer';
 
 /** Allowed without asking: what the other agent does is asked about like everything else. */
 export const HELPER_TOOLS = ['start', 'wait'].map((t) => `mcp__team__${t}`);

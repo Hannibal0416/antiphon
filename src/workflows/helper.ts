@@ -1,4 +1,4 @@
-import { chatRequest, hookRequest } from '../library/chat';
+import { chatRequest, CLAUDE_MAKES, hookRequest, type Maker } from '../library/chat';
 import { hooksFile } from '../library/hooks';
 import { newDir } from '../library/places';
 import { listAgents, type Places } from '../library/store';
@@ -42,13 +42,19 @@ interface Host {
   /** With Auto: leads it for this request only. */
   useOnce(name: string, request?: string): Team;
   saved(): void;
+  /** The agent that makes them with the user; Claude if this is missing. */
+  maker?(): Maker;
 }
 
 export class WorkflowHelper implements WorkflowTools {
   constructor(private readonly host: Host) {}
 
   list(): string {
-    return `${this.known()}\n\n## Making a new one\n${HOW_TO}`;
+    return `${this.known()}\n\n## Making a new one\n${howTo(this.maker.claude)}`;
+  }
+
+  private get maker(): Maker {
+    return this.host.maker?.() ?? CLAUDE_MAKES;
   }
 
   /** The workflows and agents there are. */
@@ -72,9 +78,9 @@ export class WorkflowHelper implements WorkflowTools {
   howToCreate(what: Creatable, personal: boolean): string {
     const places = this.host.places();
     const source = personal ? 'user' : 'project';
-    if (what === 'hook') return hookRequest({ idea: '' }, hooksFile(places, source), true).note;
+    if (what === 'hook') return hookRequest({ idea: '' }, hooksFile(places, source), true, this.maker).note;
     const dir = newDir(places, what === 'skill' ? 'skills' : 'agents', source);
-    return chatRequest({ what, idea: '', source }, { dir, forWorkflow: true }).note;
+    return chatRequest({ what, idea: '', source }, { dir, forWorkflow: true }, this.maker).note;
   }
 
   save(idea: WorkflowIdea): string {
@@ -128,16 +134,23 @@ export function workflowOf(idea: WorkflowIdea): Workflow {
 }
 
 /** Also given when the user starts from the Workflows page. */
-export const HOW_TO = [
-  'A workflow is for a kind of work, not for one request, so leave the details of this request out of it.',
-  "Keep it small: usually two to five steps. Agents that do not need each other's results go in one step and work at the same time. Let another agent check the result, and send problems back to the step that can fix them (`back_to`). Add an approval where a wrong turn would be costly.",
-  'Use agents from the list above where they fit. `general-purpose` with a clear task is often enough. Make a new agent only for a role that needs instructions of its own; a skill for knowledge or a way of working that several agents or conversations need; a hook for something that must happen every time without anyone thinking of it, such as formatting. Most workflows need no new skills or hooks: suggest one only if you can say what it is good for here.',
-  'Show the user the steps, who does what, and what would be new, and get their OK. For each new agent, skill or hook, call `how_to_create` and follow it, before you save the workflow. Then call `save`.',
-  `Claude's models can be ${MODELS.join(', ')}, efforts ${EFFORTS.join(', ')}; leave them out unless there is a reason.`,
-  'An agent can work with Copilot, Codex, Antigravity or Grok instead of Claude (`with`), for example to review what Claude made. Each needs an account of its own, so do that only if the user wants it. `model` and `effort` are then those of that program: give them only if the user named them.',
-]
-  .map((l) => `- ${l}`)
-  .join('\n');
+const howTo = (claude: boolean) =>
+  [
+    'A workflow is for a kind of work, not for one request, so leave the details of this request out of it.',
+    "Keep it small: usually two to five steps. Agents that do not need each other's results go in one step and work at the same time. Let another agent check the result, and send problems back to the step that can fix them (`back_to`). Add an approval where a wrong turn would be costly.",
+    'Use agents from the list above where they fit. `general-purpose` with a clear task is often enough. Make a new agent only for a role that needs instructions of its own; a skill for knowledge or a way of working that several agents or conversations need; a hook for something that must happen every time without anyone thinking of it, such as formatting. Most workflows need no new skills or hooks: suggest one only if you can say what it is good for here.',
+    'Show the user the steps, who does what, and what would be new, and get their OK. For each new agent, skill or hook, call `how_to_create` and follow it, before you save the workflow. Then call `save`.',
+    ...(claude
+      ? [
+          `Claude's models can be ${MODELS.join(', ')}, efforts ${EFFORTS.join(', ')}; leave them out unless there is a reason.`,
+          'An agent can work with Copilot, Codex, Antigravity or Grok instead of Claude (`with`), for example to review what Claude made. Each needs an account of its own, so do that only if the user wants it. `model` and `effort` are then those of that program: give them only if the user named them.',
+        ]
+      : [
+          `The agents of a step work with whoever leads. One can work with another program (\`with\`: ${Object.keys(HELPER_AGENTS).join(', ')}), for example to review what the first one made. Each needs an account of its own, so do that only if the user wants it. \`model\` and \`effort\` (${EFFORTS.join(', ')}) are then those of that program: give them only together with \`with\`, and only if the user named them.`,
+        ]),
+  ]
+    .map((l) => `- ${l}`)
+    .join('\n');
 
 /** What Claude is told when the user describes a new workflow on the page. */
 export function workflowRequest(idea: string, personal: boolean): { text: string; note: string } {
@@ -149,7 +162,8 @@ export function workflowRequest(idea: string, personal: boolean): { text: string
 }
 
 /** For a regular chat; a team lead is told in its brief. */
-export const SUGGEST_WORKFLOWS = `
+export const suggestWorkflows = (w: { list: string; use: string; ask: string; never: string }): string =>
+  `
 # Workflows
-The user can save workflows: teams of agents with steps. Before you start bigger work in a regular chat (several parts, or worth an independent check), call \`mcp__workflows__list\` once. If one of the workflows fits, offer to use it with AskUserQuestion, and say in a few words why. If none fits and the user is likely to do this kind of work again, offer to make one, with any agents, skills or hooks it needs. Going on without one is always an option. Workflows are among your skills too, as commands. Never start one with the Skill tool: the user decides whether to use a workflow, and only \`mcp__workflows__use\` lets them follow its work. Offer at most once for a piece of work, not again after a no, and never for small tasks or questions.
+The user can save workflows: teams of agents with steps. Before you start bigger work in a regular chat (several parts, or worth an independent check), call \`${w.list}\` once. If one of the workflows fits, ask with ${w.ask} whether to use it, and say in a few words why. If none fits and the user is likely to do this kind of work again, offer to make one, with any agents, skills or hooks it needs. Going on without one is always an option. Workflows are among your skills too, as commands. Never start one ${w.never}: the user decides whether to use a workflow, and only \`${w.use}\` lets them follow its work. Offer at most once for a piece of work, not again after a no, and never for small tasks or questions.
 `.trim();

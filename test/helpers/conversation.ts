@@ -1,6 +1,6 @@
 import type { Answers, AskView, Question } from '../../src/agents/common/asks';
 import { agents } from '../../src/agents';
-import { permissionRequest } from '../../src/agents/claude/toolText';
+import { permissionRequest } from '../../src/agents/common/toolText';
 import { Conversation } from '../../src/conversation';
 import type { ShareTarget } from '../../src/screen/screenShare';
 

@@ -1,7 +1,7 @@
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { AcpSession, type Profile } from '../acp/acpSession';
-import { acpConversations } from '../acp/saved';
+import { acpConversations, NO_PLACE, sessionFork } from '../acp/saved';
 import { signedIn } from '../acp/signedIn';
 import { voiceNote } from '../acp/voiceNote';
 import type { Account } from '../common/abilities';
@@ -25,9 +25,11 @@ function profile(config: VoiceConfig): Profile {
   env.INITIAL_AGENT_MODE = 'read-only';
   delete env.CODEX_ACP_EXTERNAL_SANDBOX;
   return {
+    id: 'codex',
     name: 'Codex',
     command: { file: config.codexPath || 'codex-acp', args: [], env },
-    capabilities: { subagents: {} },
+    // With the second one it says where a conversation can be copied.
+    capabilities: { subagents: {}, session: { cursors: {} } },
     install: HOW,
     signIn: HOW,
     modes: {
@@ -44,6 +46,12 @@ function profile(config: VoiceConfig): Profile {
     repeats: /^call_/,
     home: env.CODEX_HOME || path.join(os.homedir(), '.codex'),
     subagents: codexSubagents,
+    mcpTool: ({ rawInput, _meta }) => (_meta?.is_mcp_tool_call && typeof rawInput === 'object' ? { server: rawInput.server, tool: rawInput.tool, input: rawInput.arguments } : undefined),
+    oneProgram: true,
+    copy: (request, id, cwd, end) => {
+      if (end && !end.cursor) throw new Error(NO_PLACE);
+      return sessionFork(request, id, cwd, end && { cursorId: end.cursor });
+    },
   };
 }
 
@@ -61,7 +69,7 @@ async function account(config: VoiceConfig): Promise<Account> {
 export const codex: CodingAgent = {
   id: 'codex',
   name: 'Codex',
-  can: { pictures: true, teams: true, tools: false, rewind: false, fork: false, background: false, stopTasks: true, claudePanel: false, compactAt: false },
+  can: { pictures: true, teams: true, tools: true, rewind: true, fork: true, background: false, stopTasks: true, claudePanel: false, compactAt: false },
   leads: CODEX_LEADS,
   session: (options, config) => new AcpSession(options, profile(config)),
   saved: (config) => acpConversations(profile(config)),

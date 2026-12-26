@@ -23,15 +23,15 @@ import { describeAlways, parseQuestions } from './claudeAsks';
 import { ASSISTANT_TOOLS, assistantServer } from './assistantServer';
 import { HELPER_TOOLS, helperServer, othersPrompt } from './helperServer';
 import { rememberHelper } from '../common/helperSessions';
-import { BOARD_TOOLS, boardServer } from './boardTools';
-import { SUGGEST_WORKFLOWS } from '../../workflows/helper';
+import { BOARD_TOOLS, boardServer } from './boardServer';
+import { suggestWorkflows } from '../../workflows/helper';
 import { installedClaude } from './program';
 import { loadSdk } from './sdk';
 import { VOICE_PROMPT } from './prompts';
 import { RunningCommands, type CommandText } from './runningCommands';
 import { TaskList } from './taskList';
 import { WORKFLOW_TOOLS, workflowServer } from './workflowServer';
-import { fileEdit, permissionRequest, resultText, summarizeTool } from './toolText';
+import { fileEdit, permissionRequest, resultText, summarizeTool } from '../common/toolText';
 
 const READ_ONLY_TOOLS = new Set([
   'Read',
@@ -105,6 +105,8 @@ export function usageOf(models: Record<string, ModelUsage>): UsageByModel {
 }
 
 /** A conversation with Claude Code. */
+const SUGGEST = suggestWorkflows({ list: 'mcp__workflows__list', use: 'mcp__workflows__use', ask: 'AskUserQuestion', never: 'with the Skill tool' });
+
 export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentSession {
   private query: Query | undefined;
   private inbox: SDKUserMessage[] = [];
@@ -157,7 +159,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
       systemPrompt: {
         type: 'preset',
         preset: 'claude_code',
-        append: [!this.opts.helper && VOICE_PROMPT, !this.opts.helper && WRITTEN_TO, this.opts.workflows && SUGGEST_WORKFLOWS, this.opts.helpers && othersPrompt(this.opts.helpers.others())]
+        append: [!this.opts.helper && VOICE_PROMPT, !this.opts.helper && WRITTEN_TO, this.opts.workflows && SUGGEST, this.opts.helpers && othersPrompt(this.opts.helpers.others())]
           .filter(Boolean)
           .join('\n\n'),
       },

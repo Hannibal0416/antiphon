@@ -37,6 +37,7 @@ export class ToolServer {
   private readonly sockets = new Set<net.Socket>();
   /** The agent knows the tools. An organization can forbid them, and then it never asks. */
   known = false;
+  private readonly wasAsked = new Set<() => void>();
   /** Not to be guessed: calls to it are allowed without asking, and a project can bring MCP servers of its own. */
   readonly name = `antiphon-${randomBytes(6).toString('hex')}`;
 
@@ -57,8 +58,33 @@ export class ToolServer {
     };
   }
 
+  /** Resolves when the agent has asked for the tools, but no later than after this time. */
+  async asked(ms: number): Promise<void> {
+    if (this.known) return;
+    let timer: NodeJS.Timeout | undefined;
+    await new Promise<void>((resolve) => {
+      this.wasAsked.add(resolve);
+      timer = setTimeout(resolve, ms);
+    });
+    clearTimeout(timer);
+  }
+
+  /** The agent said that it won't. */
+  refused(): void {
+    for (const done of this.wasAsked) done();
+  }
+
+  /** Whether there is such a tool, and it could be given exactly this. */
+  takes(tool: unknown, input: unknown): boolean {
+    return !!this.tools
+      .find((t) => t.name === tool)
+      ?.input.strict()
+      .safeParse(input ?? {}).success;
+  }
+
   close(): void {
     this.known = false;
+    this.refused();
     for (const s of this.sockets) s.destroy();
     this.server.close();
     fs.rmSync(this.dir, { recursive: true, force: true });
@@ -89,6 +115,7 @@ export class ToolServer {
     if (method === 'ping') return {};
     if (method === 'tools/list') {
       this.known = true;
+      this.refused();
       return { tools: this.tools.map((t) => ({ name: t.name, description: t.description, inputSchema: z.toJSONSchema(t.input) })) };
     }
     if (method !== 'tools/call') throw Object.assign(new Error(`unknown method ${method}`), { code: -32601 });

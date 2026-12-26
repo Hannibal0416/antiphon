@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { AssistantQuestion } from '../../assistants/inChat';
 import { START_FENCE } from './abilities';
 import type { HelperTask } from './helpers';
+import type { TextCall } from './ourTools';
 
 const Start = z.object({
   with: z.string().transform((s) => s.trim().toLowerCase()),
@@ -34,6 +35,9 @@ export type WorkflowUse = z.infer<typeof Use>;
 /** The agent asks an assistant of the user, see `assistantsNote`. */
 const Ask = z.object({ assistant: z.string().min(1), question: z.string().min(1) });
 
+/** The agent calls a tool of this extension, see `toolsNote`. */
+const Call = z.object({ tool: z.string().min(1), input: z.unknown() });
+
 export class StartBlocks {
   private rest = '';
   private state: 'text' | 'inside' | 'after' = 'text';
@@ -47,6 +51,7 @@ export class StartBlocks {
     private readonly start: (task: HelperTask | Error) => void,
     private readonly use?: (workflow: WorkflowUse) => void,
     private readonly ask?: (question: AssistantQuestion) => void,
+    private readonly call?: (call: TextCall) => void,
   ) {}
 
   /** The next piece of the reply. Returns what can be shown of it. */
@@ -120,6 +125,8 @@ export class StartBlocks {
     if (chosen) return this.use!(chosen);
     const questions = this.ask && read(z.union([z.array(Ask).min(1), Ask]), text);
     if (questions) return [questions].flat().forEach((q) => this.ask!(q));
+    const calls = this.call && read(z.union([z.array(Call).min(1), Call]), text);
+    if (calls) return [calls].flat().forEach((c) => this.call!(c));
     const tasks = tasksOf(text);
     if (tasks instanceof Error) this.start(new Error(`the block could not be read (${tasks.message}). Write it again as valid JSON`));
     else tasks.forEach((t) => this.start(t));

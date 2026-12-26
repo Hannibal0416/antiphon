@@ -69,7 +69,7 @@ test('only our own tool is used without asking the user, also in read-only mode'
     tool: { toolCallId: `${++id}`, kind: 'execute', title: 'MCP Tool ask', rawInput: { ServerName, ToolName, Arguments: { assistant: 'keeper', question: 'Tabs?' } } },
   });
   await a.say([call(name)]);
-  assert.deepEqual([a.asked.length, seen[0].name, seen[0].summary], [0, 'Ask an assistant', 'keeper: Tabs?']);
+  assert.deepEqual([a.asked.length, seen[0].name, seen[0].summary], [0, 'mcp__assistants__ask', 'keeper: Tabs?']);
   await a.say([call('antiphon'), call(name, 'delete')]);
   assert.deepEqual([a.asked.length, seen.at(-1)!.name], [2, 'Bash']);
   await a.session.setPermissionMode('readOnly');

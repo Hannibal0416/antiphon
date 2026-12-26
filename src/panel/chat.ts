@@ -15,6 +15,7 @@ import { ChangedFiles } from '../editor/changedFiles';
 import type { DiffReview } from '../editor/diffReview';
 import type { EditorShare } from '../editor/editorContext';
 import type { TabId } from '../hub/messages';
+import { makerOf } from '../library/chat';
 import type { Places } from '../library/store';
 import type { EffortSetting, MicMode, PermissionSetting } from '../types';
 import { errMessage, tilde, workspaceDir } from '../util';
@@ -94,6 +95,7 @@ export class Chat {
       },
       useOnce: (workflow, request) => this.conversation.useOnce({ workflow, request }),
       saved: () => host.workflowSaved(),
+      maker: () => makerOf(this.agent),
     });
     this.byText = new WorkflowByText({ places: () => host.places(), helper: this.helper, signedIn: () => host.signedIn.ids });
     this.changes = new ChangedFiles(host.review);

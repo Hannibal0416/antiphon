@@ -14,6 +14,7 @@ export async function start(t: TestContext, options: Partial<SessionOptions> = {
   const cwd = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'acp-')));
   const modes = { mode: 'agent', allow_all: 'off' };
   const profile: Profile = {
+    id: 'copilot',
     name: 'Fake',
     command: { file, args: [path.resolve('test/helpers/fakeAgent.mjs')], env: { ...process.env, ...env } },
     install: 'Install it.',
@@ -24,6 +25,7 @@ export async function start(t: TestContext, options: Partial<SessionOptions> = {
     noise: /^Info: cancelled/,
     home: path.join(cwd, 'home'),
     subagents: copilotSubagents,
+    copy: async () => 'copy',
     ...own,
   };
   const asked: PermissionRequest[] = [];

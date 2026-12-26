@@ -31,8 +31,8 @@ export interface HelperTools {
   wait(): Promise<string>;
   /** The other agent that the file of a role gives its work to. */
   runsWith(role: string): RunsWith | undefined;
-  /** The user's subagents that work with another agent than Claude, which Claude doesn't find by itself. */
-  others(): AgentInfo[];
+  /** The user's subagents that work with another agent than the one that leads, which it doesn't find by itself. */
+  others(lead?: AgentId): AgentInfo[];
 }
 
 interface Host {
@@ -106,8 +106,8 @@ export class Helpers implements HelperTools {
     return this.host.role(role)?.by;
   }
 
-  others(): AgentInfo[] {
-    return this.host.roles().filter((a) => a.by && a.by.agent !== 'claude');
+  others(lead: AgentId = 'claude'): AgentInfo[] {
+    return this.host.roles().filter((a) => a.by && a.by.agent !== lead);
   }
 
   /** For a lead without tools. What goes wrong comes with the reports. */

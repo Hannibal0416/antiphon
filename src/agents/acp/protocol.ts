@@ -44,7 +44,7 @@ export interface ToolInfo {
   rawOutput?: { content?: unknown; message?: unknown; detailedContent?: unknown };
   content?: ToolContent[];
   locations?: { path: string }[];
-  _meta?: { 'x.ai/requestingSessionId'?: string } | null;
+  _meta?: { 'x.ai/requestingSessionId'?: string; is_mcp_tool_call?: boolean } | null;
 }
 
 export interface UpdateMeta {
@@ -52,6 +52,8 @@ export interface UpdateMeta {
   terminal_output_delta?: { data?: string };
   /** How much of the context is in use, from agents that say it with everything they send. */
   totalTokens?: number;
+  /** Which message of the user this is, counted from 0, from agents that say it. */
+  promptIndex?: number;
 }
 
 /** News about a subagent that has a session of its own. */
@@ -71,6 +73,8 @@ export type Update = { _meta?: UpdateMeta | null } & (
   | { sessionUpdate: 'usage_update'; used: number; size: number }
   | { sessionUpdate: 'current_mode_update'; currentModeId: string }
   | ({ sessionUpdate: 'subagent_update' } & ChildUpdate)
+  /** A place where the conversation can be copied. */
+  | { sessionUpdate: 'cursor_update'; cursorId: string; anchor?: { messageId?: string; position?: string } }
 );
 
 /** What an agent answers when a conversation is opened. */

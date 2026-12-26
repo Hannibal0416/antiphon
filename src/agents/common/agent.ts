@@ -151,6 +151,8 @@ export interface AgentSession extends EventEmitter<SessionEvents> {
   readonly sessionId: string | undefined;
   /** What it asks the user's assistants with, as it is told about it. Without it, it writes a block into its reply. */
   readonly askTool?: string;
+  /** The MCP server that it has this extension's tools from. Without one, it writes calls into its reply. */
+  readonly toolServer?: string;
 
   start(): Promise<void>;
   /** Returns immediately; listen for 'turnEnd'. `context` is a note that the user doesn't see. */
