@@ -12,6 +12,8 @@ export interface SignInOptions {
   dir?: string;
   /** For voice messages, where there are some. */
   clips?: Clips;
+  /** Telegram only: whether this window may read the bot with this id now, as only one window on the Mac does. */
+  mayRead?: (bot: string) => boolean;
 }
 
 /** The account of a messenger, for every project. The page passes a new token on, and never gets it back. */

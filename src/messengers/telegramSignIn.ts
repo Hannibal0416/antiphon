@@ -12,7 +12,9 @@ export class TelegramSignIn extends SignIn<TelegramAccount, Telegram> implements
   }
 
   protected open({ token }: TelegramAccount): Telegram {
-    return new Telegram(token, this.o.get, undefined, this.taken(token), this.o.clips, this.log);
+    const bot = token.split(':')[0];
+    const { mayRead } = this.o;
+    return new Telegram(token, this.o.get, undefined, this.taken(token), this.o.clips, this.log, mayRead && (() => mayRead(bot)));
   }
 
   /** Its messages don't stay here without it. */
@@ -22,9 +24,9 @@ export class TelegramSignIn extends SignIn<TelegramAccount, Telegram> implements
     await super.signOut();
   }
 
-  /** A folder for each bot, named by the part of the token that is no secret. */
+  /** A folder for each bot, named by the part of the token that is no secret, so that two installs with the same bot share it. */
   private taken(token: string): TakenUpdates | undefined {
-    return this.o.dir ? new TakenUpdates(path.join(this.o.dir, token.split(':')[0])) : undefined;
+    return this.o.dir ? new TakenUpdates(path.join(this.o.dir, token.split(':')[0], 'journal')) : undefined;
   }
 
   newApp(): string {

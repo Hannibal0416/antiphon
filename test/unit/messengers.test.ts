@@ -481,7 +481,7 @@ test('Telegram: what is taken from there stays for others, and goes when it is d
   for (const w of windows) assert.equal((await (await w.api()).read('13', { from: FROM, word: '' })).messages.length, 230);
   assert.ok(queue.length < 100, 'Telegram has deleted the others');
   assert.equal(await windows[0].api(), await windows[0].api(), 'it is made once');
-  const folder = path.join(dir, '123456');
+  const folder = path.join(dir, '123456', 'journal');
   const [file] = fs.readdirSync(folder);
   assert.equal(fs.statSync(path.join(folder, file)).mode & 0o077, 0, 'nobody else can read it');
   fs.utimesSync(path.join(folder, file), 1, 1);

@@ -1,0 +1,187 @@
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { createOnce, isAlive, readJson, writeJson } from '../../src/live/files';
+import { BotOwners, OwnerLease } from '../../src/live/lease';
+import { Claims, WindowMail } from '../../src/live/mail';
+import { asksIn, LiveRegistry, projectName, type Snapshot } from '../../src/live/registry';
+import { TakenUpdates } from '../../src/messengers/taken';
+import { Telegram } from '../../src/messengers/telegram';
+
+const tmp = (t: TestContext) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'live-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+};
+const EMPTY: Snapshot = { folder: '/p/antiphon', project: 'antiphon', chats: [], runs: [], asks: [], assistants: [], schedules: [] };
+
+test('files: a file is written whole and only for the user, and created once of two tries', (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, 'a', 'b.json');
+  writeJson(file, { x: 1 });
+  assert.deepEqual(readJson(file), { x: 1 });
+  assert.equal(fs.statSync(file).mode & 0o077, 0, 'nobody else can read it');
+  assert.equal(readJson(path.join(dir, 'missing.json')), undefined);
+  assert.deepEqual([createOnce(path.join(dir, 'c'), 1), createOnce(path.join(dir, 'c'), 2)], [true, false]);
+  assert.equal(isAlive(process.pid), true);
+  assert.equal(isAlive(0), false);
+});
+
+test('registry: every window sees the others, with their chats, and not those that stopped', (t) => {
+  const dir = tmp(t);
+  let now = 1000;
+  const one = new LiveRegistry(dir, { id: 'w1', app: 'Visual Studio Code' }, () => ({ ...EMPTY, chats: [{ id: 'c1', title: 'Fix the tests', agent: 'Claude', model: 'Opus', busy: false, waiting: false }] }), { now: () => now });
+  const two = new LiveRegistry(dir, { id: 'w2', app: 'Visual Studio Code - Insiders' }, () => ({ ...EMPTY, folder: '/p/web', project: 'web' }), { now: () => now });
+  one.beat();
+  two.beat();
+  assert.deepEqual(one.list().map((w) => [w.id, w.project, w.app]), [['w1', 'antiphon', 'Visual Studio Code'], ['w2', 'web', 'Visual Studio Code - Insiders']]);
+  assert.deepEqual(two.others().map((w) => w.chats[0]?.title), ['Fix the tests'], 'another install sees the chats too');
+  assert.equal(fs.statSync(path.join(dir, 'w1.json')).mode & 0o077, 0);
+  now += 16_000; // three beats missed: closed, or the Mac sleeps
+  one.beat();
+  assert.deepEqual(one.list().map((w) => w.id), ['w1'], 'a window that stopped beating is gone');
+  now += 200_000;
+  one.beat();
+  one.list();
+  assert.equal(fs.existsSync(path.join(dir, 'w2.json')), false, 'and its old file is deleted at last');
+  one.dispose();
+  assert.equal(fs.existsSync(path.join(dir, 'w1.json')), false, 'a window that closes says so');
+});
+
+test('registry: a window whose process is gone is not listed, and a file with another name is ignored', (t) => {
+  const dir = tmp(t);
+  const me = new LiveRegistry(dir, { id: 'me', app: 'Code' }, () => EMPTY);
+  me.beat();
+  writeJson(path.join(dir, 'dead.json'), { ...EMPTY, id: 'dead', pid: 999_999_999, app: 'Code', beat: Date.now() });
+  writeJson(path.join(dir, 'liar.json'), { ...EMPTY, id: 'someone', pid: process.pid, app: 'Code', beat: Date.now() });
+  assert.deepEqual(me.list().map((w) => w.id), ['me']);
+  me.dispose();
+});
+
+test('registry: the questions that wait in one chat, in all windows', () => {
+  const w = (id: string, asks: any[]) => ({ ...EMPTY, id, pid: 1, app: 'Code', beat: 0, asks });
+  const found = asksIn([w('a', [{ on: 'telegram', channel: '13', label: '[x]', ts: '5', tag: '1a2b' }]), w('b', [{ on: 'telegram', channel: '13', label: '[y]', ts: '6' }, { on: 'slack', channel: 'C1', label: '[z]', ts: '1' }])], 'telegram', '13');
+  assert.deepEqual(found.map((a) => [a.window, a.label]), [['a', '[x]'], ['b', '[y]']]);
+  assert.equal(projectName('/Users/kim/code/antiphon/'), 'antiphon');
+});
+
+test('lease: one window owns it, keeps it by its heartbeat, and the next one takes over when it stops', (t) => {
+  const dir = tmp(t);
+  let now = 0;
+  const changes: string[] = [];
+  const a = new OwnerLease(dir, 'a', { now: () => now, changed: (o) => changes.push(`a ${o}`) });
+  const b = new OwnerLease(dir, 'b', { now: () => now, changed: (o) => changes.push(`b ${o}`) });
+  assert.equal(a.tick(), true, 'the first one takes it');
+  assert.equal(b.tick(), false);
+  for (let i = 0; i < 10; i++) {
+    now += 5000; // a long poll may take 25 s, but the heartbeat has a timer of its own
+    assert.deepEqual([a.tick(), b.tick()], [true, false]);
+  }
+  now += 16_000; // a stopped beating, as when its window closed
+  assert.equal(b.tick(), true, 'b takes over');
+  assert.equal(a.tick(), false, 'and a knows that it lost it');
+  assert.equal(b.current()?.n, 2, 'by the next lease number');
+  assert.deepEqual(changes, ['a true', 'b true', 'a false']);
+});
+
+test('lease: of two windows that take over a stale lease at the same moment, only one gets it', (t) => {
+  const dir = tmp(t);
+  let now = 0;
+  const old = new OwnerLease(dir, 'old', { now: () => now });
+  old.tick();
+  now += 20_000;
+  const many = ['x', 'y', 'z'].map((id) => new OwnerLease(dir, id, { now: () => now }));
+  // All of them see the stale lease before any of them takes it.
+  const won = many.map((l) => l.tick());
+  assert.equal(won.filter(Boolean).length, 1, 'TLA+ found that overwriting one file lets two take over');
+  assert.equal(many.filter((l) => l.isOwner).length, 1);
+});
+
+test('lease: one that is released goes to the next window at once', (t) => {
+  const dir = tmp(t);
+  const a = new OwnerLease(dir, 'a');
+  const b = new OwnerLease(dir, 'b');
+  a.tick();
+  assert.equal(b.tick(), false);
+  a.release();
+  assert.equal(b.tick(), true);
+});
+
+test('bot owners: a lease for each bot, so two bots have their own owners', (t) => {
+  const dir = tmp(t);
+  const one = new BotOwners(dir, 'w1', { every: 60_000 });
+  const two = new BotOwners(dir, 'w2', { every: 60_000 });
+  t.after(() => (one.dispose(), two.dispose()));
+  assert.equal(one.isOwner('111'), true);
+  assert.equal(two.isOwner('111'), false);
+  assert.equal(two.isOwner('222'), true, 'another bot');
+  assert.equal(one.isOwner('not a bot'), true, 'nothing to share');
+});
+
+test('mail: a letter goes only to its window, once, and an old one is dropped', (t) => {
+  const dir = tmp(t);
+  const mail = new WindowMail(dir);
+  const from = { on: 'telegram', channel: '13', person: '13' } as const;
+  mail.send('w1', { kind: 'say', chat: 'c1', text: 'run the tests', from });
+  mail.send('w1', { kind: 'new', from });
+  mail.send('w2', { kind: 'new', from });
+  mail.send('w1', { kind: 'new', from }, Date.now() - 11 * 60_000);
+  assert.deepEqual(mail.take('w1').map((l) => l.kind), ['say', 'new'], 'the oldest first, and not the old one');
+  assert.deepEqual(mail.take('w1'), [], 'taken once');
+  assert.equal(mail.take('w2').length, 1);
+  assert.throws(() => mail.send('../x', { kind: 'new', from }));
+});
+
+test('claims: of several windows exactly one does a job', (t) => {
+  const claims = new Claims(tmp(t));
+  assert.deepEqual(['a', 'b', 'c'].map((w) => claims.claim('schedule-1-2026-12-26T08:00', w)), [true, false, false]);
+  assert.equal(claims.claim('schedule-1-2026-12-27T08:00', 'b'), true, 'the next time is another job');
+});
+
+// ---- Telegram with one owner
+
+const BOT = '123456:abcdefghij-klmnopqrst_uv';
+const KIM = { id: 13, first_name: 'Kim', is_bot: false };
+const CHAT = { id: 13, type: 'private', first_name: 'Kim' };
+
+function bot(updates: () => any[]) {
+  const calls: string[] = [];
+  const get = (async (url: string) => {
+    const method = url.split('/').at(-1)!;
+    calls.push(method);
+    const result = method === 'getUpdates' ? updates() : method === 'getMe' ? { id: 1, is_bot: true, username: 'my_bot', can_read_all_group_messages: true } : method === 'getChat' ? KIM : { message_id: 99 };
+    return new Response(JSON.stringify({ ok: true, result }));
+  }) as typeof fetch;
+  return { get, calls };
+}
+
+test('Telegram: only the owner window reads the bot, and the others read what it wrote to the journal', async (t) => {
+  const dir = tmp(t);
+  const journal = new TakenUpdates(path.join(dir, '123456', 'journal'));
+  const updates = [{ update_id: 1, message: { message_id: 5, date: 2_000_000_000, from: KIM, chat: CHAT, text: 'hello' } }];
+  const owner = bot(() => updates);
+  const other = bot(() => updates);
+  const mine = new Telegram(BOT, owner.get, 1, journal, undefined, undefined, () => true);
+  const theirs = new Telegram(BOT, other.get, 1, journal, undefined, undefined, () => false);
+  assert.equal((await theirs.read('13', { from: '2020-01-01T00:00:00Z', word: '' })).messages.length, 0, 'nothing in the journal yet');
+  await mine.pump();
+  const { messages } = await theirs.read('13', { from: '2020-01-01T00:00:00Z', word: '' });
+  assert.deepEqual(messages.map((m) => [m.text, m.authorId]), [['hello', '13']]);
+  assert.equal(other.calls.includes('getUpdates'), false, 'no 409 between windows: the other one never asks Telegram');
+  await mine.pump();
+  assert.equal(journal.read().length, 1, 'the same update is in the journal once');
+});
+
+test('Telegram: a plain message counts as an answer only when one question waits, and never a command', async () => {
+  const at = 2_000_000_000;
+  const updates = [
+    { update_id: 1, message: { message_id: 10, date: at, from: KIM, chat: CHAT, text: '/sessions' } },
+    { update_id: 2, message: { message_id: 11, date: at, from: KIM, chat: CHAT, text: 'use the blue one' } },
+  ];
+  const api = new Telegram(BOT, bot(() => updates).get, 1);
+  assert.equal(await api.replyBy('13', '13', '9', '9', 'abcd1234'), undefined, 'without plain it is no answer');
+  assert.deepEqual(await api.replyBy('13', '13', '9', '9', 'abcd1234', true), { text: 'use the blue one', plain: true });
+  assert.equal(await api.replyBy('13', '13', '9', '11', undefined, true), undefined, 'only what came after the question');
+});

@@ -84,6 +84,8 @@ export class Conversation extends EventEmitter {
   team: () => Team | undefined = () => undefined;
   /** The folder whose board shows the work of workflows. */
   boardFolder: () => string | undefined = () => undefined;
+  /** The title of its chat, as a message outside names it; set when it is used from the remote chat. */
+  title: string | undefined;
   /** Keeps a workflow's run for the list. */
   saveRun: (run: Run) => void = () => {};
   /** Adds something to a run that this conversation has left. */

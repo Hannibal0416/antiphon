@@ -115,6 +115,7 @@ export class Slack implements Messenger {
       ...(!author && { app: true }),
       trusted: !!team && author?.team === team,
       url: `${url}archives/${channel}/p${String(m.ts).replace('.', '')}`,
+      ...(m.user && { authorId: String(m.user) }),
       at: new Date(Number(m.ts) * 1000).toISOString(),
     };
   }
@@ -190,16 +191,19 @@ export class Slack implements Messenger {
   }
 
   /** What this person wrote first in the thread after a message. Nothing that an app wrote for them. With `tag`, see `Messenger.replyBy`. */
-  async replyBy(person: string, channel: string, thread: string, after: string, tag?: string): Promise<Reply | undefined> {
+  async replyBy(person: string, channel: string, thread: string, after: string, tag?: string, plain = false): Promise<Reply | undefined> {
     const theirs = (x: any) => x.user === person && !x.bot_id && !x.app_id && (!x.subtype || x.subtype === 'thread_broadcast' || x.subtype === 'file_share') && Number(x.ts) > Number(after);
     const r = await this.call('conversations.replies', { channel, ts: thread, oldest: after, limit: String(PAGE) });
     const m = (r.messages ?? []).find((x: any) => theirs(x) && (x.text?.trim() || (this.voice && voiceOf(x))));
     if (m) return this.wordsOf(m, readable(String(m.text ?? ''), new Map()).trim().slice(0, MAX_TEXT));
-    if (!tag) return undefined;
+    if (!tag && !plain) return undefined;
     // In the channel itself: a message that started a thread of its own is still one there, an answer in another thread is not.
     for (const x of (await this.messages(channel, after, 1)).reverse()) {
-      const found = theirs(x) && (!x.thread_ts || x.thread_ts === x.ts) && taggedBy(readable(String(x.text ?? ''), new Map()), tag);
+      if (!theirs(x) || (x.thread_ts && x.thread_ts !== x.ts)) continue;
+      const text = readable(String(x.text ?? ''), new Map()).trim();
+      const found = tag && taggedBy(text, tag);
       if (found) return { text: found.text.slice(0, MAX_TEXT), tagged: found.tagged };
+      if (plain && text && !text.startsWith('/')) return { text: text.slice(0, MAX_TEXT), plain: true };
     }
     return undefined;
   }

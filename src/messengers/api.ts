@@ -39,6 +39,8 @@ export interface Message {
   trusted: boolean;
   /** Empty if there is no address for it. */
   url: string;
+  /** The messenger's id of the author, so that only the chosen person's messages count where that matters. */
+  authorId?: string;
   /** ISO time */
   at: string;
 }
@@ -63,6 +65,8 @@ export interface Reply {
   problem?: string;
   /** It was not a reply but a message that began with this start of the run's id, which is not part of `text`. */
   tagged?: string;
+  /** It was neither a reply nor began with an id: a plain message, which counts only when one question waits in the chat. */
+  plain?: boolean;
 }
 
 /** Fewer letters of a run's id could fit several runs that wait in the same chat. */
@@ -100,8 +104,10 @@ export interface Messenger {
    * `tag`: the short id of the run that asks. Then a message of theirs in the channel itself, after that message and
    * not in any thread, also counts if it begins with the start of it (see `taggedBy`), so that they need not find the
    * question to reply to. A reply in the thread comes first.
+   * `plain`: only one question waits in this chat, in all windows, so a written message of theirs in the channel after
+   * that message counts too, without a reply or an id.
    */
-  replyBy(person: string, channel: string, thread: string, after: string, tag?: string): Promise<Reply | undefined>;
+  replyBy(person: string, channel: string, thread: string, after: string, tag?: string, plain?: boolean): Promise<Reply | undefined>;
 }
 
 /** It may have been posted, so it must not be tried again by itself. */

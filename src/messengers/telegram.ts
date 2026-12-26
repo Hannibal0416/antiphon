@@ -29,6 +29,8 @@ export const botUrl = (bot: string): string => `https://t.me/${encodeURIComponen
  */
 export class Telegram implements Messenger {
   private looking: Promise<any[]> | undefined;
+  /** The newest update that this window put in the journal. */
+  private journaled = 0;
   private readonly voice: Spoken | undefined;
   /** Messages that were posted as one, by the last of them. A reply to any of them counts. */
   private readonly posted = new Map<string, string[]>();
@@ -40,6 +42,12 @@ export class Telegram implements Messenger {
     private readonly taken?: TakenUpdates,
     clips?: Clips,
     log?: (text: string) => void,
+    /**
+     * Whether this window may read the bot now. Telegram answers only one reader at a time, so of the windows on a Mac
+     * only the owner of the bot's lease reads it, and writes all it reads to the shared journal. The others read only
+     * the journal. Without this, every window reads Telegram itself, as before.
+     */
+    private readonly mayRead?: () => boolean,
   ) {
     this.voice = clips && new Spoken('Telegram', clips, get, log);
   }
@@ -99,6 +107,7 @@ export class Telegram implements Messenger {
         ...(app && { app }),
         trusted: !app && isTeam(String(m.from.id)),
         url: urlOf(m, String(bot.username)),
+        ...(m.from && { authorId: String(m.from.id) }),
         at: new Date(m.date * 1000).toISOString(),
       };
     });
@@ -139,16 +148,19 @@ export class Telegram implements Messenger {
     return [...new Map(people.map((p) => [p.id, p])).values()].sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  async replyBy(person: string, channel: string, _thread: string, after: string, tag?: string): Promise<Reply | undefined> {
+  async replyBy(person: string, channel: string, _thread: string, after: string, tag?: string, plain = false): Promise<Reply | undefined> {
     const asked = this.posted.get(after) ?? [after];
     const mine = (await this.updates()).map((u) => u.message).filter((m) => m && String(m.chat.id) === channel && String(m.from?.id) === person && !m.from.is_bot && !m.via_bot && !m.sender_chat);
     const theirs = mine.find((m) => asked.includes(String(m.reply_to_message?.message_id)) && (textOf(m) || (m.voice && this.voice)));
     if (theirs) return this.wordsOf(theirs);
-    if (!tag) return undefined;
+    if (!tag && !plain) return undefined;
     // Message ids of a chat only grow, so a later one is new. One that replies to something else belongs there.
     for (const m of mine) {
-      const found = m.message_id > Number(after) && !m.reply_to_message && taggedBy(textOf(m), tag);
+      if (m.message_id <= Number(after) || m.reply_to_message) continue;
+      const found = tag && taggedBy(textOf(m), tag);
       if (found) return { text: found.text.slice(0, MAX_TEXT), tagged: found.tagged };
+      // A command such as /sessions is for the remote chat, never an answer.
+      if (plain && textOf(m) && !textOf(m).startsWith('/')) return { text: textOf(m).slice(0, MAX_TEXT), plain: true };
     }
     return undefined;
   }
@@ -210,8 +222,14 @@ export class Telegram implements Messenger {
 
   /** Telegram answers only one at a time, so whoever asks meanwhile gets the same. */
   private updates(): Promise<any[]> {
+    if (this.mayRead && !this.mayRead()) return Promise.resolve(this.taken?.read() ?? []);
     this.looking ??= this.look().finally(() => (this.looking = undefined));
     return this.looking;
+  }
+
+  /** The owner of the bot reads it now and then, for the other windows, also when nothing in its own window waits. */
+  async pump(): Promise<void> {
+    await this.updates();
   }
 
   /**
@@ -224,6 +242,12 @@ export class Telegram implements Messenger {
     for (let page = 0; page < MAX_PAGES; page++) {
       const some: any[] = await this.call('getUpdates', { limit: PAGE, timeout: 0, allowed_updates: ['message', 'my_chat_member'], ...(offset !== undefined && { offset }) });
       for (const u of some) all.set(u.update_id, u);
+      // The other windows read only the journal, so the owner puts there all that is new to it.
+      const fresh = this.mayRead ? some.filter((u) => u.update_id > this.journaled) : [];
+      if (fresh.length) {
+        this.taken?.add(fresh);
+        this.journaled = fresh.at(-1).update_id;
+      }
       if (some.length < PAGE) break;
       // With the next question Telegram deletes the ones before.
       this.taken?.add(some.slice(0, PAGE - KEEP));
