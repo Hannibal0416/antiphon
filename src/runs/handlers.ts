@@ -1,6 +1,7 @@
 import type { HubContext } from '../hub/context';
 import type { Handlers } from '../hub/messages';
 import type { ListedRun, Run, RunsApi, Where } from './api';
+import { handedOver } from './handover';
 
 /** Where a workflow was started last. */
 export const LAST_PLACE = 'runs.where';
@@ -46,10 +47,18 @@ export function runsHandlers(ctx: HubContext): Handlers<RunsApi> {
       await open(plain(find(id)));
     },
     'runs.showAgent': ({ id, agent }) => ctx.runs.showAgent(id, agent),
-    'runs.resume': ({ id, model }) => {
+    'runs.resume': async ({ id, model, agent }) => {
       const run = find(id);
       if (run.live) throw new Error('it is still running');
       const chosen = model?.trim() || undefined;
+      if (agent && agent !== run.agent) {
+        // Another company may get the project now, so only the user's own choice leads here, never something it read.
+        const next = handedOver(plain(run), agent, chosen);
+        store.save(next);
+        if (run.background && !inChat(id)) return behind().resume(next);
+        if (!ctx.runs.handOver) throw new Error('another agent can only take over a run in the background here');
+        return ctx.runs.handOver(next);
+      }
       // It may be open in the chat by now. In the background, the model is in the run, and its new conversation uses it.
       return run.background && !inChat(id) ? behind().resume({ ...plain(run), ...(chosen && { model: chosen }) }) : resume(plain(run), chosen);
     },

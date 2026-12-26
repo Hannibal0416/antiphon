@@ -1,3 +1,4 @@
+import type { AgentId } from '../agents/common/abilities';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -65,7 +66,8 @@ export interface Notice {
   /** The answer that was yes, and how it came. */
   yes?: 'reply' | 'button';
   /** That yes asked for another model of the same agent: its value, and its name to tell. */
-  model?: { value: string; label: string };
+  /** `agent`: another agent takes over, for this run only, from a handover note. */
+  model?: { value: string; label: string; agent?: AgentId };
   /**
    * Before a limit resets, or for one with no reset time, the user can already continue with another model.
    * Replies to the failure count after this message; missing = after the failure itself.
@@ -119,9 +121,9 @@ export class FailureNotices {
       messenger(id: MessengerId): Promise<Pick<Messenger, 'post' | 'replyBy'>>;
       ask(text: string): Promise<boolean | undefined>;
       /** `model`: another model of the run's agent, for this run only. */
-      resume(id: string, model?: string): Promise<void>;
+      resume(id: string, model?: string, agent?: AgentId): Promise<void>;
       /** The model of the run's agent that the user named, and the names of those it has. Without this, no model can be named. */
-      model?(run: Run, word: string): Promise<{ found?: { value: string; label: string }; known: string[] }>;
+      model?(run: Run, word: string): Promise<{ found?: { value: string; label: string; agent?: AgentId }; known: string[] }>;
       tell(text: string): void;
       problem(text: string): void;
       now?(): number;
@@ -429,7 +431,7 @@ export class FailureNotices {
     const kept = notice.yes !== undefined;
     this.write(id, { ...notice, over: true, yes: by, ...(model && { model }) });
     try {
-      await this.host.resume(id, model?.value);
+      await this.host.resume(id, model?.value || undefined, model?.agent);
     } catch (err) {
       this.host.problem(`${run.workflow}: ${errMessage(err)}`);
       return this.yesOver(run, place, notice, by, NOT_CONTINUED);
@@ -643,10 +645,11 @@ function waitText(run: Run, until: number): string {
   return `${labelOf(run.workflow, run)}\n\nThe token limit is reached (429). It waits, and goes on by itself on ${when(until)}.`;
 }
 
-/** How to continue now with another model, which only the agent that leads it may be: another one would get the project. */
+/** How to continue now with another model, or another agent. Antiphon never swaps by itself: another agent gets the project. */
 function withAnother(run: Run): string {
   const agent = HELPER_AGENTS[run.agent] ?? run.agent;
-  return `To continue now with another ${agent} model, reply “continue with” and its name${run.agent === 'claude' ? ', such as “continue with sonnet”' : ''}.${byId(run, 'that')}`;
+  const other = run.agent === 'codex' ? 'claude' : 'codex';
+  return `To continue now with another ${agent} model, reply “continue with” and its name${run.agent === 'claude' ? ', such as “continue with sonnet”' : ''}. Another agent can take over too, such as “continue with ${other}”, for this run only.${byId(run, 'that')}`;
 }
 
 function earlyHint(run: Run): string {
@@ -656,7 +659,7 @@ function earlyHint(run: Run): string {
 function unknownModel(run: Run, word: string, known: string[]): string {
   const agent = HELPER_AGENTS[run.agent] ?? run.agent;
   const list = known.length ? ` It has ${known.join(', ')}.` : '';
-  return `I don't know “${word}” as a model of ${agent}, or it fits more than one.${list} Reply “continue with” and one of them.`;
+  return `I don't know “${word}” as a model of ${agent} or as another agent you are signed in to, or it fits more than one.${list} Reply “continue with” and one of them.`;
 }
 
 /** Telegram has no threads, so its question is a reply to the message itself. */

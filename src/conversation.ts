@@ -642,6 +642,18 @@ export class Conversation extends EventEmitter {
     await this.lead(from, `Go on with ${run.workflow} from where it stopped.`, [brief && commandNote(brief), resumeNote(run), run.copy && copyNote(run.copy)], () => this.tracker.resume(run));
   }
 
+  /**
+   * Another agent takes over a run that stopped, in this new conversation, for this run only. It can't see the old
+   * conversation, so it begins with `note`, which says what was done.
+   */
+  async takeOverRun(run: Run, note: string): Promise<void> {
+    const { teams } = this.agent.can;
+    const from = teams ? this.workflow(run.workflow.replace(/^\//, '')) : undefined;
+    const brief = from?.brief;
+    const { handover: _h, ...going } = run;
+    await this.lead(from, `Take over ${run.workflow} from where it stopped.`, [brief && commandNote(brief), note, run.copy && copyNote(run.copy)], () => this.tracker.resume(going));
+  }
+
   runBrought(copy: ProjectCopy): void {
     this.tracker.brought(copy);
   }

@@ -3,7 +3,8 @@ import { button, make } from '../../elements';
 import { attempt } from '../page';
 import { call } from '../rpc';
 import { head, keepFocus, Split } from '../split';
-import { fillModels, nameOf } from '../otherAgents';
+import { fillModels, nameOf, signedInAgents } from '../otherAgents';
+import { HELPER_AGENTS, type AgentId } from '../../../agents/common/abilities';
 import { select, textArea } from './parts';
 import { agentKey, runModel } from '../steps/model';
 import { StepsPicture } from '../steps/picture';
@@ -39,6 +40,8 @@ export class Runs {
   private readonly brought = new Map<string, string>();
   /** The model chosen to resume a run with, by run, until it is resumed. */
   private readonly resumeWith = new Map<string, string>();
+  /** Another agent chosen to take over, by run. */
+  private readonly resumeBy = new Map<string, AgentId>();
   readonly picture = new StepsPicture();
   private readonly tools = make('div', 'tools');
   readonly split = new Split({ what: 'runs', tools: this.tools, show: (id) => this.details(this.list.find((r) => r.id === id)!), none: () => this.nothing() });
@@ -311,12 +314,16 @@ export class Runs {
     const { id } = r;
     const stopped = r.state === 'suspended' || r.state === 'failed' || r.state === 'aborted';
     if (stopped) {
-      // After a usage limit another model of the same agent can go on with the same conversation. Another agent can't.
+      // After a usage limit another model of the same agent can go on with the same conversation. Another agent starts a new one from a handover note.
       const model = this.modelPicker(r);
+      const agent = this.agentPicker(r, model);
+      if (agent) bar.append(agent);
       bar.append(model);
       add('Resume', '', () => void this.act('Could not resume it', async () => {
-        await call('runs.resume', { id, ...(model.value && model.value !== 'note' && { model: model.value }) });
+        const by = agent?.value && agent.value !== r.agent ? (agent.value as AgentId) : undefined;
+        await call('runs.resume', { id, ...(model.value && model.value !== 'note' && { model: model.value }), ...(by && { agent: by }) });
         this.resumeWith.delete(id);
+        this.resumeBy.delete(id);
       }));
     }
     const inChat = r.state === 'waiting' && !r.background;
@@ -328,14 +335,40 @@ export class Runs {
     return bar;
   }
 
-  /** The models of the run's agent. Choosing none goes on with the one it had. */
+  /** The models of the agent that resumes it. Choosing none goes on with the one it had, or another agent's usual one. */
   private modelPicker(r: ListedRun): HTMLSelectElement {
     const el = make('select', '');
     el.dataset.key = `runs.model.${r.id}`;
     el.setAttribute('aria-label', 'Resume with');
     el.title = 'Resume with another model of the same agent, for this run only. It goes on with the same conversation.';
     el.addEventListener('change', () => this.resumeWith.set(r.id, el.value));
-    fillModels(r.agent, el, document.createElement('select'), { model: this.resumeWith.get(r.id) ?? '', effort: '' }, undefined, r.model ? `With its model: ${r.model}` : 'With the model it had');
+    this.fillFor(r, el, this.resumeBy.get(r.id) ?? r.agent);
+    return el;
+  }
+
+  private fillFor(r: ListedRun, el: HTMLSelectElement, by: AgentId): void {
+    const same = by === r.agent;
+    fillModels(by, el, document.createElement('select'), { model: this.resumeWith.get(r.id) ?? '', effort: '' }, undefined, same ? (r.model ? `With its model: ${r.model}` : 'With the model it had') : `${HELPER_AGENTS[by]}'s usual model`);
+  }
+
+  /**
+   * Another agent that is signed in can take over, for this run only, in a new conversation from a handover note. It
+   * names the company, as that one gets the project then. None if no other agent is signed in.
+   */
+  private agentPicker(r: ListedRun, model: HTMLSelectElement): HTMLSelectElement | undefined {
+    const others = signedInAgents().filter((id) => id !== r.agent);
+    if (!others.length) return undefined;
+    const el = make('select', '');
+    el.dataset.key = `runs.agent.${r.id}`;
+    el.setAttribute('aria-label', 'Resume by');
+    el.title = 'Another agent takes over for this run only. It starts a new conversation from a handover note, and that agent’s company gets the project.';
+    el.append(new Option(`By ${HELPER_AGENTS[r.agent]}`, r.agent), ...others.map((id) => new Option(`By ${HELPER_AGENTS[id]}, from a handover`, id)));
+    el.value = this.resumeBy.get(r.id) ?? r.agent;
+    el.addEventListener('change', () => {
+      this.resumeBy.set(r.id, el.value as AgentId);
+      this.resumeWith.delete(r.id);
+      this.fillFor(r, model, el.value as AgentId);
+    });
     return el;
   }
 
