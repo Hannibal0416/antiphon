@@ -5,7 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import type { Run } from '../../src/runs/api';
-import { agentNamed, chatForHandover, diffOf, handedOver, handoverNote, needsHandover } from '../../src/runs/handover';
+import { agentNamed, chatForHandover, chatForResume, diffOf, inRunChat, handedOver, handoverNote, needsHandover } from '../../src/runs/handover';
 
 const RUN: Run = {
   id: '1a2b3c4d-0000', workflow: '/fix-bug', title: 'Fix the login', request: 'The login fails with a 500', agent: 'claude', model: 'claude-opus-4-7', session: 'old-session',
@@ -130,4 +130,36 @@ test('review: another agent takes over in the run’s own chat, or a new tab, ne
   const chats = { own: 'the run’s chat', current: 'the chat you have open' };
   assert.equal(chatForHandover(next, { withRun: () => undefined, withSession: (s) => (s === 'old-session' ? chats.own : undefined) }), chats.own, 'found by the session it had before');
   assert.equal(chatForHandover(next, { withRun: () => undefined, withSession: (s) => (s === undefined ? chats.current : undefined) }), undefined, 'not by the session that the swap took away: then a new tab');
+});
+
+test('re-review: resuming with the same agent, and its failure notice, use the run’s own chat or a new tab, never the chat you have open', () => {
+  const run = { ...RUN, session: 's1' };
+  assert.equal(chatForResume(run, { withRun: () => undefined, withSession: (s) => (s === 's1' ? 'own' : undefined) }), 'own', 'its own, by its session');
+  assert.equal(chatForResume(run, { withRun: (id) => (id === run.id ? 'holding' : undefined), withSession: () => 'own' }), 'holding', 'the chat that holds it first');
+  assert.equal(chatForResume(run, { withRun: () => undefined, withSession: () => undefined }), undefined, 'none open: then a new tab, not the chat you have open');
+});
+
+test('re-review: a handover that fails closes the new tab, or puts the run’s own chat back as it was', async () => {
+  type C = { name: string; agent: string; session: string };
+  const closed: string[] = [];
+  const tab = { open: (): C => ({ name: 'new tab', agent: '', session: '' }), close: (c: C) => void closed.push(c.name) };
+  const fail = async () => {
+    throw new Error('Codex is not signed in');
+  };
+  await assert.rejects(inRunChat(undefined, tab, fail, () => async () => {}), /not signed in/);
+  assert.deepEqual(closed, ['new tab'], 'no empty tab is left');
+  const own: C = { name: 'own', agent: 'claude', session: 'old' };
+  const swap = async (c: C) => {
+    Object.assign(c, { agent: 'codex', session: '' });
+    await fail();
+  };
+  const putBack = (c: C) => {
+    const was = { ...c };
+    return async () => void Object.assign(c, was);
+  };
+  await assert.rejects(inRunChat(own, tab, swap, putBack), /not signed in/);
+  assert.deepEqual([own, closed.length], [{ name: 'own', agent: 'claude', session: 'old' }, 1], 'its own chat has its agent and conversation again, and is not closed');
+  const done: string[] = [];
+  await inRunChat(undefined, tab, async (c) => void done.push(c.name), putBack);
+  assert.deepEqual([done, closed.length], [['new tab'], 1], 'a handover that works keeps its tab');
 });

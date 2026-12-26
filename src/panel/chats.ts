@@ -66,6 +66,11 @@ export class Chats implements vscode.Disposable {
     return chat;
   }
 
+  /** Closes a tab that was opened for something that failed. */
+  closeTab(chat: Chat): void {
+    if (chat.page instanceof ChatTab) chat.page.close();
+  }
+
   /** Opens the tabs again that were there when VS Code was closed, each when the user looks at it. */
   restoreTabs(): vscode.Disposable {
     return vscode.window.registerWebviewPanelSerializer(CHAT_TAB, {

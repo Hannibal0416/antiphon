@@ -92,3 +92,24 @@ export function agentNamed(word: string, signedIn: AgentId[]): { agent: AgentId;
 export function chatForHandover<C>(run: Run, find: { withRun(id: string): C | undefined; withSession(session: string | undefined): C | undefined }): C | undefined {
   return find.withRun(run.id) ?? find.withSession(run.leads?.at(-2)?.session);
 }
+
+/** The chat that a run is opened again in, to resume it or to answer its notice: its own, or none, and then a new tab. */
+export function chatForResume<C>(run: Run, find: { withRun(id: string): C | undefined; withSession(session: string | undefined): C | undefined }): C | undefined {
+  return find.withRun(run.id) ?? find.withSession(run.session);
+}
+
+/**
+ * Does the work in the run's own chat, or in a new tab. If it fails, a new tab is closed again and the run's own chat
+ * is put back as it was, so that a failure leaves neither an empty tab nor a chat switched to another agent.
+ */
+export async function inRunChat<C>(own: C | undefined, tab: { open(): C; close(chat: C): void }, work: (chat: C) => Promise<void>, putBack: (chat: C) => () => Promise<void>): Promise<void> {
+  const chat = own ?? tab.open();
+  const undo = own === undefined ? undefined : putBack(own);
+  try {
+    await work(chat);
+  } catch (err) {
+    if (undo) await undo().catch(() => {});
+    else tab.close(chat);
+    throw err;
+  }
+}

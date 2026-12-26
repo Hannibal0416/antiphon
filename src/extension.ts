@@ -63,7 +63,7 @@ import { BotOwners } from './live/lease';
 import type { LiveRun } from './live/registry';
 import type { DeskChat } from './remote/desk';
 import { chooseRemoteChat } from './remote/choose';
-import { agentNamed, chatForHandover, diffOf, handoverNote } from './runs/handover';
+import { agentNamed, chatForHandover, chatForResume, inRunChat, diffOf, handoverNote } from './runs/handover';
 import { labelOf } from './runs/status';
 import { manageSchedules } from './schedules/commands';
 import { Scheduler } from './schedules/scheduler';
@@ -200,15 +200,22 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   const showTeams = () => all.all.forEach((chat) => chat.showTeams());
   const runs = new RunStore(vscode.Uri.joinPath(context.globalStorageUri, 'runs').fsPath);
   /** Shows the conversation of a run, unless something else is going on in the chat. */
+  /** In the run's own chat, or in a new tab: never in the chat that the user has open, which would lose what they do there. */
   async function openRun(run: Run): Promise<Conversation> {
-    const open = all.withRun(run.id) ?? all.withSession(run.session);
-    const chat = open ?? all.current;
-    const c = chat.conversation;
-    if (!open) {
-      if (!run.session) throw new Error('its conversation was not saved');
-      if (c.busy) throw new Error(`${c.agent.name} is working on something else in the chat. Stop that first, or wait until it has finished`);
-      await chat.load(run.agent, run.session, run.cwd ?? run.folder);
+    const open = chatForResume(run, all);
+    if (!open && !run.session) throw new Error('its conversation was not saved');
+    let chat = open;
+    if (!chat) {
+      const tab = all.newTab();
+      try {
+        await tab.load(run.agent, run.session!, run.cwd ?? run.folder);
+      } catch (err) {
+        all.closeTab(tab);
+        throw err;
+      }
+      chat = tab;
     }
+    const c = chat.conversation;
     c.holdRun(run);
     chat.page.show();
     return c;
@@ -426,12 +433,28 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
         // The run's own chat, found by the session it had before, or a new tab: never the chat that the user has open.
         const own = chatForHandover(run, all);
         if (own && (own.conversation.busy || own.conversation.waitingForAnswer)) throw new Error(`${own.conversation.agent.name} is working on something else in the chat of this run. Stop that first, or wait until it has finished`);
-        const chat = own ?? all.newTab();
-        const c = chat.conversation;
-        chat.page.show();
-        chat.useAgent(run.agent, false);
-        if (run.model) await c.setModel(run.model, undefined, false);
-        await c.takeOverRun(run, handoverNote(run, await diffOf(run.copy, run.cwd ?? run.folder)));
+        const note = handoverNote(run, await diffOf(run.copy, run.cwd ?? run.folder));
+        await inRunChat(
+          own,
+          { open: () => all.newTab(), close: (chat) => all.closeTab(chat) },
+          async (chat) => {
+            const c = chat.conversation;
+            chat.page.show();
+            chat.useAgent(run.agent, false);
+            if (run.model) await c.setModel(run.model, undefined, false);
+            await c.takeOverRun(run, note);
+          },
+          // Its agent, model and conversation, as they were.
+          (chat) => {
+            const c = chat.conversation;
+            const was = { agent: c.agent.id as AgentId, model: c.meta.model, session: c.currentSessionId, cwd: c.workingDir };
+            return async () => {
+              if (was.session) await chat.load(was.agent, was.session, was.cwd);
+              else chat.useAgent(was.agent, false);
+              await c.setModel(was.model, undefined, false);
+            };
+          },
+        );
       },
       brought: (id, copy) => {
         background?.brought(id, copy);
@@ -457,7 +480,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
       isInChat: (id) => !!all.withRun(id),
       // Resume would suspend another run the chat holds, so a busy chat keeps the yes until it is free.
       chatBusy: (run) => {
-        const chat = all.withRun(run.id) ?? all.withSession(run.session) ?? all.current;
+        // A chat of its own, or a new tab, as resume opens: the chat that the user has open is not in the way.
+        const chat = chatForResume(run, all);
+        if (!chat) return false;
         const c = chat.conversation;
         return c.busy || c.waitingForAnswer || (!!c.run && c.run.id !== run.id && (c.run.state === 'working' || c.run.state === 'waiting'));
       },
