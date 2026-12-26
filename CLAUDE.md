@@ -23,7 +23,7 @@ npm run package        # vsce package for darwin-arm64
 - One unit test file: `node test/run.mjs unit <prefix>` runs the `test/unit/<prefix>*.test.ts` files. `node test/run.mjs live agent` runs only the checks every coding agent must pass.
 - `node test/run.mjs` doesn't build. Tests of the panel and the hub load their built scripts from `dist/`, so run `npm run build` first after changing `src/webview/`.
 - Unit tests run with an empty temporary `HOME`. `test/stubs/vscode.ts` is minimal, so tested code that uses a new `vscode` API needs it added there.
-- `npm run lint` and `npm run typecheck` are the static checks. `.oxlintrc.json` has only rules that find likely bugs, not style. `.github/workflows/checks.yml` runs both and the unit tests on each pull request.
+- `npm run lint` and `npm run typecheck` are the static checks. `.oxlintrc.json` has only rules that find likely bugs, not style. A pre-commit hook (`.githooks/pre-commit`, turned on by `npm install`) runs only the linter, and nothing runs on a pull request, so run the type check and `npm test` yourself before you push.
 - Press F5 in VS Code to start an Extension Development Host. Build first, and use `npm run watch` while editing.
 - `src/webview/**` runs in a browser (own tsconfig). The rest runs in the extension host, and `vscode` is stubbed in tests by `test/stubs/vscode.ts`.
 

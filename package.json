@@ -627,6 +627,7 @@
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.webview.json",
     "lint": "oxlint",
+    "prepare": "git config core.hooksPath .githooks || exit 0",
     "test": "npm run build && node test/run.mjs",
     "test:report": "node scripts/testReport.mjs",
     "test:vscode": "npm run build && node test/run.mjs vscode",
