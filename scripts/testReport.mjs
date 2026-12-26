@@ -46,6 +46,24 @@ const FEATURES = [
     match: [/^times:/, /^scheduler:/],
   },
 ];
+/**
+ * What the review of PR #5 found, and the checks that show each fix. `untested`: fixed, but no check here can show it,
+ * so the card says so instead of a count.
+ */
+const REVIEW = [
+  { title: 'A broken file could lock every window out of Telegram', plain: 'If VS Code crashed while it wrote the file that says who reads Telegram, nobody could read it any more. Now the next window steps over the broken file, and cleans it up.', match: [/^lease: a half-written lease file/, /^lease: a lease file that is being written/] },
+  { title: 'A message from your phone could go in twice', plain: 'Two windows could both think they read your phone chat. Now each one checks before every message, and keeps its turn with its own clock.', match: [/^review: two routers at once/, /^review: a router that lost its lease/] },
+  { title: 'A failed hand-over changed the job anyway', plain: 'If Codex could not take over a job, the job still said Codex. Now nothing changes unless the hand-over really starts.', match: [/^review: a swap that fails changes nothing/] },
+  { title: 'A hand-over could take over the chat you were using', plain: 'Now another agent takes over in the job’s own chat, or in a new tab, never in the one you have open.', match: [/^review: another agent takes over in the run’s own chat/] },
+  { title: 'Your unsaved work could go to the other agent', plain: 'For a job in your own project folder, the note for the new agent could hold your own changes. Now it only lists the job’s files.', match: [/^review: the handover note of a run in the project folder/, /^swap: the diff of the run’s copy/] },
+  { title: 'A plain “yes” could answer the wrong job', plain: 'A “yes” meant for a stopped job could answer another job’s question. Now those count too, and the answer is checked again right before it is used.', match: [/^review: a plain “yes” is no answer/, /^review: a plain message is checked again/, /^review: a notice that waits for a reply/] },
+  { title: 'Replies on Telegram in the phone chat were lost', plain: 'When you replied to the agent’s answer on Telegram, nothing happened. Now it goes to the chat, and a reply to a question still goes to the job that asked.', match: [/^review: in the remote chat a Telegram reply/, /^review: Telegram gives replies to the bot/] },
+  { title: 'The Telegram reader moved after every Mac sleep', plain: 'After the Mac woke up, another window took over reading Telegram for no reason. Now the reader keeps its turn, and windows stay on the list while the Mac slept.', match: [/^lease: after the Mac slept/, /^registry: every window sees the others/] },
+  { title: 'The phone chat could wait forever', plain: 'If a chat’s turn failed, the phone chat never got an answer. Now a chat that is quiet again is answered after 10 seconds.', match: [/^review: a chat whose end of turn never came/] },
+  { title: 'The tests mostly checked the happy path', plain: 'There are now checks for the risky paths: broken files, two readers at once, a busy Telegram, failed hand-overs and mixed-up answers.', match: [/^review:/, /^lease: a half-written/, /^lease: after the Mac slept/] },
+  { title: 'Smaller items', plain: 'A message whose writer is unknown is refused, old Telegram notes come along and are merged, a stopped job only suggests agents you have, and a schedule can’t pass its daily limit from two windows.', match: [/^review: many small journal files/, /^review: when the Telegram reader moves/, /^review: another agent is offered only/, /^review: “run now” in two windows/, /^router: a window that opens a new chat picks it/] },
+];
+
 const OLD = { title: 'Everything that worked before still works', plain: 'All the older checks of Antiphon ran again, to make sure the new features broke nothing.' };
 
 function run(cmd, args) {
@@ -61,7 +79,8 @@ const tests = given ? { ok: true, out: fs.readFileSync(given, 'utf8') } : run('n
 const results = [...tests.out.matchAll(/^(not ok|ok) \d+ - (.+?)(?: # (SKIP|TODO).*)?$/gm)].map(([, status, name, skip]) => ({ name, passed: status === 'ok', skipped: !!skip }));
 
 const groups = FEATURES.map((f) => ({ ...f, tests: results.filter((r) => f.match.some((m) => m.test(r.name))) }));
-const taken = new Set(groups.flatMap((g) => g.tests));
+const fixes = REVIEW.map((f) => ({ ...f, tests: results.filter((r) => f.match.some((m) => m.test(r.name))) }));
+const taken = new Set([...groups, ...fixes].flatMap((g) => g.tests));
 groups.push({ ...OLD, tests: results.filter((r) => !taken.has(r)) });
 
 const passed = results.filter((r) => r.passed && !r.skipped).length;
@@ -72,8 +91,7 @@ const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 const now = new Date().toISOString().replace('T', ' ').slice(0, 16);
 const commit = run('git', ['rev-parse', '--short', 'HEAD']).out.trim();
 
-const cards = groups
-  .map((g) => {
+const cardOf = (g) => {
     const bad = g.tests.filter((t) => !t.passed).length;
     const good = !bad && g.tests.length > 0;
     return `<section class="card ${good ? 'good' : 'bad'}">
@@ -81,18 +99,21 @@ const cards = groups
   <div class="body">
     <h2>${esc(g.title)}</h2>
     <p>${esc(g.plain)}</p>
-    <p class="count">${good ? `All ${g.tests.length} checks passed.` : g.tests.length ? `${bad} of ${g.tests.length} checks failed.` : 'No checks were found for this.'}</p>
+    <p class="count">${good ? (g.tests.length === 1 ? 'Its one check passed.' : `All ${g.tests.length} checks passed.`) : g.tests.length ? `${bad} of ${g.tests.length} checks failed.` : 'No checks were found for this.'}</p>
     <details><summary>See the checks</summary><ul>${g.tests.map((t) => `<li class="${t.passed ? 'pass' : 'fail'}">${t.passed ? '✓' : '✗'} ${esc(t.name)}</li>`).join('')}</ul></details>
   </div>
 </section>`;
-  })
-  .join('\n');
+};
+const cards = groups.map(cardOf).join('\n');
+const fixed = fixes.filter((g) => g.tests.length && g.tests.every((t) => t.passed)).length;
+const fixCards = fixes.map((g) => cardOf({ ...g, title: `${g.tests.length && g.tests.every((t) => t.passed) ? 'Fixed' : 'Not fixed yet'}: ${g.title}` })).join('\n');
 
 const notTested = [
   ['Inside a real VS Code window', 'The window tests (npm run test:vscode) need VS Code on a Mac. This test machine is Linux and can’t download VS Code, so they did not run. Please try the features on your Mac.'],
   ['With real Telegram, Slack or Discord', 'The checks use pretend messengers that answer like the real ones. Nothing was sent to a real chat.'],
   ['With real coding agents', 'npm run test:live talks to real agents and uses your limits, so it was not run. Pretend agents stood in for them.'],
   ['Two Macs with one bot', 'This is not built. Use one bot for each Mac in one Telegram group instead, as the guide says.'],
+  ['The wiring inside VS Code', 'The parts are tested one by one and together, but the code that connects them to VS Code (extension.ts) only runs inside VS Code, so only the type check covers it here.'],
 ];
 
 const html = `<!DOCTYPE html>
@@ -126,6 +147,7 @@ const html = `<!DOCTYPE html>
   .gap b { display: block; }
   pre { white-space: pre-wrap; font-size: 13px; background: var(--soft); padding: 12px; border-radius: 8px; max-height: 300px; overflow: auto; }
   .foot { color: var(--dim); font-size: 14px; margin-top: 30px; }
+  .lead { font-size: 19px; font-weight: 600; } .okline { color: var(--good); } .badline { color: var(--bad); }
 </style>
 </head>
 <body>
@@ -140,6 +162,9 @@ const html = `<!DOCTYPE html>
   <div><b>${typecheck.ok ? 'OK' : 'Failed'}</b>type check</div>
 </div>
 ${cards}
+<h3>Review fixes</h3>
+<p class="lead ${fixed === fixes.length ? 'okline' : 'badline'}">${fixed === fixes.length ? `All ${fixes.length - 1} findings of the review, and its smaller items, are fixed, and checks show it.` : `${fixed} of ${fixes.length} things the review found are fixed so far.`}</p>
+${fixCards}
 <h3>What we could not test here</h3>
 ${notTested.map(([t, w]) => `<div class="gap"><b>${esc(t)}</b>${esc(w)}</div>`).join('\n')}
 <details><summary>The type check said</summary><pre>${esc(typecheck.out.trim().slice(-3000))}</pre></details>
