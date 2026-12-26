@@ -12,6 +12,7 @@ export function messengersHandlers(ctx: HubContext): Handlers<MessengersApi> {
     'messengers.connect': async ({ on, token }) => {
       await of(on).signIn(token);
       ctx.changed('inbox');
+      ctx.messengerConnected?.();
     },
     'messengers.disconnect': async ({ on }) => {
       await of(on).signOut();

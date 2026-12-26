@@ -63,6 +63,8 @@ import { BotOwners } from './live/lease';
 import type { LiveRun } from './live/registry';
 import type { DeskChat } from './remote/desk';
 import { chooseRemoteChat } from './remote/choose';
+import { closeNotices, postCloseNotices, runningStatus } from './runs/closing';
+import { chooseMainChat, offerMainChat } from './workflows/chooseMain';
 import { agentNamed, chatForHandover, chatForResume, inRunChat, diffOf, handoverNote } from './runs/handover';
 import { labelOf } from './runs/status';
 import { manageSchedules } from './schedules/commands';
@@ -81,6 +83,8 @@ const STATUS: Record<VoiceState, { icon: string; text: string }> = {
 };
 
 let chats: Chats | undefined;
+/** Posts in the chat apps that this window's runs were suspended. Set once the window is ready. */
+let closing: (() => Promise<unknown>) | undefined;
 
 /** What it returns is only for the tests: VS Code allows one diff view of this kind. */
 export async function activate(context: vscode.ExtensionContext): Promise<{ review: DiffReview; chats: Chats; hub: Hub }> {
@@ -92,7 +96,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   const sharingStatus = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 101);
   sharingStatus.command = 'antiphon.stopSharing';
   sharingStatus.backgroundColor = new vscode.ThemeColor('statusBarItem.errorBackground');
-  context.subscriptions.push(output, status, sharingStatus);
+  /** Running workflows, ahead of time: VS Code lets no extension ask before a window closes, and closing it suspends them. */
+  const runsStatus = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 99);
+  runsStatus.command = 'antiphon.runs';
+  context.subscriptions.push(output, status, sharingStatus, runsStatus);
 
   const talkingTo = () => all.current.agent;
   const setupPlaces = () => ({ cwd: workspaceDir(), configDir: voiceConfigDir(readConfig().configDir) });
@@ -463,6 +470,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     },
     inbox: () => inbox,
     messengers,
+    messengerConnected: () => offerMain(),
     askAssistant: (name, question) => askNamed(workspaceDir(), name, question),
     openUrl: async (url) => void (await vscode.env.openExternal(vscode.Uri.parse(url, true))),
     openFolder: (folder) => void vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(folder), { forceNewWindow: true }),
@@ -612,11 +620,32 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   share.refresh();
   context.subscriptions.push(all, all.register(), all.restoreTabs(), sideMenu(() => hub.reveal()), share, review, hub, watching, runs.watch(runsChanged), { dispose: () => clearInterval(ticking) }, { dispose: () => background?.dispose() }, askOutside);
 
-  /** The list of runs, and the agent map in the chat. */
+  /** The list of runs, the agent map in the chat, and the count in the status bar. */
   function runsChanged(): void {
     hub.changed('runs');
     if (background) all.post(backgroundEvent(background));
+    renderRunsStatus();
   }
+
+  function renderRunsStatus(): void {
+    const now = openFolder ? runningStatus(runs.list(openFolder, isHere)) : undefined;
+    if (!now) return runsStatus.hide();
+    runsStatus.text = now.text;
+    runsStatus.tooltip = now.tooltip;
+    runsStatus.show();
+  }
+  renderRunsStatus();
+
+  // Only where a chat app is set up for the project or the workflow; otherwise nothing is posted.
+  closing = openFolder ? () => postCloseNotices(closeNotices(runs.list(openFolder, isHere), askPlace), askMessenger) : undefined;
+
+  const workspaceMemory = { recall: <T>(key: string) => context.workspaceState.get<T>(key), remember: (key: string, value: unknown) => void context.workspaceState.update(key, value) };
+  /** Asked once, when several chat apps are connected and the project has no channel yet. */
+  const offerMain = () => {
+    if (openFolder) void offerMainChat(workspaceMemory, messengers, here?.remote).catch((err: unknown) => output.appendLine(`Main chat app: ${errMessage(err)}`));
+  };
+  const offering = setTimeout(offerMain, 5_000);
+  context.subscriptions.push({ dispose: () => clearTimeout(offering) });
 
   function backgroundEvent(b: Background): PanelEvent {
     return { type: 'background', runs: b.shown().map((r) => ({ ...r, agent: agents[r.agent].name })) };
@@ -722,6 +751,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     vscode.commands.registerCommand('antiphon.chooseVoice', () => chooseVoice(() => all.all.forEach((chat) => chat.opened?.reloadVoice()))),
     vscode.commands.registerCommand('antiphon.chooseModel', () => chooseModel(all.current.conversation)),
     vscode.commands.registerCommand('antiphon.remoteChat', () => here && chooseRemoteChat(here.remote, messengers)),
+    vscode.commands.registerCommand('antiphon.mainChat', async () => {
+      if (!openFolder) return void vscode.window.showInformationMessage('Open a folder first: the main chat app belongs to a project.');
+      await chooseMainChat(workspaceMemory, messengers, here?.remote);
+      hub.changed('workflows');
+    }),
     vscode.commands.registerCommand('antiphon.schedules', async () => {
       if (!scheduler) return void vscode.window.showInformationMessage('Open a folder first: schedules belong to a project.');
       await manageSchedules(scheduler, {
@@ -747,8 +781,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   return { review, chats: all, hub };
 }
 
-export function deactivate(): void {
+/** VS Code waits a little for this, so the notices about suspended runs have a moment. The list is read before the chats stop them. */
+export async function deactivate(): Promise<void> {
+  const posting = closing?.().catch(() => 0);
+  closing = undefined;
   chats?.dispose();
   chats = undefined;
   removeImages();
+  await posting;
 }

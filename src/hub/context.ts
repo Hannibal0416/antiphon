@@ -64,6 +64,8 @@ export interface HubContext {
   inbox(): Inbox | undefined;
   /** Where messages come from, and where answers and the questions of workflows go. */
   messengers: Record<MessengerId, MessengerAccount>;
+  /** A chat app was connected: with several, the project may need its main one. */
+  messengerConnected?(): void;
   /** Has an assistant look into the project and answer. */
   askAssistant(name: string, question: Question): Promise<Answer>;
   /** In the browser. */
