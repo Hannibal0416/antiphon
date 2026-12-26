@@ -101,10 +101,12 @@ const html = `<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Antiphon: test report</title>
+<meta name="claude:search" content="A test report for the Antiphon VS Code extension. A big summary says whether all checks passed, and a green or red card for each new feature says in plain words what was checked. The details of each check fold out, and a list says what could not be tested.">
 <style>
-  :root { --good: #1a7f37; --bad: #cf222e; --soft: #f6f8fa; --line: #d0d7de; --text: #1f2328; --dim: #59636e; }
-  @media (prefers-color-scheme: dark) { :root { --good: #3fb950; --bad: #f85149; --soft: #161b22; --line: #30363d; --text: #e6edf3; --dim: #9198a1; } body { background: #0d1117; } }
-  body { font: 17px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--text); max-width: 860px; margin: 0 auto; padding: 32px 20px 60px; }
+  :root { --good: #1a7f37; --bad: #cf222e; --soft: #f6f8fa; --line: #d0d7de; --text: #1f2328; --dim: #59636e; --bg: #ffffff; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --good: #2ea043; --bad: #da3633; --soft: #161b22; --line: #30363d; --text: #e6edf3; --dim: #9198a1; --bg: #0d1117; } }
+  :root[data-theme=dark] { --good: #2ea043; --bad: #da3633; --soft: #161b22; --line: #30363d; --text: #e6edf3; --dim: #9198a1; --bg: #0d1117; }
+  body { background: var(--bg); font: 17px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--text); max-width: 860px; margin: 0 auto; padding: 32px 20px 60px; }
   .hero { border-radius: 18px; padding: 28px; color: #fff; background: ${allGood ? 'var(--good)' : 'var(--bad)'}; }
   .hero h1 { margin: 0 0 6px; font-size: 34px; }
   .hero p { margin: 0; font-size: 19px; opacity: .95; }
