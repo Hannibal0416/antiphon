@@ -1,0 +1,6 @@
+{
+  "name": "antiphon",
+  "version": "1.0.0",
+  "description": "Lets the user of Antiphon move a command to the background and stop one command or subagent. Antiphon loads it for its own conversations only.",
+  "extensions": "extensions/"
+}

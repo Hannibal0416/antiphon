@@ -524,7 +524,7 @@ export class Conversation extends EventEmitter {
   // ---------------------------------------------------------------- input bar
 
   get meta(): SessionMeta {
-    return sessionMeta(this.agent, this.config, this.models, this.commands, this.runningModel);
+    return sessionMeta(this.agent, this.config, this.models, this.commands, this.runningModel, this.session?.can);
   }
 
   private metaChanged(): void {

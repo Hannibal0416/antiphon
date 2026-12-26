@@ -3,17 +3,18 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { AgentCommand, AgentModel, AgentSession, Failure, PermissionReply, PermissionRequest, RewindResult, SessionEvents, SessionOptions } from '../common/agent';
 import type { Picture } from '../../screen/screenShare';
-import type { ContextInfo, EffortSetting, PermissionSetting, ToolCall } from '../../types';
+import type { ContextInfo, EffortSetting, PermissionSetting, TaskInfo, ToolCall } from '../../types';
 import { errMessage } from '../../util';
 import { Checkpoints, dropOldCheckpoints } from './checkpoints';
 import { Connection, RpcError, unknownMethod, type Command } from './connection';
 import { formQuestions } from './form';
 import type { Answers, Question } from '../common/asks';
-import type { AgentId } from '../common/abilities';
+import type { Abilities, AgentId } from '../common/abilities';
 import { rememberHelper } from '../common/helperSessions';
 import { asksFirst, claudeName, ourTools } from '../common/ourTools';
 import { permissionRequest as claudeRequest, summarizeTool } from '../common/toolText';
 import type { Choice, ConfigOption, Content, FormParams, Opened, PermissionParams, Place, ToolInfo, Update } from './protocol';
+import { Shells, type ShellRules } from './shells';
 import { Subagents, type SubagentRules } from './subagents';
 import { askedFiles, commandOf, diffLines, filesOf, outputText, permissionRequest, toolCall } from './toolInfo';
 import { ToolServer } from './toolServer';
@@ -61,6 +62,17 @@ export interface CopyEnd {
   promptIndex?: number;
   /** The last message of the agent before it. */
   lastReply?: string;
+}
+
+export interface Side {
+  open(): Promise<void>;
+  /** Resolves with what can't be done without it, once it is known whether the agent uses it. */
+  missing(): Promise<Partial<Abilities>>;
+  /** Answers what the agent asks because of it. Undefined for everything else. */
+  answers?(p: PermissionParams): boolean | undefined;
+  /** Stops the subagent that a call has started. */
+  stopSubagent?(callId: string): Promise<void>;
+  close(): void;
 }
 
 /** What differs between the agents that speak this protocol. */
@@ -122,6 +134,12 @@ export interface Profile {
   copy(request: Request, id: string, cwd: string, end?: CopyEnd): Promise<string>;
   /** What stops one subagent, if its session can't be stopped like any other. */
   stopSubagent?(sessionId: string, id: string): { method: string; params: Record<string, unknown> };
+  /** The session of a subagent, for agents that have one for each but don't say so. */
+  childSession?(sessionId: string, which: { title: string; later: number }): string | undefined;
+  /** How it runs commands in the background. */
+  shells?(request: Request, sessionId: string): ShellRules;
+  /** A way to reach it beside the protocol, which not every conversation gets. It is opened before the program starts. */
+  side?: Side;
 }
 
 const READ_ONLY = {
@@ -249,6 +267,19 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
   /** Commands the user allowed for the rest of this conversation. */
   private readonly allowed = new Set<string>();
   private readonly subagents: Subagents;
+  private agentTasks: TaskInfo[] = [];
+  private readonly shells = new Shells({
+    rules: () => this.profile.shells?.((method, params) => this.connection.request(method, params), this.id),
+    pid: () => this.connection.pid,
+    report: (o) => this.emit('toolOutput', o),
+    changed: () => this.tellTasks(),
+    tell: (text) => this.isBusy && this.steer(text, () => {}),
+    waits: (id) => this.waitsFor.has(id),
+  });
+  /** Calls that the user is being asked about. */
+  private readonly waitsFor = new Set<string>();
+  /** What the agent can do in general, but not in this conversation. */
+  can: Partial<Abilities> = {};
   /** Ends with the conversation, unlike a turn. Subagents can go on after one. */
   private readonly life = new AbortController();
   private lastMessage: string | undefined;
@@ -273,7 +304,14 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     super();
     this.mode = opts.permissionMode;
     this.instructed = !!opts.resume || !!opts.helper;
-    this.subagents = new Subagents(profile.subagents, (tasks) => this.emit('tasks', tasks));
+    this.subagents = new Subagents(profile.subagents, (tasks) => {
+      this.agentTasks = tasks;
+      this.tellTasks();
+    });
+  }
+
+  private tellTasks(): void {
+    this.emit('tasks', [...this.agentTasks, ...this.shells.tasks()]);
   }
 
   get busy(): boolean {
@@ -296,6 +334,7 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
   async start(): Promise<void> {
     const { cwd, resume, model, effort } = this.opts;
     try {
+      await this.profile.side?.open();
       await this.connection.open(this.profile.command, cwd);
       await greet(this.connection, this.profile);
       const tools = ourTools(this.opts, this.profile.id);
@@ -319,9 +358,11 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
       await this.applyMode(this.mode);
       if (this.mode !== asked) setImmediate(() => this.emit('mode', this.mode));
       // What it is told in the first message depends on it.
-      await this.tools?.asked(TOOLS_MS);
+      const [missing] = await Promise.all([this.profile.side?.missing(), this.tools?.asked(TOOLS_MS)]);
+      this.can = missing ?? {};
     } catch (err) {
       this.tools?.close();
+      this.profile.side?.close();
       void this.connection.close();
       throw explain(err, this.profile);
     }
@@ -427,6 +468,7 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     for (const calls of [this.calls, this.before, this.askedAbout]) for (const id of calls.keys()) if (!goesOn(id)) calls.delete(id);
     if (!this.subagents.running) this.nested.clear();
     this.begun.clear();
+    void this.shells.turnEnded();
     this.emit('turnEnd', { error: refusal?.error, failure: refusal?.failure });
     if (this.isBusy || !this.connectionOpen) return;
     const next = this.queue.shift();
@@ -518,13 +560,16 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     this.connectionOpen = false;
     if (openHere.get(this.id) === this) openHere.delete(this.id);
     this.tools?.close();
-    return this.connection.close();
+    this.shells.closed();
+    return this.connection.close().finally(() => this.profile.side?.close());
   }
 
   private ended(): void {
     this.connectionOpen = false;
     if (openHere.get(this.id) === this) openHere.delete(this.id);
     this.tools?.close();
+    this.profile.side?.close();
+    this.shells.closed();
     this.life.abort();
     this.turn?.abort();
     if (this.ownTurn) this.finish({ error: `${this.profile.name} session ended`, failure: { kind: 'other' } });
@@ -585,7 +630,11 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
         }
         if (!this.interrupted) this.subagents.called(u, subagent);
         if (subagent) this.nested.add(u.toolCallId);
-        else this.emit('tool', this.ourCall(u) ?? toolCall(u));
+        else {
+          const ours = this.ourCall(u);
+          this.emit('tool', ours ?? toolCall(u));
+          if (!ours && u.kind === 'execute') this.shells.started(u);
+        }
         if (u.status === 'completed' || u.status === 'failed') this.toolEnded(this.calls.get(u.toolCallId)!);
         return;
       }
@@ -601,9 +650,7 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
         const t = { ...old, ...u, printed: more ? `${old?.printed ?? ''}${more}`.slice(-MAX_PRINTED) : old?.printed };
         this.calls.set(u.toolCallId, t);
         if (t.status === 'completed' || t.status === 'failed') this.toolEnded(t);
-        else if ((more || u.content) && t.kind === 'execute' && !this.nested.has(t.toolCallId)) {
-          this.emit('toolOutput', { id: t.toolCallId, text: outputText(t), truncated: false, background: false });
-        }
+        else if (more || u.content) this.shells.printed(t);
         return;
       }
       case 'available_commands_update':
@@ -652,7 +699,7 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
       if (now !== was) this.emit('edited', file, was);
     }
     if (!this.interrupted) this.subagents.finished(t);
-    if (this.nested.has(t.toolCallId)) return;
+    if (this.nested.has(t.toolCallId) || this.shells.ended(t)) return;
     const diff = !isError && t.kind === 'edit' ? diffLines(t) : [];
     this.emit('toolResult', { id: t.toolCallId, text: outputText(t), isError, ...(diff.length && { diff, file: filesOf(t)[0] }) });
   }
@@ -677,7 +724,9 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
       const p = params as PermissionParams;
       const { from = p.sessionId, title } = this.profile.asked?.(p.toolCall) ?? {};
       this.askedAbout.add(p.toolCall.toolCallId);
-      const yes = await this.permitted({ ...p, sessionId: from, toolCall: title === undefined ? p.toolCall : { ...p.toolCall, title } });
+      this.waitsFor.add(p.toolCall.toolCallId);
+      const yes = this.profile.side?.answers?.(p) ?? (await this.permitted({ ...p, sessionId: from, toolCall: title === undefined ? p.toolCall : { ...p.toolCall, title } }));
+      this.waitsFor.delete(p.toolCall.toolCallId);
       const option = p.options.find((o) => o.kind === (yes ? 'allow_once' : 'reject_once'));
       return { outcome: option ? { outcome: 'selected', optionId: option.optionId } : { outcome: 'cancelled' } };
     }
@@ -953,6 +1002,7 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
       await this.connection.request('session/close', { sessionId: this.id });
       this.subagents.allEnded('stopped');
       this.commandsOf.clear();
+      this.shells.closed();
       const { configOptions } = await this.open(this.id);
       if (configOptions) this.config = configOptions;
       // The choices of the user are not always kept.
@@ -1016,13 +1066,29 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
   async rewindFiles(messageId: string, dryRun: boolean): Promise<RewindResult> {
     return this.checkpoints?.rewind(messageId, dryRun) ?? { canRewind: false };
   }
-  runInBackground(): Promise<void> {
-    return this.unable('move a command to the background');
+  runInBackground(id: string): Promise<void> {
+    return this.can.background === false ? this.unable('move a command to the background') : this.shells.background(id);
   }
-  stopCommand(): Promise<void> {
-    return this.unable('stop a single command');
+  stopCommand(id: string): Promise<void> {
+    return this.shells.stop(id);
   }
   async stopTask(id: string): Promise<void> {
+    if (this.shells.has(id)) return this.shells.stop(id);
+    const { side } = this.profile;
+    if (side?.stopSubagent && this.can.stopTasks !== false) return side.stopSubagent(id);
+    const place = this.profile.childSession && this.subagents.place(id);
+    if (place) {
+      const child = this.profile.childSession!(this.id, place);
+      if (!child) throw new Error('it was not found');
+      this.connection.notify('session/cancel', { sessionId: child });
+      this.subagents.stopped(id);
+      if (this.isBusy)
+        this.steer(
+          `<antiphon_tools>The user stopped your subagent ${JSON.stringify(place.title)}, so it won't report. Leave it stopped, and do not start another one for its task by yourself.</antiphon_tools>`,
+          () => {},
+        );
+      return;
+    }
     if (!this.subagents.hasOwnSession(id)) return this.unable('stop a single task');
     const own = this.profile.stopSubagent?.(this.id, id);
     this.withdraw(id);

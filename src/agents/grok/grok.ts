@@ -10,6 +10,7 @@ import { toolEnv, type VoiceConfig } from '../../config';
 import { runProgram } from '../../runProgram';
 import { grokAnswer, grokAsked, grokNews } from './extensions';
 import { GROK_LEADS } from './leading';
+import { grokShells } from './shells';
 import { grokSubagents } from './subagents';
 
 const HOW = 'Click Grok in the upper left of the chat and choose Accounts';
@@ -82,6 +83,7 @@ function profile(config: VoiceConfig, { helper, noTools, onlyFiles }: Pick<Sessi
     startsItself: true,
     news: grokNews,
     answer: grokAnswer,
+    shells: grokShells,
     steer: '_x.ai/interject',
     stopSubagent: (sessionId, subagentId) => ({ method: '_x.ai/subagent/cancel', params: { sessionId, subagentId } }),
   };
@@ -102,7 +104,7 @@ async function account(config: VoiceConfig): Promise<Account> {
 export const grok: CodingAgent = {
   id: 'grok',
   name: 'Grok',
-  can: { pictures: true, teams: true, tools: true, rewind: true, fork: true, background: false, stopTasks: true, claudePanel: false, compactAt: false },
+  can: { pictures: true, teams: true, tools: true, rewind: true, fork: true, background: true, stopTasks: true, claudePanel: false, compactAt: false },
   leads: GROK_LEADS,
   session: (options, config) => new AcpSession(options, profile(config, options)),
   saved: (config) => acpConversations(profile(config)),

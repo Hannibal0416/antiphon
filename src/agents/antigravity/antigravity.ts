@@ -9,7 +9,7 @@ import type { CodingAgent } from '../common/agent';
 import { toolEnv, type VoiceConfig } from '../../config';
 import { runProgram } from '../../runProgram';
 import { ANTIGRAVITY_LEADS } from './leading';
-import { antigravitySubagents } from './subagents';
+import { antigravitySubagents, childOf } from './subagents';
 
 const HOW = 'Click Antigravity in the upper left of the chat and choose Accounts';
 
@@ -52,6 +52,7 @@ function profile(config: VoiceConfig): Profile {
     },
     home: path.join(os.homedir(), '.gemini'),
     subagents: antigravitySubagents,
+    childSession: (sessionId, which) => childOf(path.join(os.homedir(), '.gemini'), sessionId, which),
     // It copies up to a message of its own, so a message of the user that it never answered is left out too.
     copy: (request, id, cwd, end) => {
       if (end && !end.lastReply) throw new Error(NO_PLACE);
@@ -78,7 +79,7 @@ async function account(config: VoiceConfig): Promise<Account> {
 export const antigravity: CodingAgent = {
   id: 'antigravity',
   name: 'Antigravity',
-  can: { pictures: true, teams: true, tools: true, rewind: true, fork: true, background: false, stopTasks: false, claudePanel: false, compactAt: false },
+  can: { pictures: true, teams: true, tools: true, rewind: true, fork: true, background: true, stopTasks: true, claudePanel: false, compactAt: false },
   leads: ANTIGRAVITY_LEADS,
   session: (options, config) => new AcpSession(options, profile(config)),
   saved: (config) => acpConversations(profile(config)),

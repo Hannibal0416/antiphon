@@ -16,13 +16,13 @@ import { standInModel, type StandIn } from './standInModel';
 
 /** What each program calls its tools, for the scripts of the stand-in model. */
 export interface Words {
-  run(command: string): string;
+  /** `wait`: how long it waits for the end, in ms, if the program lets it choose. */
+  run(command: string, wait?: number): string;
   /** From what is in the file now. */
   write(file: string, text: string): string;
   /** A tool of an MCP server. */
   mcp(server: string, tool: string, input: object): string;
-  /** Without it, it can't start a subagent here. */
-  subagent?(prompt: string): string;
+  subagent(prompt: string): string;
 }
 
 const call = (name: string, input: object) => `CALL ${name} ${JSON.stringify(input)}`;
@@ -72,16 +72,17 @@ const PROGRAMS: Record<Exclude<AgentId, 'claude'>, { file: string; env(url: stri
       }),
     }),
     words: {
-      run: (cmd) => call('exec_command', { cmd, yield_time_ms: 1500 }),
+      run: (cmd, yield_time_ms = 1500) => call('exec_command', { cmd, yield_time_ms }),
       write: (file, text) => call('exec_command', { cmd: `apply_patch <<'EOF'\n${patch(file, text)}\nEOF` }),
       mcp: (server, tool, input) => call(`mcp__${server.replaceAll('-', '_')}::${tool}`, input),
+      subagent: (message) => call('multi_agent_v1::spawn_agent', { message }),
     },
   },
   antigravity: {
     file: 'agy',
     env: (url) => ({ GEMINI_API_KEY: 'none', GOOGLE_GEMINI_BASE_URL: url }),
     words: {
-      run: (CommandLine) => call('run_command', { CommandLine, toolSummary: 'a test', WaitMsBeforeAsync: 1500 }),
+      run: (CommandLine, WaitMsBeforeAsync = 1500) => call('run_command', { CommandLine, toolSummary: 'a test', WaitMsBeforeAsync }),
       write: (Path, Content) => call('write_file', { Path, Content, Overwrite: true }),
       mcp: (ServerName, ToolName, Arguments) => call('call_mcp_tool', { ServerName, ToolName, Arguments }),
       subagent: (Prompt) => call('invoke_subagent', { TypeName: 'self', Role: 'helper', Prompt }),
@@ -94,6 +95,7 @@ const PROGRAMS: Record<Exclude<AgentId, 'claude'>, { file: string; env(url: stri
       run: (command) => call('run_terminal_command', { command, description: 'a test' }),
       write: (file_path, content) => call('write', { file_path, content }),
       mcp: (server, tool, tool_input) => call('use_tool', { tool_name: `${server}__${tool}`, tool_input }),
+      subagent: (prompt) => call('spawn_subagent', { prompt, description: 'helper', subagent_type: 'general-purpose' }),
     },
   },
 };
@@ -173,6 +175,6 @@ export function workflowsIn({ c, dir }: Awaited<ReturnType<typeof talkTo>>): Tea
   return teams;
 }
 
-export async function until(done: () => unknown, what: string, ms = 15_000): Promise<void> {
-  for (const end = Date.now() + ms; !done(); await new Promise((r) => setTimeout(r, 50))) if (Date.now() > end) throw new Error(`${what} took too long`);
+export async function until(done: () => unknown, what: string | (() => string), ms = 15_000): Promise<void> {
+  for (const end = Date.now() + ms; !done(); await new Promise((r) => setTimeout(r, 50))) if (Date.now() > end) throw new Error(`${typeof what === 'string' ? what : what()} took too long`);
 }

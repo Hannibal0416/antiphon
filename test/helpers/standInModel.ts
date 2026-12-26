@@ -29,11 +29,18 @@ type Reply = { text: string; call?: undefined } | { call: Call; text?: undefined
 const SCRIPT = /(?:^|content=)CALL (\S+) (\{.*\})(?=\s*(?:<|$))/gm;
 const textOf = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => p.text ?? p.input_text ?? '').join('\n') : '');
 
+/** Without what the agent or this extension adds, which stands in tags of other names. */
+const byUser = (text: string): string =>
+  /^The following is a <SYSTEM_MESSAGE>/.test(text) && !text.includes('content=CALL')
+    ? ''
+    : text
+        .replace(/<antiphon_tools>[^]*?<\/antiphon_tools>/g, '')
+        .replace(/<([\w-]+)>([^]*?)<\/\1>/g, (_, name, inside) => (/request|query|message/i.test(name) ? inside : ''))
+        .trim();
+
 function next(items: Item[]): Reply {
   const isScript = (i: Item) => i.role === 'user' && i.text.search(SCRIPT) >= 0;
-  const said = items.filter(
-    (i) => i.role === 'user' && !/^The following is a <SYSTEM_MESSAGE>/.test(i.text) && i.text.replace(/<(\w+)>[\s\S]*?<\/\1>/g, (all, name) => (/request|query/i.test(name) ? all : '')).trim(),
-  );
+  const said = items.filter((i) => i.role === 'user' && byUser(i.text));
   const script = said.at(-1);
   const words = script && /^SAY (".*")(?=\s*(?:<|$))/m.exec(script.text)?.[1];
   if (words) return { text: JSON.parse(words) };

@@ -53,7 +53,7 @@ const bundles = files.map((f) => path.join(out, `${kind}-${f.replace(/\.ts$/, '.
 // Unit tests must not find what the user has in their home folder.
 const env = { ...process.env };
 if (kind !== 'live') env.HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'antiphon-home-'));
-const args = ['--enable-source-maps', '--test', `--test-timeout=${kind === 'unit' ? 20_000 : 90_000}`, ...bundles];
+const args = ['--enable-source-maps', '--test', `--test-timeout=${kind === 'unit' ? 20_000 : 90_000}`, ...(process.env.TEST_NAME ? [`--test-name-pattern=${process.env.TEST_NAME}`] : []), ...bundles];
 spawn(process.execPath, args, { stdio: 'inherit', cwd: root, env }).on('exit', (code) => {
   if (kind !== 'live') fs.rmSync(env.HOME, { recursive: true, force: true });
   process.exit(code ?? 1);

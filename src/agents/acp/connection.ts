@@ -87,6 +87,10 @@ export class Connection {
     this.write({ method, params });
   }
 
+  get pid(): number | undefined {
+    return this.child?.pid;
+  }
+
   /** Lets it finish saving, and stops it if that takes too long. */
   close(): Promise<void> {
     const { child } = this;

@@ -154,6 +154,9 @@ export interface AgentSession extends EventEmitter<SessionEvents> {
   /** The MCP server that it has this extension's tools from. Without one, it writes calls into its reply. */
   readonly toolServer?: string;
 
+  /** What the agent can do in general, but not in this conversation. Known once it has started. */
+  readonly can?: Partial<Abilities>;
+
   start(): Promise<void>;
   /** Returns immediately; listen for 'turnEnd'. `context` is a note that the user doesn't see. */
   send(text: string, context?: string, picture?: Picture, id?: string): void;

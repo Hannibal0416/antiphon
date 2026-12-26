@@ -11,6 +11,7 @@ import { runProgram } from '../../runProgram';
 import { copyConversation } from './copy';
 import { COPILOT_LEADS } from './leading';
 import { voiceNote } from '../acp/voiceNote';
+import { CopilotTasks, copilotMoved } from './tasks';
 import { copilotSubagents } from './subagents';
 
 const mode = (name: string) => `https://agentclientprotocol.com/protocol/session-modes#${name}`;
@@ -27,14 +28,18 @@ const HELPER = ['--excluded-tools', 'task'];
 const ONLY_FILES = ['--excluded-tools', 'task,web_fetch,web_search', '--disallow-temp-dir', '--disable-builtin-mcps'];
 const NO_TOOLS = ['--available-tools=', '--disable-builtin-mcps', '--no-custom-instructions'];
 
-function profile(config: VoiceConfig, { helper, noTools, onlyFiles }: Pick<SessionOptions, 'helper' | 'noTools' | 'onlyFiles'> = {}): Profile {
+function profile(config: VoiceConfig, { helper, noTools, onlyFiles, cwd }: Partial<Pick<SessionOptions, 'helper' | 'noTools' | 'onlyFiles' | 'cwd'>> = {}): Profile {
   const env = toolEnv();
   // It would allow everything, whatever the panel says.
   delete env.COPILOT_ALLOW_ALL;
+  const home = env.COPILOT_HOME || path.join(os.homedir(), '.copilot');
+  // Nobody watches the commands of a helper. Without a folder it is not for a conversation.
+  const tasks = cwd && !helper && !noTools && !onlyFiles ? new CopilotTasks(cwd, home) : undefined;
+  Object.assign(env, tasks?.env);
   return {
     id: 'copilot',
     name: 'Copilot',
-    command: { file: config.copilotPath || 'copilot', args: ['--acp', '--stdio', ...(noTools ? NO_TOOLS : onlyFiles ? ONLY_FILES : helper ? HELPER : [])], env },
+    command: { file: config.copilotPath || 'copilot', args: ['--acp', '--stdio', ...(noTools ? NO_TOOLS : onlyFiles ? ONLY_FILES : helper ? HELPER : (tasks?.args ?? []))], env },
     install: HOW,
     signIn: HOW,
     modes: {
@@ -47,8 +52,10 @@ function profile(config: VoiceConfig, { helper, noTools, onlyFiles }: Pick<Sessi
     hidden: ['allow-all', 'permissions', 'autopilot', 'model', 'plan'],
     instructions: voiceNote('ask_user'),
     noise: NOISE,
-    home: env.COPILOT_HOME || path.join(os.homedir(), '.copilot'),
+    home,
     subagents: copilotSubagents,
+    side: tasks,
+    shells: () => tasks?.shells ?? { moved: copilotMoved },
     // It has no other place for the server, and leaves it out of the question before the call.
     mcpTool: ({ title, rawInput }) => {
       const [, server, tool] = /^(?:(antiphon-[0-9a-f]{12})-)?(\w+)$/.exec(title ?? '') ?? [];
@@ -86,7 +93,7 @@ async function account(config: VoiceConfig): Promise<Account> {
 export const copilot: CodingAgent = {
   id: 'copilot',
   name: 'Copilot',
-  can: { pictures: true, teams: true, tools: true, rewind: true, fork: true, background: false, stopTasks: false, claudePanel: false, compactAt: false },
+  can: { pictures: true, teams: true, tools: true, rewind: true, fork: true, background: true, stopTasks: true, claudePanel: false, compactAt: false },
   leads: COPILOT_LEADS,
   session: (options, config) => new AcpSession(options, profile(config, options)),
   saved: (config) => acpConversations(profile(config)),
