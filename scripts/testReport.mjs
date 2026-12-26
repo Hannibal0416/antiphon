@@ -45,6 +45,21 @@ const FEATURES = [
     plain: 'We checked that a schedule does nothing while it is off, starts its job at the right time once it is on, runs only once even with two windows, and stops after its daily limit.',
     match: [/^times:/, /^scheduler:/],
   },
+  {
+    title: 'You see which jobs run before you close VS Code',
+    plain: 'Closing VS Code stops its jobs. We checked that the bar at the bottom counts the jobs that work or wait in this window, and hides when none do.',
+    match: [/^closing: only runs that work/, /^closing: the status bar/],
+  },
+  {
+    title: 'Your chat app hears when VS Code closes',
+    plain: 'We closed a pretend window with jobs in it, and checked that each chat app that the jobs use got one short message, that nothing was sent when no chat app was set up, that a slow chat app never kept VS Code from closing, and that the jobs are written down before VS Code stops them.',
+    match: [/^closing: with no chat app/, /^closing: one message for each chat/, /^closing: all chats get their message/, /^closing: the chat apps are read/, /^closing: on deactivate/],
+  },
+  {
+    title: 'One main chat app for each project',
+    plain: 'With Slack and Telegram both connected, we checked that Antiphon asks once which one this project uses, asks again only when a new chat app is connected, and that every job then talks to you there.',
+    match: [/^main chat:/],
+  },
 ];
 /**
  * What the review of PR #5 found, and the checks that show each fix. `untested`: fixed, but no check here can show it,

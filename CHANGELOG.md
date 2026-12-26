@@ -2,6 +2,8 @@
 
 ## Next
 
+- **See running workflows before you close VS Code:** the status bar counts the workflows that work or wait in this window, as closing it suspends them. When it closes, the chat app of those runs gets a short message saying which were suspended.
+- **One main chat app per project:** with more than one of Slack, Discord and Telegram connected, Antiphon asks once which one this project talks to you in. Change it with **Antiphon: Choose the Main Chat App for This Project**.
 - **Talk to your open chats from your phone:** choose a remote chat with **Antiphon: Choose the Remote Chat**. There, `/sessions` lists the chats of all VS Code windows on the Mac, `/use 2` picks one, and what you write next goes to it, with its answer coming back. `/ask` and `/with` talk to an assistant, `/resume` resumes a run, and `/waiting` lists the questions that wait for you.
 - **All windows on a Mac work together:** VS Code and VS Code Insiders, and every window, see each other's chats, runs and questions. One window reads the Telegram bot for all of them. An id that fits runs in two windows asks for more of it, and a plain message answers the only question that waits in a chat.
 - **Another agent can take over a run:** after a usage limit, or any time a run is stopped, choose another agent next to **Resume**, or reply *continue with codex* to a failure message. It starts from a handover note with the plan, the steps, the reports and the changes so far, for that run only.

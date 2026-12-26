@@ -240,6 +240,11 @@
         "category": "Antiphon"
       },
       {
+        "command": "antiphon.mainChat",
+        "title": "Choose the Main Chat App for This Project",
+        "category": "Antiphon"
+      },
+      {
         "command": "antiphon.schedules",
         "title": "Schedules",
         "category": "Antiphon"
