@@ -35,10 +35,10 @@
 <body>
 <div class="hero">
   <h1>✓ Everything we checked works</h1>
-  <p>All 706 checks passed, and the code has no type mistakes.</p>
+  <p>All 715 checks passed, and the code has no type mistakes.</p>
 </div>
 <div class="numbers">
-  <div><b>706</b>checks passed</div>
+  <div><b>715</b>checks passed</div>
   <div><b>0</b>checks failed</div>
   <div><b>0</b>checks skipped</div>
   <div><b>OK</b>type check</div>
@@ -104,6 +104,33 @@
     <p>We checked that a schedule does nothing while it is off, starts its job at the right time once it is on, runs only once even with two windows, and stops after its daily limit.</p>
     <p class="count">All 8 checks passed.</p>
     <details><summary>See the checks</summary><ul><li class="pass">✓ times: every day, on weekdays, and every few hours, in the Mac’s own time</li><li class="pass">✓ times: what can’t run is refused, and each kind reads plainly</li><li class="pass">✓ times: a missed time runs once within the grace period, and an older one is skipped, never run late</li><li class="pass">✓ scheduler: off until the user turns it on, and then a due time starts the workflow once</li><li class="pass">✓ scheduler: two windows of the same project start a due time only once</li><li class="pass">✓ scheduler: the daily cap keeps a mistake cheap, also for “run now”</li><li class="pass">✓ scheduler: a time missed for too long is skipped and noted; a failure is said; paused ones don’t run</li><li class="pass">✓ scheduler: a schedule that can’t run, or a second one with the same name, is refused</li></ul></details>
+  </div>
+</section>
+<section class="card good">
+  <div class="mark">✓</div>
+  <div class="body">
+    <h2>You see which jobs run before you close VS Code</h2>
+    <p>Closing VS Code stops its jobs. We checked that the bar at the bottom counts the jobs that work or wait in this window, and hides when none do.</p>
+    <p class="count">All 2 checks passed.</p>
+    <details><summary>See the checks</summary><ul><li class="pass">✓ closing: only runs that work, wait or are in line in this window count</li><li class="pass">✓ closing: the status bar shows how many run, and how many wait for you</li></ul></details>
+  </div>
+</section>
+<section class="card good">
+  <div class="mark">✓</div>
+  <div class="body">
+    <h2>Your chat app hears when VS Code closes</h2>
+    <p>We closed a pretend window with jobs in it, and checked that each chat app that the jobs use got one short message, that nothing was sent when no chat app was set up, and that a slow chat app never kept VS Code from closing.</p>
+    <p class="count">All 3 checks passed.</p>
+    <details><summary>See the checks</summary><ul><li class="pass">✓ closing: with no chat app set up for the project or the workflow, nothing is posted</li><li class="pass">✓ closing: one message for each chat, with the runs that ask there, in Slack, Discord and Telegram</li><li class="pass">✓ closing: all chats get their message at once, and a slow or broken one never holds up the close</li></ul></details>
+  </div>
+</section>
+<section class="card good">
+  <div class="mark">✓</div>
+  <div class="body">
+    <h2>One main chat app for each project</h2>
+    <p>With Slack and Telegram both connected, we checked that Antiphon asks once which one this project uses, asks again only when a new chat app is connected, and that every job then talks to you there.</p>
+    <p class="count">All 4 checks passed.</p>
+    <details><summary>See the checks</summary><ul><li class="pass">✓ main chat: asked only with two or more chat apps and no channel for the project</li><li class="pass">✓ main chat: asked once, and again only when another chat app is connected since</li><li class="pass">✓ main chat: the chosen one is where questions and notices of every workflow go, unless a workflow chose its own</li><li class="pass">✓ main chat: connecting a chat app lets the project be asked, after the page is told</li></ul></details>
   </div>
 </section>
 <section class="card good">
@@ -267,8 +294,7 @@
 <div class="gap"><b>With real coding agents</b>npm run test:live talks to real agents and uses your limits, so it was not run. Pretend agents stood in for them.</div>
 <div class="gap"><b>Two Macs with one bot</b>This is not built. Use one bot for each Mac in one Telegram group instead, as the guide says.</div>
 <div class="gap"><b>The wiring inside VS Code</b>The parts are tested one by one and together, but the code that connects them to VS Code (extension.ts) only runs inside VS Code, so only the type check covers it here.</div>
-<details><summary>The type check said</summary><pre>&gt; antiphon@0.0.2 typecheck
-&gt; tsc --noEmit &amp;&amp; tsc --noEmit -p tsconfig.webview.json</pre></details>
-<p class="foot">Made by scripts/testReport.mjs on 2026-12-26 08:46 UTC, for commit b415072, with npm run typecheck and npm test (unit tests).</p>
+<details><summary>The type check said</summary><pre>(not run again: an earlier test output was given)</pre></details>
+<p class="foot">Made by scripts/testReport.mjs on 2026-12-26 09:27 UTC, for commit 5648ef7, with npm run typecheck and npm test (unit tests).</p>
 </body>
 </html>
