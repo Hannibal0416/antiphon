@@ -68,7 +68,6 @@ import { chooseMainChat, offerMainChat } from './workflows/chooseMain';
 import { needsMainFor } from './workflows/mainChat';
 import { agentNamed, chatForHandover, chatForResume, inRunChat, diffOf, handoverNote } from './runs/handover';
 import { labelOf } from './runs/status';
-import { manageSchedules } from './schedules/commands';
 import { Scheduler } from './schedules/scheduler';
 import { TRACK_PLUGIN } from './workflows/handlers';
 
@@ -470,6 +469,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
       },
     },
     inbox: () => inbox,
+    schedules: () =>
+      scheduler && {
+        scheduler,
+        enabled: schedulesOn,
+        workflows: () => listWorkflows(openFolder!, voiceConfigDir(readConfig().configDir)).map((w) => w.name),
+        assistants: () => new AssistantStore(openFolder!).list().map((a) => a.name),
+        hasRemote: () => !!here?.remote.read(),
+      },
     messengers,
     messengerConnected: () => offerMain(),
     askAssistant: (name, question) => askNamed(workspaceDir(), name, question),
@@ -539,9 +546,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
         ask: async (name, question) => (await askNamed(openFolder, name, { text: question }, undefined, false)).text,
         post: async (text) => {
           const place = here?.remote.read();
-          if (place) await (await messengers[place.on].api()).post(place.channel, text);
+          if (!place) throw new Error('there is no remote chat');
+          await (await messengers[place.on].api()).post(place.channel, text);
         },
-        tell: (text) => void vscode.window.showInformationMessage(text),
+        tell: (text) => {
+          const open = 'Open Schedules';
+          void vscode.window.showInformationMessage(text, open).then((picked) => picked === open && hub.open('schedules'));
+        },
+        changed: () => hub.changed('schedules'),
       })
     : undefined;
   const scheduling = setInterval(() => void scheduler?.tick().catch((err: unknown) => output.appendLine(`Schedules: ${errMessage(err)}`)), 60_000);
@@ -770,15 +782,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
       if (!openFolder) return void vscode.window.showInformationMessage('Open a folder first: the main chat app belongs to a project.');
       if (await chooseMainChat(workspaceMemory, messengers, here?.remote)) hub.changed('workflows');
     }),
-    vscode.commands.registerCommand('antiphon.schedules', async () => {
-      if (!scheduler) return void vscode.window.showInformationMessage('Open a folder first: schedules belong to a project.');
-      await manageSchedules(scheduler, {
-        enabled: schedulesOn,
-        turnOn: () => vscode.workspace.getConfiguration('antiphon').update('schedules', true, vscode.ConfigurationTarget.Global),
-        workflows: () => listWorkflows(openFolder!, voiceConfigDir(readConfig().configDir)).map((w) => w.name),
-        assistants: () => new AssistantStore(openFolder!).list().map((a) => a.name),
-      });
-    }),
+    vscode.commands.registerCommand('antiphon.schedules', () => hub.open('schedules')),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('antiphon')) hub.changed('preferences');
       if (e.affectsConfiguration('antiphon.shareEditor')) share.refresh();

@@ -1,0 +1,21 @@
+/* The Schedules page: the switch of the scheduler above the list and the form. */
+.page-schedules { display: flex; flex-direction: column; overflow: hidden; }
+.page-schedules > .split { flex: 1; min-height: 0; }
+.scheduler { flex: none; padding: 10px 20px; border-bottom: 1px solid var(--line); }
+.scheduleForm { display: grid; gap: 14px; }
+.scheduleForm .field { margin: 0; }
+.choices { display: grid; gap: 6px; }
+.choice { color: var(--vscode-foreground); border-color: var(--line); background: transparent; }
+.choice:hover { background: var(--vscode-list-hoverBackground); }
+.choice[aria-pressed="true"] { border-color: var(--vscode-focusBorder); color: var(--vscode-list-activeSelectionForeground); background: var(--vscode-list-activeSelectionBackground); }
+.whenFields { display: grid; gap: 10px; }
+.days { display: flex; flex-wrap: wrap; gap: 6px; }
+.days .choice { min-width: 46px; }
+.whenFields :is(input, select) { width: auto; min-width: 120px; justify-self: start; }
+:is(.vscode-dark, .vscode-high-contrast:not(.vscode-high-contrast-light)) input[type="time"] { color-scheme: dark; }
+.remote { display: grid; justify-items: start; gap: 4px; }
+.remote > button { margin-left: 21px; font-size: 0.9em; }
+.plan { padding: 8px 12px; border-left: 3px solid var(--vscode-focusBorder); background: var(--vscode-editorWidget-background); }
+.lastTime { display: grid; gap: 4px; padding-top: 14px; border-top: 1px solid var(--line); }
+.lastTime .words { overflow-wrap: anywhere; white-space: pre-wrap; }
+@media (max-width: 860px) { .scheduler { padding: 10px 12px; } }

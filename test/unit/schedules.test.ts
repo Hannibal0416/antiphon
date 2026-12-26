@@ -4,8 +4,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { Claims } from '../../src/live/mail';
-import { Scheduler, summaryOf, type SchedulerHost } from '../../src/schedules/scheduler';
-import { checkWhen, dayOf, describe, dueNow, nextTime, timesBetween } from '../../src/schedules/times';
+import { Scheduler, type SchedulerHost } from '../../src/schedules/scheduler';
+import { checkWhen, dayOf, describe, dueNow, nextTime, summaryOf, timesBetween } from '../../src/schedules/times';
 
 /** In the Mac's own time, as the schedules are. */
 const at = (y: number, mo: number, d: number, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime();
@@ -49,25 +49,23 @@ function scheduler(t: TestContext, o: { enabled?: boolean; now?: number } = {}) 
   const kept: Record<string, unknown> = {};
   const w = { now: o.now ?? at(2026, 12, 26, 7), enabled: o.enabled ?? true, started: [] as string[], asked: [] as string[], posts: [] as string[], tells: [] as string[], fail: undefined as Error | undefined };
   const claims = new Claims(path.join(dir, 'claims'));
-  const make = (): Scheduler => {
-    const host: SchedulerHost = {
-      enabled: () => w.enabled,
-      memory: { recall: <T>(k: string) => kept[k] as T, remember: (k, v) => void (kept[k] = v) },
-      folder: '/p/antiphon',
-      dir: path.join(dir, 'schedules'),
-      claim: (key) => claims.claim(key, 'test'),
-      startWorkflow: async (wf, req) => {
-        if (w.fail) throw w.fail;
-        w.started.push(`/${wf} ${req}`);
-      },
-      ask: async (name, q) => (w.asked.push(`${name}: ${q}`), 'Two runs wait for you.'),
-      post: async (text) => void w.posts.push(text),
-      tell: (text) => void w.tells.push(text),
-      now: () => w.now,
-    };
-    return new Scheduler(host);
+  const host: SchedulerHost = {
+    enabled: () => w.enabled,
+    memory: { recall: <T>(k: string) => kept[k] as T, remember: (k, v) => void (kept[k] = v) },
+    folder: '/p/antiphon',
+    dir: path.join(dir, 'schedules'),
+    claim: (key) => claims.claim(key, 'test'),
+    startWorkflow: async (wf, req) => {
+      if (w.fail) throw w.fail;
+      w.started.push(`/${wf} ${req}`);
+    },
+    ask: async (name, q) => (w.asked.push(`${name}: ${q}`), 'Two runs wait for you.'),
+    post: async (text) => void w.posts.push(text),
+    tell: (text) => void w.tells.push(text),
+    now: () => w.now,
   };
-  return { w, s: make(), make, kept };
+  const make = () => new Scheduler(host);
+  return { w, s: make(), make, host };
 }
 
 test('scheduler: off until the user turns it on, and then a due time starts the workflow once', async (t) => {
@@ -143,4 +141,40 @@ test('review: “run now” in two windows at the moment it is due can’t pass 
   w.now = at(2026, 12, 26, 7, 31);
   await Promise.all([s.tick(), other.runNow(r.id), s.runNow(r.id)]);
   assert.equal(w.started.length, 1);
+});
+
+test('scheduler: a new time, or being turned on again, counts from now, so nothing runs at once for a time that is over', async (t) => {
+  const { w, s } = scheduler(t);
+  const what = { kind: 'workflow' as const, workflow: 'look', request: 'x' };
+  const a = s.save({ name: 'A', when: { kind: 'daily', at: '20:00' }, what });
+  const b = s.save({ name: 'B', when: { kind: 'daily', at: '08:30' }, what, on: false });
+  w.now = at(2026, 12, 26, 9);
+  s.save({ ...a, when: { kind: 'daily', at: '08:00' } });
+  s.save({ ...b, on: true });
+  await s.tick();
+  assert.deepEqual(w.started, []);
+  assert.deepEqual(s.list().map((x) => x.name), ['A', 'B'], 'and they stay in their order');
+  s.save({ ...s.list()[0], name: 'A2' });
+  w.now = at(2026, 12, 27, 8, 31);
+  await s.tick();
+  assert.equal(w.started.length, 2, 'both run the next day');
+});
+
+test('scheduler: a whole answer is kept for the page, and you are told if the remote chat can’t be reached', async (t) => {
+  const { w, s, host } = scheduler(t);
+  const r = s.save({ name: 'Report', when: { kind: 'daily', at: '08:00' }, what: { kind: 'assistant', name: 'admin', question: 'news?' }, toRemote: true });
+  host.post = async () => Promise.reject(new Error('there is no remote chat'));
+  await s.runNow(r.id);
+  assert.deepEqual([s.ran(r.id).result, s.ran(r.id).at], ['Report, admin answers:\n\nTwo runs wait for you.', w.now]);
+  assert.deepEqual(w.tells, ['Report: admin has answered. Read it on the Schedules page.']);
+});
+
+test('scheduler: a daily limit that makes no sense is refused', (t) => {
+  const { s } = scheduler(t);
+  for (const cap of [0, 25, 1.5]) assert.throws(() => s.save({ name: 'A', when: { kind: 'daily', at: '08:00' }, what: { kind: 'workflow', workflow: 'x', request: 'y' }, cap }), /1 to 24 runs a day/);
+});
+
+test('times: the usual days of the week read shortly', () => {
+  assert.equal(describe({ kind: 'weekdays', days: [5, 4, 3, 2, 1], at: '09:00' }), 'Monday to Friday at 09:00');
+  assert.equal(describe({ kind: 'weekdays', days: [0, 1, 2, 3, 4, 5, 6], at: '09:00' }), 'every day at 09:00');
 });

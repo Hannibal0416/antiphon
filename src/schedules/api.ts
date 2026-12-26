@@ -1,4 +1,4 @@
-// Plain data, so that a page could show it too.
+// The page needs this too, so it must not import anything from Node.
 
 /** When it runs. A plain choice, no cron syntax. `at` is "HH:MM" in the Mac's own time. */
 export type When = { kind: 'daily'; at: string } | { kind: 'weekdays'; days: number[]; at: string } | { kind: 'hours'; every: number };
@@ -17,7 +17,7 @@ export interface Schedule {
   cap: number;
   /** Paused ones stay, but don't run. */
   on: boolean;
-  /** For "every N hours", the times count from here (ms). */
+  /** Times before this (ms) are never due, and "every N hours" counts from here: when it was made, got another time, or was turned on again. */
   created: number;
 }
 
@@ -30,11 +30,39 @@ export interface Ran {
   count?: number;
   /** A time that was missed for longer than the grace period. */
   skipped?: number;
-  /** What came of the last one. */
+  /** What came of the last one, with the whole answer of an assistant, and when that was. */
   result?: string;
+  at?: number;
 }
 
 /** A time missed while VS Code was closed runs once at the next start within this long. */
 export const GRACE_MS = 2 * 60 * 60_000;
 export const DEFAULT_CAP = 3;
+export const MAX_CAP = 24;
 export const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/** What the user can choose on the page. */
+export type ScheduleSettings = Pick<Schedule, 'name' | 'when' | 'what' | 'toRemote' | 'cap' | 'on'>;
+export type ListedSchedule = Schedule & { ran: Ran };
+export interface SchedulesView {
+  /** The switch under Preferences. */
+  enabled: boolean;
+  schedules: ListedSchedule[];
+  /** What a schedule can start or ask. */
+  workflows: string[];
+  assistants: string[];
+  /** Without a remote chat, nothing can be posted there. */
+  hasRemote: boolean;
+}
+
+export interface SchedulesApi {
+  /** Undefined without an open folder. */
+  'schedules.read'(): SchedulesView | undefined;
+  /** A new one without an id. Returns its id. */
+  'schedules.save'(p: { id?: string; settings: ScheduleSettings }): string;
+  'schedules.delete'(p: { id: string }): void;
+  /** Returns when it is done, which for an assistant can take minutes. What came of it is in the list then. */
+  'schedules.runNow'(p: { id: string }): void;
+  /** Asks in VS Code for the remote chat. */
+  'schedules.chooseRemote'(): void;
+}

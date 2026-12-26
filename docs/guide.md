@@ -214,10 +214,10 @@ The gear in the upper right corner opens the settings page. The menu on its left
 |---|---|
 | **Home** | What is connected, what works now, and what waits for you |
 | **Team** | Sub-agents, Assistants, Workflows |
-| **Work** | Runs, Inbox, Board |
+| **Work** | Runs, Inbox, Board, Schedules |
 | **Tools** | Skills, Commands, Hooks |
 | **Connections** | Connectors, Accounts, Sharing |
-| **Preferences** | Look, agent, permissions and voice |
+| **Preferences** | Look, agent, permissions, the scheduler and voice |
 
 Most pages work the same way: choose something on the left, see and change it on the right. What you need less often, such as deleting, is under **More**. A number in the menu says how much works now or waits for you.
 
@@ -441,12 +441,12 @@ A question that the chat asks while you use it from there comes to the remote ch
 
 ## Schedules
 
-<a id="schedules"></a>The scheduler is off until you turn on **Run schedules** under **Preferences**, **Background work**. Nothing else depends on it. Then run **Antiphon: Schedules** from the command palette to make one: it either starts a workflow with a request you give it, in the background in a copy of the project of its own, or asks an assistant a question. It runs every day at a time, on some days of the week, or every few hours, on this Mac's clock. Its result can also go to the [remote chat](#remote-chat).
+<a id="schedules"></a>The scheduler is off until you turn on **Run schedules**, under **Preferences**, **Scheduler**, or at the top of the **Schedules** page. Nothing else depends on it. On that page, press **New schedule** to make one: it either starts a workflow with a request you give it, in the background in a copy of the project of its own, or asks an assistant a question. It runs every day at a time, on some days of the week, or every few hours, on this Mac's clock. Its result can also go to the [remote chat](#remote-chat).
 
 - VS Code has to be open and the Mac awake. A time missed while it was closed runs once when VS Code opens the project again within 2 hours, and is skipped after that. Several missed times run once.
-- Each schedule runs at most 3 times a day, so a mistake stays cheap. **Run now** counts too, also from another window. Each run uses your limits like any other work.
+- Each schedule runs at most 3 times a day, so a mistake stays cheap. Change that under **At most**, up to 24. **Run now** counts too, also from another window. Each run uses your limits like any other work.
 - Two windows of the same project, also in two installs of VS Code, start a time only once.
-- The same command lists them with what came of each the last time, and runs, pauses or deletes one. Schedules are kept for this project in VS Code, not in a file of the project.
+- The page lists them with what came of each the last time, also the whole answer of an assistant, and changes, runs, pauses or deletes one. **Antiphon: Open Schedules** in the command palette opens it too. A schedule that gets another time, or is turned on again, counts from then, so it doesn't run at once for a time that is over. Schedules are kept for this project in VS Code, not in a file of the project.
 
 ## Sharing your screen
 

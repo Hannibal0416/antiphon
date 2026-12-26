@@ -12,12 +12,13 @@ import { inboxHandlers } from '../inbox/handlers';
 import { messengersHandlers } from '../messengers/handlers';
 import { preferencesHandlers } from '../preferences/handlers';
 import { runsHandlers } from '../runs/handlers';
+import { schedulesHandlers } from '../schedules/handlers';
 import { workflowsHandlers } from '../workflows/handlers';
 import type { HubContext } from './context';
 import { hubHtml } from './html';
 import type { Api, Handlers, HubEvent, HubRequest, TabId, Topic } from './messages';
 
-const STYLES = ['hub', 'agents', 'skills', 'hooks', 'copies', 'workflows', 'runs', 'inbox', 'assistants', 'board', 'accounts'];
+const STYLES = ['hub', 'agents', 'skills', 'hooks', 'copies', 'workflows', 'runs', 'inbox', 'assistants', 'board', 'accounts', 'schedules'];
 
 /** The settings: one page with a menu for everything that is not the conversation. Opens as an editor tab. */
 export class Hub implements vscode.Disposable {
@@ -41,6 +42,7 @@ export class Hub implements vscode.Disposable {
       ...boardHandlers(ctx),
       ...accountsHandlers(ctx, agents, runInTerminal),
       ...preferencesHandlers(),
+      ...schedulesHandlers(ctx),
       'hub.openFile': ({ path }) => openFile(path, ctx.cwd()),
       'hub.openInBrowser': ({ path }) => openInBrowser(path, ctx.cwd()),
       'hub.openUrl': async ({ url }) => {

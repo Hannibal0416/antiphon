@@ -3,11 +3,13 @@ import * as path from 'node:path';
 import { readJson, writeJson } from '../live/files';
 import type { LiveSchedule } from '../live/registry';
 import { errMessage } from '../util';
-import { DEFAULT_CAP, GRACE_MS, type Ran, type Schedule, type What, type When } from './api';
-import { checkWhen, dayOf, describe, dueNow, nextTime } from './times';
+import { DEFAULT_CAP, GRACE_MS, MAX_CAP, type Ran, type Schedule, type What } from './api';
+import { checkWhen, dayOf, dueNow, nextTime } from './times';
 
 /** Kept per project in VS Code's storage of the workspace, like the places where workflows ask, as they start work in the user's name. */
 export const SCHEDULES = 'schedules.list';
+/** An answer is kept for the page, but the file is read every minute. */
+const MAX_RESULT = 20_000;
 
 interface Memory {
   recall<T>(key: string): T | undefined;
@@ -26,10 +28,12 @@ export interface SchedulerHost {
   /** In the background, in a copy of its own, as connectors start workflows: it can't change your files while you work. */
   startWorkflow(workflow: string, request: string): Promise<void>;
   ask(name: string, question: string): Promise<string>;
-  /** Posts to the remote chat, if there is one. */
+  /** Posts to the remote chat. Rejects if there is none. */
   post(text: string): Promise<void>;
   /** A notification in VS Code. */
   tell(text: string): void;
+  /** The list, or what came of one, changed. */
+  changed?(): void;
   now?(): number;
   grace?(): number;
 }
@@ -50,18 +54,22 @@ export class Scheduler {
 
   /** A new one, or one that changed. Throws if it can't run. */
   save(s: Omit<Schedule, 'id' | 'created' | 'cap' | 'on' | 'toRemote'> & Partial<Schedule>): Schedule {
-    const problem = checkWhen(s.when) ?? checkWhat(s.what) ?? (!s.name.trim() ? 'a name' : undefined);
+    const problem = checkWhen(s.when) ?? checkWhat(s.what) ?? (!s.name.trim() ? 'a name' : undefined) ?? (s.cap === undefined ? undefined : checkCap(s.cap));
     if (problem) throw new Error(`a schedule needs ${problem}`);
     const all = this.list();
     const before = s.id ? all.find((x) => x.id === s.id) : undefined;
     if (all.some((x) => x.id !== s.id && x.name.toLowerCase() === s.name.trim().toLowerCase())) throw new Error(`there is a schedule named ${s.name} already`);
     const next: Schedule = { toRemote: false, cap: DEFAULT_CAP, on: true, ...before, ...s, name: s.name.trim(), id: before?.id ?? randomUUID(), created: before?.created ?? this.now() };
-    this.host.memory.remember(SCHEDULES, [...all.filter((x) => x.id !== next.id), next]);
+    // Otherwise one that is moved to an hour ago, or turned on again, would run at once, as if that time had been missed.
+    if (before && ((next.on && !before.on) || JSON.stringify(next.when) !== JSON.stringify(before.when))) next.created = this.now();
+    this.host.memory.remember(SCHEDULES, before ? all.map((x) => (x.id === next.id ? next : x)) : [...all, next]);
+    this.host.changed?.();
     return next;
   }
 
   delete(id: string): void {
     this.host.memory.remember(SCHEDULES, this.list().filter((x) => x.id !== id));
+    this.host.changed?.();
   }
 
   /** For the live registry, so that the remote chat can list them. */
@@ -85,7 +93,7 @@ export class Scheduler {
       for (const s of this.list()) {
         if (!s.on) continue;
         const last = this.ran(s.id);
-        const { run, skipped } = dueNow(s, Math.max(last.due ?? 0, last.skipped ?? 0) || undefined, now, this.host.grace?.() ?? GRACE_MS);
+        const { run, skipped } = dueNow(s, Math.max(last.due ?? 0, last.skipped ?? 0, s.created), now, this.host.grace?.() ?? GRACE_MS);
         if (skipped !== undefined && this.host.claim(`${this.key()}-${s.id}-${skipped}-skip`)) this.record(s.id, { skipped, result: 'A time was missed while VS Code was closed or the Mac slept.' });
         if (run === undefined || !this.host.claim(`${this.key()}-${s.id}-${run}`)) continue;
         await this.fire(s, run);
@@ -116,25 +124,29 @@ export class Scheduler {
     }
     this.record(s.id, { ...(due !== undefined && { due }), day: today, count: place });
     let text: string;
+    let short: string | undefined;
     try {
       if (s.what.kind === 'workflow') {
         await this.host.startWorkflow(s.what.workflow, s.what.request);
         text = `${s.name} started /${s.what.workflow} in the background: ${s.what.request}. Its result will be on the Runs page.`;
       } else {
         text = `${s.name}, ${s.what.name} answers:\n\n${await this.host.ask(s.what.name, s.what.question)}`;
+        short = `${s.name}: ${s.what.name} has answered. Read it on the Schedules page.`;
       }
     } catch (err) {
       text = `${s.name} could not run: ${errMessage(err)}`;
     }
-    this.record(s.id, { result: text.split('\n')[0] });
-    if (s.toRemote) await this.host.post(text).catch(() => {});
-    else this.host.tell(text.split('\n')[0]);
+    this.record(s.id, { result: text.slice(0, MAX_RESULT) });
+    const tell = () => this.host.tell(short ?? text.split('\n')[0]);
+    if (s.toRemote) await this.host.post(text).catch(tell);
+    else tell();
     return text;
   }
 
   private record(id: string, change: Ran): void {
     const all = this.ranAll();
-    writeJson(this.file(), { ...all, [id]: { ...all[id], ...change } });
+    writeJson(this.file(), { ...all, [id]: { ...all[id], ...change, ...(change.result !== undefined && { at: this.now() }) } });
+    this.host.changed?.();
   }
 
   private ranAll(): Record<string, Ran> {
@@ -160,15 +172,9 @@ function checkWhat(w: What): string | undefined {
   return /^[\w.-]+$/.test(w.name) && w.question.trim() ? undefined : 'an assistant and a question';
 }
 
+const checkCap = (n: number) => (Number.isInteger(n) && n >= 1 && n <= MAX_CAP ? undefined : `1 to ${MAX_CAP} runs a day at most`);
+
 function isSchedule(s: unknown): s is Schedule {
   const x = s as Schedule;
   return !!x && typeof x.id === 'string' && typeof x.name === 'string' && !!x.when && !checkWhen(x.when) && !!x.what && !checkWhat(x.what);
 }
-
-/** One line for a list, such as "Morning report: asks workflow-admin every day at 08:00". */
-export function summaryOf(s: Schedule): string {
-  const what = s.what.kind === 'workflow' ? `starts /${s.what.workflow}` : `asks ${s.what.name}`;
-  return `${what} ${describe(s.when)}${s.on ? '' : ', paused'}${s.toRemote ? ', posts to the remote chat' : ''}`;
-}
-
-export type { When, What };

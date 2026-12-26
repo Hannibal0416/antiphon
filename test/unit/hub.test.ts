@@ -11,7 +11,7 @@ test('opens the page that was asked for, and the menu leads to the others', asyn
   assert.deepEqual(p.all('.menuGroup').map((g) => [g.querySelector('h2')?.textContent ?? '', ...[...g.querySelectorAll('.menuItem')].map((x: any) => x.textContent)]), [
     ['', 'Home'],
     ['Team', 'Sub-agents', 'Assistants', 'Workflows'],
-    ['Work', 'Runs', 'Inbox', 'Board'],
+    ['Work', 'Runs', 'Inbox', 'Board', 'Schedules'],
     ['Tools', 'Skills', 'Commands', 'Hooks'],
     ['Connections', 'Connectors', 'Accounts', 'Sharing'],
     ['', 'Preferences'],
