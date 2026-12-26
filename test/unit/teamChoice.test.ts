@@ -5,6 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import { claude } from '../../src/agents/claude/claude';
+import { compactOptions } from '../../src/agents/claude/claudeSession';
 import { copilot } from '../../src/agents/copilot/copilot';
 import { stripEditorNotes } from '../../src/editor/editorContext';
 import type { Run } from '../../src/runs/api';
@@ -146,6 +147,109 @@ test('the session starts with the limit of the team, and again when it is anothe
   assert.equal(started.length, before, 'others have no such limit');
 });
 
+/** A chat whose sessions are noted, with the workflow `look` (the usual limit, 150k) saved in a project of its own. */
+function limitedChat(t: { after: (f: () => void) => void }) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'team-')));
+  t.after(() => fs.rmSync(root, { recursive: true }));
+  const places = { cwd: root, configDir: path.join(root, 'config') };
+  saveWorkflow(places, { source: 'project', workflow: { ...emptyWorkflow(), name: 'look', description: 'Looks', steps: [{ id: 's', kind: 'agents', title: 'Search', instructions: '', members: [newMember('Explore')] }] } });
+  const choice = new TeamChoice({ cwd: () => root, configDir: () => places.configDir, recall: () => 'auto', remember: () => {} });
+  const c = chat();
+  const inside = c.conversation as any;
+  const started: { compactAt?: number; resume?: string; afterCompact?: () => string | undefined }[] = [];
+  const session = { ...inside.session, used: true, closeAndWait: async () => {} };
+  inside.session = session;
+  inside.agents = { claude: { ...claude, session: (o: object) => (started.push(o), Object.assign(new EventEmitter(), session, { start: async () => {}, contextUsage: async () => undefined, supportedModels: async () => [], supportedCommands: async () => [] })) } };
+  const saved: Run[] = [];
+  c.conversation.saveRun = (r) => saved.push(r);
+  c.conversation.workflow = (name) => choice.command(name);
+  c.conversation.findTeam = (name) => choice.find(name);
+  const agent = (id: string, status: string) => inside.showTasks(inside.session, [{ id, kind: 'agent', title: 'x', agentType: 'Explore', status, startedAt: 1, steps: [] }]);
+  return {
+    ...c, inside, choice, started, saved, agent,
+    /** The limit the session was last started with; none = the user's own Claude Code setting. */
+    limit: () => (started.length ? started.at(-1)!.compactAt : undefined),
+    finish(id: string) {
+      agent(id, 'completed');
+      inside.tracker.turnEnded(false);
+      assert.equal(saved.at(-1)!.state, 'done');
+    },
+  };
+}
+
+test("a workflow's limit counts only for its work: the regular chat keeps the user's own", async (t) => {
+  const c = limitedChat(t);
+
+  // Its slash command, in the regular chat.
+  await c.conversation.sendText('/look find dogs');
+  assert.equal(c.limit(), 150_000, 'the workflow runs with its own limit');
+  c.agent('a', 'running');
+  c.finish('a');
+  await c.say();
+  assert.deepEqual([c.limit(), c.started.at(-1)!.resume], [undefined, 'x'], "then the same conversation goes on with the user's own limit");
+  assert.equal(c.inside.tracker.workflow, undefined, 'and the next message is not more work of that workflow');
+  await c.say();
+  assert.equal(c.limit(), undefined, 'and keeps it');
+
+  // With Auto chosen, as the menu gives it.
+  c.use(c.choice.current);
+  assert.equal(c.choice.current!.auto, true);
+  const before = c.started.length;
+  await c.say();
+  assert.deepEqual([c.started.length, c.limit()], [before, undefined], 'Auto alone is still the regular chat');
+  c.conversation.useOnce({ workflow: 'look', request: 'Find cats' });
+  c.agent('b', 'running');
+  c.agent('b', 'early');
+  await c.say();
+  assert.equal(c.limit(), 150_000, 'the workflow that was found has its limit');
+  c.finish('b');
+  await c.say();
+  assert.equal(c.limit(), undefined, "and once it is done, the user's own counts again");
+
+  // What Claude Code is given for each of them: only the workflow's sessions get a setting, and only on its command line,
+  // which no settings file of the user's holds.
+  assert.deepEqual(c.started.map((o) => compactOptions(o.compactAt)), [
+    { settings: { autoCompactWindow: 150_000 }, settingsDelivery: 'argv' },
+    {},
+    { settings: { autoCompactWindow: 150_000 }, settingsDelivery: 'argv' },
+    {},
+  ]);
+});
+
+test('a run that ended earlier and is saved late leaves the limit of the next workflow alone', async (t) => {
+  const c = limitedChat(t);
+  await c.conversation.sendText('/look find dogs');
+  c.agent('a', 'running');
+  c.finish('a');
+  const old = c.saved.at(-1)!;
+  await c.conversation.sendText('/look find cats');
+  assert.equal(c.limit(), 150_000);
+  // Such as the files that were found after it ended.
+  c.inside.tracker.host.save({ ...old, files: [{ path: 'a.ts', made: true }] }, 'done');
+  await c.say();
+  assert.equal(c.limit(), 150_000, 'the new one keeps its limit');
+  c.inside.tracker.host.save({ ...old, id: 'other', workflow: '/other', state: 'done' }, 'working');
+  await c.say();
+  assert.equal(c.limit(), 150_000, "and so it does when another workflow's run is done");
+});
+
+test('the work is done in the middle of a turn: its limit counts until the turn and its agents are done', async (t) => {
+  const c = limitedChat(t);
+  await c.conversation.sendText('/look find dogs');
+  c.agent('a', 'running');
+  c.inside.session.busy = true;
+  c.inside.tracker.finishCard('Found them');
+  assert.equal(c.saved.at(-1)!.state, 'done');
+  assert.equal(c.inside.helpers.host.compactAt(), 150_000, 'for helpers it starts in that turn');
+  assert.match(c.started.at(-1)!.afterCompact!()!, /just summarized/, 'and after a summary in that turn');
+  c.inside.session.busy = false;
+  await c.say();
+  assert.equal(c.limit(), 150_000, 'not while an agent still works');
+  c.agent('a', 'completed');
+  await c.say();
+  assert.equal(c.limit(), undefined, 'then the regular chat');
+});
+
 test('Auto offers what there is, and names ready-made workflows the user has not added', (t) => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'team-')));
   t.after(() => fs.rmSync(root, { recursive: true }));
@@ -155,7 +259,7 @@ test('Auto offers what there is, and names ready-made workflows the user has not
   assert.deepEqual([choice.state.active, choice.current], [undefined, undefined]);
   saveWorkflow({ cwd: root, configDir: path.join(root, 'config') }, { source: 'project', workflow: { ...emptyWorkflow(), name: 'look', description: 'Looks\naround', steps: [{ id: 's', kind: 'agents', title: 'Search', instructions: '', members: [newMember('Explore')] }] } });
   const { brief, auto, track, compactAt } = choice.current!;
-  assert.deepEqual([choice.state.active, auto, track, compactAt, choice.command('look')!.compactAt], ['auto', true, undefined, 150_000, 150_000]);
+  assert.deepEqual([choice.state.active, auto, track, compactAt, choice.command('look')!.compactAt], ['auto', true, undefined, undefined, 150_000], 'Auto itself keeps the user\'s own limit');
   assert.match(brief, /- `look`: Looks around \(Search\)[\s\S]*not added[\s\S]*- `fix-bug`: Fixes a bug \(Find → Fix\)/);
   assert.doesNotMatch(brief, /Mine already|antiphon-start/);
   assert.match(choice.find('/Look')!.brief, /You are the team lead/);

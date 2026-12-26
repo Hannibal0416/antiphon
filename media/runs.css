@@ -45,3 +45,18 @@
 .reportTrack { display: block; height: 8px; }
 .reportBar { display: block; min-width: 2px; height: 100%; border-radius: 0 4px 4px 0; background: var(--vscode-charts-blue, #4493f8); }
 .reportNext { margin: 0; padding-left: 20px; }
+.reportTimeline { display: grid; gap: 8px; padding: 10px 12px; }
+.reportTimeline p { margin: 0; }
+.reportPhases { display: flex; height: 10px; overflow: hidden; border-radius: 5px; background: var(--vscode-panel-border); }
+.reportPhases span { min-width: 2px; }
+.reportLegend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; font-size: 0.95em; }
+.reportLegend li { display: flex; align-items: center; gap: 6px; }
+.reportLegend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+:is(.reportPhases span, .reportLegend i).lead { background: var(--vscode-charts-purple, #a371f7); }
+:is(.reportPhases span, .reportLegend i).p0 { background: var(--vscode-charts-blue, #4493f8); }
+:is(.reportPhases span, .reportLegend i).p1 { background: var(--vscode-charts-green, #3fb950); }
+:is(.reportPhases span, .reportLegend i).p2 { background: var(--vscode-charts-orange, #db6d28); }
+:is(.reportPhases span, .reportLegend i).p3 { background: var(--vscode-charts-yellow, #d29922); }
+:is(.reportPhases span, .reportLegend i).wait { background: var(--vscode-descriptionForeground); }
+.runPart h4 { margin: 12px 0 6px; font-weight: 600; }
+:is(.reportPhases span, .reportLegend i).paused { background: repeating-linear-gradient(45deg, var(--vscode-descriptionForeground) 0 3px, transparent 3px 6px); }

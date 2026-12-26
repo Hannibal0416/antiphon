@@ -113,8 +113,10 @@ export class Conversation extends EventEmitter {
     folder: () => this.boardFolder() ?? this.cwd,
     info: (text) => this.emit('info', text),
     lead: () => ({ agent: this.agent.id as AgentId, session: this.currentSessionId, ...(this.cwd !== this.boardFolder() && { cwd: this.cwd }) }),
-    save: (run) => {
-      if (run.state === 'done' || run.state === 'aborted') this.found = undefined;
+    save: (run, was) => {
+      // Only when its work ends: a late save of a run that ended earlier must not touch the work started since.
+      const ours = (this.started?.lead ?? this.found)?.track?.name;
+      if ((run.state === 'done' || run.state === 'aborted') && run.state !== was && (!ours || ours === run.workflow)) this.workOver = true;
       try {
         this.saveRun(run);
       } catch (err) {
@@ -129,8 +131,13 @@ export class Conversation extends EventEmitter {
   private toldAssistants = '';
   /** With Auto: what is led for the request that is worked on. */
   private found: Lead | undefined;
-  /** What was started here by its command or as a run. It counts until another team than `over` is chosen. */
+  /** What was started here by its command or as a run. It counts until its work is over, or another team than `over` is chosen. */
   private started: { lead: Lead | Team; over?: string } | undefined;
+  /**
+   * The work of `started` or `found` is over. Its limit and instructions still count until the turn and its agents are
+   * done, for helpers started late and the summary, and then the chat goes back to the user's own limit.
+   */
+  private workOver = false;
   /** The limit that the session was started with. */
   private compactAt: number | undefined;
   /** Tells Claude, with the next message, that files changed under it. */
@@ -218,7 +225,7 @@ export class Conversation extends EventEmitter {
       role: (ref) => this.role(ref),
       roles: () => this.roles(),
       compactAt: () => this.led()?.compactAt,
-      askPermission: (session, by, request, signal) => this.asks.askPermission(session, { ...request, by }, signal),
+      askPermission: (session, by, request, signal) => this.askPermission(session, { ...request, by }, signal),
       askQuestions: (session, by, questions, signal) => this.askQuestions(session, questions.map((q) => ({ ...q, header: [by, q.header].filter(Boolean).join(': ') })), signal),
       closed: (session) => this.asks.declineAll(session),
       edited: (file, original) => {
@@ -411,6 +418,7 @@ export class Conversation extends EventEmitter {
     if (!found) throw new Error(`there is no workflow named ${workflow}`);
     this.found = found;
     this.started = undefined;
+    this.workOver = false;
     this.tracker.teamFound(found.track, request);
     this.emit('info', `Auto: ${this.agent.name} leads ${found.name} for this request.`);
     return found;
@@ -459,6 +467,7 @@ export class Conversation extends EventEmitter {
   private switchTeamMemory(to?: string): void {
     const from = this.currentSessionId;
     this.found = this.started = undefined;
+    this.workOver = false;
     this.toldAssistants = '';
     if (from) this.toldTeams.set(from, this.toldTeam);
     this.toldTeam = (to && this.toldTeams.get(to)) || '';
@@ -671,6 +680,7 @@ export class Conversation extends EventEmitter {
   private async lead(from: Lead | Team | undefined, text: string, notes: (string | undefined)[], begin: () => void): Promise<void> {
     this.assertIdle();
     this.started = from && { lead: from, over: this.activeTeam()?.brief };
+    this.workOver = false;
     const session = await this.ensureSession();
     begin();
     this.chosen = true;
@@ -1107,7 +1117,10 @@ export class Conversation extends EventEmitter {
       if (local) return void this.emit(local === 'rewind' ? 'openRewind' : local === 'fork' ? 'forkAll' : 'openSessions');
       const [, name, request] = /^\/(\S+)\s*([\s\S]*)$/.exec(text) ?? [];
       const workflow = name && this.agent.can.teams && this.workflow(name);
-      if (workflow) this.started = { lead: workflow, over: this.activeTeam()?.brief }; // first, because the session starts with its limit
+      if (workflow) {
+        this.started = { lead: workflow, over: this.activeTeam()?.brief }; // first, because the session starts with its limit
+        this.workOver = false;
+      }
       const session = await this.ensureSession();
       this.chosen = true;
       if (!session.busy) this.chunker = new SpeechChunker();
@@ -1146,16 +1159,33 @@ export class Conversation extends EventEmitter {
 
   private async askQuestions(session: unknown, questions: Question[], signal: AbortSignal): Promise<Answers | undefined> {
     this.tracker.asked();
-    const answers = await this.asks.askQuestions(session, questions, signal);
-    this.tracker.answered();
-    return answers;
+    try {
+      return await this.asks.askQuestions(session, questions, signal);
+    } finally {
+      this.tracker.answered();
+    }
+  }
+
+  /** Its time counts as waiting for the user. */
+  private async askPermission(...args: Parameters<AskQueue['askPermission']>): ReturnType<AskQueue['askPermission']> {
+    const answered = this.tracker.permissionAsked();
+    try {
+      return await this.asks.askPermission(...args);
+    } finally {
+      answered();
+    }
   }
 
   private ensureSession(): Promise<AgentSession> {
     if (this.disposed) return Promise.reject(new Error('the chat was closed'));
+    const idle = !this.session?.busy && !this.asking.busy && !this.tasks.some((t) => t.status === 'running');
+    if (this.workOver && idle) {
+      this.workOver = false;
+      this.found = this.started = undefined;
+    }
     const compactAt = this.agent.can.compactAt ? this.led()?.compactAt : undefined;
     // Not while something is running: starting again would stop it.
-    if (this.session && (this.setupIsOld || compactAt !== this.compactAt) && !this.session.busy && !this.asking.busy && !this.tasks.some((t) => t.status === 'running')) {
+    if (this.session && (this.setupIsOld || compactAt !== this.compactAt) && idle) {
       this.restarting ??= this.restart().finally(() => (this.restarting = undefined));
     }
     if (this.restarting) return this.restarting.then(() => this.ensureSession());
@@ -1170,7 +1200,7 @@ export class Conversation extends EventEmitter {
       model: this.config.model || undefined,
       effort: this.config.effort,
       permissionMode: this.config.permissionMode,
-      askPermission: (request, signal) => this.asks.askPermission(session, request, signal),
+      askPermission: (request, signal) => this.askPermission(session, request, signal),
       askQuestions: (questions, signal) => this.askQuestions(session, questions, signal),
       board: this.agent.can.tools ? this.tracker : undefined,
       workflows: this.agent.can.tools ? this.workflowTools : undefined,
@@ -1219,6 +1249,7 @@ export class Conversation extends EventEmitter {
       this.toldTeam = '';
       this.toldAssistants = '';
       this.found = this.started = undefined;
+      this.workOver = false;
       this.notifiedMode = undefined;
       this.emit('info', 'Conversation cleared.');
     });
@@ -1244,6 +1275,10 @@ export class Conversation extends EventEmitter {
     });
     session.on('limitWait', (resetsAt) => {
       if (session === this.session) this.tracker.limited(resetsAt);
+    });
+    const fresh = !options.resume;
+    session.on('usage', (totals) => {
+      if (session === this.session) this.tracker.usage(totals, session.sessionId, fresh);
     });
     session.on('turnEnd', ({ error, failure, isReply }) => {
       if (session !== this.session) return;

@@ -6,6 +6,8 @@
 - **All windows on a Mac work together:** VS Code and VS Code Insiders, and every window, see each other's chats, runs and questions. One window reads the Telegram bot for all of them. An id that fits runs in two windows asks for more of it, and a plain message answers the only question that waits in a chat.
 - **Another agent can take over a run:** after a usage limit, or any time a run is stopped, choose another agent next to **Resume**, or reply *continue with codex* to a failure message. It starts from a handover note with the plan, the steps, the reports and the changes so far, for that run only.
 - **Schedules, if you want them:** turn on **Run schedules** under **Preferences**, then **Antiphon: Schedules** starts a workflow or asks an assistant every day, on some weekdays or every few hours, at most 3 times a day.
+- **Time and cost in a run's report:** where the time went (each step, the lead alone, and the wait for your answers), and when Claude leads, the cost, the tokens, how much of the input came from the prompt cache, and a row for each model and agent.
+- **A workflow's summary limit stays with the workflow:** your regular chat, and **Auto** until it picks a workflow, keep your own Claude Code setting, and the chat goes back to it once a workflow is done. Antiphon never changes your settings files.
 
 ## 0.0.2 (beta)
 
