@@ -5,7 +5,7 @@ import type { AgentId } from './agents/common/abilities';
 import type { EffortSetting, MicMode, PermissionSetting, ReplyMode, SessionOnStart } from './types';
 
 /** Each agent has its own models, so each has a setting for them. */
-export const MODEL_SETTING: Record<AgentId, string> = { claude: 'model', copilot: 'copilotModel', codex: 'codexModel', antigravity: 'antigravityModel' };
+export const MODEL_SETTING: Record<AgentId, string> = { claude: 'model', copilot: 'copilotModel', codex: 'codexModel', antigravity: 'antigravityModel', grok: 'grokModel' };
 
 export interface VoiceConfig {
   agent: AgentId;
@@ -26,6 +26,7 @@ export interface VoiceConfig {
   copilotPath: string;
   codexPath: string;
   antigravityPath: string;
+  grokPath: string;
   /** Claude Code config folder (account). Empty = same as the Claude Code extension. */
   configDir: string;
   sessionOnStart: SessionOnStart;
@@ -69,6 +70,7 @@ export function readConfig(chosen?: AgentId): VoiceConfig {
     copilotPath: expandHome(c.get('copilotPath', '')),
     codexPath: expandHome(c.get('codexPath', '')),
     antigravityPath: expandHome(c.get('antigravityPath', '')),
+    grokPath: expandHome(c.get('grokPath', '')),
     configDir: expandHome(c.get('configDir', '').trim()),
     sessionOnStart: c.get<SessionOnStart>('sessionOnStart', 'ask'),
     replyMode: c.get<ReplyMode>('replyMode', 'voice'),

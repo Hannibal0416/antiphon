@@ -17,7 +17,18 @@ export interface ConfigOption {
 
 export type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
 
-export type ToolContent = { type: 'content'; content: { type: string; text?: string } } | { type: 'diff'; path: string; oldText?: string | null; newText: string } | { type: 'terminal' };
+/** Where an edit was made, from agents that say it. */
+export interface Place {
+  old_string?: string | null;
+  new_string: string;
+  /** Counted from 1, in the file after the edit. */
+  new_line?: number;
+  /** What comes before it in the same line. */
+  line_prefix?: string;
+}
+
+export type ToolContent =
+  { type: 'content'; content: { type: string; text?: string } } | { type: 'diff'; path: string; oldText?: string | null; newText: string; _meta?: { details?: Place[] } | null } | { type: 'terminal' };
 
 export interface ToolInfo {
   toolCallId: string;
@@ -33,11 +44,14 @@ export interface ToolInfo {
   rawOutput?: { content?: unknown; message?: unknown; detailedContent?: unknown };
   content?: ToolContent[];
   locations?: { path: string }[];
+  _meta?: { 'x.ai/requestingSessionId'?: string } | null;
 }
 
 export interface UpdateMeta {
   'github.com/copilot'?: { agentId?: string };
   terminal_output_delta?: { data?: string };
+  /** How much of the context is in use, from agents that say it with everything they send. */
+  totalTokens?: number;
 }
 
 /** News about a subagent that has a session of its own. */
@@ -50,13 +64,22 @@ export interface ChildUpdate {
 }
 
 export type Update = { _meta?: UpdateMeta | null } & (
-  | { sessionUpdate: 'user_message_chunk' | 'agent_message_chunk'; content: { type: string; text?: string }; messageId?: string }
+  | { sessionUpdate: 'user_message_chunk' | 'agent_message_chunk' | 'agent_thought_chunk'; content: { type: string; text?: string }; messageId?: string }
   | ({ sessionUpdate: 'tool_call' | 'tool_call_update' } & ToolInfo)
   | { sessionUpdate: 'available_commands_update'; availableCommands: { name: string; description: string; input?: { hint?: string } | null }[] }
   | { sessionUpdate: 'config_option_update'; configOptions: ConfigOption[] }
   | { sessionUpdate: 'usage_update'; used: number; size: number }
+  | { sessionUpdate: 'current_mode_update'; currentModeId: string }
   | ({ sessionUpdate: 'subagent_update' } & ChildUpdate)
 );
+
+/** What an agent answers when a conversation is opened. */
+export interface Opened {
+  sessionId?: string;
+  configOptions?: ConfigOption[];
+  /** Only some agents say here how much context their models have. */
+  models?: { availableModels?: { modelId: string; _meta?: { totalContextTokens?: number } | null }[] };
+}
 
 export interface PermissionParams {
   sessionId?: string;

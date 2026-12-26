@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Antiphon is a VS Code extension (macOS, Apple silicon only) for talking to coding agents (Claude, Copilot, Codex, Antigravity) by voice or text. Speech-to-text uses whisper.cpp and sox, text-to-speech uses macOS voices. `docs/guide.md` documents user-facing features and `docs/development.md` the setup, so read them before changing behavior. `docs/workflow-format.md` describes the workflow file format.
+Antiphon is a VS Code extension (macOS, Apple silicon only) for talking to coding agents (Claude, Copilot, Codex, Antigravity, Grok) by voice or text. Speech-to-text uses whisper.cpp and sox, text-to-speech uses macOS voices. `docs/guide.md` documents user-facing features and `docs/development.md` the setup, so read them before changing behavior. `docs/workflow-format.md` describes the workflow file format.
 
 ## Commands
 
@@ -31,7 +31,7 @@ npm run package        # vsce package for darwin-arm64
 ## Architecture
 
 - `src/extension.ts` is the entry point. `src/conversation.ts` runs the listen, transcribe, agent, speak loop. `src/voice/` holds the microphone, STT and TTS, and `native/voice-io.swift` lets the user talk over the agent's speech (barge-in).
-- **Agents** are in `src/agents/<id>/`, registered in `src/agents/index.ts` against the `CodingAgent` interface in `agents/common/agent.ts`. Claude uses the Agent SDK. Copilot, Codex and Antigravity all go through the generic Agent Client Protocol layer in `agents/acp/`. Each agent's folder holds only what is special to it. `src/accounts/` handles installing, signing in and testing. The conversation, voice, panel and board use agents only through `agents/common/` and the list in `agents/index.ts`, never one agent's folder. (`src/workflows/` and `src/library/` do import a few things from those folders.) `test/live/agent.test.ts` runs the same checks against each agent.
+- **Agents** are in `src/agents/<id>/`, registered in `src/agents/index.ts` against the `CodingAgent` interface in `agents/common/agent.ts`. Claude uses the Agent SDK. Copilot, Codex, Antigravity and Grok all go through the generic Agent Client Protocol layer in `agents/acp/`, and what one of them does in its own way is in its `Profile`. Each agent's folder holds only what is special to it. Grok takes over what the settings of Claude Code allow, so `helpers/grok/` is a plugin for its conversations whose hook makes it ask (`grok.ts` says more). `src/accounts/` handles installing, signing in and testing. The conversation, voice, panel and board use agents only through `agents/common/` and the list in `agents/index.ts`, never one agent's folder. (`src/workflows/` and `src/library/` do import a few things from those folders.) `test/live/agent.test.ts` runs the same checks against each agent.
 - The Claude Agent SDK is not bundled. It is in `node_modules` only for F5 and the tests, and `src/agents/claude/sdk.ts` downloads it from npm at runtime, pinned by version and checksum. A test compares these with `package-lock.json`, so update them together when you bump the SDK.
 - Never set `CLAUDE_CONFIG_DIR` on the extension host's own process, which the official Claude Code extension shares. SDK calls on saved conversations that need another config folder go through `helpers/sessions.mjs`, a separate process.
 - The public build (`vscode:prepublish`, `--public`) sets `ANTIPHON_PUBLIC` to true and rejects Claude plans (see `agents/claude/apiKey.ts`). Use `ANTIPHON_OWN=1 npm run package` for a private build.

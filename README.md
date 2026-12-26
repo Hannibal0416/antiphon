@@ -1,6 +1,6 @@
 # Antiphon (beta)
 
-**Talk with your coding agents.** Speak, pause, and Claude, Copilot, Codex or Antigravity answers out loud while it works in your project. Typing works too.
+**Talk with your coding agents.** Speak, pause, and Claude, Copilot, Codex, Antigravity or Grok answers out loud while it works in your project. Typing works too.
 
 > **This is a beta version.** It works, but things can still change or go wrong. Keep your work in git, and look at edits before you use them. Please [report what doesn't work](https://github.com/Hannibal0416/antiphon/issues).
 
@@ -58,6 +58,7 @@ The first time, Antiphon offers to download the speech model (142 MB), and macOS
 | Copilot | The `copilot` program and your GitHub account |
 | Codex | The `codex-acp` program and your OpenAI account. Not tried with a real account yet |
 | Antigravity | The `agy` program and your Google account |
+| Grok | The `grok` program (Grok Build) and your xAI account. Not tried with a real account yet |
 
 ## Switch between agents
 

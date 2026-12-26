@@ -10,6 +10,7 @@ import { antigravity } from '../../src/agents/antigravity/antigravity';
 import { claude } from '../../src/agents/claude/claude';
 import { codex } from '../../src/agents/codex/codex';
 import { copilot } from '../../src/agents/copilot/copilot';
+import { grok } from '../../src/agents/grok/grok';
 import { readConfig, toolEnv, voiceConfigDir } from '../../src/config';
 import type { Picture } from '../../src/screen/screenShare';
 import type { TaskInfo, ToolCall, ToolOutput, ToolResult } from '../../src/types';
@@ -43,6 +44,7 @@ export const AGENTS: { agent: CodingAgent; model: string }[] = [
   ...(copilotReady() ? [{ agent: copilot, model: 'gpt-6-luna' }] : []),
   ...(codexReady() ? [{ agent: codex, model: 'gpt-6-luna' }] : []),
   ...(antigravityReady() ? [{ agent: antigravity, model: 'gemini-4-hydrogen' }] : []),
+  ...(grokReady() ? [{ agent: grok, model: 'grok-4.5' }] : []),
 ];
 
 /** A folder for the conversations of the tests, removed afterwards. */
@@ -55,6 +57,11 @@ function ownFolder(name: string): string {
 /** Codex keeps its sign-in in its folder, so the tests use that one, and leave their conversations there. */
 function codexReady(): boolean {
   return installed('codex-acp') && fs.existsSync(path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'auth.json'));
+}
+
+/** Grok keeps its sign-in in its folder too, unless there is a key. */
+function grokReady(): boolean {
+  return installed('grok') && (!!process.env.XAI_API_KEY || fs.existsSync(path.join(process.env.GROK_HOME || path.join(os.homedir(), '.grok'), 'auth.json')));
 }
 
 /** Its sign-in is in the keychain, so its conversations can go elsewhere. That takes an option, so the tests start it with a script. */

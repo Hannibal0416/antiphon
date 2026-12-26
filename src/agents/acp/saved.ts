@@ -43,6 +43,8 @@ export function acpConversations(profile: Profile): SavedConversations {
           id: s.sessionId,
           title:
             clean(s.title ?? '')
+              // Until it has a title of its own, some give the start of the first message, with our note.
+              .replace(/\s*<(?:voice_conversation|permission_mode)>.*$/s, '')
               .replace(/\s+/g, ' ')
               .slice(0, 120) || 'Untitled conversation',
           folder: s.cwd,
@@ -54,16 +56,21 @@ export function acpConversations(profile: Profile): SavedConversations {
     async history(id, folder, max = 60) {
       const lines: HistoryLine[] = [];
       let last: string | undefined;
+      let calls = 0;
       await ask('session/load', { sessionId: id, cwd: folder, mcpServers: [] }, folder, (u, from) => {
         if (u.sessionUpdate !== 'user_message_chunk' && u.sessionUpdate !== 'agent_message_chunk') {
-          if (u.sessionUpdate === 'tool_call') last = undefined;
+          if (u.sessionUpdate === 'tool_call') {
+            last = undefined;
+            calls++;
+          }
           return;
         }
         if (from !== id || profile.subagents.from(u)) return;
         const role = u.sessionUpdate === 'user_message_chunk' ? 'user' : 'assistant';
         const text = u.content.text ?? '';
-        if (role === 'assistant' && !u.messageId) return; // from the program, not the model
-        const key = role === 'user' ? role : u.messageId;
+        const label = u.messageId ?? (profile.unlabelled ? `after ${calls}` : undefined);
+        if (role === 'assistant' && !label) return; // from the program, not the model
+        const key = role === 'user' ? role : label;
         if (key === last) lines.at(-1)!.text += role === 'user' ? `\n${text}` : text;
         else lines.push({ id: String(lines.length), role, text });
         last = key;

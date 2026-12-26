@@ -24,6 +24,15 @@ export class RpcError extends Error {
   }
 }
 
+/** Some only say what went wrong in the data that comes with an error. */
+export function rpcError({ code, message, data }: { code: number; message: string; data?: unknown }): RpcError {
+  const more = typeof data === 'string' ? data : (data as { message?: unknown } | null | undefined)?.message;
+  // After the first lines come details for whoever makes the program.
+  const why = typeof more === 'string' ? more.trim().split('\n\n')[0] : '';
+  if (!why || message.includes(why)) return new RpcError(message, code);
+  return new RpcError(/^internal error$/i.test(message) ? why : `${message}: ${why}`, code);
+}
+
 const NO_SUCH_METHOD = -32601;
 
 /** A running agent that speaks JSON-RPC, one message per line, over its standard input and output. */
@@ -88,7 +97,7 @@ export class Connection {
   }
 
   private received(line: string): void {
-    let m: { id?: number; method?: string; params?: unknown; result?: unknown; error?: { code: number; message: string } };
+    let m: { id?: number; method?: string; params?: unknown; result?: unknown; error?: { code: number; message: string; data?: unknown } };
     try {
       m = JSON.parse(line);
     } catch {
@@ -105,7 +114,7 @@ export class Connection {
     }
     const w = this.waiting.get(m.id!);
     this.waiting.delete(m.id!);
-    if (m.error) w?.reject(new RpcError(m.error.message, m.error.code));
+    if (m.error) w?.reject(rpcError(m.error));
     else w?.resolve(m.result as never);
   }
 }

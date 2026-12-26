@@ -37,8 +37,16 @@ const PATCHED = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gm;
 export const filesOf = (t: ToolInfo): string[] => {
   const diffs = (t.content ?? []).flatMap((c) => (c.type === 'diff' ? [c.path] : []));
   const patched = [...str(t.rawInput).matchAll(PATCHED)].map((m) => m[1].trim());
-  return [...new Set([...(t.locations ?? []).map((l) => l.path), ...diffs, ...patched])];
+  const all = [...new Set([...(t.locations ?? []).map((l) => l.path), ...diffs, ...patched])];
+  // One file can be named in both ways.
+  return all.filter((f) => path.isAbsolute(f) || !all.some((x) => path.isAbsolute(x) && x.endsWith(`/${path.normalize(f)}`)));
 };
+
+/** The files that a question is about. It can come before the agent has said more about the call than its input. */
+export function askedFiles(asked: ToolInfo, call: ToolInfo | undefined): string[] {
+  const found = [asked, { ...call, ...asked }, call ?? asked].map(filesOf).find((f) => f.length);
+  return found ?? [str(input(asked).file_path)].filter(Boolean);
+}
 
 const newTexts = (t: ToolInfo) => (t.content ?? []).flatMap((c) => (c.type === 'diff' ? [!c.oldText] : []));
 const isNew = (t: ToolInfo) => (newTexts(t).length > 0 && newTexts(t).every(Boolean)) || str(input(t).diff).includes('\ncreate file mode ');
@@ -56,11 +64,22 @@ export function toolCall(t: ToolInfo): ToolCall {
   return { id: t.toolCallId, name, summary: summary(t), title: t.kind === 'execute' ? str(input(t).description) || str(input(t).toolSummary) : '' };
 }
 
+/**
+ * What a tool is given that has no files and no command, such as the prompt of a task for later: the title alone doesn't
+ * say what is allowed with it. Only for agents that name the kind of input, because the titles of others say it.
+ */
+function fields({ variant, command: _, ...rest }: Record<string, unknown>): string[] {
+  if (typeof variant !== 'string') return [];
+  const all = Object.entries(rest).flatMap(([name, v]): [string, unknown][] => (v && typeof v === 'object' && !Array.isArray(v) ? Object.entries(v) : [[name, v]]));
+  const lines = all.filter(([, v]) => v !== null && v !== undefined && v !== false && v !== '').flatMap(([name, v]) => `${name}: ${typeof v === 'string' ? v : JSON.stringify(v)}`.split('\n'));
+  return lines.length > MAX_LINES ? [...lines.slice(0, MAX_LINES), `… ${lines.length - MAX_LINES} more lines`] : lines;
+}
+
 /** `asked` is what the agent asks about; `call` the tool call it belongs to, which may say more. */
 export function permissionRequest(asked: ToolInfo, call: ToolInfo | undefined, always?: string): PermissionRequest {
   const t = { ...call, ...asked };
   // One call can change several files, and is then asked about once for each.
-  const files = filesOf(asked).length ? filesOf(asked) : filesOf(t);
+  const files = askedFiles(asked, call);
   const others = files.length - 1;
   const file = files[0] ? path.basename(files[0]) + (others > 0 ? ` and ${others} more file${others > 1 ? 's' : ''}` : '') : 'a file';
   const command = commandOf(asked) || commandOf(call);
@@ -77,8 +96,16 @@ export function permissionRequest(asked: ToolInfo, call: ToolInfo | undefined, a
   const lines = t.kind === 'edit' ? diffLines({ ...t, rawInput: asked.rawInput }) : [];
   const more = lines.length > MAX_PROPOSED ? [`… ${lines.length - MAX_PROPOSED} more lines`] : [];
   // What is asked about can differ from the call, such as a folder that a command wants to use.
-  const about = asked.title && asked.title !== command && t.kind !== 'edit' ? asked.title : '';
-  const what = [about, command, ...files.filter((f) => !command.includes(f)), str(input(asked).url), ...lines.slice(0, MAX_PROPOSED), ...more];
+  const about = asked.title && asked.title !== command && asked.title !== `Execute \`${command}\`` && t.kind !== 'edit' ? asked.title : '';
+  const what = [
+    about,
+    command,
+    ...files.filter((f) => !command.includes(f)),
+    str(input(asked).url),
+    ...(t.kind === 'other' || !t.kind ? fields(input(asked)) : []),
+    ...lines.slice(0, MAX_PROPOSED),
+    ...more,
+  ];
   return { tool: NAMES[t.kind ?? ''] ?? t.title ?? 'Tool', input: input(asked), action, detail: what.filter(Boolean).join('\n'), always };
 }
 
@@ -87,6 +114,8 @@ export function outputText(t: ToolInfo): string {
   const text = (shown || str(t.printed) || str(t.rawOutput?.content) || str(t.rawOutput?.message))
     .replace(/\n?<shellId: \S+ completed with exit code 0>\s*$/, '') // Copilot
     .replace(/^Command exited with code 0\.\n+Command output:\n/, '') // Antigravity
+    .replace(/\s*<subagent_meta>[\s\S]*?<\/subagent_meta>/, '') // Grok
+    .replace(/<\/?subagent_result>\n?/g, '')
     .replace(/\r\n/g, '\n');
   if (text.length <= MAX_TEXT) return text;
   // The end matters most: that's where commands say what went wrong.
@@ -109,7 +138,9 @@ export function diffLines(t: ToolInfo): string[] {
     for (const h of hunks) while (h.at(-1) === ' ') h.pop();
     lines = hunks.flatMap((h, i) => (i ? ['', ...h] : h));
   } else {
-    const files = (t.content ?? []).flatMap((c) => (c.type === 'diff' ? [lineDiff(c.oldText ?? '', c.newText)] : [])).filter((l) => l.length);
+    const told = (t.content ?? []).flatMap((c) => (c.type === 'diff' ? [lineDiff(c.oldText ?? '', c.newText)] : []));
+    const { old_string, new_string, content } = input(t);
+    const files = (told.length ? told : [lineDiff(str(old_string), str(new_string) || str(content))]).filter((l) => l.length);
     lines = files.flatMap((l, i) => (i ? ['', ...l] : l));
   }
   return lines.length > MAX_LINES ? [...lines.slice(0, MAX_LINES), '', ` … ${lines.length - MAX_LINES} more lines`] : lines;

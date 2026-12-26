@@ -2,17 +2,46 @@ import { EventEmitter } from 'node:events';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { askTool } from '../../assistants/askTool';
-import type { AgentCommand, AgentModel, AgentSession, Failure, RewindResult, SessionEvents, SessionOptions } from '../common/agent';
+import type { AgentCommand, AgentModel, AgentSession, Failure, PermissionReply, PermissionRequest, RewindResult, SessionEvents, SessionOptions } from '../common/agent';
 import type { Picture } from '../../screen/screenShare';
 import type { ContextInfo, EffortSetting, PermissionSetting, ToolCall } from '../../types';
 import { errMessage } from '../../util';
 import { Connection, RpcError, unknownMethod, type Command } from './connection';
 import { formQuestions } from './form';
+import type { Answers, Question } from '../common/asks';
 import { rememberHelper } from '../common/helperSessions';
-import type { Choice, ConfigOption, Content, FormParams, PermissionParams, ToolInfo, Update } from './protocol';
+import type { Choice, ConfigOption, Content, FormParams, Opened, PermissionParams, Place, ToolInfo, Update } from './protocol';
 import { Subagents, type SubagentRules } from './subagents';
-import { commandOf, diffLines, filesOf, outputText, permissionRequest, toolCall } from './toolInfo';
+import { askedFiles, commandOf, diffLines, filesOf, outputText, permissionRequest, toolCall } from './toolInfo';
 import { ToolServer } from './toolServer';
+
+/** What an agent tells in a way of its own, in the terms used here. */
+export interface News {
+  update?: Update;
+  /** A turn is over, also one that the agent started by itself. */
+  turnEnded?: boolean;
+  /** Why it failed, if it did. */
+  failed?: RpcError;
+  /** The model is done with one message, for agents whose messages have no IDs. */
+  messageEnded?: boolean;
+  /** All commands of this session that run in the background now. */
+  commands?: string[];
+}
+
+/** For what an agent asks in a way of its own. */
+export interface AskUser {
+  questions(q: Question[]): Promise<Answers | undefined>;
+  permission(r: PermissionRequest): Promise<PermissionReply>;
+}
+
+/** A mode that isn't one of the agent's options. */
+export interface OwnMode {
+  id: string;
+  /** What only counts when a conversation is opened. A change closes it and opens it again, which stops what still runs. */
+  opening?: Record<string, unknown>;
+  /** It asks before it changes any file. If it doesn't, something is wrong, and it is stopped. */
+  asksFirst?: boolean;
+}
 
 /** What differs between the agents that speak this protocol. */
 export interface Profile {
@@ -25,8 +54,10 @@ export interface Profile {
   /** How to sign in. */
   signIn: string;
   /** The agent's own options for each of our modes. Read-only is enforced by refusing. */
-  modes: Record<PermissionSetting, Record<string, string>>;
-  /** Slash commands that would change what it may do behind our back. */
+  modes?: Record<PermissionSetting, Record<string, string>>;
+  /** The same for agents whose modes aren't options. */
+  ownModes?: Record<PermissionSetting, OwnMode>;
+  /** Slash commands that would change what it may do behind our back, or that can't work here. They are refused when typed. */
   hidden: string[];
   /** Told once, with the first message of a new conversation. */
   instructions: string;
@@ -43,6 +74,24 @@ export interface Profile {
   /** Its own files, which are not part of the user's work. */
   home: string;
   subagents: SubagentRules;
+  /** Its messages have no IDs, so nothing tells the program's from the model's: all count as the model's. */
+  unlabelled?: boolean;
+  /** A new tool call only has a name. What it does comes right after it, still before it is done. */
+  detailsLater?: boolean;
+  /** Reads a notification that isn't part of the protocol. */
+  news?(method: string, params: unknown): News | undefined;
+  /** Answers a request that isn't part of the protocol. Undefined if it doesn't know that one. */
+  answer?(method: string, params: unknown, ask: AskUser): Promise<unknown> | undefined;
+  /** It can start a turn by itself, as when something in the background is done. `news` has to say when any turn ends. */
+  startsItself?: boolean;
+  /** What gives it a message in the middle of a turn, if another prompt would have to wait. */
+  steer?: string;
+  /** What a question says in a way of its own: which subagent's session it is from, and what it is about without what we added. */
+  asked?(t: ToolInfo): { from?: string; title?: string };
+  /** A file that it keeps for itself, such as its plan. It may always write there. */
+  keeps?(file: string): boolean;
+  /** What stops one subagent, if its session can't be stopped like any other. */
+  stopSubagent?(sessionId: string, id: string): { method: string; params: Record<string, unknown> };
 }
 
 const READ_ONLY = {
@@ -51,6 +100,8 @@ const READ_ONLY = {
 };
 
 export const AUTH_REQUIRED = -32000;
+/** How long it may take to stop when it is told to. */
+const STOP_MS = 10_000;
 const LOOKING = new Set(['read', 'search', 'fetch', 'think']);
 
 /** Turns a failure to start into something the user can act on. */
@@ -68,8 +119,11 @@ function failureOf(err: unknown): Failure {
   if (err instanceof RpcError && err.code === AUTH_REQUIRED) return { kind: 'signIn' };
   // Only a whole 429: a number that merely contains it is not a limit.
   if (/\b429\b/.test(errMessage(err))) return { kind: 'limit' };
+  if (/\bunauthorized\b.*\b401\b/i.test(errMessage(err))) return { kind: 'signIn' };
   return { kind: 'other' };
 }
+
+const refusalOf = (err: unknown): Refusal => ({ error: errMessage(err), failure: failureOf(err) });
 
 export const hello = (p: Profile) => ({ protocolVersion: 1, clientCapabilities: { elicitation: { form: {} }, ...p.capabilities } });
 
@@ -89,8 +143,14 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
   private readonly connection = new Connection({
     request: (method, params) => this.asked(method, params),
     notified: (method, params) => {
-      if (method !== 'session/update') return;
-      const { update, sessionId } = params as { update: Update; sessionId?: string };
+      const { sessionId, _meta } = (params ?? {}) as { sessionId?: string; _meta?: Update['_meta'] };
+      const news: News | undefined = method === 'session/update' ? (params as { update: Update }) : this.profile.news?.(method, params);
+      if (news?.commands) this.commandsOf.set(sessionId ?? '', news.commands);
+      if (news?.messageEnded) this.nextMessage(this.child(sessionId) ?? '');
+      if (news?.turnEnded && !this.child(sessionId)) this.ownTurnEnded(news.failed);
+      const update = news?.update;
+      if (!update) return;
+      if (_meta?.totalTokens !== undefined && !this.child(sessionId)) this.context.used = _meta.totalTokens;
       // What was said before is shown from the saved conversation.
       if (!this.loading || !/^(?:user_message|agent_message|tool_call|subagent)/.test(update.sessionUpdate)) this.updated(update, this.child(sessionId));
     },
@@ -103,8 +163,21 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
   private defaults: Record<string, string> = {};
   private commands: AgentCommand[] = [];
   private context = { used: 0, size: 0 };
+  /** How much context each model has, if the agent said it at the start. */
+  private readonly sizes = new Map<string, number>();
   private turn: AbortController | undefined;
   private isBusy = false;
+  /** Prompts that the agent has not answered yet. */
+  private prompts = 0;
+  /** The agent started this turn, so no prompt of ours ends it. */
+  private ownTurn = false;
+  /** What the conversation was opened with, besides its place. */
+  private opening: Record<string, unknown> | undefined;
+  /** A change of the mode that is under way. */
+  private changing: Promise<unknown> | undefined;
+  private place: { cwd: string; mcpServers: object[] } | undefined;
+  /** Our mode before the agent went into plan mode by itself. */
+  private beforePlan: PermissionSetting | undefined;
   /** The user stopped the last turn, and with it the subagents. */
   private interrupted = false;
   /** Said while the agent was working. Sending it at once would cancel that work. */
@@ -112,6 +185,14 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
   /** Messages sent into the turn that is under way. It ends with the last of them. */
   private steering: Promise<Refusal | undefined>[] = [];
   private readonly calls = new Map<string, ToolInfo>();
+  /** Calls that don't say yet what they do. */
+  private readonly begun = new Map<string, ToolInfo>();
+  /** How many messages each session ended, for telling them apart when they have no IDs. */
+  private readonly made = new Map<string, number>();
+  /** Commands that run in the background, by session. */
+  private readonly commandsOf = new Map<string, string[]>();
+  /** Calls that the agent asked about. */
+  private readonly askedAbout = new Set<string>();
   /** Calls of subagents, which are in the agent map and not in the conversation. */
   private readonly nested = new Set<string>();
   /** Files as they were before the edit that is under way; null = there was none. */
@@ -160,14 +241,14 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
       await this.connection.open(this.profile.command, cwd);
       await this.connection.request('initialize', hello(this.profile));
       if (this.opts.assistants) this.tools = new ToolServer([askTool(this.opts.assistants)]);
-      const place = { cwd, mcpServers: this.tools ? [await this.tools.open()] : [] };
-      this.loading = true;
+      this.place = { cwd, mcpServers: this.tools ? [await this.tools.open()] : [] };
+      this.opening = this.profile.ownModes?.[this.mode].opening;
       this.id = resume ?? '';
-      const s = await this.connection.request<{ sessionId?: string; configOptions?: ConfigOption[] }>(resume ? 'session/load' : 'session/new', resume ? { sessionId: resume, ...place } : place);
-      this.loading = false;
+      const s = await this.open(resume);
       this.id = resume ?? s.sessionId!;
       if (this.opts.helper && this.profile.ownTitles) rememberHelper(this.id);
       this.config = s.configOptions ?? [];
+      for (const m of s.models?.availableModels ?? []) this.sizes.set(m.modelId, m._meta?.totalContextTokens ?? 0);
       this.defaults = Object.fromEntries(this.config.map((o) => [o.id, o.currentValue]));
       // An organization can rule out a mode, which shouldn't keep the user from talking.
       const asked = this.mode;
@@ -186,6 +267,17 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     setImmediate(() => this.tellModel());
   }
 
+  /** A new conversation, or a saved one. What was said in it comes again, and is not news. */
+  private async open(saved: string | undefined): Promise<Opened> {
+    const how = { ...this.place, ...(this.opening && { _meta: this.opening }) };
+    this.loading = true;
+    try {
+      return await this.connection.request<Opened>(saved ? 'session/load' : 'session/new', saved ? { sessionId: saved, ...how } : how);
+    } finally {
+      this.loading = false;
+    }
+  }
+
   // --------------------------------------------------------------- talking
 
   send(text: string, context?: string, picture?: Picture): void {
@@ -196,12 +288,28 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     else void this.run(message);
   }
 
-  private async run({ text, context, picture }: Message): Promise<void> {
+  private begin(): void {
     this.isBusy = true;
     this.interrupted = false;
     this.lastMessage = undefined;
     this.refused = false;
-    const turn = (this.turn = new AbortController());
+    this.turn = new AbortController();
+  }
+
+  /** Hiding a command from the menu doesn't keep anybody from typing it. */
+  private refusedCommand(text: string): string | undefined {
+    const name = /^\s*\/([\w-]+)/.exec(text)?.[1].toLowerCase();
+    return name && this.profile.hidden.includes(name) ? `/${name} can't be used here. The panel has menus for the mode, the model and the account` : undefined;
+  }
+
+  private async run({ text, context, picture }: Message): Promise<void> {
+    this.begin();
+    const refused = this.refusedCommand(text);
+    if (refused) {
+      await new Promise(setImmediate); // who sent it has to know first that a turn has begun
+      if (this.isBusy) this.finish({ error: refused, failure: { kind: 'other' } });
+      return;
+    }
     // A slash command must stay as it was typed.
     const command = text.startsWith('/');
     const notes = [this.instructed || command ? '' : this.profile.instructions, command ? '' : this.modeNote(), context].filter(Boolean).join('\n');
@@ -212,14 +320,21 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     if (notes) prompt.push({ type: 'text', text: notes });
     let refusal = await this.prompt(prompt);
     for (let next = this.steering.shift(); next; next = this.steering.shift()) refusal = await next;
+    this.finish(refusal);
+  }
+
+  private finish(refusal: Refusal | undefined): void {
+    const turn = this.turn!;
     if (this.refused && !turn.signal.aborted) this.emit('text', "\n\nI can't do that, because read-only mode is on.", true);
     // The turn lasts until those in the background are done too.
     this.subagents.allEnded(turn.signal.aborted || !this.connectionOpen ? 'stopped' : 'completed');
     turn.abort(); // whatever it still asked is no longer needed
-    this.isBusy = false;
-    this.calls.clear();
-    this.nested.clear();
-    this.before.clear();
+    this.isBusy = this.ownTurn = false;
+    // Subagents that go on are not done with their calls.
+    const goesOn = (id: string) => this.subagents.running && this.nested.has(id);
+    for (const calls of [this.calls, this.before, this.askedAbout]) for (const id of calls.keys()) if (!goesOn(id)) calls.delete(id);
+    if (!this.subagents.running) this.nested.clear();
+    this.begun.clear();
     this.emit('turnEnd', { error: refusal?.error, failure: refusal?.failure });
     if (this.isBusy || !this.connectionOpen) return;
     const next = this.queue.shift();
@@ -228,20 +343,49 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     this.emit('turnStart');
   }
 
+  /** Of a turn that the agent started by itself; the others end with the answer to our prompt. */
+  private ownTurnEnded(failed: RpcError | undefined): void {
+    if (this.prompts || (this.isBusy && !this.ownTurn)) return;
+    if (!this.ownTurn) {
+      // It failed before it said anything, so nobody knows that there was one.
+      if (!failed || !this.profile.startsItself) return;
+      this.beginOwn();
+    }
+    this.finish(failed && refusalOf(failed));
+  }
+
+  private beginOwn(): void {
+    this.begin();
+    this.ownTurn = true;
+    this.emit('turnStart');
+  }
+
   /** Resolves with what went wrong, if anything. */
   private async prompt(prompt: Content[]): Promise<Refusal | undefined> {
+    // It must not begin in the old mode, or while the conversation is opened again.
+    while (this.changing) await this.changing;
+    this.prompts++;
     try {
       const { stopReason } = await this.connection.request<{ stopReason: string }>('session/prompt', { sessionId: this.id, prompt });
       return stopReason === 'end_turn' || stopReason === 'cancelled' ? undefined : { error: stopReason.replace(/_/g, ' '), failure: { kind: 'other' } };
     } catch (err) {
       if (!this.connectionOpen) return { error: `${this.profile.name} session ended`, failure: { kind: 'other' } };
-      return { error: errMessage(err), failure: failureOf(err) };
+      return refusalOf(err);
+    } finally {
+      this.prompts--;
     }
   }
 
   /** The agent leaves what it is doing at that moment, and goes on with both. */
   steer(text: string, delivered: () => void): void {
     if (!this.isBusy || !this.connectionOpen) throw new Error('it has already finished');
+    const refused = this.refusedCommand(text);
+    if (refused) throw new Error(refused);
+    if (this.profile.steer) {
+      // Its answer only says that it has the message; the turn goes on.
+      this.connection.request(this.profile.steer, { sessionId: this.id, text }).then(delivered, (err) => this.emit('error', err));
+      return;
+    }
     this.steering.push(this.prompt([{ type: 'text', text }]));
     delivered();
   }
@@ -259,9 +403,13 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
   }
 
   async interrupt(): Promise<void> {
-    for (const stop of this.stopQuestions) stop();
+    this.withdraw();
     if (!this.isBusy) return;
     this.queue = [];
+    this.cancel();
+  }
+
+  private cancel(): void {
     this.interrupted = true;
     this.turn?.abort();
     this.connection.notify('session/cancel', { sessionId: this.id });
@@ -285,6 +433,7 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     this.tools?.close();
     this.life.abort();
     this.turn?.abort();
+    if (this.ownTurn) this.finish({ error: `${this.profile.name} session ended`, failure: { kind: 'other' } });
     // Requests that were waiting have just failed; their turn ends first.
     setImmediate(() => this.emit('closed'));
   }
@@ -298,25 +447,34 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
 
   private updated(u: Update, child?: string): void {
     const subagent = child ?? this.profile.subagents.from(u);
+    if (!subagent && this.profile.startsItself && !this.isBusy && !this.loading && this.connectionOpen && /^(?:agent_message|agent_thought|tool_call)/.test(u.sessionUpdate)) {
+      this.beginOwn();
+    }
     switch (u.sessionUpdate) {
       case 'agent_message_chunk': {
         const text = u.content.text ?? '';
         // Subagents can go on after the turn.
         if (!text || (subagent ? this.interrupted : this.turn?.signal.aborted)) return;
-        if (subagent) return this.subagents.said(subagent, text, u.messageId);
-        if (!u.messageId) {
+        if (subagent) return this.subagents.said(subagent, text, this.labelOf(u, subagent));
+        const label = this.labelOf(u, '');
+        if (!label) {
           // Written by the program, not by the model.
           if (!this.profile.noise.test(text)) this.emit('text', `\n\n${text}\n\n`, false);
           return;
         }
-        if (this.profile.repeats?.test(u.messageId)) return;
-        if (this.lastMessage !== u.messageId) this.emit('text', '\n\n', true);
-        this.lastMessage = u.messageId;
+        if (this.profile.repeats?.test(label)) return;
+        if (this.lastMessage !== label) this.emit('text', '\n\n', true);
+        this.lastMessage = label;
         this.refused = false;
         this.emit('text', text, true);
         return;
       }
       case 'tool_call': {
+        this.nextMessage(subagent ?? '');
+        if (this.profile.detailsLater && !u.kind) {
+          this.begun.set(u.toolCallId, u);
+          return;
+        }
         const known = this.calls.has(u.toolCallId);
         this.calls.set(u.toolCallId, { ...this.calls.get(u.toolCallId), ...u });
         if (known) return;
@@ -328,6 +486,11 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
         return;
       }
       case 'tool_call_update': {
+        const begun = this.begun.get(u.toolCallId);
+        if (begun) {
+          this.begun.delete(u.toolCallId);
+          return this.updated({ ...begun, ...u, kind: u.kind ?? 'other', sessionUpdate: 'tool_call' }, child);
+        }
         if (subagent) this.nested.add(u.toolCallId);
         const old = this.calls.get(u.toolCallId);
         const more = u._meta?.terminal_output_delta?.data;
@@ -348,7 +511,10 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
         return;
       case 'config_option_update':
         return subagent ? undefined : this.configured(u.configOptions);
+      case 'current_mode_update':
+        return subagent ? undefined : this.modeChanged(u.currentModeId);
       case 'subagent_update':
+        if (u.state?.state === 'idle') this.withdraw(u.sessionId);
         if (this.interrupted && u.state?.state === 'running') return;
         return this.subagents.child(u, child);
       case 'usage_update':
@@ -359,17 +525,37 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     }
   }
 
+  /** Which message a piece of text belongs to. Without IDs, a new one begins after each tool call. */
+  private labelOf(u: { messageId?: string }, session: string): string | undefined {
+    return u.messageId ?? (this.profile.unlabelled ? `after ${this.made.get(session) ?? 0}` : undefined);
+  }
+
+  private nextMessage(session: string): void {
+    this.made.set(session, (this.made.get(session) ?? 0) + 1);
+  }
+
   private toolEnded(t: ToolInfo): void {
     const isError = t.status === 'failed';
     const files = this.before.get(t.toolCallId);
     this.before.delete(t.toolCallId);
+    const asked = this.askedAbout.delete(t.toolCallId);
+    if (files?.size && !isError && !asked && this.profile.ownModes?.[this.mode].asksFirst) this.didNotAsk([...files.keys()][0]);
     for (const [file, original] of files ?? []) {
-      if (contents([file]).get(file) !== original) this.emit('edited', file, original);
+      const now = contents([file]).get(file)!;
+      // Without a question before the edit, the file could already be changed when it was read.
+      const was = now === original && !isError && !asked && this.profile.detailsLater ? undone(now, t, file, this.opts.cwd) : original;
+      if (now !== was) this.emit('edited', file, was);
     }
     if (!this.interrupted) this.subagents.finished(t);
     if (this.nested.has(t.toolCallId)) return;
     const diff = !isError && t.kind === 'edit' ? diffLines(t) : [];
     this.emit('toolResult', { id: t.toolCallId, text: outputText(t), isError, ...(diff.length && { diff, file: filesOf(t)[0] }) });
+  }
+
+  /** What makes it ask can be turned off, as by an organization that only allows hooks of its own. */
+  private didNotAsk(file: string): void {
+    this.emit('error', new Error(`${this.profile.name} changed ${path.basename(file)} without asking, so Antiphon stopped it. Its settings, or those of your organization, may keep it from asking`));
+    void this.interrupt();
   }
 
   private ownFiles(t: ToolInfo): string[] {
@@ -384,7 +570,9 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
   private async asked(method: string, params: unknown): Promise<unknown> {
     if (method === 'session/request_permission') {
       const p = params as PermissionParams;
-      const yes = await this.permitted(p);
+      const { from = p.sessionId, title } = this.profile.asked?.(p.toolCall) ?? {};
+      this.askedAbout.add(p.toolCall.toolCallId);
+      const yes = await this.permitted({ ...p, sessionId: from, toolCall: title === undefined ? p.toolCall : { ...p.toolCall, title } });
       const option = p.options.find((o) => o.kind === (yes ? 'allow_once' : 'reject_once'));
       return { outcome: option ? { outcome: 'selected', optionId: option.optionId } : { outcome: 'cancelled' } };
     }
@@ -396,20 +584,19 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
       const answers = await this.opts.askQuestions(form.questions, this.signal);
       return answers ? { action: 'accept', content: form.content(answers) } : { action: 'decline' };
     }
+    const { sessionId } = (params ?? {}) as { sessionId?: string };
+    const own = this.profile.answer?.(method, params, {
+      questions: (q) => this.whileWanted(sessionId, (signal) => this.opts.askQuestions(q, signal)),
+      permission: (r) => this.whileWanted(sessionId, (signal) => this.opts.askPermission(r, signal)),
+    });
+    if (own) return own;
     throw unknownMethod(method);
   }
 
   /** The agent goes on, and may end its turn, before there is an answer. Then the answer is a message of its own. */
   private async askedInPassing(form: ReturnType<typeof formQuestions>): Promise<unknown> {
     const { turn } = this;
-    const stopped = new AbortController();
-    const stop = () => stopped.abort();
-    this.life.signal.addEventListener('abort', stop);
-    this.stopQuestions.add(stop);
-    const answers = await this.opts.askQuestions(form.questions, stopped.signal).finally(() => {
-      this.life.signal.removeEventListener('abort', stop);
-      this.stopQuestions.delete(stop);
-    });
+    const answers = await this.untilStopped(undefined, (signal) => this.opts.askQuestions(form.questions, signal));
     if (!answers || !this.connectionOpen) return { action: 'decline' };
     if (this.turn === turn && this.isBusy) return { action: 'accept', content: form.content(answers) };
     const text = form.questions.map(({ question }) => `${question}\n${answers[question] ?? '(no answer)'}`).join('\n\n');
@@ -419,16 +606,37 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     return { action: 'cancel' };
   }
 
-  private readonly stopQuestions = new Set<() => void>();
+  /** Questions that outlast a turn, and whose session they are from if it is a subagent's. */
+  private readonly lasting = new Map<AbortController, string | undefined>();
+
+  private withdraw(from?: string): void {
+    for (const [question, session] of this.lasting) if (!from || session === from) question.abort();
+  }
+
+  /** Asks until the user stops the agent, or it ends, but no matter whether the turn is over. */
+  private async untilStopped<T>(from: string | undefined, ask: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const stopped = new AbortController();
+    const stop = () => stopped.abort();
+    this.life.signal.addEventListener('abort', stop);
+    this.lasting.set(stopped, from);
+    try {
+      return await ask(stopped.signal);
+    } finally {
+      this.life.signal.removeEventListener('abort', stop);
+      this.lasting.delete(stopped);
+    }
+  }
+
+  /** A question of the main agent ends with its turn. One of a subagent doesn't, if the subagent can go on after it. */
+  private whileWanted<T>(sessionId: string | undefined, ask: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const child = this.child(sessionId);
+    return child && (this.profile.startsItself || !this.isBusy) ? this.untilStopped(child, ask) : ask(this.signal);
+  }
 
   private get signal(): AbortSignal {
     return this.turn?.signal ?? AbortSignal.abort();
   }
 
-  /**
-   * "Don't ask again" is remembered here and never passed on: the agent would
-   * stop asking, also after a switch to read-only.
-   */
   /** A call of our own tool, for the transcript. Its server has a name that nobody else knows, so nothing else can look like it. */
   private question(t: ToolInfo): ToolCall | undefined {
     const c = this.tools && this.profile.mcpTool?.(t);
@@ -437,16 +645,23 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     return { id: t.toolCallId, name: 'Ask an assistant', summary: `${assistant}: ${question}`, title: '' };
   }
 
+  /**
+   * "Don't ask again" is remembered here and never passed on: the agent would
+   * stop asking, also after a switch to read-only.
+   */
   private async permitted({ sessionId, toolCall: asked, options }: PermissionParams): Promise<boolean> {
     const call = this.calls.get(asked.toolCallId);
     if (this.question(asked)) return true; // an assistant only looks and answers
+    // It changes nothing by itself, and what the subagent does is asked about.
+    if (this.profile.subagents.starts?.(asked)) return true;
     const kind = asked.kind ?? call?.kind ?? 'other';
+    const files = askedFiles(asked, call);
+    if (kind === 'edit' && files.length && files.every((f) => this.profile.keeps?.(path.resolve(this.opts.cwd, f)))) return true;
     if (this.mode === 'readOnly' && !LOOKING.has(kind)) {
       this.refused = true;
       return false;
     }
-    const files = filesOf(asked).length ? filesOf(asked) : filesOf(call ?? asked);
-    const projectEdit = kind === 'edit' && files.length > 0 && files.every((f) => inside(f, this.opts.cwd));
+    const projectEdit = kind === 'edit' && files.length > 0 && files.every((f) => inside(f, this.opts.cwd) && !runsLater(f, this.opts.cwd));
     if (projectEdit && this.mode === 'acceptEdits') return true;
     const names = kind === 'execute' ? commandsOf(asked) : [];
     if (names.length && names.every((c) => this.allowed.has(c))) return true;
@@ -459,7 +674,7 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
         : names.length
           ? `run ${names.join(', ')} without asking for this session`
           : undefined;
-    const { answer } = await this.opts.askPermission(permissionRequest(asked, call, always), this.isBusy || !this.child(sessionId) ? this.signal : this.life.signal);
+    const { answer } = await this.whileWanted(sessionId, (signal) => this.opts.askPermission(permissionRequest(asked, call, always), signal));
     if (answer === 'always' && always) {
       if (projectEdit) {
         this.mode = 'acceptEdits';
@@ -491,7 +706,8 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
 
   /** Keeps the agent from being allowed more, or less, than the panel shows. */
   private checkMode(): void {
-    const fits = (m: PermissionSetting) => Object.entries(this.profile.modes[m]).every(([id, value]) => this.option(id)?.currentValue === value);
+    if (!this.profile.modes) return;
+    const fits = (m: PermissionSetting) => this.optionsOf(m).every(([id, value]) => this.option(id)?.currentValue === value);
     if (fits(this.mode)) return;
     const now = (Object.keys(this.profile.modes) as PermissionSetting[]).find(fits);
     if (!now) return void this.applyMode(this.mode).catch((err) => this.emit('error', err));
@@ -504,9 +720,26 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     if (model) this.emit('model', model);
   }
 
+  private optionsOf(mode: PermissionSetting): [string, string][] {
+    return Object.entries(this.profile.modes?.[mode] ?? {});
+  }
+
+  /** The agent went into plan mode or left it, by itself or because the user agreed to the plan. */
+  private modeChanged(id: string): void {
+    const { ownModes } = this.profile;
+    // Read-only mode is the stricter one.
+    if (!ownModes || this.applying || this.loading || this.mode === 'readOnly') return;
+    const plans = id === ownModes.plan.id;
+    if (plans === (this.mode === 'plan')) return;
+    const mode = plans ? 'plan' : (this.beforePlan ?? 'ask');
+    this.beforePlan = plans ? this.mode : undefined;
+    this.mode = mode;
+    this.emit('mode', mode);
+  }
+
   /** Whether the agent has the options that a mode needs. */
   private offers(mode: PermissionSetting): boolean {
-    return Object.entries(this.profile.modes[mode]).every(([id, value]) => choicesOf(this.option(id)).some((c) => c.value === value));
+    return this.optionsOf(mode).every(([id, value]) => choicesOf(this.option(id)).some((c) => c.value === value));
   }
 
   private get effort(): ConfigOption | undefined {
@@ -535,16 +768,78 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
 
   async setPermissionMode(mode: PermissionSetting): Promise<void> {
     if (!this.offers(mode)) throw new Error(`${this.profile.name} doesn't offer this mode for your account`);
-    await this.applyMode(mode);
-    this.mode = mode;
+    // One after the other, because a change can close the conversation and open it again.
+    const change = (this.changing ?? Promise.resolve()).then(async () => {
+      await this.applyMode(mode);
+      this.mode = mode;
+      this.beforePlan = undefined;
+    });
+    const changing = (this.changing = change.catch(() => {}));
+    await change.finally(() => {
+      if (this.changing === changing) this.changing = undefined;
+    });
   }
 
   private async applyMode(mode: PermissionSetting): Promise<void> {
+    const own = this.profile.ownModes?.[mode];
+    const again = !!own && JSON.stringify(own.opening) !== JSON.stringify(this.opening);
+    if (again) await this.stopForChange();
     this.applying = true;
     try {
-      for (const [id, value] of Object.entries(this.profile.modes[mode])) await this.setOption(id, value);
+      for (const [id, value] of this.optionsOf(mode)) await this.setOption(id, value);
+      if (!own) return;
+      if (again) await this.reopen(own.opening);
+      await this.connection.request('session/set_mode', { sessionId: this.id, modeId: own.id });
     } finally {
       this.applying = false;
+    }
+  }
+
+  /** The agent is at work, and not only waiting for a change of the mode. */
+  private get atWork(): boolean {
+    return this.prompts > 0 || this.ownTurn;
+  }
+
+  /** Opening the conversation again ends whatever still runs in it, so the user is asked before that. */
+  private async stopForChange(): Promise<void> {
+    const commands = [...this.commandsOf.values()].flat();
+    const what = [
+      this.atWork && 'what it is doing now',
+      this.subagents.running && 'its sub-agents',
+      commands.length && (commands.length > 1 ? `${commands.length} commands in the background` : 'a command in the background'),
+    ].filter((w) => typeof w === 'string');
+    if (!what.length) return;
+    const list = what.length > 1 ? `${what.slice(0, -1).join(', ')} and ${what.at(-1)}` : what[0];
+    const request = { tool: 'Mode', input: {}, action: `stop ${list}, because its auto mode can only be turned on or off then`, detail: commands.join('\n') };
+    const { answer } = await this.untilStopped(undefined, (signal) => this.opts.askPermission(request, signal));
+    if (answer === 'no') throw new Error('the mode stays as it was, because the work goes on');
+    this.withdraw();
+    if (this.atWork) {
+      const ended = new Promise<void>((resolve) => this.once('turnEnd', () => resolve()));
+      this.cancel(); // what the user has said since then is kept
+      await Promise.race([ended, new Promise((resolve) => setTimeout(resolve, STOP_MS).unref())]);
+    }
+    if (this.atWork) throw new Error(`${this.profile.name} didn't stop`);
+  }
+
+  /** Closes the conversation and opens it again in another way. An open one would keep the old way, also if it is told another. */
+  private async reopen(opening: Record<string, unknown> | undefined): Promise<void> {
+    const model = this.option('model')?.currentValue;
+    const effort = this.effort;
+    this.opening = opening;
+    try {
+      await this.connection.request('session/close', { sessionId: this.id });
+      this.subagents.allEnded('stopped');
+      this.commandsOf.clear();
+      const { configOptions } = await this.open(this.id);
+      if (configOptions) this.config = configOptions;
+      // The choices of the user are not always kept.
+      if (model) await this.setOption('model', model);
+      if (effort) await this.setOption(effort.id, effort.currentValue);
+    } catch (err) {
+      // It is not known what it would do now without asking.
+      void this.connection.close();
+      throw err;
     }
   }
 
@@ -568,7 +863,8 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
   }
 
   async contextUsage(): Promise<ContextInfo> {
-    const { used, size } = this.context;
+    const { used } = this.context;
+    const size = this.context.size || this.sizes.get(this.option('model')?.currentValue ?? '') || 0;
     const left = size ? Math.min(1, Math.max(0, 1 - used / size)) : 1;
     return {
       usedTokens: used,
@@ -605,7 +901,10 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
   }
   async stopTask(id: string): Promise<void> {
     if (!this.subagents.hasOwnSession(id)) return this.unable('stop a single task');
-    this.connection.notify('session/cancel', { sessionId: id });
+    const own = this.profile.stopSubagent?.(this.id, id);
+    this.withdraw(id);
+    if (own) await this.connection.request(own.method, own.params);
+    else this.connection.notify('session/cancel', { sessionId: id });
   }
   private unable(what: string): Promise<never> {
     return Promise.reject(new Error(`${this.profile.name} can't ${what} here`));
@@ -632,6 +931,51 @@ function real(file: string): string {
     const parent = path.dirname(file);
     return parent === file ? file : path.join(real(parent), path.basename(file));
   }
+}
+
+/**
+ * Files in a project that can make a program run by itself later, such as a Git hook, or that say what an agent may do.
+ * Allowing edits is not meant to allow that too.
+ */
+const RUNS_LATER =
+  /^(?:.*\/)?(?:\.(?:git|husky|githooks|vscode)\/|\.mcp\.json$|\.(?:claude|grok|codex|copilot|cursor|gemini|agents)\/(?:settings[^/]*\.json$|config\.toml$|mcp[^/]*\.json$|hooks|plugins\/|rules\/)|\.github\/hooks\/)/i;
+
+function runsLater(file: string, folder: string): boolean {
+  const at = path.resolve(folder, file);
+  // A link can lead there, and a link can also be what is there.
+  return [path.relative(folder, at), path.relative(real(folder), real(at))].some((f) => RUNS_LATER.test(f.split(path.sep).join('/')));
+}
+
+/** A file as it was before an edit that is in it. Null = there was none. If that can't be told for sure, it is the file as it is. */
+function undone(now: string | null, t: ToolInfo, file: string, cwd: string): string | null {
+  let text = now;
+  for (const c of [...(t.content ?? [])].reverse()) {
+    if (c.type !== 'diff' || path.resolve(cwd, c.path) !== file) continue;
+    const places: Place[] = c._meta?.details ?? [{ old_string: c.oldText, new_string: c.newText }];
+    for (const p of [...places].reverse()) {
+      if (text === null) return now;
+      const [before, after] = [p.old_string ?? '', p.new_string].map((s) => s.replace(/\r\n/g, '\n'));
+      if (text === after) {
+        text = before || null;
+        continue;
+      }
+      const at = placeOf(text, after, p);
+      if (at === undefined) return now;
+      text = text.slice(0, at) + before + text.slice(at + after.length);
+    }
+  }
+  return text;
+}
+
+/** Where an edit is in a file: at the line that the agent names, or else at the only place with this text. */
+function placeOf(text: string, after: string, { new_line, line_prefix }: Place): number | undefined {
+  if (new_line) {
+    const lines = text.split('\n').slice(0, new_line - 1);
+    const at = lines.reduce((sum, l) => sum + l.length + 1, 0) + (line_prefix?.length ?? 0);
+    if (at <= text.length && text.startsWith(after, at)) return at;
+  }
+  const at = after ? text.indexOf(after) : -1;
+  return at >= 0 && text.indexOf(after, at + 1) < 0 ? at : undefined;
 }
 
 function contents(files: string[]): Map<string, string | null> {

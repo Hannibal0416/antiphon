@@ -169,7 +169,7 @@ async function remove(item: CopyItem, c: Cell): Promise<void> {
       await call('copies.remove', { item });
       return load();
     }
-    const shared = item.kind === 'skill' || item.kind === 'command' ? ' Copilot, Codex and Antigravity share this copy.' : '';
+    const shared = item.kind === 'skill' || item.kind === 'command' ? ' The other agents share this copy.' : '';
     const detail = `${item.kind === 'hook' ? 'It is taken out of' : 'This moves to the Trash:'} ${c.path}.${shared} The original stays.`;
     if (!(await call('hub.confirm', { message: `Remove the copy of ${item.name}?`, detail, action: 'Remove' }))) return;
     await call('copies.remove', { item });

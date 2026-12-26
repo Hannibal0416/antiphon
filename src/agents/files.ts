@@ -4,9 +4,10 @@ import { codexFiles } from './codex/files';
 import type { AgentId } from './common/abilities';
 import type { AgentFiles, CopyFiles } from './common/files';
 import { copilotFiles } from './copilot/files';
+import { grokFiles } from './grok/files';
 
 /** Those that get copies of what is in Claude's folders. */
-export const copyFiles: Record<Exclude<AgentId, 'claude'>, CopyFiles> = { copilot: copilotFiles, codex: codexFiles, antigravity: antigravityFiles };
+export const copyFiles: Record<Exclude<AgentId, 'claude'>, CopyFiles> = { copilot: copilotFiles, codex: codexFiles, antigravity: antigravityFiles, grok: grokFiles };
 
 /** How each agent keeps its subagents and hooks. */
 export const agentFiles: Record<AgentId, AgentFiles> = { claude: claudeFiles, ...copyFiles };

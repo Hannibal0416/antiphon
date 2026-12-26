@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { AgentId } from '../agents/common/abilities';
+import { HELPER_AGENTS, type AgentId } from '../agents/common/abilities';
 import { antigravityReads } from '../agents/antigravity/files';
 import { copyFiles } from '../agents/files';
 import { formatFrontmatter, getText, parseFrontmatter, setText, type Frontmatter } from './frontmatter';
@@ -10,7 +10,7 @@ import type { AgentInfo, CommandInfo, CopyItem, CopyRow, CopyState } from './api
 import { listCommands } from './commands';
 import { hookCopies } from './hookCopies';
 import { agentFolders, asMarkdown, type AgentFolder } from './homes';
-import { claudeDir, COPY_MARK, copyPlaces, folders, type CopyPlaces, type Kind } from './places';
+import { claudeDir, COPY_MARK, copyPlaces, folders, usualClaude, type CopyPlaces, type Kind } from './places';
 import { listSkills } from './skills';
 import { agentText, listAgents, readRaw } from './store';
 import { listWorkflows } from '../workflows/store';
@@ -143,11 +143,12 @@ function items(places: CopyPlaces): Item[] {
       row,
       shared,
       plan: (to) => (to === 'claude' ? link : plan(to)),
-      // Copilot looks in Claude's folder of a project too.
       reads: (to) => (to === 'claude' ? inClaude : to === folder?.agent || reads(to, inClaude || same(target, original) || (text !== undefined && isUntouched(target, '')))),
       serves,
     };
   };
+  /** Copilot looks in Claude's folder of a project too, and Grok also in the personal one. */
+  const inClaudeToo = (to: AgentId, source: Source, linked: boolean) => linked && (to === 'grok' ? source === 'project' || usualClaude(places) : to === 'copilot' && source === 'project');
   return [
     ...own(listAgents(places).filter((a) => !a.problem)).map((a) => {
       const folder = all.agents.find((f) => a.file.startsWith(f.dir + path.sep));
@@ -158,7 +159,7 @@ function items(places: CopyPlaces): Item[] {
         a.file,
         { kind: 'agent', key: a.file, name: a.name, source: a.source, file: a.file },
         (to) => agentPlan(places, a, to as Other, shared),
-        (to, linked) => (to === 'copilot' && a.source === 'project' && linked) || (to === 'antigravity' && a.source === 'project' && shared && antigravityReads(readRaw(a.file) ?? '')),
+        (to, linked) => inClaudeToo(to, a.source, linked) || (to === 'antigravity' && a.source === 'project' && shared && antigravityReads(readRaw(a.file) ?? '')),
         undefined,
         folder?.agent || text !== readRaw(a.file) ? text : undefined,
       );
@@ -172,7 +173,7 @@ function items(places: CopyPlaces): Item[] {
         { kind: 'skill', key: s.file, name: s.name, source: s.source, file: s.file },
         () => skillPlan(places, s.source, path.basename(dir), skillFiles(dir), 'skill'),
         // It may be there, or a link to the folder that the others read.
-        (to, linked) => (to === 'copilot' && s.source === 'project' && linked) || same(dir, path.join(skillsRoot(places, s.source), path.basename(dir))),
+        (to, linked) => inClaudeToo(to, s.source, linked) || same(dir, path.join(skillsRoot(places, s.source), path.basename(dir))),
       );
     }),
     ...own(listCommands(places)).map((c) =>
@@ -181,7 +182,7 @@ function items(places: CopyPlaces): Item[] {
         c.file,
         { kind: 'command', key: c.file, name: `/${c.name}`, source: c.source, file: c.file },
         () => skillPlan(places, c.source, c.name.replace(/[:_]/g, '-'), new Map([['SKILL.md', { data: Buffer.from(commandAsSkill(c)), mode: 0o644 }]]), 'command'),
-        (to, linked) => to === 'copilot' && c.source === 'project' && linked && !c.name.includes(':'),
+        (to, linked) => inClaudeToo(to, c.source, linked) && !c.name.includes(':'),
       ),
     ),
     // For Claude they are slash commands; Antiphon gives them to the others itself.
@@ -230,7 +231,7 @@ export function madeOf(places: CopyPlaces, file: string): Made {
 
 function madeFrom(item: Item): Made {
   const made: Made = { states: {}, places: [] };
-  for (const id of ['claude', 'copilot', 'codex', 'antigravity'] as const) {
+  for (const id of Object.keys(HELPER_AGENTS) as AgentId[]) {
     if (!item.serves(id)) continue;
     const { state } = cellOf(item, id);
     made.states[id] = state;
@@ -254,7 +255,7 @@ export function unmake({ target, main, link }: Made['places'][number]): void {
 
 // ---- skills and commands
 
-/** Copilot, Codex and Antigravity all read this one. */
+/** All but Claude read this one. */
 const skillsRoot = (places: CopyPlaces, source: Source) => path.join(source === 'project' ? path.resolve(places.cwd) : places.home, '.agents', 'skills');
 
 function skillPlan(places: CopyPlaces, source: Source, folder: string, files: Files, kind: string): Plan {

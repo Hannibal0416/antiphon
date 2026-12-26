@@ -4,7 +4,8 @@ import { HELPER_AGENTS } from '../agents/common/abilities';
 import { copyFiles } from '../agents/files';
 import { checkInside, writeWhole } from '../workflows/files';
 import type { CopyRow, HookPlace } from './api';
-import type { CopyPlaces, Other } from './copies';
+import type { Other } from './copies';
+import { usualClaude, type CopyPlaces } from './places';
 import { matcherOf, readJson, runOf } from './hookFiles';
 import { hookPlaces, hooksFile } from './hooks';
 
@@ -23,7 +24,6 @@ export interface HookCopy {
 }
 
 const TOOL_EVENTS = ['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest'];
-const TRUST = 'Only in a folder that you trust in Copilot: start copilot there once in the terminal and accept.';
 
 /** The hooks in the user's settings. Those of others are JSON, so a copy is found by what it holds, and has no comment. */
 export function hookCopies(places: CopyPlaces, to: Other[]): HookCopy[] {
@@ -32,7 +32,8 @@ export function hookCopies(places: CopyPlaces, to: Other[]): HookCopy[] {
     .map((h) => {
       const target = (id: Other) => targetOf(places, h, id);
       const state = (id: Other): CopyRow['to'][Other] => {
-        if (id === 'copilot' && h.place !== 'user') return { state: 'reads', why: TRUST };
+        const why = copyFiles[id].hooks?.reads?.(h.place, h.event, h.place !== 'user' || usualClaude(places));
+        if (why) return { state: 'reads', why };
         const t = target(id);
         if (typeof t === 'string') return { state: 'no', why: t };
         return { state: groups(t.file, h.event).some((g) => equal(g, t.entry)) ? 'copied' : 'missing', path: t.file, why: t.note };

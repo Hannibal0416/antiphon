@@ -34,8 +34,11 @@ function hooksFile(home: string): string {
   return fs.existsSync(old) ? old : path.join(home, 'hooks', 'antiphon.json');
 }
 
+const TRUST = 'Only in a folder that you trust in Copilot: start copilot there once in the terminal and accept.';
+
 const hooks: HookFormat = {
   events: ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'SubagentStop', 'PreCompact', 'PermissionRequest'],
+  reads: (place) => (place === 'user' ? undefined : TRUST),
   target: (h, places) => ({
     file: hooksFile(places.copilotHome),
     entry: { type: 'command', ...(h.matcher && { matcher: h.matcher }), command: h.command, timeoutSec: h.seconds ?? TIMEOUT },

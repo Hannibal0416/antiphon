@@ -19,6 +19,20 @@ const config = [
 // Some put their choices in groups.
 if (process.env.FAKE_GROUPS) for (const o of config) o.options = [{ name: 'All', options: o.options }];
 let cancelled = false;
+/** What it was asked to do besides answering. A step `log` says it and empties it. */
+const log = [];
+
+async function useTool(s) {
+  const { write, ...tool } = s.tool;
+  update({ sessionUpdate: 'tool_call', status: 'pending', ...tool }, s.of);
+  const options = ['allow_once', 'allow_always', 'reject_once'].map((kind) => ({ optionId: kind, kind }));
+  // `unasked` = it does it without a question.
+  const result = s.unasked ? { outcome: { optionId: 'allow_once' } } : await ask('session/request_permission', { toolCall: tool, options });
+  const yes = result.outcome.optionId?.startsWith('allow');
+  update({ sessionUpdate: 'agent_message_chunk', messageId: 'm', content: { type: 'text', text: s.quiet ? '' : `[${result.outcome.optionId ?? result.outcome.outcome}]` } }, s.of);
+  if (yes && write) fs.writeFileSync(write[0], write[1]);
+  update({ sessionUpdate: 'tool_call_update', toolCallId: tool.toolCallId, status: yes ? 'completed' : 'failed' }, s.of);
+}
 
 async function run(prompt) {
   cancelled = false;
@@ -35,6 +49,10 @@ async function run(prompt) {
     if (s.update) s.later ? setTimeout(update, s.later, s.update, s.of) : update(s.update, s.of);
     // Goes on without the answer, which is shown when it comes.
     if (s.question) void ask('elicitation/create', { mode: 'form', ...s.question }).then((r) => update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `<${r.action}>` } }));
+    // In the agent's own way, outside the protocol.
+    if (s.own) s.later ? setTimeout(() => send(s.own), s.later) : send(s.own);
+    if (s.ownAsk) update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: JSON.stringify(await ask(...s.ownAsk)) } });
+    if (s.log) update({ sessionUpdate: 'agent_message_chunk', messageId: 'm', content: { type: 'text', text: JSON.stringify(log.splice(0)) } });
     if (s.info) update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: s.info } });
     // The prompt is refused with this error, as an agent does with no quota left.
     if (s.fail) throw s.fail;
@@ -44,23 +62,16 @@ async function run(prompt) {
       update({ sessionUpdate: 'config_option_update', configOptions: config });
     }
     if (s.form) update({ sessionUpdate: 'agent_message_chunk', messageId: 'm', content: { type: 'text', text: JSON.stringify(await ask('elicitation/create', { mode: 'form', ...s.form })) } });
-    if (s.tool) {
-      const { write, ...tool } = s.tool;
-      update({ sessionUpdate: 'tool_call', status: 'pending', ...tool });
-      const options = ['allow_once', 'allow_always', 'reject_once'].map((kind) => ({ optionId: kind, kind }));
-      const result = await ask('session/request_permission', { toolCall: tool, options });
-      const yes = result.outcome.optionId?.startsWith('allow');
-      update({ sessionUpdate: 'agent_message_chunk', messageId: 'm', content: { type: 'text', text: s.quiet ? '' : `[${result.outcome.optionId ?? result.outcome.outcome}]` } });
-      if (yes && write) fs.writeFileSync(write[0], write[1]);
-      update({ sessionUpdate: 'tool_call_update', toolCallId: tool.toolCallId, status: yes ? 'completed' : 'failed' });
-    }
+    if (s.tool) s.later ? setTimeout(useTool, s.later, s) : await useTool(s);
+    if (s.exit) setTimeout(() => process.exit(1), s.exit);
   }
   return { stopReason: cancelled ? 'cancelled' : 'end_turn' };
 }
 
 const methods = {
   initialize: () => ({ protocolVersion: 1 }),
-  'session/new': () => {
+  'session/new': ({ _meta }) => {
+    if (_meta) log.push(['new', _meta]);
     if (process.env.FAKE_SIGNED_OUT) throw { code: -32000, message: 'Authentication required' };
     return { sessionId: 's1', configOptions: config };
   },
@@ -69,6 +80,16 @@ const methods = {
     return { configOptions: config };
   },
   'session/prompt': ({ prompt }) => run(prompt),
+  // Tells what it was asked, for agents whose modes are not options. It says again what was said before.
+  'session/load': (p) => {
+    update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'old news' } });
+    log.push(['load', p._meta]);
+    return { configOptions: config };
+  },
+  'session/close': async () => (await sleep(20), log.push(['close']), {}),
+  'session/set_mode': ({ modeId }) => (log.push(['mode', modeId]), {}),
+  'own/steer': ({ text }) => (update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `(${text})` } }), {}),
+  'own/stop': (p) => (log.push(['stop', p]), {}),
 };
 createInterface({ input: process.stdin })
   .on('line', async (line) => {

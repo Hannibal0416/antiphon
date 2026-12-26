@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(?!(read_file|list_dir|grep|web_search|todo_write|search_tool|skill|spawn_subagent|get_command_or_subagent_output|kill_command_or_subagent|ask_user_question|enter_plan_mode|exit_plan_mode|scheduler_list|scheduler_delete)$).*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "ELECTRON_RUN_AS_NODE=1 exec \"$ANTIPHON_NODE\" \"$GROK_PLUGIN_ROOT/ask.mjs\"",
+            "timeout": 30,
+            "failClosed": true
+          }
+        ]
+      }
+    ]
+  }
+}
