@@ -62,6 +62,11 @@ const REVIEW = [
   { title: 'The phone chat could wait forever', plain: 'If a chat’s turn failed, the phone chat never got an answer. Now a chat that is quiet again is answered after 10 seconds.', match: [/^review: a chat whose end of turn never came/] },
   { title: 'The tests mostly checked the happy path', plain: 'There are now checks for the risky paths: broken files, two readers at once, a busy Telegram, failed hand-overs and mixed-up answers.', match: [/^review:/, /^lease: a half-written/, /^lease: after the Mac slept/] },
   { title: 'Smaller items', plain: 'A message whose writer is unknown is refused, old Telegram notes come along and are merged, a stopped job only suggests agents you have, and a schedule can’t pass its daily limit from two windows.', match: [/^review: many small journal files/, /^review: when the Telegram reader moves/, /^review: another agent is offered only/, /^review: “run now” in two windows/, /^router: a window that opens a new chat picks it/] },
+  { title: 'Second look: the phone chat could answer too early', plain: 'Your first message can take a while to start the agent. The phone chat could think the chat had gone quiet and send an empty answer. Now it waits until the message is really in.', match: [/^re-review: a first message that takes a while/] },
+  { title: 'Second look: a window could miss a Telegram message', plain: 'When one window tidied the saved Telegram messages while another read them, the reader could skip some. Now it looks again, and gets them all.', match: [/^re-review: a window that reads while another merges/] },
+  { title: 'Second look: a reply to an old question went into your chat', plain: 'Replying to a question that was already answered, or to an old notice, typed your words into the chat you picked. Now it does not, and the bot tells you the question is not waiting any more.', match: [/^re-review: a reply to an answered question/, /^re-review: Telegram tells the first line/] },
+  { title: 'Second look: picking a job up again could use the chat you had open', plain: 'Resuming a job with the same agent could load it into the chat you were using. Now it opens in its own chat or a new tab, and a hand-over that fails closes its tab or puts the chat back.', match: [/^re-review: resuming with the same agent/, /^re-review: a handover that fails/] },
+  { title: 'Second look: smaller items', plain: 'A new kind of error is no longer hidden for ten minutes behind an older one, and the check for a half-written file follows the test clock too.', match: [/^re-review: a new error of the same part/, /^re-review: how long a lease file may be in the writing/] },
 ];
 
 const OLD = { title: 'Everything that worked before still works', plain: 'All the older checks of Antiphon ran again, to make sure the new features broke nothing.' };
@@ -163,7 +168,7 @@ const html = `<!DOCTYPE html>
 </div>
 ${cards}
 <h3>Review fixes</h3>
-<p class="lead ${fixed === fixes.length ? 'okline' : 'badline'}">${fixed === fixes.length ? `All ${fixes.length - 1} findings of the review, and its smaller items, are fixed, and checks show it.` : `${fixed} of ${fixes.length} things the review found are fixed so far.`}</p>
+<p class="lead ${fixed === fixes.length ? 'okline' : 'badline'}">${fixed === fixes.length ? `Everything both reviews found is fixed, and checks show it.` : `${fixed} of ${fixes.length} things the review found are fixed so far.`}</p>
 ${fixCards}
 <h3>What we could not test here</h3>
 ${notTested.map(([t, w]) => `<div class="gap"><b>${esc(t)}</b>${esc(w)}</div>`).join('\n')}

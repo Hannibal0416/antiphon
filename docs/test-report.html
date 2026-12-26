@@ -35,10 +35,10 @@
 <body>
 <div class="hero">
   <h1>✓ Everything we checked works</h1>
-  <p>All 698 checks passed, and the code has no type mistakes.</p>
+  <p>All 706 checks passed, and the code has no type mistakes.</p>
 </div>
 <div class="numbers">
-  <div><b>698</b>checks passed</div>
+  <div><b>706</b>checks passed</div>
   <div><b>0</b>checks failed</div>
   <div><b>0</b>checks skipped</div>
   <div><b>OK</b>type check</div>
@@ -116,7 +116,7 @@
   </div>
 </section>
 <h3>Review fixes</h3>
-<p class="lead okline">All 10 findings of the review, and its smaller items, are fixed, and checks show it.</p>
+<p class="lead okline">Everything both reviews found is fixed, and checks show it.</p>
 <section class="card good">
   <div class="mark">✓</div>
   <div class="body">
@@ -216,6 +216,51 @@
     <details><summary>See the checks</summary><ul><li class="pass">✓ review: another agent is offered only when the user is signed in to one</li><li class="pass">✓ review: many small journal files become one, and the journal of a version before comes along once</li><li class="pass">✓ review: when the Telegram reader moves to another window mid-poll, the 409 is retried and no update is lost or doubled</li><li class="pass">✓ router: a window that opens a new chat picks it</li><li class="pass">✓ review: “run now” in two windows at the moment it is due can’t pass the daily cap</li></ul></details>
   </div>
 </section>
+<section class="card good">
+  <div class="mark">✓</div>
+  <div class="body">
+    <h2>Fixed: Second look: the phone chat could answer too early</h2>
+    <p>Your first message can take a while to start the agent. The phone chat could think the chat had gone quiet and send an empty answer. Now it waits until the message is really in.</p>
+    <p class="count">Its one check passed.</p>
+    <details><summary>See the checks</summary><ul><li class="pass">✓ re-review: a first message that takes a while to start the agent is not answered early as idle</li></ul></details>
+  </div>
+</section>
+<section class="card good">
+  <div class="mark">✓</div>
+  <div class="body">
+    <h2>Fixed: Second look: a window could miss a Telegram message</h2>
+    <p>When one window tidied the saved Telegram messages while another read them, the reader could skip some. Now it looks again, and gets them all.</p>
+    <p class="count">Its one check passed.</p>
+    <details><summary>See the checks</summary><ul><li class="pass">✓ re-review: a window that reads while another merges the journal still gets every update</li></ul></details>
+  </div>
+</section>
+<section class="card good">
+  <div class="mark">✓</div>
+  <div class="body">
+    <h2>Fixed: Second look: a reply to an old question went into your chat</h2>
+    <p>Replying to a question that was already answered, or to an old notice, typed your words into the chat you picked. Now it does not, and the bot tells you the question is not waiting any more.</p>
+    <p class="count">All 2 checks passed.</p>
+    <details><summary>See the checks</summary><ul><li class="pass">✓ re-review: a reply to an answered question, an old notice or the first part of a long question is no message for the chat</li><li class="pass">✓ re-review: Telegram tells the first line of the bot message a reply is to</li></ul></details>
+  </div>
+</section>
+<section class="card good">
+  <div class="mark">✓</div>
+  <div class="body">
+    <h2>Fixed: Second look: picking a job up again could use the chat you had open</h2>
+    <p>Resuming a job with the same agent could load it into the chat you were using. Now it opens in its own chat or a new tab, and a hand-over that fails closes its tab or puts the chat back.</p>
+    <p class="count">All 2 checks passed.</p>
+    <details><summary>See the checks</summary><ul><li class="pass">✓ re-review: resuming with the same agent, and its failure notice, use the run’s own chat or a new tab, never the chat you have open</li><li class="pass">✓ re-review: a handover that fails closes the new tab, or puts the run’s own chat back as it was</li></ul></details>
+  </div>
+</section>
+<section class="card good">
+  <div class="mark">✓</div>
+  <div class="body">
+    <h2>Fixed: Second look: smaller items</h2>
+    <p>A new kind of error is no longer hidden for ten minutes behind an older one, and the check for a half-written file follows the test clock too.</p>
+    <p class="count">All 2 checks passed.</p>
+    <details><summary>See the checks</summary><ul><li class="pass">✓ re-review: how long a lease file may be in the writing goes by the lease’s own clock</li><li class="pass">✓ re-review: a new error of the same part is told at once, while the same one comes once in ten minutes</li></ul></details>
+  </div>
+</section>
 <h3>What we could not test here</h3>
 <div class="gap"><b>Inside a real VS Code window</b>The window tests (npm run test:vscode) need VS Code on a Mac. This test machine is Linux and can’t download VS Code, so they did not run. Please try the features on your Mac.</div>
 <div class="gap"><b>With real Telegram, Slack or Discord</b>The checks use pretend messengers that answer like the real ones. Nothing was sent to a real chat.</div>
@@ -224,6 +269,6 @@
 <div class="gap"><b>The wiring inside VS Code</b>The parts are tested one by one and together, but the code that connects them to VS Code (extension.ts) only runs inside VS Code, so only the type check covers it here.</div>
 <details><summary>The type check said</summary><pre>&gt; antiphon@0.0.2 typecheck
 &gt; tsc --noEmit &amp;&amp; tsc --noEmit -p tsconfig.webview.json</pre></details>
-<p class="foot">Made by scripts/testReport.mjs on 2026-12-26 08:23 UTC, for commit d4c0e98, with npm run typecheck and npm test (unit tests).</p>
+<p class="foot">Made by scripts/testReport.mjs on 2026-12-26 08:46 UTC, for commit b415072, with npm run typecheck and npm test (unit tests).</p>
 </body>
 </html>
