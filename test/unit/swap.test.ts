@@ -70,3 +70,27 @@ test('swap: “codex” or “codex gpt-5” names another agent, but only one t
   assert.deepEqual(agentNamed('copilot', ['claude', 'codex']), undefined);
   assert.equal(agentNamed('sonnet', ['claude', 'codex']), undefined, 'a model, not an agent');
 });
+
+test('swap: Resume with another agent hands a background run to it, and a run of the chat to the chat, never by itself', async (t) => {
+  const { RunStore } = await import('../../src/runs/store');
+  const { runsHandlers } = await import('../../src/runs/handlers');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swap-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const store = new RunStore(dir);
+  store.save({ ...RUN, id: 'behind', folder: '/p', background: 'copy' });
+  store.save({ ...RUN, id: 'chat', folder: '/p' });
+  const resumed: Run[] = [];
+  const handed: Run[] = [];
+  const same: string[] = [];
+  const h = runsHandlers({
+    cwd: () => '/p',
+    runs: { store, background: () => ({ has: () => false, shown: () => [], resume: (r: Run) => void resumed.push(r) }), inChat: () => false, resume: async (r: Run, m?: string) => void same.push(`${r.id} ${m}`), handOver: async (r: Run) => void handed.push(r) },
+  } as any);
+  await h['runs.resume']({ id: 'behind', agent: 'codex', model: 'gpt-5' });
+  assert.deepEqual([resumed[0].agent, resumed[0].model, resumed[0].handover, resumed[0].session], ['codex', 'gpt-5', true, undefined]);
+  assert.equal(store.read('behind')!.agent, 'codex', 'kept, so another window sees who leads it now');
+  await h['runs.resume']({ id: 'chat', agent: 'claude', model: 'sonnet' });
+  assert.deepEqual([same, handed], [['chat sonnet'], []], 'the same agent goes on in its own conversation');
+  await h['runs.resume']({ id: 'chat', agent: 'copilot' });
+  assert.deepEqual([handed[0].id, handed[0].agent], ['chat', 'copilot']);
+});

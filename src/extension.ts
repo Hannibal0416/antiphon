@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
@@ -56,6 +57,16 @@ import { Copies } from './runs/copies';
 import { changedSince, lookBefore } from './runs/changes';
 import { RunStore } from './runs/store';
 import { errMessage, tilde, workspaceDir } from './util';
+import { sharedDir } from './live/files';
+import { Here } from './live/here';
+import { BotOwners } from './live/lease';
+import type { LiveRun } from './live/registry';
+import type { DeskChat } from './remote/desk';
+import { chooseRemoteChat } from './remote/choose';
+import { agentNamed, diffOf, handoverNote } from './runs/handover';
+import { labelOf } from './runs/status';
+import { manageSchedules } from './schedules/commands';
+import { Scheduler } from './schedules/scheduler';
 import { TRACK_PLUGIN } from './workflows/handlers';
 
 const STATUS: Record<VoiceState, { icon: string; text: string }> = {
@@ -215,11 +226,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     c.newSession();
     await c.sendText(`/${workflow} ${request}`);
   }
-  const logOf = (id: MessengerId | 'asking') => (text: string) => output.appendLine(`[${id}] ${new Date().toLocaleTimeString()} ${text}`);
+  const logOf = (id: MessengerId | 'asking' | 'remote') => (text: string) => output.appendLine(`[${id}] ${new Date().toLocaleTimeString()} ${text}`);
   const voices = clips(readConfig);
   const slack = new SlackSignIn(context.secrets, logOf('slack'), { get: reachFetch(MESSENGERS.slack, isSlackPost, logOf('slack')), clips: voices });
   const discord = new DiscordSignIn(context.secrets, logOf('discord'), { get: reachFetch(MESSENGERS.discord, isDiscordPost, logOf('discord')), clips: voices });
-  const telegram = new TelegramSignIn(context.secrets, logOf('telegram'), { get: reachFetch(MESSENGERS.telegram, isTelegramPost, logOf('telegram')), dir: vscode.Uri.joinPath(context.globalStorageUri, 'telegram').fsPath, clips: voices });
+  /** This window, among all windows of all VS Code installs on the Mac. */
+  const windowId = `${process.pid}-${randomUUID().slice(0, 8)}`;
+  // Telegram answers one reader per bot, so one window on the Mac reads it for all of them, by a lease in ~/.antiphon.
+  const botOwners = new BotOwners(sharedDir('telegram'), windowId, { changed: (bot, owner) => logOf('telegram')(`${owner ? 'this window reads' : 'another window reads'} bot ${bot} for the windows on this Mac`) });
+  const telegram = new TelegramSignIn(context.secrets, logOf('telegram'), { get: reachFetch(MESSENGERS.telegram, isTelegramPost, logOf('telegram')), dir: sharedDir('telegram'), mayRead: (bot) => botOwners.isOwner(bot), clips: voices });
+  /** What all windows share: set once the rest of this window is ready. */
+  let here: Here | undefined;
   const messengers = { slack, discord, telegram };
   // Shared by AskOutside and FailureNotices, so both ask in the same place.
   const askPlace = (workflow: string) => placeFor({ recall: (key) => context.workspaceState.get(key) }, workflow);
@@ -227,6 +244,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   const askOutside = new AskOutside({
     place: askPlace,
     messenger: askMessenger,
+    elsewhere: () => here?.elsewhere() ?? [],
+    isRemote: (on, channel) => !!here?.isRemote(on, channel),
+    chatPlace: (c) => here?.chatPlace(c),
+    changed: () => here?.registry.beat(),
     problem: (text) => {
       logOf('asking')(text);
       void vscode.window.showWarningMessage(text);
@@ -239,13 +260,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     const id = usable();
     return readBackground() ?? { agent: id, config: readConfig(id), model: '' };
   };
-  const askNamed = async (folder: string, name: string, question: Question, signal?: AbortSignal) => {
+  /** `manage`: false when it is asked from outside VS Code, where runs are changed only with /resume. */
+  const askNamed = async (folder: string, name: string, question: Question, signal?: AbortSignal, manage = true) => {
     const a = new AssistantStore(folder).get(name);
     const { agent, config } = a.agent ? { agent: a.agent, config: readConfig(a.agent) } : forBackground();
     const now = a.seesRuns ? statusOf(runs.list(folder, isHere).map((r) => ({ ...r, talk: background?.talk(r.id) })), undefined, a.managesRuns) : undefined;
     const { orders, ...answer } = await askAssistant(agents[agent], a, { ...question, runs: now }, config, folder, { signal });
     // The user may have stopped it, or taken this right from it, while it answered.
-    if (!orders?.length || signal?.aborted || !new AssistantStore(folder).get(name).managesRuns) return answer;
+    if (!manage || !orders?.length || signal?.aborted || !new AssistantStore(folder).get(name).managesRuns) return answer;
     const { 'runs.resume': resume, 'runs.end': end } = runsHandlers({ ...hubContext, changed: (topic) => hub.changed(topic) });
     return { ...answer, did: await carryOut(orders, { list: () => runs.list(folder, isHere), resume: (id) => resume({ id }), end: (id, how) => end({ id, how }) }, !!question.through) };
   };
@@ -314,6 +336,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
         team: (workflow) => all.current.teams.command(workflow),
         max: () => Math.max(1, vscode.workspace.getConfiguration('antiphon').get('maxBackgroundRuns', 3)),
         changed: runsChanged,
+        handover: async (run) => handoverNote(run, await diffOf(run.copy, run.cwd ?? run.folder)),
         conversation: (cwd, run) => {
           const name = `${run.workflow}, ${run.title}`;
           const c = equip(new Conversation(cwd, (message, detail, always) => askPermission(`${name}: ${message}`, detail, always), agents));
@@ -395,6 +418,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
         return true;
       },
       resume: async (run, model) => (await openRun(run)).resumeRun(run, model),
+      // Another agent can't continue the conversation, so a new one of the chat begins with the handover note.
+      handOver: async (run) => {
+        const chat = all.withRun(run.id) ?? all.withSession(run.session) ?? all.current;
+        const c = chat.conversation;
+        if (c.busy || c.waitingForAnswer) throw new Error(`${c.agent.name} is working on something else in the chat. Stop that first, or wait until it has finished`);
+        chat.page.show();
+        chat.useAgent(run.agent, false);
+        if (run.model) await c.setModel(run.model, undefined, false);
+        await c.takeOverRun(run, handoverNote(run, await diffOf(run.copy, run.cwd ?? run.folder)));
+      },
       brought: (id, copy) => {
         background?.brought(id, copy);
         all.withRun(id)?.opened?.runBrought(copy);
@@ -430,12 +463,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
         return choice === undefined ? undefined : choice === 'Continue';
       },
       // The same handler as Resume on the Runs page. A failed resume rejects, so that the notices can report it.
-      resume: async (id, model) => {
+      resume: async (id, model, agent) => {
         const { 'runs.resume': resume } = runsHandlers({ ...hubContext, changed: (topic) => hub.changed(topic) });
-        await resume({ id, model });
+        await resume({ id, model, agent });
       },
       // The same list as the model pickers have. Only the run's own agent: another one would get the project.
       model: async (run, word) => {
+        // Another agent that the user is signed in to, such as "continue with codex", takes over from a handover note.
+        const other = agentNamed(word, signedIn.ids.filter((id) => id !== run.agent));
+        if (other) {
+          const theirs = other.model ? matchModel(await modelsOf(agents[other.agent], readConfig(other.agent)), other.model) : undefined;
+          if (other.model && !theirs) return { known: [] };
+          return { found: { value: theirs?.value ?? '', label: [agents[other.agent].name, theirs?.label].filter(Boolean).join(' '), agent: other.agent }, known: [] };
+        }
         const models = await modelsOf(agents[run.agent], readConfig(run.agent));
         return { found: matchModel(models, word), known: models.filter((m) => m.value).map((m) => m.label) };
       },
@@ -445,6 +485,97 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     const noticing = setInterval(() => void notices.tick().catch((err: unknown) => output.appendLine(`Notices: ${errMessage(err)}`)), 10_000);
     context.subscriptions.push({ dispose: () => { clearInterval(noticing); notices.dispose(); } });
   }
+  const schedulesOn = () => vscode.workspace.getConfiguration('antiphon').get('schedules', false);
+  const scheduler = openFolder
+    ? new Scheduler({
+        enabled: schedulesOn,
+        memory: { recall: (key) => context.workspaceState.get(key), remember: (key, value) => void context.workspaceState.update(key, value) },
+        folder: openFolder,
+        dir: sharedDir('schedules'),
+        claim: (key) => here?.claims.claim(key, windowId) ?? false,
+        // As connectors start workflows: in its own copy, so it can't change the files the user works on.
+        startWorkflow: (workflow, request) => startWork(workflow, request, 'copy', true),
+        ask: async (name, question) => (await askNamed(openFolder, name, { text: question }, undefined, false)).text,
+        post: async (text) => {
+          const place = here?.remote.read();
+          if (place) await (await messengers[place.on].api()).post(place.channel, text);
+        },
+        tell: (text) => void vscode.window.showInformationMessage(text),
+      })
+    : undefined;
+  const scheduling = setInterval(() => void scheduler?.tick().catch((err: unknown) => output.appendLine(`Schedules: ${errMessage(err)}`)), 60_000);
+  context.subscriptions.push({ dispose: () => clearInterval(scheduling) });
+
+  /** Read again only now and then: the secret storage may ask the Keychain. */
+  let bot: { at: number; value?: { id: string; name: string } } = { at: 0 };
+  const deskChatOf = (chat: Chat): DeskChat => ({ key: chat, title: chat.title ?? 'The chat in the side bar', agent: chat.agent.name, model: chat.opened?.meta.modelLabel ?? '', opened: chat.opened, open: () => chat.conversation });
+  const liveRuns = (): LiveRun[] =>
+    openFolder
+      ? runs
+          .list(openFolder, isHere)
+          .filter((r) => r.live === 'here' || (r.thisProject && !r.live && ['suspended', 'failed', 'aborted'].includes(r.state)))
+          .slice(0, 30)
+          .map((r) => ({ id: r.id, workflow: r.workflow, title: r.title, state: r.state, agent: r.agent, ...(r.model && { model: r.model }) }))
+      : [];
+  let assistantNames: { at: number; names: string[] } = { at: 0, names: [] };
+  /** For /resume in the remote chat: "sonnet" is a model of its agent, "codex" or "codex gpt-5" another agent. */
+  const remoteResume = async (id: string, withWhat?: string): Promise<string> => {
+    const run = openFolder ? runs.list(openFolder, isHere).find((r) => r.id === id) : undefined;
+    if (!run) return 'That run is not in this window any more.';
+    let model: string | undefined;
+    let agent: AgentId | undefined;
+    if (withWhat) {
+      const other = agentNamed(withWhat, signedIn.ids.filter((x) => x !== run.agent));
+      const by = other?.agent ?? run.agent;
+      const word = other ? other.model : withWhat;
+      const found = word ? matchModel(await modelsOf(agents[by], readConfig(by)), word) : undefined;
+      if (word && !found) return `I don't know “${withWhat}” as a model of ${agents[run.agent].name} or as another agent you are signed in to.`;
+      agent = other?.agent;
+      model = found?.value;
+    }
+    const { 'runs.resume': resume } = runsHandlers({ ...hubContext, changed: (topic) => hub.changed(topic) });
+    await resume({ id, ...(model && { model }), ...(agent && { agent }) });
+    const how = agent ? ` with ${agents[agent].name}, from a handover note` : model ? ` with ${model}` : '';
+    return `Resumed ${labelOf(run.workflow, run)}${how}. It goes on in VS Code.`;
+  };
+  here = new Here({
+    id: windowId,
+    app: vscode.env.appName ?? 'VS Code',
+    folder: openFolder ?? '',
+    owners: botOwners,
+    chats: () => all.all.map(deskChatOf),
+    newChat: () => deskChatOf(all.newTab()),
+    messenger: (on) => messengers[on].api(),
+    waiting: () => askOutside.waiting(),
+    runs: liveRuns,
+    assistants: () => {
+      if (!openFolder) return [];
+      if (Date.now() - assistantNames.at > 30_000) assistantNames = { at: Date.now(), names: new AssistantStore(openFolder).list().map((a) => a.name) };
+      return assistantNames.names;
+    },
+    schedules: () => scheduler?.live() ?? [],
+    // The chosen person asks from their own phone, so the answer goes to them at once. Runs are changed only with /resume there.
+    ask: async (name, text) => {
+      const folder = openFolder ?? workspaceDir();
+      const answer = keepNotes(new AssistantStore(folder), name, await askNamed(folder, name, { text }, undefined, false));
+      if (answer.remember.length || answer.forget?.length) hub.changed('assistants');
+      return { text: answer.text, remember: answer.remember };
+    },
+    resume: remoteResume,
+    runSchedule: (id) => (scheduler ? scheduler.runNow(id) : Promise.resolve('This window has no folder open, so it has no schedules.')),
+    telegram: async () => {
+      if (Date.now() - bot.at > 30_000) {
+        const a = await telegram.account();
+        bot = { at: Date.now(), value: a && { id: a.token.split(':')[0], name: a.bot } };
+      }
+      return bot.value;
+    },
+    pump: async () => (await telegram.api()).pump(),
+    problem: logOf('remote'),
+  });
+  here.start();
+  context.subscriptions.push({ dispose: () => here?.dispose() });
+
   share.refresh();
   context.subscriptions.push(all, all.register(), all.restoreTabs(), sideMenu(() => hub.reveal()), share, review, hub, watching, runs.watch(runsChanged), { dispose: () => clearInterval(ticking) }, { dispose: () => background?.dispose() }, askOutside);
 
@@ -557,6 +688,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     vscode.commands.registerCommand('antiphon.newSession', () => all.current.conversation.newSession()),
     vscode.commands.registerCommand('antiphon.chooseVoice', () => chooseVoice(() => all.all.forEach((chat) => chat.opened?.reloadVoice()))),
     vscode.commands.registerCommand('antiphon.chooseModel', () => chooseModel(all.current.conversation)),
+    vscode.commands.registerCommand('antiphon.remoteChat', () => here && chooseRemoteChat(here.remote, messengers)),
+    vscode.commands.registerCommand('antiphon.schedules', async () => {
+      if (!scheduler) return void vscode.window.showInformationMessage('Open a folder first: schedules belong to a project.');
+      await manageSchedules(scheduler, {
+        enabled: schedulesOn,
+        turnOn: () => vscode.workspace.getConfiguration('antiphon').update('schedules', true, vscode.ConfigurationTarget.Global),
+        workflows: () => listWorkflows(openFolder!, voiceConfigDir(readConfig().configDir)).map((w) => w.name),
+        assistants: () => new AssistantStore(openFolder!).list().map((a) => a.name),
+      });
+    }),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('antiphon')) hub.changed('preferences');
       if (e.affectsConfiguration('antiphon.shareEditor')) share.refresh();
