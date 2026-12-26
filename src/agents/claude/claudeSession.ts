@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import type {
   CanUseTool,
   HookCallback,
+  ModelUsage,
   Options,
   PermissionMode,
   PermissionResult,
@@ -14,6 +15,7 @@ import type {
   SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
 import type { AgentCommand, AgentModel, AgentSession, Failure, RewindResult, SessionEvents, SessionOptions } from '../common/agent';
+import type { UsageByModel } from '../../runs/api';
 import type { Picture } from '../../screen/screenShare';
 import type { CacheInfo, ContextInfo, EffortSetting, PermissionSetting, PlanLimit, ToolCall, ToolResult } from '../../types';
 import { checkAccount } from './apiKey';
@@ -73,6 +75,14 @@ const KIND_OF_ERROR: Partial<Record<SDKAssistantMessageError, Failure['kind']>> 
 export function compactOptions(compactAt: number | undefined): Pick<Options, 'settings' | 'settingsDelivery'> {
   if (!compactAt) return {};
   return { settings: { autoCompactWindow: compactAt }, settingsDelivery: 'argv' }; // the other way needs a newer Claude Code
+}
+
+/** Claude Code's totals for this conversation, in the words of the runs. */
+export function usageOf(models: Record<string, ModelUsage>): UsageByModel {
+  return Object.fromEntries(Object.entries(models).map(([model, u]) => [model, {
+    input: u.inputTokens, output: u.outputTokens, cacheRead: u.cacheReadInputTokens, cacheWrite: u.cacheCreationInputTokens,
+    ...(Number.isFinite(u.costUSD) && { cost: u.costUSD }),
+  }]));
 }
 
 /** A conversation with Claude Code. */
@@ -447,6 +457,8 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
         if (msg.subtype === 'success' && !this.turnHadText && msg.result) this.emit('text', msg.result, false);
         this.turnHadText = false;
         const end = this.endOf(msg);
+        // Before the turn ends, so that it still counts for the work of this turn.
+        if (msg.modelUsage) this.emit('usage', usageOf(msg.modelUsage));
         this.authFailed = false;
         this.apiError = undefined;
         this.emit('turnEnd', end);

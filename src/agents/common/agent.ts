@@ -3,7 +3,7 @@ import type { AssistantTools } from '../../assistants/inChat';
 import type { BoardTools } from '../../board/workTracker';
 import type { VoiceConfig } from '../../config';
 import type { Picture } from '../../screen/screenShare';
-import type { Failure } from '../../runs/api';
+import type { Failure, UsageByModel } from '../../runs/api';
 import type { CacheInfo, ContextInfo, EffortSetting, PermissionSetting, PlanLimit, TaskInfo, ToolCall, ToolOutput, ToolResult } from '../../types';
 import type { LeadWords } from '../../workflows/brief';
 import type { WorkflowTools } from '../../workflows/helper';
@@ -137,6 +137,8 @@ export interface SessionEvents {
   turnEnd: [info: { error?: string; failure?: Failure; isReply?: boolean }];
   /** The turn waits for a usage limit to reset (ms), and then goes on by itself. */
   limitWait: [resetsAt: number];
+  /** What the conversation has used in all so far, subagents included, sent at the end of each turn. Only agents that report it. */
+  usage: [totals: UsageByModel];
   error: [err: Error];
   closed: [];
 }

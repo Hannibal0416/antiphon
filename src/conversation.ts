@@ -1264,6 +1264,10 @@ export class Conversation extends EventEmitter {
     session.on('limitWait', (resetsAt) => {
       if (session === this.session) this.tracker.limited(resetsAt);
     });
+    const fresh = !options.resume;
+    session.on('usage', (totals) => {
+      if (session === this.session) this.tracker.usage(totals, session.sessionId, fresh);
+    });
     session.on('turnEnd', ({ error, failure, isReply }) => {
       if (session !== this.session) return;
       if (this.interrupted) blocks?.forget();

@@ -391,3 +391,41 @@ test('the page resumes a stopped run with the model chosen next to Resume', asyn
   await p.settle(10);
   assert.deepEqual(p.calls.filter((c) => c.name === 'runs.resume').map((c) => c.args[0]), [{ id: 'b', model: 'sonnet' }]);
 });
+
+test('the report shows where the time went, and what the run used as its lead reported it', async (t) => {
+  const min = 60_000;
+  const steps = [{ title: 'Build', agents: ['developer'] }, { title: 'Review', agents: ['reviewer'] }];
+  const agents: RunAgent[] = [
+    { id: 'd1', name: 'developer', step: 0, title: 'Build', status: 'completed', started: 10 * min, ended: 40 * min, tokens: 120_000 },
+    { id: 'v1', name: 'reviewer', step: 1, title: 'Review', status: 'completed', started: 45 * min, ended: 55 * min, by: 'Copilot' },
+  ];
+  const usage = {
+    'claude-opus <img src=x>': { input: 2_000, output: 30_000, cacheRead: 900_000, cacheWrite: 98_000, cost: 3.5 },
+    'claude-haiku': { input: 1_000, output: 500, cacheRead: 0, cacheWrite: 0, cost: 0.004 },
+  };
+  const p = await page(t, [
+    run('a', { steps, agents, started: 0, ended: 60 * min, waited: 5 * min, usage, summary: 'Done' }),
+    run('c', { steps, agents: [], agent: 'copilot', started: 0, ended: 10 * min, summary: 'Done' }),
+  ]);
+  p.show('a');
+  const tiles = () => p.all('.reportTiles > div').map((x) => x.textContent);
+  assert.deepEqual(tiles().slice(0, 4), ['Took1 h 0 min', 'Waited for you5 min', 'Cost$3.50', 'Agents started2']);
+  assert.match(p.text('.reportTimeline p'), /^1 h 0 min, of which 5 min waiting for you, from .+ to .+$/);
+  assert.deepEqual(p.all('.reportLegend li').map((x) => x.textContent), ['Lead alone: 15 min', '1. Build: 30 min', '2. Review: 10 min', 'Waiting for you: 5 min']);
+  assert.deepEqual(p.all('.reportPhases span').map((x) => (x as HTMLElement).style.width), ['25%', '50%', '16.6667%', '8.33333%']);
+  assert.deepEqual(tiles().slice(-4), ['Cost$3.50', 'Input tokens1,001,000', 'Input read from the cache89.9%', 'Output tokens30,500']);
+  const rows = (n: number) => [...p.all('.reportTable')[n].querySelectorAll('tbody tr')].map((r: any) => [...r.children].map((c: any) => c.textContent));
+  const tables = p.all('.reportTable').length;
+  assert.deepEqual(rows(tables - 2), [
+    ['claude-opus <img src=x>', '2,000', '98,000', '900,000', '30,000', '$3.50'],
+    ['claude-haiku', '1,000', '0', '0', '500', 'under $0.01'],
+    ['All', '3,000', '98,000', '900,000', '30,500', '$3.50'],
+  ], 'the most expensive first');
+  assert.equal(p.$('.runPart img'), null, 'never as HTML');
+  assert.deepEqual(rows(tables - 1), [['developer (Claude)', '1. Build', '120,000'], ['reviewer (Copilot)', '2. Review', 'Not reported']]);
+  assert.match(p.text('.runPart'), /an estimate, not a bill[\s\S]*Agents that Copilot ran are not counted/);
+
+  p.show('c');
+  assert.match(p.text('.runPart'), /Copilot doesn't report tokens or cost/);
+  assert.doesNotMatch(tiles().join(), /Cost/);
+});

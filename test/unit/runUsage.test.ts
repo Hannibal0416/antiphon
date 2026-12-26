@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { usageOf } from '../../src/agents/claude/claudeSession';
+import { WorkTracker, type TrackedTeam } from '../../src/board/workTracker';
+import type { Run, UsageByModel } from '../../src/runs/api';
+import { cacheShare, plus, since, total } from '../../src/runs/usage';
+import type { TaskInfo } from '../../src/types';
+
+const TEAM: TrackedTeam = { name: '/look', steps: [{ title: 'Search', agents: ['Explore'] }], offBoard: true };
+const OPUS = 'claude-opus';
+const tokens = (input: number, output: number, cacheRead = 0, cacheWrite = 0, cost?: number) => ({ input, output, cacheRead, cacheWrite, ...(cost !== undefined && { cost }) });
+
+function track(t: TestContext) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const saved: Run[] = [];
+  const tracker = new WorkTracker({ board: () => undefined, folder: () => dir, info: () => {}, pause: 5, lead: () => ({ agent: 'claude', session: 's' }), save: (r) => saved.push(structuredClone(r)) });
+  const tasks: TaskInfo[] = [];
+  return {
+    tracker,
+    last: () => saved.at(-1)!,
+    agent() {
+      const task: TaskInfo = { id: `t${tasks.length}`, kind: 'agent', title: 'Go', agentType: 'Explore', status: 'running', startedAt: Date.now(), steps: [] };
+      tasks.push(task);
+      tracker.tasks([...tasks]);
+      return (tokensUsed?: number) => {
+        Object.assign(task, { status: 'completed', endedAt: Date.now(), tokens: tokensUsed });
+        tracker.tasks([...tasks]);
+      };
+    },
+  };
+}
+
+test("Claude Code's totals are taken over, with its cost", () => {
+  const models = { [OPUS]: { inputTokens: 10, outputTokens: 20, cacheReadInputTokens: 300, cacheCreationInputTokens: 40, costUSD: 0.5, webSearchRequests: 0, contextWindow: 1, maxOutputTokens: 1 } };
+  assert.deepEqual(usageOf(models), { [OPUS]: tokens(10, 20, 300, 40, 0.5) });
+});
+
+test('what was used between two totals, also after the totals started again', () => {
+  const before: UsageByModel = { [OPUS]: tokens(10, 10, 100, 10, 1), haiku: tokens(5, 5) };
+  assert.deepEqual(since({ [OPUS]: tokens(15, 30, 400, 10, 1.5), haiku: tokens(5, 5) }, before), { [OPUS]: tokens(5, 20, 300, 0, 0.5) }, 'a model that did nothing is left out');
+  assert.deepEqual(since({ [OPUS]: tokens(3, 4) }, before), { [OPUS]: tokens(3, 4) }, 'as after /clear');
+  const sum = total(plus({ [OPUS]: tokens(1, 1, 8, 0, 0.25) }, { [OPUS]: tokens(1, 1, 0, 0, 0.25), haiku: tokens(2, 2) }));
+  assert.deepEqual(sum, tokens(4, 4, 8, 0, 0.5));
+  assert.equal(cacheShare(sum), 8 / 12);
+  assert.equal(total({ haiku: tokens(1, 1) }).cost, undefined, 'no cost if none was reported');
+});
+
+test('a run counts what its lead used from its request on, and nothing after it is done', (t) => {
+  const { tracker, agent, last } = track(t);
+  tracker.usage({ [OPUS]: tokens(100, 100, 0, 0, 1) }, 's', true);
+  tracker.requested('Find dogs', TEAM);
+  tracker.usage({ [OPUS]: tokens(110, 120, 0, 0, 1.25) }, 's', true); // the plan, before any agent
+  tracker.requested('yes', TEAM);
+  const done = agent();
+  assert.deepEqual(last().usage, { [OPUS]: tokens(10, 20, 0, 0, 0.25) }, 'the plan counts, not the chat before it');
+  done(5000);
+  tracker.usage({ [OPUS]: tokens(150, 220, 1000, 50, 2) }, 's', true);
+  tracker.turnEnded(false);
+  assert.deepEqual([last().state, last().usage, last().agents[0].tokens], ['done', { [OPUS]: tokens(50, 120, 1000, 50, 1) }, 5000]);
+  tracker.requested('thanks', undefined);
+  tracker.usage({ [OPUS]: tokens(160, 230, 1000, 50, 2.5) }, 's', true);
+  assert.deepEqual(last().usage, { [OPUS]: tokens(50, 120, 1000, 50, 1) }, 'the chat after it is not its work');
+});
+
+test('the turn in which the run is done still counts', (t) => {
+  const { tracker, agent, last } = track(t);
+  tracker.usage({}, 's', true);
+  tracker.requested('Find dogs', TEAM);
+  agent()();
+  tracker.finishCard('Done');
+  tracker.usage({ [OPUS]: tokens(1, 2) }, 's', true);
+  assert.deepEqual([last().state, last().usage], ['done', { [OPUS]: tokens(1, 2) }]);
+});
+
+test('a conversation opened again: what it used before is not counted for the run', (t) => {
+  const { tracker, agent, last } = track(t);
+  tracker.requested('Find dogs', TEAM);
+  agent();
+  tracker.usage({ [OPUS]: tokens(500, 500, 0, 0, 9) }, 's', false);
+  assert.deepEqual([last().usage, last().usagePartial], [undefined, true], 'its first turn here cannot be told apart');
+  tracker.usage({ [OPUS]: tokens(510, 520, 0, 0, 9.5) }, 's', false);
+  assert.deepEqual(last().usage, { [OPUS]: tokens(10, 20, 0, 0, 0.5) });
+
+  const again = track(t);
+  again.tracker.resume({ ...last(), state: 'suspended' });
+  again.tracker.usage({ [OPUS]: tokens(530, 530, 0, 0, 10) }, 's', false);
+  assert.deepEqual(again.last().usage, { [OPUS]: tokens(30, 30, 0, 0, 1) }, 'a resumed run goes on from where it was counted');
+});
+
+test('the time it waits for the user is added up', (t) => {
+  const { tracker, agent, last } = track(t);
+  tracker.requested('Find dogs', TEAM);
+  agent();
+  const now = Date.now;
+  t.after(() => (Date.now = now));
+  let at = now();
+  Date.now = () => at;
+  tracker.asked();
+  assert.equal(last().waitingSince, at);
+  at += 60_000;
+  tracker.answered();
+  tracker.asked();
+  at += 30_000;
+  tracker.answered();
+  assert.deepEqual([last().waited, last().waitingSince], [90_000, undefined]);
+});

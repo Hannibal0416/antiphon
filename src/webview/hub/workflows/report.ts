@@ -1,5 +1,6 @@
-import { MAX_FILES, type ListedRun, type RunAgent, type RunReport } from '../../../runs/api';
+import { MAX_FILES, type ListedRun, type ModelTokens, type RunAgent, type RunReport } from '../../../runs/api';
 import { span } from '../../../runs/status';
+import { cacheShare, total } from '../../../runs/usage';
 import { make } from '../../elements';
 import { render } from '../../markdown';
 import { nameOf } from '../otherAgents';
@@ -36,6 +37,9 @@ export function reportView(r: ListedRun, link: (path: string) => HTMLElement): H
     return [c.name, make('span', `runState ${cls}`, label), c.detail ?? ''];
   })));
   if (r.steps.length) section('Steps', steps(r));
+  const time = timeline(r);
+  if (time) section('Time', time);
+  section('Cost and tokens', ...usage(r));
   if (next.length) {
     const list = make('ul', 'reportNext');
     list.append(...next.map((x) => make('li', '', x)));
@@ -55,6 +59,9 @@ function tiles(r: ListedRun): HTMLElement {
   };
   const took = tookText(r);
   if (took) tile('Took', took);
+  if (r.waited) tile('Waited for you', span(r.waited));
+  const cost = r.usage && total(r.usage).cost;
+  if (cost !== undefined) tile('Cost', usd(cost));
   tile('Agents started', String(r.agents.length));
   const files = r.files?.length ?? 0;
   if (r.allFiles) tile('Files changed', files < MAX_FILES ? String(files) : `${MAX_FILES} or more`);
@@ -68,10 +75,90 @@ function tiles(r: ListedRun): HTMLElement {
 }
 
 function tookText(r: ListedRun): string {
-  // Bringing its changes over later doesn't make it longer.
-  const end = r.ended ?? Math.max(0, ...r.agents.map((a) => a.ended ?? 0));
+  const end = endOf(r);
   return end > r.started ? span(end - r.started) : '';
 }
+
+/** Bringing its changes over later doesn't make it longer. */
+const endOf = (r: ListedRun) => r.ended ?? Math.max(0, ...r.agents.map((a) => a.ended ?? 0));
+
+/** Where the time went, from the times that were noted: the agents of each step, the wait for the user, and the lead alone. */
+function timeline(r: ListedRun): HTMLElement | undefined {
+  const end = endOf(r);
+  const all = end - r.started;
+  if (all <= 0) return undefined;
+  const waited = Math.min(r.waited ?? 0, all);
+  const parts = r.steps.map((s, i) => ({ name: `${i + 1}. ${s.title}`, kind: `p${i % 4}`, ms: worked(sorted(r.agents.filter((a) => stepOf(r, a) === i))) })).filter((p) => p.ms > 0);
+  const busy = parts.reduce((sum, p) => sum + p.ms, 0);
+  const lead = all - waited - busy;
+  if (lead > 0) parts.unshift({ name: 'Lead alone', kind: 'lead', ms: lead });
+  if (waited) parts.push({ name: 'Waiting for you', kind: 'wait', ms: waited });
+  const box = make('div', 'reportTimeline box');
+  const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  box.append(make('p', '', `${span(all)}${waited ? `, of which ${span(waited)} waiting for you` : ''}, from ${clock(r.started)} to ${clock(end)}`));
+  const sum = parts.reduce((s, p) => s + p.ms, 0);
+  const bar = make('div', 'reportPhases');
+  bar.setAttribute('aria-hidden', 'true');
+  const legend = make('ul', 'reportLegend');
+  for (const p of parts) {
+    const piece = make('span', p.kind);
+    piece.style.width = `${(100 * p.ms) / sum}%`;
+    piece.title = `${p.name}: ${span(p.ms)}`;
+    bar.append(piece);
+    const item = make('li', '');
+    item.append(make('i', p.kind), make('span', '', `${p.name}: ${span(p.ms)}`));
+    legend.append(item);
+  }
+  box.append(bar, legend);
+  if (busy + waited > all) box.append(make('p', 'dim', 'Agents of different steps worked at the same time, so the parts add up to more than the whole.'));
+  return box;
+}
+
+/** What the lead and its agents used, as far as their coding agents report it. */
+function usage(r: ListedRun): HTMLElement[] {
+  const lead = nameOf(r.agent, '');
+  const notes: string[] = [];
+  const others = [...new Set([...(r.leads ?? []).map((l) => l.agent), r.agent].filter((a) => a !== 'claude'))].map((a) => nameOf(a, ''));
+  if (others.length && r.usage) notes.push(`What ${others.join(' and ')} led is not in here: only Claude reports tokens and cost.`);
+  const helpers = [...new Set(r.agents.flatMap((a) => (a.by ? [a.by] : [])))];
+  if (helpers.length) notes.push(`Agents that ${helpers.join(' and ')} ran are not counted: only Claude reports tokens and cost.`);
+  if (!r.usage) {
+    const why = r.agent === 'claude' ? 'No tokens or cost were noted for this run.' : `${lead} doesn't report tokens or cost, so there are none here.`;
+    return [make('p', 'dim', why)];
+  }
+  const all = total(r.usage);
+  const share = cacheShare(all);
+  const el = make('dl', 'reportTiles');
+  const tile = (label: string, value: string) => {
+    const box = make('div', 'box');
+    box.append(make('dt', 'dim', label), make('dd', '', value));
+    el.append(box);
+  };
+  tile('Cost', all.cost === undefined ? NOT_REPORTED : usd(all.cost));
+  tile('Input tokens', int(all.input + all.cacheRead + all.cacheWrite));
+  tile('Input read from the cache', share === undefined ? 'No input' : `${(100 * share).toFixed(1)}%`);
+  tile('Output tokens', int(all.output));
+  const models = Object.entries(r.usage).sort(([, a], [, b]) => (b.cost ?? 0) - (a.cost ?? 0));
+  const row = (name: string, u: ModelTokens): string[] => [name, int(u.input), int(u.cacheWrite), int(u.cacheRead), int(u.output), u.cost === undefined ? NOT_REPORTED : usd(u.cost)];
+  const rows = models.map(([m, u]) => row(m, u));
+  if (models.length > 1) rows.push(row('All', all));
+  const parts: HTMLElement[] = [el, make('h4', '', 'By model'), table(['Model', 'Input', 'Written to the cache', 'Read from the cache', 'Output', 'Cost'], rows)];
+  if (r.agents.length) {
+    parts.push(make('h4', '', 'By agent'), table(['Agent', 'Step', 'Tokens'], sorted(r.agents).map((a) => {
+      const at = stepOf(r, a);
+      return [`${shortName(a.name)} (${a.by ?? lead})`, r.steps[at] ? `${at + 1}. ${r.steps[at].title}` : '', a.tokens === undefined ? NOT_REPORTED : int(a.tokens)];
+    })));
+    notes.push("An agent's tokens come as one number, without a cost of their own. Its cost is in its model's row above.");
+  }
+  if (r.usagePartial) notes.push('Some is missing: the conversation was opened again, and what it had used before could not be told apart.');
+  notes.unshift(`As ${lead} reported it, with the lead's agents: an estimate, not a bill.`);
+  return [...parts, ...notes.map((n) => make('p', 'dim', n))];
+}
+
+const NOT_REPORTED = 'Not reported';
+const sorted = (agents: RunAgent[]) => [...agents].sort((x, y) => x.started - y.started);
+const int = (n: number) => n.toLocaleString('en-US');
+const usd = (n: number) => (n >= 0.01 ? `$${n.toFixed(2)}` : n > 0 ? 'under $0.01' : '$0.00');
 
 /** Who did what, how often it was sent back, and how long its agents worked. */
 function steps(r: ListedRun): HTMLElement {

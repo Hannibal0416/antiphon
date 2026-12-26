@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import type { AgentId } from '../agents/common/abilities';
-import { MAX_FILES, type Failure, type ProjectCopy, type Run, type RunAgent, type RunFile, type RunReport, type RunState, type RunStep, type Since } from '../runs/api';
+import { MAX_FILES, type Failure, type ProjectCopy, type Run, type RunAgent, type RunFile, type RunReport, type RunState, type RunStep, type Since, type UsageByModel } from '../runs/api';
+import { plus, since } from '../runs/usage';
 import { mergeFiles } from '../runs/changes';
 import type { TaskInfo } from '../types';
 import type { Work } from './api';
@@ -84,6 +85,12 @@ export class WorkTracker implements BoardTools {
   private readonly seen = new Set<string>();
   private running: TaskInfo[] = [];
   private busy = false;
+  /** When the turn that goes on now began. */
+  private turnBegan = 0;
+  /** What each conversation had used in all, by session ID, when it last said so. */
+  private readonly used = new Map<string, UsageByModel>();
+  /** What the lead used for a workflow's request before its first agent started, such as for its plan. */
+  private early: UsageByModel | undefined;
   /** What Claude said since it last used a tool: at the end, that is its summary. */
   private said = '';
   /** The longest thing it said before the first agent started: its plan, unless it writes that down itself. */
@@ -121,13 +128,34 @@ export class WorkTracker implements BoardTools {
     this.asking = text;
     this.plan = '';
     const over = job?.run.state === 'done' || job?.run.state === 'aborted';
+    const was = request?.team.name;
     if (job?.run.state === 'done') this.job = undefined;
     if (team) this.request = { text, team, command };
     // After a slash command, "yes, go on" is still about its work, until that is over: then this is the regular chat again.
     else if (!command && request?.command && !over) this.request = { ...request, text: job ? text : request.text };
     else this.request = undefined;
+    if (this.request?.team.name !== was) this.early = undefined;
     // Whatever stopped it, it goes on now.
     if (this.request && this.job && this.job.run.state !== 'aborted') this.put({ state: 'working', problem: undefined });
+  }
+
+  /**
+   * What the conversation has used in all so far. What it used since it last said so counts for the run that is worked
+   * on, also for one that was done in this turn. `fresh`: the conversation is new, so it used nothing before.
+   */
+  usage(totals: UsageByModel, session: string | undefined, fresh: boolean): void {
+    const run = this.job?.run;
+    let before = (session && this.used.get(session)) || (fresh ? {} : undefined);
+    if (!before && run && run.session === session) before = run.usageMark;
+    if (session) this.used.set(session, totals);
+    const counts = run && (run.state === 'working' || run.state === 'waiting' || (this.busy && (run.ended ?? 0) >= this.turnBegan));
+    if (!counts) {
+      // A workflow's request whose agents haven't started yet.
+      if (this.request && before) this.early = plus(this.early, since(totals, before));
+      return;
+    }
+    if (!before) return this.put({ usageMark: totals, usagePartial: true });
+    this.put({ usage: plus(run.usage, since(totals, before)), usageMark: totals });
   }
 
   /** A workflow was found for this request only. The messages after it are about its work, as after a slash command. */
@@ -143,6 +171,7 @@ export class WorkTracker implements BoardTools {
 
   turnStarted(): void {
     clearTimeout(this.timer);
+    if (!this.busy) this.turnBegan = Date.now();
     this.busy = true;
     this.trouble = undefined;
     this.forget();
@@ -351,7 +380,9 @@ export class WorkTracker implements BoardTools {
       agents: [],
       started: now,
       updated: now,
+      ...(this.early && { usage: this.early }),
     };
+    this.early = undefined;
     this.job = { run, request, begun: false };
     this.addCard();
     this.put({});
@@ -424,6 +455,7 @@ export class WorkTracker implements BoardTools {
       // A failure and a wait for a limit mean something only in their own states.
       failure: state === 'failed' ? (change.failure ?? before.failure) : undefined,
       limitUntil: state === 'working' || state === 'waiting' ? (change.limitUntil ?? before.limitUntil) : undefined,
+      ...waits(before, state, now),
     };
     job.run = run;
     const work = workOf(run);
@@ -488,7 +520,16 @@ const workOf = ({ workflow, steps, at, state, plan, summary, files }: Run): Work
 
 const agentOf = (t: TaskInfo): RunAgent => ({
   id: t.id, name: t.agentType ?? '', by: t.by, title: t.title, status: t.status, started: t.startedAt, ended: t.endedAt, report: t.report && cut(t.report),
+  ...(t.tokens !== undefined && { tokens: t.tokens }),
 });
+
+/** How long the run has waited for the user, when it begins or ends a wait. */
+function waits(before: Run, state: RunState, now: number): Pick<Run, 'waited' | 'waitingSince'> {
+  const was = before.state === 'waiting';
+  if (state === 'waiting') return { waited: before.waited, waitingSince: was ? (before.waitingSince ?? now) : now };
+  const waited = (before.waited ?? 0) + (was ? now - (before.waitingSince ?? now) : 0);
+  return { waited: waited || undefined, waitingSince: undefined };
+}
 
 const NO_CARD = 'This work is not on the board. Go on without it.';
 

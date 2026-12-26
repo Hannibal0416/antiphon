@@ -27,7 +27,23 @@ export interface RunAgent {
   report?: string;
   /** The step it works on, from 0. Missing in runs from before this was noted. */
   step?: number;
+  /** All its tokens, as one number. Missing when its coding agent reports none. */
+  tokens?: number;
 }
+
+/** What one model used, as the coding agent reported it. */
+export interface ModelTokens {
+  /** Input tokens that were neither read from the prompt cache nor written to it. */
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  /** In US dollars: the agent's own estimate, not a bill. Missing when it gives none. */
+  cost?: number;
+}
+
+/** By model ID. */
+export type UsageByModel = Record<string, ModelTokens>;
 
 /** A git worktree that belongs to a run. */
 export interface ProjectCopy {
@@ -146,6 +162,16 @@ export interface Run {
   updated: number;
   /** When it was done or given up. Missing in runs from before this was noted. */
   ended?: number;
+  /** How long it waited for the user, in ms, not counting a wait that goes on now. */
+  waited?: number;
+  /** Since when it waits for the user; only while it does. */
+  waitingSince?: number;
+  /** What its lead and its lead's agents used. Missing when the lead reports nothing (only Claude does), and in older runs. */
+  usage?: UsageByModel;
+  /** Some was not counted: the conversation was opened again, and what it had used before could not be told apart. */
+  usagePartial?: boolean;
+  /** What its conversation had used in all when it was last counted, to count from there when it is resumed. */
+  usageMark?: UsageByModel;
   /** The process that works on it. */
   pid?: number;
 }
