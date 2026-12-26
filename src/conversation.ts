@@ -113,9 +113,10 @@ export class Conversation extends EventEmitter {
     folder: () => this.boardFolder() ?? this.cwd,
     info: (text) => this.emit('info', text),
     lead: () => ({ agent: this.agent.id as AgentId, session: this.currentSessionId, ...(this.cwd !== this.boardFolder() && { cwd: this.cwd }) }),
-    save: (run) => {
-      // The work is over, so its limit no longer counts either: the chat goes back to the user's own.
-      if (run.state === 'done' || run.state === 'aborted') this.found = this.started = undefined;
+    save: (run, was) => {
+      // Only when its work ends: a late save of a run that ended earlier must not touch the work started since.
+      const ours = (this.started?.lead ?? this.found)?.track?.name;
+      if ((run.state === 'done' || run.state === 'aborted') && run.state !== was && (!ours || ours === run.workflow)) this.workOver = true;
       try {
         this.saveRun(run);
       } catch (err) {
@@ -132,6 +133,11 @@ export class Conversation extends EventEmitter {
   private found: Lead | undefined;
   /** What was started here by its command or as a run. It counts until its work is over, or another team than `over` is chosen. */
   private started: { lead: Lead | Team; over?: string } | undefined;
+  /**
+   * The work of `started` or `found` is over. Its limit and instructions still count until the turn and its agents are
+   * done, for helpers started late and the summary, and then the chat goes back to the user's own limit.
+   */
+  private workOver = false;
   /** The limit that the session was started with. */
   private compactAt: number | undefined;
   /** Tells Claude, with the next message, that files changed under it. */
@@ -412,6 +418,7 @@ export class Conversation extends EventEmitter {
     if (!found) throw new Error(`there is no workflow named ${workflow}`);
     this.found = found;
     this.started = undefined;
+    this.workOver = false;
     this.tracker.teamFound(found.track, request);
     this.emit('info', `Auto: ${this.agent.name} leads ${found.name} for this request.`);
     return found;
@@ -460,6 +467,7 @@ export class Conversation extends EventEmitter {
   private switchTeamMemory(to?: string): void {
     const from = this.currentSessionId;
     this.found = this.started = undefined;
+    this.workOver = false;
     this.toldAssistants = '';
     if (from) this.toldTeams.set(from, this.toldTeam);
     this.toldTeam = (to && this.toldTeams.get(to)) || '';
@@ -672,6 +680,7 @@ export class Conversation extends EventEmitter {
   private async lead(from: Lead | Team | undefined, text: string, notes: (string | undefined)[], begin: () => void): Promise<void> {
     this.assertIdle();
     this.started = from && { lead: from, over: this.activeTeam()?.brief };
+    this.workOver = false;
     const session = await this.ensureSession();
     begin();
     this.chosen = true;
@@ -1108,7 +1117,10 @@ export class Conversation extends EventEmitter {
       if (local) return void this.emit(local === 'rewind' ? 'openRewind' : local === 'fork' ? 'forkAll' : 'openSessions');
       const [, name, request] = /^\/(\S+)\s*([\s\S]*)$/.exec(text) ?? [];
       const workflow = name && this.agent.can.teams && this.workflow(name);
-      if (workflow) this.started = { lead: workflow, over: this.activeTeam()?.brief }; // first, because the session starts with its limit
+      if (workflow) {
+        this.started = { lead: workflow, over: this.activeTeam()?.brief }; // first, because the session starts with its limit
+        this.workOver = false;
+      }
       const session = await this.ensureSession();
       this.chosen = true;
       if (!session.busy) this.chunker = new SpeechChunker();
@@ -1154,9 +1166,14 @@ export class Conversation extends EventEmitter {
 
   private ensureSession(): Promise<AgentSession> {
     if (this.disposed) return Promise.reject(new Error('the chat was closed'));
+    const idle = !this.session?.busy && !this.asking.busy && !this.tasks.some((t) => t.status === 'running');
+    if (this.workOver && idle) {
+      this.workOver = false;
+      this.found = this.started = undefined;
+    }
     const compactAt = this.agent.can.compactAt ? this.led()?.compactAt : undefined;
     // Not while something is running: starting again would stop it.
-    if (this.session && (this.setupIsOld || compactAt !== this.compactAt) && !this.session.busy && !this.asking.busy && !this.tasks.some((t) => t.status === 'running')) {
+    if (this.session && (this.setupIsOld || compactAt !== this.compactAt) && idle) {
       this.restarting ??= this.restart().finally(() => (this.restarting = undefined));
     }
     if (this.restarting) return this.restarting.then(() => this.ensureSession());
@@ -1220,6 +1237,7 @@ export class Conversation extends EventEmitter {
       this.toldTeam = '';
       this.toldAssistants = '';
       this.found = this.started = undefined;
+      this.workOver = false;
       this.notifiedMode = undefined;
       this.emit('info', 'Conversation cleared.');
     });

@@ -65,7 +65,6 @@ const KIND_OF_ERROR: Partial<Record<SDKAssistantMessageError, Failure['kind']>> 
   server_error: 'server',
 };
 
-/** A conversation with Claude Code. */
 /**
  * A workflow's limit, for this one session only. It goes on the command line, so no settings file of the user's changes,
  * and without a limit nothing is passed: their own Claude Code settings count, as anywhere else.
@@ -76,6 +75,7 @@ export function compactOptions(compactAt: number | undefined): Pick<Options, 'se
   return { settings: { autoCompactWindow: compactAt }, settingsDelivery: 'argv' }; // the other way needs a newer Claude Code
 }
 
+/** A conversation with Claude Code. */
 export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentSession {
   private query: Query | undefined;
   private inbox: SDKUserMessage[] = [];

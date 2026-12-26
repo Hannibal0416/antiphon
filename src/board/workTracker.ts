@@ -37,7 +37,8 @@ interface Host {
   /** Who leads, and in which conversation. */
   lead?(): { agent: AgentId; session?: string; cwd?: string };
   /** Keeps it for the list of runs. */
-  save?(run: Run): void;
+  /** `was` is its state before this change. */
+  save?(run: Run, was: RunState): void;
   /** Finds the files that a run changed. Without it, only the edit tools say so. */
   changes?: FollowChanges;
   /** Adds something to a run that isn't followed here any more. */
@@ -119,10 +120,11 @@ export class WorkTracker implements BoardTools {
     if (sameTeam && this.plan && !job && saysGoOn(text)) return;
     this.asking = text;
     this.plan = '';
+    const over = job?.run.state === 'done' || job?.run.state === 'aborted';
     if (job?.run.state === 'done') this.job = undefined;
     if (team) this.request = { text, team, command };
-    // After a slash command, "yes, go on" is still about its work, until that has begun.
-    else if (!command && request?.command) this.request = { ...request, text: job ? text : request.text };
+    // After a slash command, "yes, go on" is still about its work, until that is over: then this is the regular chat again.
+    else if (!command && request?.command && !over) this.request = { ...request, text: job ? text : request.text };
     else this.request = undefined;
     // Whatever stopped it, it goes on now.
     if (this.request && this.job && this.job.run.state !== 'aborted') this.put({ state: 'working', problem: undefined });
@@ -430,7 +432,7 @@ export class WorkTracker implements BoardTools {
       const moved = run.state !== before.state;
       this.write((board) => board.updateWork(run.card!, { work }, moved ? ON_CARD[run.state].stage : undefined));
     }
-    this.host.save?.(job.run);
+    this.host.save?.(job.run, before.state);
     if (run.state === 'working') this.lookBefore(run);
     else if (run.state !== before.state) this.compare(run);
   }
