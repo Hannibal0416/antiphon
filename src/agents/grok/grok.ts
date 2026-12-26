@@ -1,0 +1,95 @@
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { AcpSession, type OwnMode, type Profile } from '../acp/acpSession';
+import { acpConversations } from '../acp/saved';
+import { signedIn } from '../acp/signedIn';
+import { voiceNote } from '../acp/voiceNote';
+import type { Account } from '../common/abilities';
+import type { CodingAgent, SessionOptions } from '../common/agent';
+import { toolEnv, type VoiceConfig } from '../../config';
+import { runProgram } from '../../runProgram';
+import { grokAnswer, grokNews } from './extensions';
+import { GROK_LEADS } from './leading';
+import { grokSubagents } from './subagents';
+
+const HOW = 'Click Grok in the upper left of the chat and choose Accounts';
+
+/** The user's own settings may allow everything, whatever the panel says. An update in the middle of a chat helps nobody. */
+const ALWAYS = ['--no-auto-update', '--permission-mode', 'default'];
+/** A helper does its task itself. */
+const HELPER = ['--no-subagents'];
+const deny = (...tools: string[]) => tools.flatMap((t) => ['--deny', t]);
+/** Memory would bring in what was said elsewhere. */
+const ONLY_FILES = [...HELPER, '--disable-web-search', '--no-memory', ...deny('Bash', 'Edit', 'Write', 'WebFetch', 'WebSearch', 'MCPTool')];
+/** It can't be started without tools, so it is refused all of them. */
+const NO_TOOLS = [...ONLY_FILES, ...deny('Read', 'Grep')];
+
+/** Auto mode has to be turned off in so many words: when it is only left out, Grok goes on editing without asking. */
+const asking = { autoMode: false };
+const careful: OwnMode = { id: 'default', opening: asking };
+
+function profile(config: VoiceConfig, { helper, noTools, onlyFiles }: Pick<SessionOptions, 'helper' | 'noTools' | 'onlyFiles'> = {}): Profile {
+  const env = toolEnv();
+  const home = env.GROK_HOME || path.join(os.homedir(), '.grok');
+  // Where xAI's own installer puts it.
+  env.PATH = `${env.PATH}:${path.join(home, 'bin')}:${path.join(os.homedir(), '.local', 'bin')}`;
+  return {
+    name: 'Grok',
+    // Another Grok that is open must not share its process with this one, which has other permissions.
+    command: { file: config.grokPath || 'grok', args: [...ALWAYS, ...(noTools ? NO_TOOLS : onlyFiles ? ONLY_FILES : helper ? HELPER : []), 'agent', '--no-leader', 'stdio'], env },
+    install: HOW,
+    signIn: HOW,
+    ownModes: {
+      ask: careful,
+      acceptEdits: careful, // accepted by us
+      plan: { id: 'plan', opening: asking },
+      auto: { id: 'default', opening: { autoMode: true } },
+      readOnly: careful,
+    },
+    // Goals, loops and workflows go on after their turn, which can't be followed here.
+    hidden: ['always-approve', 'auto', 'plan', 'model', 'permissions', 'goal', 'loop', 'workflow', 'deep-research', 'feedback', 'login', 'logout'],
+    instructions: voiceNote('ask_user_question'),
+    noise: /^$/,
+    ownTitles: true,
+    mcpTool: ({ rawInput }) => {
+      if (typeof rawInput !== 'object' || typeof rawInput.tool_name !== 'string') return undefined;
+      const [server, ...tool] = rawInput.tool_name.split('__');
+      return { server, tool: tool.join('__'), input: rawInput.tool_input };
+    },
+    home,
+    subagents: grokSubagents,
+    unlabelled: true,
+    detailsLater: true,
+    startsItself: true,
+    news: grokNews,
+    answer: grokAnswer,
+    steer: '_x.ai/interject',
+    stopSubagent: (sessionId, subagentId) => ({ method: '_x.ai/subagent/cancel', params: { sessionId, subagentId } }),
+  };
+}
+
+async function account(config: VoiceConfig): Promise<Account> {
+  const p = profile(config);
+  const { file, env } = p.command;
+  const v = await runProgram({ file, args: ['--version'], env });
+  if (!v) return { state: 'missing', problem: config.grokPath && `There is no program at ${config.grokPath}. Change or clear the setting antiphon.grokPath.` };
+  const version = `Grok Build ${/\d+(?:\.\d+)+/.exec(v.output)?.[0] ?? ''}`.trim();
+  // It also takes a key, but doesn't say which of them it uses.
+  return (await signedIn(p)).yes ? { state: 'ready', version } : { state: 'signedOut', version };
+}
+
+/** xAI's Grok Build, through the Agent Client Protocol. It signs in by itself: its stored sign-in is never read here. */
+export const grok: CodingAgent = {
+  id: 'grok',
+  name: 'Grok',
+  can: { pictures: true, teams: true, tools: false, rewind: false, fork: false, background: false, stopTasks: true, claudePanel: false, compactAt: false },
+  leads: GROK_LEADS,
+  session: (options, config) => new AcpSession(options, profile(config, options)),
+  saved: (config) => acpConversations(profile(config)),
+  account,
+  setup: (config) => ({
+    install: { line: 'curl -fsSL https://x.ai/cli/unified/install.sh | bash', url: 'https://docs.grok.com/build/overview' },
+    signIn: [{ label: 'Sign in with xAI', about: 'Needs an xAI account with Grok Build. An API key in XAI_API_KEY works too.', program: { ...profile(config).command, args: ['login'] } }],
+    shared: 'The grok program in the terminal uses the same sign-in.',
+  }),
+};

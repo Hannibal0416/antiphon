@@ -38,6 +38,8 @@ export interface ToolInfo {
 export interface UpdateMeta {
   'github.com/copilot'?: { agentId?: string };
   terminal_output_delta?: { data?: string };
+  /** How much of the context is in use, from agents that say it with everything they send. */
+  totalTokens?: number;
 }
 
 /** News about a subagent that has a session of its own. */
@@ -50,13 +52,22 @@ export interface ChildUpdate {
 }
 
 export type Update = { _meta?: UpdateMeta | null } & (
-  | { sessionUpdate: 'user_message_chunk' | 'agent_message_chunk'; content: { type: string; text?: string }; messageId?: string }
+  | { sessionUpdate: 'user_message_chunk' | 'agent_message_chunk' | 'agent_thought_chunk'; content: { type: string; text?: string }; messageId?: string }
   | ({ sessionUpdate: 'tool_call' | 'tool_call_update' } & ToolInfo)
   | { sessionUpdate: 'available_commands_update'; availableCommands: { name: string; description: string; input?: { hint?: string } | null }[] }
   | { sessionUpdate: 'config_option_update'; configOptions: ConfigOption[] }
   | { sessionUpdate: 'usage_update'; used: number; size: number }
+  | { sessionUpdate: 'current_mode_update'; currentModeId: string }
   | ({ sessionUpdate: 'subagent_update' } & ChildUpdate)
 );
+
+/** What an agent answers when a conversation is opened. */
+export interface Opened {
+  sessionId?: string;
+  configOptions?: ConfigOption[];
+  /** Only some agents say here how much context their models have. */
+  models?: { availableModels?: { modelId: string; _meta?: { totalContextTokens?: number } | null }[] };
+}
 
 export interface PermissionParams {
   sessionId?: string;

@@ -1,7 +1,7 @@
 {
   "name": "antiphon",
   "displayName": "Antiphon",
-  "description": "Beta. Talk to your coding agents: Claude, Copilot, Codex and Antigravity, by voice or by text, alone or as a team.",
+  "description": "Beta. Talk to your coding agents: Claude, Copilot, Codex, Antigravity and Grok, by voice or by text, alone or as a team.",
   "version": "0.0.2",
   "preview": true,
   "icon": "media/logo.png",
@@ -320,7 +320,7 @@
           {
             "id": "account",
             "title": "Choose your agent",
-            "description": "Claude, Copilot, Codex or Antigravity: set up at least one. The page shows what each one still needs, and **Test** tries it.\n\n[Open Accounts](command:antiphon.accounts)",
+            "description": "Claude, Copilot, Codex, Antigravity or Grok: set up at least one. The page shows what each one still needs, and **Test** tries it.\n\n[Open Accounts](command:antiphon.accounts)",
             "media": {
               "image": "docs/images/agents.gif",
               "altText": "Switching from Claude to Copilot"
@@ -459,14 +459,16 @@
             "claude",
             "copilot",
             "codex",
-            "antigravity"
+            "antigravity",
+            "grok"
           ],
           "enumDescriptions": [
             "The first one that you are signed in to",
             "Claude Code",
             "GitHub Copilot CLI, which must be installed and signed in",
             "OpenAI Codex through codex-acp, which must be installed and signed in",
-            "Google Antigravity CLI (agy), which must be installed and signed in"
+            "Google Antigravity CLI (agy), which must be installed and signed in",
+            "Grok Build (grok) from xAI, which must be installed and signed in"
           ],
           "default": "",
           "description": "Who you talk to in a new conversation. The button in the upper left of the panel changes it right away; a change made here counts for new windows."
@@ -504,6 +506,17 @@
           "description": "Path to the agy executable. Empty finds it by itself.",
           "scope": "machine"
         },
+        "antiphon.grokModel": {
+          "type": "string",
+          "default": "",
+          "description": "Grok model for the session. Empty uses the one set in Grok."
+        },
+        "antiphon.grokPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the grok executable. Empty finds it by itself.",
+          "scope": "machine"
+        },
         "antiphon.backgroundAgent": {
           "type": "string",
           "enum": [
@@ -511,7 +524,8 @@
             "claude",
             "copilot",
             "codex",
-            "antigravity"
+            "antigravity",
+            "grok"
           ],
           "default": "",
           "description": "Who sorts what connectors bring in, leads the workflows they start, and answers for assistants without an agent of their own. Empty uses the agent of the chat."

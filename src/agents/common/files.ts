@@ -1,4 +1,4 @@
-import type { AgentInfo } from '../../library/api';
+import type { AgentInfo, HookPlace } from '../../library/api';
 import { formatFrontmatter, setText, type Frontmatter } from '../../library/frontmatter';
 import type { CopyPlaces } from '../../library/places';
 
@@ -47,6 +47,8 @@ export interface SubagentCopy {
 
 export interface HookFormat {
   events: string[];
+  /** If it runs those in Claude's settings by itself: what the user has to know about that. `inClaude` = in the usual place, not another config folder. */
+  reads?(place: HookPlace, event: string, inClaude: boolean): string | undefined;
   /** What to write where, or why that is not possible. */
   target(h: HookToCopy, places: CopyPlaces): { file: string; entry: Record<string, unknown>; note?: string } | string;
 }

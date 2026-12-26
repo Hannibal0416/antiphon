@@ -34,12 +34,13 @@ const FULL: AgentSettings = {
   color: 'red',
   extra: 'maxTurns: 3\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: "true"',
 };
-const MODELS: Record<AgentId, string> = { claude: 'haiku', copilot: 'gpt-6-luna', codex: 'gpt-6', antigravity: 'gemini-4-hydrogen' };
+const MODELS: Record<AgentId, string> = { claude: 'haiku', copilot: 'gpt-6-luna', codex: 'gpt-6', antigravity: 'gemini-4-hydrogen', grok: 'grok-4.6' };
 const PLACE: Record<AgentId, [project: string, personal: string]> = {
   claude: ['p/.claude/agents/qa.md', 'h/.claude/agents/qa.md'],
   copilot: ['p/.github/agents/qa.agent.md', 'h/.copilot/agents/qa.agent.md'],
   codex: ['p/.codex/agents/qa.toml', 'h/.codex/agents/qa.toml'],
   antigravity: ['p/.agents/agents/qa.md', 'h/.gemini/config/agents/qa.md'],
+  grok: ['p/.grok/agents/qa.md', 'h/.grok/agents/qa.md'],
 };
 const IDS = Object.keys(PLACE) as AgentId[];
 
@@ -52,7 +53,7 @@ function setup(t: TestContext) {
     fs.writeFileSync(at(file), text);
   };
   fs.mkdirSync(at('p'));
-  const places = { cwd: at('p'), configDir: at('h/.claude'), home: at('h'), copilotHome: at('h/.copilot'), codexHome: at('h/.codex') };
+  const places = { cwd: at('p'), configDir: at('h/.claude'), home: at('h'), copilotHome: at('h/.copilot'), codexHome: at('h/.codex'), grokHome: at('h/.grok') };
   const by = (agent: AgentId, more: Partial<AgentSettings> = {}): AgentSettings => ({ ...NEW, by: { agent, model: MODELS[agent], effort: 'low' }, ...more });
   const files = () =>
     fs
@@ -170,13 +171,22 @@ test('only the agent it runs with gets it by itself; the others when the user as
   const share = new Share({ places: () => x.places, ids: () => IDS, problem: (p) => problems.push(p) });
   for (const agent of IDS) saveAgent(x.places, { source: 'project', settings: { ...FULL, name: `for-${agent}`, by: x.by(agent).by } });
   share.sync();
-  assert.deepEqual([x.files(), problems], [['p/.agents/agents/for-antigravity.md', 'p/.claude/agents/for-claude.md', 'p/.codex/agents/for-codex.toml', 'p/.github/agents/for-copilot.agent.md'], []]);
+  assert.deepEqual(
+    [x.files(), problems],
+    [['p/.agents/agents/for-antigravity.md', 'p/.claude/agents/for-claude.md', 'p/.codex/agents/for-codex.toml', 'p/.github/agents/for-copilot.agent.md', 'p/.grok/agents/for-grok.md'], []],
+  );
   const places = copyPlaces(x.places);
   const rows = listCopies(places, IDS);
   const states = (name: string) => IDS.map((id) => listCopies(places, IDS).find((r) => r.name === name)!.to[id]!.state).join(' ');
   assert.deepEqual(
     IDS.map((id) => states(`for-${id}`)),
-    ['reads reads missing missing', 'missing reads missing missing', 'missing missing reads missing', 'missing missing missing reads'],
+    [
+      'reads reads missing missing reads',
+      'missing reads missing missing missing',
+      'missing missing reads missing missing',
+      'missing missing missing reads missing',
+      'missing missing missing missing reads',
+    ],
   );
   // Claude can't read the formats of the others, so it gets a copy and not a link.
   assert.deepEqual(
@@ -186,10 +196,10 @@ test('only the agent it runs with gets it by itself; the others when the user as
     ),
     [],
   );
-  assert.equal(states('for-codex'), 'copied reads reads missing', 'Copilot looks there too');
+  assert.equal(states('for-codex'), 'copied reads reads missing reads', 'Copilot and Grok look there too');
   assert.equal(fs.lstatSync(x.at('p/.claude/agents/for-codex.md')).isSymbolicLink(), false);
   assert.match(x.get('p/.claude/agents/for-codex.md'), /^---\n# antiphon-copy agent \w{12}\nname: for-codex\n[\s\S]*^runs-with: codex$/m);
-  assert.equal(listAgents(x.places).length, 4, 'a copy is not listed as one of its own');
+  assert.equal(listAgents(x.places).length, 5, 'a copy is not listed as one of its own');
 });
 
 test('files that were written for an agent by hand are listed, and Codex settings we do not know stay', (t) => {
@@ -249,7 +259,7 @@ test('a workflow takes them along, and each goes to its own folder again', (t) =
   const p = readPackage(x.at('pack'));
   assert.deepEqual(
     viewPackage(x.places, p).agents.map((a) => a.as.project.there),
-    [true, true, true, true],
+    IDS.map(() => true),
   );
   const before = IDS.map((id) => settings(listAgents(x.places).find((a) => a.name === `for-${id}`)!));
   fs.rmSync(x.at('p'), { recursive: true });

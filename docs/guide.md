@@ -45,7 +45,7 @@ Antiphon needs a Mac with Apple silicon, VS Code 1.106 or newer, and [Homebrew](
 What else happens the first time:
 
 - **Speech model:** the first time you start, the extension offers to download the Whisper model (`ggml-base.bin`, about 142 MB) into `~/.cache/antiphon/`.
-- **Claude, and Copilot, Codex or Antigravity if you want them:** click the agent's name in the upper left of the panel and choose **Accounts…**. The page shows what each one still needs. See [Accounts](#accounts).
+- **Claude, and Copilot, Codex, Antigravity or Grok if you want them:** click the agent's name in the upper left of the panel and choose **Accounts…**. The page shows what each one still needs. See [Accounts](#accounts).
 - **Anthropic's Agent SDK:** the first time you use Claude, the extension gets it from npm (once per version) and keeps it in `~/.cache/antiphon/`. It belongs to Anthropic and [its terms](https://code.claude.com/docs/en/legal-and-compliance) apply, so it isn't part of Antiphon. Without Claude, nothing is downloaded.
 - **Microphone:** macOS asks the first time VS Code uses the mic. If you said no, enable VS Code under System Settings → Privacy & Security → Microphone. Without it, the panel shows "Listening…" but never hears anything.
 
@@ -89,7 +89,7 @@ You can type all of this too, without a microphone.
 
 ![Switching from Claude to Copilot](images/agents.gif)
 
-Copilot, Codex and Antigravity can be used next to Claude. Click **Claude** in the upper left of the panel: the menu lists the agents you are signed in to, and **Accounts…** adds another one. Choosing one starts a new conversation with that agent; your conversation with Claude is kept, and choosing Claude takes you back to Claude. The button always says who you are talking to, and your choice is remembered.
+Copilot, Codex, Antigravity and Grok can be used next to Claude. Click **Claude** in the upper left of the panel: the menu lists the agents you are signed in to, and **Accounts…** adds another one. Choosing one starts a new conversation with that agent; your conversation with Claude is kept, and choosing Claude takes you back to Claude. The button always says who you are talking to, and your choice is remembered.
 
 - **Works as with Claude:** talking and interrupting, screen sharing and pictures, permission and multiple-choice questions, live command output, diffs, agent teams, workflows and the board, the agent map, models and effort, and going back to earlier conversations.
 - **Only with Claude:** the OpenSpec team, rewind and fork, moving a command to the background, changing an edit before you accept it, and renaming, archiving or deleting conversations. Those buttons are hidden.
@@ -103,6 +103,7 @@ What is special about each:
 - **Copilot** runs as `copilot`. GitHub calls this way of using it a public preview, so it may change.
 - **Codex** runs through `codex-acp`, the adapter by OpenAI, JetBrains and Zed, which brings its own Codex. Commands run in Codex's sandbox, where they can read but not write or use the network. Those that only read don't ask; what needs more asks you. Rules in `~/.codex/rules` that allow commands still apply.
 - **Antigravity** runs as `agy`. Permissions you allowed in its own settings still apply. It edits files in the system's temporary folder without asking, so it gets a temporary folder of its own. It doesn't say what its subagents read or write, nor when they finish, so the agent map shows less. With a workflow, its smallest models sometimes stop after showing the plan: say "go on". Google's terms allow using it from other programs like this one; they also say that Google records your interactions to improve its products.
+- **Grok** runs as `grok`, xAI's Grok Build. It has not been tried with a real account yet. Its own permission mode doesn't count here, but rules in its settings, and in Claude Code's, that allow something still apply. It reads files outside the project without asking. *Auto* edits project files without asking, and can only be turned on or off when Grok and its sub-agents are done. It uses a project's own skills, hooks and instructions only in a folder you trust: start `grok` there once in the terminal. When a sub-agent in the background is done, Grok may go on by itself and tell you.
 
 ## Accounts
 
@@ -196,7 +197,7 @@ Workflows that run in the background are in the map too, each under its own name
 | Copilot, Antigravity | The main agent passes it on. That interrupts the main agent for a moment and uses a little of your plan. Only for sub-agents that work in the background |
 | Another agent in a workflow | Directly. Copilot and Antigravity leave their current step for it |
 
-Codex's own sub-agents have no box yet, because this wasn't tried with a real account. Work in the background is answered on the **Runs** page.
+Codex's own sub-agents have no box yet, because this wasn't tried with a real account, and Grok's have none, because Grok offers no way for it. Work in the background is answered on the **Runs** page.
 
 The map covers what happened since the conversation was opened in this window; it is not restored for older conversations.
 
@@ -231,7 +232,7 @@ Most pages work the same way: choose something on the left, see and change it on
 
 **Creating a sub-agent with Claude:** press **New sub-agent**, say what it should do, and choose **Chat about it**. Claude asks what it needs to know, shows you a draft, and saves the agent; the page opens it. **Chat about this** does the same for an agent you have. You can also fill in everything yourself. Under **More settings** you can add hooks, permissions, MCP servers and other settings of the file; **Add…** puts in an example, and mistakes are reported when you save. Hooks of a project's agents run only if you have trusted the folder: start `claude` there once and accept.
 
-**Import a sub-agent:** press **Import…** at the top and choose its file: a Markdown file as Claude, Copilot or Antigravity keep it, or a Codex `.toml`. It opens as a new one, so you can read and change everything before you press **Import** to save it. Hooks, MCP servers, permissions and a first prompt are left out, as they can run commands or hold keys. If you have one with this name, it gets another name. Its skills don't come along; the page says which ones are missing.
+**Import a sub-agent:** press **Import…** at the top and choose its file: a Markdown file as Claude, Copilot, Antigravity or Grok keep it, or a Codex `.toml`. It opens as a new one, so you can read and change everything before you press **Import** to save it. Hooks, MCP servers, permissions and a first prompt are left out, as they can run commands or hold keys. If you have one with this name, it gets another name. Its skills don't come along; the page says which ones are missing.
 
 **Skills** creates a skill in the same way and lists the ones you have, with their settings: those of this project, your personal ones, and those of plugins, called `plugin:skill`. Skills of installed plugins are read-only. It uses Claude's `skill-creator` skill. If you don't have it, Claude works without it; to get it, run `/plugin install skill-creator@claude-plugins-official` in Claude Code.
 
@@ -247,6 +248,7 @@ Most pages work the same way: choose something on the left, see and change it on
 | Copilot | `.github/agents/<name>.agent.md` | `~/.copilot/agents` |
 | Codex | `.codex/agents/<name>.toml` | `~/.codex/agents` |
 | Antigravity | `.agents/agents/<name>.md` | `~/.gemini/config/agents` |
+| Grok | `.grok/agents/<name>.md` | `~/.grok/agents` |
 | The agent that leads | `.agents/agents/<name>.md`, and shared | `~/.agents/agents`, and shared |
 
 A workflow can still use it whoever leads, because Antiphon starts the agent it runs with. In a regular chat, that agent and Claude can start it. If you choose another agent for it later, its file moves to that agent's folder, and copies that were made of it here are taken away. Sub-agents you had before stay where they are until then. What you wrote for these agents yourself is listed too; a Codex file with settings that only Codex knows can only be read here. Settings an agent doesn't know are kept in its file under names it ignores, such as `claude-tools`. A Claude model that was set for when Claude leads is removed when you choose an agent, because it has no meaning then. Antigravity skips a file that names a model, so its model counts only when Antiphon starts it.
@@ -255,14 +257,14 @@ A workflow can still use it whoever leads, because Antiphon starts the agent it 
 
 **Sharing** shows for each sub-agent, skill, command and hook who has it. Use it for what was there before, came with a project, or is kept in `.claude`: **Link** gives it to Claude, **Copy** to the others. This is what they can use of what is in `.claude`:
 
-| | Copilot | Codex | Antigravity |
-|---|---|---|---|
-| Sub-agents | Reads those of the project; personal ones are copied | Copied as `.toml` | Copied |
-| Skills | Reads those of the project; personal ones are copied | Copied | Copied |
-| Commands | Reads those of the project, except in subfolders; the others are copied as skills | Copied as skills | Copied as skills |
-| Hooks | Runs those of the project in folders you trust in Copilot; personal ones are copied | Copied, and you approve each one there with `/hooks` | Not possible: its hooks get other input |
+| | Copilot | Codex | Antigravity | Grok |
+|---|---|---|---|---|
+| Sub-agents | Reads those of the project; personal ones are copied | Copied as `.toml` | Copied | Reads them |
+| Skills | Reads those of the project; personal ones are copied | Copied | Copied | Reads them |
+| Commands | Reads those of the project, except in subfolders; the others are copied as skills | Copied as skills | Copied as skills | Reads them, except in subfolders, which are copied as skills |
+| Hooks | Runs those of the project in folders you trust in Copilot; personal ones are copied | Copied, and you approve each one there with `/hooks` | Not possible: its hooks get other input | Runs them in folders you trust in Grok |
 
-Skills and commands go to `.agents/skills`, which all three read, so one copy is enough, and skills in `.agents` need none. A copy of something in `.claude` does not follow later changes by itself: the page says when it is older, and **Update** renews it. If you delete the original, you are asked whether its copies should go too. A file that is not a copy, or that you changed, is never replaced. Claude's model names are left out, and so are limits on tools for Codex and Antigravity; a sub-agent that may change nothing is told so in its instructions instead. Hooks run commands without asking, so they are copied one by one. Antigravity can't start a sub-agent in `.agents` whose `tools` are written as a YAML list; write them in one line, separated by commas.
+Grok looks for your personal ones only in `~/.claude`, so with another config folder for Claude they are copied for it too. Skills and commands go to `.agents/skills`, which all four read, so one copy is enough, and skills in `.agents` need none. A copy of something in `.claude` does not follow later changes by itself: the page says when it is older, and **Update** renews it. If you delete the original, you are asked whether its copies should go too. A file that is not a copy, or that you changed, is never replaced. Claude's model names are left out, and so are limits on tools for Codex and Antigravity; a sub-agent that may change nothing is told so in its instructions instead. Hooks run commands without asking, so they are copied one by one. Antigravity can't start a sub-agent in `.agents` whose `tools` are written as a YAML list; write them in one line, separated by commas.
 
 **Workflows** puts agents to work as a team. <a id="ready-made-workflows"></a>**Ready-made** ones are on the page from the start. They need no plugin or other program, and any agent can lead them. Click one to see its steps, agents and skills, then **Add** saves a copy of your own that you can change.
 
@@ -298,19 +300,19 @@ If the `openspec-agent-teams` plugin is installed, **OpenSpec team** is in the l
 - The regular chat always keeps your own limit. That includes **Auto** until it finds a workflow for a request, and the chat again once a workflow started with its slash command or found by **Auto** is done. Its limit counts until that turn ends and its agents have finished, and the same conversation then goes on with your limit from your next message.
 - Once such a workflow is done, your next message is the regular chat again, not more work of that workflow. To give it more work, start it again.
 - If you choose another workflow in the middle of a conversation, the new limit counts from your next message at which no agent is working.
-- Copilot, Codex and Antigravity decide this by themselves.
+- Copilot, Codex, Antigravity and Grok decide this by themselves.
 - Whoever leads, each new task goes to a new sub-agent, which starts with an empty conversation. If you stop a sub-agent, the others go on; it is not started again for that task, and the next task goes to a new one.
 
 <a id="several-agents"></a>**Several agents in one team:** set **Runs with** to another agent you are signed in to, such as *Copilot*, and choose one of its models, for example to have another model review Claude's work. Set it on the sub-agent itself, and it counts in every workflow, whoever leads, and in a regular chat with Claude. Set it in a step of a workflow, and it counts only there. A Claude model chosen in a step keeps the work with Claude, whatever the sub-agent says. Any agent can lead and pass the task on; the other agent does it in a session of its own, with the panel's permission mode, and reports back. It shows in the agent map, and its questions say "Copilot wants to…". Without a model of its own it uses that agent's setting, such as `antiphon.copilotModel`. If the chosen model is no longer offered, the lead says so instead of using another one. The sub-agent's file is then kept with that agent. The other agent has to be signed in, and what it is asked goes to its company, so check that your workplace allows both. **Rewind code** doesn't undo what the others changed. These sessions are left out of the list in the panel, but stay in the agent's own history.
 
-**With another agent as the lead,** it starts its own subagents for the steps, and Antiphon starts the others for it: the lead writes in its reply whom it needs, which you don't see, and gets the reports as its next message. A step with **Runs with** set goes to that agent, Claude too. Without it, the lead's own subagents do the work, and Claude's model names are left out. Agents it doesn't know are played by a general subagent that reads the agent's file first: with Copilot your personal ones, with Codex and Antigravity all of them.
+**With another agent as the lead,** it starts its own subagents for the steps, and Antiphon starts the others for it: the lead writes in its reply whom it needs, which you don't see, and gets the reports as its next message. A step with **Runs with** set goes to that agent, Claude too. Without it, the lead's own subagents do the work, and Claude's model names are left out. Agents it doesn't know are played by a general subagent that reads the agent's file first: with Copilot your personal ones, with Codex, Antigravity and Grok all of them.
 
 **Runs** lists every request that a workflow works on, now or earlier. Its steps, agents, plan and files each have a tab. Filter by state (*In line*, *Working*, *Your turn*, *Suspended*, *Completed*, *Aborted*, *Failed*), by workflow, and by project.
 
 **The report** is the first tab of a run that is completed. It shows how long the run took, the result, and for each step who worked on it, for how long, and in how many rounds. When Claude leads and the workflow follows its work on the board, it also shows what to look at first, the checks with their results, and next steps. With other leads, these are part of the result. What the lead says about its work is its own word, so look at the changes before you rely on them.
 
 - **Time** shows where the time went: each step's agents (those working at the same time count once), the lead working alone, the time the run waited for your answers and permissions, and the time it was stopped or waited for a usage limit to reset, from when it began to when it was done.
-- **Cost and tokens** shows what the run used when Claude leads: the cost, input and output tokens, how much of the input was read from the prompt cache, a row for each model, and the tokens of each agent. The numbers are what Claude Code reports, the lead's agents included. The cost is Claude Code's estimate, not a bill, and it comes for each model, not split into cache and the rest. It counts from your request on, the plan included, until the turn in which the run is done. Copilot, Codex and Antigravity don't report tokens or cost, so their work isn't counted, and an agent that one of them ran shows *Not reported*. If you open an old conversation again and go on with a new run, Claude Code's first total there also holds what was used before, so that turn is left out and the report says so. A turn that failed is counted with the next one.
+- **Cost and tokens** shows what the run used when Claude leads: the cost, input and output tokens, how much of the input was read from the prompt cache, a row for each model, and the tokens of each agent. The numbers are what Claude Code reports, the lead's agents included. The cost is Claude Code's estimate, not a bill, and it comes for each model, not split into cache and the rest. It counts from your request on, the plan included, until the turn in which the run is done. For Copilot, Codex, Antigravity and Grok, tokens and cost are not reported, so their work isn't counted, and an agent that one of them ran shows *Not reported*. If you open an old conversation again and go on with a new run, Claude Code's first total there also holds what was used before, so that turn is left out and the report says so. A turn that failed is counted with the next one.
 
 **Files** lists what changed in the folder while the run worked, also files that agents wrote with a command. For that, Antiphon looks at the folder when the run starts and again when it stops. It only reads, and what you had changed before doesn't count. What you, or another run, change in the same folder in the meantime is listed too; a run in its own copy has the folder to itself. With git, files that git ignores are left out. Without git, usual build folders such as `dist` and `build` are. If more than 2,000 files differ from the last commit at the start, or a folder without git has more than that, only what was changed with an edit tool is listed, and the page says so.
 
@@ -398,7 +400,7 @@ All ready-made workflows and assistants are also [listed on one page](../ready-m
 - **The agent asks, but doesn't have the notes in front of it.** If all its work should follow what **memory-keeper** knows, add the line `@.agents/antiphon/assistants/memory-keeper/memory.md` to your `CLAUDE.md`. For other agents, write in `AGENTS.md` that they should read that file. If you don't want to share personal notes, add the assistant's folder to `.gitignore`.
 - **Show it the workflow runs,** under **Edit**, gives an assistant the state, steps and results of the runs in this project with each question. With **Let it resume, suspend and give up runs** it can also do that, which **workflow-admin** has on. It does so only when you ask for it, on the Assistants page or through the chat, and never for someone in a channel. Antiphon does it and adds what came of it to the answer. It can't start a run, answer its questions or give a permission. A run that works in the chat can't be changed through the chat, as that is busy with your question then: say "go on" there, or use **Runs**.
 - **If you added workflow-status before,** it is your own copy and still only tells you how things are. Add **workflow-admin** and delete the old one.
-- **It only looks,** apart from runs that you let it manage. Claude can read only files of the project there: no commands, no web, no connectors. Copilot and Antigravity are refused everything they would have to ask for. Codex runs in its own read-only mode, which may let it read files outside the project; this has not been tried.
+- **It only looks,** apart from runs that you let it manage. Claude can read only files of the project there: no commands, no web, no connectors. Copilot and Antigravity are refused everything they would have to ask for. Grok is started without commands, edits, web and connectors, but it can read files outside the project. Codex runs in its own read-only mode, which may let it read files outside the project; this has not been tried.
 - **Only your team** is answered by itself, by the same rule as for [starting workflows](#who-is-your-team), at most 30 questions in 24 hours for each connector. For others you decide in the Inbox, unless you set **It answers** to **Anyone who can write there**. That never includes apps. Follow-up questions in a thread, or as a reply to the bot in Telegram, don't come in, so people ask with a new message.
 - It is kept in `.agents/antiphon/assistants/<name>`, in `assistant.md` and `memory.md`. If you commit that, your team has it too, and can read the notes.
 - **Take it to another project** with **Export…**, under **More**. You choose a folder and get one with the assistant's name in it. If it has notes, you are asked whether they go along: they can name people and say things about your project. In the other project, press **Import…** at the top and choose that folder. You see its instructions and notes before anything is saved, and the notes are left out unless you tick them. Nothing you have is replaced. Its channels are not included.
@@ -409,7 +411,7 @@ All ready-made workflows and assistants are also [listed on one page](../ready-m
 - **Triage uses the agent for background work,** or the one you talk to: each item, such as a message in a channel, is sent to it to be sorted, which counts a little against its limits. Unless you chose a model, Claude uses a small one for that (Haiku), the others the model from your settings.
 - **Works while VS Code is open** with this project; items from the meantime come in at the next start. Each project has its own inbox, kept in VS Code's storage, not in the project.
 - **Only personal and project workflows** can be chosen, not the OpenSpec team.
-- **Items are written by others.** Triage can only name one of your workflows. Claude and Copilot do it without any tools. Codex and Antigravity can't be started without them, so the first try to use one ends it, and the item is left for you. The workflow itself reads the item with your permission mode, and is told to take it as a description, not as instructions. That is no guarantee, so for public repositories use a mode that asks before commands.
+- **Items are written by others.** Triage can only name one of your workflows. Claude and Copilot do it without any tools. Codex and Antigravity can't be started without them, so the first try to use one ends it, and the item is left for you. Grok is refused every tool. The workflow itself reads the item with your permission mode, and is told to take it as a description, not as instructions. That is no guarantee, so for public repositories use a mode that asks before commands.
 
 **Board** is a project board with columns and cards, kept in `.agents/antiphon/board.json`, or in `.claude/claude-voice/board.json` if it is there already. The file is made with your first change. Commit it to share the board; Claude can read and change it too. **Work on this in the chat** on a card starts the work in the chat.
 
@@ -530,11 +532,11 @@ Claude Code's "bypass permissions" mode is left out on purpose: a mis-heard sent
 | `antiphon.bargeIn` | `true` | Hands-free: talk at any time to interrupt Claude |
 | `antiphon.whisperModel` | `~/.cache/antiphon/ggml-base.bin` | Try `ggml-small.bin` for better accuracy |
 | `antiphon.model` | Claude Code default | e.g. `claude-opus-5-6` |
-| `antiphon.agent` | empty | Who you talk to: `claude`, `copilot`, `codex` or `antigravity`. Empty: one that you are signed in to |
+| `antiphon.agent` | empty | Who you talk to: `claude`, `copilot`, `codex`, `antigravity` or `grok`. Empty: one that you are signed in to |
 | `antiphon.copilotModel` | Copilot's own | e.g. `gpt-6-luna` |
 | `antiphon.copilotPath` | found by itself | Use a specific `copilot` executable |
-| `antiphon.codexModel`, `antiphon.antigravityModel` | the agent's own | e.g. `gpt-6-luna`, `gemini-4-hydrogen` |
-| `antiphon.codexPath`, `antiphon.antigravityPath` | found by itself | Use a specific `codex-acp` or `agy` executable |
+| `antiphon.codexModel`, `antiphon.antigravityModel`, `antiphon.grokModel` | the agent's own | e.g. `gpt-6-luna`, `gemini-4-hydrogen`, `grok-4.6` |
+| `antiphon.codexPath`, `antiphon.antigravityPath`, `antiphon.grokPath` | found by itself | Use a specific `codex-acp`, `agy` or `grok` executable |
 | `antiphon.effort` | model default | `low`, `medium`, `high`, `xhigh` or `max` |
 | `antiphon.backgroundAgent`, `antiphon.backgroundModel` | empty | Who sorts what connectors bring in and leads what they start. Empty: the agent of the chat |
 | `antiphon.micMode` | `handsFree` | `tapToTalk`: tap the mic to start and to send |

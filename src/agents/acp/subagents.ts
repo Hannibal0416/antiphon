@@ -24,6 +24,8 @@ export interface SubagentRules {
   };
   /** For agents whose subagents have sessions of their own: what one is called. */
   child?(u: ChildUpdate): { type: string; title: string };
+  /** Whether this call only starts a subagent, for agents that ask before they do. */
+  starts?(t: ToolInfo): boolean;
 }
 
 const MAX_TASKS = 60;

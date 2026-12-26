@@ -15,9 +15,10 @@ export interface Places {
   configDir: string;
   /** The user's home folder, if it isn't the real one. */
   home?: string;
-  /** The config folders of Copilot and Codex, if they aren't the usual ones. */
+  /** The config folders of Copilot, Codex and Grok, if they aren't the usual ones. */
   copilotHome?: string;
   codexHome?: string;
+  grokHome?: string;
 }
 export type Kind = 'agents' | 'skills' | 'commands';
 export type Own = 'project' | 'user';
@@ -66,6 +67,7 @@ export interface CopyPlaces extends Places {
   home: string;
   copilotHome: string;
   codexHome: string;
+  grokHome: string;
 }
 
 export function copyPlaces(p: Places): CopyPlaces {
@@ -76,8 +78,12 @@ export function copyPlaces(p: Places): CopyPlaces {
     home,
     copilotHome: p.copilotHome ?? (process.env.COPILOT_HOME || path.join(home, '.copilot')),
     codexHome: p.codexHome ?? (process.env.CODEX_HOME || path.join(home, '.codex')),
+    grokHome: p.grokHome ?? (process.env.GROK_HOME || path.join(home, '.grok')),
   };
 }
+
+/** Other agents that look in Claude's personal folder only know the usual one. */
+export const usualClaude = (p: CopyPlaces): boolean => real(p.configDir) === real(path.join(p.home, '.claude'));
 
 export const filesOf = (p: Places, kind: Kind, list: (dir: string) => string[]) => filesIn(folders(p, kind), list);
 

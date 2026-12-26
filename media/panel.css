@@ -218,7 +218,7 @@ button.caret { padding: 4px 0; }
 }
 #who { display: flex; flex: none; align-items: center; gap: 5px; font-weight: 600; }
 #who svg:not(.arrow) { display: none; }
-#who[data-agent=claude] svg.claude, #who[data-agent=copilot] svg.copilot, #who[data-agent=codex] svg.codex, #who[data-agent=antigravity] svg.antigravity { display: block; }
+#who[data-agent=claude] svg.claude, #who[data-agent=copilot] svg.copilot, #who[data-agent=codex] svg.codex, #who[data-agent=antigravity] svg.antigravity, #who[data-agent=grok] svg.grok { display: block; }
 #who .arrow { opacity: 0.6; }
 #chatKind { flex: 1; min-width: 0; padding-left: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vscode-descriptionForeground); }
 #team.on { color: var(--vscode-textLink-foreground, #3794ff); }

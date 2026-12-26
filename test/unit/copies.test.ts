@@ -19,7 +19,7 @@ function setup(t: TestContext) {
     fs.writeFileSync(at(file), text);
   };
   fs.mkdirSync(at('p'));
-  const places: CopyPlaces = { cwd: at('p'), configDir: at('h/.claude'), home: at('h'), copilotHome: at('h/.copilot'), codexHome: at('h/.codex') };
+  const places: CopyPlaces = { cwd: at('p'), configDir: at('h/.claude'), home: at('h'), copilotHome: at('h/.copilot'), codexHome: at('h/.codex'), grokHome: at('h/.grok') };
   const rows = () => listCopies(places, ALL);
   const row = (name: string) => rows().find((r) => r.name === name)!;
   const states = (name: string) => ALL.map((id) => row(name).to[id]!.state).join(' ');
@@ -162,6 +162,37 @@ test('hooks are added to what is there, where that can work', async (t) => {
   x.put('p/.codex/hooks.json', '{ oops');
   assert.match(x.make(check, 'codex')[0], /can't be read/);
   assert.equal(x.get('p/.codex/hooks.json'), '{ oops');
+});
+
+test("Grok reads what is in Claude's folders, unless they are not in the usual place", (t) => {
+  const x = setup(t);
+  const states = (places = x.places) => Object.fromEntries(listCopies(places, ['grok']).map((r) => [r.name, r.to.grok!.state]));
+  const fill = (dir: string) => {
+    x.put(`${dir}/agents/look.md`, '---\nname: look\ndescription: Looks\ntools: Read, Grep\nskills: tidy\nmodel: opus\n---\n\nLook.\n');
+    x.put(`${dir}/skills/tidy/SKILL.md`, '---\nname: tidy\ndescription: Tidies\n---\nx\n');
+    x.put(`${dir}/commands/git/sum.md`, 'Sum up.\n');
+    x.put(`${dir}/settings.json`, JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'fmt' }] }], PermissionRequest: [{ hooks: [{ type: 'command', command: 'say' }] }] } }));
+  };
+  fill('h/.claude');
+  x.put('p/.agents/agents/mine.md', '---\nname: mine\ndescription: d\n---\nx\n');
+  assert.deepEqual(states(), { mine: 'missing', look: 'reads', tidy: 'reads', '/git:sum': 'missing', 'Stop: fmt': 'reads', 'PermissionRequest: say': 'no' });
+  assert.match(listCopies(x.places, ['grok']).find((r) => r.name === 'Stop: fmt')!.to.grok!.why!, /a folder that you trust/);
+
+  fill('h/work');
+  const places = { ...x.places, configDir: x.at('h/work') };
+  assert.deepEqual(states(places), { mine: 'missing', look: 'missing', tidy: 'missing', '/git:sum': 'missing', 'Stop: fmt': 'missing', 'PermissionRequest: say': 'no' });
+  const wanted = listCopies(places, ['grok']).filter((r) => r.to.grok!.state === 'missing');
+  assert.deepEqual(
+    makeCopies(
+      places,
+      wanted.map((r) => ({ ...r, to: 'grok' as const })),
+    ),
+    [],
+  );
+  const agent = parseFrontmatter(x.get('h/.grok/agents/look.md'));
+  assert.deepEqual([getText(agent, 'tools'), getText(agent, 'skills'), getText(agent, 'model'), agent.body.trim()], ['Read, Grep', 'tidy', undefined, 'Look.']);
+  assert.deepEqual(JSON.parse(x.get('h/.grok/hooks/antiphon.json')), { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'fmt' }] }] } });
+  assert.ok(fs.existsSync(x.at('p/.grok/agents/mine.md')));
 });
 
 test('the page shows who has what, and copies hooks only one by one', async (t) => {

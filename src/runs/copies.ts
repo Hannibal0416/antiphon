@@ -5,7 +5,13 @@ import { toolEnv } from '../config';
 import type { ProjectCopy } from './api';
 
 /** What the agents read from the project, also if it isn't committed. */
-const SETUP = [...['.agents', '.claude'].flatMap((dir) => ['agents', 'skills', 'commands'].map((kind) => `${dir}/${kind}`)), '.claude/settings.local.json', '.github/agents', '.codex/agents'];
+const SETUP = [
+  ...['.agents', '.claude'].flatMap((dir) => ['agents', 'skills', 'commands'].map((kind) => `${dir}/${kind}`)),
+  '.claude/settings.local.json',
+  '.github/agents',
+  '.codex/agents',
+  '.grok/agents',
+];
 
 export async function git(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}): Promise<Ran> {
   const ran = await run('git', args, { cwd, env: { ...toolEnv(), LC_ALL: 'C', ...env } });

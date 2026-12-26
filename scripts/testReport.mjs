@@ -124,6 +124,27 @@ const FEATURES = [
     match: [/^closing: with no chat app/, /^closing: one message for each chat/, /^closing: all chats get their message/, /^closing: the chat apps are read/, /^closing: on deactivate/],
   },
   {
+    title: 'Talk to Grok',
+    plain:
+      'Grok answers out loud, asks before it changes something, shows its plan and its questions, starts helpers, and can be a lead or a member of a team. Tried with the real program and a stand-in for its model, not yet with a real account.',
+    match: [
+      /^messages without IDs are spoken/,
+      /^a tool call is shown once/,
+      /^an edit that was made before/,
+      /^auto mode is turned on and off/,
+      /^a plan is shown with/,
+      /^its questions, with one/,
+      /^its subagents are started without/,
+      /^it can go on by itself/,
+      /^a message in the middle of a turn does not/,
+      /^how much of the context/,
+      /^a saved conversation has/,
+      /Grok/,
+      /^the account: not installed/,
+      /^it can lead/,
+    ],
+  },
+  {
     title: 'One main chat app for each project',
     plain:
       'With Slack and Telegram both connected, we checked that Antiphon asks once which one this project uses, asks again only when a new chat app is connected, and that every job then talks to you there.',

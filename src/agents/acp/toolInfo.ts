@@ -37,7 +37,9 @@ const PATCHED = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gm;
 export const filesOf = (t: ToolInfo): string[] => {
   const diffs = (t.content ?? []).flatMap((c) => (c.type === 'diff' ? [c.path] : []));
   const patched = [...str(t.rawInput).matchAll(PATCHED)].map((m) => m[1].trim());
-  return [...new Set([...(t.locations ?? []).map((l) => l.path), ...diffs, ...patched])];
+  const all = [...new Set([...(t.locations ?? []).map((l) => l.path), ...diffs, ...patched])];
+  // One file can be named in both ways.
+  return all.filter((f) => path.isAbsolute(f) || !all.some((x) => path.isAbsolute(x) && x.endsWith(`/${path.normalize(f)}`)));
 };
 
 const newTexts = (t: ToolInfo) => (t.content ?? []).flatMap((c) => (c.type === 'diff' ? [!c.oldText] : []));
@@ -77,7 +79,7 @@ export function permissionRequest(asked: ToolInfo, call: ToolInfo | undefined, a
   const lines = t.kind === 'edit' ? diffLines({ ...t, rawInput: asked.rawInput }) : [];
   const more = lines.length > MAX_PROPOSED ? [`… ${lines.length - MAX_PROPOSED} more lines`] : [];
   // What is asked about can differ from the call, such as a folder that a command wants to use.
-  const about = asked.title && asked.title !== command && t.kind !== 'edit' ? asked.title : '';
+  const about = asked.title && asked.title !== command && asked.title !== `Execute \`${command}\`` && t.kind !== 'edit' ? asked.title : '';
   const what = [about, command, ...files.filter((f) => !command.includes(f)), str(input(asked).url), ...lines.slice(0, MAX_PROPOSED), ...more];
   return { tool: NAMES[t.kind ?? ''] ?? t.title ?? 'Tool', input: input(asked), action, detail: what.filter(Boolean).join('\n'), always };
 }
@@ -87,6 +89,8 @@ export function outputText(t: ToolInfo): string {
   const text = (shown || str(t.printed) || str(t.rawOutput?.content) || str(t.rawOutput?.message))
     .replace(/\n?<shellId: \S+ completed with exit code 0>\s*$/, '') // Copilot
     .replace(/^Command exited with code 0\.\n+Command output:\n/, '') // Antigravity
+    .replace(/\s*<subagent_meta>[\s\S]*?<\/subagent_meta>/, '') // Grok
+    .replace(/<\/?subagent_result>\n?/g, '')
     .replace(/\r\n/g, '\n');
   if (text.length <= MAX_TEXT) return text;
   // The end matters most: that's where commands say what went wrong.

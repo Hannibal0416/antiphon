@@ -86,7 +86,15 @@ export function readAgentFile(file: string): Omit<ReadAgent, 'missing'> {
 
 /** Its name, its place or a setting says whose format it has. */
 function folderLike(file: string, raw: string): AgentFolder {
-  const agent = file.endsWith('.toml') ? 'codex' : file.endsWith('.agent.md') ? 'copilot' : /\/\.gemini\/config\/agents\//.test(file) ? 'antigravity' : undefined;
+  const agent = file.endsWith('.toml')
+    ? 'codex'
+    : file.endsWith('.agent.md')
+      ? 'copilot'
+      : /\/\.gemini\/config\/agents\//.test(file)
+        ? 'antigravity'
+        : /\/\.grok\/agents\//.test(file)
+          ? 'grok'
+          : undefined;
   const shared = !agent && byOf(parseFrontmatter(raw))?.agent === 'antigravity';
   return { dir: path.dirname(file), source: 'project', shared, ...(agent && { agent }) };
 }
