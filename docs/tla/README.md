@@ -16,12 +16,12 @@
 
 | Config | What it tries | Result |
 |---|---|---|
-| `Safe.cfg` | Two windows, every way to write 3 things (a message, `/use`, `/new`, `/use off`), one window that closes or reloads, one chat that is closed, one new chat that can't be opened. All rules but the last two | No error in all 4,501,389 states |
+| `Safe.cfg` | Two windows, every way to write 3 things (a message, `/use`, `/newchat`, `/use off`), one window that closes or reloads, one chat that is closed, one new chat that can't be opened. All rules but the last two | No error in all 4,501,389 states |
 | `Late.cfg` | The same 3 things right after VS Code was restarted, when no window knows of the others yet, and one more that closes or reloads | No error in all 5,891,484 states |
 | `Asks.cfg` | The same 3 things while an agent asks a question at any moment | No error in all 54,284 states |
 | `Ends.cfg` | 2 things, and all that can go wrong in `Safe.cfg` and `Late.cfg` together. All rules | No error in all 815,347 states |
 | `NoCas.cfg` | Windows write over the shared file instead of making a new version | **Must fail:** a message is typed twice |
-| `NoHold.cfg` | A message right after `/new` isn't held back until the new chat is open | **Must fail:** it lands in the old chat |
+| `NoHold.cfg` | A message right after `/newchat` isn't held back until the new chat is open | **Must fail:** it lands in the old chat |
 | `TickFirst.cfg` | A notice is crossed off before it is posted | **Must fail:** it can be lost |
 | `NoLearn.cfg` | The pick doesn't learn the lasting id of a new chat | **Must fail:** after a reload the open chat is called closed |
 | `NoFree.cfg` | When a chat can't be opened, messages go on waiting for it | **Must fail:** they wait forever |
@@ -36,6 +36,7 @@ The last seven are there to show that the rules can catch something. Each of the
 - The same conversation open in two windows, and talking to an assistant (`/with`).
 - Real time: that a window shows up within the 15 seconds that the code waits before it takes a chat for the only one, that a message is kept for an hour, and that a window that took nothing for 10 minutes counts as stuck.
 - The chat app itself: that it delivers each message, and what happens if it can't say whether something was posted. Then a notice can come twice.
+- `/newcode`, for which one window opens another one and passes the letter on to it (`passOn` in `ledger.ts`), and that `/newchat` changes nothing when no chat is picked. In the model, `/newchat` is still what `/new` was: it may name any window. The model was not changed or run again for these two; the random orders in `test/unit/remote.test.ts` try them.
 - That the code does what the model says. The tests in `test/unit/remote.test.ts` check that, with random orders and windows that close.
 - Stopping the remote chat and starting it again, and a window that was not reloaded after an update. Tests check those.
 - An answer given as a reply to the question itself. It goes straight to the chat that asked, not through here.

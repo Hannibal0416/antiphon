@@ -87,11 +87,13 @@ export interface LiveWindow {
   work?: { on: MessengerId; channel: string }[];
   /** Which way it takes messages of the remote chat, see `REMOTE_VERSION`. */
   remote?: number;
+  /** It can make and open a project for /newcode. One that was not reloaded after the update that brought this can't. */
+  opens?: boolean;
   /** When it wrote this, in ms. */
   beat: number;
 }
 
-export type Snapshot = Omit<LiveWindow, 'id' | 'pid' | 'app' | 'beat' | 'remote'>;
+export type Snapshot = Omit<LiveWindow, 'id' | 'pid' | 'app' | 'beat' | 'remote' | 'opens'>;
 
 /**
  * A window that was not reloaded after an update still runs the old version. One before 2 looks for messages in another
@@ -126,7 +128,7 @@ export class LiveRegistry {
   beat(): void {
     if (this.gone) return;
     try {
-      const w: LiveWindow = { ...this.snapshot(), id: this.me.id, pid: process.pid, app: this.me.app, remote: REMOTE_VERSION, beat: this.now() };
+      const w: LiveWindow = { ...this.snapshot(), id: this.me.id, pid: process.pid, app: this.me.app, remote: REMOTE_VERSION, opens: true, beat: this.now() };
       writeJson(this.file(this.me.id), w);
     } catch {
       // The next beat tries again; a window that can't write is only missing from the list for a while.

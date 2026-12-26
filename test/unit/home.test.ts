@@ -149,6 +149,7 @@ const PREFERENCES: Preferences = {
   backgroundAgent: '',
   backgroundModel: '',
   schedules: false,
+  projectsFolder: '~/workspace',
 };
 async function page(tab: 'home' | 'preferences', more: object = {}) {
   const now = { ...PREFERENCES };
@@ -160,6 +161,7 @@ async function page(tab: 'home' | 'preferences', more: object = {}) {
     },
     'preferences.openAll': () => {},
     'preferences.chooseVoice': () => {},
+    'preferences.trustProjects': () => {},
     'inbox.list': () => ({ ...inboxOf(connector('c')), events: [{ id: 'e', state: 'ask', title: 'Q', at: '' }] }) as any,
     'runs.list': () => [run('/fix', { state: 'waiting' })] as any,
     'workflows.list': () => ({ workflows: [flow('fix', ['dev'])], projectDir: '', userDir: '' }) as any,
@@ -267,12 +269,19 @@ test('a preference is saved at once, as the right kind of value', async (t) => {
   p.fill('[data-key=language]', ' zh ');
   await p.settle(20);
   assert.equal(now.language, 'zh');
+  p.fill('[data-key=projectsFolder]', ' ~/code ');
+  await p.settle(20);
+  assert.equal(now.projectsFolder, '~/code');
+  p.fill('[data-key=projectsFolder]', '');
+  await p.settle(20);
+  assert.equal(now.projectsFolder, '~/workspace', 'empty is the usual one');
+  p.$('[data-key=trustProjects]').click();
   p.$('[data-key=voice]').click();
   p.$('[data-key=all]').click();
   await p.settle(10);
   assert.deepEqual(
-    p.calls.map((c) => c.name).filter((n) => /chooseVoice|openAll/.test(n)),
-    ['preferences.chooseVoice', 'preferences.openAll'],
+    p.calls.map((c) => c.name).filter((n) => /chooseVoice|openAll|trustProjects/.test(n)),
+    ['preferences.trustProjects', 'preferences.chooseVoice', 'preferences.openAll'],
   );
   assert.deepEqual(p.errors, []);
 });

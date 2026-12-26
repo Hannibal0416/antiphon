@@ -18,7 +18,7 @@ CONSTANTS Windows,     \* each has one chat, which has the same name
           MaxCrashes,  \* how often windows close or reload in all
           MaxCloses,   \* how often a chat is closed in a window that stays
           Cas,         \* FALSE: the ledger is written over
-          HoldForNew,  \* FALSE: after /new, messages still go to the old chat until the new one is there
+          HoldForNew,  \* FALSE: after /newchat, messages still go to the old chat until the new one is there
           TellFirst,   \* FALSE: a notice is ticked off before it is posted
           MaxFails,    \* how often a new chat can't be opened
           MaxAsks,     \* how often an agent asks the user something
@@ -30,7 +30,7 @@ CONSTANTS Windows,     \* each has one chat, which has the same name
 
 None == <<"none">>
 Ask == <<"ask">>              \* nothing is picked, and only the user can change that
-Opening(m) == <<"opening", m>>  \* message m was /new, and its window has not opened the chat yet
+Opening(m) == <<"opening", m>>  \* message m was /newchat, and its window has not opened the chat yet
 New(w) == <<"new", w>>
 (* A pick: the chat, which opening of its window it was seen in, and whether its lasting id is known. *)
 Pick(c, g, k) == <<"chat", c, g, k>>
@@ -246,7 +246,7 @@ Expire(w) ==
           /\ Commit(w, [s EXCEPT !.kept = Tail(@), !.tells = @ \cup {Head(s.kept)}])
     /\ UNCHANGED <<asked, alone, wrong>>
 
-(* A letter whose window is gone. If that window opened a chat for /new, nothing is picked now. *)
+(* A letter whose window is gone. If that window opened a chat for /newchat, nothing is picked now. *)
 Lost(w) ==
     /\ up[w] /\ local[w] # <<>> /\ Mine(w)
     /\ LET v == local[w][1]
@@ -319,7 +319,7 @@ Finish(w) == /\ up[w] /\ hand[w] # <<>>
              /\ UNCHANGED <<script, written, up, gen, open, crashes, closes, typed, told, asked, alone>>
              /\ UNCHANGED <<named, shown, asks, fails, askedN, wrong, means>>
 
-(* For /new: the chat is opened, and picked only if the user has not picked another one since. *)
+(* For /newchat: the chat is opened, and picked only if the user has not picked another one since. *)
 OpenNew(w) == /\ up[w] /\ hand[w] # <<>>
               /\ LET l == Head(hand[w])
                  IN /\ ~IsText(l.m) /\ l.state = "taken"

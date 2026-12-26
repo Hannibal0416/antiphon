@@ -583,6 +583,12 @@
           "default": false,
           "description": "Turn on the scheduler: schedules then start workflows or ask assistants at set times while VS Code is open. Each run uses your limits."
         },
+        "antiphon.projectsFolder": {
+          "type": "string",
+          "default": "~/workspace",
+          "description": "Where /newcode in the remote chat makes new projects. Trust this folder in VS Code once, or each new project waits for you at the Mac.",
+          "scope": "machine"
+        },
         "antiphon.askAssistants": {
           "type": "boolean",
           "default": true,

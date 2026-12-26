@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import { MaybePosted, taggedBy, type Message, type Messenger } from '../messengers/api';
 import { asksIn, REMOTE_VERSION, type LiveChat, type LiveWindow } from '../live/registry';
 import type { AskPlace } from '../workflows/api';
+import { isProjectName } from '../projects';
 import { commandsFor, HELP, numberIn, parseCommand, type Command } from './commands';
 import { empty, isOpening, type From, type Kept, type Ledger, type LedgerFile, type Letter, type Listed, type ListedAssistant } from './ledger';
 
@@ -223,6 +224,13 @@ export class RemoteRouter {
     return w.chats.length ? { ...l, pick: listed(w, w.chats[0]) } : this.open(`${l.kept[0].id}-new`, l, w, from);
   }
 
+  /** The only chat there is, once it is sure that no other window is still opening. */
+  private onlyChat(): Listed | undefined {
+    const [w, ...more] = this.host.windows();
+    if (!w || more.length || w.chats.length !== 1 || !this.windows().length || this.now() - this.same.since < this.aloneMs) return undefined;
+    return listed(w, w.chats[0]);
+  }
+
   /** The assistant or chat that messages go to. Undefined if nothing is picked. */
   private target(l: Ledger): Target | undefined {
     const windows = this.windows();
@@ -272,8 +280,7 @@ export class RemoteRouter {
     const chats = listOf(windows).length;
     const count = (n: number, what: string) => `${n} ${what}${n === 1 ? ' is' : 's are'} open`;
     const start = first ?? `${chats ? count(chats, 'chat') : count(windows.length, 'window')}. Who is this for?`;
-    const project = windows.find((w) => w.project)?.project;
-    const lines = [chats ? '/sessions: pick a chat' : project && `/new ${project}: open a chat`, windows.some((w) => w.assistants.length) && '/assistants: pick an assistant'].filter(Boolean);
+    const lines = [chats ? '/sessions: pick a chat' : '/newcode and a name: open a project', windows.some((w) => w.assistants.length) && '/assistants: pick an assistant'].filter(Boolean);
     return this.say({ ...l, ask: true, askedAt: this.now() }, id, `${start}\n${lines.join('\n')}\n\nI’ll pass your message on once you pick.${this.oldOnes()}`);
   }
 
@@ -350,14 +357,14 @@ export class RemoteRouter {
   }
 
   /** What is written meanwhile waits for the new chat, and doesn't go to the one from before. */
-  private open(id: string, l: Ledger, w: LiveWindow, from: From, asked = false): Ledger {
+  private open(id: string, l: Ledger, w: LiveWindow, from: From, letter: Letter = { kind: 'new', from }): Ledger {
     return {
       ...l,
       pick: { opening: id },
       with: undefined,
       ask: undefined,
       choosing: undefined,
-      letters: [...l.letters, { id, window: w.id, letter: { kind: 'new', from, ...(asked && { asked }) }, state: 'sent', at: this.now() }],
+      letters: [...l.letters, { id, window: w.id, letter, state: 'sent', at: this.now() }],
     };
   }
 
@@ -373,16 +380,37 @@ export class RemoteRouter {
         return this.pickChat(id, c.n, l.list.length ? l : { ...l, list: listOf(windows) }, windows);
       case 'unuse':
         return this.say({ ...l, pick: undefined, with: undefined, ask: true, choosing: undefined }, id, 'No chat is picked now. /sessions lists them.');
-      case 'new': {
-        const w = lastUsed(windows.filter((x) => x.project.toLowerCase() === c.project.toLowerCase()));
-        if (w) return this.open(id, l, w, from, true);
-        if (!slashed) return undefined;
+      case 'newchat': {
+        if (c.named)
+          return this.say(
+            l,
+            id,
+            '/newchat takes no name: it opens a chat in the project you talk to. For another project, pick one of its chats with /sessions first. /newcode shop makes or opens a project.',
+          );
+        if (isOpening(l.pick)) return this.say(l, id, 'A new chat is being opened already. What you write next goes there.');
+        const at = this.target({ ...l, with: undefined, pick: l.pick ?? this.onlyChat() });
+        if (at === 'away') return this.say(l, id, 'VS Code is reloading the window of your chat. Write /newchat again in a moment.');
+        if (at && at !== 'gone') return this.open(id, l, at.window, from, { kind: 'new', from, asked: true });
+        // The other project of a chat that nobody picked would be a guess.
+        return this.showChats(id, this.say(l, id, '/newchat opens a chat in the project you talk to, and you are in no chat now. Pick one first, then write /newchat again.'), windows);
+      }
+      case 'new':
+        // Without the slash it is only that if it names a project, as it did before.
+        if (!slashed && !windows.some((w) => w.project.toLowerCase() === c.project.toLowerCase())) return undefined;
+        return this.say(l, id, '/new is called /newchat now, without a name: it opens a chat in the project you talk to. /newcode shop makes or opens a project.');
+      case 'newcode': {
         // What is written next is not for the chat from before, which the user wanted to leave.
-        return this.say(
-          { ...l, pick: undefined, with: undefined, ask: true },
-          id,
-          `No window has the project ${c.project} open. These do: ${[...new Set(windows.map((x) => x.project).filter(Boolean))].join(', ') || 'none'}.`,
-        );
+        const left = { ...l, pick: undefined, with: undefined, ask: true };
+        if (!isProjectName(c.project))
+          return this.say(
+            left,
+            id,
+            `${c.project ? `${quoted(c.project)} can’t be the name of a project` : 'The project needs a name'}. Use letters, digits, dots, dashes and underscores, without spaces, such as /newcode my-shop.`,
+          );
+        // Exactly one window does it, in the VS Code that the user was in last.
+        const w = lastUsed(windows.filter((x) => x.opens));
+        if (!w) return this.say(left, id, 'No VS Code window can do that yet. Reload them on the Mac, so that they run the new Antiphon.');
+        return this.open(id, l, w, from, { kind: 'newcode', project: c.project, from });
       }
       case 'waiting': {
         const asks = asksIn(this.host.windows(), from.on, from.channel);
@@ -500,7 +528,7 @@ export class RemoteRouter {
 
   /** The numbered list of open chats, headed by the Mac's name. */
   private sessions(windows: LiveWindow[], list: Listed[]): string {
-    if (!list.length) return `${this.host.mac}: no chats are open. /new and the name of an open project opens one.${this.oldOnes()}`;
+    if (!list.length) return `${this.host.mac}: no chats are open. /newcode and a name opens a project.${this.oldOnes()}`;
     const lines = list.map((x, i) => {
       const w = windows.find((y) => y.id === x.window)!;
       const c = w.chats.find((y) => y.id === x.chat)!;
@@ -558,6 +586,9 @@ function lostText(letter: Letter, taken: boolean, stuck: boolean): string {
         : `${quoted(letter.text)} didn’t arrive: ${why}. Write it again.`;
     case 'new':
       return `No new chat was opened: ${why}.`;
+    case 'newcode':
+      // The folder may be there and its window too. To ask again does no harm, as it then only opens a chat there.
+      return taken ? `I don’t know if ${letter.project} was opened: ${why} meanwhile. Write /newcode ${letter.project} again.` : `${letter.project} was not opened: ${why}. Write it again.`;
     case 'screenshot':
       return `There is no screenshot: ${why}.`;
     default:

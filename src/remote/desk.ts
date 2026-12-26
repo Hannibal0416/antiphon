@@ -5,10 +5,10 @@ import type { Conversation } from '../conversation';
 import { heardText, judge, setHeard } from '../runs/spokenAnswer';
 import { MESSENGERS, type Messenger, type MessengerId } from '../messengers/api';
 import type { LiveChat } from '../live/registry';
-import { errMessage } from '../util';
+import { errMessage, sleep, tilde } from '../util';
 import type { AskPlace } from '../workflows/api';
 import { commandsFor } from './commands';
-import { endLetters, isOpening, openedChat, takeLetters, type From, type LedgerFile, type Listed, type Reopen, type Sent, type Tell } from './ledger';
+import { endLetters, isOpening, openedChat, passOn, takeLetters, type From, type LedgerFile, type Listed, type Reopen, type Sent, type Tell } from './ledger';
 import { postWith, quoted } from './router';
 
 /** A chat that was used from the remote chat asks its questions there for this long after the last message. */
@@ -48,6 +48,14 @@ export interface DeskHost {
   /** What all windows know about the remote chat. */
   ledger: LedgerFile;
   messenger(on: MessengerId): Promise<Pick<Messenger, 'post' | 'postPicture'>>;
+  /** The folder of a project for /newcode, made if it isn't there. Throws in words for the user if it can't be. */
+  makeProject(name: string): { folder: string; isNew: boolean };
+  /** In a VS Code window of its own. */
+  openProject(folder: string): Promise<void>;
+  /** The window that has this folder open and runs Antiphon, also if it is this one. */
+  windowWith(folder: string): string | undefined;
+  /** How often to look for a window that was just opened, and for how long, in ms. */
+  openWait?: { every: number; for: number };
   /** Asks an assistant of this project, as the user asks it, and keeps the notes it wants to remember. */
   ask(name: string, text: string, from: From): Promise<{ text: string; remember: string[] }>;
   /** Resumes a run of this window, with another model or agent if `with` names one. Says what was done. */
@@ -86,6 +94,9 @@ interface Driven {
   /** How many messages have gone in, so that only the last one sets when it went in. */
   sends: number;
 }
+
+/** A new window has this long to say that Antiphon runs in it. It takes some seconds, more when the Mac is busy. */
+const OPEN_WAIT = { every: 1000, for: 60_000 };
 
 /** A chat that has been idle this long after a message from outside is done, also if its end of turn was missed. */
 const SETTLE_MS = 10_000;
@@ -170,7 +181,15 @@ export class RemoteDesk {
     try {
       await this.handle(id, letter);
     } catch (err) {
-      await this.answer(letter.from, [id], letter.kind === 'new' ? `No new chat could be opened: ${errMessage(err)}` : `That didn't work: ${errMessage(err)}`);
+      await this.answer(
+        letter.from,
+        [id],
+        letter.kind === 'new'
+          ? `No new chat could be opened: ${errMessage(err)}`
+          : letter.kind === 'newcode'
+            ? `${letter.project} was not opened: ${errMessage(err)}`
+            : `That didn't work: ${errMessage(err)}`,
+      );
     }
   }
 
@@ -186,11 +205,18 @@ export class RemoteDesk {
       }
       case 'new': {
         const chat = this.host.newChat();
-        openedChat(this.host.ledger, id, this.listed(chat));
+        const isPicked = openedChat(this.host.ledger, id, this.listed(chat));
         this.host.changed?.();
-        if (letter.asked) await this.answer(from, [], `Opened a new chat in ${this.host.project || 'this window'}. Write what you want it to do.`);
+        if (letter.asked)
+          await this.answer(
+            from,
+            [],
+            `Opened a new chat in ${this.host.project || 'this window'}. ${isPicked ? 'Write what you want it to do.' : 'You picked another one meanwhile, so /sessions has it.'}`,
+          );
         return;
       }
+      case 'newcode':
+        return this.newProject(id, letter.project, from);
       case 'ask': {
         const answer = await this.host.ask(letter.assistant, letter.text, from);
         const kept = answer.remember.length ? `\n\nIt keeps in mind:\n${answer.remember.map((n) => `- ${n}`).join('\n')}` : '';
@@ -205,6 +231,38 @@ export class RemoteDesk {
         return this.answer(from, [id], text, file);
       }
     }
+  }
+
+  /**
+   * Opens a project, and passes the letter on to its window, which opens the chat. What the user writes meanwhile waits
+   * for that. VS Code starts Antiphon only in a folder that the user trusts, and only they can say that, at the Mac: no
+   * window can tell another one that it waits for this, so one that says nothing for a while is taken to do so.
+   */
+  private async newProject(id: string, name: string, from: From): Promise<void> {
+    const { folder, isNew } = this.host.makeProject(name);
+    const shown = tilde(folder);
+    const { every, for: long } = this.host.openWait ?? OPEN_WAIT;
+    const until = Date.now() + long;
+    let window = this.host.windowWith(folder);
+    if (window) await this.answer(from, [], `${shown} is open already, so I’m opening a new chat there.`);
+    else {
+      // Not longer than it may take in all, or messages would wait for a command that never comes back.
+      let timer: NodeJS.Timeout | undefined;
+      const tooLong = new Promise<void>((r) => (timer = setTimeout(r, long)));
+      await Promise.race([this.host.openProject(folder), tooLong]).finally(() => clearTimeout(timer));
+      const what = isNew ? `I made ${shown} and opened it` : `${shown} was there already. I changed nothing in it and opened it`;
+      await this.answer(from, [], `${what} in a new VS Code window. What you write next goes there once it is ready.`);
+      while (!(window = this.host.windowWith(folder)) && !this.closing && Date.now() < until) await sleep(every);
+    }
+    // When this window closes, the next router says so.
+    if (this.closing) return;
+    if (window) return passOn(this.host.ledger, id, this.host.window, { window, letter: { kind: 'new', from, asked: true } });
+    const projects = shown.slice(0, shown.lastIndexOf('/')) || '/';
+    await this.answer(
+      from,
+      [id],
+      `${shown} is there, but Antiphon doesn’t run in its window yet. VS Code most likely doesn’t trust the folder, and only you can change that, at the Mac:\n\n1. In the new window, click Restricted Mode at the bottom left.\n2. Under Trusted Folders & Workspaces, press Add Folder and choose ${projects}. That counts for all projects in it.\n\nThen write /newcode ${name} again.`,
+    );
   }
 
   private listed(c: DeskChat): Listed {

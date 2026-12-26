@@ -5,7 +5,12 @@ export type Command =
   | { kind: 'sessions' }
   | { kind: 'use'; n: number }
   | { kind: 'unuse' }
+  /** `named`: something was written after it, which it doesn't take. */
+  | { kind: 'newchat'; named?: boolean }
+  /** What /newchat was called before. */
   | { kind: 'new'; project: string }
+  /** The name as it was written, so that the user can be told why it doesn't work. */
+  | { kind: 'newcode'; project: string }
   | { kind: 'waiting' }
   | { kind: 'assistants' }
   | { kind: 'ask'; name: string; text: string }
@@ -52,8 +57,12 @@ function commandOf(word: string, args: string): Command | undefined {
     case 'use':
       if (/^(off|none)$/i.test(args)) return { kind: 'unuse' };
       return /^\d{1,3}$/.test(args) ? { kind: 'use', n: Number(args) } : undefined;
+    case 'newchat':
+      return { kind: 'newchat', ...(args && { named: true }) };
     case 'new':
-      return NAME.test(args) ? { kind: 'new', project: args } : undefined;
+      return { kind: 'new', project: args };
+    case 'newcode':
+      return { kind: 'newcode', project: args };
     case 'waiting':
       return args ? undefined : { kind: 'waiting' };
     case 'assistants':
@@ -85,7 +94,9 @@ function commandOf(word: string, args: string): Command | undefined {
 /** Words that are only a command when nothing else can be meant, as the user may write them in a sentence. */
 function isStrict(c: Command, args: string): boolean {
   if (c.kind === 'ask' || c.kind === 'run' || c.kind === 'help') return false;
-  if (c.kind === 'with' || c.kind === 'new') return !/\s/.test(args);
+  if (c.kind === 'newchat') return !args;
+  if (c.kind === 'new') return NAME.test(args);
+  if (c.kind === 'with' || c.kind === 'newcode') return !/\s/.test(args);
   return true;
 }
 
@@ -95,14 +106,16 @@ export function numberIn(text: string): number | undefined {
   return m ? Number(m[1]) : undefined;
 }
 
-const WORDS = 'sessions|use|new|waiting|assistants|ask|with|resume|schedules|run|status|screenshot|help';
+const WORDS = 'sessions|use|newchat|newcode|new|waiting|assistants|ask|with|resume|schedules|run|status|screenshot|help';
 
 /** Slack takes a slash for its own commands, and Discord too, so there the same words are shown without it. */
 export const commandsFor = (on: MessengerId, text: string): string => (on === 'telegram' ? text : text.replace(new RegExp(`(^|[\\s(“])/(?=(?:${WORDS})\\b)`, 'g'), '$1'));
 
 export const HELP = [
   'What you can write here, besides what you would write in the panel:',
-  '/sessions: pick a chat, or /new shop to open one in that project',
+  '/sessions: pick a chat',
+  '/newchat: open another chat in the project you talk to',
+  '/newcode shop: make a new project, or open one you have, in a VS Code window of its own',
   '/assistants: pick an assistant, or /ask name and a question',
   '',
   '/status: a picture of the workflows that work or wait',
