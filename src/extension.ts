@@ -784,6 +784,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     }),
     vscode.commands.registerCommand('antiphon.schedules', () => hub.open('schedules')),
     vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('antiphon.schedules')) scheduler?.noticeSwitch();
       if (e.affectsConfiguration('antiphon')) hub.changed('preferences');
       if (e.affectsConfiguration('antiphon.shareEditor')) share.refresh();
       const followsPanel = !readConfig().configDir && e.affectsConfiguration('claudeCode.environmentVariables');

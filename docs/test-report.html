@@ -35,10 +35,10 @@
 <body>
 <div class="hero">
   <h1>✓ Everything we checked works</h1>
-  <p>All 749 checks passed, and the code has no type mistakes.</p>
+  <p>All 754 checks passed, and the code has no type mistakes.</p>
 </div>
 <div class="numbers">
-  <div><b>749</b>checks passed</div>
+  <div><b>754</b>checks passed</div>
   <div><b>0</b>checks failed</div>
   <div><b>0</b>checks skipped</div>
   <div><b>OK</b>type check</div>
@@ -102,8 +102,8 @@
   <div class="body">
     <h2>Schedules (off until you turn them on)</h2>
     <p>We checked that a schedule does nothing while it is off, starts its job at the right time once it is on, runs only once even with two windows, and stops after its daily limit. We also filled in the Schedules page, and changed, paused and deleted a schedule there.</p>
-    <p class="count">All 19 checks passed.</p>
-    <details><summary>See the checks</summary><ul><li class="pass">✓ times: every day, on weekdays, and every few hours, in the Mac’s own time</li><li class="pass">✓ times: what can’t run is refused, and each kind reads plainly</li><li class="pass">✓ times: a missed time runs once within the grace period, and an older one is skipped, never run late</li><li class="pass">✓ scheduler: off until the user turns it on, and then a due time starts the workflow once</li><li class="pass">✓ scheduler: two windows of the same project start a due time only once</li><li class="pass">✓ scheduler: the daily cap keeps a mistake cheap, also for “run now”</li><li class="pass">✓ scheduler: a time missed for too long is skipped and noted; a failure is said; paused ones don’t run</li><li class="pass">✓ scheduler: a schedule that can’t run, or a second one with the same name, is refused</li><li class="pass">✓ scheduler: a new time, or being turned on again, counts from now, so nothing runs at once for a time that is over</li><li class="pass">✓ scheduler: a whole answer is kept for the page, and you are told if the remote chat can’t be reached</li><li class="pass">✓ scheduler: a daily limit that makes no sense is refused</li><li class="pass">✓ times: the usual days of the week read shortly</li><li class="pass">✓ schedules page: a new one takes a request and Create; it gets a name by itself</li><li class="pass">✓ schedules page: an assistant on chosen days, and what was typed stays while choosing</li><li class="pass">✓ schedules page: change, pause and delete one; pausing doesn’t save what is only typed</li><li class="pass">✓ schedules page: the scheduler is turned on right there, and says what is missing</li><li class="pass">✓ schedules page: a problem is shown, and what was typed stays</li><li class="pass">✓ schedules page: without a folder it says to open one</li><li class="pass">✓ schedules page: Preferences has the switch in a section of its own, and leads here</li></ul></details>
+    <p class="count">All 24 checks passed.</p>
+    <details><summary>See the checks</summary><ul><li class="pass">✓ times: every day, on weekdays, and every few hours, in the Mac’s own time</li><li class="pass">✓ times: what can’t run is refused, and each kind reads plainly</li><li class="pass">✓ times: a missed time runs once within the grace period, and an older one is skipped, never run late</li><li class="pass">✓ scheduler: off until the user turns it on, and then a due time starts the workflow once</li><li class="pass">✓ scheduler: two windows of the same project start a due time only once</li><li class="pass">✓ scheduler: the daily cap keeps a mistake cheap, also for “run now”</li><li class="pass">✓ scheduler: a time missed for too long is skipped and noted; a failure is said; paused ones don’t run</li><li class="pass">✓ scheduler: a schedule that can’t run, or a second one with the same name, is refused</li><li class="pass">✓ scheduler: a new time, or being turned on again, counts from now, so nothing runs at once for a time that is over</li><li class="pass">✓ scheduler: a whole answer is kept for the page, and you are told if the remote chat can’t be reached</li><li class="pass">✓ scheduler: a daily limit that makes no sense is refused</li><li class="pass">✓ times: the usual days of the week read shortly</li><li class="pass">✓ scheduler: what the user turns off, pauses, deletes or changes while another one runs doesn’t start any more</li><li class="pass">✓ scheduler: times that passed while it was off aren’t missed, also long after, but those with VS Code closed are</li><li class="pass">✓ scheduler: the last answer stays when a time is missed or the limit is reached</li><li class="pass">✓ scheduler: a deleted schedule leaves nothing behind, also if it still ran, and a cut answer says so</li><li class="pass">✓ schedules page: a new one takes a request and Create; it gets a name by itself</li><li class="pass">✓ schedules page: an assistant on chosen days, and what was typed stays while choosing</li><li class="pass">✓ schedules page: change, pause and delete one; pausing doesn’t save what is only typed</li><li class="pass">✓ schedules page: the scheduler is turned on right there, and says what is missing</li><li class="pass">✓ schedules page: a problem is shown, and what was typed stays</li><li class="pass">✓ schedules page: without a folder it says to open one</li><li class="pass">✓ schedules page: Preferences has the switch in a section of its own, and leads here</li><li class="pass">✓ schedules page: a name it got by itself follows a new time, and gets a number if another one has it</li></ul></details>
   </div>
 </section>
 <section class="card good">
@@ -296,6 +296,6 @@
 <div class="gap"><b>The wiring inside VS Code</b>The parts are tested one by one and together, but the code that connects them to VS Code (extension.ts) only runs inside VS Code, so only the type check covers it here.</div>
 <details><summary>The type check said</summary><pre>&gt; antiphon@0.0.2 typecheck
 &gt; tsc --noEmit &amp;&amp; tsc --noEmit -p tsconfig.webview.json</pre></details>
-<p class="foot">Made by scripts/testReport.mjs on 2026-12-26 09:55 UTC, for commit 15b25a1, with npm run typecheck and npm test (unit tests).</p>
+<p class="foot">Made by scripts/testReport.mjs on 2026-12-26 10:06 UTC, for commit 6b8ffe0, with npm run typecheck and npm test (unit tests).</p>
 </body>
 </html>

@@ -81,18 +81,19 @@ function schedule(s: ListedSchedule): HTMLElement[] {
   const run = keyed(button(running.has(s.id) ? 'Running…' : 'Run now', 'secondary', () => void runNow(s)), `run.${s.id}`);
   run.disabled = running.has(s.id) || !view!.enabled;
   run.title = view!.enabled ? 'Counts as one of its runs today' : 'Turn on the scheduler first';
-  const pause = keyed(button(s.on ? 'Pause' : 'Turn on', 'secondary', () => void save(s.id, { ...settingsOf(draftOf(s)), on: !s.on })), `pause.${s.id}`);
+  const pause = keyed(button(s.on ? 'Pause' : 'Turn on', 'secondary', () => void save(s.id, { name: s.name, when: s.when, what: s.what, toRemote: s.toRemote, cap: s.cap, on: !s.on })), `pause.${s.id}`);
   const parts = [
     head(s.name, summaryOf(s), [run, pause], [keyed(button('Delete…', 'secondary', () => void remove(s)), `delete.${s.id}`)]),
     form(s.id, s),
   ];
-  if (s.ran.result) parts.push(lastTime(s.ran.result, s.ran.at));
+  if (s.ran.result) parts.push(lastTime('Last time', s.ran.result, s.ran.at));
+  if (s.ran.answer) parts.push(lastTime('Last answer', s.ran.answer, s.ran.answered));
   return parts;
 }
 
-function lastTime(result: string, at?: number): HTMLElement {
+function lastTime(title: string, text: string, at?: number): HTMLElement {
   const el = make('section', 'lastTime');
-  el.append(make('h3', '', at ? `Last time, ${dayAndTime(at)}` : 'Last time'), make('p', 'words', result));
+  el.append(make('h3', '', at ? `${title}, ${dayAndTime(at)}` : title), make('p', 'words', text));
   return el;
 }
 
@@ -109,14 +110,17 @@ function draftOf(s?: ListedSchedule): Draft {
   // A time field takes only two digits for the hour.
   else d.at = s.when.at.trim().padStart(5, '0');
   if (s.when.kind === 'weekdays') d.days = [...s.when.days];
+  // One that it got by itself stays out of the field, so that it follows a new time.
+  const usual = usualName(d);
+  if (s.name === usual || (s.name.startsWith(`${usual} (`) && /^\(\d+\)$/.test(s.name.slice(usual.length + 1)))) d.name = '';
   return d;
 }
 
 const whenOf = (d: Draft): When => (d.when === 'hours' ? { kind: 'hours', every: d.every } : d.when === 'daily' ? { kind: 'daily', at: d.at } : { kind: 'weekdays', days: [...d.days].sort(), at: d.at });
 
-function settingsOf(d: Draft): Omit<ScheduleSettings, 'on'> {
+function settingsOf(d: Draft, id: string): Omit<ScheduleSettings, 'on'> {
   const what: ScheduleSettings['what'] = d.kind === 'workflow' ? { kind: 'workflow', workflow: d.workflow, request: d.request.trim() } : { kind: 'assistant', name: d.assistant, question: d.question.trim() };
-  return { name: d.name.trim() || usualName(d), when: whenOf(d), what, toRemote: d.toRemote, cap: d.cap };
+  return { name: d.name.trim() || freeName(d, id), when: whenOf(d), what, toRemote: d.toRemote, cap: d.cap };
 }
 
 /** So that nobody has to think of one. */
@@ -124,6 +128,15 @@ const usualName = (d: Draft): string => {
   const who = d.kind === 'workflow' ? d.workflow : d.assistant;
   return who && `${who} ${describe(whenOf(d))}`;
 };
+
+/** The same with a number, if another schedule has it. */
+function freeName(d: Draft, id: string): string {
+  const usual = usualName(d);
+  const taken = new Set(view!.schedules.filter((s) => s.id !== id).map((s) => s.name.toLowerCase()));
+  let name = usual;
+  for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${usual} (${n})`;
+  return name;
+}
 
 function form(id: string, s?: ListedSchedule): HTMLElement {
   // Without a change of the user, it follows what was saved, also elsewhere.
@@ -133,12 +146,12 @@ function form(id: string, s?: ListedSchedule): HTMLElement {
   const name = textInput(key('name'), d.name, '', (v) => typed({ name: v }));
   const plan = make('p', 'plan');
   plan.setAttribute('role', 'status');
-  const saveIt = keyed(button(s ? 'Save' : 'Create', '', () => void save(id, { ...settingsOf(d), on: s?.on ?? true }, true)), key('save'));
+  const saveIt = keyed(button(s ? 'Save' : 'Create', '', () => void save(id, { ...settingsOf(d, id), on: s?.on ?? true }, true)), key('save'));
   const undo = keyed(button(s ? 'Undo changes' : 'Clear', 'secondary', () => (drafts.delete(id), draw())), key('undo'));
 
   /** What follows from the fields, without drawing them again, so that nothing disturbs the typing. */
   const refresh = () => {
-    name.placeholder = usualName(d) || 'Morning report';
+    name.placeholder = freeName(d, id) || 'Morning report';
     plan.textContent = planOf(d, s);
     undo.disabled = !drafts.has(id);
     if (s) saveIt.disabled = !drafts.has(id);
@@ -163,7 +176,7 @@ function form(id: string, s?: ListedSchedule): HTMLElement {
     plan,
     field('At most', select(key('cap'), numbers([1, 2, 3, 5, 8, 12, 24], d.cap, (n) => `${n} ${n === 1 ? 'time' : 'times'} a day`), String(d.cap), (v) => typed({ cap: Number(v) })), 'So that a mistake stays cheap. Run now counts too.'),
     remote(d, key, typed),
-    field('Name', name, s ? '' : 'Without one, it gets the one shown here.'),
+    field('Name', name, 'Without one, it gets the one shown here.'),
   );
   const buttons = make('div', 'toolbar');
   buttons.append(saveIt, undo);

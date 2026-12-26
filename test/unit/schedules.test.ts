@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { Claims } from '../../src/live/mail';
-import { Scheduler, type SchedulerHost } from '../../src/schedules/scheduler';
+import { MAX_ANSWER, Scheduler, type SchedulerHost } from '../../src/schedules/scheduler';
 import { checkWhen, dayOf, describe, dueNow, nextTime, summaryOf, timesBetween } from '../../src/schedules/times';
 
 /** In the Mac's own time, as the schedules are. */
@@ -75,11 +75,16 @@ test('scheduler: off until the user turns it on, and then a due time starts the 
   await s.tick();
   assert.deepEqual([w.started, s.live()], [[], []], 'nothing happens while it is off, and the remote chat lists none');
   w.enabled = true;
+  w.now += 60_000;
+  await s.tick();
+  assert.deepEqual(w.started, [], 'the time passed while it was off, so it wasn’t missed');
+  assert.equal(s.ran(morning.id).result, undefined);
+  w.now = at(2026, 12, 27, 8, 1);
   await s.tick();
   await s.tick();
   assert.deepEqual(w.started, ['/fix-bug run the tests and fix what fails']);
   assert.deepEqual(w.tells, ['Nightly tests started /fix-bug in the background: run the tests and fix what fails. Its result will be on the Runs page.']);
-  assert.equal(s.live()[0].next, at(2026, 12, 27, 8));
+  assert.equal(s.live()[0].next, at(2026, 12, 28, 8));
   assert.equal(summaryOf(morning), 'starts /fix-bug every day at 08:00');
 });
 
@@ -165,7 +170,7 @@ test('scheduler: a whole answer is kept for the page, and you are told if the re
   const r = s.save({ name: 'Report', when: { kind: 'daily', at: '08:00' }, what: { kind: 'assistant', name: 'admin', question: 'news?' }, toRemote: true });
   host.post = async () => Promise.reject(new Error('there is no remote chat'));
   await s.runNow(r.id);
-  assert.deepEqual([s.ran(r.id).result, s.ran(r.id).at], ['Report, admin answers:\n\nTwo runs wait for you.', w.now]);
+  assert.deepEqual([s.ran(r.id).answer, s.ran(r.id).answered, s.ran(r.id).result], ['Two runs wait for you.', w.now, undefined]);
   assert.deepEqual(w.tells, ['Report: admin has answered. Read it on the Schedules page.']);
 });
 
@@ -177,4 +182,79 @@ test('scheduler: a daily limit that makes no sense is refused', (t) => {
 test('times: the usual days of the week read shortly', () => {
   assert.equal(describe({ kind: 'weekdays', days: [5, 4, 3, 2, 1], at: '09:00' }), 'Monday to Friday at 09:00');
   assert.equal(describe({ kind: 'weekdays', days: [0, 1, 2, 3, 4, 5, 6], at: '09:00' }), 'every day at 09:00');
+});
+
+test('scheduler: what the user turns off, pauses, deletes or changes while another one runs doesn’t start any more', async (t) => {
+  for (const change of ['off', 'pause', 'delete', 'retime', 'request'] as const) {
+    const { w, s, host } = scheduler(t);
+    const when = { kind: 'daily' as const, at: '08:00' };
+    s.save({ name: 'A', when, what: { kind: 'assistant', name: 'admin', question: 'x' } });
+    const b = s.save({ name: 'B', when, what: { kind: 'workflow', workflow: 'look', request: 'old' } });
+    host.ask = async () => {
+      await Promise.resolve();
+      w.now += 4 * 60_000;
+      if (change === 'off') w.enabled = false;
+      else if (change === 'pause') s.save({ ...b, on: false });
+      else if (change === 'delete') s.delete(b.id);
+      else if (change === 'retime') s.save({ ...b, when: { kind: 'daily', at: '07:30' } });
+      else s.save({ ...b, what: { kind: 'workflow', workflow: 'look', request: 'new' } });
+      return 'done';
+    };
+    w.now = at(2026, 12, 26, 8, 0);
+    await s.tick();
+    assert.deepEqual(w.started, change === 'request' ? ['/look new'] : [], change);
+  }
+});
+
+test('scheduler: times that passed while it was off aren’t missed, also long after, but those with VS Code closed are', async (t) => {
+  const { w, s, make } = scheduler(t, { enabled: false });
+  const r = s.save({ name: 'A', when: { kind: 'daily', at: '08:00' }, what: { kind: 'workflow', workflow: 'look', request: 'x' } });
+  w.now = at(2026, 12, 26, 12);
+  w.enabled = true;
+  s.noticeSwitch();
+  await s.tick();
+  assert.deepEqual([w.started, s.ran(r.id)], [[], {}], 'no word of a missed time');
+  // Off and on again between two ticks.
+  w.now = at(2026, 12, 27, 7, 59);
+  w.enabled = false;
+  s.noticeSwitch();
+  w.now = at(2026, 12, 27, 8, 0) + 20_000;
+  w.enabled = true;
+  s.noticeSwitch();
+  await s.tick();
+  assert.deepEqual(w.started, []);
+  // VS Code opens again an hour late, and the scheduler was on all the time.
+  w.now = at(2026, 12, 28, 9);
+  await make().tick();
+  assert.equal(w.started.length, 1);
+});
+
+test('scheduler: the last answer stays when a time is missed or the limit is reached', async (t) => {
+  const { w, s } = scheduler(t);
+  const r = s.save({ name: 'A', when: { kind: 'daily', at: '08:00' }, what: { kind: 'assistant', name: 'admin', question: 'x' }, cap: 1 });
+  await s.runNow(r.id);
+  const answered = w.now;
+  await s.runNow(r.id);
+  assert.match(s.ran(r.id).result!, /which is its limit/);
+  w.now = at(2026, 12, 26, 12);
+  await s.tick();
+  const { answer, answered: when, result } = s.ran(r.id);
+  assert.deepEqual([answer, when], ['Two runs wait for you.', answered]);
+  assert.match(result!, /A time was missed/);
+});
+
+test('scheduler: a deleted schedule leaves nothing behind, also if it still ran, and a cut answer says so', async (t) => {
+  const { s, host } = scheduler(t);
+  const make = (name: string) => s.save({ name, when: { kind: 'daily', at: '08:00' }, what: { kind: 'assistant', name: 'admin', question: 'x' } });
+  const [a, b] = [make('A'), make('B')];
+  host.ask = async () => 'x'.repeat(MAX_ANSWER + 5);
+  await s.runNow(a.id);
+  await s.runNow(b.id);
+  assert.match(s.ran(b.id).answer!, /x…\n\n\(Cut off here: the whole answer has 20,005 characters\.\)$/);
+  s.delete(a.id);
+  assert.deepEqual(s.ran(a.id), {});
+  assert.ok(s.ran(b.id).answer, 'the other one keeps its own');
+  host.ask = async () => (s.delete(b.id), 'late');
+  await s.runNow(b.id);
+  assert.deepEqual(s.ran(b.id), {});
 });

@@ -8,8 +8,10 @@ import { checkWhen, dayOf, dueNow, nextTime } from './times';
 
 /** Kept per project in VS Code's storage of the workspace, like the places where workflows ask, as they start work in the user's name. */
 export const SCHEDULES = 'schedules.list';
+/** Whether the scheduler was on when this window last looked, and since when. */
+const SWITCH = 'schedules.switch';
 /** An answer is kept for the page, but the file is read every minute. */
-const MAX_RESULT = 20_000;
+export const MAX_ANSWER = 20_000;
 
 interface Memory {
   recall<T>(key: string): T | undefined;
@@ -45,7 +47,22 @@ export interface SchedulerHost {
 export class Scheduler {
   private busy = false;
 
-  constructor(private readonly host: SchedulerHost) {}
+  constructor(private readonly host: SchedulerHost) {
+    this.noticeSwitch();
+  }
+
+  /**
+   * Remembers when the user turned the scheduler on, as times before that weren't missed: it was off. Call it when the
+   * setting changes; each tick looks too. Returns since when it is on.
+   */
+  noticeSwitch(): number {
+    const on = this.host.enabled();
+    const kept = this.host.memory.recall<{ on: boolean; since: number }>(SWITCH);
+    if (kept?.on === on) return kept.since;
+    const since = this.now();
+    this.host.memory.remember(SWITCH, { on, since });
+    return since;
+  }
 
   list(): Schedule[] {
     const kept = this.host.memory.recall<Schedule[]>(SCHEDULES);
@@ -69,6 +86,8 @@ export class Scheduler {
 
   delete(id: string): void {
     this.host.memory.remember(SCHEDULES, this.list().filter((x) => x.id !== id));
+    const { [id]: gone, ...others } = this.ranAll();
+    if (gone) writeJson(this.file(), others);
     this.host.changed?.();
   }
 
@@ -86,14 +105,18 @@ export class Scheduler {
 
   /** Runs what is due. Once a minute. */
   async tick(): Promise<void> {
+    this.noticeSwitch();
     if (!this.host.enabled() || this.busy) return;
     this.busy = true;
     try {
-      const now = this.now();
-      for (const s of this.list()) {
-        if (!s.on) continue;
+      for (const { id } of this.list()) {
+        // The one before may have taken minutes. Meanwhile the user may have turned everything off, or changed this one.
+        if (!this.host.enabled()) return;
+        const s = this.list().find((x) => x.id === id);
+        if (!s?.on) continue;
+        const now = this.now();
         const last = this.ran(s.id);
-        const { run, skipped } = dueNow(s, Math.max(last.due ?? 0, last.skipped ?? 0, s.created), now, this.host.grace?.() ?? GRACE_MS);
+        const { run, skipped } = dueNow(s, Math.max(last.due ?? 0, last.skipped ?? 0, s.created, this.noticeSwitch()), now, this.host.grace?.() ?? GRACE_MS);
         if (skipped !== undefined && this.host.claim(`${this.key()}-${s.id}-${skipped}-skip`)) this.record(s.id, { skipped, result: 'A time was missed while VS Code was closed or the Mac slept.' });
         if (run === undefined || !this.host.claim(`${this.key()}-${s.id}-${run}`)) continue;
         await this.fire(s, run);
@@ -124,26 +147,29 @@ export class Scheduler {
     }
     this.record(s.id, { ...(due !== undefined && { due }), day: today, count: place });
     let text: string;
-    let short: string | undefined;
+    let answer: string | undefined;
+    const who = s.what.kind === 'workflow' ? s.what.workflow : s.what.name;
     try {
       if (s.what.kind === 'workflow') {
         await this.host.startWorkflow(s.what.workflow, s.what.request);
         text = `${s.name} started /${s.what.workflow} in the background: ${s.what.request}. Its result will be on the Runs page.`;
       } else {
-        text = `${s.name}, ${s.what.name} answers:\n\n${await this.host.ask(s.what.name, s.what.question)}`;
-        short = `${s.name}: ${s.what.name} has answered. Read it on the Schedules page.`;
+        answer = await this.host.ask(s.what.name, s.what.question);
+        text = `${s.name}, ${s.what.name} answers:\n\n${answer}`;
       }
     } catch (err) {
       text = `${s.name} could not run: ${errMessage(err)}`;
     }
-    this.record(s.id, { result: text.slice(0, MAX_RESULT) });
-    const tell = () => this.host.tell(short ?? text.split('\n')[0]);
+    this.record(s.id, answer === undefined ? { result: text } : { result: undefined, at: undefined, answer: shortened(answer), answered: this.now() });
+    const tell = () => this.host.tell(answer === undefined ? text.split('\n')[0] : `${s.name}: ${who} has answered. Read it on the Schedules page.`);
     if (s.toRemote) await this.host.post(text).catch(tell);
     else tell();
     return text;
   }
 
   private record(id: string, change: Ran): void {
+    // It was deleted while it ran.
+    if (!this.list().some((x) => x.id === id)) return;
     const all = this.ranAll();
     writeJson(this.file(), { ...all, [id]: { ...all[id], ...change, ...(change.result !== undefined && { at: this.now() }) } });
     this.host.changed?.();
@@ -171,6 +197,8 @@ function checkWhat(w: What): string | undefined {
   if (w.kind === 'workflow') return /^[\w.-]+$/.test(w.workflow) && w.request.trim() ? undefined : 'a workflow and a request';
   return /^[\w.-]+$/.test(w.name) && w.question.trim() ? undefined : 'an assistant and a question';
 }
+
+const shortened = (answer: string) => (answer.length <= MAX_ANSWER ? answer : `${answer.slice(0, MAX_ANSWER)}…\n\n(Cut off here: the whole answer has ${answer.length.toLocaleString('en-US')} characters.)`);
 
 const checkCap = (n: number) => (Number.isInteger(n) && n >= 1 && n <= MAX_CAP ? undefined : `1 to ${MAX_CAP} runs a day at most`);
 

@@ -446,7 +446,7 @@ A question that the chat asks while you use it from there comes to the remote ch
 - VS Code has to be open and the Mac awake. A time missed while it was closed runs once when VS Code opens the project again within 2 hours, and is skipped after that. Several missed times run once.
 - Each schedule runs at most 3 times a day, so a mistake stays cheap. Change that under **At most**, up to 24. **Run now** counts too, also from another window. Each run uses your limits like any other work.
 - Two windows of the same project, also in two installs of VS Code, start a time only once.
-- The page lists them with what came of each the last time, also the whole answer of an assistant, and changes, runs, pauses or deletes one. **Antiphon: Open Schedules** in the command palette opens it too. A schedule that gets another time, or is turned on again, counts from then, so it doesn't run at once for a time that is over. Schedules are kept for this project in VS Code, not in a file of the project.
+- The page lists them with what came of each the last time, also the whole answer of an assistant, and changes, runs, pauses or deletes one. **Antiphon: Open Schedules** in the command palette opens it too. A schedule that gets another time, or is turned on again, counts from then, so it doesn't run at once for a time that is over. The same goes for all of them when you turn on the scheduler. Schedules are kept for this project in VS Code, not in a file of the project.
 
 ## Sharing your screen
 

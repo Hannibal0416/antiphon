@@ -13,13 +13,13 @@ async function page(t: TestContext, o: { enabled?: boolean; workflows?: string[]
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const kept: Record<string, unknown> = {};
   const w = { enabled: o.enabled ?? true, started: [] as string[] };
-  let taken = 0;
+  const taken = new Set<string>();
   const scheduler = new Scheduler({
     enabled: () => w.enabled,
     memory: { recall: <T>(k: string) => kept[k] as T, remember: (k, v) => void (kept[k] = v) },
     folder: '/p/shop',
     dir,
-    claim: () => ++taken > 0,
+    claim: (key) => !taken.has(key) && !!taken.add(key),
     startWorkflow: async (name, request) => void w.started.push(`/${name} ${request}`),
     ask: async () => 'All is quiet.\nNothing waits.',
     post: async () => {},
@@ -79,7 +79,9 @@ test('schedules page: an assistant on chosen days, and what was typed stays whil
   const [s] = scheduler.list();
   assert.deepEqual([s.name, s.what, s.when], ['Morning report', { kind: 'assistant', name: 'workflow-admin', question: 'what waits for me?' }, { kind: 'weekdays', days: [1, 5], at: '09:15' }]);
   await click('Run now');
-  assert.match(p.text('.lastTime'), /^Last time, today, \d\d:\d\d.*All is quiet\.\nNothing waits\.$/s, 'the whole answer can be read');
+  assert.match(p.text('.lastTime'), /^Last answer, today, \d\d:\d\d.*All is quiet\.\nNothing waits\.$/s, 'the whole answer can be read');
+  for (let i = 0; i < 3; i++) await click('Run now');
+  assert.match(p.all('.lastTime').map((x) => x.textContent).join('|'), /^Last time, .*which is its limit\.\|Last answer, .*All is quiet/s, 'and stays below what came of the last one');
   assert.deepEqual(p.errors, []);
 });
 
@@ -145,5 +147,29 @@ test('schedules page: Preferences has the switch in a section of its own, and le
   assert.equal(w.enabled, true);
   await click('Set up schedules');
   assert.equal(p.text('#heading h1'), 'Schedules');
+  assert.deepEqual(p.errors, []);
+});
+
+test('schedules page: a name it got by itself follows a new time, and gets a number if another one has it', async (t) => {
+  const { p, scheduler, click } = await page(t);
+  const names = () => scheduler.list().map((s) => s.name);
+  for (const request of ['one', 'two']) {
+    await click('New schedule');
+    p.fill('[data-key="request.new"]', request);
+    await click('Create');
+  }
+  assert.deepEqual(names(), ['fix-bug every day at 08:00', 'fix-bug every day at 08:00 (2)']);
+  const [a, b] = scheduler.list();
+  await click('Pause');
+  assert.equal(names()[1], 'fix-bug every day at 08:00 (2)', 'pausing keeps it');
+  p.fill(`[data-key="at.${b.id}"]`, '09:30');
+  await click('Save');
+  assert.equal(names()[1], 'fix-bug every day at 09:30');
+  p.$(`[data-key="open.${a.id}"]`).click();
+  p.fill(`[data-key="name.${a.id}"]`, 'Mine');
+  await click('Save');
+  p.fill(`[data-key="at.${a.id}"]`, '10:00');
+  await click('Save');
+  assert.equal(names()[0], 'Mine', 'one that the user gave stays');
   assert.deepEqual(p.errors, []);
 });

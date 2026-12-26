@@ -30,9 +30,12 @@ export interface Ran {
   count?: number;
   /** A time that was missed for longer than the grace period. */
   skipped?: number;
-  /** What came of the last one, with the whole answer of an assistant, and when that was. */
+  /** What came of the last one, and when. Missing if it was an answer. */
   result?: string;
   at?: number;
+  /** The last answer of an assistant, and when it came. Kept apart, so that a missed time or a reached limit doesn't replace it. */
+  answer?: string;
+  answered?: number;
 }
 
 /** A time missed while VS Code was closed runs once at the next start within this long. */
