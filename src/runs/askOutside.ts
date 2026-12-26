@@ -1,8 +1,9 @@
 import { normalize, parseReply, speakableQuestion, type AskView } from '../agents/common/asks';
 import type { Conversation } from '../conversation';
-import { MaybePosted, MESSENGERS, MIN_TAG, type Messenger, type MessengerId, type Reply } from '../messengers/api';
+import { MaybePosted, MESSENGERS, MIN_TAG, taggedBy, type Messenger, type MessengerId, type Reply } from '../messengers/api';
 import { errMessage } from '../util';
 import type { AskPlace } from '../workflows/api';
+import type { ListedRun } from './api';
 import { labelOf, shortId } from './status';
 
 /** Whoever sits at the Mac answers there, and nothing is posted. */
@@ -28,6 +29,23 @@ interface Host {
   problem(text: string): void;
   waits?: { after: number; settled: number; every: number };
 }
+
+/**
+ * A message that begins with the id of a run that may wait for an answer in this channel, as an answer without a reply
+ * does. It is the user's answer to that run, not news for the inbox of the channel. A run of this project counts only
+ * where its workflow asks; that of another project is not known here, so its id alone counts.
+ */
+export function isRunAnswer(text: string, on: MessengerId, channel: string, runs: ListedRun[], place: (workflow: string) => AskPlace | undefined): boolean {
+  return runs.some((r) => {
+    if (!mayWait(r) || !taggedBy(text, shortId(r.id))) return false;
+    if (!r.thisProject) return true;
+    const p = place(r.workflow);
+    return p?.on === on && p.channel === channel;
+  });
+}
+
+/** It may ask a question, or wait for words, or for an answer to its failure at a usage limit. */
+const mayWait = (r: ListedRun) => r.state === 'waiting' || r.state === 'working' || (r.state === 'failed' && r.failure?.kind === 'limit');
 
 /** Something that waits for the user. Without `ask`, the lead ended its turn and waits for words. */
 interface Open {

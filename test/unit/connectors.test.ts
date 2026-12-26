@@ -8,6 +8,8 @@ import { newAppUrl, Slack } from '../../src/messengers/slack';
 import { isSlackPost, reachFetch } from '../../src/messengers/reach';
 import { SlackSignIn } from '../../src/messengers/slackSignIn';
 import { requestOf } from '../../src/inbox/triage';
+import type { ListedRun } from '../../src/runs/api';
+import { isRunAnswer } from '../../src/runs/askOutside';
 import { openHub } from '../helpers/hub';
 
 const FROM = '2026-01-01T00:00:00Z';
@@ -301,4 +303,20 @@ test('a connector can read any messenger, and one that is not connected is conne
   await fill('form.channel', '-77');
   await click('form.save');
   assert.deepEqual(saved(), { kind: 'telegram', channel: '-77', name: 'Team', word: 'scout', every: 5, assistant: 'scout' });
+});
+
+test('a message that answers a waiting run by its id stays out of the inbox of that channel', async () => {
+  const run = (id: string, more: Partial<ListedRun> = {}): ListedRun => ({ id, workflow: '/build', steps: [], at: 0, state: 'waiting', title: 'x', request: 'x', agent: 'claude', folder: '/p', agents: [], started: 1, updated: 1, thisProject: true, ...more });
+  const place = (workflow: string) => (workflow === '/build' ? { on: 'slack' as const, channel: 'C0123456', name: 'bugs', person: 'U1', personName: 'Kim' } : undefined);
+  const runs = [run('1a2b3c4d-1'), run('5e6f0000-1', { workflow: '/other' }), run('9999aaaa-1', { state: 'done' }), run('7777bbbb-1', { thisProject: false, workflow: '/other' })];
+  const answers = (text: string, channel = 'C0123456') => isRunAnswer(text, 'slack', channel, runs, place);
+  assert.deepEqual(['1a2b yes', '1a2b3c 2', '1a2b yes', '5e6f yes', '9999 yes', '7777 yes', 'hello', '1a2 yes'].map((t, i) => answers(t, i === 2 ? 'C9' : undefined)), [true, true, false, false, false, true, false, false]);
+  assert.ok(isRunAnswer('1a2b yes', 'slack', 'C0123456', [run('1a2b3c4d-1', { state: 'failed', failure: { kind: 'limit' } })], place), 'a limit waits for an answer too');
+  assert.ok(!isRunAnswer('1a2b yes', 'slack', 'C0123456', [run('1a2b3c4d-1', { state: 'failed', failure: { kind: 'server' } })], place));
+
+  const messages = [{ ts: `${T0 + 20}.000100`, user: 'U1', text: 'a bug' }, { ts: `${T0 + 10}.000100`, user: 'U1', text: '1a2b yes' }];
+  const { get } = slack({ ...PEOPLE, 'conversations.history': () => ({ ok: true, messages }) });
+  const api = new Slack('xoxb-1', get);
+  const source = new ChannelSource(async () => api, (on, channel, text) => isRunAnswer(text, on, channel, runs, place));
+  assert.deepEqual((await source.check(connector)).items.map((i) => i.title), ['a bug']);
 });

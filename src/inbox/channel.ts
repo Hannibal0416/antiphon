@@ -7,12 +7,18 @@ const MAX_TITLE = 100;
 
 /** New messages of a channel, in any messenger. */
 export class ChannelSource implements Source<MessengerId> {
-  constructor(private readonly messenger: (on: MessengerId) => Promise<Pick<Messenger, 'read'>>) {}
+  constructor(
+    private readonly messenger: (on: MessengerId) => Promise<Pick<Messenger, 'read'>>,
+    /** It answers a workflow that asks in this channel, such as "1a2b yes", so it is not for the inbox. */
+    private readonly isAnswer: (on: MessengerId, channel: string, text: string) => boolean = () => false,
+  ) {}
 
   async check(c: Extract<Connector, { kind: MessengerId }>): Promise<{ items: Item[]; cursor?: string }> {
     const { from, cursor, word } = c;
     const { messages, cursor: next } = await (await this.messenger(c.kind)).read(c.channel, { from, cursor, word, ...(c.backlog && { latest: MAX_BACKLOG }) });
-    return { items: messages.map((m) => toItem(c, m)), cursor: next };
+    // Only written ones: a voice message never answers a run by its id.
+    const theirs = messages.filter((m) => m.spoken || !this.isAnswer(c.kind, c.channel, m.text));
+    return { items: theirs.map((m) => toItem(c, m)), cursor: next };
   }
 }
 

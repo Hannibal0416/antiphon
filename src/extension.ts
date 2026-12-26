@@ -45,7 +45,7 @@ import type { PanelEvent } from './panel/messages';
 import { sideMenu } from './panel/sideMenu';
 import type { VoiceState } from './types';
 import type { Run, Where } from './runs/api';
-import { AskOutside } from './runs/askOutside';
+import { AskOutside, isRunAnswer } from './runs/askOutside';
 import { FailureNotices } from './runs/failureNotice';
 import { matchModel } from './runs/models';
 import { modelsOf } from './accounts/models';
@@ -262,7 +262,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   const makeInbox = (folder: string) =>
     new Inbox({
       store: new InboxStore(vscode.Uri.joinPath(context.globalStorageUri, 'inbox').fsPath, folder),
-      sources: { github: new GitHubSource(runGh), channel: new ChannelSource((on) => messengers[on].api()) },
+      sources: { github: new GitHubSource(runGh), channel: new ChannelSource((on) => messengers[on].api(), (on, channel, text) => isRunAnswer(text, on, channel, runs.list(folder, isHere), askPlace)) },
       workflows: () =>
         listWorkflows(folder, voiceConfigDir(readConfig().configDir)).map((w) => ({ name: w.name, description: w.description, steps: w.steps.map((s) => s.title) })),
       assistants: () => new AssistantStore(folder).list().map((a) => a.name),
