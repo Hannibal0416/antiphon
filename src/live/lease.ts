@@ -24,6 +24,8 @@ export class OwnerLease {
   private held: number | undefined;
   /** When this window last ticked, to see that it was asleep itself. */
   private lastTick: number | undefined;
+  /** The highest lease file that could not be read, and since when this window saw it so. */
+  private unread: { n: number; since: number } | undefined;
 
   constructor(
     private readonly dir: string,
@@ -106,11 +108,15 @@ export class OwnerLease {
     return this.numbers()[0] ?? 0;
   }
 
-  /** The highest lease file can't be read yet and is only a moment old: a window is writing it. */
+  /**
+   * The highest lease file can't be read yet and is only a moment old: a window is writing it. A moment by the file's
+   * time, which only the real clock knows, and by this window's own clock since it first saw it so.
+   */
   private isBeingTaken(): boolean {
     const top = this.numbers()[0];
     if (top === undefined || readJson<Holder>(this.leaseFile(top))?.n === top) return false;
-    return Date.now() - fileTime(this.leaseFile(top)) < BROKEN_MS;
+    if (this.unread?.n !== top) this.unread = { n: top, since: this.now() };
+    return this.now() - this.unread.since < BROKEN_MS && Date.now() - fileTime(this.leaseFile(top)) < BROKEN_MS;
   }
 
   private take(n: number): void {

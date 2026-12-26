@@ -60,8 +60,8 @@ export class Here {
   private ticking = false;
   /** Whether this window may read the remote chat, by its own sign-in to the messenger. Checked now and then. */
   private reach: { on?: MessengerId; ok: boolean; at: number } = { ok: false, at: 0 };
-  /** When each problem was told last, so a problem that comes and goes is told once in a while, not every few seconds. */
-  private readonly told = new Map<string, number>();
+  /** So a problem that comes and goes is told once in a while, not every few seconds. */
+  private readonly told = new Told(TELL_EVERY_MS);
 
   constructor(private readonly o: HereOptions) {
     this.registry = new LiveRegistry(sharedDir('live'), { id: o.id, app: o.app }, () => ({
@@ -162,13 +162,8 @@ export class Here {
     }
   }
 
-  /** Once in a while for each kind of problem, also one whose text changes, not every few seconds. */
   private problem(text: string): void {
-    const kind = text.split(':')[0];
-    const last = this.told.get(kind) ?? 0;
-    if (Date.now() - last < TELL_EVERY_MS) return;
-    this.told.set(kind, Date.now());
-    this.o.problem(text);
+    if (this.told.first(text)) this.o.problem(text);
   }
 
   dispose(): void {
@@ -178,6 +173,26 @@ export class Here {
     this.o.owners.dispose();
     this.registry.dispose();
     this.mail.forget(this.o.id);
+  }
+}
+
+/**
+ * Whether a problem is new, or was last told a while ago. The same problem with other numbers in it, as a time or a
+ * count, is the same problem; another error of the same part is not, so that it is not hidden.
+ */
+export class Told {
+  private readonly last = new Map<string, number>();
+  constructor(
+    private readonly every: number,
+    private readonly now = Date.now,
+  ) {}
+
+  first(text: string): boolean {
+    const kind = text.replace(/\d+(?:\.\d+)?/g, '#');
+    const at = this.now();
+    if (at - (this.last.get(kind) ?? -Infinity) < this.every) return false;
+    this.last.set(kind, at);
+    return true;
   }
 }
 

@@ -120,6 +120,19 @@ test('lease: a lease file that is being written right now is left to the window 
   assert.equal(me.tick(), false, 'no third window races the one that takes over');
 });
 
+test('re-review: how long a lease file may be in the writing goes by the lease’s own clock', (t) => {
+  const dir = tmp(t);
+  let now = 0;
+  new OwnerLease(dir, 'old', { now: () => now }).tick();
+  fs.writeFileSync(path.join(dir, 'lease-2.json'), ''); // just created, and the writer died
+  now += 20_000;
+  const me = new OwnerLease(dir, 'me', { now: () => now });
+  assert.equal(me.tick(), false, 'a moment for the writer');
+  now += 4_000; // by its own clock the moment is over, though the file is only a few milliseconds old
+  assert.equal(me.tick(), true, 'before the fix: false until the real clock moved on');
+  assert.equal(me.current()?.n, 3);
+});
+
 test('lease: after the Mac slept, the owner keeps the lease instead of it moving to whoever wakes first', (t) => {
   const dir = tmp(t);
   let now = 0;
@@ -295,4 +308,18 @@ test('review: when the Telegram reader moves to another window mid-poll, the 409
   assert.equal((await (stuck as any).look().catch(() => 'failed')), 'failed', 'reading Telegram itself fails');
   owner = 'none';
   assert.deepEqual((await (old as any).updates()).map((u: any) => u.update_id), [1, 2, 3], 'but a window without the lease reads the journal');
+});
+
+test('re-review: a new error of the same part is told at once, while the same one comes once in ten minutes', async () => {
+  const { Told } = await import('../../src/live/here');
+  let now = 0;
+  const told = new Told(10 * 60_000, () => now);
+  assert.equal(told.first('Telegram: Conflict (409)'), true);
+  now += 5_000;
+  assert.equal(told.first('Telegram: Conflict (409)'), false, 'the same one again is not told');
+  assert.equal(told.first('Telegram: the bot token was revoked'), true, 'another error of Telegram is');
+  assert.equal(told.first('Telegram: retry after 37 s'), true);
+  assert.equal(told.first('Telegram: retry after 42 s'), false, 'only its numbers changed');
+  now += 10 * 60_000;
+  assert.equal(told.first('Telegram: Conflict (409)'), true, 'after ten minutes it is told again');
 });

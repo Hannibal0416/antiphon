@@ -133,15 +133,15 @@ export class FailureNotices {
     },
   ) {}
 
-  /**
-   * The notices of this window that wait for a reply, for the live registry and the questions of runs: a plain "yes"
-   * must not answer another run's question while a notice waits for one in the same chat.
-   */
   /** An agent that could take over, to name in the hint, if the user is signed in to one. */
   private other(run: Run): string | undefined {
     return this.host.otherAgents?.(run)[0];
   }
 
+  /**
+   * The notices of this window that wait for a reply, for the live registry and the questions of runs: a plain "yes"
+   * must not answer another run's question while a notice waits for one in the same chat.
+   */
   listening(): LiveAsk[] {
     const runs = new Map(this.host.runs().map((r) => [r.id, r]));
     return [...this.mine].flatMap((id) => {
