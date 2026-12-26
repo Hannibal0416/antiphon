@@ -60,11 +60,20 @@ export function dueNow(s: Pick<Schedule, 'when' | 'created'>, last: number | und
   return now - due <= graceMs ? { run: due } : { skipped: due };
 }
 
-/** Such as "every day at 08:30", "on Monday, Friday at 09:00" or "every 4 hours". */
+/** Such as "every day at 08:30", "on Monday, Friday at 09:00", "Monday to Friday at 09:00" or "every 4 hours". */
 export function describe(w: When): string {
   if (w.kind === 'hours') return w.every === 1 ? 'every hour' : `every ${w.every} hours`;
   if (w.kind === 'daily') return `every day at ${w.at}`;
-  return `on ${[...w.days].sort().map((d) => DAY_NAMES[d]).join(', ')} at ${w.at}`;
+  const days = [...new Set(w.days)].sort();
+  if (days.length === 7) return `every day at ${w.at}`;
+  if (days.join() === '1,2,3,4,5') return `Monday to Friday at ${w.at}`;
+  return `on ${days.map((d) => DAY_NAMES[d]).join(', ')} at ${w.at}`;
+}
+
+/** One line, such as "asks workflow-admin every day at 08:00". */
+export function summaryOf(s: Pick<Schedule, 'when' | 'what' | 'on' | 'toRemote'>): string {
+  const what = s.what.kind === 'workflow' ? `starts /${s.what.workflow}` : `asks ${s.what.name}`;
+  return `${what} ${describe(s.when)}${s.on ? '' : ', paused'}${s.toRemote ? ', posts to the remote chat' : ''}`;
 }
 
 /** The day of a time, in the Mac's time, as the daily cap counts. */

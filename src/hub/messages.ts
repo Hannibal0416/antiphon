@@ -6,10 +6,11 @@ import type { InboxApi } from '../inbox/api';
 import type { MessengersApi } from '../messengers/api';
 import type { RunsApi } from '../runs/api';
 import type { PreferencesApi } from '../preferences/api';
+import type { SchedulesApi } from '../schedules/api';
 import type { WorkflowsApi } from '../workflows/api';
 
-export type TabId = 'home' | 'agents' | 'skills' | 'commands' | 'hooks' | 'copies' | 'workflows' | 'runs' | 'connectors' | 'assistants' | 'inbox' | 'board' | 'accounts' | 'preferences';
-export type Topic = 'agents' | 'workflows' | 'runs' | 'assistants' | 'inbox' | 'board' | 'accounts' | 'signedIn' | 'preferences';
+export type TabId = 'home' | 'agents' | 'skills' | 'commands' | 'hooks' | 'copies' | 'workflows' | 'runs' | 'connectors' | 'assistants' | 'inbox' | 'board' | 'schedules' | 'accounts' | 'preferences';
+export type Topic = 'agents' | 'workflows' | 'runs' | 'assistants' | 'inbox' | 'board' | 'accounts' | 'signedIn' | 'preferences' | 'schedules';
 
 interface CommonApi {
   'hub.openFile'(p: { path: string }): void;
@@ -27,7 +28,7 @@ interface CommonApi {
 }
 
 /** Everything the page can ask the extension to do. */
-export type Api = AgentsApi & WorkflowsApi & RunsApi & InboxApi & MessengersApi & AssistantsApi & BoardApi & AccountsApi & PreferencesApi & CommonApi;
+export type Api = AgentsApi & WorkflowsApi & RunsApi & InboxApi & MessengersApi & AssistantsApi & BoardApi & AccountsApi & PreferencesApi & SchedulesApi & CommonApi;
 
 type Fn = (...args: never[]) => unknown;
 /** The extension's side of an API; a function that throws shows its message on the page. */

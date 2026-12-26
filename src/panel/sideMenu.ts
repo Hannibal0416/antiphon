@@ -19,6 +19,7 @@ export const ROWS: Row[] = [
   { label: 'Runs', icon: 'pulse', command: 'runs', about: 'What workflows work on, and what they did' },
   { label: 'Inbox', icon: 'inbox', command: 'inbox', about: 'Work that came in, such as GitHub issues, for your workflows' },
   { label: 'Project board', icon: 'project', command: 'board', about: 'Cards for this project, or a GitHub board you link' },
+  { label: 'Schedules', icon: 'calendar', command: 'schedules', about: 'Start workflows and ask assistants at set times' },
   { label: 'Connectors', icon: 'plug', command: 'connectors', about: 'Where work comes from: GitHub, Slack, Discord and Telegram' },
   { label: 'Accounts', icon: 'account', command: 'accounts', about: 'Install, sign in to and test each agent' },
   { label: 'Preferences', icon: 'settings-gear', command: 'preferences', about: 'Look, voice, microphone and permissions' },

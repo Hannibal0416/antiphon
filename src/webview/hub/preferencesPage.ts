@@ -55,7 +55,11 @@ function draw(p: Preferences): void {
       'Background work', 'Sorting what connectors bring in, the workflows they start, and assistants without an agent of their own.',
       ...background(p),
       number(p, 'maxBackgroundRuns', 'Workflows at once in the background', [1, 2, 3, 5, 8]),
-      onOff(p, 'schedules', 'Run schedules', 'Schedules start workflows or ask assistants at set times while VS Code is open, and each one uses your limits. Make them with the command Antiphon: Schedules.'),
+    ),
+    section(
+      'Scheduler', 'Starts workflows or asks assistants at set times, while VS Code is open and the Mac is awake.',
+      onOff(p, 'schedules', 'Run schedules', 'Each run uses your limits. While this is off, your schedules are kept but nothing starts.'),
+      buttons(keyed(button('Set up schedules', 'secondary', () => goTo('schedules')), 'openSchedules')),
     ),
     section(
       'Voice', '',

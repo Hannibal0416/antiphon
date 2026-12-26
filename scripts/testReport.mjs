@@ -42,8 +42,8 @@ const FEATURES = [
   },
   {
     title: 'Schedules (off until you turn them on)',
-    plain: 'We checked that a schedule does nothing while it is off, starts its job at the right time once it is on, runs only once even with two windows, and stops after its daily limit.',
-    match: [/^times:/, /^scheduler:/],
+    plain: 'We checked that a schedule does nothing while it is off, starts its job at the right time once it is on, runs only once even with two windows, and stops after its daily limit. We also filled in the Schedules page, and changed, paused and deleted a schedule there.',
+    match: [/^times:/, /^scheduler:/, /^schedules page:/],
   },
   {
     title: 'You see which jobs run before you close VS Code',

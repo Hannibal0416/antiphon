@@ -10,6 +10,7 @@ import type { ProjectCopy, Run, Where } from '../runs/api';
 import type { Background } from '../runs/background';
 import type { Copies } from '../runs/copies';
 import type { RunStore } from '../runs/store';
+import type { SchedulesSource } from '../schedules/handlers';
 import type { Topic } from './messages';
 
 /** What the pages of the hub can do outside it. */
@@ -62,6 +63,8 @@ export interface HubContext {
   openFolder(path: string): void;
   /** Work that comes in from outside; undefined without an open folder. */
   inbox(): Inbox | undefined;
+  /** Undefined without an open folder. */
+  schedules(): SchedulesSource | undefined;
   /** Where messages come from, and where answers and the questions of workflows go. */
   messengers: Record<MessengerId, MessengerAccount>;
   /** A chat app was connected: with several, the project may need its main one. */

@@ -17,7 +17,7 @@ process.on('exit', () => fs.rmSync(work, { recursive: true, force: true, maxRetr
 // The pages as the extension makes them, apart from the rules about where scripts may come from.
 await esbuild.build({ stdin: { contents: "export { pageHtml } from './src/panel/html'; export { hubHtml } from './src/hub/html';", resolveDir: root, loader: 'ts' }, bundle: true, format: 'esm', platform: 'node', outfile: path.join(work, 'html.mjs'), logLevel: 'error' });
 const { pageHtml, hubHtml } = await import(path.join(work, 'html.mjs'));
-const css = ['hub', 'agents', 'skills', 'hooks', 'copies', 'workflows', 'runs', 'inbox', 'assistants', 'board', 'accounts'].map((s) => `/media/${s}.css`);
+const css = ['hub', 'agents', 'skills', 'hooks', 'copies', 'workflows', 'runs', 'inbox', 'assistants', 'board', 'accounts', 'schedules'].map((s) => `/media/${s}.css`);
 const inside = (html) => html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '<link rel="stylesheet" href="/scripts/gifs/theme.css"><script>window.acquireVsCodeApi = () => parent.pageApi(window);</script>');
 const pages = {
   '/panel': () => inside(pageHtml({ css: '/media/panel.css', script: '/dist/panel.js', cspSource: '', nonce: 'n' })),

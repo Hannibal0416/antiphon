@@ -36,7 +36,7 @@ export async function extensionTests(check: Check): Promise<void> {
   const known = ROWS.filter((r) => !registered.has(`antiphon.${r.command}`));
   check(registered.has('workbench.view.extension.antiphonMenu') && !known.length, 'extension: the logo in the activity bar opens a menu whose commands exist', known.map((r) => r.command).join());
 
-  for (const command of ['home', 'runs', 'preferences', 'agents', 'skills', 'commands', 'hooks', 'workflows', 'connectors', 'inbox', 'board', 'accounts']) await vscode.commands.executeCommand(`antiphon.${command}`);
+  for (const command of ['home', 'runs', 'preferences', 'agents', 'skills', 'commands', 'hooks', 'workflows', 'connectors', 'inbox', 'board', 'schedules', 'accounts']) await vscode.commands.executeCommand(`antiphon.${command}`);
   await sleep(1000);
   const pages = vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.label === 'Antiphon');
   check(pages.length === 1, 'extension: Home, the runs and the preferences share one page', `${pages.length} tabs`);

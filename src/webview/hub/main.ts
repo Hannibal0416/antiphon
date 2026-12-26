@@ -16,13 +16,14 @@ import { preferencesPage } from './preferencesPage';
 import { call, listen } from './rpc';
 import { runsPage } from './runsPage';
 import { lookMayHaveChanged } from './steps/picture';
+import { schedulesPage } from './schedulesPage';
 import { skillsPage } from './skillsPage';
 import { workflowsPage } from './workflowsPage';
 
 const MENU: [string, Page[]][] = [
   ['', [homePage]],
   ['Team', [agentsPage, assistantsPage, workflowsPage]],
-  ['Work', [runsPage, inboxPage, boardPage]],
+  ['Work', [runsPage, inboxPage, boardPage, schedulesPage]],
   ['Tools', [skillsPage, commandsPage, hooksPage]],
   ['Connections', [connectorsPage, accountsPage, copiesPage]],
   ['', [preferencesPage]],
