@@ -39,7 +39,10 @@ test('registry: every window sees the others, with their chats, and not those th
   assert.deepEqual(one.list().map((w) => [w.id, w.project, w.app]), [['w1', 'antiphon', 'Visual Studio Code'], ['w2', 'web', 'Visual Studio Code - Insiders']]);
   assert.deepEqual(two.others().map((w) => w.chats[0]?.title), ['Fix the tests'], 'another install sees the chats too');
   assert.equal(fs.statSync(path.join(dir, 'w1.json')).mode & 0o077, 0);
-  now += 16_000; // three beats missed: closed, or the Mac sleeps
+  now += 16_000; // three beats missed, but its process is there: the Mac may have slept
+  one.beat();
+  assert.deepEqual(one.list().map((w) => w.id), ['w1', 'w2'], 'it stays while the Mac may have slept');
+  now += 110_000; // two minutes without a beat
   one.beat();
   assert.deepEqual(one.list().map((w) => w.id), ['w1'], 'a window that stopped beating is gone');
   now += 200_000;
@@ -79,11 +82,56 @@ test('lease: one window owns it, keeps it by its heartbeat, and the next one tak
     now += 5000; // a long poll may take 25 s, but the heartbeat has a timer of its own
     assert.deepEqual([a.tick(), b.tick()], [true, false]);
   }
-  now += 16_000; // a stopped beating, as when its window closed
+  // a stops beating, as when its window hangs, while b goes on ticking every 5 s
+  for (let i = 0; i < 3; i++) {
+    now += 5000;
+    assert.equal(b.tick(), false, 'not before the heartbeat is old');
+  }
+  now += 2000;
   assert.equal(b.tick(), true, 'b takes over');
   assert.equal(a.tick(), false, 'and a knows that it lost it');
   assert.equal(b.current()?.n, 2, 'by the next lease number');
   assert.deepEqual(changes, ['a true', 'b true', 'a false']);
+});
+
+test('lease: a half-written lease file does not lock every window out (the review’s repro)', (t) => {
+  const dir = tmp(t);
+  let now = 0;
+  const old = new OwnerLease(dir, 'old', { now: () => now });
+  old.tick();
+  // A window crashed while it created lease 2: the file is there, but empty, and older than a moment.
+  fs.writeFileSync(path.join(dir, 'lease-2.json'), '');
+  fs.utimesSync(path.join(dir, 'lease-2.json'), new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+  now += 20_000;
+  const me = new OwnerLease(dir, 'me', { now: () => now });
+  const tries = Array.from({ length: 5 }, () => me.tick());
+  assert.deepEqual(tries, [true, true, true, true, true], 'before the fix: false 5 of 5');
+  assert.equal(me.current()?.n, 3, 'above the broken one');
+  assert.equal(fs.existsSync(path.join(dir, 'lease-2.json')), false, 'and the broken file is cleaned up');
+});
+
+test('lease: a lease file that is being written right now is left to the window that writes it', (t) => {
+  const dir = tmp(t);
+  let now = 0;
+  new OwnerLease(dir, 'old', { now: () => now }).tick();
+  fs.writeFileSync(path.join(dir, 'lease-2.json'), ''); // just created, not yet written
+  now += 20_000;
+  const me = new OwnerLease(dir, 'me', { now: () => now });
+  assert.equal(me.tick(), false, 'no third window races the one that takes over');
+});
+
+test('lease: after the Mac slept, the owner keeps the lease instead of it moving to whoever wakes first', (t) => {
+  const dir = tmp(t);
+  let now = 0;
+  const a = new OwnerLease(dir, 'a', { now: () => now });
+  const b = new OwnerLease(dir, 'b', { now: () => now });
+  a.tick();
+  b.tick();
+  now += 60 * 60_000; // an hour of sleep: no timer ran
+  assert.equal(b.tick(), false, 'b wakes first, but waits one beat');
+  assert.equal(a.tick(), true, 'a beats again');
+  now += 5000;
+  assert.equal(b.tick(), false, 'and keeps it');
 });
 
 test('lease: of two windows that take over a stale lease at the same moment, only one gets it', (t) => {

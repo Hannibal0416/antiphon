@@ -3,6 +3,9 @@ import * as path from 'node:path';
 import { createOnce, isAlive, readJson, writeJson } from './files';
 import { BEAT_MS, STALE_MS } from './registry';
 
+/** A lease file that still can't be read after this long was left half-written, by a crash or a full disk. */
+const BROKEN_MS = 3000;
+
 interface Holder {
   n: number;
   window: string;
@@ -19,6 +22,8 @@ export class OwnerLease {
   private timer: NodeJS.Timeout | undefined;
   /** The lease number this window holds, if it holds the lease. */
   private held: number | undefined;
+  /** When this window last ticked, to see that it was asleep itself. */
+  private lastTick: number | undefined;
 
   constructor(
     private readonly dir: string,
@@ -40,15 +45,21 @@ export class OwnerLease {
   /** The owner beats; any other window takes over a lease whose owner stopped. True if this window holds it now. */
   tick(): boolean {
     const before = this.held !== undefined;
+    const at = this.now();
+    // After the Mac slept, every window wakes with an old heartbeat. The owner gets one beat to say it is still there,
+    // or ownership would move after every sleep, with 409s and an empty list of chats meanwhile.
+    const woke = this.lastTick !== undefined && at - this.lastTick > 3 * (this.o.every ?? BEAT_MS);
+    this.lastTick = at;
     try {
       fs.mkdirSync(this.dir, { recursive: true });
       const now = this.current();
       if (now && now.window === this.window) {
         this.held = now.n;
-        writeJson(this.beatFile(now.n), { at: this.now() });
+        writeJson(this.beatFile(now.n), { at });
       } else {
         this.held = undefined;
-        if (!now || this.isStale(now)) this.take((now?.n ?? 0) + 1);
+        // A lease that is being written has no text for a moment: then someone else takes over just now.
+        if (!this.isBeingTaken() && !woke && (!now || this.isStale(now))) this.take(this.highest() + 1);
       }
       this.clean();
     } catch {
@@ -67,20 +78,39 @@ export class OwnerLease {
     this.held = undefined;
   }
 
-  /** The newest lease, which counts. */
+  /** The newest lease that can be read, which counts. A broken one, as from a crash while it was written, counts for nothing. */
   current(): Holder | undefined {
-    let names: string[];
-    try {
-      names = fs.readdirSync(this.dir);
-    } catch {
-      return undefined;
-    }
-    const numbers = names.flatMap((n) => /^lease-(\d+)\.json$/.exec(n)?.[1] ?? []).map(Number).sort((a, b) => b - a);
-    for (const n of numbers) {
+    for (const n of this.numbers()) {
       const h = readJson<Holder>(this.leaseFile(n));
       if (h && h.n === n) return h;
     }
     return undefined;
+  }
+
+  /** The numbers of all lease files, readable or not, the highest first. */
+  private numbers(): number[] {
+    let names: string[];
+    try {
+      names = fs.readdirSync(this.dir);
+    } catch {
+      return [];
+    }
+    return names.flatMap((n) => /^lease-(\d+)\.json$/.exec(n)?.[1] ?? []).map(Number).sort((a, b) => b - a);
+  }
+
+  /**
+   * The next lease number is above every lease file, also a broken one: that number exists, so taking it again would
+   * fail forever and lock every window out.
+   */
+  private highest(): number {
+    return this.numbers()[0] ?? 0;
+  }
+
+  /** The highest lease file can't be read yet and is only a moment old: a window is writing it. */
+  private isBeingTaken(): boolean {
+    const top = this.numbers()[0];
+    if (top === undefined || readJson<Holder>(this.leaseFile(top))?.n === top) return false;
+    return Date.now() - fileTime(this.leaseFile(top)) < BROKEN_MS;
   }
 
   private take(n: number): void {
@@ -97,13 +127,16 @@ export class OwnerLease {
     return this.now() - since > (this.o.staleMs ?? STALE_MS) || !isAlive(h.pid);
   }
 
-  /** Old leases are of no use, but the newest few stay, so that a number is never taken twice. */
+  /** Old leases are of no use, and broken ones below the lease that counts neither, but the newest few stay, so that a number is never taken twice. */
   private clean(): void {
     const now = this.current();
     if (!now) return;
     for (const name of fs.readdirSync(this.dir)) {
-      const n = Number(/^(?:lease|beat)-(\d+)\.json$/.exec(name)?.[1]);
-      if (n && n < now.n - 2) fs.rmSync(path.join(this.dir, name), { force: true });
+      const m = /^(lease|beat)-(\d+)\.json$/.exec(name);
+      const n = Number(m?.[2]);
+      if (!n || n >= now.n) continue;
+      const broken = m![1] === 'lease' && readJson<Holder>(path.join(this.dir, name))?.n !== n;
+      if (n < now.n - 2 || broken) fs.rmSync(path.join(this.dir, name), { force: true });
     }
   }
 

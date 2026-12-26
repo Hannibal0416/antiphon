@@ -7,6 +7,8 @@ import { isAlive, readJson, writeJson } from './files';
 export const BEAT_MS = 5000;
 /** A window that didn't say so for this long is closed, or its Mac sleeps. Three beats, so one slow beat doesn't count. */
 export const STALE_MS = 15_000;
+/** A window whose process is there counts as open for this long without a beat: the Mac may have slept. */
+export const ASLEEP_MS = 2 * 60_000;
 
 /** A chat that is open in a window, as the remote chat lists it. */
 export interface LiveChat {
@@ -119,10 +121,12 @@ export class LiveRegistry {
     for (const name of names) {
       const w = readJson<LiveWindow>(path.join(this.dir, name));
       if (!w || typeof w.id !== 'string' || `${w.id}.json` !== name) continue;
-      const fresh = now - w.beat <= (this.o.staleMs ?? STALE_MS);
-      if (w.id === this.me.id || (fresh && isAlive(w.pid))) found.push(w);
+      const age = now - w.beat;
+      // A window whose process is still there only missed its beats while the Mac slept, so it stays a while longer.
+      const fresh = isAlive(w.pid) && (age <= (this.o.staleMs ?? STALE_MS) || age <= ASLEEP_MS);
+      if (w.id === this.me.id || fresh) found.push(w);
       // Left by a window that closed without a word, as when VS Code was killed.
-      else if (now - w.beat > 10 * (this.o.staleMs ?? STALE_MS)) fs.rmSync(path.join(this.dir, name), { force: true });
+      else if (age > 10 * (this.o.staleMs ?? STALE_MS) && age > ASLEEP_MS) fs.rmSync(path.join(this.dir, name), { force: true });
     }
     return found.sort((a, b) => a.id.localeCompare(b.id));
   }
