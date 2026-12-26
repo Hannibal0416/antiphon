@@ -2,14 +2,14 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { AcpSession, type Profile } from '../acp/acpSession';
-import { acpConversations } from '../acp/saved';
+import { acpConversations, NO_PLACE, sessionFork } from '../acp/saved';
 import { voiceNote } from '../acp/voiceNote';
 import type { Account } from '../common/abilities';
 import type { CodingAgent } from '../common/agent';
 import { toolEnv, type VoiceConfig } from '../../config';
 import { runProgram } from '../../runProgram';
 import { ANTIGRAVITY_LEADS } from './leading';
-import { antigravitySubagents } from './subagents';
+import { antigravitySubagents, childOf } from './subagents';
 
 const HOW = 'Click Antigravity in the upper left of the chat and choose Accounts';
 
@@ -26,10 +26,13 @@ function profile(config: VoiceConfig): Profile {
   env.PATH = `${env.PATH}:${path.join(os.homedir(), '.local', 'bin')}`;
   env.TMPDIR = ownTemp();
   return {
+    id: 'antigravity',
     name: 'Antigravity',
     command: { file: config.antigravityPath || 'agy', args: ['acp'], env },
     install: HOW,
     signIn: HOW,
+    // It has the key, but doesn't use it before it is told to.
+    signInWith: env.GEMINI_API_KEY ? 'gemini-api-key' : undefined,
     modes: {
       ask: { mode: 'default' },
       acceptEdits: { mode: 'default' }, // accepted by us
@@ -49,6 +52,12 @@ function profile(config: VoiceConfig): Profile {
     },
     home: path.join(os.homedir(), '.gemini'),
     subagents: antigravitySubagents,
+    childSession: (sessionId, which) => childOf(path.join(os.homedir(), '.gemini'), sessionId, which),
+    // It copies up to a message of its own, so a message of the user that it never answered is left out too.
+    copy: (request, id, cwd, end) => {
+      if (end && !end.lastReply) throw new Error(NO_PLACE);
+      return sessionFork(request, id, cwd, end && { _meta: { jetbrains: { air: { fork: { version: 1, messageId: end.lastReply } } } } });
+    },
   };
 }
 
@@ -70,7 +79,7 @@ async function account(config: VoiceConfig): Promise<Account> {
 export const antigravity: CodingAgent = {
   id: 'antigravity',
   name: 'Antigravity',
-  can: { pictures: true, teams: true, tools: false, rewind: false, fork: false, background: false, stopTasks: false, claudePanel: false, compactAt: false },
+  can: { pictures: true, teams: true, tools: true, rewind: true, fork: true, background: true, stopTasks: true, claudePanel: false, compactAt: false },
   leads: ANTIGRAVITY_LEADS,
   session: (options, config) => new AcpSession(options, profile(config)),
   saved: (config) => acpConversations(profile(config)),

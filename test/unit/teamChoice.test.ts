@@ -407,7 +407,7 @@ test('with Copilot, the slash command of a workflow is sent as its instructions'
   inside.session = session;
   await conversation.sendText('/look find dogs');
   assert.equal(sent[1].text, 'find dogs');
-  assert.match(sent[1].context!, /^<agent_team>For this request, .*\n\nThe brief<\/agent_team>$/);
+  assert.match(sent[1].context!, /^<antiphon_tools>[^]*<\/antiphon_tools>\n<agent_team>For this request, .*\n\nThe brief<\/agent_team>$/);
   await conversation.sendText('/other x');
   assert.deepEqual([sent[2].text, sent[2].context], ['/other x', undefined]);
 });

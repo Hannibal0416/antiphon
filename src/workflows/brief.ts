@@ -12,7 +12,7 @@ export interface LeadWords {
   call: string;
   /** What it asks the user with. */
   ask: string;
-  /** Has this extension's tools for the board and workflows, and knows Claude's models. */
+  /** Has this extension's tools under the names that Claude knows them by, also one to start other agents, and knows Claude's models. The others have the tools of `ourTools`. */
   claudeTools: boolean;
   /** `start` already says where the number of the step goes. */
   numbered?: boolean;
@@ -49,7 +49,7 @@ export function leadBrief(from: Workflow, words = CLAUDE_LEADS, files: AgentFile
   if (!words.claudeTools && w.steps.some((s) => s.members.some((m) => m.by))) rules.push(otherAgentsByText(words));
   if (words.claudeTools && w.steps.some((s) => s.members.some((m) => m.by))) rules.push(OTHER_AGENTS + (w.steps.some((s) => s.members.some((m) => m.by && (m.model || m.effort))) ? OTHER_MODELS : ''));
   if (w.track && !words.numbered) rules.push(`Begin the \`description\` of every ${words.call} with the number of its step, such as "Step 2: review the report".`);
-  rules.push(w.track && words.claudeTools ? ON_THE_BOARD : LAST_WORDS);
+  rules.push(!w.track ? LAST_WORDS : words.claudeTools ? ON_THE_BOARD : onOurBoard);
   parts.push(`## How to lead\n\n${rules.map((r) => `- ${r}`).join('\n')}`, '## Steps');
   w.steps.forEach((s, i) => parts.push(step(w, s, i, words)));
   return parts.join('\n\n');
@@ -57,9 +57,7 @@ export function leadBrief(from: Workflow, words = CLAUDE_LEADS, files: AgentFile
 
 const doesItFit = (words: LeadWords) =>
   'First check that this workflow fits the request. Small differences are fine: adapt them in your plan. If it clearly does not fit, do not force it and do not start any agents. ' +
-  (words.claudeTools
-    ? `Call \`mcp__workflows__list\` if you have it, tell the user in a sentence what does not fit, and ask with ${words.ask} how to go on, your suggestion first: another workflow that fits, a new one for this kind of work (with any agents, skills or hooks it needs), or going on without a workflow. Then help them with what they choose.`
-    : `Tell the user in a sentence what does not fit, and ask with ${words.ask} whether to go on without a workflow. They can choose or make another one with the people icon in the panel.`);
+  `Call \`${words.claudeTools ? 'mcp__workflows__list' : 'workflows_list'}\` if you have it, tell the user in a sentence what does not fit, and ask with ${words.ask} how to go on, your suggestion first: another workflow that fits, a new one for this kind of work (with any agents, skills or hooks it needs), or going on without a workflow. Then help them with what they choose.`;
 
 /** Also for the plugin's team. */
 export const DOES_IT_FIT = doesItFit(CLAUDE_LEADS);
@@ -115,6 +113,11 @@ export const ON_THE_BOARD =
   "This work has a card on the project's board if you have the tool `start_card` (`mcp__board__start_card`). Call it for every new request, with your plan, as soon as you have one and before you show it to the user. " +
   'The card then moves by itself: do not edit the file of the board for it. When all is finished, call `finish_card`. Only for big work, `task_card` adds cards for its parts. ' +
   'Without these tools, leave the board alone, and do not mention that.';
+
+/** For the others, who also end with what is kept if they forget to finish the card. */
+const onOurBoard =
+  "This work has a card on the project's board. Call `board_start_card` for every new request, with your plan, as soon as you have one and before you show it to the user. The card then moves by itself: do not edit the file of the board for it. " +
+  `When all is finished, call \`board_finish_card\`, then end with your summary for the user: name a check that nobody ran as not done. Only for big work, \`board_task_card\` adds cards for its parts. If you were not told about these tools, leave the board alone, and do not mention that.`;
 
 function leadAgent(ref: string, file?: string): string {
   if (file)

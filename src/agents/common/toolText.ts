@@ -1,5 +1,5 @@
-import type { PermissionRequest } from '../common/agent';
-import { parseQuestions } from './claudeAsks';
+import type { PermissionRequest } from './agent';
+import { parseQuestions } from './asks';
 
 export function summarizeTool(name: string, input: Record<string, unknown>): string {
   const s = (v: unknown) => (typeof v === 'string' ? v : '');

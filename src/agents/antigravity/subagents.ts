@@ -1,3 +1,5 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import type { SubagentRules } from '../acp/subagents';
 
 const CHILD = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}):/;
@@ -29,3 +31,28 @@ export const antigravitySubagents: SubagentRules = {
   ended: () => undefined,
   movedOn: ({ rawInput: r }) => typeof r === 'object' && ('questions' in r || 'TypeName' in r),
 };
+
+interface Kept {
+  conversationId: string;
+  subagentDescriptor?: { role?: string };
+  spawnStepIndex?: number;
+}
+
+/** The session of a subagent, which Antigravity only writes down in its own folder, as of version 1.6.4. Those of one name are in the order in which they were started. */
+export function childOf(home: string, sessionId: string, { title, later }: { title: string; later: number }): string | undefined {
+  const dir = path.join(home, 'antigravity-cli', 'brain', sessionId, '.system_generated', 'subagents');
+  let kept: Kept[];
+  try {
+    kept = fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith('.json'))
+      .map((f): Kept => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
+  } catch {
+    return undefined;
+  }
+  const same = kept.filter((k) => k.subagentDescriptor?.role === title).sort((a, b) => (a.spawnStepIndex ?? 0) - (b.spawnStepIndex ?? 0));
+  const found = same.at(-1 - later);
+  // Two of one name that were started in the same step can't be told apart, and the wrong one must not be stopped.
+  const alone = same.filter((k) => k.spawnStepIndex === found?.spawnStepIndex).length === 1;
+  return found && alone ? found.conversationId : undefined;
+}

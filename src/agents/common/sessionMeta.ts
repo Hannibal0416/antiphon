@@ -11,16 +11,24 @@ const OWN_COMMANDS: (AgentCommand & { needs?: keyof Abilities })[] = [
 ];
 
 /** Everything the input bar shows. `running` is the model that is actually in use, if known. */
-export function sessionMeta(agent: CodingAgent, config: VoiceConfig, models: AgentModel[] | undefined, commands: AgentCommand[] | undefined, running: string | undefined): Omit<SessionMeta, 'agents'> {
+export function sessionMeta(
+  agent: CodingAgent,
+  config: VoiceConfig,
+  models: AgentModel[] | undefined,
+  commands: AgentCommand[] | undefined,
+  running: string | undefined,
+  missing: Partial<Abilities> = {},
+): Omit<SessionMeta, 'agents'> {
   const { model, effort, permissionMode, micMode } = config;
   const rows = models ?? [];
   const row = rows.find((m) => m.value === model) ?? rows.find((m) => m.resolved === model);
   // For the default, name the model it stands for.
   const id = model && !running ? model : (running ?? row?.resolved);
   const named = model && row ? row : rows.find((m) => m.value && (m.resolved === id || m.value === id));
-  const own = OWN_COMMANDS.filter((c) => !c.needs || agent.can[c.needs]);
+  const can = { ...agent.can, ...missing };
+  const own = OWN_COMMANDS.filter((c) => !c.needs || can[c.needs]);
   return {
-    agent: { id: agent.id, name: agent.name, can: agent.can },
+    agent: { id: agent.id, name: agent.name, can },
     model,
     modelLabel: named?.label ?? (model || 'Default model'),
     effort,

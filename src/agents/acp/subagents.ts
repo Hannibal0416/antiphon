@@ -111,6 +111,22 @@ export class Subagents {
     return !!this.tasks.get(id)?.own;
   }
 
+  /** Which one this is, for looking it up elsewhere: its name, and how many of that name the main agent started after it. */
+  place(id: string): { title: string; later: number } | undefined {
+    const task = this.tasks.get(id);
+    if (!task || task.status !== 'running') return undefined;
+    const same = [...this.tasks.values()].filter((t) => !t.parent && t.title === task.title);
+    return { title: task.title, later: same.length - 1 - same.indexOf(task) };
+  }
+
+  /** The user stopped it, which the agent doesn't tell. */
+  stopped(id: string): void {
+    const task = this.tasks.get(id);
+    if (!task) return;
+    this.end(task, 'stopped');
+    this.changed();
+  }
+
   /** A tool call is over. */
   finished(t: ToolInfo): void {
     const result = outputText(t);

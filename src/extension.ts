@@ -8,6 +8,7 @@ import { chooseVoice } from './commands/voicePicker';
 import { readBackground, readConfig, voiceConfigDir, agentIsChosen, setUsualAgent } from './config';
 import { loadKey } from './agents/claude/apiKey';
 import { SignedInAgents } from './accounts/signedIn';
+import { makerOf } from './library/chat';
 import { Share } from './library/share';
 import { listAgents } from './library/store';
 import type { AgentId } from './agents/common/abilities';
@@ -430,7 +431,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     onReply: (listener) => void replyListeners.push(listener),
     setupChanged,
     agent: () => talkingTo().id as AgentId,
-    maker: () => ({ ask: talkingTo().leads.ask, claude: talkingTo().can.tools }),
+    maker: () => makerOf(talkingTo()),
     workflowByText: () => all.current.byText,
     signedIn,
     useAgent: (id) => {

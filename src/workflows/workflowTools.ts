@@ -1,0 +1,57 @@
+import { z } from 'zod';
+import { HELPER_AGENTS, OTHERS_THAN_CLAUDE, type AgentId } from '../agents/common/abilities';
+import type { AgentTool } from '../agents/common/tools';
+import type { WorkflowTools } from './helper';
+
+/** Lets an agent suggest a workflow, make one with the user, and switch to it. `lead` is that agent. */
+export function workflowTools(t: WorkflowTools, lead: AgentId): AgentTool[] {
+  const claude = lead === 'claude';
+  const others = claude ? OTHERS_THAN_CLAUDE : (Object.keys(HELPER_AGENTS) as [AgentId, ...AgentId[]]);
+  const agent = z.object({
+    agent: z.string().describe('Its name, exactly as in the list'),
+    task: z.string().describe('What it does in this step'),
+    model: z
+      .string()
+      .optional()
+      .describe(claude ? "One of Claude's; together with `with`, one of that program" : 'Only together with `with`: one of that program'),
+    effort: z.string().optional(),
+    with: z
+      .enum(others)
+      .optional()
+      .describe(claude ? 'Works with this program instead of Claude; only if the user wants that' : 'Works with this program, whoever leads; only if the user wants that'),
+  });
+  const step = z.object({
+    title: z.string().describe('Two or three words'),
+    approval: z.boolean().optional().describe('The user approves before it goes on; such a step has no agents'),
+    instructions: z.string().optional().describe('For the lead: what to pay attention to in this step'),
+    agents: z.array(agent).optional().describe('They work at the same time'),
+    back_to: z.number().int().optional().describe('Number of the earlier step to go back to while there are problems; the first step is 1'),
+    max_rounds: z.number().int().optional().describe('How often, 1 to 10'),
+  });
+  const personal = z.boolean().optional().describe('For all projects of the user, instead of only this one');
+  const howTo = z.object({ what: z.enum(['agent', 'skill', 'hook']), personal });
+  const idea = z.object({
+    name: z.string().describe('Lower case letters, digits and dashes'),
+    description: z.string().describe('What kind of work it is for, in one sentence'),
+    lead: z.string().optional().describe('What the team lead should pay attention to'),
+    steps: z.array(step).min(1),
+    personal,
+  });
+  const wanted = z.object({ name: z.string(), request: z.string().optional().describe('What the user asked for, in a sentence or two') });
+
+  const list: AgentTool = { name: 'list', description: "The user's workflows and agents, and how to make a new workflow.", input: z.object({}), run: async () => t.list() };
+  const howToCreate: AgentTool<typeof howTo> = {
+    name: 'how_to_create',
+    description: 'How to make an agent, a skill or a hook with the user, and where to save it. Call it before you make one for a workflow.',
+    input: howTo,
+    run: async (p) => t.howToCreate(p.what, !!p.personal),
+  };
+  const save: AgentTool<typeof idea> = { name: 'save', description: 'Saves a new workflow, once the user agreed to it. Its agents must exist already.', input: idea, run: async (p) => t.save(p) };
+  const use: AgentTool<typeof wanted> = {
+    name: 'use',
+    description: 'Switches the conversation to a workflow, once the user agreed. An empty name goes back to a regular chat. If the user has Auto on, it counts only for this request.',
+    input: wanted,
+    run: async ({ name, request }) => t.use(name, request),
+  };
+  return [list, howToCreate, save, use];
+}

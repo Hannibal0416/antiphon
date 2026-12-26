@@ -13,15 +13,18 @@ import { start } from '../helpers/acp';
 
 test('an agent reaches the tools through the helper, until the conversation is closed', async (t) => {
   const asked: string[] = [];
-  const server = new ToolServer([
-    askTool({
-      ask: async (name, question) => {
-        asked.push(`${name}: ${question}`);
-        if (name === 'nobody') throw new Error('there is no assistant called nobody');
-        return 'Tabs.\nAlways.';
-      },
-    }),
-  ]);
+  const server = new ToolServer(
+    [
+      askTool({
+        ask: async (name, question) => {
+          asked.push(`${name}: ${question}`);
+          if (name === 'nobody') throw new Error('there is no assistant called nobody');
+          return 'Tabs.\nAlways.';
+        },
+      }),
+    ],
+    async () => undefined,
+  );
   t.after(() => server.close());
   const entry = await server.open();
   const socket = entry.env.find((e) => e.name === 'ANTIPHON_TOOLS')!.value;
@@ -69,7 +72,7 @@ test('only our own tool is used without asking the user, also in read-only mode'
     tool: { toolCallId: `${++id}`, kind: 'execute', title: 'MCP Tool ask', rawInput: { ServerName, ToolName, Arguments: { assistant: 'keeper', question: 'Tabs?' } } },
   });
   await a.say([call(name)]);
-  assert.deepEqual([a.asked.length, seen[0].name, seen[0].summary], [0, 'Ask an assistant', 'keeper: Tabs?']);
+  assert.deepEqual([a.asked.length, seen[0].name, seen[0].summary], [0, 'mcp__assistants__ask', 'keeper: Tabs?']);
   await a.say([call('antiphon'), call(name, 'delete')]);
   assert.deepEqual([a.asked.length, seen.at(-1)!.name], [2, 'Bash']);
   await a.session.setPermissionMode('readOnly');
@@ -79,7 +82,7 @@ test('only our own tool is used without asking the user, also in read-only mode'
 
 test('Copilot: that our server is blocked is not shown, but that others are is', () => {
   const blocked = (...names: string[]) => `Warning: ${names.length} MCP server${names.length > 1 ? 's were' : ' was'} blocked by policy: ${names.map((n) => `'${n}'`).join(', ')}`;
-  const ours = new ToolServer([]);
+  const ours = new ToolServer([], async () => undefined);
   ours.close();
   assert.deepEqual(
     [[ours.name], ['jira'], ['jira', ours.name]].map((n) => NOISE.test(blocked(...n))),

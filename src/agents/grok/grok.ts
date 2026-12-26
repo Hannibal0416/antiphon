@@ -1,7 +1,7 @@
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { AcpSession, type OwnMode, type Profile } from '../acp/acpSession';
-import { acpConversations } from '../acp/saved';
+import { acpConversations, NO_PLACE } from '../acp/saved';
 import { signedIn } from '../acp/signedIn';
 import { voiceNote } from '../acp/voiceNote';
 import type { Account } from '../common/abilities';
@@ -10,6 +10,7 @@ import { toolEnv, type VoiceConfig } from '../../config';
 import { runProgram } from '../../runProgram';
 import { grokAnswer, grokAsked, grokNews } from './extensions';
 import { GROK_LEADS } from './leading';
+import { grokShells } from './shells';
 import { grokSubagents } from './subagents';
 
 const HOW = 'Click Grok in the upper left of the chat and choose Accounts';
@@ -41,6 +42,7 @@ function profile(config: VoiceConfig, { helper, noTools, onlyFiles }: Pick<Sessi
   env.ANTIPHON_NODE = process.execPath; // runs the hook
   env.PATH = `${env.PATH}:${path.join(home, 'bin')}:${path.join(os.homedir(), '.local', 'bin')}`;
   return {
+    id: 'grok',
     name: 'Grok',
     // Another Grok that is open must not share its process with this one, which has other permissions.
     command: { file: config.grokPath || 'grok', args: [...ALWAYS, ...(noTools ? NO_TOOLS : onlyFiles ? ONLY_FILES : helper ? HELPER : []), 'agent', '--no-leader', 'stdio'], env },
@@ -69,11 +71,20 @@ function profile(config: VoiceConfig, { helper, noTools, onlyFiles }: Pick<Sessi
     },
     home,
     subagents: grokSubagents,
+    copy: async (request, id, cwd, end) => {
+      if (end && !end.promptIndex) throw new Error(NO_PLACE);
+      // It names the last message that is kept.
+      const targetPromptIndex = end && end.promptIndex! - 1;
+      const { newSessionId } = await request<{ newSessionId: string }>('_x.ai/session/fork', { sourceSessionId: id, sourceCwd: cwd, newCwd: cwd, targetPromptIndex });
+      return newSessionId;
+    },
     unlabelled: true,
     detailsLater: true,
+    madeNew: ({ rawOutput }) => /has been created\.?$/.test(rawOutput?.EditsApplied?.tool_output_for_prompt ?? ''),
     startsItself: true,
     news: grokNews,
     answer: grokAnswer,
+    shells: grokShells,
     steer: '_x.ai/interject',
     stopSubagent: (sessionId, subagentId) => ({ method: '_x.ai/subagent/cancel', params: { sessionId, subagentId } }),
   };
@@ -94,7 +105,7 @@ async function account(config: VoiceConfig): Promise<Account> {
 export const grok: CodingAgent = {
   id: 'grok',
   name: 'Grok',
-  can: { pictures: true, teams: true, tools: false, rewind: false, fork: false, background: false, stopTasks: true, claudePanel: false, compactAt: false },
+  can: { pictures: true, teams: true, tools: true, rewind: true, fork: true, background: true, stopTasks: true, claudePanel: false, compactAt: false },
   leads: GROK_LEADS,
   session: (options, config) => new AcpSession(options, profile(config, options)),
   saved: (config) => acpConversations(profile(config)),

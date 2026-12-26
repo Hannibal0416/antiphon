@@ -1,6 +1,7 @@
 // Bundles the tests and runs them.
 //   node test/run.mjs          unit tests and the panel in a simulated browser
 //   node test/run.mjs unit agents     only the files whose name starts with "agents"
+//   node test/run.mjs programs   the real Copilot, Codex, Antigravity and Grok, if installed, with a stand-in for their models (no account needed)
 //   node test/run.mjs live     talks to the real Claude Code (uses a little of your limit)
 //   node test/run.mjs restart  opens VS Code twice, to see that the chats come back
 //   node test/run.mjs vscode   inside a real VS Code window that opens and closes by itself
@@ -51,10 +52,10 @@ await esbuild.build({
 const bundles = files.map((f) => path.join(out, `${kind}-${f.replace(/\.ts$/, '.cjs')}`));
 // Unit tests must not find what the user has in their home folder.
 const env = { ...process.env };
-if (kind === 'unit') env.HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'antiphon-home-'));
-const args = ['--enable-source-maps', '--test', `--test-timeout=${kind === 'live' ? 90_000 : 20_000}`, ...bundles];
+if (kind !== 'live') env.HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'antiphon-home-'));
+const args = ['--enable-source-maps', '--test', `--test-timeout=${kind === 'unit' ? 20_000 : 90_000}`, ...(process.env.TEST_NAME ? [`--test-name-pattern=${process.env.TEST_NAME}`] : []), ...bundles];
 spawn(process.execPath, args, { stdio: 'inherit', cwd: root, env }).on('exit', (code) => {
-  if (kind === 'unit') fs.rmSync(env.HOME, { recursive: true, force: true });
+  if (kind !== 'live') fs.rmSync(env.HOME, { recursive: true, force: true });
   process.exit(code ?? 1);
 });
 

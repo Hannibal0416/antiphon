@@ -71,6 +71,8 @@ export interface SessionOptions {
   assistants?: AssistantTools;
   /** It works for a team lead, so nobody talks with it. */
   helper?: boolean;
+  /** Only for a test or a question about the agent itself. Nobody sees its commands and subagents. */
+  brief?: boolean;
   /** For a question about text from strangers. Agents that can't be started without tools ignore it. */
   noTools?: boolean;
   /** It may read files of the project and nothing else: no web, no commands, no connectors. The others refuse what they would ask for. */
@@ -151,6 +153,11 @@ export interface AgentSession extends EventEmitter<SessionEvents> {
   readonly sessionId: string | undefined;
   /** What it asks the user's assistants with, as it is told about it. Without it, it writes a block into its reply. */
   readonly askTool?: string;
+  /** The MCP server that it has this extension's tools from. Without one, it writes calls into its reply. */
+  readonly toolServer?: string;
+
+  /** What the agent can do in general, but not in this conversation. Known once it has started. */
+  readonly can?: Partial<Abilities>;
 
   start(): Promise<void>;
   /** Returns immediately; listen for 'turnEnd'. `context` is a note that the user doesn't see. */

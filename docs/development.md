@@ -34,7 +34,8 @@ src/agents/          the coding agents, one folder each, and the list of them in
   claude/            Agent SDK session, saved conversations, agent map data
   copilot/, codex/, antigravity/, grok/   what is special about each: starting it, its subagents, its files
   acp/               any agent that speaks the Agent Client Protocol, used by those four;
-                     toolServer.ts gives them tools of this extension, through helpers/tools.mjs
+                     toolServer.ts gives them tools of this extension, through helpers/tools.mjs;
+                     checkpoints.ts and shells.ts do what their programs can't: rewind, and commands in the background
   common/            what the extension needs from any coding agent, permission requests and questions
 src/accounts/        the Accounts page: installing, signing in and testing
 native/              Swift helper that speaks and listens at the same time
@@ -70,6 +71,8 @@ npm run test:live    # talks to the real Claude Code, and to the other agents yo
 ```
 
 Before each commit, which `npm install` sets up, Prettier formats the files in it, and the linter stops it if it finds something. `git commit --no-verify` skips both once. A file that you commit only in part, or with `git commit <file>`, is not formatted: `npm run format` does that. Prettier leaves CSS and Markdown alone (`.prettierignore`). The type check and the tests don't run by themselves until a version is published, so run them before you merge. The linter is [oxlint](https://oxc.rs/docs/guide/usage/linter), and `.oxlintrc.json` says which rules are off and why.
+
+`node test/run.mjs programs` starts the real Copilot, Codex, Antigravity and Grok, those that are installed, with a stand-in for their models. It needs no account and uses nothing of your limits. It checks rewind, fork, workflows in the chat, commands in the background and stopping a sub-agent. Set `TEST_NAME=copilot` to try only one of them.
 
 `node test/run.mjs live agent` runs only the checks that every coding agent must pass before the extension offers it.
 

@@ -20,10 +20,11 @@ export interface Maker {
   /** Claude has a skill for this, and knows Claude Code's settings. */
   claude: boolean;
 }
-const CLAUDE: Maker = { ask: 'the AskUserQuestion tool', claude: true };
+export const makerOf = ({ leads }: { leads: { ask: string; claudeTools: boolean } }): Maker => ({ ask: leads.ask, claude: leads.claudeTools });
+export const CLAUDE_MAKES: Maker = { ask: 'the AskUserQuestion tool', claude: true };
 
 /** What the agent is told when the user wants to make or improve an agent or a skill in the chat. */
-export function chatRequest(p: Request, o: { name?: string; dir: string; own?: OwnFile; forWorkflow?: boolean }, by = CLAUDE): { text: string; note: string } {
+export function chatRequest(p: Request, o: { name?: string; dir: string; own?: OwnFile; forWorkflow?: boolean }, by = CLAUDE_MAKES): { text: string; note: string } {
   const idea = p.idea.trim();
   const what = p.what === 'agent' ? 'an agent' : 'a skill';
   const start = o.name ? `Let's improve the ${p.what} ${o.name}` : `Help me create ${what}`;
@@ -75,7 +76,7 @@ export function chatRequest(p: Request, o: { name?: string; dir: string; own?: O
 const noteOf = (parts: string[]) => `<create_request>${parts.join('\n\n').replaceAll('</create_request>', '')}</create_request>`;
 
 /** What the agent is told when the user wants to make or improve a hook in the chat. */
-export function hookRequest(p: { idea: string; hook?: HookInfo }, file: string, forWorkflow = false, by = CLAUDE): { text: string; note: string } {
+export function hookRequest(p: { idea: string; hook?: HookInfo }, file: string, forWorkflow = false, by = CLAUDE_MAKES): { text: string; note: string } {
   const idea = p.idea.trim();
   const start = p.hook ? `Let's improve the ${p.hook.event} hook` : 'Help me create a hook';
   return {
@@ -95,7 +96,7 @@ export function hookRequest(p: { idea: string; hook?: HookInfo }, file: string, 
 }
 
 /** What the agent is told when the user wants to make or improve a slash command in the chat. */
-export function commandRequest(p: { idea: string; file?: string }, o: { name?: string; dir: string }, by = CLAUDE): { text: string; note: string } {
+export function commandRequest(p: { idea: string; file?: string }, o: { name?: string; dir: string }, by = CLAUDE_MAKES): { text: string; note: string } {
   const idea = p.idea.trim();
   const start = o.name ? `Let's improve the command /${o.name}` : 'Help me create a slash command';
   return {

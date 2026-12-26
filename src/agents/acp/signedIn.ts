@@ -1,5 +1,5 @@
 import * as os from 'node:os';
-import { AUTH_REQUIRED, hello, type Profile } from './acpSession';
+import { AUTH_REQUIRED, greet, type Profile } from './acpSession';
 import { Connection, RpcError, unknownMethod } from './connection';
 
 export interface SignedIn {
@@ -19,7 +19,7 @@ export async function signedIn(profile: Profile): Promise<SignedIn> {
   const cwd = os.tmpdir();
   try {
     await c.open(profile.command, cwd);
-    const { agentCapabilities: can } = await c.request<{ agentCapabilities?: { auth?: { status?: object } } }>('initialize', hello(profile));
+    const { agentCapabilities: can } = await greet<{ agentCapabilities?: { auth?: { status?: object } } }>(c, profile);
     if (can?.auth?.status) {
       const s = await c.request<{ state: string; accounts?: { label?: string; email?: string }[] }>('auth/status', {});
       if (s.state !== 'unknown') return { yes: s.state !== 'unauthenticated', who: s.accounts?.[0]?.email ?? s.accounts?.[0]?.label };

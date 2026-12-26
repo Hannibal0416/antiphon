@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { summarizeTool } from '../../src/agents/claude/toolText';
+import { summarizeTool } from '../../src/agents/common/toolText';
 import { WorkflowHelper, workflowRequest } from '../../src/workflows/helper';
 import { listWorkflows } from '../../src/workflows/store';
 import { TeamChoice } from '../../src/workflows/teamChoice';

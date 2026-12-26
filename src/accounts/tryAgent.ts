@@ -15,6 +15,7 @@ export async function tryAgent(agent: CodingAgent, config: VoiceConfig, wait = 9
   const session = agent.session(
     {
       cwd,
+      brief: true,
       model: config.model || undefined,
       effort: config.effort || undefined,
       permissionMode: 'readOnly',

@@ -224,7 +224,7 @@ function details(t: TaskInfo): HTMLElement[] {
   const actions = make('div', 'actions');
   const inRun = ui.background.some((r) => r.tasks.includes(t));
   if (inRun) actions.append(button('Open Runs', 'secondary', openRuns));
-  else if (running(t) && ui.meta.agent.can.stopTasks && !(t.by && t.parent)) actions.append(button('Stop', 'secondary', () => post({ type: 'stopTask', id: t.id })));
+  else if (running(t) && (t.kind === 'shell' || ui.meta.agent.can.stopTasks) && !(t.by && t.parent)) actions.append(button('Stop', 'secondary', () => post({ type: 'stopTask', id: t.id })));
   const { toolId } = t;
   if (toolId && hasTool(toolId)) {
     actions.append(

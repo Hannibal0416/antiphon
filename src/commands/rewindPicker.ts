@@ -41,7 +41,7 @@ export async function pickRewind(c: Conversation, host: RewindHost, id?: string)
   const line = lines.find((l) => l.id === id);
   const how = await vscode.window.showQuickPick(
     [
-      { label: '$(discard) Rewind code', detail: 'Put files Claude edited back to how they were before this message. Keeps the conversation.', code: true, talk: false },
+      { label: '$(discard) Rewind code', detail: `Put files ${c.agent.name} edited back to how they were before this message. Keeps the conversation.`, code: true, talk: false },
       { label: '$(repo-forked) Fork conversation', detail: 'Continue in a copy that ends before this message. Keeps your files, and the original conversation.', code: false, talk: true },
       { label: '$(history) Fork conversation and rewind code', detail: 'Both: as if this message was never sent. The original conversation is kept.', code: true, talk: true },
     ],

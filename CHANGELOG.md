@@ -2,6 +2,7 @@
 
 ## Next
 
+- **The same features with every agent:** Copilot, Codex, Antigravity and Grok now also rewind and fork, suggest and make workflows in the chat, write on the board and into a run's report, run commands in the background and stop them one by one, and stop one sub-agent. If your organization forbids MCP servers, workflows in the chat still work. None of your agents' settings are changed.
 - **Talk to Grok too:** xAI's Grok Build works like the other agents, in the chat, as the lead of a workflow and as a member of one, with plan and auto mode, its questions and its sub-agents. Set it up on the **Accounts** page. It has not been tried with a real account yet.
 - **Safer with the agents other than Claude:** *Accept edits* asks before a change to a Git hook, a VS Code task or an agent's settings, and typed commands that would change what an agent may do, such as `/allow-all`, are refused. Use the panel's menus for that.
 - **Connecting a chat app is simpler:** connect Telegram, Slack or Discord on the **Connectors** page, choose your chat, press **Start chatting**, and write to your agent as you write in the panel. Nothing asks about workflows or assistants. GitHub's form asks only for the repository and what to bring in, and starting workflows by itself has moved to the page of the connector.

@@ -140,8 +140,8 @@ function start(t: TestContext, max = 2, lead: { tools?: boolean; auto?: boolean 
       store,
       copies: new Copies(path.join(dir, 'copies')),
       conversation: (cwd) => {
-        const can = { ...agents.claude.can, tools: lead.tools ?? true };
-        const c = new Conversation(cwd, async () => undefined, { ...agents, claude: { ...agents.claude, can, session } });
+        const leads = { ...agents.claude.leads, claudeTools: lead.tools ?? true };
+        const c = new Conversation(cwd, async () => undefined, { ...agents, claude: { ...agents.claude, leads, session } });
         c.workflow = () => ({ brief: 'The brief', track: TRACK });
         if (lead.auto) {
           c.team = () => ({ name: 'Auto', brief: 'Auto', auto: true });

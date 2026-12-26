@@ -43,18 +43,21 @@ const names = (files: string[], cwd: string) => {
 };
 
 /**
- * Puts the files Claude edited back to how they were before a message, after
+ * Puts the files the agent edited back to how they were before a message, after
  * asking. Resolves with false if nothing was rewound.
  */
 export async function rewindCode(c: Conversation, messageId: string, changed: () => void): Promise<boolean> {
   const preview = await c.rewindFiles(messageId, true);
   if (!preview.canRewind) {
-    void vscode.window.showInformationMessage("Claude Code has no saved state of your files for that message, so the code can't be rewound to it.");
+    void vscode.window.showInformationMessage(
+      `There is no saved state of your files for that message, so the code can't be rewound to it. ${c.agent.leads.claudeTools ? '' : 'It is only kept for messages that were sent from Antiphon, for a month.'}`.trim(),
+    );
     return false;
   }
   const files = preview.filesChanged ?? [];
+  const left = (n = 0) => (n ? ` ${n} could not be restored and ${n === 1 ? 'stays as it is' : 'stay as they are'}.` : '');
   if (!files.length) {
-    void vscode.window.showInformationMessage('Your files are already as they were before that message.');
+    void vscode.window.showInformationMessage(preview.skippedLinks ? `Nothing was rewound.${left(preview.skippedLinks)}` : 'Your files are already as they were before that message.');
     return true;
   }
   const go = 'Rewind code';
@@ -62,31 +65,30 @@ export async function rewindCode(c: Conversation, messageId: string, changed: ()
     `Put ${files.length === 1 ? 'this file' : `these ${files.length} files`} back to how ${files.length === 1 ? 'it was' : 'they were'} before that message?`,
     {
       modal: true,
-      detail: `${names(files, c.workingDir)}\n\nYour own changes to them since then are undone too. Files changed only by commands stay as they are.`,
+      detail: `${names(files, c.workingDir)}\n\nYour own changes to them since then are undone too. Files changed only by commands stay as they are.${left(preview.skippedLinks)}`,
     },
     go,
   );
   if (answer !== go) return false;
-  if (c.busy) throw new Error('Claude started working again. Try again when it has finished.');
+  if (c.busy) throw new Error(`${c.agent.name} started working again. Try again when it has finished.`);
 
   // Unsaved changes become part of what Undo brings back.
   for (const d of vscode.workspace.textDocuments) if (d.isDirty && files.includes(d.uri.fsPath)) await d.save();
   const before = snapshot(files);
   const result = await c.rewindFiles(messageId, false);
-  if (!result.canRewind) throw new Error(result.error ?? 'Claude Code could not rewind the files.');
+  if (!result.canRewind) throw new Error(result.error ?? 'The files could not be rewound.');
   const after = snapshot(files);
   c.filesRewound(files);
   changed();
 
-  const skipped = result.skippedLinks ? ` ${result.skippedLinks} could not be restored and stayed as they are.` : '';
   void vscode.window
-    .showInformationMessage(`Code rewound (${files.length} ${files.length === 1 ? 'file' : 'files'}).${skipped}`, 'Undo')
+    .showInformationMessage(`Code rewound (${files.length} ${files.length === 1 ? 'file' : 'files'}).${left(result.skippedLinks)}`, 'Undo')
     .then((pick) => {
       if (pick !== 'Undo') return;
-      const left = restore(before, after);
+      const others = restore(before, after);
       c.rewindUndone(files);
       changed();
-      if (left.length) void vscode.window.showWarningMessage(`Not restored, because they changed after the rewind: ${left.join(', ')}`);
+      if (others.length) void vscode.window.showWarningMessage(`Not restored, because they changed after the rewind: ${others.join(', ')}`);
       else void vscode.window.showInformationMessage('Your files are back to how they were before the rewind.');
     })
     .then(undefined, (err: unknown) => vscode.window.showErrorMessage(`Couldn't undo the rewind: ${err instanceof Error ? err.message : err}`));
