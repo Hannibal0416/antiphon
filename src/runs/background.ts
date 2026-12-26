@@ -92,7 +92,7 @@ export class Background {
 
   resume(run: Run): void {
     if (this.jobs.has(run.id)) throw new Error('it is still running');
-    this.add({ ...run, state: 'queued', problem: undefined, updated: Date.now() });
+    this.add({ ...run, state: 'queued', problem: undefined, failure: undefined, ended: undefined, updated: Date.now() });
   }
 
   async say(id: string, text: string): Promise<void> {
@@ -197,7 +197,8 @@ export class Background {
       }
     } catch (err) {
       if (!isWanted()) return;
-      job.run = { ...(job.c?.run ?? job.run), state: 'failed', problem: errMessage(err), updated: Date.now() };
+      const now = Date.now();
+      job.run = { ...(job.c?.run ?? job.run), state: 'failed', problem: errMessage(err), failure: { kind: 'other' }, ended: now, updated: now };
       host.store.save(job.run);
       this.jobs.delete(id);
       this.close(job);

@@ -70,6 +70,13 @@ export interface Since {
 /** Where a workflow works: in the chat, or in the background in a copy of the project or in its own folder. */
 export type Where = 'chat' | 'copy' | 'project';
 
+/** Why a turn failed, in terms that every agent shares. */
+export interface Failure {
+  kind: 'limit' | 'signIn' | 'billing' | 'server' | 'other';
+  /** When the limit resets, in ms; only for 'limit'. */
+  resetsAt?: number;
+}
+
 /** One request that a workflow works on, or worked on. */
 export interface Run {
   id: string;
@@ -101,6 +108,10 @@ export interface Run {
   report?: RunReport;
   /** Why it failed. */
   problem?: string;
+  /** What kind of failure it was; only while it is failed. */
+  failure?: Failure;
+  /** A usage limit is waited out until this time (ms); only while it works or waits. */
+  limitUntil?: number;
   /** Changed files. */
   files?: RunFile[];
   /** They were found by comparing the folder, so also those that a command changed. */

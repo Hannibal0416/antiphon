@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { askTool } from '../../assistants/askTool';
-import type { AgentCommand, AgentModel, AgentSession, RewindResult, SessionEvents, SessionOptions } from '../common/agent';
+import type { AgentCommand, AgentModel, AgentSession, Failure, RewindResult, SessionEvents, SessionOptions } from '../common/agent';
 import type { Picture } from '../../screen/screenShare';
 import type { ContextInfo, EffortSetting, PermissionSetting, ToolCall } from '../../types';
 import { errMessage } from '../../util';
@@ -60,6 +60,17 @@ export function explain(err: unknown, p: Profile): Error {
   return err instanceof Error ? err : new Error(String(err));
 }
 
+/** How a prompt that was refused ended the turn. */
+type Refusal = { error: string; failure: Failure };
+
+/** Why a refused prompt failed. A sign-in and a usage limit are told apart; the rest is not known. */
+function failureOf(err: unknown): Failure {
+  if (err instanceof RpcError && err.code === AUTH_REQUIRED) return { kind: 'signIn' };
+  // Only a whole 429: a number that merely contains it is not a limit.
+  if (/\b429\b/.test(errMessage(err))) return { kind: 'limit' };
+  return { kind: 'other' };
+}
+
 export const hello = (p: Profile) => ({ protocolVersion: 1, clientCapabilities: { elicitation: { form: {} }, ...p.capabilities } });
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -99,7 +110,7 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
   /** Said while the agent was working. Sending it at once would cancel that work. */
   private queue: Message[] = [];
   /** Messages sent into the turn that is under way. It ends with the last of them. */
-  private steering: Promise<string | undefined>[] = [];
+  private steering: Promise<Refusal | undefined>[] = [];
   private readonly calls = new Map<string, ToolInfo>();
   /** Calls of subagents, which are in the agent map and not in the conversation. */
   private readonly nested = new Set<string>();
@@ -202,8 +213,8 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     const prompt: Content[] = [{ type: 'text', text }];
     if (picture) prompt.push({ type: 'image', mimeType: picture.mediaType, data: picture.data });
     if (notes) prompt.push({ type: 'text', text: notes });
-    let error = await this.prompt(prompt);
-    for (let next = this.steering.shift(); next; next = this.steering.shift()) error = await next;
+    let refusal = await this.prompt(prompt);
+    for (let next = this.steering.shift(); next; next = this.steering.shift()) refusal = await next;
     if (this.refused && !turn.signal.aborted) this.emit('text', "\n\nI can't do that, because read-only mode is on.", true);
     // The turn lasts until those in the background are done too.
     this.subagents.allEnded(turn.signal.aborted || !this.connectionOpen ? 'stopped' : 'completed');
@@ -212,7 +223,7 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     this.calls.clear();
     this.nested.clear();
     this.before.clear();
-    this.emit('turnEnd', { error });
+    this.emit('turnEnd', { error: refusal?.error, failure: refusal?.failure });
     if (this.isBusy || !this.connectionOpen) return;
     const next = this.queue.shift();
     if (!next) return;
@@ -221,12 +232,13 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
   }
 
   /** Resolves with what went wrong, if anything. */
-  private async prompt(prompt: Content[]): Promise<string | undefined> {
+  private async prompt(prompt: Content[]): Promise<Refusal | undefined> {
     try {
       const { stopReason } = await this.connection.request<{ stopReason: string }>('session/prompt', { sessionId: this.id, prompt });
-      return stopReason === 'end_turn' || stopReason === 'cancelled' ? undefined : stopReason.replace(/_/g, ' ');
+      return stopReason === 'end_turn' || stopReason === 'cancelled' ? undefined : { error: stopReason.replace(/_/g, ' '), failure: { kind: 'other' } };
     } catch (err) {
-      return this.connectionOpen ? errMessage(err) : `${this.profile.name} session ended`;
+      if (!this.connectionOpen) return { error: `${this.profile.name} session ended`, failure: { kind: 'other' } };
+      return { error: errMessage(err), failure: failureOf(err) };
     }
   }
 

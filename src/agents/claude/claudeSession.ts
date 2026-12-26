@@ -7,10 +7,13 @@ import type {
   PermissionMode,
   PermissionResult,
   Query,
+  SDKAssistantMessageError,
   SDKMessage,
+  SDKRateLimitInfo,
+  SDKResultMessage,
   SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
-import type { AgentCommand, AgentModel, AgentSession, RewindResult, SessionEvents, SessionOptions } from '../common/agent';
+import type { AgentCommand, AgentModel, AgentSession, Failure, RewindResult, SessionEvents, SessionOptions } from '../common/agent';
 import type { Picture } from '../../screen/screenShare';
 import type { CacheInfo, ContextInfo, EffortSetting, PermissionSetting, PlanLimit, ToolCall, ToolResult } from '../../types';
 import { checkAccount } from './apiKey';
@@ -54,6 +57,14 @@ const WRITTEN_TO = `The user can write to your running subagents directly. If a 
 
 const NOT_SIGNED_IN = 'you are not signed in to Claude, or the sign-in or API key is no longer valid. Click Claude in the upper left of the chat and choose Accounts';
 
+/** The kind of an API error. Those not listed are 'other'. */
+const KIND_OF_ERROR: Partial<Record<SDKAssistantMessageError, Failure['kind']>> = {
+  oauth_org_not_allowed: 'signIn',
+  billing_error: 'billing',
+  overloaded: 'server',
+  server_error: 'server',
+};
+
 /** A conversation with Claude Code. */
 export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentSession {
   private query: Query | undefined;
@@ -68,6 +79,10 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
   private turnHadText = false;
   /** Claude Code answered this turn itself, because its account can't be used. */
   private authFailed = false;
+  /** An API error the lead's message carried in this turn. It may be only a warning, so it counts at the end. */
+  private apiError: SDKAssistantMessageError | undefined;
+  /** The last usage report. Only a rejected one, with a reset time still ahead, gives a time. */
+  private rateLimit: SDKRateLimitInfo | undefined;
   /** Tool calls of the main agent, which have a place in the transcript. */
   private readonly shownTools = new Set<string>();
   private readonly steering: { text: string; delivered: () => void }[] = [];
@@ -385,6 +400,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
           this.authFailed = this.turnHadText = true;
           return; // told with the end of the turn
         }
+        if (msg.error) this.apiError = msg.error;
         for (const block of msg.message.content) {
           if (block.type === 'text' && msg.message.model === '<synthetic>') {
             // Written by Claude Code itself (slash commands, API errors), so never streamed.
@@ -424,9 +440,14 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
         this.turnActive = false;
         if (msg.subtype === 'success' && !this.turnHadText && msg.result) this.emit('text', msg.result, false);
         this.turnHadText = false;
-        const error = this.authFailed ? NOT_SIGNED_IN : msg.subtype === 'success' ? undefined : msg.subtype.replace(/_/g, ' ');
+        const end = this.endOf(msg);
         this.authFailed = false;
-        this.emit('turnEnd', { error });
+        this.apiError = undefined;
+        this.emit('turnEnd', end);
+        return;
+      }
+      case 'rate_limit_event': {
+        this.rateLimit = msg.rate_limit_info;
         return;
       }
       case 'system': {
@@ -446,6 +467,8 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
         } else if (msg.subtype === 'compact_boundary') {
           this.emit('cache', undefined);
           this.emit('compacted');
+        } else if (msg.subtype === 'api_retry' && msg.usage_limit) {
+          this.emit('limitWait', msg.usage_limit.resets_at * 1000);
         }
         return;
       }
@@ -458,6 +481,29 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
       default:
         return;
     }
+  }
+
+  /** How a finished turn ended. A turn that went through has no error, even if a warning was seen. */
+  private endOf(msg: SDKResultMessage): SessionEvents['turnEnd'][0] {
+    // Claude Code answers an unusable account itself, and that text is not the reply.
+    if (this.authFailed) return { error: NOT_SIGNED_IN, failure: { kind: 'signIn' } };
+    if (msg.subtype !== 'success') return { error: msg.subtype.replace(/_/g, ' '), failure: this.failureOf(msg) };
+    if (!msg.is_error) return {};
+    // The error's text is the reply, which the panel already shows, so it is not read again.
+    return { error: msg.result || 'API error', failure: this.failureOf(msg), isReply: msg.result !== '' };
+  }
+
+  private failureOf(msg: SDKResultMessage): Failure {
+    const status = 'api_error_status' in msg ? msg.api_error_status : undefined;
+    if (this.apiError === 'rate_limit' || status === 429) return this.limitFailure();
+    return { kind: (this.apiError && KIND_OF_ERROR[this.apiError]) ?? 'other' };
+  }
+
+  /** Only a Claude plan says when a limit resets, and only a reset time still ahead counts. */
+  private limitFailure(): Failure {
+    const at = this.rateLimit?.resetsAt;
+    const resetsAt = this.rateLimit?.status === 'rejected' && at ? at * 1000 : 0;
+    return resetsAt > Date.now() ? { kind: 'limit', resetsAt } : { kind: 'limit' };
   }
 
   /** The messages about a subagent's edits don't say what changed; this does. */

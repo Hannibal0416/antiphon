@@ -3,6 +3,7 @@ import type { AssistantTools } from '../../assistants/inChat';
 import type { BoardTools } from '../../board/workTracker';
 import type { VoiceConfig } from '../../config';
 import type { Picture } from '../../screen/screenShare';
+import type { Failure } from '../../runs/api';
 import type { CacheInfo, ContextInfo, EffortSetting, PermissionSetting, PlanLimit, TaskInfo, ToolCall, ToolOutput, ToolResult } from '../../types';
 import type { LeadWords } from '../../workflows/brief';
 import type { WorkflowTools } from '../../workflows/helper';
@@ -11,6 +12,8 @@ import type { Answers, PermissionAnswer, Question } from './asks';
 import type { HelperTools } from './helpers';
 
 export type { AgentModel };
+// Defined in runs/api.ts, which the web pages can load without the agents' Node imports.
+export type { Failure };
 
 /**
  * What the extension needs from a coding agent. The conversation, voice, panel
@@ -130,8 +133,10 @@ export interface SessionEvents {
   tasks: [tasks: TaskInfo[]];
   /** A file was changed; null = it is new. */
   edited: [file: string, original: string | null];
-  /** The agent finished answering. */
-  turnEnd: [info: { error?: string }];
+  /** The agent finished answering. `isReply`: the error's text was already given as the reply. */
+  turnEnd: [info: { error?: string; failure?: Failure; isReply?: boolean }];
+  /** The turn waits for a usage limit to reset (ms), and then goes on by itself. */
+  limitWait: [resetsAt: number];
   error: [err: Error];
   closed: [];
 }

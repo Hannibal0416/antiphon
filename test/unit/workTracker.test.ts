@@ -289,3 +289,95 @@ test('a saved workflow with older instructions is noticed, and saving brings the
   assert.deepEqual([found.editedByHand, found.outdated], [false, true]);
   assert.equal(saveWorkflow(places, { file: found.file, source: 'project', workflow: found }).outdated, undefined);
 });
+
+test('a turn that failed keeps its failure in the run', (t) => {
+  const { tracker, agent } = start(t);
+  tracker.requested('Go', TEAM);
+  agent('Explore')();
+  tracker.turnEnded(false, 'You hit the limit', { kind: 'limit', resetsAt: 1798380000000 });
+  assert.equal(tracker.run?.state, 'failed');
+  assert.deepEqual(tracker.run?.failure, { kind: 'limit', resetsAt: 1798380000000 });
+  assert.equal(tracker.run?.problem, 'You hit the limit');
+});
+
+test('a problem without a failure is an other failure', (t) => {
+  const { tracker, agent } = start(t);
+  tracker.requested('Go', TEAM);
+  agent('Explore')();
+  tracker.turnEnded(false, 'Something broke');
+  assert.equal(tracker.run?.state, 'failed');
+  assert.deepEqual(tracker.run?.failure, { kind: 'other' });
+});
+
+test('a turn that ends with an error fails the run once a background agent stops', async (t) => {
+  const { tracker, agent } = start(t);
+  tracker.requested('Go', TEAM);
+  const done = agent('general-purpose', 'Step 4: check');
+  tracker.turnEnded(false, 'You hit the limit', { kind: 'limit' });
+  assert.equal(tracker.run?.state, 'working', 'the agent still works');
+  done();
+  await tick(15);
+  assert.equal(tracker.run?.state, 'failed');
+  assert.deepEqual(tracker.run?.failure, { kind: 'limit' });
+});
+
+test('an interrupted turn is suspended, not failed', (t) => {
+  const { tracker, agent } = start(t);
+  tracker.requested('Go', TEAM);
+  agent('Explore')();
+  tracker.turnEnded(true);
+  assert.equal(tracker.run?.state, 'suspended');
+  assert.equal(tracker.run?.failure, undefined);
+});
+
+test('the failure of an earlier turn does not fail the next one', async (t) => {
+  const { tracker, agent } = start(t);
+  tracker.requested('Go', TEAM);
+  const done = agent('Explore');
+  tracker.turnEnded(false, 'You hit the limit', { kind: 'limit' });
+  assert.equal(tracker.run?.state, 'working', 'the agent still works');
+  tracker.requested('Try again', TEAM);
+  done();
+  await tick(15);
+  assert.equal(tracker.run?.state, 'working');
+  assert.equal(tracker.run?.failure, undefined);
+  agent('Explore')();
+  tracker.turnEnded(false);
+  assert.equal(tracker.run?.state, 'waiting');
+  assert.equal(tracker.run?.failure, undefined);
+});
+
+test('resuming a failed run drops its failure', (t) => {
+  const { tracker, agent } = start(t);
+  tracker.requested('Go', TEAM);
+  agent('Explore')();
+  tracker.turnEnded(false, 'You hit the limit', { kind: 'limit' });
+  assert.deepEqual(tracker.run?.failure, { kind: 'limit' });
+  tracker.resume(tracker.run!);
+  assert.equal(tracker.run?.state, 'working');
+  assert.equal(tracker.run?.failure, undefined);
+});
+
+test('a usage limit wait is kept while the run works, and gone once it has failed, is suspended or done', (t) => {
+  const { tracker, agent } = start(t);
+  tracker.requested('Go', TEAM);
+  agent('Explore')();
+  tracker.limited(1798380000000);
+  assert.equal(tracker.run?.limitUntil, 1798380000000);
+  tracker.turnEnded(false, 'You hit the limit', { kind: 'limit' });
+  assert.equal(tracker.run?.limitUntil, undefined);
+  tracker.limited(1798380000000);
+  assert.equal(tracker.run?.limitUntil, undefined, 'a failed run does not wait');
+});
+
+test('a suspended run does not wait for a limit', (t) => {
+  const { tracker, agent } = start(t);
+  tracker.requested('Go', TEAM);
+  agent('Explore')();
+  tracker.limited(1798380000000);
+  tracker.turnEnded(true);
+  assert.equal(tracker.run?.state, 'suspended');
+  assert.equal(tracker.run?.limitUntil, undefined);
+  tracker.limited(1798380000000);
+  assert.equal(tracker.run?.limitUntil, undefined);
+});

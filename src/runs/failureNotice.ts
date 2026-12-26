@@ -1,0 +1,594 @@
+import { randomUUID } from 'node:crypto';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import type { Failure, ListedRun, Run } from './api';
+import { normalize } from '../agents/common/asks';
+import { MaybePosted, MESSENGERS, type Messenger, type MessengerId, type Reply } from '../messengers/api';
+import { errMessage } from '../util';
+import type { AskPlace } from '../workflows/api';
+import { CONFIRMS, DENIES } from './askOutside';
+
+const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+/** A post that failed for another reason is tried again after this. */
+const RETRY_MS = 30_000;
+/** The replies to a question are read on every tick for this long after it, as people answer quickly then. */
+const FAST_LOOK_MS = 10 * MINUTE_MS;
+/** After that the replies are read at most this often, so that the messenger is not asked on each tick. */
+const SLOW_LOOK_MS = 29_000;
+/** An owner file that cannot be read is kept this long, as another window may still be writing it. */
+const WRITING_MS = 10_000;
+
+const REASONS: Record<Failure['kind'], string> = {
+  limit: 'It failed: the token limit is reached (429).',
+  signIn: 'It failed: the agent is not signed in.',
+  billing: 'It failed: there is a problem with the billing of the account.',
+  server: "It failed: the agent's service is overloaded or has a problem.",
+  other: 'It failed with an error.',
+};
+
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+const DEALT = 'This no longer waits for you. It was answered or stopped in VS Code.';
+const BUSY = 'The chat is busy. It goes on as soon as the chat is free.';
+const NOT_CONTINUED = 'It could not be continued. Open Runs in VS Code.';
+const NO_ANSWER = 'No answer, so it stays stopped. Resume it under Runs in VS Code.';
+const CONTINUING = 'Continuing. It goes on in VS Code.';
+const STAYS = 'OK, it stays stopped. You can resume it under Runs in VS Code.';
+const ASK_AGAIN = 'Reply yes to continue it, or no to leave it.';
+const NOT_HEARD = 'I could not understand that. Say it again, or write it.';
+const heard = (text: string) => `I heard: “${text}”. Is that right?`;
+
+/** What is kept per failed run or wait, so that nothing is said twice. */
+export interface Notice {
+  /** The failure it is about: `run.ended`. */
+  ended?: number;
+  place?: AskPlace;
+  /** The message with the failure; the question goes there. */
+  thread?: string;
+  /** Dealt with: posted, not wanted, or given up. */
+  told?: boolean;
+  /** When the question was first asked (ms). */
+  asked?: number;
+  /** The message with the question; its replies are read after it. */
+  after?: string;
+  /** The question may be posted already, without its id known, so it is not posted again. */
+  silent?: boolean;
+  /** What was heard of a voice reply, and waits for a yes. */
+  heard?: string;
+  /** The answer that was yes, and how it came. */
+  yes?: 'reply' | 'button';
+  /** Nothing more is asked or done for it. */
+  over?: boolean;
+  /** The `limitUntil` of the last wait that was posted (ms). */
+  waited?: number;
+}
+
+interface Owner {
+  pid: number;
+  id: string;
+}
+
+/**
+ * Tells the messenger channel of a workflow why its run failed, and that a wait for a usage limit goes on by itself.
+ * Every window of the project ticks this, so a notice is held by one window at a time, the one whose owner file is there.
+ */
+export class FailureNotices {
+  /** Two windows in one process have the same pid, so the owner is told apart by this id. */
+  private readonly id = randomUUID();
+  /** The runs whose notice this window holds. */
+  private readonly mine = new Set<string>();
+  /** A tick that is still running is not started again. */
+  private busy = false;
+  private gone = false;
+  /** Kept here, not in the notice, so that a restart tries at once. */
+  private readonly retryAt = new Map<string, number>();
+  /** When the replies to a question were last read, by run. Not kept in the notice: a restart reads at once. */
+  private readonly looked = new Map<string, number>();
+  /** A problem is told once for each run and text. */
+  private readonly reported = new Set<string>();
+  /** The questions this window has put to VS Code, by run and failure. A restart asks again, so this is not kept in the notice. */
+  private readonly asking = new Set<string>();
+  /** Ticks and answers run one after the other, so an answer never acts on a notice that a tick is changing. */
+  private chain: Promise<void> = Promise.resolve();
+  /** Answers that are not finished. Their notice is held until they are, as another window would take it and act again. */
+  private answering = 0;
+
+  constructor(
+    private readonly host: {
+      dir: string;
+      runs(): ListedRun[];
+      isInChat(id: string): boolean;
+      chatBusy(run: Run): boolean;
+      place(workflow: string): AskPlace | undefined;
+      messenger(id: MessengerId): Promise<Pick<Messenger, 'post' | 'replyBy'>>;
+      ask(text: string): Promise<boolean | undefined>;
+      resume(id: string): Promise<void>;
+      tell(text: string): void;
+      problem(text: string): void;
+      now?(): number;
+    },
+  ) {}
+
+  async tick(): Promise<void> {
+    if (this.busy || this.gone) return;
+    this.busy = true;
+    try {
+      await this.serial(() => this.pass());
+    } finally {
+      this.busy = false;
+      this.leave();
+    }
+  }
+
+  dispose(): void {
+    this.gone = true;
+    this.leave();
+  }
+
+  /** Releases the notices once no tick is posting and no answer is being handled, so that a post in flight is written down first. */
+  private leave(): void {
+    if (this.gone && !this.busy && this.answering === 0) this.release();
+  }
+
+  private async pass(): Promise<void> {
+    fs.mkdirSync(this.host.dir, { recursive: true });
+    const runs = this.host.runs();
+    for (const run of runs) {
+      if (this.gone) return;
+      // A disk error in one run is reported, and the other runs are still checked.
+      try {
+        await this.check(run);
+      } catch (err) {
+        this.report(run, errMessage(err));
+      }
+    }
+    await this.dropGone(runs);
+  }
+
+  private serial(fn: () => Promise<void>): Promise<void> {
+    const next = this.chain.then(fn);
+    this.chain = next.catch(() => undefined);
+    return next;
+  }
+
+  private release(): void {
+    for (const id of this.mine) fs.rmSync(this.ownerFile(id), { force: true });
+    this.mine.clear();
+  }
+
+  /**
+   * `listed` is from the start of the tick. It only decides whether the run may need anything; the run is read again
+   * before it is acted on, as an earlier check may have changed it. A run whose list is stale and seems idle is seen on the next tick.
+   */
+  private async check(listed: ListedRun): Promise<void> {
+    if (!listed.thisProject || !this.mayAct(listed)) return;
+    const run = this.fresh(listed.id, () => true);
+    if (!run) return;
+    if (run.state === 'failed' && run.failure && run.ended !== undefined) {
+      const { failure, ended } = run;
+      await this.dealt(run, ended);
+      if (this.fresh(run.id, (r) => r.state === 'failed' && r.ended === ended)) return this.failed(run, failure, ended);
+      return;
+    }
+    await this.dealt(run, undefined);
+    if (run.live === 'here' && run.limitUntil !== undefined) return this.waiting(run, run.limitUntil);
+  }
+
+  /** The run as the store has it now, if it is this project's and `want` accepts it. */
+  private fresh(id: string, want: (run: ListedRun) => boolean): ListedRun | undefined {
+    const run = this.host.runs().find((r) => r.id === id);
+    return run?.thisProject && want(run) ? run : undefined;
+  }
+
+  /**
+   * Whether a listed run may need a post, a question, a wait or a note. It is decided from the list and the notice file,
+   * not from the store, so that a tick with nothing to do reads the store once. Each case is a superset of what `check` acts on.
+   */
+  private mayAct(run: ListedRun): boolean {
+    const notice = this.read(run.id);
+    if (run.state === 'failed' && run.failure && run.ended !== undefined) {
+      const { failure, ended } = run;
+      if (notice.ended !== ended || !notice.told) return true;
+      // Only a question is left for a told failure, and only for a limit with a reset time that is not over.
+      return !notice.over && failure.kind === 'limit' && failure.resetsAt !== undefined;
+    }
+    if (notice.asked !== undefined && !notice.over && notice.ended !== undefined) return true;
+    return run.live === 'here' && run.limitUntil !== undefined && run.limitUntil > this.now() && run.limitUntil > (notice.waited ?? 0);
+  }
+
+  /**
+   * A failure is posted once. A window with no chat for the run waits a while first, so that the window at the Mac can post it.
+   * Read again after taking the notice, since another window may have posted it meanwhile.
+   */
+  private async failed(run: ListedRun, failure: Failure, ended: number): Promise<void> {
+    const { id } = run;
+    const now = this.now();
+    const seen = this.read(id);
+    if (seen.ended === ended && seen.told) return this.question(run, failure, ended);
+    const freeAt = this.host.isInChat(id) ? 0 : run.background ? MINUTE_MS : 2 * MINUTE_MS;
+    if (now - ended < freeAt || !this.take(id)) return;
+    const notice = this.read(id);
+    if (notice.ended === ended && notice.told) return this.question(run, failure, ended);
+    // A wait that was posted before keeps its reset time, whatever failed since.
+    const base: Notice = notice.ended === ended ? notice : { waited: notice.waited };
+    const place = this.host.place(run.workflow);
+    // Nothing is posted here, so the question can go on at once.
+    if (!place || now - ended >= DAY_MS) {
+      this.write(id, { ...base, ended, told: true });
+      return this.question(run, failure, ended);
+    }
+    if (now - ended < MINUTE_MS || (this.retryAt.get(id) ?? 0) > now) return;
+    const sent = await this.send(run, place, failureText(run, failure));
+    if (sent) this.write(id, { ...base, ended, place, told: true, thread: sent.ts });
+  }
+
+  /**
+   * The question for a usage limit that has reset. It is asked in VS Code once, and posted once in the channel.
+   * A yes that could not be used yet is kept, and tried again on each tick for a day.
+   */
+  private async question(run: ListedRun, failure: Failure, ended: number): Promise<void> {
+    if (failure.kind !== 'limit' || failure.resetsAt === undefined) return;
+    const { id } = run;
+    const now = this.now();
+    if (now < failure.resetsAt + MINUTE_MS || !this.take(id)) return;
+    if (!this.fresh(id, (r) => r.state === 'failed' && r.ended === ended)) return;
+    let notice = this.read(id);
+    if (notice.ended !== ended || notice.over) return;
+    const place = this.host.place(run.workflow);
+    if (notice.asked !== undefined && now - notice.asked >= DAY_MS) {
+      this.write(id, { ...notice, over: true });
+      if (notice.yes) return this.yesOver(run, place, notice, notice.yes, NOT_CONTINUED);
+      return this.note(run, place, notice, NO_ANSWER);
+    }
+    if (notice.yes) return this.decide(run, notice, true, notice.yes, place);
+    const key = `${id}\n${ended}`;
+    if (!this.asking.has(key)) {
+      this.asking.add(key);
+      notice = { ...notice, asked: notice.asked ?? now };
+      this.write(id, notice);
+      // Not awaited: the tick goes on, and the answer comes in its own turn. A question VS Code cannot show is reported.
+      this.host
+        .ask(`The token limit should have reset. Continue ${titleOf(run)}?`)
+        .then((yes) => {
+          this.answering++;
+          return this.serial(() => this.answer(id, ended, yes)).finally(() => {
+            this.answering--;
+            this.leave();
+          });
+        })
+        .catch((err) => this.report(run, errMessage(err)));
+    }
+    await this.postQuestion(run, place, notice);
+    return this.hear(run, place);
+  }
+
+  /**
+   * Reads what was written after the question in its thread, and acts on the first reply that is new.
+   * A post that fails is not counted: the same reply is read again, and answered, on a later tick.
+   */
+  private async hear(run: ListedRun, place: AskPlace | undefined): Promise<void> {
+    const { id } = run;
+    const notice = this.read(id);
+    if (!place || notice.yes !== undefined || notice.over || notice.silent || notice.after === undefined || notice.thread === undefined) return;
+    if (!notice.place || !samePlace(place, notice.place)) return;
+    const now = this.now();
+    const last = this.looked.get(id);
+    const fast = now - (notice.asked ?? now) < FAST_LOOK_MS;
+    if ((!fast && last !== undefined && now - last < SLOW_LOOK_MS) || (this.retryAt.get(id) ?? 0) > now) return;
+    this.looked.set(id, now);
+    let reply: Reply | undefined;
+    try {
+      reply = await (await this.host.messenger(place.on)).replyBy(place.person, place.channel, notice.thread, notice.after);
+    } catch (err) {
+      this.problem(run, place.on, err);
+      return;
+    }
+    // Read again, as the notice may have been answered while the reply was asked for.
+    const current = this.read(id);
+    if (!reply || current.yes !== undefined || current.over || current.after !== notice.after) return;
+    // The run and the channel are read again too: a resume in VS Code or a changed channel makes the reply stale.
+    // Then nothing is posted or resumed from it; the next tick tells the thread, or asks the new channel.
+    const nowPlace = this.host.place(run.workflow);
+    if (this.gone || !this.mine.has(id) || !nowPlace || !samePlace(nowPlace, notice.place) || !this.fresh(id, (r) => r.state === 'failed' && r.ended === current.ended)) return;
+    const said = normalize(reply.text);
+    if (current.heard !== undefined && CONFIRMS.has(said)) return this.decide(run, current, true, 'reply', nowPlace);
+    if (current.heard !== undefined && DENIES.has(said)) return this.replyPost(run, nowPlace, current, questionOf(run, nowPlace), { heard: undefined });
+    if (reply.spoken && reply.text) return this.replyPost(run, nowPlace, current, heard(reply.text), { heard: reply.text });
+    if (reply.spoken) {
+      if (reply.problem) this.report(run, reply.problem);
+      return this.replyPost(run, nowPlace, current, NOT_HEARD, { heard: undefined });
+    }
+    if (CONFIRMS.has(said)) return this.decide(run, current, true, 'reply', nowPlace);
+    if (DENIES.has(said)) return this.decide(run, current, false, 'reply', nowPlace);
+    return this.replyPost(run, nowPlace, current, ASK_AGAIN, { heard: undefined });
+  }
+
+  /** Posts an answer to a reply in the thread. The reply counts as read only once the post is out, so a failed post is tried again. */
+  private async replyPost(run: ListedRun, place: AskPlace, notice: Notice, text: string, patch: Notice): Promise<void> {
+    const sent = await this.send(run, place, text, notice.thread);
+    if (!sent) return;
+    const next: Notice = { ...notice, ...patch };
+    // A post that may have arrived has no id, so the replies are not read again: they may be answered twice.
+    if (sent.ts === undefined) next.silent = true;
+    else next.after = sent.ts;
+    this.write(run.id, next);
+  }
+
+  /** The question goes into the thread of the failure, or as a new message when there is none or the channel changed. */
+  private async postQuestion(run: ListedRun, place: AskPlace | undefined, notice: Notice): Promise<void> {
+    const { id } = run;
+    if (!place || (this.retryAt.get(id) ?? 0) > this.now()) return;
+    // Another channel or another person is a new message, and what was heard there is not for this one.
+    const moved = notice.place !== undefined && !samePlace(notice.place, place);
+    if (!moved && (notice.after !== undefined || notice.silent)) return;
+    const inThread = !moved && notice.thread !== undefined;
+    const text = inThread ? questionOf(run, place) : `${titleOf(run)}\n\n${questionOf(run, place)}`;
+    const sent = await this.send(run, place, text, inThread ? notice.thread : undefined);
+    if (!sent) return;
+    const next: Notice = { ...notice, place, thread: inThread ? notice.thread : sent.ts, after: sent.ts };
+    if (moved) {
+      delete next.heard;
+      delete next.silent;
+    }
+    if (sent.ts === undefined) next.silent = true;
+    this.write(id, next);
+  }
+
+  /** A button of the notification. A closed notification answers nothing, and a late answer does nothing once it is over. */
+  private async answer(id: string, ended: number, yes: boolean | undefined): Promise<void> {
+    if (yes === undefined || this.gone || !this.mine.has(id)) return;
+    // Read again, as a tick may have changed the notice or the run since the question was asked.
+    const notice = this.read(id);
+    const run = this.host.runs().find((r) => r.id === id);
+    // A kept yes is not changed by a later answer: the tick resumes it.
+    if (!run || notice.ended !== ended || notice.over || notice.yes !== undefined || run.state !== 'failed' || run.ended !== ended) return;
+    await this.decide(run, notice, yes, 'button', this.host.place(run.workflow));
+  }
+
+  /**
+   * Acts on a yes or a no. A no is over. A yes is kept while the chat it waits for is busy, and resumes the run otherwise.
+   * The run is set over before it is resumed, so that a second answer does nothing.
+   * A yes that was kept is not noted again when it is resumed, except for a button, which is told in the thread.
+   * `place` is the channel of the workflow now, which the caller has checked is the one the question went to.
+   */
+  private async decide(run: ListedRun, notice: Notice, yes: boolean, by: 'reply' | 'button', place: AskPlace | undefined): Promise<void> {
+    const { id } = run;
+    // The run is looked up anew, as it may have failed anew or been resumed since the caller read it.
+    if (notice.over || notice.ended !== run.ended || !this.fresh(id, (r) => r.state === 'failed' && r.ended === run.ended)) return;
+    if (!yes) {
+      this.write(id, { ...notice, over: true });
+      return this.note(run, place, notice, by === 'reply' ? STAYS : DEALT);
+    }
+    // A run with a background copy only waits for its own chat; any other run waits for a busy chat.
+    if ((!run.background || this.host.isInChat(id)) && this.host.chatBusy(run)) {
+      // Said once: the yes is only kept after that.
+      if (notice.yes === undefined) await this.yesNote(run, place, notice, BUSY, by);
+      this.write(id, { ...notice, yes: by });
+      return;
+    }
+    const kept = notice.yes !== undefined;
+    this.write(id, { ...notice, over: true, yes: by });
+    try {
+      await this.host.resume(id);
+    } catch (err) {
+      this.host.problem(`${run.workflow}: ${errMessage(err)}`);
+      return this.yesOver(run, place, notice, by, NOT_CONTINUED);
+    }
+    if (by === 'button') return this.note(run, place, notice, DEALT);
+    if (!kept) return this.note(run, place, notice, CONTINUING);
+  }
+
+  /** A wait is posted once for each reset time, and only while it is still on. */
+  private async waiting(run: ListedRun, until: number): Promise<void> {
+    const { id } = run;
+    const now = this.now();
+    if (until <= now || until <= (this.read(id).waited ?? 0) || (this.retryAt.get(id) ?? 0) > now) return;
+    const place = this.host.place(run.workflow);
+    if (!place || !this.take(id)) return;
+    if (!this.fresh(id, (r) => r.live === 'here' && r.limitUntil === until)) return;
+    const notice = this.read(id);
+    if (until <= (notice.waited ?? 0)) return;
+    if (await this.send(run, place, waitText(run, until))) this.write(id, { ...notice, waited: until });
+  }
+
+  /**
+   * A question whose run is no longer waiting for it is over, and the thread is told.
+   * A kept yes is over without a note: the user already answered it, and the thread is not told twice.
+   */
+  private async dealt(run: ListedRun, ended: number | undefined): Promise<void> {
+    const { id } = run;
+    const seen = this.read(id);
+    if (seen.asked === undefined || seen.over || seen.ended === ended) return;
+    if (!this.take(id)) return;
+    const notice = this.read(id);
+    if (notice.asked === undefined || notice.over || notice.ended === ended) return;
+    this.write(id, { ...notice, over: true });
+    if (notice.yes === undefined) await this.note(run, this.host.place(run.workflow), notice, DEALT);
+  }
+
+  /** Notices of runs that are gone are removed, by any window that may take them. */
+  private async dropGone(runs: ListedRun[]): Promise<void> {
+    const known = new Set(runs.map((r) => r.id));
+    for (const name of fs.readdirSync(this.host.dir)) {
+      const match = /^(.+)\.(json|owner)$/.exec(name);
+      if (!match || known.has(match[1]) || !this.take(match[1])) continue;
+      const id = match[1];
+      const notice = this.read(id);
+      // The run is gone, so the place the question went to is the only one there is.
+      if (notice.asked !== undefined && !notice.over && notice.yes === undefined) await this.note({ id }, notice.place, notice, DEALT);
+      fs.rmSync(this.noticeFile(id), { force: true });
+      fs.rmSync(this.ownerFile(id), { force: true });
+      this.mine.delete(id);
+    }
+  }
+
+  /**
+   * A note in the thread of the failure, sent only while the question is still in the place it went to.
+   * It is not retried: the answer it tells about is already kept, and a note must not hold back a post.
+   */
+  private async note(run: { id: string; workflow?: string }, place: AskPlace | undefined, notice: Notice, text: string): Promise<void> {
+    if (!place || !notice.thread || !notice.place || !samePlace(place, notice.place)) return;
+    try {
+      const post = await this.host.messenger(place.on);
+      await post.post(place.channel, text, { thread: notice.thread });
+    } catch (err) {
+      this.problem(run, place.on, err);
+    }
+  }
+
+  /** A note about a yes goes to VS Code when the yes was a button, and to the thread when it was a reply. */
+  private async yesNote(run: ListedRun, place: AskPlace | undefined, notice: Notice, text: string, by: 'reply' | 'button'): Promise<void> {
+    if (by === 'button') return this.host.tell(text);
+    return this.note(run, place, notice, text);
+  }
+
+  /** A yes that is over for good. A button was answered in VS Code, so the thread is told once that it is over, as for a resume. */
+  private async yesOver(run: ListedRun, place: AskPlace | undefined, notice: Notice, by: 'reply' | 'button', text: string): Promise<void> {
+    if (by === 'button') await this.note(run, place, notice, DEALT);
+    return this.yesNote(run, place, notice, text, by);
+  }
+
+  /**
+   * Returns what was posted, or nothing when the post should be tried again.
+   * A post that may have arrived is not tried again by itself, so it has no id but is not nothing.
+   */
+  private async send(run: { id: string; workflow?: string }, place: AskPlace, text: string, thread?: string): Promise<{ ts?: string } | undefined> {
+    try {
+      const post = await this.host.messenger(place.on);
+      const ts = await post.post(place.channel, text, { thread, to: place.person, ...(place.aloud && { aloud: aloudOf(text) }) });
+      return { ts };
+    } catch (err) {
+      this.problem(run, place.on, err);
+      if (err instanceof MaybePosted) return {};
+      this.retryAt.set(run.id, this.now() + RETRY_MS);
+      return undefined;
+    }
+  }
+
+  private problem(run: { id: string; workflow?: string }, on: MessengerId, err: unknown): void {
+    this.report(run, `${MESSENGERS[on]} has a problem: ${errMessage(err)}`);
+  }
+
+  /** Said once for each run and text, so that a problem that comes back on each tick is not repeated. */
+  private report(run: { id: string; workflow?: string }, text: string): void {
+    const full = `${run.workflow ? `${run.workflow}: ` : ''}${text}`;
+    const key = `${run.id}\n${full}`;
+    if (this.reported.has(key)) return;
+    this.reported.add(key);
+    this.host.problem(full);
+  }
+
+  /** Takes the notice unless a live window holds it. A window whose program is gone, or that started before this boot, keeps nothing. */
+  private take(id: string): boolean {
+    if (this.mine.has(id)) return true;
+    const file = this.ownerFile(id);
+    if (fs.existsSync(file)) {
+      if (this.isLive(file)) return false;
+      // Renamed before it is removed, so that a window that races us finds nothing to remove.
+      const old = `${file}.${randomUUID()}.old`;
+      try {
+        fs.renameSync(file, old);
+        fs.rmSync(old, { force: true });
+      } catch {
+        return false;
+      }
+    }
+    try {
+      fs.writeFileSync(file, JSON.stringify({ pid: process.pid, id: this.id }), { flag: 'wx' });
+    } catch {
+      return false;
+    }
+    this.mine.add(id);
+    return true;
+  }
+
+  private isLive(file: string): boolean {
+    const mtime = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+    try {
+      const owner = JSON.parse(fs.readFileSync(file, 'utf8')) as Owner;
+      // The boot time is real time: a fake clock in a test must not make an owner look older or newer.
+      const booted = Date.now() - os.uptime() * 1000;
+      return owner.id !== this.id && alive(owner.pid) && mtime >= booted;
+    } catch {
+      // Not readable yet, or not an owner file: a young one may still be written, so it is kept.
+      return Date.now() - mtime < WRITING_MS;
+    }
+  }
+
+  private read(id: string): Notice {
+    try {
+      return JSON.parse(fs.readFileSync(this.noticeFile(id), 'utf8')) as Notice;
+    } catch {
+      return {};
+    }
+  }
+
+  private write(id: string, notice: Notice): void {
+    const file = this.noticeFile(id);
+    // Written to a new file and renamed, so that a read never sees half of it.
+    const tmp = `${file}.${randomUUID()}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(notice));
+    fs.renameSync(tmp, file);
+  }
+
+  private noticeFile(id: string): string {
+    return path.join(this.host.dir, `${id}.json`);
+  }
+
+  private ownerFile(id: string): string {
+    return path.join(this.host.dir, `${id}.owner`);
+  }
+
+  private now(): number {
+    return this.host.now?.() ?? Date.now();
+  }
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    // Another user's program is still running, so its pid is not free.
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+function samePlace(a: AskPlace, b: AskPlace): boolean {
+  return a.on === b.on && a.channel === b.channel && a.person === b.person;
+}
+
+function titleOf(run: Run): string {
+  return `${run.workflow}${run.title ? `: ${run.title}` : ''}`;
+}
+
+/** Written by hand, not with toLocale, so that the text is the same on every Mac. */
+function when(ms: number): string {
+  const d = new Date(ms);
+  const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return `${DAY_NAMES[d.getDay()]} ${d.getDate()} ${MONTH_NAMES[d.getMonth()]} at ${time}`;
+}
+
+function failureText(run: Run, failure: Failure): string {
+  const ending =
+    failure.kind === 'limit' && failure.resetsAt
+      ? `It resets on ${when(failure.resetsAt)}. I will ask you then whether to continue.`
+      : 'Open Runs in VS Code to read more and to resume it.';
+  return `${titleOf(run)}\n\n${REASONS[failure.kind]}\n\n${ending}`;
+}
+
+function waitText(run: Run, until: number): string {
+  return `${titleOf(run)}\n\nThe token limit is reached (429). It waits, and goes on by itself on ${when(until)}.`;
+}
+
+/** Telegram has no threads, so its question is a reply to the message itself. */
+function questionOf(run: Run, place: AskPlace): string {
+  const reply = place.on === 'telegram' ? 'Reply to this message' : 'Reply in this thread';
+  return `The token limit should have reset by now. Do you want to continue ${titleOf(run)}?\n\n${reply} with yes or no.`;
+}
+
+/** A voice message says the text without the slash, and a full stop ends its first line. */
+const aloudOf = (text: string): string => text.replace(/^\//, '').replace('\n', '.\n');

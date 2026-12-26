@@ -12,6 +12,7 @@ tsconfig*.json
 node_modules/**
 native/**
 # Notes for whoever develops it
+antiphon/**
 PLAN.md
 TODO.txt
 DONE-REPORT.md

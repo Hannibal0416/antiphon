@@ -46,6 +46,7 @@ import { sideMenu } from './panel/sideMenu';
 import type { VoiceState } from './types';
 import type { Run, Where } from './runs/api';
 import { AskOutside } from './runs/askOutside';
+import { FailureNotices } from './runs/failureNotice';
 import { runsHandlers } from './runs/handlers';
 import { carryOut } from './runs/manage';
 import { Background } from './runs/background';
@@ -218,9 +219,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   const discord = new DiscordSignIn(context.secrets, logOf('discord'), { get: reachFetch(MESSENGERS.discord, isDiscordPost, logOf('discord')), clips: voices });
   const telegram = new TelegramSignIn(context.secrets, logOf('telegram'), { get: reachFetch(MESSENGERS.telegram, isTelegramPost, logOf('telegram')), dir: vscode.Uri.joinPath(context.globalStorageUri, 'telegram').fsPath, clips: voices });
   const messengers = { slack, discord, telegram };
+  // Shared by AskOutside and FailureNotices, so both ask in the same place.
+  const askPlace = (workflow: string) => placeFor({ recall: (key) => context.workspaceState.get(key) }, workflow);
+  const askMessenger = (id: MessengerId) => messengers[id].api();
   const askOutside = new AskOutside({
-    place: (workflow) => placeFor({ recall: (key) => context.workspaceState.get(key) }, workflow),
-    messenger: (id) => messengers[id].api(),
+    place: askPlace,
+    messenger: askMessenger,
     problem: (text) => {
       logOf('asking')(text);
       void vscode.window.showWarningMessage(text);
@@ -403,6 +407,35 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     recall: (key) => context.workspaceState.get(key),
   };
   const hub = new Hub(context.extensionUri, hubContext);
+  // Only with a folder: the notices are for the runs of that project. They are created after the hub, as resume uses it.
+  if (openFolder) {
+    const notices = new FailureNotices({
+      dir: vscode.Uri.joinPath(context.globalStorageUri, 'notices').fsPath,
+      runs: () => runs.list(openFolder, isHere),
+      isInChat: (id) => !!all.withRun(id),
+      // Resume would suspend another run the chat holds, so a busy chat keeps the yes until it is free.
+      chatBusy: (run) => {
+        const chat = all.withRun(run.id) ?? all.withSession(run.session) ?? all.current;
+        const c = chat.conversation;
+        return c.busy || c.waitingForAnswer || (!!c.run && c.run.id !== run.id && (c.run.state === 'working' || c.run.state === 'waiting'));
+      },
+      place: askPlace,
+      messenger: askMessenger,
+      ask: async (text) => {
+        const choice = await vscode.window.showInformationMessage(text, 'Continue', 'Not now');
+        return choice === undefined ? undefined : choice === 'Continue';
+      },
+      // The same handler as Resume on the Runs page. A failed resume rejects, so that the notices can report it.
+      resume: async (id) => {
+        const { 'runs.resume': resume } = runsHandlers({ ...hubContext, changed: (topic) => hub.changed(topic) });
+        await resume({ id });
+      },
+      tell: (text) => void vscode.window.showInformationMessage(text),
+      problem: logOf('asking'),
+    });
+    const noticing = setInterval(() => void notices.tick().catch((err: unknown) => output.appendLine(`Notices: ${errMessage(err)}`)), 10_000);
+    context.subscriptions.push({ dispose: () => { clearInterval(noticing); notices.dispose(); } });
+  }
   share.refresh();
   context.subscriptions.push(all, all.register(), all.restoreTabs(), sideMenu(() => hub.reveal()), share, review, hub, watching, runs.watch(runsChanged), { dispose: () => clearInterval(ticking) }, { dispose: () => background?.dispose() }, askOutside);
 

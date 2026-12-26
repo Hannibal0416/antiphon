@@ -7,7 +7,7 @@ import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { agents } from '../../src/agents';
 import { Conversation } from '../../src/conversation';
-import type { ListedRun, Run } from '../../src/runs/api';
+import type { Failure, ListedRun, Run } from '../../src/runs/api';
 import { Background } from '../../src/runs/background';
 import { Copies } from '../../src/runs/copies';
 import { RunStore } from '../../src/runs/store';
@@ -95,8 +95,8 @@ test('a folder without a commit can not be copied', async (t) => {
 
 const TRACK = { name: '/look', steps: [{ title: 'Search', agents: ['Explore'] }], offBoard: true };
 
-/** Runs in the background with agents that only do what the test says. */
-function start(t: TestContext, max = 2) {
+/** Runs in the background with agents that only do what the test says. `tools: false` is an agent that writes its workflow choice in a block; `auto` lets it choose one. */
+function start(t: TestContext, max = 2, lead: { tools?: boolean; auto?: boolean } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'behind-'));
   const store = new RunStore(path.join(dir, 'runs'));
   const sessions: any[] = [];
@@ -106,7 +106,7 @@ function start(t: TestContext, max = 2) {
       options, sent: [] as any[], closed: false, busy: false, sessionId: `s${sessions.length}`,
       start: async () => {},
       send: (text: string, context?: string) => { s.busy = true; s.sent.push({ text, context }); s.emit('turnStart'); },
-      end: (error?: string) => { s.busy = false; s.emit('turnEnd', { error }); },
+      end: (error?: string, failure?: Failure, isReply?: boolean) => { s.busy = false; s.emit('turnEnd', { error, failure, isReply }); },
       agent: (status: TaskInfo['status']) => s.emit('tasks', [{ id: 'a', kind: 'agent', title: 'x', agentType: 'Explore', status, now: 'Read a.ts', startedAt: 1, steps: [] }]),
       close: () => (s.closed = true), closeAndWait: async () => {}, stopTask: async () => {},
       interrupt: async () => s.end(), setPermissionMode: async () => {},
@@ -116,11 +116,18 @@ function start(t: TestContext, max = 2) {
     return s;
   };
   const asked: boolean[] = [];
+  const conversations: Conversation[] = [];
   const make = () => new Background({
     folder: dir, store, copies: new Copies(path.join(dir, 'copies')),
     conversation: (cwd) => {
-      const c = new Conversation(cwd, async () => undefined, { ...agents, claude: { ...agents.claude, session } });
+      const can = { ...agents.claude.can, tools: lead.tools ?? true };
+      const c = new Conversation(cwd, async () => undefined, { ...agents, claude: { ...agents.claude, can, session } });
       c.workflow = () => ({ brief: 'The brief', track: TRACK });
+      if (lead.auto) {
+        c.team = () => ({ name: 'Auto', brief: 'Auto', auto: true });
+        c.findTeam = (name) => ({ name: `/${name}`, brief: 'The brief', track: TRACK });
+      }
+      conversations.push(c);
       return c;
     },
     agent: (auto) => (asked.push(auto), 'claude'),
@@ -136,7 +143,7 @@ function start(t: TestContext, max = 2) {
   });
   const list = () => store.list(dir, (id) => b.has(id));
   const get = (title: string) => list().find((r) => r.title === title)!;
-  return { dir, store, b, make, asked, sessions, news, list, get, states: () => list().map((r) => `${r.title} ${r.state}`).sort() };
+  return { dir, store, b, make, asked, sessions, conversations, news, list, get, states: () => list().map((r) => `${r.title} ${r.state}`).sort() };
 }
 
 test('several work at once, the others wait in line, and each ends by itself', async (t) => {
@@ -312,4 +319,108 @@ test('one that a connector starts can be led by another agent than the chat', as
   b.start('look', 'by itself', 'copy', true);
   assert.deepEqual(asked, [false, true]);
   await tick(80);
+});
+
+test('a turn that failed ends the run with its failure', async (t) => {
+  const { b, sessions, get } = start(t);
+  b.start('look', 'one', 'project');
+  await tick(30);
+  sessions[0].end('You hit the limit', { kind: 'limit', resetsAt: 1798380000000 });
+  await tick(30);
+  assert.deepEqual([get('one').state, get('one').failure], ['failed', { kind: 'limit', resetsAt: 1798380000000 }]);
+});
+
+test('a turn the user stopped is suspended, and keeps no failure', async (t) => {
+  const { b, sessions, conversations, get } = start(t);
+  b.start('look', 'one', 'project');
+  await tick(30);
+  // The stopped turn still reports an error, which must not count.
+  sessions[0].interrupt = async () => sessions[0].end('Stopped', { kind: 'other' });
+  await conversations[0].interrupt();
+  await tick(30);
+  assert.deepEqual([get('one').state, get('one').failure], ['suspended', undefined]);
+});
+
+test('a wait for a usage limit is kept on the run', async (t) => {
+  const { b, sessions, get } = start(t);
+  b.start('look', 'one', 'project');
+  await tick(30);
+  sessions[0].emit('limitWait', 1798380000000);
+  await tick(30);
+  assert.deepEqual([get('one').state, get('one').limitUntil], ['working', 1798380000000]);
+});
+
+/** Starts a run whose first turn ends with `error`, and says what is spoken and what `assistantEnd` gets. */
+async function failTurn(t: TestContext, error: string, failure: Failure, isReply?: boolean) {
+  const env = start(t);
+  const spoken: string[] = [];
+  const ends: unknown[] = [];
+  env.b.start('look', 'one', 'project');
+  await tick(30);
+  const c = env.conversations[0];
+  (c as any).speakReply = (sentence: string) => spoken.push(sentence);
+  c.on('assistantEnd', (e?: string) => ends.push(e));
+  env.sessions[0].end(error, failure, isReply);
+  await tick(30);
+  return { ...env, spoken, ends };
+}
+
+test('a limit is spoken short, and the error is what the run keeps', async (t) => {
+  const { spoken, ends, get } = await failTurn(t, 'You hit the limit', { kind: 'limit' });
+  assert.deepEqual([spoken, ends], [['Sorry, the token limit is reached.'], ['You hit the limit']]);
+  assert.equal(get('one').problem, 'You hit the limit');
+});
+
+test('an API error that was the reply is spoken short, and not given to the panel twice', async (t) => {
+  const { spoken, ends, get } = await failTurn(t, 'Overloaded', { kind: 'server' }, true);
+  assert.deepEqual([spoken, ends], [['Sorry, something went wrong.'], [undefined]]);
+  assert.deepEqual([get('one').state, get('one').problem], ['failed', 'Overloaded']);
+});
+
+test('an error that was not the reply is spoken with its text', async (t) => {
+  const { spoken, ends } = await failTurn(t, 'Claude session ended', { kind: 'other' });
+  assert.deepEqual([spoken, ends], [['Sorry, something went wrong: Claude session ended.'], ['Claude session ended']]);
+});
+
+/** Starts a run whose lead chooses a workflow in a block, and ends its first turn with `end`. */
+async function chooses(t: TestContext, end: (s: any) => void) {
+  const env = start(t, 2, { tools: false, auto: true });
+  env.b.start('look', 'one', 'project');
+  await tick(30);
+  const s = env.sessions[0];
+  s.emit('text', '```antiphon-start\n{"workflow":"look"}\n```', true);
+  end(s);
+  await tick(30);
+  return { ...env, s };
+}
+
+test('a chosen workflow is passed on once the turn went well', async (t) => {
+  const { s } = await chooses(t, (s) => s.end());
+  assert.deepEqual(s.sent.map((m: any) => m.text), ['one', 'Use /look.']);
+});
+
+test('a failed turn whose error was the reply passes on no chosen workflow', async (t) => {
+  const { s, get } = await chooses(t, (s) => s.end('Overloaded', { kind: 'server' }, true));
+  assert.deepEqual(s.sent.map((m: any) => m.text), ['one']);
+  assert.equal(get('one').state, 'failed');
+});
+
+test('resuming a failed run drops its failure and its end time', async (t) => {
+  const { b, sessions, get } = start(t);
+  b.start('look', 'one', 'project');
+  await tick(30);
+  sessions[0].end('You hit the limit', { kind: 'limit' });
+  await tick(30);
+  assert.ok(get('one').ended);
+  const plain = ({ live: _l, thisProject: _t, ...r }: ListedRun): Run => r;
+  b.resume(plain(get('one')));
+  assert.deepEqual([get('one').failure, get('one').ended], [undefined, undefined]);
+});
+
+test('a run that cannot start fails as other, with its end time', async (t) => {
+  const { b, get } = start(t);
+  b.start('look', 'broken', 'copy');
+  await tick(80);
+  assert.deepEqual([get('broken').state, get('broken').failure], ['failed', { kind: 'other' }]);
+  assert.equal(typeof get('broken').ended, 'number');
 });
