@@ -1058,6 +1058,7 @@ test('review: two routers at once, as when a slow poll outlasted a heartbeat, ty
   const inbox: Message[] = ['/use 1', 'one', 'two', 'three'].map((text, i) => ({ id: String(i + 1), text, author: 'Kim', authorId: '13', trusted: true, url: '', at: '' }));
   const file = new LedgerFile(dir);
   let gate!: () => void;
+  // oxlint-disable-next-line eslint/no-unused-vars -- it is awaited below, only its value is not used
   const slow = new Promise<void>((r) => (gate = r));
   const make = (wait: boolean) =>
     new RemoteRouter(file, {

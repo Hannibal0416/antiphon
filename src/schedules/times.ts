@@ -64,7 +64,7 @@ export function dueNow(s: Pick<Schedule, 'when' | 'created'>, last: number | und
 export function describe(w: When): string {
   if (w.kind === 'hours') return w.every === 1 ? 'every hour' : `every ${w.every} hours`;
   if (w.kind === 'daily') return `every day at ${w.at}`;
-  const days = [...new Set(w.days)].sort();
+  const days = [...new Set(w.days)].sort((a, b) => a - b);
   if (days.length === 7) return `every day at ${w.at}`;
   if (days.join() === '1,2,3,4,5') return `Monday to Friday at ${w.at}`;
   return `on ${days.map((d) => DAY_NAMES[d]).join(', ')} at ${w.at}`;

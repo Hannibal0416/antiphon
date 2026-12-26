@@ -249,7 +249,7 @@ export class Helpers implements HelperTools {
   }
 
   async setPermissionMode(mode: PermissionSetting): Promise<void> {
-    await Promise.all(this.list.map((h) => h.task.status === 'running' && !h.readOnly && h.session.setPermissionMode(mode)));
+    await Promise.all(this.list.filter((h) => h.task.status === 'running' && !h.readOnly).map((h) => h.session.setPermissionMode(mode)));
   }
 
   private follow(h: Helper): void {
