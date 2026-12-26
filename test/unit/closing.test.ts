@@ -16,8 +16,21 @@ import { messengersHandlers } from '../../src/messengers/handlers';
 import type { HubContext } from '../../src/hub/context';
 
 const run = (more: Partial<ListedRun>): ListedRun => ({
-  id: '1a2b3c4d-0000', workflow: '/fix-bug', title: 'Fix the login', request: 'Fix the login', state: 'working', agent: 'claude', folder: '/work/antiphon', thisProject: true, at: 1,
-  steps: [], agents: [], started: 1, updated: 1, live: 'here', ...more,
+  id: '1a2b3c4d-0000',
+  workflow: '/fix-bug',
+  title: 'Fix the login',
+  request: 'Fix the login',
+  state: 'working',
+  agent: 'claude',
+  folder: '/work/antiphon',
+  thisProject: true,
+  at: 1,
+  steps: [],
+  agents: [],
+  started: 1,
+  updated: 1,
+  live: 'here',
+  ...more,
 });
 
 const PLACES: Record<MessengerId, AskPlace> = {
@@ -50,7 +63,10 @@ test('closing: only runs that work, wait or are in line in this window count', (
     run({ id: 'e', state: 'done', live: undefined }),
     run({ id: 'f', state: 'suspended', live: undefined }),
   ];
-  assert.deepEqual(runningHere(runs).map((r) => r.id), ['a', 'b', 'c']);
+  assert.deepEqual(
+    runningHere(runs).map((r) => r.id),
+    ['a', 'b', 'c'],
+  );
 });
 
 test('closing: the status bar shows how many run, and how many wait for you', () => {
@@ -74,7 +90,10 @@ test('closing: the status bar shows how many run, and how many wait for you', ()
 
 test('closing: with no chat app set up for the project or the workflow, nothing is posted', () => {
   const m = memory();
-  assert.deepEqual(closeNotices([run({})], (w) => placeFor(m, w)), []);
+  assert.deepEqual(
+    closeNotices([run({})], (w) => placeFor(m, w)),
+    [],
+  );
 });
 
 test('closing: one message for each chat, with the runs that ask there, in Slack, Discord and Telegram', () => {
@@ -91,9 +110,15 @@ test('closing: one message for each chat, with the runs that ask there, in Slack
     ],
     (w) => placeFor(m, w),
   );
-  assert.deepEqual(notices.map((n) => n.place.on), ['slack', 'discord', 'telegram']);
+  assert.deepEqual(
+    notices.map((n) => n.place.on),
+    ['slack', 'discord', 'telegram'],
+  );
   const [slack, discord, telegram] = notices.map((n) => n.text);
-  assert.match(slack, /^Antiphon stopped in the VS Code window of antiphon, as it was closed or reloaded\. These runs are suspended:\n• \[antiphon · \/fix-bug: Fix the login · aaaa0001\]\n• \[antiphon · \/spec: Export · aaaa0002\], which waited for your answer\n\nAnswers here no longer reach them\. Open the project in VS Code again and press Resume on the Runs page to go on\.$/);
+  assert.match(
+    slack,
+    /^Antiphon stopped in the VS Code window of antiphon, as it was closed or reloaded\. These runs are suspended:\n• \[antiphon · \/fix-bug: Fix the login · aaaa0001\]\n• \[antiphon · \/spec: Export · aaaa0002\], which waited for your answer\n\nAnswers here no longer reach them\. Open the project in VS Code again and press Resume on the Runs page to go on\.$/,
+  );
   assert.match(discord, /This run is suspended:\n• \[antiphon · \/review: Review it · bbbb0001\], which was in line\n\nOpen the project/);
   assert.match(telegram, /\/phone: Call · dddd0001/);
   assert.doesNotMatch(notices.map((n) => n.text).join('\n'), /Silent|eeee0001/);
@@ -183,7 +208,10 @@ test('closing: the chat apps are read while runs go on, so the close only posts'
   await notifier.prepare();
   assert.deepEqual(reads, ['telegram', 'slack']);
   assert.equal(await notifier.notify(200), 1);
-  assert.deepEqual(posted.map((p) => p.on), ['telegram']);
+  assert.deepEqual(
+    posted.map((p) => p.on),
+    ['telegram'],
+  );
   // After a while they are read again, as the user may have connected another account.
   clock += READY_MS;
   broken.delete('slack');
@@ -206,10 +234,16 @@ test('closing: on deactivate the runs are read before the chats stop them, and a
   assert.deepEqual(order, ['read the runs', 'stop the chats', 'posted']);
   // A notice that throws, or rejects, still lets the chats stop.
   const stopped: string[] = [];
-  await shutDown(() => {
-    throw new Error('broken');
-  }, () => stopped.push('a'));
-  await shutDown(() => Promise.reject(new Error('offline')), () => stopped.push('b'));
+  await shutDown(
+    () => {
+      throw new Error('broken');
+    },
+    () => stopped.push('a'),
+  );
+  await shutDown(
+    () => Promise.reject(new Error('offline')),
+    () => stopped.push('b'),
+  );
   await shutDown(undefined, () => stopped.push('c'));
   assert.deepEqual(stopped, ['a', 'b', 'c']);
   // A chat that fails to stop still waits for the posts, and the failure is not hidden.

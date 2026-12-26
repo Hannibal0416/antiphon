@@ -10,7 +10,10 @@ export interface Frontmatter {
 }
 
 export function parseFrontmatter(text: string): Frontmatter {
-  const lines = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').split('\n');
+  const lines = text
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n/g, '\n')
+    .split('\n');
   const end = lines[0]?.trim() === '---' ? lines.findIndex((l, i) => i > 0 && l.trim() === '---') : -1;
   if (end < 0) return { entries: [], body: lines.join('\n') };
   const entries: Frontmatter['entries'] = [];
@@ -21,7 +24,13 @@ export function parseFrontmatter(text: string): Frontmatter {
     else if (/^\s|^-\s/.test(line) && entries.at(-1)?.key) entries.at(-1)!.lines.push(line);
     else entries.push({ lines: [line] });
   }
-  return { entries, body: lines.slice(end + 1).join('\n').replace(/^\n+/, '') };
+  return {
+    entries,
+    body: lines
+      .slice(end + 1)
+      .join('\n')
+      .replace(/^\n+/, ''),
+  };
 }
 
 /** A setting as one string. Undefined if it isn't there. */
@@ -41,7 +50,9 @@ export function getList(f: Frontmatter, key: string): string[] | undefined {
   const items = lines.slice(1).filter((l) => /^\s*-\s/.test(l));
   if (items.length) return items.map((l) => unquote(l.replace(/^\s*-\s+/, '').trim())).filter(Boolean);
   const text = lines[0].slice(lines[0].indexOf(':') + 1) + lines.slice(1).join(' ');
-  return splitList(text.trim().replace(/^\[([\s\S]*)\]$/, '$1')).map(unquote).filter(Boolean);
+  return splitList(text.trim().replace(/^\[([\s\S]*)\]$/, '$1'))
+    .map(unquote)
+    .filter(Boolean);
 }
 
 /** Changes, adds or (with undefined) removes a setting. Setting the value it already has changes nothing. */
@@ -55,15 +66,7 @@ export function setList(f: Frontmatter, key: string, value: string[] | undefined
   const old = getList(f, key);
   if (JSON.stringify(value) === JSON.stringify(old)) return;
   const asLines = f.entries.some((e) => e.key === key && e.lines.slice(1).some((l) => /^\s*-\s/.test(l)));
-  put(
-    f,
-    key,
-    value === undefined
-      ? undefined
-      : asLines && value.length
-        ? [`${key}:`, ...value.map((v) => `  - ${quote(v)}`)]
-        : [`${key}: ${value.length ? value.join(', ') : '[]'}`],
-  );
+  put(f, key, value === undefined ? undefined : asLines && value.length ? [`${key}:`, ...value.map((v) => `  - ${quote(v)}`)] : [`${key}: ${value.length ? value.join(', ') : '[]'}`]);
 }
 
 export function formatFrontmatter(f: Frontmatter): string {

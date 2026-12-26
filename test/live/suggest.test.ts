@@ -31,7 +31,13 @@ function start(t: TestContext, o: { name: string; description: string; task: str
   c.team = () => teams.current;
   c.findTeam = (name) => teams.find(name);
   c.boardFolder = () => cwd;
-  c.workflowTools = new WorkflowHelper({ places: () => places, teams, choose: (f) => (teams.choose(f), c.teamSwitched()), useOnce: (workflow, request) => c.useOnce({ workflow, request }), saved: () => c.setupChanged() });
+  c.workflowTools = new WorkflowHelper({
+    places: () => places,
+    teams,
+    choose: (f) => (teams.choose(f), c.teamSwitched()),
+    useOnce: (workflow, request) => c.useOnce({ workflow, request }),
+    saved: () => c.setupChanged(),
+  });
   const log: string[] = [];
   const seen = { said: '', info: [] as string[], errors: [] as string[] };
   c.on('assistantText', (text: string) => (seen.said += text));
@@ -62,22 +68,47 @@ describe('workflows', { concurrency: true }, () => {
     const used = () => x.teams.current?.name !== 'spelling';
     await x.say('Compare the three most popular note-taking apps and make me an HTML report about them. I will want such comparisons every month.', used);
     if (!used()) await x.say('Yes, that is fine, save it like that and use it.', used);
-    assert.match(x.log.find((l) => !l.startsWith('ToolSearch'))!, /mcp__workflows__list/, 'looks before it starts anything');
+    assert.match(
+      x.log.find((l) => !l.startsWith('ToolSearch'))!,
+      /mcp__workflows__list/,
+      'looks before it starts anything',
+    );
     assert.ok(x.log.some((l) => l.startsWith('ASK')));
     assert.equal(listWorkflows(x.cwd, x.places.configDir, x.places.home).length, 2);
     assert.ok(used());
-    assert.ok(x.permissions.some((p) => /save the workflow/.test(p)), 'saving asks first');
+    assert.ok(
+      x.permissions.some((p) => /save the workflow/.test(p)),
+      'saving asks first',
+    );
   });
 
   test('a regular chat: a workflow that fits is suggested, and used after a yes', async (t) => {
-    const x = start(t, { name: 'compare', description: 'Compares products, checks every claim, and writes a report', task: 'Research the products, check every claim against its source, and write the report', active: false }, (ask) => ask.options[0].label);
+    const x = start(
+      t,
+      {
+        name: 'compare',
+        description: 'Compares products, checks every claim, and writes a report',
+        task: 'Research the products, check every claim against its source, and write the report',
+        active: false,
+      },
+      (ask) => ask.options[0].label,
+    );
     await x.say('Compare the three most popular note-taking apps for me and write a report on them, with every claim checked.', () => !!x.teams.current);
     assert.ok(x.log.some((l) => l.startsWith('mcp__workflows__list')));
     assert.equal(x.teams.current?.name, 'compare');
   });
 
   test('Auto: a workflow that fits is suggested, used after a yes, and Auto stays on', async (t) => {
-    const x = start(t, { name: 'compare', description: 'Compares products, checks every claim, and writes a report', task: 'Research the products, check every claim against its source, and write the report', active: 'auto' }, (ask) => ask.options[0].label);
+    const x = start(
+      t,
+      {
+        name: 'compare',
+        description: 'Compares products, checks every claim, and writes a report',
+        task: 'Research the products, check every claim against its source, and write the report',
+        active: 'auto',
+      },
+      (ask) => ask.options[0].label,
+    );
     // Said once the workflow was really found, unlike the tool call.
     const used = () => x.seen.info.some((l) => /^Auto: .* leads compare for this request/.test(l));
     await x.say('Compare the three most popular note-taking apps for me and write a report on them.', used);

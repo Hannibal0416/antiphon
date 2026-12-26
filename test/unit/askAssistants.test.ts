@@ -7,7 +7,10 @@ import { AssistantCalls, assistantsNote, type ChatAssistants } from '../../src/a
 import { stripEditorNotes } from '../../src/editor/editorContext';
 import { fakeConversation, tick } from '../helpers/conversation';
 
-const LIST = [{ name: 'keeper', description: 'Remembers\nthings' }, { name: 'status', description: '' }];
+const LIST = [
+  { name: 'keeper', description: 'Remembers\nthings' },
+  { name: 'status', description: '' },
+];
 
 /** Assistants that answer when the test says so. */
 function assistants(list = LIST) {
@@ -67,7 +70,11 @@ test('what the agent is told fits how it can ask, and is not shown to the user',
   const other = assistantsNote(LIST);
   assert.doesNotMatch(other, /mcp__/);
   const questions: unknown[] = [];
-  const blocks = new StartBlocks(() => assert.fail('no agent'), () => assert.fail('no workflow'), (q) => questions.push(q));
+  const blocks = new StartBlocks(
+    () => assert.fail('no agent'),
+    () => assert.fail('no workflow'),
+    (q) => questions.push(q),
+  );
   const example = /```antiphon-start\n[\s\S]*?\n```/.exec(other)![0];
   const shown = [...`I ask keeper.\n${example}`].map((c) => blocks.push(c)).join('') + blocks.end();
   assert.deepEqual([shown.trim(), questions], ['I ask keeper.', [{ assistant: 'keeper', question: '<the question>' }]]);
@@ -94,8 +101,17 @@ test('the agent hears about assistants once, and again when they change', async 
 async function withCopilot() {
   const { conversation: c, info } = fakeConversation();
   const session: any = Object.assign(new EventEmitter(), {
-    busy: false, used: true, sessionId: 's', sent: [] as [string, string | undefined][],
-    start: async () => {}, close() {}, closeAndWait: async () => {}, interrupt: async () => {}, contextUsage: async () => ({}), supportedModels: async () => [], supportedCommands: async () => [],
+    busy: false,
+    used: true,
+    sessionId: 's',
+    sent: [] as [string, string | undefined][],
+    start: async () => {},
+    close() {},
+    closeAndWait: async () => {},
+    interrupt: async () => {},
+    contextUsage: async () => ({}),
+    supportedModels: async () => [],
+    supportedCommands: async () => [],
     send: (text: string, context?: string) => ((session.busy = true), session.sent.push([text, context])),
   });
   c.useAgent('copilot');

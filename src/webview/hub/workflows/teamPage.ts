@@ -126,7 +126,14 @@ function control(k: TeamKey, value: unknown, set: (value: unknown) => void): HTM
     const area = make('textarea', '');
     area.rows = 2;
     area.value = Array.isArray(value) ? value.join('\n') : String(value);
-    area.addEventListener('change', () => set(area.value.split('\n').map((l) => l.trim()).filter(Boolean)));
+    area.addEventListener('change', () =>
+      set(
+        area.value
+          .split('\n')
+          .map((l) => l.trim())
+          .filter(Boolean),
+      ),
+    );
     return area;
   }
   const input = make('input', '');

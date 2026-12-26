@@ -10,8 +10,7 @@ after(() => fs.rmSync(dir, { recursive: true }));
 fs.writeFileSync(path.join(dir, 'a.txt'), 'a\r\nb\r\na\r\n');
 fs.writeFileSync(path.join(dir, 'binary'), Buffer.from([255, 254, 0, 1]));
 
-const edit = (old_string: string, new_string: string, replace_all?: boolean) =>
-  propose('Edit', { file_path: 'a.txt', old_string, new_string, replace_all }, dir);
+const edit = (old_string: string, new_string: string, replace_all?: boolean) => propose('Edit', { file_path: 'a.txt', old_string, new_string, replace_all }, dir);
 
 test('works out what an edit would do', () => {
   assert.equal(edit('b', '$&x')?.proposed, 'a\n$&x\na\n');

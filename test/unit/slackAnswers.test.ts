@@ -17,13 +17,34 @@ import { tick } from '../helpers/conversation';
 import { openHub } from '../helpers/hub';
 
 const SETTINGS = { kind: 'slack' as const, channel: 'C0123456', name: 'help', word: '', every: 5 };
-const message = (n: number, more: Partial<Item> = {}): Item => ({ kind: 'slack', key: `C0123456 ${n}.1`, thread: `${n}.1`, what: 'message in #help', url: 'https://acme.slack.com/x', title: `Q${n}`, text: `Question ${n}`, author: 'kim', trusted: true, at: '2026-01-01T00:00:00Z', ...more });
+const message = (n: number, more: Partial<Item> = {}): Item => ({
+  kind: 'slack',
+  key: `C0123456 ${n}.1`,
+  thread: `${n}.1`,
+  what: 'message in #help',
+  url: 'https://acme.slack.com/x',
+  title: `Q${n}`,
+  text: `Question ${n}`,
+  author: 'kim',
+  trusted: true,
+  at: '2026-01-01T00:00:00Z',
+  ...more,
+});
 
 function start(t: TestContext) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'answers-'));
   t.after(() => fs.rmSync(dir, { recursive: true }));
   const s = {
-    now: Date.parse('2026-01-01T00:00:00Z'), items: [] as Item[], asked: [] as Ask[], questions: [] as string[], posts: [] as string[], aloud: [] as boolean[], learned: [] as string[], news: 0, runs: [] as Run[], assistants: ['scout'],
+    now: Date.parse('2026-01-01T00:00:00Z'),
+    items: [] as Item[],
+    asked: [] as Ask[],
+    questions: [] as string[],
+    posts: [] as string[],
+    aloud: [] as boolean[],
+    learned: [] as string[],
+    news: 0,
+    runs: [] as Run[],
+    assistants: ['scout'],
     answer: async (): Promise<Answer> => ({ text: 'It is in a.ts.', remember: ['Kim owns billing', 'Two'] }),
     post: async () => {},
   };
@@ -40,7 +61,14 @@ function start(t: TestContext) {
       s.posts.push(`${placeOf(item).message} ${text}`);
       await s.post();
     },
-    start: async () => {}, canCopy: async () => false, started: () => {}, runs: () => s.runs, repo: async () => '', changed: () => {}, news: (n) => (s.news += n), now: () => s.now,
+    start: async () => {},
+    canCopy: async () => false,
+    started: () => {},
+    runs: () => s.runs,
+    repo: async () => '',
+    changed: () => {},
+    news: (n) => (s.news += n),
+    now: () => s.now,
   });
   const event = async (title: string) => (await inbox.list()).events.find((e) => e.title === title)!;
   return { s, inbox, event };
@@ -63,7 +91,10 @@ test('an assistant answers, and nothing is posted or remembered before the user 
 
   // Two clicks post once, and only what was left ticked is kept.
   const sent = await Promise.allSettled([inbox.reply(e.id, 'It is in b.ts.', ['Two', 'made up']), inbox.reply(e.id, 'again', [])]);
-  assert.deepEqual(sent.map((x) => x.status), ['fulfilled', 'rejected']);
+  assert.deepEqual(
+    sent.map((x) => x.status),
+    ['fulfilled', 'rejected'],
+  );
   assert.deepEqual([s.posts, s.learned], [['1.1 It is in b.ts.'], ['scout: Two']]);
   const after = await event('Q1');
   assert.deepEqual([after.state, after.reply!.text, !!after.reply!.sent], ['replied', 'It is in b.ts.', true]);
@@ -86,9 +117,24 @@ test('a voice message goes to the assistant as text, and one that was not unders
 });
 
 test('the Inbox: a voice message is answered with a voice, unless the user wants only text', async (t) => {
-  const event: ListedEvent = { ...message(1, { kind: 'telegram', what: 'voice message in Kim, only with the bot', spoken: true }), id: 'e1', connector: 'c', received: 1, attempts: 0, state: 'answer', reply: { text: 'Draft', by: 'scout' } };
+  const event: ListedEvent = {
+    ...message(1, { kind: 'telegram', what: 'voice message in Kim, only with the bot', spoken: true }),
+    id: 'e1',
+    connector: 'c',
+    received: 1,
+    attempts: 0,
+    state: 'answer',
+    reply: { text: 'Draft', by: 'scout' },
+  };
   const typed: ListedEvent = { ...event, id: 'e2', title: 'Typed', what: 'message in Kim, only with the bot', spoken: undefined };
-  const view: InboxView = { connectors: [{ ...SETTINGS, kind: 'telegram', assistant: 'scout', id: 'c', active: true, from: '' }], events: [event, typed], workflows: [], assistants: ['scout'], repo: '', connected: { telegram: '@my_bot' } };
+  const view: InboxView = {
+    connectors: [{ ...SETTINGS, kind: 'telegram', assistant: 'scout', id: 'c', active: true, from: '' }],
+    events: [event, typed],
+    workflows: [],
+    assistants: ['scout'],
+    repo: '',
+    connected: { telegram: '@my_bot' },
+  };
   const p = await openHub('inbox', { 'runs.places': () => ({ copy: true, last: 'copy' }), 'inbox.list': () => view, 'inbox.reply': () => {}, 'hub.confirm': () => true });
   t.after(() => {
     assert.deepEqual(p.errors, []);
@@ -126,7 +172,9 @@ test('people from outside are answered too if the user allows that, but no apps'
 test('an answer that could not be posted waits, with the reason', async (t) => {
   const { s, inbox, event } = start(t);
   s.items = [message(1)];
-  s.post = async () => { throw new Error('may not write'); };
+  s.post = async () => {
+    throw new Error('may not write');
+  };
   inbox.save({ settings: { ...SETTINGS, assistant: 'scout' } });
   await tick(20);
   const { id } = await event('Q1');
@@ -188,7 +236,10 @@ test('Slack gets the exact text in the thread, once, and calls nobody', async ()
     return new Response(JSON.stringify(answers[method]));
   }) as typeof fetch;
   await new Slack('xoxb-1', get).reply('C1', '1.1', 'Hi <!channel> & <@U1>');
-  assert.deepEqual(asked.at(-1), { method: 'chat.postMessage', body: { channel: 'C1', thread_ts: '1.1', text: 'Hi &lt;!channel&gt; &amp; &lt;@U1&gt;', unfurl_links: 'false', unfurl_media: 'false' } });
+  assert.deepEqual(asked.at(-1), {
+    method: 'chat.postMessage',
+    body: { channel: 'C1', thread_ts: '1.1', text: 'Hi &lt;!channel&gt; &amp; &lt;@U1&gt;', unfurl_links: 'false', unfurl_media: 'false' },
+  });
   answers['chat.postMessage'] = { ok: false, error: 'missing_scope' };
   await assert.rejects(new Slack('xoxb-1', get).reply('C1', '1.1', 'x'), /add chat:write .* Reinstall/);
   // It may have arrived, so it isn't tried in another way.
@@ -200,9 +251,18 @@ test('Slack gets the exact text in the thread, once, and calls nobody', async ()
   assert.deepEqual([asked.filter((a) => a.method === 'chat.postMessage').length, curls], [1, 0]);
   // Where only curl gets through, the post goes that way, also once.
   const ways: string[] = [];
-  const onlyCurl = reachFetch('Slack', isSlackPost, () => {}, { fetch: (async () => { throw new Error('no'); }) as any, curl: async (url) => (ways.push(url), new Response('{"ok":true}')), waitMs: 50 });
+  const onlyCurl = reachFetch('Slack', isSlackPost, () => {}, {
+    fetch: (async () => {
+      throw new Error('no');
+    }) as any,
+    curl: async (url) => (ways.push(url), new Response('{"ok":true}')),
+    waitMs: 50,
+  });
   await new Slack('xoxb-1', onlyCurl).reply('C1', '1.1', 'x');
-  assert.deepEqual(ways.map((u) => u.split('/').at(-1)), ['auth.test', 'chat.postMessage']);
+  assert.deepEqual(
+    ways.map((u) => u.split('/').at(-1)),
+    ['auth.test', 'chat.postMessage'],
+  );
   assert.deepEqual(placeOf(message(7, { thread: undefined })), { channel: 'C0123456', message: '7.1' }, 'also for what came in before');
 });
 
@@ -210,10 +270,24 @@ test('the Inbox: an answer is edited, shown once more and then sent', async (t) 
   const base = { ...message(1), id: 'e1', connector: 'c', received: 1, attempts: 0 };
   const event: ListedEvent = { ...base, state: 'answer', reply: { text: 'Draft', by: 'scout', remember: ['One', 'Two'] } };
   const done: ListedEvent = { ...base, id: 'e2', title: 'Done', state: 'started', run: { id: 'r', state: 'done' } };
-  const view: InboxView = { connectors: [{ ...SETTINGS, assistant: 'scout', id: 'c', active: true, from: '' }], events: [event, done], workflows: ['fix-bug'], assistants: ['scout'], repo: '', connected: { slack: 'Acme' } };
+  const view: InboxView = {
+    connectors: [{ ...SETTINGS, assistant: 'scout', id: 'c', active: true, from: '' }],
+    events: [event, done],
+    workflows: ['fix-bug'],
+    assistants: ['scout'],
+    repo: '',
+    connected: { slack: 'Acme' },
+  };
   let sure = false;
   const nothing = () => {};
-  const p = await openHub('inbox', { 'runs.places': () => ({ copy: true, last: 'copy' }), 'inbox.list': () => view, 'inbox.reply': nothing, 'inbox.draft': nothing, 'inbox.noReply': nothing, 'hub.confirm': () => sure });
+  const p = await openHub('inbox', {
+    'runs.places': () => ({ copy: true, last: 'copy' }),
+    'inbox.list': () => view,
+    'inbox.reply': nothing,
+    'inbox.draft': nothing,
+    'inbox.noReply': nothing,
+    'hub.confirm': () => sure,
+  });
   t.after(() => {
     assert.deepEqual(p.errors, []);
     p.close();

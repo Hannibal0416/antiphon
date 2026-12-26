@@ -10,7 +10,11 @@ import { MANIFEST, readPackage, type Package } from './package';
  */
 const FOLDER = path.join(__dirname, '..', 'ready-made', 'workflows');
 
-const idsIn = (dir: string) => fs.readdirSync(dir).filter((id) => fs.existsSync(path.join(dir, id, MANIFEST))).sort();
+const idsIn = (dir: string) =>
+  fs
+    .readdirSync(dir)
+    .filter((id) => fs.existsSync(path.join(dir, id, MANIFEST)))
+    .sort();
 
 export function listReady(dir = FOLDER): ReadyWorkflow[] {
   return idsIn(dir).map((id) => {

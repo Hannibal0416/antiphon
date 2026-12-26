@@ -46,7 +46,10 @@ test('another file than expected is not used, and without internet it says so; t
   const { cache, from } = setup(t);
   await assert.rejects(sdkFile({ ...from, download: async () => Buffer.from('bad') }), /not the file that was expected/);
   assert.ok(!fs.existsSync(cache));
-  await assert.rejects(sdkFile({ ...from, download: async () => Promise.reject(new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND') })) }), /from npm: getaddrinfo ENOTFOUND.*internet connection/);
+  await assert.rejects(
+    sdkFile({ ...from, download: async () => Promise.reject(new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND') })) }),
+    /from npm: getaddrinfo ENOTFOUND.*internet connection/,
+  );
   await sdkFile(from);
 });
 

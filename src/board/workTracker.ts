@@ -498,7 +498,11 @@ export class WorkTracker implements BoardTools {
     const state = change.state ?? before.state;
     const ended = state === 'done' || state === 'aborted' || state === 'failed' ? (before.ended ?? now) : undefined;
     const run: Run = {
-      ...before, ...change, updated: now, ended, session: this.host.lead?.().session ?? before.session,
+      ...before,
+      ...change,
+      updated: now,
+      ended,
+      session: this.host.lead?.().session ?? before.session,
       // A failure and a wait for a limit mean something only in their own states.
       failure: state === 'failed' ? (change.failure ?? before.failure) : undefined,
       limitUntil: state === 'working' || state === 'waiting' ? (change.limitUntil ?? before.limitUntil) : undefined,
@@ -532,15 +536,17 @@ export class WorkTracker implements BoardTools {
     const over = run.state !== 'waiting' && !(run.state === 'done' && this.busy);
     if (over) this.before = undefined;
     const folder = run.cwd ?? run.folder;
-    this.comparing = this.comparing.then(async () => {
-      const since = await before.since;
-      const found = since && (await host.changes!.since(folder, since));
-      if (!found) return;
-      const now = this.job?.run.id === run.id ? this.job.run : undefined;
-      const change = { files: mergeFiles(folder, (now ?? run).files, found), allFiles: true, ...(over && { since: undefined }) };
-      if (now) this.put(change);
-      else host.late?.(run.id, change);
-    }).catch(() => {}); // the edit tools have said what they changed
+    this.comparing = this.comparing
+      .then(async () => {
+        const since = await before.since;
+        const found = since && (await host.changes!.since(folder, since));
+        if (!found) return;
+        const now = this.job?.run.id === run.id ? this.job.run : undefined;
+        const change = { files: mergeFiles(folder, (now ?? run).files, found), allFiles: true, ...(over && { since: undefined }) };
+        if (now) this.put(change);
+        else host.late?.(run.id, change);
+      })
+      .catch(() => {}); // the edit tools have said what they changed
   }
 
   /** The user may have deleted the card or broken the file. The work goes on without the board. */
@@ -561,12 +567,27 @@ export class WorkTracker implements BoardTools {
 }
 
 const workOf = ({ workflow, steps, at, state, plan, summary, files }: Run): Work => ({
-  workflow, steps: steps.map((s) => s.title), at, state: ON_CARD[state].state, plan, summary,
-  files: files?.filter((f) => !f.gone).slice(0, MAX_ON_CARD).map(({ path: name, made }) => ({ path: name, made })),
+  workflow,
+  steps: steps.map((s) => s.title),
+  at,
+  state: ON_CARD[state].state,
+  plan,
+  summary,
+  files: files
+    ?.filter((f) => !f.gone)
+    .slice(0, MAX_ON_CARD)
+    .map(({ path: name, made }) => ({ path: name, made })),
 });
 
 const agentOf = (t: TaskInfo): RunAgent => ({
-  id: t.id, name: t.agentType ?? '', by: t.by, title: t.title, status: t.status, started: t.startedAt, ended: t.endedAt, report: t.report && cut(t.report),
+  id: t.id,
+  name: t.agentType ?? '',
+  by: t.by,
+  title: t.title,
+  status: t.status,
+  started: t.startedAt,
+  ended: t.endedAt,
+  report: t.report && cut(t.report),
   ...(t.tokens !== undefined && { tokens: t.tokens }),
 });
 
@@ -605,14 +626,17 @@ function stepOf(t: TaskInfo, steps: RunStep[], at: number, running: TaskInfo[]):
 
 const GO_ON = new Set('yes yeah yep ok okay sure please go ahead on do it that looks sounds good great fine perfect continue proceed start the plan is approved let s'.split(' '));
 /** Nothing but agreement: "Okay, go ahead." */
-const saysGoOn = (text: string) =>
-  /^(?:好|好的|可以|行|开始|开始吧|继续)[。！!.]?$/.test(text.trim()) || (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? ['']).every((w) => GO_ON.has(w));
+const saysGoOn = (text: string) => /^(?:好|好的|可以|行|开始|开始吧|继续)[。！!.]?$/.test(text.trim()) || (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? ['']).every((w) => GO_ON.has(w));
 
 /** Copilot has an `explore` where Claude Code has an `Explore`. */
 const short = (agent: string) => agent.split(':').at(-1)!.toLowerCase();
 
 export function titleOf(text: string): string {
-  const line = text.replace(/^\/\S+\s+/, '').replace(/\s+/g, ' ').trim() || 'Untitled';
+  const line =
+    text
+      .replace(/^\/\S+\s+/, '')
+      .replace(/\s+/g, ' ')
+      .trim() || 'Untitled';
   return line.length <= 80 ? line : `${line.slice(0, 80).replace(/\s+\S*$/, '')}…`;
 }
 

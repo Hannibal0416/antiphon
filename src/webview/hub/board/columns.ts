@@ -58,7 +58,10 @@ export function putBack(cards: Card[], before: Card[], id: string): Card[] {
   const at = before.findIndex((c) => c.id === id);
   if (at < 0) return cards;
   const rest = cards.filter((c) => c.id !== id);
-  const above = before.slice(0, at).reverse().find((b) => rest.some((c) => c.id === b.id));
+  const above = before
+    .slice(0, at)
+    .reverse()
+    .find((b) => rest.some((c) => c.id === b.id));
   rest.splice(above ? rest.findIndex((c) => c.id === above.id) + 1 : 0, 0, before[at]);
   return rest;
 }

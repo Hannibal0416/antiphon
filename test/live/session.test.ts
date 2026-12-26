@@ -69,7 +69,10 @@ describe('Claude Code', { concurrency: true }, () => {
     });
     await say(`Read ${file}, change two to 2 with Edit, then use Write to create ${cwd}/new.txt containing: hi`);
     assert.equal(fs.readFileSync(file, 'utf8'), 'one\nTWO\n');
-    assert.deepEqual(seen.edited.map((e) => e[1]), ['one\ntwo\n', null]);
+    assert.deepEqual(
+      seen.edited.map((e) => e[1]),
+      ['one\ntwo\n', null],
+    );
     assert.equal(seen.results.filter((r) => r.diff).length, 2);
   });
 
@@ -108,16 +111,19 @@ describe('Claude Code', { concurrency: true }, () => {
     const cwd = project(t);
     const member = (task: string) => ({ agent: 'general-purpose', model: '', effort: '' as const, task });
     const step = (id: string, title: string, members: ReturnType<typeof member>[]) => ({ id, kind: 'agents' as const, title, instructions: '', members });
-    const { file } = saveWorkflow({ cwd, configDir: cwd }, {
-      source: 'project',
-      workflow: {
-        name: 'words',
-        description: 'Finds words and checks them',
-        track: false,
-        lead: { agent: '', instructions: 'Tell the agents to answer at once, without using tools.' },
-        steps: [step('a', 'Find', [member('Name an animal'), member('Name a fruit')]), step('b', 'Check', [member('Check the spelling')])],
+    const { file } = saveWorkflow(
+      { cwd, configDir: cwd },
+      {
+        source: 'project',
+        workflow: {
+          name: 'words',
+          description: 'Finds words and checks them',
+          track: false,
+          lead: { agent: '', instructions: 'Tell the agents to answer at once, without using tools.' },
+          steps: [step('a', 'Find', [member('Name an animal'), member('Name a fruit')]), step('b', 'Check', [member('Check the spelling')])],
+        },
       },
-    });
+    );
     const choice = new TeamChoice({ cwd: () => cwd, configDir: () => cwd, recall: () => file, remember: () => {} });
     const { session, seen, say } = await liveSession(t, { cwd });
     await say('Find me two words.', teamNote(choice.current!.brief));

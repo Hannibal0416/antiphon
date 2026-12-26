@@ -7,7 +7,13 @@ import { call } from './rpc';
 import { head, Split } from './split';
 
 type Cell = NonNullable<CopyRow['to'][AgentId]>;
-const KINDS: [CopyRow['kind'], string][] = [['agent', 'Sub-agents'], ['skill', 'Skills'], ['command', 'Commands'], ['workflow', 'Workflows'], ['hook', 'Hooks']];
+const KINDS: [CopyRow['kind'], string][] = [
+  ['agent', 'Sub-agents'],
+  ['skill', 'Skills'],
+  ['command', 'Commands'],
+  ['workflow', 'Workflows'],
+  ['hook', 'Hooks'],
+];
 
 /** The entry with the buttons for all of them. */
 const ALL = 'all';
@@ -79,14 +85,22 @@ function everything(): HTMLElement[] {
   for (const id of to) {
     // A hook runs commands without asking, so each one is copied by itself.
     const open = rows.filter((r) => r.kind !== 'hook' && ['missing', 'old'].includes(r.to[id]?.state ?? ''));
-    const b = button(open.length ? `${id === 'claude' ? 'Link' : 'Copy'} all to ${HELPER_AGENTS[id]} (${open.length})` : `${HELPER_AGENTS[id]} has everything it can get`, '', () => void copyAll(id, open));
+    const b = button(
+      open.length ? `${id === 'claude' ? 'Link' : 'Copy'} all to ${HELPER_AGENTS[id]} (${open.length})` : `${HELPER_AGENTS[id]} has everything it can get`,
+      '',
+      () => void copyAll(id, open),
+    );
     b.disabled = !open.length;
     bar.append(b);
   }
   return [
     head('Everything', 'What you make here goes by itself to the agents you are signed in to.', []),
     bar,
-    make('p', 'hint', 'It is kept in .agents, which belongs to no coding agent: Claude gets a link, others a copy in their format if they need one. Only what was there before, or is kept in .claude, has to be added here.'),
+    make(
+      'p',
+      'hint',
+      'It is kept in .agents, which belongs to no coding agent: Claude gets a link, others a copy in their format if they need one. Only what was there before, or is kept in .claude, has to be added here.',
+    ),
   ];
 }
 
@@ -131,7 +145,11 @@ function cell(r: CopyRow, id: AgentId, c: Cell): HTMLElement {
 
 async function copyAll(id: AgentId, rows: CopyRow[]): Promise<void> {
   const folders = [...new Set(rows.map((r) => r.to[id]!.path!.replace(/[/\\][^/\\]+$/, '')))];
-  const question = { message: `${id === 'claude' ? 'Link' : 'Copy'} ${rows.length === 1 ? 'one item' : `${rows.length} items`} to ${HELPER_AGENTS[id]}?`, detail: `They go to:\n${folders.join('\n')}\n\nHooks are not included: copy them one by one.`, action: id === 'claude' ? 'Link' : 'Copy' };
+  const question = {
+    message: `${id === 'claude' ? 'Link' : 'Copy'} ${rows.length === 1 ? 'one item' : `${rows.length} items`} to ${HELPER_AGENTS[id]}?`,
+    detail: `They go to:\n${folders.join('\n')}\n\nHooks are not included: copy them one by one.`,
+    action: id === 'claude' ? 'Link' : 'Copy',
+  };
   if (!(await attempt("Couldn't ask", () => call('hub.confirm', question)))) return;
   await copy(rows.map((r) => ({ kind: r.kind, key: r.key, name: r.name, source: r.source, to: id })));
 }

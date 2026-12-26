@@ -47,7 +47,8 @@ const split = new Split({
 export const assistantsPage: Page = {
   id: 'assistants',
   title: 'Assistants',
-  about: 'An assistant knows a part of the project and answers questions about it: yours here or in the chat, and those of others in a Slack, Discord or Telegram channel. It keeps notes from one question to the next.',
+  about:
+    'An assistant knows a part of the project and answers questions about it: yours here or in the chat, and those of others in a Slack, Discord or Telegram channel. It keeps notes from one question to the next.',
   add: { label: 'New assistant', run: () => showNew() },
   actions: [{ key: 'import', label: 'Import…', run: () => void readPackage() }],
   open(el) {
@@ -65,7 +66,10 @@ export const assistantsPage: Page = {
 async function load(): Promise<void> {
   try {
     // They say who answers where. Without them the rest still works.
-    const inbox = call('inbox.list').then((view) => view.connectors, () => []);
+    const inbox = call('inbox.list').then(
+      (view) => view.connectors,
+      () => [],
+    );
     const [mine, found, offered] = await Promise.all([call('assistants.list'), inbox, call('assistants.ready'), loadSignedIn()]);
     [all, connectors] = [mine, found];
     ready = offered.filter((r) => !mine.some((a) => a.name === r.name));
@@ -101,7 +105,15 @@ function readyMade(a: PackedAssistant): HTMLElement[] {
     await load();
     if (ok) split.open(a.name);
   };
-  return [head(a.name, a.description, [keyed(button('Add', '', () => void add()), `add.${a.name}`)]), el];
+  return [
+    head(a.name, a.description, [
+      keyed(
+        button('Add', '', () => void add()),
+        `add.${a.name}`,
+      ),
+    ]),
+    el,
+  ];
 }
 
 function showNew(from?: typeof importing): void {
@@ -111,7 +123,14 @@ function showNew(from?: typeof importing): void {
 
 function newAssistant(): HTMLElement[] {
   if (!open.has('')) open.set('', opened('edit', EMPTY));
-  return [head('New assistant', 'It only looks and changes nothing, and nothing is posted in a channel before you send it.' + (ready.length ? ' You can also start with a ready-made one from the list.' : ''), []), formOf(open.get('')!)];
+  return [
+    head(
+      'New assistant',
+      'It only looks and changes nothing, and nothing is posted in a channel before you send it.' + (ready.length ? ' You can also start with a ready-made one from the list.' : ''),
+      [],
+    ),
+    formOf(open.get('')!),
+  ];
 }
 
 async function readPackage(): Promise<void> {
@@ -125,7 +144,11 @@ function importOf(i: NonNullable<typeof importing>): HTMLElement[] {
   const el = make('div', 'assistantForm');
   const runs = v.agent ? nameOf(v.agent, v.model) + (signedInAgents().includes(v.agent) ? '' : ' (not signed in, so choose another one under Edit)') : 'The agent you talk to';
   el.append(
-    field('Name', textInput('import.name', i.name, 'billing-expert', (name) => (i.name = name)), 'Small letters, digits and hyphens.'),
+    field(
+      'Name',
+      textInput('import.name', i.name, 'billing-expert', (name) => (i.name = name)),
+      'Small letters, digits and hyphens.',
+    ),
     make('p', '', `Runs with: ${runs}`),
     ...(v.seesRuns ? [make('p', '', SEES)] : []),
     ...(v.managesRuns ? [make('p', '', MANAGES)] : []),
@@ -140,7 +163,13 @@ function importOf(i: NonNullable<typeof importing>): HTMLElement[] {
     );
   }
   const bar = make('div', 'toolbar');
-  bar.append(keyed(button('Import', '', () => void bringIn(i)), 'import.run'), button('Cancel', 'secondary', () => ((importing = undefined), split.open(all![0]?.name ?? NEW))));
+  bar.append(
+    keyed(
+      button('Import', '', () => void bringIn(i)),
+      'import.run',
+    ),
+    button('Cancel', 'secondary', () => ((importing = undefined), split.open(all![0]?.name ?? NEW))),
+  );
   el.append(make('p', 'hint', 'Someone else may have written this, so read it before you import it. It is saved in this project. Its channels are not included.'), bar);
   return [head('Import an assistant', v.description || 'It has no description.', []), el];
 }
@@ -174,10 +203,18 @@ function assistant(a: Assistant): HTMLElement[] {
   const o = open.get(a.name)!;
   const el = make('div', 'assistant');
   const notes = a.memory.split('\n').filter((l) => l.trim()).length;
-  const about = [a.agent ? [HELPER_AGENTS[a.agent], a.model].filter(Boolean).join(' · ') : 'The agent you talk to', notes === 1 ? '1 note' : `${notes} notes`, ...(a.managesRuns ? ['manages the runs'] : a.seesRuns ? ['sees the runs'] : []), ...channelsOf(a).map((c) => `answers in ${channelName(c.kind, c.name)} on ${MESSENGERS[c.kind]}${c.active ? '' : ' (inactive)'}`)];
+  const about = [
+    a.agent ? [HELPER_AGENTS[a.agent], a.model].filter(Boolean).join(' · ') : 'The agent you talk to',
+    notes === 1 ? '1 note' : `${notes} notes`,
+    ...(a.managesRuns ? ['manages the runs'] : a.seesRuns ? ['sees the runs'] : []),
+    ...channelsOf(a).map((c) => `answers in ${channelName(c.kind, c.name)} on ${MESSENGERS[c.kind]}${c.active ? '' : ' (inactive)'}`),
+  ];
   const bar = make('div', 'parts');
   const part = (label: string, which: Part) => {
-    const b = keyed(button(label, 'part', () => redraw(() => o.part !== which && open.set(a.name, opened(which, a)))), `${which}.${a.name}`);
+    const b = keyed(
+      button(label, 'part', () => redraw(() => o.part !== which && open.set(a.name, opened(which, a)))),
+      `${which}.${a.name}`,
+    );
     b.setAttribute('aria-pressed', String(o.part === which));
     // Something is on its way.
     b.disabled = o.asking && o.part !== which;
@@ -185,7 +222,21 @@ function assistant(a: Assistant): HTMLElement[] {
   };
   bar.append(part('Ask', 'ask'), part('Memory', 'memory'), part('Edit', 'edit'));
   el.append(
-    head(a.name, [a.description, about.join(' · ')].filter(Boolean).join(' — '), [], [keyed(button('Export…', 'secondary', () => void attempt('Could not export it', () => call('assistants.export', { name: a.name }))), `export.${a.name}`), keyed(button('Delete…', 'secondary', () => void remove(a)), `delete.${a.name}`)]),
+    head(
+      a.name,
+      [a.description, about.join(' · ')].filter(Boolean).join(' — '),
+      [],
+      [
+        keyed(
+          button('Export…', 'secondary', () => void attempt('Could not export it', () => call('assistants.export', { name: a.name }))),
+          `export.${a.name}`,
+        ),
+        keyed(
+          button('Delete…', 'secondary', () => void remove(a)),
+          `delete.${a.name}`,
+        ),
+      ],
+    ),
     bar,
     ...(o.part === 'ask' ? askOf(a, o) : o.part === 'memory' ? memoryOf(a, o) : [formOf(o, a)]),
   );
@@ -195,7 +246,10 @@ function assistant(a: Assistant): HTMLElement[] {
 function askOf(a: Assistant, o: Open): HTMLElement[] {
   const box = textArea(`question.${a.name}`, o.question, `Ask ${a.name} something about the project`, 3, (v) => (o.question = v));
   box.setAttribute('aria-label', 'Question');
-  const send = keyed(button(o.asking ? 'Looking…' : 'Ask', '', () => void ask(a, o)), `send.${a.name}`);
+  const send = keyed(
+    button(o.asking ? 'Looking…' : 'Ask', '', () => void ask(a, o)),
+    `send.${a.name}`,
+  );
   send.disabled = o.asking;
   const bar = make('div', 'toolbar');
   bar.append(send);
@@ -228,7 +282,10 @@ function memoryOf(a: Assistant, o: Open): HTMLElement[] {
   box.setAttribute('aria-label', 'Memory');
   const bar = make('div', 'toolbar');
   bar.append(
-    keyed(button('Save', '', () => void done(a.name, 'Could not save its memory', () => call('assistants.saveMemory', { name: a.name, memory: o.memory, before: o.before }))), `saveNotes.${a.name}`),
+    keyed(
+      button('Save', '', () => void done(a.name, 'Could not save its memory', () => call('assistants.saveMemory', { name: a.name, memory: o.memory, before: o.before }))),
+      `saveNotes.${a.name}`,
+    ),
     button('Undo changes', 'secondary', () => redraw(() => open.set(a.name, opened('memory', a)))),
   );
   return [box, make('p', 'hint', 'It reads this before each question, and only the newest part if it gets very long. Delete what is wrong or outdated.'), bar];
@@ -239,11 +296,21 @@ function formOf(o: Open, a?: Assistant): HTMLElement {
   const id = a?.name ?? '';
   const el = make('div', 'assistantForm');
   const ids = [...new Set([...signedInAgents(), ...(s.agent ? [s.agent] : [])])];
-  const runs = select(`agent.${id}`, [['', 'The agent you talk to'], ...ids.map((x): [string, string] => [x, `${HELPER_AGENTS[x]}${signedInAgents().includes(x) ? '' : ' (not signed in)'}`])], s.agent, (v) =>
-    redraw(() => ((s.agent = v as AgentId | ''), (s.model = ''))),
+  const runs = select(
+    `agent.${id}`,
+    [['', 'The agent you talk to'], ...ids.map((x): [string, string] => [x, `${HELPER_AGENTS[x]}${signedInAgents().includes(x) ? '' : ' (not signed in)'}`])],
+    s.agent,
+    (v) => redraw(() => ((s.agent = v as AgentId | ''), (s.model = ''))),
   );
   const row = make('div', 'row');
-  row.append(field('Name', textInput(`name.${id}`, s.name, 'billing-expert', (v) => (s.name = v)), 'Small letters, digits and hyphens.'), field('Runs with', runs));
+  row.append(
+    field(
+      'Name',
+      textInput(`name.${id}`, s.name, 'billing-expert', (v) => (s.name = v)),
+      'Small letters, digits and hyphens.',
+    ),
+    field('Runs with', runs),
+  );
   if (s.agent) {
     const model = select(`model.${id}`, [], '', (v) => (s.model = v));
     fillModels(s.agent, model, make('select', ''), { model: s.model, effort: '' });
@@ -251,15 +318,40 @@ function formOf(o: Open, a?: Assistant): HTMLElement {
   }
   const bar = make('div', 'toolbar');
   bar.append(
-    keyed(button(a ? 'Save' : 'Create', '', () => void done(id, 'Could not save it', () => call('assistants.save', { ...(a && { old: a.name }), settings: s }), s.name)), `save.${id}`),
+    keyed(
+      button(a ? 'Save' : 'Create', '', () => void done(id, 'Could not save it', () => call('assistants.save', { ...(a && { old: a.name }), settings: s }), s.name)),
+      `save.${id}`,
+    ),
     button(a ? 'Undo changes' : 'Cancel', 'secondary', () => (open.delete(id), a ? redraw(() => open.set(id, opened('edit', a))) : split.open(all![0]?.name ?? NEW))),
   );
   el.append(
     row,
-    field('What it is for', textInput(`about.${id}`, s.description, 'Knows how billing works', (v) => (s.description = v))),
-    field('Instructions', textArea(`text.${id}`, s.instructions, 'For example: you know the billing code in src/billing and docs/billing.md. Answer in simple words, and name the file.', 6, (v) => (s.instructions = v))),
-    toggle(`runs.${id}`, 'Show it the workflow runs', 'With each question it gets the state, steps and results of the runs in this project. If it answers in a channel, check that nothing goes out that should not.', !!s.seesRuns, (on) => redraw(() => (on ? (s.seesRuns = true) : (delete s.seesRuns, delete s.managesRuns)))),
-    ...(s.seesRuns ? [toggle(`manages.${id}`, 'Let it resume, suspend and give up runs', 'Only when you ask it, here or through the chat, and never for someone in a channel. It can’t start runs, answer their questions or give permissions.', !!s.managesRuns, (on) => (on ? (s.managesRuns = true) : delete s.managesRuns))] : []),
+    field(
+      'What it is for',
+      textInput(`about.${id}`, s.description, 'Knows how billing works', (v) => (s.description = v)),
+    ),
+    field(
+      'Instructions',
+      textArea(`text.${id}`, s.instructions, 'For example: you know the billing code in src/billing and docs/billing.md. Answer in simple words, and name the file.', 6, (v) => (s.instructions = v)),
+    ),
+    toggle(
+      `runs.${id}`,
+      'Show it the workflow runs',
+      'With each question it gets the state, steps and results of the runs in this project. If it answers in a channel, check that nothing goes out that should not.',
+      !!s.seesRuns,
+      (on) => redraw(() => (on ? (s.seesRuns = true) : (delete s.seesRuns, delete s.managesRuns))),
+    ),
+    ...(s.seesRuns
+      ? [
+          toggle(
+            `manages.${id}`,
+            'Let it resume, suspend and give up runs',
+            'Only when you ask it, here or through the chat, and never for someone in a channel. It can’t start runs, answer their questions or give permissions.',
+            !!s.managesRuns,
+            (on) => (on ? (s.managesRuns = true) : delete s.managesRuns),
+          ),
+        ]
+      : []),
     make('p', 'hint', 'It is kept in the project, in .agents/antiphon/assistants, together with its memory. If you commit it, your team has it too, and can read its notes.'),
     bar,
   );
@@ -272,11 +364,19 @@ function channelFields(a: Assistant): HTMLElement {
   const el = make('div', 'channels');
   const list = make('div', 'toolbar');
   for (const c of channelsOf(a)) {
-    const b = keyed(button(`${MESSENGERS[c.kind]}: ${channelName(c.kind, c.name)}${c.active ? '' : ' (inactive)'}`, 'secondary', () => openConnector({ id: c.id })), `channel.${c.id}`);
+    const b = keyed(
+      button(`${MESSENGERS[c.kind]}: ${channelName(c.kind, c.name)}${c.active ? '' : ' (inactive)'}`, 'secondary', () => openConnector({ id: c.id })),
+      `channel.${c.id}`,
+    );
     b.title = 'Change this connector';
     list.append(b);
   }
-  list.append(keyed(button('Add channel…', 'secondary', () => openConnector({ assistant: a.name })), `addChannel.${a.name}`));
+  list.append(
+    keyed(
+      button('Add channel…', 'secondary', () => openConnector({ assistant: a.name })),
+      `addChannel.${a.name}`,
+    ),
+  );
   el.append(make('strong', '', 'Answers in channels'), list, make('p', 'hint', 'In Slack, Discord or Telegram. It answers each message there. Each answer waits in the Inbox until you send it.'));
   return el;
 }

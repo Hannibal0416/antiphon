@@ -73,8 +73,18 @@ function show(): void {
   const group = (g: Omit<Group, 'entries'>, own: CommandInfo[]): Group => ({ ...g, entries: own.map((c) => ({ key: c.file, name: refOf(c), about: c.description || c.prompt.split('\n')[0] })) });
   split.draw([
     // The user's own are there even if empty.
-    ...sources.map((s) => group({ key: s, title: SOURCES[s], none: 'No commands yet.' }, commands.filter((c) => c.source === s))),
-    ...plugins.map((name) => group({ key: `plugin ${name}`, title: name, from: 'plugin', open: false }, commands.filter((c) => c.plugin === name))),
+    ...sources.map((s) =>
+      group(
+        { key: s, title: SOURCES[s], none: 'No commands yet.' },
+        commands.filter((c) => c.source === s),
+      ),
+    ),
+    ...plugins.map((name) =>
+      group(
+        { key: `plugin ${name}`, title: name, from: 'plugin', open: false },
+        commands.filter((c) => c.plugin === name),
+      ),
+    ),
   ]);
 }
 
@@ -98,13 +108,19 @@ function command(c: CommandInfo): HTMLElement[] {
   const openFile = button('Open file', 'secondary', () => void attempt("Couldn't open the file", () => call('hub.openFile', { path: c.file })));
   const name = make('h2', '', refOf(c));
   if (c.hint) name.append(make('span', 'dim', ` ${c.hint}`));
-  const go = keyed(button('Run', '', () => run(c)), `Run ${c.file}`);
+  const go = keyed(
+    button('Run', '', () => run(c)),
+    `Run ${c.file}`,
+  );
   const rare = c.readOnly
     ? [openFile]
     : [
         button('Chat about this', 'secondary', () => void ask({ idea: '', source: c.source === 'user' ? 'user' : 'project', file: c.file })),
         openFile,
-        keyed(button('Delete…', 'secondary', () => void remove(c)), `Delete… ${c.file}`),
+        keyed(
+          button('Delete…', 'secondary', () => void remove(c)),
+          `Delete… ${c.file}`,
+        ),
       ];
   const parts = [head(name, c.description, [go], rare)];
   if (running?.file === c.file) parts.push(runRow(c, running));

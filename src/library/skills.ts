@@ -11,13 +11,14 @@ import { loadedPlugins } from './store';
 export function listSkills(places: Places): SkillInfo[] {
   return [
     ...filesOf(places, 'skills', skillFiles).flatMap(({ file, folder }) => read(file, { source: folder.source, editable: true }, folder.shared)),
-    ...loadedPlugins(places).flatMap((p) =>
-      skillFiles(path.join(path.resolve(p.dir), 'skills')).flatMap((file) => read(file, { source: 'plugin', plugin: p.name, editable: false })),
-    ),
+    ...loadedPlugins(places).flatMap((p) => skillFiles(path.join(path.resolve(p.dir), 'skills')).flatMap((file) => read(file, { source: 'plugin', plugin: p.name, editable: false }))),
   ];
 }
 
-const skillFiles = (dir: string) => names(dir).map((folder) => path.join(dir, folder, 'SKILL.md')).filter((file) => fs.existsSync(file));
+const skillFiles = (dir: string) =>
+  names(dir)
+    .map((folder) => path.join(dir, folder, 'SKILL.md'))
+    .filter((file) => fs.existsSync(file));
 
 function read(file: string, from: Pick<SkillInfo, 'source' | 'plugin' | 'editable'>, shared = false): SkillInfo[] {
   try {

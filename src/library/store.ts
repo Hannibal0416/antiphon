@@ -1,15 +1,7 @@
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import {
-  formatFrontmatter,
-  getList,
-  getText,
-  parseFrontmatter,
-  setList,
-  setText,
-  type Frontmatter,
-} from './frontmatter';
+import { formatFrontmatter, getList, getText, parseFrontmatter, setList, setText, type Frontmatter } from './frontmatter';
 import { installedPlugins, type Plugin } from '../agents/claude/plugins';
 import { otherSettings, setOtherSettings } from './settingsText';
 import { IGNORED_IN_PLUGINS } from './fields';
@@ -80,7 +72,9 @@ const MAX_BYTES = 500_000;
 /** One from anywhere, which may come from anyone: without what runs by itself, gives more rights or may hold a key. */
 export function readAgentFile(file: string): Omit<ReadAgent, 'missing'> {
   if (fs.statSync(file).size > MAX_BYTES) throw new Error('the file is too large');
-  const raw = readRaw(file)?.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+  const raw = readRaw(file)
+    ?.replace(/^\uFEFF/, '')
+    .replace(/\r\n/g, '\n');
   if (raw === undefined) throw new Error("the file can't be read as text");
   const { text, locked } = opened(raw.replace(COPY_MARK, ''), folderLike(file, raw), file);
   const f = parseFrontmatter(text);
@@ -183,8 +177,7 @@ export function loadedPlugins(places: Places): Plugin[] {
 }
 
 const rootOf = (folder: AgentFolder): Root => ({ dir: folder.dir, source: folder.source, folder });
-const pluginRoots = (places: Places): Root[] =>
-  loadedPlugins(places).map((p) => ({ dir: path.join(path.resolve(p.dir), 'agents'), source: 'plugin', plugin: p.name }));
+const pluginRoots = (places: Places): Root[] => loadedPlugins(places).map((p) => ({ dir: path.join(path.resolve(p.dir), 'agents'), source: 'plugin', plugin: p.name }));
 
 /** Undefined if it isn't an agent, such as a README. */
 function read(file: string, root: Root): AgentInfo | undefined {

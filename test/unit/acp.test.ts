@@ -6,7 +6,6 @@ import { test } from 'node:test';
 import { diffLines, filesOf, permissionRequest } from '../../src/agents/acp/toolInfo';
 import { start, watch } from '../helpers/acp';
 
-
 test('"always allow" is kept here, so read-only still refuses', async (t) => {
   const a = await start(t);
   a.answer = 'always';
@@ -34,7 +33,10 @@ test('editing freely stops at the edge of the project', async (t) => {
   fs.writeFileSync(mine, 'old\n');
   await a.say([a.edit(mine), a.edit(path.join(a.cwd, 'made.txt'))]);
   assert.equal(a.asked.length, 0);
-  assert.deepEqual(a.edited, [[mine, 'old\n'], [path.join(a.cwd, 'made.txt'), null]]);
+  assert.deepEqual(a.edited, [
+    [mine, 'old\n'],
+    [path.join(a.cwd, 'made.txt'), null],
+  ]);
   fs.symlinkSync(os.tmpdir(), path.join(a.cwd, 'link'));
   await a.say([a.edit(path.join(a.cwd, '..', 'other.txt')), a.edit(path.join(a.cwd, 'link', 'other.txt'))]);
   assert.equal(a.asked.length, 2, 'outside, also through a link');
@@ -83,7 +85,16 @@ test('questions of any kind come back in the form the agent wants', async (t) =>
   const a = await start(t);
   const properties = {
     one: { type: 'string', title: 'One', enum: ['x', 'y'] },
-    many: { type: 'array', title: 'Many', items: { anyOf: [{ const: 'r', title: 'Red' }, { const: 'b', title: 'Blue' }] } },
+    many: {
+      type: 'array',
+      title: 'Many',
+      items: {
+        anyOf: [
+          { const: 'r', title: 'Red' },
+          { const: 'b', title: 'Blue' },
+        ],
+      },
+    },
     sure: { type: 'boolean', title: 'Sure' },
     free: { type: 'string', title: 'Free' },
   };
@@ -114,7 +125,10 @@ test('models by name, and back to the default', async (t) => {
   await a.session.setModel(undefined);
   assert.equal(model(), 'auto');
   await assert.rejects(a.session.setModel('opus'), /no model "opus"/);
-  assert.deepEqual((await a.session.supportedModels()).map((m) => m.value), ['', 'auto', 'big-sonnet']);
+  assert.deepEqual(
+    (await a.session.supportedModels()).map((m) => m.value),
+    ['', 'auto', 'big-sonnet'],
+  );
 });
 
 test('says what to do if it is not installed or signed in', async (t) => {
@@ -162,27 +176,49 @@ test('a patch for several files, as GPT models write it', () => {
 
 /** Subagents as Copilot 1.0.129 reports them. */
 const from = (agentId: string) => ({ _meta: { 'github.com/copilot': { agentId } } });
-const task = (id: string, prompt: string) => ({ update: { sessionUpdate: 'tool_call', toolCallId: id, title: `Do ${id}`, kind: 'other', status: 'pending', rawInput: { description: `Do ${id}`, agent_type: 'explore', prompt } } });
-const result = (id: string, text: string, status = 'completed') => ({ update: { sessionUpdate: 'tool_call_update', toolCallId: id, status, content: [{ type: 'content', content: { type: 'text', text } }] } });
-const step = (agentId: string, id: string, file: string) => ({ update: { sessionUpdate: 'tool_call', toolCallId: id, title: 'View', kind: 'read', status: 'pending', locations: [{ path: file }], ...from(agentId) } });
+const task = (id: string, prompt: string) => ({
+  update: { sessionUpdate: 'tool_call', toolCallId: id, title: `Do ${id}`, kind: 'other', status: 'pending', rawInput: { description: `Do ${id}`, agent_type: 'explore', prompt } },
+});
+const result = (id: string, text: string, status = 'completed') => ({
+  update: { sessionUpdate: 'tool_call_update', toolCallId: id, status, content: [{ type: 'content', content: { type: 'text', text } }] },
+});
+const step = (agentId: string, id: string, file: string) => ({
+  update: { sessionUpdate: 'tool_call', toolCallId: id, title: 'View', kind: 'read', status: 'pending', locations: [{ path: file }], ...from(agentId) },
+});
 const said = (agentId: string, text: string) => ({ update: { sessionUpdate: 'agent_message_chunk', messageId: `m-${agentId}`, content: { type: 'text', text }, ...from(agentId) } });
 const usage = (used: number) => ({ update: { sessionUpdate: 'usage_update', used, size: 1000 } });
-
 
 test('subagents are in the map, and what they say is not in the reply', async (t) => {
   const a = await start(t);
   const seen = watch(a);
   // The second one is the first to do something, so it is first taken for the other.
   await a.say([
-    usage(500), task('one', 'Read a'), task('two', 'Read b'), step('B', 'b1', '/p/b.txt'), step('A', 'a1', '/p/a.txt'), usage(20), { sleep: 400 },
-    said('B', 'A '), said('A', 'Green'), said('B', 'fox'), result('one', 'Green'), result('two', 'A fox'), { say: 'Green and a fox' },
+    usage(500),
+    task('one', 'Read a'),
+    task('two', 'Read b'),
+    step('B', 'b1', '/p/b.txt'),
+    step('A', 'a1', '/p/a.txt'),
+    usage(20),
+    { sleep: 400 },
+    said('B', 'A '),
+    said('A', 'Green'),
+    said('B', 'fox'),
+    result('one', 'Green'),
+    result('two', 'A fox'),
+    { say: 'Green and a fox' },
   ]);
   assert.equal(a.text.trim(), 'Green and a fox');
   assert.deepEqual(seen.tools, ['one', 'two'], 'their own calls are not in the conversation');
   assert.deepEqual(seen.results, ['one', 'two']);
   const during = seen.history[0];
-  assert.deepEqual(during.map((x) => x.status), ['running', 'running']);
-  assert.ok(during.every((x) => x.now?.startsWith('Read /p/')), 'says what they do now');
+  assert.deepEqual(
+    during.map((x) => x.status),
+    ['running', 'running'],
+  );
+  assert.ok(
+    during.every((x) => x.now?.startsWith('Read /p/')),
+    'says what they do now',
+  );
   assert.deepEqual(
     seen.tasks.map(({ id, title, agentType, status, prompt, report, steps, now, toolId }) => ({ id, title, agentType, status, prompt, report, steps, now, toolId })),
     [
@@ -200,9 +236,16 @@ test('a subagent in the background, with one of its own, and one that fails', as
   const inner = task('inner', 'Look closer');
   const read = { update: { sessionUpdate: 'tool_call', toolCallId: 'r', title: 'read_agent', kind: 'read', status: 'pending', rawInput: { agent_id: 'A-1' } } };
   await a.say([
-    task('outer', 'Look'), result('outer', "Agent started in background with agent_id: A-1. You'll be notified when it completes."), { sleep: 350 },
-    { update: { ...inner.update, ...from('A-1') } }, step('B-1', 'b1', '/p/b.txt'), { sleep: 350 }, result('inner', 'It broke', 'failed'),
-    read, result('r', 'Agent is idle (waiting for messages). agent_id: A-1, agent_type: explore, status: idle, elapsed: 9s\n\n[Turn 0]\nAll good'), { sleep: 350 },
+    task('outer', 'Look'),
+    result('outer', "Agent started in background with agent_id: A-1. You'll be notified when it completes."),
+    { sleep: 350 },
+    { update: { ...inner.update, ...from('A-1') } },
+    step('B-1', 'b1', '/p/b.txt'),
+    { sleep: 350 },
+    result('inner', 'It broke', 'failed'),
+    read,
+    result('r', 'Agent is idle (waiting for messages). agent_id: A-1, agent_type: explore, status: idle, elapsed: 9s\n\n[Turn 0]\nAll good'),
+    { sleep: 350 },
     { say: 'done' },
   ]);
   assert.equal(seen.history[0][0].status, 'running', 'its call is over, but it is not');
@@ -228,5 +271,8 @@ test('stopping, and the end of the program, stop the subagents too', async (t) =
   await until(() => seen.tasks.at(-1)!.status === 'running');
   await a.session.closeAndWait();
   await until(() => a.ends === 2);
-  assert.deepEqual(seen.tasks.map((x) => x.status), ['stopped']);
+  assert.deepEqual(
+    seen.tasks.map((x) => x.status),
+    ['stopped'],
+  );
 });

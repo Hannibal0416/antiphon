@@ -37,7 +37,16 @@ async function before(chats: Chats, check: Check): Promise<void> {
 
 async function after(chats: Chats, check: Check): Promise<void> {
   await sleep(4000);
-  check(tabs().map((t) => t.label).sort().join('|') === 'Fix the login page|New chat', 'both tabs are there', tabs().map((t) => t.label).join('|'));
+  check(
+    tabs()
+      .map((t) => t.label)
+      .sort()
+      .join('|') === 'Fix the login page|New chat',
+    'both tabs are there',
+    tabs()
+      .map((t) => t.label)
+      .join('|'),
+  );
   // VS Code opens a tab only when it is looked at.
   await vscode.commands.executeCommand('workbench.action.openEditorAtIndex1');
   await sleep(3000);

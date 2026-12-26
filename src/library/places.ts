@@ -28,8 +28,7 @@ export interface Folder {
   shared: boolean;
 }
 
-export const claudeDir = (p: Places, kind: Kind, source: Own): string =>
-  source === 'project' ? path.resolve(p.cwd, '.claude', kind) : path.resolve(p.configDir, kind);
+export const claudeDir = (p: Places, kind: Kind, source: Own): string => (source === 'project' ? path.resolve(p.cwd, '.claude', kind) : path.resolve(p.configDir, kind));
 
 const sharedDir = (p: Places, kind: Kind, source: Own): string => path.resolve(source === 'project' ? p.cwd : (p.home ?? os.homedir()), '.agents', kind);
 
@@ -41,8 +40,7 @@ export function newDir(p: Places, kind: Kind, source: Own): string {
 }
 
 /** With the home folder open, the project's and the personal ones are the same. */
-export const newSources = (p: Places, kind: Kind): Own[] =>
-  real(newDir(p, kind, 'project')) === real(newDir(p, kind, 'user')) ? ['user'] : ['project', 'user'];
+export const newSources = (p: Places, kind: Kind): Own[] => (real(newDir(p, kind, 'project')) === real(newDir(p, kind, 'user')) ? ['user'] : ['project', 'user']);
 
 /** All places for them, each once, with those of the project first. */
 export function folders(p: Places, kind: Kind): Folder[] {
@@ -61,10 +59,7 @@ export function agentHomes(p: Places): (Folder & { agent: AgentId })[] {
   const at = copyPlaces(p);
   const all = Object.entries(agentFiles) as [AgentId, AgentFiles][];
   const home = (agent: AgentId, source: Own, dir: string) => ({ dir: path.resolve(dir, 'agents'), source, shared: false, agent });
-  return [
-    ...all.flatMap(([id, a]) => (a.personal ? [home(id, 'user', a.personal(at))] : [])),
-    ...all.flatMap(([id, a]) => (a.project ? [home(id, 'project', path.join(p.cwd, a.project))] : [])),
-  ];
+  return [...all.flatMap(([id, a]) => (a.personal ? [home(id, 'user', a.personal(at))] : [])), ...all.flatMap(([id, a]) => (a.project ? [home(id, 'project', path.join(p.cwd, a.project))] : []))];
 }
 
 export interface CopyPlaces extends Places {

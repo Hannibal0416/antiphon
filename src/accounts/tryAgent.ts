@@ -52,6 +52,10 @@ export async function tryAgent(agent: CodingAgent, config: VoiceConfig, wait = 9
     answered.catch(() => {}); // it fails too when the session is closed after waiting too long
     const id = session.sessionId;
     await session.closeAndWait().catch(() => {});
-    if (id) await agent.saved(config).delete?.(id, cwd).catch(() => {});
+    if (id)
+      await agent
+        .saved(config)
+        .delete?.(id, cwd)
+        .catch(() => {});
   }
 }

@@ -87,7 +87,7 @@ export function removeHook(places: Places, p: { place: HookPlace; event: string;
 /** Changes the hooks in a settings file; everything else in it stays. */
 function change(places: Places, place: HookPlace, edit: (hooks: Json) => void): void {
   // The place comes from the page.
-  if (!hookPlaces(places).includes(place)) throw new Error('hooks can\'t be saved there');
+  if (!hookPlaces(places).includes(place)) throw new Error("hooks can't be saved there");
   const file = hooksFile(places, place);
   if (place !== 'user') checkInside(path.resolve(places.cwd), file);
   const there = fs.existsSync(file);

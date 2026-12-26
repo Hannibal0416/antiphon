@@ -35,7 +35,10 @@ test('talking over Claude silences it at once, and the words replace what it was
   assert.deepEqual(c.did, ['hold']);
   await c.hear('No, use the other file.');
   assert.ok(c.did.includes('cancel') && c.did.includes('interrupt'));
-  assert.deepEqual(c.sent.map((s) => s.text.split('\n').at(-1)), ['No, use the other file.']);
+  assert.deepEqual(
+    c.sent.map((s) => s.text.split('\n').at(-1)),
+    ['No, use the other file.'],
+  );
 });
 
 test('Claude goes on after a noise, a nod or its own echo', async () => {
@@ -131,7 +134,9 @@ test('the duplex talks to its helper, and notices when it stops', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'duplex-'));
   t.after(() => fs.rmSync(dir, { recursive: true }));
   const helper = path.join(dir, 'helper.js');
-  fs.writeFileSync(helper, `
+  fs.writeFileSync(
+    helper,
+    `
     const say = (e) => console.log(JSON.stringify(e));
     say({ event: 'ready' });
     require('readline').createInterface({ input: process.stdin }).on('line', (l) => {
@@ -139,7 +144,8 @@ test('the duplex talks to its helper, and notices when it stops', async (t) => {
       if (c.cmd === 'record') { require('fs').writeFileSync(c.file, 'x'); say({ event: 'speech' }); say({ event: 'recorded', id: c.id, found: true }); }
       if (c.cmd === 'play') c.file === 'lost' ? process.exit(3) : say({ event: 'played', id: c.id });
     }).on('close', () => process.exit());
-  `);
+  `,
+  );
   const duplex = new Duplex([process.execPath, helper]);
   t.after(() => duplex.dispose());
   let speech = 0;

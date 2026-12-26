@@ -325,9 +325,7 @@ function toCard(c: FileCard, doc: BoardDoc, columns: Option[]): Card {
     id: c.id,
     kind: 'card',
     title: text(c.title) || 'Untitled',
-    labels: (Array.isArray(c.labels) ? c.labels : [])
-      .filter((name) => typeof name === 'string')
-      .map((name) => ({ name, color: COLORS[colorOf(Object.hasOwn(known, name) ? known[name] : '')] })),
+    labels: (Array.isArray(c.labels) ? c.labels : []).filter((name) => typeof name === 'string').map((name) => ({ name, color: COLORS[colorOf(Object.hasOwn(known, name) ? known[name] : '')] })),
     assignees: text(c.assignee) ? [{ name: text(c.assignee) }] : [],
     values,
     work: progressOf(workOf(c)),
@@ -352,8 +350,7 @@ function workOf(c: FileCard): Work | undefined {
   };
 }
 
-const progressOf = (w: Work | undefined): Card['work'] =>
-  w && { state: w.state, total: w.steps.length, done: w.state === 'done' ? w.steps.length : Math.max(0, w.at) };
+const progressOf = (w: Work | undefined): Card['work'] => w && { state: w.state, total: w.steps.length, done: w.state === 'done' ? w.steps.length : Math.max(0, w.at) };
 
 function stageColumn(doc: BoardDoc, stage: Stage): string | undefined {
   const { id, name } = STAGES[stage];
@@ -386,7 +383,11 @@ function findColumn(doc: BoardDoc, id: string): FileColumn {
 
 /** Readable, because Claude writes it into cards: "QA review" becomes qa-review. */
 function columnId(doc: BoardDoc, name: string): string {
-  const base = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'column';
+  const base =
+    name
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, '-')
+      .replace(/^-|-$/g, '') || 'column';
   let id = base;
   for (let n = 2; doc.columns.some((c) => c.id === id); n++) id = `${base}-${n}`;
   return id;

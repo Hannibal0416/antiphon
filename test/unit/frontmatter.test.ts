@@ -60,7 +60,7 @@ test('whatever is written is read back the same', () => {
 });
 
 test('other ways of writing', () => {
-  const f = parseFrontmatter('---\r\na: >\r\n  one\r\n  two\r\nb: [x, "y"]\r\nc: \'it\'\'s\'\r\nd:\r\n---\r\nBody');
+  const f = parseFrontmatter("---\r\na: >\r\n  one\r\n  two\r\nb: [x, \"y\"]\r\nc: 'it''s'\r\nd:\r\n---\r\nBody");
   assert.equal(getText(f, 'a'), 'one two');
   assert.deepEqual(getList(f, 'b'), ['x', 'y']);
   assert.equal(getText(f, 'c'), "it's");

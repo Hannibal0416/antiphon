@@ -18,7 +18,10 @@ const state = (s: VoiceState, active = true): PanelEvent => ({ type: 'state', st
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const can = { teams: true, rewind: true, fork: true, background: true, stopTasks: true, claudePanel: true };
-const AGENTS = [{ id: 'claude', name: 'Claude' }, { id: 'copilot', name: 'Copilot' }];
+const AGENTS = [
+  { id: 'claude', name: 'Claude' },
+  { id: 'copilot', name: 'Copilot' },
+];
 const META: SessionMeta = {
   agent: { ...AGENTS[0], can },
   model: 'sonnet',
@@ -38,18 +41,17 @@ const META: SessionMeta = {
 
 test('shows messages, formatted replies and errors', async (t) => {
   const p = panel(t);
-  p.post(
-    { type: 'user', text: 'hi <b>there</b>', id: 'aa' },
-    { type: 'assistantText', text: '\n\n**bo' },
-    { type: 'assistantText', text: 'ld**' },
-  );
+  p.post({ type: 'user', text: 'hi <b>there</b>', id: 'aa' }, { type: 'assistantText', text: '\n\n**bo' }, { type: 'assistantText', text: 'ld**' });
   await wait(80);
   assert.equal(p.text('.msg.user .body'), 'hi <b>there</b>');
   assert.equal(p.text('.msg.assistant strong'), 'bold');
   assert.ok(p.$('.msg.assistant.streaming'));
   p.post({ type: 'assistantEnd', error: 'too bad' }, { type: 'info', text: 'by the way' });
   assert.ok(!p.$('.streaming'));
-  assert.deepEqual(p.all('.note').map((n) => n.textContent), ['⚠ too bad', 'by the way']);
+  assert.deepEqual(
+    p.all('.note').map((n) => n.textContent),
+    ['⚠ too bad', 'by the way'],
+  );
 });
 
 test('further up, a button leads to the end and shows that something new came', async (t) => {
@@ -134,12 +136,7 @@ test('Esc twice opens the list to rewind, but not if it closed something, came l
 
 test('messages Claude has received can be rewound to', (t) => {
   const p = panel(t);
-  p.post(
-    { type: 'user', text: 'one', id: 'aa' },
-    { type: 'sent', id: 'aa' },
-    { type: 'user', text: 'yes', id: 'bb' },
-    { type: 'history', role: 'user', text: 'old', id: 'cc' },
-  );
+  p.post({ type: 'user', text: 'one', id: 'aa' }, { type: 'sent', id: 'aa' }, { type: 'user', text: 'yes', id: 'bb' }, { type: 'history', role: 'user', text: 'old', id: 'cc' });
   assert.equal(p.all('.rewind').length, 2);
   p.click('[data-id=cc] .rewind');
   assert.deepEqual(p.sent, [{ type: 'rewind', id: 'cc' }]);
@@ -311,13 +308,7 @@ test('files, the open editor and sharing', (t) => {
   p.click('#share');
   p.click('#add');
   p.button('Share open file').click();
-  assert.deepEqual(p.sent, [
-    { type: 'removeAttachment', id: 3 },
-    { type: 'dismissEditor' },
-    { type: 'stopSharing' },
-    { type: 'shareScreen' },
-    { type: 'shareEditor', value: false },
-  ]);
+  assert.deepEqual(p.sent, [{ type: 'removeAttachment', id: 3 }, { type: 'dismissEditor' }, { type: 'stopSharing' }, { type: 'shareScreen' }, { type: 'shareEditor', value: false }]);
 });
 
 test('usage window', (t) => {
@@ -355,14 +346,7 @@ test('conversation menu', (t) => {
     p.click('#chat');
     p.button(b).click();
   }
-  assert.deepEqual(p.sent, [
-    { type: 'newSession' },
-    { type: 'newTab' },
-    { type: 'rewind' },
-    { type: 'send', text: '/fork' },
-    { type: 'useSession' },
-    { type: 'openInClaudeCode' },
-  ]);
+  assert.deepEqual(p.sent, [{ type: 'newSession' }, { type: 'newTab' }, { type: 'rewind' }, { type: 'send', text: '/fork' }, { type: 'useSession' }, { type: 'openInClaudeCode' }]);
 });
 
 test('prompt cache countdown', (t) => {
@@ -404,7 +388,10 @@ test('agent map', (t) => {
   assert.equal(p.text('#agentCount'), '3 agents', 'the main one counts, as in the map');
   assert.match(p.$('#agents').title, /1 subagent working/);
   p.click('#agents');
-  assert.deepEqual(p.all('#mapBody .detail').map((e) => e.textContent), ['3 agents', '1 background task']);
+  assert.deepEqual(
+    p.all('#mapBody .detail').map((e) => e.textContent),
+    ['3 agents', '1 background task'],
+  );
   assert.equal(p.text('.branch > [data-key=a]'), 'Do aReading a.ts1m 10s69.7k tokens');
   assert.equal(p.text('.branch .branch > [data-key=b]'), 'Do bFinished29s');
 
@@ -443,7 +430,10 @@ test('the agent map keeps the subagents of an agent the user switched away from'
   assert.match(p.$('#agents').title, /all subagents have finished/);
   p.post({ type: 'tasks', tasks: [task('g', 'running')], earlier });
   p.click('#agents');
-  assert.deepEqual(p.all('#mapBody .detail').map((e) => e.textContent), ['Claude, now · 2 agents', 'Claude, before you switched · 1 subagent']);
+  assert.deepEqual(
+    p.all('#mapBody .detail').map((e) => e.textContent),
+    ['Claude, now · 2 agents', 'Claude, before you switched · 1 subagent'],
+  );
   p.click('[data-key=c]');
   assert.match(p.text('#mapBody'), /Stopped.*Read a\.ts/s);
 });
@@ -538,12 +528,10 @@ test('switching between regular chat and an agent team', (t) => {
   assert.equal(p.$('#team').classList.contains('on'), true);
   p.click('#team');
   p.button('Edit workflows').click();
-  assert.deepEqual(p.sent.filter((m) => m.type !== 'loadTeams'), [
-    { type: 'team', file: '/p/ship.md' },
-    { type: 'team' },
-    { type: 'team', file: 'auto' },
-    { type: 'openHub', tab: 'workflows' },
-  ]);
+  assert.deepEqual(
+    p.sent.filter((m) => m.type !== 'loadTeams'),
+    [{ type: 'team', file: '/p/ship.md' }, { type: 'team' }, { type: 'team', file: 'auto' }, { type: 'openHub', tab: 'workflows' }],
+  );
 });
 
 test('no workflows yet: the team menu leads to making one', (t) => {
@@ -567,7 +555,10 @@ test('switching to an agent that can do less hides the rest', (t) => {
   p.click('#who');
   const offered = () => p.all('#menu button').map((b) => /Claude|Copilot|Codex|Accounts/.exec(b.textContent)?.[0]);
   assert.deepEqual(offered(), ['Claude', 'Accounts'], 'only who is signed in');
-  assert.ok(p.sent.some((m) => m.type === 'loadAgents'), 'looks again');
+  assert.ok(
+    p.sent.some((m) => m.type === 'loadAgents'),
+    'looks again',
+  );
   p.post({ type: 'agents', items: AGENTS });
   assert.deepEqual(offered(), ['Claude', 'Copilot', 'Accounts']);
   p.sent.length = 0;

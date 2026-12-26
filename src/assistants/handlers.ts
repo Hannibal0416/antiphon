@@ -42,7 +42,11 @@ export function assistantsHandlers(ctx: HubContext): Handlers<AssistantsApi> {
       if (!to) return false;
       const dir = path.join(to.fsPath, name);
       const there = filesThere(dir, memory);
-      if (there.length && (await vscode.window.showWarningMessage(`Replace the assistant in ${dir}?`, { modal: true, detail: `These files are replaced: ${there.join(', ')}` }, 'Replace')) !== 'Replace') return false;
+      if (
+        there.length &&
+        (await vscode.window.showWarningMessage(`Replace the assistant in ${dir}?`, { modal: true, detail: `These files are replaced: ${there.join(', ')}` }, 'Replace')) !== 'Replace'
+      )
+        return false;
       exportAssistant(dir, a, memory);
       const show = 'Show in Finder';
       void vscode.window.showInformationMessage(`Exported to ${dir}${a.memory && !memory ? ', without its memory' : ''}.`, show).then((pick) => {
@@ -53,7 +57,12 @@ export function assistantsHandlers(ctx: HubContext): Handlers<AssistantsApi> {
     'assistants.readPackage': async () => {
       const [from] = (await vscode.window.showOpenDialog({ canSelectFiles: true, canSelectFolders: true, title: 'Import an assistant', openLabel: 'Import', filters: { Assistant: ['md'] } })) ?? [];
       if (!from) return undefined;
-      return (read = readAssistant(from.fsPath, store().list().map((a) => a.name)));
+      return (read = readAssistant(
+        from.fsPath,
+        store()
+          .list()
+          .map((a) => a.name),
+      ));
     },
     'assistants.import': ({ name, memory }) => {
       if (!read) throw new Error('choose the assistant again');

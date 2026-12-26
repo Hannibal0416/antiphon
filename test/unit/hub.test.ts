@@ -6,19 +6,29 @@ import { openHub } from '../helpers/hub';
 test('opens the page that was asked for, and the menu leads to the others', async (t) => {
   const p = await openHub('board', {});
   t.after(() => p.close());
-  const visible = () => p.all('.page').filter((x) => !x.hidden).map((x) => x.getAttribute('aria-label'));
+  const visible = () =>
+    p
+      .all('.page')
+      .filter((x) => !x.hidden)
+      .map((x) => x.getAttribute('aria-label'));
   assert.deepEqual(visible(), ['Board']);
-  assert.deepEqual(p.all('.menuGroup').map((g) => [g.querySelector('h2')?.textContent ?? '', ...[...g.querySelectorAll('.menuItem')].map((x: any) => x.textContent)]), [
-    ['', 'Home'],
-    ['Team', 'Sub-agents', 'Assistants', 'Workflows'],
-    ['Work', 'Runs', 'Inbox', 'Board', 'Schedules'],
-    ['Tools', 'Skills', 'Commands', 'Hooks'],
-    ['Connections', 'Connectors', 'Accounts', 'Sharing'],
-    ['', 'Preferences'],
-  ]);
+  assert.deepEqual(
+    p.all('.menuGroup').map((g) => [g.querySelector('h2')?.textContent ?? '', ...[...g.querySelectorAll('.menuItem')].map((x: any) => x.textContent)]),
+    [
+      ['', 'Home'],
+      ['Team', 'Sub-agents', 'Assistants', 'Workflows'],
+      ['Work', 'Runs', 'Inbox', 'Board', 'Schedules'],
+      ['Tools', 'Skills', 'Commands', 'Hooks'],
+      ['Connections', 'Connectors', 'Accounts', 'Sharing'],
+      ['', 'Preferences'],
+    ],
+  );
   p.$('[data-tab=agents]').click();
   assert.deepEqual(visible(), ['Sub-agents']);
-  assert.deepEqual(p.all('[aria-current=page]').map((x) => x.dataset.tab), ['agents']);
+  assert.deepEqual(
+    p.all('[aria-current=page]').map((x) => x.dataset.tab),
+    ['agents'],
+  );
   assert.equal(p.text('#heading h1'), 'Sub-agents');
   assert.equal(p.text('#heading .add'), 'New sub-agent');
   p.post({ type: 'show', tab: 'workflows' });
@@ -46,7 +56,10 @@ test('the menu can be only signs, which is remembered', async (t) => {
   assert.equal(p.all('.menuItem .menuIcon path').length, p.all('.menuItem').length);
   p.$('#menuFold').click();
   assert.deepEqual(now(), [false, 'true', '']);
-  assert.deepEqual(p.calls.filter((c) => c.name === 'hub.foldMenu').map((c) => c.args[0].folded), [true, false]);
+  assert.deepEqual(
+    p.calls.filter((c) => c.name === 'hub.foldMenu').map((c) => c.args[0].folded),
+    [true, false],
+  );
   assert.deepEqual(p.errors, []);
   assert.match(hubHtml({ css: [], script: '', dist: '', cspSource: '', nonce: '', folded: true }), /<body class="menuFolded">/);
 });
@@ -54,7 +67,20 @@ test('the menu can be only signs, which is remembered', async (t) => {
 test('the menu says how much waits, and follows', async (t) => {
   const run = (id: string, live?: string, thisProject = true) => ({ id, live, thisProject, state: live ? 'working' : 'done', agents: [], steps: [] });
   let runs: any[] = [run('a', 'here'), run('b'), run('c', 'elsewhere', false)];
-  const p = await openHub('board', { 'runs.list': () => runs, 'inbox.list': () => ({ connectors: [], events: [{ id: 'x', state: 'ask' }, { id: 'y', state: 'ignored' }], workflows: [], assistants: [], repo: '' }) as any });
+  const p = await openHub('board', {
+    'runs.list': () => runs,
+    'inbox.list': () =>
+      ({
+        connectors: [],
+        events: [
+          { id: 'x', state: 'ask' },
+          { id: 'y', state: 'ignored' },
+        ],
+        workflows: [],
+        assistants: [],
+        repo: '',
+      }) as any,
+  });
   t.after(() => p.close());
   await p.settle(20);
   assert.deepEqual([p.text('[data-tab=runs] .count'), p.text('[data-tab=inbox] .count')], ['1', '1']);
@@ -82,7 +108,10 @@ test('a list can be searched, and rare buttons are under More', async (t) => {
   p.fill('.side input', '');
   p.$('[data-key="open./3/SKILL.md"]').click();
   assert.equal(p.text('.head h2'), 'skill-3');
-  assert.deepEqual(p.all('.moreList button').map((b) => b.textContent), ['Open file', 'Delete…']);
+  assert.deepEqual(
+    p.all('.moreList button').map((b) => b.textContent),
+    ['Open file', 'Delete…'],
+  );
   p.$('.more').open = true;
   p.$('.head h2').click();
   assert.equal(p.$('.more').open, false, 'it closes by itself');

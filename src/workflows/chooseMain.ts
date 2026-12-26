@@ -83,7 +83,11 @@ async function chooseFor(m: Memory, messengers: Connectable, remote: RemotePlace
         yes,
       );
       if (also === yes) remote.write(place);
-      void vscode.window.showInformationMessage(also === yes ? `The remote chat is ${MESSENGERS[id]}, ${place.name} too. Write /sessions there${id === 'telegram' ? '' : ' (without the slash)'} to see your open chats.` : 'Done. Choose a remote chat later with Antiphon: Choose the Remote Chat.');
+      void vscode.window.showInformationMessage(
+        also === yes
+          ? `The remote chat is ${MESSENGERS[id]}, ${place.name} too. Write /sessions there${id === 'telegram' ? '' : ' (without the slash)'} to see your open chats.`
+          : 'Done. Choose a remote chat later with Antiphon: Choose the Remote Chat.',
+      );
       return true;
     }
     const other = remote?.read();

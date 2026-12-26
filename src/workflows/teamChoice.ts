@@ -33,8 +33,7 @@ const knownOf = (x: TeamItem & Lead) => ({ name: x.name, description: x.descript
 
 const limitOf = (w: Workflow) => (w.compactAt ?? COMPACT_AT) || undefined;
 
-export const TEAM_OFF =
-  '<agent_team>The user switched back to regular chat. You are no longer the team lead: ignore the earlier team instructions and work as usual.</agent_team>';
+export const TEAM_OFF = '<agent_team>The user switched back to regular chat. You are no longer the team lead: ignore the earlier team instructions and work as usual.</agent_team>';
 
 export function teamNote(brief: string): string {
   return tagged(`The user turned on an agent team, and you are its team lead. This applies to their messages from now on, until they switch it off or choose another team.\n\n${brief}`);
@@ -49,14 +48,18 @@ export function commandNote(brief: string): string {
 
 /** Right after the conversation was summarized, which can be in the middle of the work. */
 export function compactedNote(brief: string): string {
-  return tagged(`This conversation was just summarized to save space. These are your team instructions again, in full. If the work they were for is not finished, go on from where it is: do not repeat what is done.\n\n${brief}`);
+  return tagged(
+    `This conversation was just summarized to save space. These are your team instructions again, in full. If the work they were for is not finished, go on from where it is: do not repeat what is done.\n\n${brief}`,
+  );
 }
 
 export const reportNote = (reports: string): string => tagged(`These agents have finished. Go on with the work from here.\n\n${reports}`);
 
 export function resumeNote({ steps, at, request }: Run): string {
   const where = steps[at] ? `It stopped at step ${at + 1} of ${steps.length}, ${JSON.stringify(steps[at].title)}.` : 'It stopped before the first step.';
-  return tagged(`The user resumes the workflow's work on this request: ${JSON.stringify(request)}\n\n${where} Agents that had not reported by then were stopped. See what is already there, start again what is missing, and go on from that step. Don't repeat what is done.`);
+  return tagged(
+    `The user resumes the workflow's work on this request: ${JSON.stringify(request)}\n\n${where} Agents that had not reported by then were stopped. See what is already there, start again what is missing, and go on from that step. Don't repeat what is done.`,
+  );
 }
 
 export const copyNote = ({ root }: ProjectCopy): string =>

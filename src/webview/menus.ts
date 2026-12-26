@@ -46,9 +46,8 @@ const MENUS: Record<MenuName, () => boolean | void> = {
     row({ label: 'Project files…', description: 'Search this folder' }, () => post({ type: 'addFile', from: 'project' }));
     row({ label: 'From computer…', description: 'Any file, image or PDF' }, () => post({ type: 'addFile', from: 'computer' }));
     heading('Editor');
-    row(
-      { label: 'Share open file and selection', description: `Tells ${ui.meta.agent.name} what you are looking at`, checked: ui.shareEditor },
-      () => post({ type: 'shareEditor', value: !ui.shareEditor }),
+    row({ label: 'Share open file and selection', description: `Tells ${ui.meta.agent.name} what you are looking at`, checked: ui.shareEditor }, () =>
+      post({ type: 'shareEditor', value: !ui.shareEditor }),
     );
   },
   mode() {
@@ -108,14 +107,13 @@ const MENUS: Record<MenuName, () => boolean | void> = {
   },
   team() {
     row({ label: 'Regular chat', description: `${ui.meta.agent.name} works on its own`, checked: !ui.team }, () => post({ type: 'team' }));
-    if (ui.teams.length) row({ label: 'Auto', description: `${ui.meta.agent.name} suggests a workflow when one fits your request`, checked: ui.team === AUTO }, () => post({ type: 'team', file: AUTO }));
+    if (ui.teams.length)
+      row({ label: 'Auto', description: `${ui.meta.agent.name} suggests a workflow when one fits your request`, checked: ui.team === AUTO }, () => post({ type: 'team', file: AUTO }));
     heading(ui.teams.length ? `Agent team, led by ${ui.meta.agent.name}` : 'Agent team: no workflows yet');
     for (const t of ui.teams) {
       row({ label: t.name, description: t.description, checked: t.file === ui.team }, () => post({ type: 'team', file: t.file }));
     }
-    row({ label: ui.teams.length ? 'Edit workflows…' : 'Create a workflow…', description: 'Choose agents and put them in order' }, () =>
-      post({ type: 'openHub', tab: 'workflows' }),
-    );
+    row({ label: ui.teams.length ? 'Edit workflows…' : 'Create a workflow…', description: 'Choose agents and put them in order' }, () => post({ type: 'openHub', tab: 'workflows' }));
   },
   model() {
     const { models, model, effort } = ui.meta;
@@ -142,7 +140,10 @@ const MENUS: Record<MenuName, () => boolean | void> = {
     const flows = matches.filter((c) => teams.has(c.name));
     const others = matches.filter((c) => !teams.has(c.name));
     // The first one is what Enter runs, so the group with the better match comes first.
-    const groups: [string, typeof matches][] = [['Workflows', flows], ['Commands', others]];
+    const groups: [string, typeof matches][] = [
+      ['Workflows', flows],
+      ['Commands', others],
+    ];
     if (typed && flows.length && others.length && rank(others[0]) < rank(flows[0])) groups.reverse();
     for (const [title, list] of groups) {
       if (flows.length && list.length) heading(title);

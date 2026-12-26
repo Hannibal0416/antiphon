@@ -81,7 +81,14 @@ test('schedules page: an assistant on chosen days, and what was typed stays whil
   await click('Run now');
   assert.match(p.text('.lastTime'), /^Last answer, today, \d\d:\d\d.*All is quiet\.\nNothing waits\.$/s, 'the whole answer can be read');
   for (let i = 0; i < 3; i++) await click('Run now');
-  assert.match(p.all('.lastTime').map((x) => x.textContent).join('|'), /^Last time, .*which is its limit\.\|Last answer, .*All is quiet/s, 'and stays below what came of the last one');
+  assert.match(
+    p
+      .all('.lastTime')
+      .map((x) => x.textContent)
+      .join('|'),
+    /^Last time, .*which is its limit\.\|Last answer, .*All is quiet/s,
+    'and stays below what came of the last one',
+  );
   assert.deepEqual(p.errors, []);
 });
 
@@ -136,7 +143,13 @@ test('schedules page: a problem is shown, and what was typed stays', async (t) =
 
 test('schedules page: without a folder it says to open one', async (t) => {
   const { p } = await page(t, { folder: false });
-  assert.deepEqual(p.all('.page-schedules > *').filter((x) => !x.hidden).map((x) => x.textContent), ['Open a folder first: schedules belong to a project.']);
+  assert.deepEqual(
+    p
+      .all('.page-schedules > *')
+      .filter((x) => !x.hidden)
+      .map((x) => x.textContent),
+    ['Open a folder first: schedules belong to a project.'],
+  );
 });
 
 test('schedules page: Preferences has the switch in a section of its own, and leads here', async (t) => {

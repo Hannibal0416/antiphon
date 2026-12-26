@@ -10,9 +10,7 @@ export interface Plugin {
 
 /** Plugins installed in Claude Code that are turned on for this project. */
 export function installedPlugins(configDir: string, cwd: string): Plugin[] {
-  const file = readJson(path.join(configDir, 'plugins', 'installed_plugins.json')) as
-    | { plugins?: Record<string, { scope?: string; installPath?: string; projectPath?: string }[]> }
-    | undefined;
+  const file = readJson(path.join(configDir, 'plugins', 'installed_plugins.json')) as { plugins?: Record<string, { scope?: string; installPath?: string; projectPath?: string }[]> } | undefined;
   // The most specific settings file that mentions a plugin decides.
   const enabled: Record<string, unknown> = {};
   for (const f of [path.join(configDir, 'settings.json'), ...['settings.json', 'settings.local.json'].map((n) => path.join(cwd, '.claude', n))]) {

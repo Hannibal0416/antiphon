@@ -20,24 +20,49 @@ import { openHub } from '../helpers/hub';
 
 const SETTINGS: Extract<ConnectorSettings, { kind: 'github' }> = { kind: 'github', repo: 'acme/app', what: 'issues', label: '', every: 5 };
 const FLOWS = [{ name: 'fix-bug', description: 'Fixes a bug', steps: ['Fix', 'Test'] }];
-const item = (n: number, more: Partial<Item> = {}): Item => ({ key: `acme/app#${n}`, what: `issue acme/app#${n}`, url: `https://github.com/acme/app/issues/${n}`, title: `Issue ${n}`, text: 'It breaks', author: 'kim', at: '2026-01-01T00:00:00Z', ...more });
+const item = (n: number, more: Partial<Item> = {}): Item => ({
+  key: `acme/app#${n}`,
+  what: `issue acme/app#${n}`,
+  url: `https://github.com/acme/app/issues/${n}`,
+  title: `Issue ${n}`,
+  text: 'It breaks',
+  author: 'kim',
+  at: '2026-01-01T00:00:00Z',
+  ...more,
+});
 
 function start(t: TestContext) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inbox-'));
   t.after(() => fs.rmSync(dir, { recursive: true }));
   const s = {
-    now: Date.parse('2026-01-01T00:00:00Z'), items: [] as Item[], problem: '', checks: 0, asked: [] as Ask[], news: [] as number[], started: [] as string[][], runs: [] as Run[], flows: FLOWS, canCopy: true, byItself: [] as string[], startFails: '',
+    now: Date.parse('2026-01-01T00:00:00Z'),
+    items: [] as Item[],
+    problem: '',
+    checks: 0,
+    asked: [] as Ask[],
+    news: [] as number[],
+    started: [] as string[][],
+    runs: [] as Run[],
+    flows: FLOWS,
+    canCopy: true,
+    byItself: [] as string[],
+    startFails: '',
     answer: async (_: Ask): Promise<unknown> => ({ decision: 'start', workflow: 'fix-bug', reason: 'It is a bug' }),
     check: async () => {},
   };
   const inbox = new Inbox({
     store: new InboxStore(dir, '/p'),
-    sources: { github: { check: async () => {
-      s.checks++;
-      await s.check();
-      if (s.problem) throw new Error(s.problem);
-      return { items: s.items, cursor: 'c' };
-    } }, channel: { check: async () => ({ items: [] }) } },
+    sources: {
+      github: {
+        check: async () => {
+          s.checks++;
+          await s.check();
+          if (s.problem) throw new Error(s.problem);
+          return { items: s.items, cursor: 'c' };
+        },
+      },
+      channel: { check: async () => ({ items: [] }) },
+    },
     assistants: () => [],
     answer: async () => ({ text: '', remember: [] }),
     learn: () => {},
@@ -113,7 +138,9 @@ test('an inactive connector is not checked and costs nothing, and later goes on 
   assert.deepEqual([again.from, again.cursor], [c.from, 'c']);
 
   // What is still in line waits too, unless the user asks for it.
-  s.answer = async () => { throw new Error('offline'); };
+  s.answer = async () => {
+    throw new Error('offline');
+  };
   s.items = [item(2)];
   await inbox.check(c.id);
   await inbox.sort();
@@ -130,7 +157,9 @@ test('an inactive connector is not checked and costs nothing, and later goes on 
 test('sorting is tried three times, and a failed check says why', async (t) => {
   const { s, inbox, states } = start(t);
   s.items = [item(1), item(2)];
-  s.answer = async () => { throw new Error('offline'); };
+  s.answer = async () => {
+    throw new Error('offline');
+  };
   inbox.save({ settings: SETTINGS });
   await tick(20);
   assert.equal(s.asked.length, 1, 'the next one would fail too');
@@ -183,7 +212,15 @@ test('connectors are checked before saving, and a damaged file is not replaced',
 
 test('GitHub: only reads, page by page, and tells new from old', async () => {
   const asked: string[][] = [];
-  const raw = (number: number, more = {}) => ({ number, title: 'T', body: null, user: { login: 'kim' }, created_at: '2026-01-02T00:00:00Z', updated_at: `2026-01-03T00:00:${String(number % 60).padStart(2, '0')}Z`, ...more });
+  const raw = (number: number, more = {}) => ({
+    number,
+    title: 'T',
+    body: null,
+    user: { login: 'kim' },
+    created_at: '2026-01-02T00:00:00Z',
+    updated_at: `2026-01-03T00:00:${String(number % 60).padStart(2, '0')}Z`,
+    ...more,
+  });
   let answer = (_: URLSearchParams): unknown[] => [];
   let ran: Partial<Ran> = {};
   const source = new GitHubSource(async (args) => {
@@ -197,7 +234,11 @@ test('GitHub: only reads, page by page, and tells new from old', async () => {
   assert.deepEqual(asked[0].slice(0, 3), ['api', '--method', 'GET']);
   answer = (q) => (q.get('labels') === 'bug & co' && q.get('since') === 'later' ? [raw(5, { created_at: '2025-01-01T00:00:00Z', pull_request: {} })] : []);
   const labelled = await source.check({ ...c, what: 'both', label: 'bug & co', cursor: 'later' });
-  assert.deepEqual(labelled.items.map((i) => [i.what, i.url, i.text]), [['pull request acme/app#5', 'https://github.com/acme/app/pull/5', '']], 'an older one that got the label');
+  assert.deepEqual(
+    labelled.items.map((i) => [i.what, i.url, i.text]),
+    [['pull request acme/app#5', 'https://github.com/acme/app/pull/5', '']],
+    'an older one that got the label',
+  );
   answer = (q) => (q.get('sort') === 'created' ? Array.from({ length: 30 }, (_, i) => raw(90 - i, { created_at: '2025-01-01T00:00:00Z' })) : []);
   const backlog = (await source.check({ ...c, backlog: true })).items;
   assert.deepEqual([backlog.length, backlog.at(-1)!.key], [20, 'acme/app#90']);
@@ -222,13 +263,27 @@ test('the page: connectors with a switch, and items to start or ignore', async (
   const view: InboxView = { connectors: [], events: [], workflows: ['fix-bug', 'research'], assistants: [], repo: 'acme/app' };
   const nothing = () => {};
   const p = await openHub('inbox', {
-    'runs.places': () => ({ copy: true, last: 'copy' }), 'inbox.list': () => view, 'inbox.saveConnector': nothing, 'inbox.setActive': nothing, 'inbox.check': nothing, 'inbox.start': nothing, 'inbox.ignore': nothing, 'inbox.sort': nothing, 'inbox.delete': nothing, 'hub.openUrl': nothing, 'hub.confirm': () => true,
+    'runs.places': () => ({ copy: true, last: 'copy' }),
+    'inbox.list': () => view,
+    'inbox.saveConnector': nothing,
+    'inbox.setActive': nothing,
+    'inbox.check': nothing,
+    'inbox.start': nothing,
+    'inbox.ignore': nothing,
+    'inbox.sort': nothing,
+    'inbox.delete': nothing,
+    'hub.openUrl': nothing,
+    'hub.confirm': () => true,
   });
   t.after(() => {
     assert.deepEqual(p.errors, []);
     p.close();
   });
-  const did = () => p.calls.filter((c) => c.name !== 'inbox.list' && c.name !== 'runs.places').map((c) => [c.name, c.args[0]]).at(-1);
+  const did = () =>
+    p.calls
+      .filter((c) => c.name !== 'inbox.list' && c.name !== 'runs.places')
+      .map((c) => [c.name, c.args[0]])
+      .at(-1);
   await p.settle(10);
   assert.match(p.text('.from'), /No connector yet/);
   view.connectors = [connector];
@@ -237,7 +292,10 @@ test('the page: connectors with a switch, and items to start or ignore', async (
   await p.settle(10);
   assert.match(p.text('.from'), /From GitHub: acme\/app\./);
 
-  assert.deepEqual(p.all('.entry strong').map((x) => x.textContent), ['Issue 1', 'Unclear']);
+  assert.deepEqual(
+    p.all('.entry strong').map((x) => x.textContent),
+    ['Issue 1', 'Unclear'],
+  );
   p.$('[data-key="open.e2"]').click();
   assert.equal(p.$('[data-key="start.e2"]').disabled, true);
   p.fill('[data-key="workflow.e2"]', 'research');
@@ -273,7 +331,10 @@ test('a connector starts only what it may, and says why it did not', async (t) =
   await tick(30);
   const held = async () => Object.fromEntries((await inbox.list()).events.map((e) => [e.title, e.state === 'started' ? 'started' : e.held]));
   assert.deepEqual(await held(), {
-    'Issue 0': 'It was there before the connector.', 'Issue 1': 'started', 'Issue 2': 'kim is not known to be on your team.', 'Issue 3': '/release may not start by itself.',
+    'Issue 0': 'It was there before the connector.',
+    'Issue 1': 'started',
+    'Issue 2': 'kim is not known to be on your team.',
+    'Issue 3': '/release may not start by itself.',
   });
   assert.deepEqual([s.byItself, s.news], [['Issue 1'], [3]]);
   const [[flow, request, where, byItself]] = s.started;
@@ -392,12 +453,33 @@ test('the status bar says what is watched', async (t) => {
 function channelInbox(t: TestContext, claim?: (job: string) => boolean, takenBy?: () => string | undefined) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inbox-'));
   t.after(() => fs.rmSync(dir, { recursive: true }));
-  const s = { now: Date.parse('2026-01-01T00:00:00Z'), messages: [] as Message[], started: [] as string[][], posted: [] as string[], runs: [] as Run[], flows: FLOWS, canCopy: true, startFails: '', postFails: undefined as Error | undefined, asked: 0, news: 0, remote: '13' };
+  const s = {
+    now: Date.parse('2026-01-01T00:00:00Z'),
+    messages: [] as Message[],
+    started: [] as string[][],
+    posted: [] as string[],
+    runs: [] as Run[],
+    flows: FLOWS,
+    canCopy: true,
+    startFails: '',
+    postFails: undefined as Error | undefined,
+    asked: 0,
+    news: 0,
+    remote: '13',
+  };
   const read = async (_: string, o: { word: string; from: string }) => ({ messages: s.messages.filter((m) => m.text.includes(o.word) && m.at >= o.from) });
   const inbox: Inbox = new Inbox({
     store: new InboxStore(dir, '/p'),
-    sources: { github: { check: async () => ({ items: [] }) }, channel: new ChannelSource(async () => ({ read }), (_on, _channel, text) => text.startsWith('1a2b')) },
-    assistants: () => [], answer: async () => ({ text: '', remember: [] }), learn: () => {},
+    sources: {
+      github: { check: async () => ({ items: [] }) },
+      channel: new ChannelSource(
+        async () => ({ read }),
+        (_on, _channel, text) => text.startsWith('1a2b'),
+      ),
+    },
+    assistants: () => [],
+    answer: async () => ({ text: '', remember: [] }),
+    learn: () => {},
     post: async (_e, text) => {
       if (s.postFails) throw s.postFails;
       s.posted.push(text);
@@ -408,8 +490,16 @@ function channelInbox(t: TestContext, claim?: (job: string) => boolean, takenBy?
       if (s.startFails) throw new Error(s.startFails);
       s.started.push(p.map(String));
     },
-    canCopy: async () => s.canCopy, started: () => {}, runs: () => s.runs, repo: async () => '', changed: () => {}, news: (n) => (s.news += n), now: () => s.now,
-    claim, takenBy, isRemote: (_on, channel) => channel === s.remote,
+    canCopy: async () => s.canCopy,
+    started: () => {},
+    runs: () => s.runs,
+    repo: async () => '',
+    changed: () => {},
+    news: (n) => (s.news += n),
+    now: () => s.now,
+    claim,
+    takenBy,
+    isRemote: (_on, channel) => channel === s.remote,
   });
   let last = 0;
   const say = (text: string, more: Partial<Message> = {}) => s.messages.push({ id: String(++last), text, author: 'Kim', authorId: '5', trusted: true, url: '', at: '2026-01-01T00:00:00Z', ...more });
@@ -450,7 +540,10 @@ test('the channel of a workflow: each message of the user starts it once, and th
   assert.deepEqual(inbox.channelOf(request), { on: 'telegram', channel: '-77', name: 'Fixes', person: '5', personName: 'Kim' });
   assert.equal(inbox.channelOf('something else'), undefined);
   assert.deepEqual([inbox.startsWork('telegram', '-77'), inbox.startsWork('slack', '-77')], [true, false]);
-  assert.deepEqual(inbox.starters().map((x) => [x.workflow, x.on, x.name, x.active]), [['fix-bug', 'telegram', 'Fixes', true]]);
+  assert.deepEqual(
+    inbox.starters().map((x) => [x.workflow, x.on, x.name, x.active]),
+    [['fix-bug', 'telegram', 'Fixes', true]],
+  );
 
   // The result is tried again while the Mac is offline, and then posted once.
   s.runs = [{ id: 'r', workflow: '/fix-bug', state: 'done', request, summary: 'It works again.', updated: s.now } as Run];

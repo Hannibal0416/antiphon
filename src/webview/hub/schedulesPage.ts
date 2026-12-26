@@ -64,7 +64,17 @@ async function load(): Promise<void> {
 function draw(): void {
   if (!view) return;
   const { enabled, schedules } = view;
-  keepFocus(bar, () => bar.replaceChildren(toggle('enabled', 'Run schedules', enabled ? 'The scheduler is on. Each run uses your limits.' : 'The scheduler is off, so nothing starts by itself. Each run uses your limits.', enabled, (on) => void turn(on))));
+  keepFocus(bar, () =>
+    bar.replaceChildren(
+      toggle(
+        'enabled',
+        'Run schedules',
+        enabled ? 'The scheduler is on. Each run uses your limits.' : 'The scheduler is off, so nothing starts by itself. Each run uses your limits.',
+        enabled,
+        (on) => void turn(on),
+      ),
+    ),
+  );
   split.draw([{ key: 'all', entries: schedules.map((s) => ({ key: s.id, name: s.name, about: `${describe(s.when)}${s.on ? '' : ', paused'}`, off: !s.on || !enabled })) }]);
 }
 
@@ -78,12 +88,28 @@ function newSchedule(): HTMLElement[] {
 }
 
 function schedule(s: ListedSchedule): HTMLElement[] {
-  const run = keyed(button(running.has(s.id) ? 'Running…' : 'Run now', 'secondary', () => void runNow(s)), `run.${s.id}`);
+  const run = keyed(
+    button(running.has(s.id) ? 'Running…' : 'Run now', 'secondary', () => void runNow(s)),
+    `run.${s.id}`,
+  );
   run.disabled = running.has(s.id) || !view!.enabled;
   run.title = view!.enabled ? 'Counts as one of its runs today' : 'Turn on the scheduler first';
-  const pause = keyed(button(s.on ? 'Pause' : 'Turn on', 'secondary', () => void save(s.id, { name: s.name, when: s.when, what: s.what, toRemote: s.toRemote, cap: s.cap, on: !s.on })), `pause.${s.id}`);
+  const pause = keyed(
+    button(s.on ? 'Pause' : 'Turn on', 'secondary', () => void save(s.id, { name: s.name, when: s.when, what: s.what, toRemote: s.toRemote, cap: s.cap, on: !s.on })),
+    `pause.${s.id}`,
+  );
   const parts = [
-    head(s.name, summaryOf(s), [run, pause], [keyed(button('Delete…', 'secondary', () => void remove(s)), `delete.${s.id}`)]),
+    head(
+      s.name,
+      summaryOf(s),
+      [run, pause],
+      [
+        keyed(
+          button('Delete…', 'secondary', () => void remove(s)),
+          `delete.${s.id}`,
+        ),
+      ],
+    ),
     form(s.id, s),
   ];
   if (s.ran.result) parts.push(lastTime('Last time', s.ran.result, s.ran.at));
@@ -99,8 +125,18 @@ function lastTime(title: string, text: string, at?: number): HTMLElement {
 
 function draftOf(s?: ListedSchedule): Draft {
   const d: Draft = {
-    name: '', kind: view!.workflows.length || !view!.assistants.length ? 'workflow' : 'assistant', workflow: view!.workflows[0] ?? '', request: '', assistant: view!.assistants[0] ?? '', question: '',
-    when: 'daily', at: '08:00', days: [1, 2, 3, 4, 5], every: 4, toRemote: false, cap: DEFAULT_CAP,
+    name: '',
+    kind: view!.workflows.length || !view!.assistants.length ? 'workflow' : 'assistant',
+    workflow: view!.workflows[0] ?? '',
+    request: '',
+    assistant: view!.assistants[0] ?? '',
+    question: '',
+    when: 'daily',
+    at: '08:00',
+    days: [1, 2, 3, 4, 5],
+    every: 4,
+    toRemote: false,
+    cap: DEFAULT_CAP,
   };
   if (!s) return d;
   Object.assign(d, { name: s.name, kind: s.what.kind, when: s.when.kind, toRemote: s.toRemote, cap: s.cap });
@@ -116,10 +152,12 @@ function draftOf(s?: ListedSchedule): Draft {
   return d;
 }
 
-const whenOf = (d: Draft): When => (d.when === 'hours' ? { kind: 'hours', every: d.every } : d.when === 'daily' ? { kind: 'daily', at: d.at } : { kind: 'weekdays', days: [...d.days].sort((a, b) => a - b), at: d.at });
+const whenOf = (d: Draft): When =>
+  d.when === 'hours' ? { kind: 'hours', every: d.every } : d.when === 'daily' ? { kind: 'daily', at: d.at } : { kind: 'weekdays', days: [...d.days].sort((a, b) => a - b), at: d.at };
 
 function settingsOf(d: Draft, id: string): Omit<ScheduleSettings, 'on'> {
-  const what: ScheduleSettings['what'] = d.kind === 'workflow' ? { kind: 'workflow', workflow: d.workflow, request: d.request.trim() } : { kind: 'assistant', name: d.assistant, question: d.question.trim() };
+  const what: ScheduleSettings['what'] =
+    d.kind === 'workflow' ? { kind: 'workflow', workflow: d.workflow, request: d.request.trim() } : { kind: 'assistant', name: d.assistant, question: d.question.trim() };
   return { name: d.name.trim() || freeName(d, id), when: whenOf(d), what, toRemote: d.toRemote, cap: d.cap };
 }
 
@@ -146,8 +184,14 @@ function form(id: string, s?: ListedSchedule): HTMLElement {
   const name = textInput(key('name'), d.name, '', (v) => typed({ name: v }));
   const plan = make('p', 'plan');
   plan.setAttribute('role', 'status');
-  const saveIt = keyed(button(s ? 'Save' : 'Create', '', () => void save(id, { ...settingsOf(d, id), on: s?.on ?? true }, true)), key('save'));
-  const undo = keyed(button(s ? 'Undo changes' : 'Clear', 'secondary', () => (drafts.delete(id), draw())), key('undo'));
+  const saveIt = keyed(
+    button(s ? 'Save' : 'Create', '', () => void save(id, { ...settingsOf(d, id), on: s?.on ?? true }, true)),
+    key('save'),
+  );
+  const undo = keyed(
+    button(s ? 'Undo changes' : 'Clear', 'secondary', () => (drafts.delete(id), draw())),
+    key('undo'),
+  );
 
   /** What follows from the fields, without drawing them again, so that nothing disturbs the typing. */
   const refresh = () => {
@@ -169,12 +213,40 @@ function form(id: string, s?: ListedSchedule): HTMLElement {
 
   const el = make('div', 'scheduleForm');
   el.append(
-    choices('What it does', key('kind'), [['workflow', 'Start a workflow'], ['assistant', 'Ask an assistant']], d.kind, (kind) => chosen({ kind })),
+    choices(
+      'What it does',
+      key('kind'),
+      [
+        ['workflow', 'Start a workflow'],
+        ['assistant', 'Ask an assistant'],
+      ],
+      d.kind,
+      (kind) => chosen({ kind }),
+    ),
     ...whatFields(d, key, typed),
-    choices('When', key('when'), [['daily', 'Every day'], ['weekdays', 'On some days'], ['hours', 'Every few hours']], d.when, (when) => chosen({ when })),
+    choices(
+      'When',
+      key('when'),
+      [
+        ['daily', 'Every day'],
+        ['weekdays', 'On some days'],
+        ['hours', 'Every few hours'],
+      ],
+      d.when,
+      (when) => chosen({ when }),
+    ),
     whenFields(d, key, typed, chosen),
     plan,
-    field('At most', select(key('cap'), numbers([1, 2, 3, 5, 8, 12, 24], d.cap, (n) => `${n} ${n === 1 ? 'time' : 'times'} a day`), String(d.cap), (v) => typed({ cap: Number(v) })), 'So that a mistake stays cheap. Run now counts too.'),
+    field(
+      'At most',
+      select(
+        key('cap'),
+        numbers([1, 2, 3, 5, 8, 12, 24], d.cap, (n) => `${n} ${n === 1 ? 'time' : 'times'} a day`),
+        String(d.cap),
+        (v) => typed({ cap: Number(v) }),
+      ),
+      'So that a mistake stays cheap. Run now counts too.',
+    ),
     remote(d, key, typed),
     field('Name', name, 'Without one, it gets the one shown here.'),
   );
@@ -194,10 +266,18 @@ function whatFields(d: Draft, key: Key, typed: Change): HTMLElement[] {
   const chosen = isWorkflow ? d.workflow : d.assistant;
   if (!names.length && !chosen) {
     const none = make('div', 'note');
-    none.append(make('p', '', isWorkflow ? 'This project has no workflow yet. Make one, or add a ready-made one.' : 'This project has no assistant yet. Make one, or add a ready-made one.'), button(isWorkflow ? 'Open Workflows' : 'Open Assistants', 'link', () => goTo(isWorkflow ? 'workflows' : 'assistants')));
+    none.append(
+      make('p', '', isWorkflow ? 'This project has no workflow yet. Make one, or add a ready-made one.' : 'This project has no assistant yet. Make one, or add a ready-made one.'),
+      button(isWorkflow ? 'Open Workflows' : 'Open Assistants', 'link', () => goTo(isWorkflow ? 'workflows' : 'assistants')),
+    );
     return [none];
   }
-  const who = select(key(d.kind), names.map((n): [string, string] => [n, n]), chosen, (v) => typed(isWorkflow ? { workflow: v } : { assistant: v }));
+  const who = select(
+    key(d.kind),
+    names.map((n): [string, string] => [n, n]),
+    chosen,
+    (v) => typed(isWorkflow ? { workflow: v } : { assistant: v }),
+  );
   if (!chosen || !names.includes(chosen)) {
     who.prepend(option(chosen, chosen ? `${chosen} (not found)` : 'Choose one'));
     who.value = chosen;
@@ -205,18 +285,35 @@ function whatFields(d: Draft, key: Key, typed: Change): HTMLElement[] {
   return isWorkflow
     ? [
         field('Workflow', who, 'It works in the background, in a copy of the project of its own.'),
-        field('What it should work on each time', textArea(key('request'), d.request, 'For example: run the tests and fix what fails', 3, (v) => typed({ request: v }))),
+        field(
+          'What it should work on each time',
+          textArea(key('request'), d.request, 'For example: run the tests and fix what fails', 3, (v) => typed({ request: v })),
+        ),
       ]
     : [
         field('Assistant', who, 'It only reads the project and answers. You find its answer on this page.'),
-        field('What to ask each time', textArea(key('question'), d.question, 'For example: what changed since yesterday, and what waits for me?', 3, (v) => typed({ question: v }))),
+        field(
+          'What to ask each time',
+          textArea(key('question'), d.question, 'For example: what changed since yesterday, and what waits for me?', 3, (v) => typed({ question: v })),
+        ),
       ];
 }
 
 function whenFields(d: Draft, key: Key, typed: Change, chosen: Change): HTMLElement {
   const el = make('div', 'whenFields');
   if (d.when === 'hours') {
-    el.append(field('Every', select(key('every'), numbers([1, 2, 3, 4, 6, 8, 12, 24, 48], d.every, (n) => (n === 1 ? 'hour' : `${n} hours`)), String(d.every), (v) => typed({ every: Number(v) })), 'Counted from when you save it.'));
+    el.append(
+      field(
+        'Every',
+        select(
+          key('every'),
+          numbers([1, 2, 3, 4, 6, 8, 12, 24, 48], d.every, (n) => (n === 1 ? 'hour' : `${n} hours`)),
+          String(d.every),
+          (v) => typed({ every: Number(v) }),
+        ),
+        'Counted from when you save it.',
+      ),
+    );
     return el;
   }
   if (d.when === 'weekdays') {
@@ -225,7 +322,10 @@ function whenFields(d: Draft, key: Key, typed: Change, chosen: Change): HTMLElem
     days.setAttribute('aria-label', 'Days');
     for (const day of [1, 2, 3, 4, 5, 6, 0]) {
       const on = d.days.includes(day);
-      const b = keyed(button(DAY_NAMES[day].slice(0, 3), 'choice', () => chosen({ days: (on ? d.days.filter((x) => x !== day) : [...d.days, day]).sort((a, b) => a - b) })), key(`day${day}`));
+      const b = keyed(
+        button(DAY_NAMES[day].slice(0, 3), 'choice', () => chosen({ days: (on ? d.days.filter((x) => x !== day) : [...d.days, day]).sort((a, b) => a - b) })),
+        key(`day${day}`),
+      );
       b.setAttribute('aria-pressed', String(on));
       b.setAttribute('aria-label', DAY_NAMES[day]);
       days.append(b);
@@ -241,8 +341,22 @@ function whenFields(d: Draft, key: Key, typed: Change, chosen: Change): HTMLElem
 
 function remote(d: Draft, key: Key, typed: Change): HTMLElement {
   const el = make('div', 'remote');
-  el.append(toggle(key('toRemote'), 'Also post the result to the remote chat', view!.hasRemote ? 'In Slack, Discord or Telegram, where you talk to your chats from your phone.' : 'There is no remote chat yet. Until you choose one, you are only told in VS Code.', d.toRemote, (on) => typed({ toRemote: on })));
-  if (!view!.hasRemote) el.append(keyed(button('Choose the remote chat…', 'link', () => void attempt('Could not choose it', () => call('schedules.chooseRemote'))), key('chooseRemote')));
+  el.append(
+    toggle(
+      key('toRemote'),
+      'Also post the result to the remote chat',
+      view!.hasRemote ? 'In Slack, Discord or Telegram, where you talk to your chats from your phone.' : 'There is no remote chat yet. Until you choose one, you are only told in VS Code.',
+      d.toRemote,
+      (on) => typed({ toRemote: on }),
+    ),
+  );
+  if (!view!.hasRemote)
+    el.append(
+      keyed(
+        button('Choose the remote chat…', 'link', () => void attempt('Could not choose it', () => call('schedules.chooseRemote'))),
+        key('chooseRemote'),
+      ),
+    );
   return el;
 }
 
@@ -259,7 +373,9 @@ function planOf(d: Draft, s?: ListedSchedule): string {
     `Runs ${describe(when)}.`,
     s && !s.on ? 'It is paused.' : !view!.enabled ? 'Nothing starts while the scheduler is off.' : next ? `Next: ${dayAndTime(next)}.` : '',
     perDay > d.cap ? `That is up to ${perDay} times a day, but it stops after ${d.cap} until the next day.` : '',
-  ].filter(Boolean).join(' ');
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 /** Such as "today, 08:00". With 24 hours, as in the rest of the page. */
@@ -279,7 +395,10 @@ function choices<T extends string>(label: string, key: string, options: [T, stri
   list.setAttribute('role', 'group');
   list.setAttribute('aria-label', label);
   for (const [value, text] of options) {
-    const b = keyed(button(text, 'choice', () => value !== now && picked(value)), `${key}.${value}`);
+    const b = keyed(
+      button(text, 'choice', () => value !== now && picked(value)),
+      `${key}.${value}`,
+    );
     b.setAttribute('aria-pressed', String(value === now));
     list.append(b);
   }

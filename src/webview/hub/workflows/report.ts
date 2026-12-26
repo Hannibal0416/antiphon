@@ -23,19 +23,30 @@ export function reportView(r: ListedRun, link: (path: string) => HTMLElement): H
   const parts = [tiles(r)];
   const section = (title: string, ...content: HTMLElement[]) => parts.push(make('h3', '', title), ...content);
 
-  if (look.length) section('Look at these first', ...inOrder(look).map((x) => {
-    const box = make('div', `reportLook ${x.severity}`);
-    const top = make('div', 'reportLookHead');
-    top.append(make('span', 'reportTag', SEVERITIES[x.severity]), make('strong', '', x.title));
-    box.append(top, words(x.why));
-    if (x.where) box.append(link(x.where));
-    return box;
-  }));
+  if (look.length)
+    section(
+      'Look at these first',
+      ...inOrder(look).map((x) => {
+        const box = make('div', `reportLook ${x.severity}`);
+        const top = make('div', 'reportLookHead');
+        top.append(make('span', 'reportTag', SEVERITIES[x.severity]), make('strong', '', x.title));
+        box.append(top, words(x.why));
+        if (x.where) box.append(link(x.where));
+        return box;
+      }),
+    );
   section('Result', r.summary ? words(r.summary) : make('p', 'dim', 'The lead left no summary.'));
-  if (checks.length) section('Checks', table(['Check', 'Result', 'Detail'], checks.map((c) => {
-    const [cls, label] = RESULTS[c.result];
-    return [c.name, make('span', `runState ${cls}`, label), c.detail ?? ''];
-  })));
+  if (checks.length)
+    section(
+      'Checks',
+      table(
+        ['Check', 'Result', 'Detail'],
+        checks.map((c) => {
+          const [cls, label] = RESULTS[c.result];
+          return [c.name, make('span', `runState ${cls}`, label), c.detail ?? ''];
+        }),
+      ),
+    );
   if (r.steps.length) section('Steps', steps(r));
   const time = timeline(r);
   if (time) section('Time', time);
@@ -147,10 +158,16 @@ function usage(r: ListedRun): HTMLElement[] {
   if (models.length > 1) rows.push(row('All', all));
   const parts: HTMLElement[] = [el, make('h4', '', 'By model'), table(['Model', 'Input, not cached', 'Written to the cache', 'Read from the cache', 'Output', 'Cost'], rows)];
   if (r.agents.length) {
-    parts.push(make('h4', '', 'By agent'), table(['Agent', 'Step', 'Tokens'], sorted(r.agents).map((a) => {
-      const at = stepOf(r, a);
-      return [`${shortName(a.name)} (${ledBy(r, a)})`, r.steps[at] ? `${at + 1}. ${r.steps[at].title}` : '', a.tokens === undefined ? NOT_REPORTED : int(a.tokens)];
-    })));
+    parts.push(
+      make('h4', '', 'By agent'),
+      table(
+        ['Agent', 'Step', 'Tokens'],
+        sorted(r.agents).map((a) => {
+          const at = stepOf(r, a);
+          return [`${shortName(a.name)} (${ledBy(r, a)})`, r.steps[at] ? `${at + 1}. ${r.steps[at].title}` : '', a.tokens === undefined ? NOT_REPORTED : int(a.tokens)];
+        }),
+      ),
+    );
     notes.push("An agent's tokens come as one number, without a cost of their own. Its cost is in its model's row above.");
   }
   if (r.usagePartial) notes.push('Some is missing: the conversation was opened again, and what it had used before could not be told apart.');
@@ -180,17 +197,20 @@ function steps(r: ListedRun): HTMLElement {
   }
   const times = agents.map(worked);
   const longest = Math.max(...times);
-  return table(['Step', 'Who', 'Rounds', 'Agents worked'], r.steps.map((s, i) => {
-    if (!agents[i].length) return [`${i + 1}. ${s.title}`, s.agents.length ? 'Nobody' : 'You', '', ''];
-    const time = make('div', 'reportTime');
-    const track = make('span', 'reportTrack');
-    const bar = make('span', 'reportBar');
-    bar.style.width = `${longest ? (100 * times[i]) / longest : 0}%`;
-    track.append(bar);
-    track.setAttribute('aria-hidden', 'true');
-    time.append(make('span', '', times[i] ? span(times[i]) : ''), track);
-    return [`${i + 1}. ${s.title}`, who(r, agents[i]), String(rounds[i]), time];
-  }));
+  return table(
+    ['Step', 'Who', 'Rounds', 'Agents worked'],
+    r.steps.map((s, i) => {
+      if (!agents[i].length) return [`${i + 1}. ${s.title}`, s.agents.length ? 'Nobody' : 'You', '', ''];
+      const time = make('div', 'reportTime');
+      const track = make('span', 'reportTrack');
+      const bar = make('span', 'reportBar');
+      bar.style.width = `${longest ? (100 * times[i]) / longest : 0}%`;
+      track.append(bar);
+      track.setAttribute('aria-hidden', 'true');
+      time.append(make('span', '', times[i] ? span(times[i]) : ''), track);
+      return [`${i + 1}. ${s.title}`, who(r, agents[i]), String(rounds[i]), time];
+    }),
+  );
 }
 
 function who(r: ListedRun, agents: RunAgent[]): string {
@@ -221,11 +241,13 @@ function table(titles: string[], rows: (string | HTMLElement)[][]): HTMLElement 
   const box = make('div', 'reportTable box');
   const el = make('table', '');
   const head = make('tr', '');
-  head.append(...titles.map((t) => {
-    const th = make('th', '', t);
-    th.scope = 'col';
-    return th;
-  }));
+  head.append(
+    ...titles.map((t) => {
+      const th = make('th', '', t);
+      th.scope = 'col';
+      return th;
+    }),
+  );
   const top = make('thead', '');
   top.append(head);
   const body = make('tbody', '');

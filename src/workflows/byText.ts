@@ -10,21 +10,34 @@ const Idea = z.object({
   name: z.string(),
   description: z.string(),
   lead: z.string().optional(),
-  new_agents: z.array(z.object({ name: z.string(), description: z.string(), instructions: z.string(), read_only: z.boolean().optional() })).max(10).optional(),
-  steps: z.array(z.object({
-    title: z.string(),
-    approval: z.boolean().optional(),
-    instructions: z.string().optional(),
-    agents: z.array(z.object({
-      agent: z.string(),
-      task: z.string(),
-      with: z.string().optional(),
-      model: z.string().optional(),
-      effort: z.enum(EFFORTS as [string, ...string[]]).optional(),
-    }).refine((m) => m.with || !(m.model || m.effort), 'model and effort need `with`: the agent they belong to')).optional(),
-    back_to: z.number().int().optional(),
-    max_rounds: z.number().int().optional(),
-  })).min(1),
+  new_agents: z
+    .array(z.object({ name: z.string(), description: z.string(), instructions: z.string(), read_only: z.boolean().optional() }))
+    .max(10)
+    .optional(),
+  steps: z
+    .array(
+      z.object({
+        title: z.string(),
+        approval: z.boolean().optional(),
+        instructions: z.string().optional(),
+        agents: z
+          .array(
+            z
+              .object({
+                agent: z.string(),
+                task: z.string(),
+                with: z.string().optional(),
+                model: z.string().optional(),
+                effort: z.enum(EFFORTS as [string, ...string[]]).optional(),
+              })
+              .refine((m) => m.with || !(m.model || m.effort), 'model and effort need `with`: the agent they belong to'),
+          )
+          .optional(),
+        back_to: z.number().int().optional(),
+        max_rounds: z.number().int().optional(),
+      }),
+    )
+    .min(1),
 });
 
 const EXAMPLE = {
@@ -58,7 +71,9 @@ export class WorkflowByText {
         ...this.choice(),
         `Ask what you need to know with ${maker.ask}, a few short questions at a time, and skip what is already clear.`,
         'Show the user the steps, who does what, and what would be new, and get their OK. Only then write the workflow, once, as a code block exactly like this. It is saved as soon as you write it, so do not write such a block before that, not even as a draft:',
-      ].map((l) => `- ${l}`).join('\n'),
+      ]
+        .map((l) => `- ${l}`)
+        .join('\n'),
       `\`\`\`antiphon-workflow\n${JSON.stringify(EXAMPLE, null, 1)}\n\`\`\``,
     ];
     return { text: what ? `Help me create a workflow: ${what}` : 'Help me create a workflow.', note: `<create_request>${rules.join('\n\n').replaceAll('</create_request>', '')}</create_request>` };
@@ -98,7 +113,17 @@ export class WorkflowByText {
     if (missing.length) throw new Error(`there is no agent named ${missing.join(', ')}`);
     for (const a of agents) {
       if (made.has(a.name)) continue; // from a try before this one
-      const settings = { name: a.name, description: a.description, prompt: a.instructions, model: '', effort: '' as const, skills: [], color: '', extra: '', tools: a.read_only ? ['Read', 'Grep', 'Glob'] : undefined };
+      const settings = {
+        name: a.name,
+        description: a.description,
+        prompt: a.instructions,
+        model: '',
+        effort: '' as const,
+        skills: [],
+        color: '',
+        extra: '',
+        tools: a.read_only ? ['Read', 'Grep', 'Glob'] : undefined,
+      };
       saveAgent(places, { source: personal ? 'user' : 'project', settings });
       made.add(a.name);
     }

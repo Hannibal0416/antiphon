@@ -1,9 +1,5 @@
 /** Drag and drop in the builder: what is being dragged, and where it can go. */
-export type Dragged =
-  | { kind: 'agent'; agent: string }
-  | { kind: 'approval' }
-  | { kind: 'member'; step: string; index: number }
-  | { kind: 'step'; step: string };
+export type Dragged = { kind: 'agent'; agent: string } | { kind: 'approval' } | { kind: 'member'; step: string; index: number } | { kind: 'step'; step: string };
 
 interface Zone {
   accepts(d: Dragged): boolean;

@@ -34,7 +34,9 @@ export function autoBrief(workflows: Known[], ready: Known[], words: LeadWords, 
     `## Their workflows\n\n${workflows.map(line).join('\n')}`,
   ];
   if (ready.length) {
-    parts.push(`## Ready-made ones they have not added\n\nYou can't use these. If one of them fits clearly better than all of the above, say so in one sentence: they can add it on the Workflows page, or you go on without it.\n\n${ready.map(line).join('\n')}`);
+    parts.push(
+      `## Ready-made ones they have not added\n\nYou can't use these. If one of them fits clearly better than all of the above, say so in one sentence: they can add it on the Workflows page, or you go on without it.\n\n${ready.map(line).join('\n')}`,
+    );
   }
   parts.push(`## How to choose\n\n${rules.map((r) => `- ${r}`).join('\n')}`);
   return parts.join('\n\n');

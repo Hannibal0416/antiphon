@@ -5,10 +5,7 @@ import { toolEnv } from '../config';
 import type { ProjectCopy } from './api';
 
 /** What the agents read from the project, also if it isn't committed. */
-const SETUP = [
-  ...['.agents', '.claude'].flatMap((dir) => ['agents', 'skills', 'commands'].map((kind) => `${dir}/${kind}`)),
-  '.claude/settings.local.json', '.github/agents', '.codex/agents',
-];
+const SETUP = [...['.agents', '.claude'].flatMap((dir) => ['agents', 'skills', 'commands'].map((kind) => `${dir}/${kind}`)), '.claude/settings.local.json', '.github/agents', '.codex/agents'];
 
 export async function git(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}): Promise<Ran> {
   const ran = await run('git', args, { cwd, env: { ...toolEnv(), LC_ALL: 'C', ...env } });
@@ -77,7 +74,9 @@ export class Copies {
       const applied = await git(copy.repo, ['apply', '--whitespace=nowarn', patch]);
       if (applied.code !== 0) {
         const clash = [...new Set([...applied.stderr.matchAll(/^error: (?:patch failed: )?(.+?)(?::\d+$|: )/gm)].map((m) => m[1]))];
-        throw new Error(`the changes don't fit, because the project changed at the same places${clash.length ? `: ${clash.slice(0, 5).join(', ')}` : ''}. Nothing was changed. Open the copy to take over what you need`);
+        throw new Error(
+          `the changes don't fit, because the project changed at the same places${clash.length ? `: ${clash.slice(0, 5).join(', ')}` : ''}. Nothing was changed. Open the copy to take over what you need`,
+        );
       }
       // The next time, only what is new since then.
       const base = (await ask(copy.root, ['write-tree'], env)).trim();

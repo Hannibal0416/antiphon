@@ -9,10 +9,26 @@ import { readTeam } from '../../src/workflows/team';
 import { openHub } from '../helpers/hub';
 
 const agent = (name: string, source: AgentInfo['source'] = 'project'): AgentInfo => ({
-  file: `/p/${name}.md`, name, ref: name, description: `About ${name}`, source, editable: true, model: '', effort: '', skills: [], extra: '', color: '', prompt: '',
+  file: `/p/${name}.md`,
+  name,
+  ref: name,
+  description: `About ${name}`,
+  source,
+  editable: true,
+  model: '',
+  effort: '',
+  skills: [],
+  extra: '',
+  color: '',
+  prompt: '',
 });
 const savedOne = (name: string, change: Partial<SavedWorkflow> = {}): SavedWorkflow => ({
-  ...structuredClone(TEMPLATES[1].workflow), name, file: `/p/.claude/commands/${name}.md`, source: 'project', editedByHand: false, ...change,
+  ...structuredClone(TEMPLATES[1].workflow),
+  name,
+  file: `/p/.claude/commands/${name}.md`,
+  source: 'project',
+  editedByHand: false,
+  ...change,
 });
 
 /** The page with files that are kept in memory. */
@@ -24,7 +40,9 @@ async function open(t: TestContext, files: SavedWorkflow[] = [], more: Partial<H
     'agents.list': () => ({ agents: [agent('dev'), agent('reviewer', 'user')], projectDir: '', userDir: '' }),
     'workflows.list': () => ({ workflows: state.files, projectDir: '', userDir: '', drafts }),
     'workflows.keepDrafts': () => {},
-    'workflows.teamSettings': () => [], 'workflows.asking': () => ({ connected: {}, places: {} }), 'workflows.ready': () => [],
+    'workflows.teamSettings': () => [],
+    'workflows.asking': () => ({ connected: {}, places: {} }),
+    'workflows.ready': () => [],
     'workflows.teamTrack': () => true,
     'runs.list': () => [],
     'runs.places': () => ({ copy: true, last: 'copy' }),
@@ -157,7 +175,10 @@ test('a step can choose another agent and its model, or keep what the file says'
   const p = await open(t, [one], {
     'agents.list': () => ({ agents: [reviewer], projectDir: '', userDir: '' }),
     'accounts.signedIn': () => ['claude', 'copilot'],
-    'accounts.models': () => [{ value: '', label: 'Default', description: '', efforts: [] }, { value: 'terra', label: 'Terra', description: '', efforts: [] }],
+    'accounts.models': () => [
+      { value: '', label: 'Default', description: '', efforts: [] },
+      { value: 'terra', label: 'Terra', description: '', efforts: [] },
+    ],
   });
   const at = (key: string) => p.$(`.memberSettings [data-key$=".${key}"]`);
   const pick = async (key: string, value: string) => {
@@ -173,7 +194,10 @@ test('a step can choose another agent and its model, or keep what the file says'
   assert.match(card(), /Opus/);
   assert.match(p.text('.memberSettings'), /Claude does it/);
   await pick('by', 'copilot');
-  assert.deepEqual([...at('model').options].map((o: any) => o.textContent), ['As in its file (luna)', 'Terra']);
+  assert.deepEqual(
+    [...at('model').options].map((o: any) => o.textContent),
+    ['As in its file (luna)', 'Terra'],
+  );
   await pick('model', 'terra');
   assert.match(card(), /With Copilot · terra/);
   p.button('Save').click();
@@ -193,12 +217,17 @@ test('says what is missing instead of saving, and names lost agents', async (t) 
   assert.match(p.text('.note.error'), /Give the workflow a name.*at least one agent/);
   p.fill('[data-key=name]', 'x');
   assert.doesNotMatch(p.text('.note.error'), /name/);
-  assert.equal(p.calls.some((c) => c.name === 'workflows.save'), false);
+  assert.equal(
+    p.calls.some((c) => c.name === 'workflows.save'),
+    false,
+  );
 });
 
 test('changes that are not saved stay, also when the files or the page change', async (t) => {
   const p = await open(t, [savedOne('one'), savedOne('two')], {}, [{ source: 'user', workflow: { ...TEMPLATES[1].workflow, name: 'kept' } }]);
-  p.all('.entry').find((e) => e.textContent.startsWith('/kept')).click();
+  p.all('.entry')
+    .find((e) => e.textContent.startsWith('/kept'))
+    .click();
   assert.equal(p.$('[data-key=name]').value, 'kept', 'from before the page was closed');
   const entry = (name: string) => p.all('.entry').find((e) => e.textContent.startsWith(`/${name}`));
   entry('one').click();
@@ -212,7 +241,10 @@ test('changes that are not saved stay, also when the files or the page change', 
   assert.equal(p.$('[data-key=description]').value, 'half a sen');
   await p.settle(450);
   const drafts = p.calls.filter((c) => c.name === 'workflows.keepDrafts').at(-1)!.args[0].drafts;
-  assert.deepEqual(drafts.map((d: Draft) => d.workflow.name), ['kept', 'one']);
+  assert.deepEqual(
+    drafts.map((d: Draft) => d.workflow.name),
+    ['kept', 'one'],
+  );
 
   p.state.confirm = false;
   p.button('Cancel').click();
@@ -233,7 +265,10 @@ test('asks before replacing what was changed elsewhere', async (t) => {
   p.button('Save').click();
   await p.settle(10);
   assert.deepEqual(p.state.asked, ['Replace the file of /one?']);
-  assert.equal(p.calls.some((c) => c.name === 'workflows.save'), false);
+  assert.equal(
+    p.calls.some((c) => c.name === 'workflows.save'),
+    false,
+  );
   p.state.files = [savedOne('one', { description: 'theirs' })];
   p.button('Save').click();
   await p.settle(10);
@@ -253,7 +288,9 @@ test('Run saves first and sends the command; Delete asks', async (t) => {
   assert.ok(names.indexOf('workflows.save') > 0 && names.indexOf('workflows.save') < names.indexOf('runs.start'));
   assert.deepEqual(p.calls.find((c) => c.name === 'runs.start')!.args, [{ workflow: 'one', request: 'add a login\npage', where: 'copy' }]);
   assert.equal(p.text('#heading h1'), 'Runs', 'one in the background is seen there');
-  p.all('.side button, .list button').find((x) => x.textContent.includes('one')).click();
+  p.all('.side button, .list button')
+    .find((x) => x.textContent.includes('one'))
+    .click();
   p.state.confirm = false;
   p.button('Delete').click();
   await p.settle(10);
@@ -267,7 +304,15 @@ test('Run saves first and sends the command; Delete asks', async (t) => {
 
 test('shows the plugin team, and where each value comes from', async (t) => {
   const team = (scope: TeamSettings['scope'], qa: string): TeamSettings => ({
-    plugin: 'openspec-agent-teams', scope, file: `/${scope}.json`, files: [{ scope: 'user', file: '/user.json' }, { scope: 'project', file: '/project.json' }], values: {}, own: ['models.qa'],
+    plugin: 'openspec-agent-teams',
+    scope,
+    file: `/${scope}.json`,
+    files: [
+      { scope: 'user', file: '/user.json' },
+      { scope: 'project', file: '/project.json' },
+    ],
+    values: {},
+    own: ['models.qa'],
     settings: { 'models.qa': { value: qa, from: scope }, max_parallel: { value: 7, from: 'user' } },
   });
   const p = await open(t, [], {
@@ -307,10 +352,18 @@ test('opens with every workflow by itself, also that of a plugin', async (t) => 
   const p = await open(t, [savedOne('one', { description: 'First' }), savedOne('two', { source: 'user' })], {
     'workflows.teamSettings': () => [readTeam({ home: '/none', cwd: '/none' }, 'user')],
   });
-  assert.deepEqual(p.all('.side button strong').map((x) => x.textContent), ['/one', '/two', 'OpenSpec team'], 'only what the user has');
+  assert.deepEqual(
+    p.all('.side button strong').map((x) => x.textContent),
+    ['/one', '/two', 'OpenSpec team'],
+    'only what the user has',
+  );
   p.button('All workflows').click();
   const cards = () => p.all('.main .template').map((c) => [c.querySelector('strong').textContent, c.querySelector('.from').textContent]);
-  assert.deepEqual(cards(), [['/one', 'This project'], ['/two', 'Personal'], ['OpenSpec team', 'Plugin openspec-agent-teams']]);
+  assert.deepEqual(cards(), [
+    ['/one', 'This project'],
+    ['/two', 'Personal'],
+    ['OpenSpec team', 'Plugin openspec-agent-teams'],
+  ]);
   assert.equal(p.all('.side h3').length, 0);
   p.all('.main .template')[2].click();
   assert.equal(p.text('.main h2'), 'OpenSpec team');
@@ -323,7 +376,10 @@ test('a workflow is shown first, and changed only after Edit; that of a plugin l
   p.button('Cancel').click();
   await p.settle(10);
   const look = () => ({
-    parts: p.all('.main > *').map((e) => e.className.split(' ')[0] || e.tagName).slice(0, 3),
+    parts: p
+      .all('.main > *')
+      .map((e) => e.className.split(' ')[0] || e.tagName)
+      .slice(0, 3),
     flow: p.all('.stepsFlat .node').map((n) => `${n.getAttribute('role')} ${n.getAttribute('aria-label')}`),
     fields: p.all('.main input:not([data-key=track]), .main select, .main textarea').length,
   });
@@ -353,7 +409,12 @@ test('a workflow is shown first, and changed only after Edit; that of a plugin l
   await p.settle(10);
   const saved = p.calls.find((c) => c.name === 'workflows.save')!.args[0].workflow;
   assert.equal(saved.steps.length, 9);
-  assert.deepEqual(saved.steps[0].members[0], { agent: 'openspec-agent-teams:openspec-spec-writer', model: 'sonnet', effort: 'high', task: 'Create the change and its artifacts from what the user asked for.' });
+  assert.deepEqual(saved.steps[0].members[0], {
+    agent: 'openspec-agent-teams:openspec-spec-writer',
+    model: 'sonnet',
+    effort: 'high',
+    task: 'Create the change and its artifacts from what the user asked for.',
+  });
 });
 
 test('the steps have the chosen look, and an agent in them opens its page', async (t) => {
@@ -438,7 +499,10 @@ test('the wizard builds a team step by step, with a new agent, and saves it', as
   p.$('[data-key="wizard.on.plan"]').click();
   p.$('[data-key="wizard.on.test"]').click();
   next();
-  assert.deepEqual(p.all('.wizardStep h3').map((h) => h.textContent), ['Build', 'Review', 'Test']);
+  assert.deepEqual(
+    p.all('.wizardStep h3').map((h) => h.textContent),
+    ['Build', 'Review', 'Test'],
+  );
   p.fill('[data-key="wizard.work.0.agent"]', 'dev');
   p.fill('[data-key="wizard.work.0.model"]', 'opus');
   p.$('[data-key="wizard.review.add"]').click();
@@ -464,12 +528,15 @@ test('the wizard builds a team step by step, with a new agent, and saves it', as
   await p.settle(20);
   const [saved] = p.state.files;
   assert.deepEqual([saved.name, saved.description, saved.track, saved.source], ['check-links-docs', 'Check the links in my docs', true, 'project']);
-  assert.deepEqual(saved.steps.map((s) => [s.kind, s.members.map((m) => m.agent).join('+'), s.repeat?.step]), [
-    ['approval', '', undefined],
-    ['agents', 'dev', undefined],
-    ['agents', 'general-purpose+link-checker', 'work'],
-    ['agents', 'general-purpose', 'work'],
-  ]);
+  assert.deepEqual(
+    saved.steps.map((s) => [s.kind, s.members.map((m) => m.agent).join('+'), s.repeat?.step]),
+    [
+      ['approval', '', undefined],
+      ['agents', 'dev', undefined],
+      ['agents', 'general-purpose+link-checker', 'work'],
+      ['agents', 'general-purpose', 'work'],
+    ],
+  );
   assert.match(p.text('.main'), /check-links-docs/, 'it is shown');
   assert.equal(p.$('.wizard'), null);
 });

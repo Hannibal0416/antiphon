@@ -51,8 +51,7 @@ export class Hub implements vscode.Disposable {
         if (!/^https:\/\//.test(url)) throw new Error('only https links can be opened');
         await ctx.openUrl(url);
       },
-      'hub.confirm': async ({ message, detail, action }) =>
-        (await vscode.window.showWarningMessage(message, { modal: true, detail }, action)) === action,
+      'hub.confirm': async ({ message, detail, action }) => (await vscode.window.showWarningMessage(message, { modal: true, detail }, action)) === action,
       'hub.choose': async ({ message, detail, actions }) => vscode.window.showWarningMessage(message, { modal: true, detail }, ...actions),
       'hub.foldMenu': ({ folded }) => ctx.foldMenu(folded === true),
       'hub.send': ({ text }) => ctx.send(text),

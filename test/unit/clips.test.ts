@@ -28,7 +28,13 @@ function caf(sizes: number[]): Buffer {
   table.writeBigInt64BE(57_000n, 8);
   table.writeInt32BE(312, 16);
   const packed = sizes.flatMap((n) => (n > 127 ? [128 | (n >> 7), n & 127] : [n]));
-  return Buffer.concat([Buffer.from('caff\0\x01\0\0', 'latin1'), chunk('desc', desc), chunk('free', Buffer.alloc(9)), chunk('pakt', Buffer.concat([table, Buffer.from(packed)])), chunk('data', Buffer.concat([Buffer.alloc(4), ...sizes.map((n, i) => Buffer.alloc(n, i))]))]);
+  return Buffer.concat([
+    Buffer.from('caff\0\x01\0\0', 'latin1'),
+    chunk('desc', desc),
+    chunk('free', Buffer.alloc(9)),
+    chunk('pakt', Buffer.concat([table, Buffer.from(packed)])),
+    chunk('data', Buffer.concat([Buffer.alloc(4), ...sizes.map((n, i) => Buffer.alloc(n, i))])),
+  ]);
 }
 
 test('Opus of macOS is moved into an Ogg file, with every packet and its true length', () => {
@@ -36,7 +42,7 @@ test('Opus of macOS is moved into an Ogg file, with every packet and its true le
   const ogg = Buffer.from(oggOf(caf(sizes)));
   const found: number[] = [];
   const pages: { kind: number; end: number; number: number }[] = [];
-  for (let i = 0; i < ogg.length; ) {
+  for (let i = 0; i < ogg.length;) {
     assert.equal(ogg.toString('latin1', i, i + 4), 'OggS');
     const lengths = [...ogg.subarray(i + 27, i + 27 + ogg[i + 26])];
     const next = i + 27 + lengths.length + lengths.reduce((a, b) => a + b, 0);
@@ -48,13 +54,19 @@ test('Opus of macOS is moved into an Ogg file, with every packet and its true le
     for (const byte of bare) for (let bit = 7; bit >= 0; bit--) sum = ((sum << 1n) & 0xffffffffn) ^ (((sum >> 31n) ^ BigInt((byte >> bit) & 1)) & 1n ? 0x04c11db7n : 0n);
     assert.equal(ogg.readUInt32LE(i + 22), Number(sum));
     let size = 0;
-    if (pages.length > 2) for (const n of lengths) {
-      size += n;
-      if (n < 255) found.push(size), (size = 0);
-    }
+    if (pages.length > 2)
+      for (const n of lengths) {
+        size += n;
+        if (n < 255) (found.push(size), (size = 0));
+      }
     i = next;
   }
   assert.deepEqual(found, sizes);
-  assert.deepEqual(pages, [{ kind: 2, end: 0, number: 0 }, { kind: 0, end: 0, number: 1 }, { kind: 0, end: 48_000, number: 2 }, { kind: 4, end: 57_312, number: 3 }]);
+  assert.deepEqual(pages, [
+    { kind: 2, end: 0, number: 0 },
+    { kind: 0, end: 0, number: 1 },
+    { kind: 0, end: 48_000, number: 2 },
+    { kind: 4, end: 57_312, number: 3 },
+  ]);
   assert.throws(() => oggOf(Buffer.from('caff....')), /no Opus sound/);
 });

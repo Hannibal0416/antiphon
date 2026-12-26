@@ -10,7 +10,12 @@ let nextId = 100;
 const ask = (method, params) => new Promise((resolve) => (waiting.set(++nextId, resolve), send({ id: nextId, method, params })));
 
 const option = (id, values, category) => ({ id, category, currentValue: values[0], options: values.map((value) => ({ value, name: value.toUpperCase() })) });
-const config = [option('mode', ['agent', 'plan']), option('allow_all', ['off', 'auto', 'on']), option('model', ['auto', 'big-sonnet']), option(process.env.FAKE_EFFORT ?? 'reasoning_effort', ['low', 'high', 'ultra'], 'thought_level')];
+const config = [
+  option('mode', ['agent', 'plan']),
+  option('allow_all', ['off', 'auto', 'on']),
+  option('model', ['auto', 'big-sonnet']),
+  option(process.env.FAKE_EFFORT ?? 'reasoning_effort', ['low', 'high', 'ultra'], 'thought_level'),
+];
 // Some put their choices in groups.
 if (process.env.FAKE_GROUPS) for (const o of config) o.options = [{ name: 'All', options: o.options }];
 let cancelled = false;
@@ -65,13 +70,15 @@ const methods = {
   },
   'session/prompt': ({ prompt }) => run(prompt),
 };
-createInterface({ input: process.stdin }).on('line', async (line) => {
-  const m = JSON.parse(line);
-  if (!m.method) return waiting.get(m.id)?.(m.result);
-  if (m.method === 'session/cancel') return void (cancelled = true);
-  try {
-    send({ id: m.id, result: await methods[m.method](m.params) });
-  } catch (error) {
-    send({ id: m.id, error });
-  }
-}).on('close', () => process.exit());
+createInterface({ input: process.stdin })
+  .on('line', async (line) => {
+    const m = JSON.parse(line);
+    if (!m.method) return waiting.get(m.id)?.(m.result);
+    if (m.method === 'session/cancel') return void (cancelled = true);
+    try {
+      send({ id: m.id, result: await methods[m.method](m.params) });
+    } catch (error) {
+      send({ id: m.id, error });
+    }
+  })
+  .on('close', () => process.exit());

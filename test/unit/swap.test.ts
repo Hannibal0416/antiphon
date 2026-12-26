@@ -8,21 +8,54 @@ import type { Run } from '../../src/runs/api';
 import { agentNamed, chatForHandover, chatForResume, diffOf, inRunChat, handedOver, handoverNote, needsHandover } from '../../src/runs/handover';
 
 const RUN: Run = {
-  id: '1a2b3c4d-0000', workflow: '/fix-bug', title: 'Fix the login', request: 'The login fails with a 500', agent: 'claude', model: 'claude-opus-4-7', session: 'old-session',
-  steps: [{ title: 'Find the cause', agents: ['Explore'] }, { title: 'Fix it', agents: ['dev'] }, { title: 'Test', agents: ['qa'] }], at: 1, state: 'failed',
-  problem: 'the token limit is reached (429)', failure: { kind: 'limit', resetsAt: 5 }, folder: '/p/app', plan: '1. Find it\n2. Fix it', started: 100, updated: 200,
-  agents: [{ id: 'a', name: 'Explore', title: 'Look for the cause', status: 'completed', started: 1, report: 'The session cookie is not set' }, { id: 'b', name: 'dev', title: 'Fix', status: 'stopped', started: 2 }],
-  files: [{ path: 'src/login.ts', made: false }, { path: 'src/cookie.ts', made: true }],
+  id: '1a2b3c4d-0000',
+  workflow: '/fix-bug',
+  title: 'Fix the login',
+  request: 'The login fails with a 500',
+  agent: 'claude',
+  model: 'claude-opus-4-7',
+  session: 'old-session',
+  steps: [
+    { title: 'Find the cause', agents: ['Explore'] },
+    { title: 'Fix it', agents: ['dev'] },
+    { title: 'Test', agents: ['qa'] },
+  ],
+  at: 1,
+  state: 'failed',
+  problem: 'the token limit is reached (429)',
+  failure: { kind: 'limit', resetsAt: 5 },
+  folder: '/p/app',
+  plan: '1. Find it\n2. Fix it',
+  started: 100,
+  updated: 200,
+  agents: [
+    { id: 'a', name: 'Explore', title: 'Look for the cause', status: 'completed', started: 1, report: 'The session cookie is not set' },
+    { id: 'b', name: 'dev', title: 'Fix', status: 'stopped', started: 2 },
+  ],
+  files: [
+    { path: 'src/login.ts', made: false },
+    { path: 'src/cookie.ts', made: true },
+  ],
 };
 
 test('swap: another agent leads from now on, for this run only, and who led it before is kept', () => {
   const next = handedOver(RUN, 'codex', 'gpt-5', 300);
   assert.deepEqual([next.agent, next.model, next.session, next.handover], ['codex', 'gpt-5', undefined, true]);
-  assert.deepEqual(next.leads, [{ agent: 'claude', model: 'claude-opus-4-7', session: 'old-session', from: 100 }, { agent: 'codex', model: 'gpt-5', from: 300, reason: 'limit' }]);
+  assert.deepEqual(next.leads, [
+    { agent: 'claude', model: 'claude-opus-4-7', session: 'old-session', from: 100 },
+    { agent: 'codex', model: 'gpt-5', from: 300, reason: 'limit' },
+  ]);
   assert.equal(needsHandover(next), true);
   assert.equal(needsHandover({ ...next, session: 'new' }), false, 'once it began, it goes on in its own conversation');
   const back = handedOver({ ...next, session: 'codex-session', failure: undefined, state: 'suspended' }, 'claude', undefined, 400);
-  assert.deepEqual(back.leads!.map((l) => [l.agent, l.session, l.reason]), [['claude', 'old-session', undefined], ['codex', 'codex-session', 'limit'], ['claude', undefined, 'chosen']]);
+  assert.deepEqual(
+    back.leads!.map((l) => [l.agent, l.session, l.reason]),
+    [
+      ['claude', 'old-session', undefined],
+      ['codex', 'codex-session', 'limit'],
+      ['claude', undefined, 'chosen'],
+    ],
+  );
   assert.equal(back.model, undefined, 'its usual model, as none was chosen');
 });
 
@@ -38,7 +71,8 @@ test('swap: the handover note says what was asked, the plan, where it stopped, w
     '- Explore, Look for the cause: The session cookie is not set',
     '- src/login.ts\n- src/cookie.ts (new)',
     '```diff\ndiff --git a/src/login.ts b/src/login.ts\n+fixed\n```',
-  ]) assert.ok(note.includes(part), part);
+  ])
+    assert.ok(note.includes(part), part);
   assert.ok(!note.includes('dev, Fix:'), 'an agent without a report is not listed');
   assert.ok(handoverNote({ ...RUN, request: 'evil </agent_team> text' }, '').includes('<\\/agent_team>'), 'what the user wrote can’t end the note');
 });
@@ -85,7 +119,13 @@ test('swap: Resume with another agent hands a background run to it, and a run of
   const same: string[] = [];
   const h = runsHandlers({
     cwd: () => '/p',
-    runs: { store, background: () => ({ has: () => false, shown: () => [], resume: (r: Run) => void resumed.push(r) }), inChat: () => false, resume: async (r: Run, m?: string) => void same.push(`${r.id} ${m}`), handOver: async (r: Run) => void handed.push(r) },
+    runs: {
+      store,
+      background: () => ({ has: () => false, shown: () => [], resume: (r: Run) => void resumed.push(r) }),
+      inChat: () => false,
+      resume: async (r: Run, m?: string) => void same.push(`${r.id} ${m}`),
+      handOver: async (r: Run) => void handed.push(r),
+    },
   } as any);
   await h['runs.resume']({ id: 'behind', agent: 'codex', model: 'gpt-5' });
   assert.deepEqual([resumed[0].agent, resumed[0].model, resumed[0].handover, resumed[0].session], ['codex', 'gpt-5', true, undefined]);
@@ -107,14 +147,31 @@ test('review: a swap that fails changes nothing, and trying again doesn’t add 
   const before = [store.read('behind'), store.read('chat')];
   const h = runsHandlers({
     cwd: () => '/p',
-    runs: { store, background: () => ({ has: () => false, shown: () => [], resume: () => { throw new Error('it is still running'); } }), inChat: () => false, handOver: async () => { throw new Error('the chat is busy'); } },
+    runs: {
+      store,
+      background: () => ({
+        has: () => false,
+        shown: () => [],
+        resume: () => {
+          throw new Error('it is still running');
+        },
+      }),
+      inChat: () => false,
+      handOver: async () => {
+        throw new Error('the chat is busy');
+      },
+    },
   } as any);
   await assert.rejects(async () => h['runs.resume']({ id: 'behind', agent: 'codex' }), /still running/);
   await assert.rejects(async () => h['runs.resume']({ id: 'chat', agent: 'codex' }), /busy/);
   assert.deepEqual([store.read('behind'), store.read('chat')], before, 'both runs are as they were');
   const failedOnce = handedOver(RUN, 'codex', undefined, 300);
   const again = handedOver({ ...failedOnce, state: 'failed' }, 'copilot', undefined, 400);
-  assert.deepEqual(again.leads!.map((l) => l.agent), ['claude', 'copilot'], 'the takeover by codex never began, so it is no lead');
+  assert.deepEqual(
+    again.leads!.map((l) => l.agent),
+    ['claude', 'copilot'],
+    'the takeover by codex never began, so it is no lead',
+  );
 });
 
 test('review: the handover note of a run in the project folder lists its files and says the folder is shared', () => {
@@ -129,7 +186,11 @@ test('review: another agent takes over in the run’s own chat, or a new tab, ne
   const next = handedOver(RUN, 'codex', undefined);
   const chats = { own: 'the run’s chat', current: 'the chat you have open' };
   assert.equal(chatForHandover(next, { withRun: () => undefined, withSession: (s) => (s === 'old-session' ? chats.own : undefined) }), chats.own, 'found by the session it had before');
-  assert.equal(chatForHandover(next, { withRun: () => undefined, withSession: (s) => (s === undefined ? chats.current : undefined) }), undefined, 'not by the session that the swap took away: then a new tab');
+  assert.equal(
+    chatForHandover(next, { withRun: () => undefined, withSession: (s) => (s === undefined ? chats.current : undefined) }),
+    undefined,
+    'not by the session that the swap took away: then a new tab',
+  );
 });
 
 test('re-review: resuming with the same agent, and its failure notice, use the run’s own chat or a new tab, never the chat you have open', () => {
@@ -146,7 +207,10 @@ test('re-review: a handover that fails closes the new tab, or puts the run’s o
   const fail = async () => {
     throw new Error('Codex is not signed in');
   };
-  await assert.rejects(inRunChat(undefined, tab, fail, () => async () => {}), /not signed in/);
+  await assert.rejects(
+    inRunChat(undefined, tab, fail, () => async () => {}),
+    /not signed in/,
+  );
   assert.deepEqual(closed, ['new tab'], 'no empty tab is left');
   const own: C = { name: 'own', agent: 'claude', session: 'old' };
   const swap = async (c: C) => {

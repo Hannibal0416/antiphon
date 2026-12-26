@@ -23,7 +23,10 @@ export class AssistantStore {
   list(): Assistant[] {
     let names: string[];
     try {
-      names = fs.readdirSync(this.dir).filter((n) => NAME.test(n)).sort();
+      names = fs
+        .readdirSync(this.dir)
+        .filter((n) => NAME.test(n))
+        .sort();
     } catch {
       return [];
     }
@@ -77,11 +80,22 @@ export class AssistantStore {
   /** Takes out notes that are written exactly like this. Returns those that were there. */
   forget(name: string, notes: string[]): string[] {
     this.get(name);
-    const plain = (line: string) => line.replace(/^\s*[-*]\s+/, '').replace(/\s+/g, ' ').trim();
+    const plain = (line: string) =>
+      line
+        .replace(/^\s*[-*]\s+/, '')
+        .replace(/\s+/g, ' ')
+        .trim();
     const unwanted = new Set(notes.map(plain).filter(Boolean));
     const lines = this.memory(name).split('\n');
     const gone = lines.filter((l) => unwanted.has(plain(l)));
-    if (gone.length) writeWhole(this.file(name, 'memory.md'), lines.filter((l) => !gone.includes(l)).map((l) => `${l}\n`).join(''));
+    if (gone.length)
+      writeWhole(
+        this.file(name, 'memory.md'),
+        lines
+          .filter((l) => !gone.includes(l))
+          .map((l) => `${l}\n`)
+          .join(''),
+      );
     return gone.map(plain);
   }
 

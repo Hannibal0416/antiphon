@@ -44,18 +44,28 @@ test('lists hooks of the settings, of agents and skills, and of plugins', (t) =>
     ],
   );
   const home = listHooks({ ...places, configDir: path.join(places.cwd, '.claude') });
-  assert.deepEqual(home.slice(0, 2).map((g) => g.source), ['user', 'local']);
+  assert.deepEqual(
+    home.slice(0, 2).map((g) => g.source),
+    ['user', 'local'],
+  );
 });
 
 test('adds and removes hooks and leaves the other settings alone', (t) => {
   const { at, put, get, places } = folder(t);
-  const before = '{\n    "model": "opus",\n    "hooks": {\n        "Stop": [\n            {\n                "hooks": [\n                    {\n                        "type": "command",\n                        "command": "a",\n                        "timeout": 5\n                    }\n                ]\n            }\n        ]\n    }\n}\n';
+  const before =
+    '{\n    "model": "opus",\n    "hooks": {\n        "Stop": [\n            {\n                "hooks": [\n                    {\n                        "type": "command",\n                        "command": "a",\n                        "timeout": 5\n                    }\n                ]\n            }\n        ]\n    }\n}\n';
   put('p/.claude/settings.json', before);
   const hook = { place: 'project' as const, event: 'PostToolUse', matcher: 'Edit|Write' };
   addHook(places, { ...hook, command: ' fmt ' });
   addHook(places, { ...hook, command: 'lint' });
   assert.deepEqual(JSON.parse(get('p/.claude/settings.json')).hooks.PostToolUse, [
-    { matcher: 'Edit|Write', hooks: [{ type: 'command', command: 'fmt' }, { type: 'command', command: 'lint' }] },
+    {
+      matcher: 'Edit|Write',
+      hooks: [
+        { type: 'command', command: 'fmt' },
+        { type: 'command', command: 'lint' },
+      ],
+    },
   ]);
   removeHook(places, { ...hook, run: 'fmt' });
   removeHook(places, { ...hook, run: 'lint' });
@@ -98,11 +108,14 @@ test('the Hooks page shows, adds and removes hooks', async (t) => {
   });
   t.after(() => p.close());
   await p.settle(20);
-  assert.deepEqual(p.all('.fold').map((f) => [f.querySelector('summary').textContent, f.open]), [
-    ['This project1', true],
-    ['Personal0', true],
-    ['teamplugin · 1', false],
-  ]);
+  assert.deepEqual(
+    p.all('.fold').map((f) => [f.querySelector('summary').textContent, f.open]),
+    [
+      ['This project1', true],
+      ['Personal0', true],
+      ['teamplugin · 1', false],
+    ],
+  );
   assert.match(p.text('.list'), /When Claude has finishedsay done.*When a conversation startsgo$/);
   assert.match(p.text('.detail'), /turned off.*When Claude has finished.*say done/);
   p.button('New hook').click();
@@ -119,7 +132,10 @@ test('the Hooks page shows, adds and removes hooks', async (t) => {
   p.button('Remove').click();
   await p.settle(30);
   const asked = (name: string) => p.calls.filter((c) => c.name === name).map((c) => c.args[0]);
-  assert.deepEqual(asked('hooks.chat'), [{ idea: 'format', place: 'user' }, { idea: '', place: 'project', hook: mine }]);
+  assert.deepEqual(asked('hooks.chat'), [
+    { idea: 'format', place: 'user' },
+    { idea: '', place: 'project', hook: mine },
+  ]);
   assert.deepEqual(asked('hooks.add'), [{ place: 'user', event: 'PostToolUse', matcher: 'Edit', command: 'fmt' }]);
   assert.deepEqual(asked('hooks.remove'), [{ place: 'project', event: 'Stop', matcher: '', run: 'say done' }]);
   assert.match(p.text('.fold'), /0No hooks yet/);

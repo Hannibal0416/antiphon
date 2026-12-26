@@ -43,7 +43,13 @@ const pid = () => process.env.VSCODE_PID || String(process.ppid);
  */
 export function windowOf(windows: VsCodeWindow[], project: string): VsCodeWindow | undefined {
   if (!project) return undefined;
-  const parts = (title: string) => title.split(/\s+[—–-]\s+/).map((p) => p.replace(/\s*[([].*$/, '').trim().toLowerCase());
+  const parts = (title: string) =>
+    title.split(/\s+[—–-]\s+/).map((p) =>
+      p
+        .replace(/\s*[([].*$/, '')
+        .trim()
+        .toLowerCase(),
+    );
   // The first part is the open file, which can have the name of another project.
   const own = windows.filter((w) => {
     const all = parts(w.title);
@@ -58,7 +64,8 @@ const LEFT = '/status still works.';
 export async function windowPicture(project: string, app: string, twin = false, o = { look: lookNow, take }): Promise<Picture> {
   const look = await o.look();
   if (look === 'locked') return { text: `The Mac is locked, so there is no screenshot. ${LEFT}` };
-  if (look === 'denied') return { text: `macOS doesn’t let ${app} record the screen. At the Mac, turn it on in System Settings, Privacy & Security, Screen & System Audio Recording, then quit and reopen ${app}. ${LEFT}` };
+  if (look === 'denied')
+    return { text: `macOS doesn’t let ${app} record the screen. At the Mac, turn it on in System Settings, Privacy & Security, Screen & System Audio Recording, then quit and reopen ${app}. ${LEFT}` };
   const window = twin ? undefined : windowOf(look.windows, project);
   if (!window) return { text: `I can’t tell for sure which ${app} window is the one ${project ? `of ${project}` : 'without a folder'}, so there is no screenshot. ${LEFT}` };
   if (!window.onscreen) return { text: `The ${app} window of ${project} is minimized, hidden or on another desktop, so there is no screenshot. ${LEFT}` };

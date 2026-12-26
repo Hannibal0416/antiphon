@@ -37,25 +37,36 @@ export function chatRequest(p: Request, o: { name?: string; dir: string; own?: O
     o.forWorkflow
       ? `How to create ${what} for the workflow you are making with the user. ${YOURSELF}`
       : `The user pressed a button to ${o.name ? 'improve' : 'create'} ${o.name ? `the ${p.what} ${o.name}` : what} with you in this conversation. ${YOURSELF}`,
-    by.claude ? 'Use the skill called skill-creator (its name may have a prefix, such as anthropic-skills:skill-creator). If there is none, say in one sentence that it can be installed with /plugin install skill-creator@claude-plugins-official, and go on in the same way without it: understand the goal, ask, draft, try it out, improve.' : 'Understand the goal first, then ask, draft, and improve it together.',
+    by.claude
+      ? 'Use the skill called skill-creator (its name may have a prefix, such as anthropic-skills:skill-creator). If there is none, say in one sentence that it can be installed with /plugin install skill-creator@claude-plugins-official, and go on in the same way without it: understand the goal, ask, draft, try it out, improve.'
+      : 'Understand the goal first, then ask, draft, and improve it together.',
   ];
   if (p.what === 'agent') {
     if (o.own) parts.push(`The user wants this subagent to always run with ${o.own.name}, so it is kept only in that agent's folder. ${o.own.format}`);
     parts.push(
       ...(by.claude ? ['That skill is written for skills, but this is a subagent, so use only its way of working. Do not create a SKILL.md and do not package anything.'] : []),
-      ...(o.own && !o.own.usual ? [] : [`A subagent is one Markdown file. Between --- lines at the top it has: name; description (when to give it work; the agent that leads decides by this text, so make it specific); and optionally ${
-        by.claude
-          ? 'model (haiku, sonnet, opus), effort (low, medium, high, xhigh, max), tools (separated by commas; leave it out for all tools), skills, color, and for special needs hooks, permissionMode, disallowedTools, mcpServers, memory or maxTurns'
-          : 'tools (separated by commas, from Read, Grep, Glob, Edit, Write, Bash, WebFetch, WebSearch; leave it out for all tools). Do not add a model'
-      }. Below that are its instructions.`]),
+      ...(o.own && !o.own.usual
+        ? []
+        : [
+            `A subagent is one Markdown file. Between --- lines at the top it has: name; description (when to give it work; the agent that leads decides by this text, so make it specific); and optionally ${
+              by.claude
+                ? 'model (haiku, sonnet, opus), effort (low, medium, high, xhigh, max), tools (separated by commas; leave it out for all tools), skills, color, and for special needs hooks, permissionMode, disallowedTools, mcpServers, memory or maxTurns'
+                : 'tools (separated by commas, from Read, Grep, Glob, Edit, Write, Bash, WebFetch, WebSearch; leave it out for all tools). Do not add a model'
+            }. Below that are its instructions.`,
+          ]),
       'It does not see the conversation, so its instructions must stand on their own and say what to report back. Give it only the tools it needs.',
     );
   }
-  if (p.what === 'skill' && !by.claude) parts.push('A skill is a folder with a SKILL.md. Between --- lines at the top it has: name (the same as the folder: lower case letters, digits and dashes) and description (what it is for and when to use it; an agent decides by this text). Below that is what to do, as short as it can be.');
+  if (p.what === 'skill' && !by.claude)
+    parts.push(
+      'A skill is a folder with a SKILL.md. Between --- lines at the top it has: name (the same as the folder: lower case letters, digits and dashes) and description (what it is for and when to use it; an agent decides by this text). Below that is what to do, as short as it can be.',
+    );
   parts.push(
     target,
     `Ask what you need to know with ${by.ask}, a few short questions at a time, and skip what is already clear. Show the user the draft and get their OK before you save it. Then offer to try it on a small example` +
-      (p.what === 'agent' ? ': give another subagent these instructions, because the new agent can only be started from the next message on.' : '. Keep it light: larger evaluations only if the user wants them.'),
+      (p.what === 'agent'
+        ? ': give another subagent these instructions, because the new agent can only be started from the next message on.'
+        : '. Keep it light: larger evaluations only if the user wants them.'),
   );
   if (p.draft) parts.push(`The user had already filled in this much:\n${JSON.stringify(p.draft, null, 1)}`);
   return { text, note: noteOf(parts) };

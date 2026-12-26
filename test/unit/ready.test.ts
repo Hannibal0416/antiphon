@@ -34,7 +34,13 @@ function places(t: TestContext) {
 test('every ready-made workflow brings all it needs, for any agent that leads', (t) => {
   const at = places(t);
   const all = listReady();
-  assert.deepEqual(all.map((r) => r.id), fs.readdirSync('ready-made/workflows').filter((n) => !n.startsWith('.')).sort());
+  assert.deepEqual(
+    all.map((r) => r.id),
+    fs
+      .readdirSync('ready-made/workflows')
+      .filter((n) => !n.startsWith('.'))
+      .sort(),
+  );
   assert.ok(all.length >= 4);
   for (const { id, description, steps } of all) {
     const p = readReady(id);
@@ -42,7 +48,11 @@ test('every ready-made workflow brings all it needs, for any agent that leads', 
     assert.ok(description && steps.every(Boolean), id);
     assert.deepEqual(viewPackage(at, p).needs, [], id);
     const used = new Set(p.workflow.steps.flatMap((s) => s.members.map((m) => m.agent)));
-    assert.deepEqual(p.agents.map((a) => a.name).filter((n) => !used.has(n)), [], `${id} brings an agent it doesn't use`);
+    assert.deepEqual(
+      p.agents.map((a) => a.name).filter((n) => !used.has(n)),
+      [],
+      `${id} brings an agent it doesn't use`,
+    );
     // The names of models are Claude's, and the user's own choice should count.
     for (const m of p.workflow.steps.flatMap((s) => s.members)) assert.deepEqual([m.model, m.effort, m.by], ['', '', undefined], id);
     for (const a of p.agents) {
@@ -51,7 +61,11 @@ test('every ready-made workflow brings all it needs, for any agent that leads', 
       assert.ok(antigravityReads(a.text.replace(/^(tools|skills):.*\n/gm, '')), a.name);
     }
     const skills = new Set(p.agents.flatMap((a) => a.skills));
-    assert.deepEqual(p.skills.map((s) => [s.name, s.dropped]).sort(), [...skills].sort().map((s) => [s, []]), `${id} brings the skills its agents use, and no others`);
+    assert.deepEqual(
+      p.skills.map((s) => [s.name, s.dropped]).sort(),
+      [...skills].sort().map((s) => [s, []]),
+      `${id} brings the skills its agents use, and no others`,
+    );
     for (const words of [CLAUDE_LEADS, COPILOT_LEADS, CODEX_LEADS, ANTIGRAVITY_LEADS]) {
       const brief = leadBrief(p.workflow, words);
       for (const title of steps) assert.ok(brief.includes(title), `${id}: ${title}`);
@@ -62,7 +76,9 @@ test('every ready-made workflow brings all it needs, for any agent that leads', 
 test('spec-driven has several developers build at the same time, whoever leads', () => {
   const p = readReady('spec-driven');
   for (const words of [CLAUDE_LEADS, COPILOT_LEADS, CODEX_LEADS, ANTIGRAVITY_LEADS]) {
-    const build = leadBrief(p.workflow, words).split(/^### /m).find((s) => s.includes('several tasks of a group'))!;
+    const build = leadBrief(p.workflow, words)
+      .split(/^### /m)
+      .find((s) => s.includes('several tasks of a group'))!;
     // Right below "Start this agent", or a lead may take it to mean only one.
     assert.match(build, /Start this agent:\n\n- `developer`: One of these for each task of the group, all started together/, words.id);
     assert.match(build, /others are working in the same folder[\s\S]*checks of the whole project once/, words.id);
@@ -87,8 +103,15 @@ test('an agent or skill that is in several of them is the same everywhere, and c
 
 test('every ready-made assistant fits any project and agent, and the overview lists them all', (t) => {
   const all = readyAssistants();
-  const folders = (kind: string) => fs.readdirSync(`ready-made/${kind}`).filter((n) => !n.startsWith('.')).sort();
-  assert.deepEqual(all.map((a) => a.name), folders('assistants'));
+  const folders = (kind: string) =>
+    fs
+      .readdirSync(`ready-made/${kind}`)
+      .filter((n) => !n.startsWith('.'))
+      .sort();
+  assert.deepEqual(
+    all.map((a) => a.name),
+    folders('assistants'),
+  );
   assert.ok(all.length >= 4);
   const store = new AssistantStore(places(t).cwd);
   for (const a of all) {
@@ -113,11 +136,19 @@ test('the page offers them, shows what is in one, and adds it', async (t) => {
   const { workflow, agents, skills } = readReady('fix-bug');
   const fresh = ({ name, description }: { name: string; description: string }) => ({ name, description, dropped: [], as: { project: { name, there: false }, user: { name, there: false } } });
   const view: PackageView = {
-    workflow, needs: [], agents: agents.map(fresh), skills: skills.map(fresh),
+    workflow,
+    needs: [],
+    agents: agents.map(fresh),
+    skills: skills.map(fresh),
   };
   const p = await openHub('workflows', {
     'accounts.signedIn': () => [],
-    'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }), 'workflows.list': () => ({ workflows: saved, projectDir: '', userDir: '' }), 'workflows.teamSettings': () => [], 'workflows.asking': () => ({ connected: {}, places: {} }), 'workflows.teamTrack': () => true, 'runs.list': () => [],
+    'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }),
+    'workflows.list': () => ({ workflows: saved, projectDir: '', userDir: '' }),
+    'workflows.teamSettings': () => [],
+    'workflows.asking': () => ({ connected: {}, places: {} }),
+    'workflows.teamTrack': () => true,
+    'runs.list': () => [],
     'workflows.ready': () => listReady(),
     'workflows.readReady': () => view,
     'workflows.import': ({ name, source }) => (saved.push({ ...workflow, name, source, file: `/p/${name}.md`, editedByHand: false }), saved.at(-1)),
@@ -144,5 +175,8 @@ test('the page offers them, shows what is in one, and adds it', async (t) => {
   p.$('[data-key="all"]').click();
   await add();
   assert.equal(p.$('[data-key="import.name"]').value, 'fix-bug-2');
-  assert.deepEqual(p.calls.filter((c) => /readReady|import/.test(c.name)).map((c) => c.args[0]), [{ id: 'fix-bug' }, { name: 'fix-bug', source: 'project' }, { id: 'fix-bug' }]);
+  assert.deepEqual(
+    p.calls.filter((c) => /readReady|import/.test(c.name)).map((c) => c.args[0]),
+    [{ id: 'fix-bug' }, { name: 'fix-bug', source: 'project' }, { id: 'fix-bug' }],
+  );
 });

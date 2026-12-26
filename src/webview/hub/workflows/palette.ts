@@ -20,9 +20,7 @@ export function createPalette(add: (what: Dragged) => void) {
     const groups = agentGroups(agents)
       .map((g) => ({ ...g, agents: g.agents.filter(fits) }))
       .filter((g) => g.agents.length);
-    list.replaceChildren(
-      ...groups.flatMap((g) => [make('h3', '', g.title), ...g.agents.map((a) => item(a.ref.split(':').at(-1)!, a.description, { kind: 'agent', agent: a.ref }))]),
-    );
+    list.replaceChildren(...groups.flatMap((g) => [make('h3', '', g.title), ...g.agents.map((a) => item(a.ref.split(':').at(-1)!, a.description, { kind: 'agent', agent: a.ref }))]));
     if (!groups.length) list.append(make('p', 'hint', 'No agent matches.'));
   }
 
@@ -40,12 +38,7 @@ export function createPalette(add: (what: Dragged) => void) {
   }
 
   search.addEventListener('input', draw);
-  el.append(
-    make('p', 'hint', 'Drag into a step, or between two steps.'),
-    item('Approval step', 'The team lead asks you before going on.', { kind: 'approval' }),
-    search,
-    list,
-  );
+  el.append(make('p', 'hint', 'Drag into a step, or between two steps.'), item('Approval step', 'The team lead asks you before going on.', { kind: 'approval' }), search, list);
   draw();
   return {
     el,

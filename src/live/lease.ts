@@ -97,7 +97,10 @@ export class OwnerLease {
     } catch {
       return [];
     }
-    return names.flatMap((n) => /^lease-(\d+)\.json$/.exec(n)?.[1] ?? []).map(Number).sort((a, b) => b - a);
+    return names
+      .flatMap((n) => /^lease-(\d+)\.json$/.exec(n)?.[1] ?? [])
+      .map(Number)
+      .sort((a, b) => b - a);
   }
 
   /**

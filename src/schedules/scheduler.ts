@@ -85,7 +85,10 @@ export class Scheduler {
   }
 
   delete(id: string): void {
-    this.host.memory.remember(SCHEDULES, this.list().filter((x) => x.id !== id));
+    this.host.memory.remember(
+      SCHEDULES,
+      this.list().filter((x) => x.id !== id),
+    );
     const { [id]: gone, ...others } = this.ranAll();
     if (gone) writeJson(this.file(), others);
     this.host.changed?.();
@@ -198,7 +201,8 @@ function checkWhat(w: What): string | undefined {
   return /^[\w.-]+$/.test(w.name) && w.question.trim() ? undefined : 'an assistant and a question';
 }
 
-const shortened = (answer: string) => (answer.length <= MAX_ANSWER ? answer : `${answer.slice(0, MAX_ANSWER)}…\n\n(Cut off here: the whole answer has ${answer.length.toLocaleString('en-US')} characters.)`);
+const shortened = (answer: string) =>
+  answer.length <= MAX_ANSWER ? answer : `${answer.slice(0, MAX_ANSWER)}…\n\n(Cut off here: the whole answer has ${answer.length.toLocaleString('en-US')} characters.)`;
 
 const checkCap = (n: number) => (Number.isInteger(n) && n >= 1 && n <= MAX_CAP ? undefined : `1 to ${MAX_CAP} runs a day at most`);
 

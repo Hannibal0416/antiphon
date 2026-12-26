@@ -17,7 +17,11 @@ export function handedOver(run: Run, agent: AgentId, model: string | undefined, 
   // A takeover that never began, as when it failed to start, is replaced, not kept as a lead.
   const before = needsHandover(run) && all.length > 1 ? all.slice(0, -1) : all;
   const last = before.at(-1)!;
-  const leads: RunLead[] = [...before.slice(0, -1), { ...last, ...(run.session && { session: run.session }) }, { agent, ...(model && { model }), from: now, reason: run.failure?.kind === 'limit' ? 'limit' : 'chosen' }];
+  const leads: RunLead[] = [
+    ...before.slice(0, -1),
+    { ...last, ...(run.session && { session: run.session }) },
+    { agent, ...(model && { model }), from: now, reason: run.failure?.kind === 'limit' ? 'limit' : 'chosen' },
+  ];
   const { session: _session, model: _model, ...rest } = run;
   return { ...rest, agent, ...(model && { model }), leads, handover: true };
 }

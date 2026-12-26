@@ -9,9 +9,7 @@ export async function explainScreenAccess(what: string): Promise<void> {
     open,
   );
   if (pick === open) {
-    await vscode.env.openExternal(
-      vscode.Uri.parse('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'),
-    );
+    await vscode.env.openExternal(vscode.Uri.parse('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'));
   }
 }
 

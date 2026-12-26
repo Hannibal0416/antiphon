@@ -1,0 +1,3 @@
+# Commits that only changed the layout. GitHub leaves them out of blame. For git itself, once:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+b5a896bc6c232d810f3cfb4af50e6621325877fa

@@ -33,7 +33,11 @@ function start(t: TestContext) {
   const list: TaskInfo[] = [];
   const cards = (): any[] => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).cards : []);
   return {
-    folder, file, info, tracker, cards,
+    folder,
+    file,
+    info,
+    tracker,
+    cards,
     board: new LocalBoard(folder),
     agent(agentType: string, title = 'Work') {
       const task: TaskInfo = { id: `t${list.length}`, kind: 'agent', title, agentType, status: 'running', startedAt: list.length, steps: [] };
@@ -66,7 +70,7 @@ test('one card follows the work from the first agent to the end', (t) => {
   assert.equal(tracker.startCard('Report on electric bikes'), 'The card is on the board, and moves by itself from here.');
   const [a, b] = [agent('Explore'), agent('Explore')];
   assert.deepEqual(now(), ['in-progress working 0'], 'two agents at once are one step');
-  a(), b();
+  (a(), b());
   tracker.asked();
   assert.deepEqual(now(), ['in-review waiting 1']);
   tracker.answered();
@@ -97,7 +101,11 @@ test('one card follows the work from the first agent to the end', (t) => {
   tracker.requested('Now scooters', TEAM);
   assert.equal(cards().length, 1);
   agent('Explore');
-  assert.deepEqual(cards().map((c) => c.title), ['Report on electric bikes', 'Now scooters'], 'a new request, also if the lead forgets to say so');
+  assert.deepEqual(
+    cards().map((c) => c.title),
+    ['Report on electric bikes', 'Now scooters'],
+    'a new request, also if the lead forgets to say so',
+  );
 });
 
 test('the number in front of an agent decides its step', (t) => {
@@ -156,13 +164,27 @@ test('works on the card the user chose instead of making one', (t) => {
   tracker.requested(workMessage(card, board.load() as Board), TEAM);
   tracker.startCard('Something else');
   agent('Explore');
-  assert.deepEqual(cards().map((c) => [c.id, c.title, c.column, c.description]), [[id, 'Fix the login', 'in-progress', '']]);
+  assert.deepEqual(
+    cards().map((c) => [c.id, c.title, c.column, c.description]),
+    [[id, 'Fix the login', 'in-progress', '']],
+  );
 });
 
 test('columns are found by name, and without one the card stays', (t) => {
   const { tracker, agent, file, cards } = start(t);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ version: 1, columns: [{ id: 'a', name: 'Ideas' }, { id: 'b', name: 'Doing' }, { id: 'c', name: 'Complete' }], cards: [] }));
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      version: 1,
+      columns: [
+        { id: 'a', name: 'Ideas' },
+        { id: 'b', name: 'Doing' },
+        { id: 'c', name: 'Complete' },
+      ],
+      cards: [],
+    }),
+  );
   tracker.requested('Go', TEAM);
   agent('Explore')();
   tracker.asked();
@@ -215,7 +237,13 @@ test('the lead can add cards for parts of big work', (t) => {
   tracker.startCard('Big');
   const id = /card-\w+/.exec(tracker.taskCard({ title: 'API', stage: 'todo' }))![0];
   tracker.taskCard({ id, stage: 'done' });
-  assert.deepEqual(cards().map((c) => [c.title, c.column, c.partOf]), [['Big', 'in-progress', undefined], ['API', 'done', cards()[0].id]]);
+  assert.deepEqual(
+    cards().map((c) => [c.title, c.column, c.partOf]),
+    [
+      ['Big', 'in-progress', undefined],
+      ['API', 'done', cards()[0].id],
+    ],
+  );
   assert.match(tracker.taskCard({ id: 'card-gone', stage: 'done' }), /did not work/);
 });
 
@@ -246,10 +274,10 @@ test('a conversation puts the work of its team, or of a slash command, on the bo
   agent();
   assert.deepEqual(titles(), []);
   await conversation.sendText('/look find dogs');
-  agent(), next();
+  (agent(), next());
   chosen = file;
   await conversation.sendText('find birds');
-  agent(), next();
+  (agent(), next());
   assert.deepEqual(titles(), ['find dogs', 'find birds']);
   assert.match(teams.current!.brief, /start_card/);
 });
@@ -262,7 +290,13 @@ test('a workflow from before there was a switch is tracked; one that says no is 
 
 test('the plan is on the card, and approving it can be the first step', (t) => {
   const { tracker, agent, cards, now } = start(t);
-  tracker.requested('Go', { name: '/x', steps: [{ title: 'Approve the plan', agents: [] }, { title: 'Do', agents: ['Explore'] }] });
+  tracker.requested('Go', {
+    name: '/x',
+    steps: [
+      { title: 'Approve the plan', agents: [] },
+      { title: 'Do', agents: ['Explore'] },
+    ],
+  });
   tracker.startCard('Go', '1. Look\n2. Tell');
   tracker.asked();
   assert.deepEqual(now(), ['in-review waiting 0']);
@@ -283,7 +317,10 @@ test('a saved workflow with older instructions is noticed, and saving brings the
   assert.match(fs.readFileSync(saved.file, 'utf8'), /Make a plan before/);
   // As an older version wrote it: other text, with a checksum that fits.
   const old = fs.readFileSync(saved.file, 'utf8').replace(/^- Make a plan before.*\n/m, '');
-  const sum = createHash('sha256').update(old.replace(/^(<!-- antiphon-workflow )[0-9a-f]+$/m, '$1').trimEnd()).digest('hex').slice(0, 12);
+  const sum = createHash('sha256')
+    .update(old.replace(/^(<!-- antiphon-workflow )[0-9a-f]+$/m, '$1').trimEnd())
+    .digest('hex')
+    .slice(0, 12);
   fs.writeFileSync(saved.file, old.replace(/^(<!-- antiphon-workflow )[0-9a-f]+$/m, `$1${sum}`));
   const [found] = listWorkflows(places.cwd, places.configDir);
   assert.deepEqual([found.editedByHand, found.outdated], [false, true]);

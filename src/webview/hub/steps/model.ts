@@ -60,7 +60,12 @@ export function runModel(r: ListedRun, words: Words): StepsModel {
     steps: r.steps.map((s, i) => {
       const state = r.state === 'done' || i < r.at ? 'done' : i === r.at ? NOW[r.state] : 'next';
       const agents = found[i].map(({ agent: a, times }): StepNode => ({
-        key: agentKey(a), name: shortName(a.name), about: [a.by, words.agent(a), times > 1 && `${times}×`].filter(Boolean).join(' · '), more: a.title, state: AGENT[a.status], opens: words.opens(a),
+        key: agentKey(a),
+        name: shortName(a.name),
+        about: [a.by, words.agent(a), times > 1 && `${times}×`].filter(Boolean).join(' · '),
+        more: a.title,
+        state: AGENT[a.status],
+        opens: words.opens(a),
       }));
       if (state !== 'done') {
         const there = found[i].map((x) => x.agent.name);

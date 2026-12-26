@@ -17,10 +17,7 @@ const program = (config: VoiceConfig, ...args: string[]) => ({
 
 async function account(config: VoiceConfig): Promise<Account> {
   const env = (await signedInEnv(config.configDir)) ?? process.env;
-  const [version, status] = await Promise.all([
-    runProgram(program(config, '--version')),
-    runProgram({ ...program(config, 'auth', 'status', '--json'), env }),
-  ]);
+  const [version, status] = await Promise.all([runProgram(program(config, '--version')), runProgram({ ...program(config, 'auth', 'status', '--json'), env })]);
   if (!version || !status) return { state: 'missing', problem: config.claudePath && `There is no program at ${config.claudePath}. Change or clear the setting antiphon.claudePath.` };
   const number = /\d+(?:\.\d+)+/.exec(version.output)?.[0] ?? '';
   return { version: `Claude Code ${number}`.trim(), ...accountOf(status.output, { key: keyEnd(), token: !!env.ANTHROPIC_AUTH_TOKEN }) };

@@ -58,9 +58,26 @@ export class Wizard {
     body.append(...[() => this.purpose(), () => this.steps(), () => this.agents(), () => this.finish()][this.page]());
     const actions = make('div', 'actions');
     const last = this.page === PAGES.length - 1;
-    actions.append(this.key(button(last ? 'Save workflow' : 'Next', '', () => (last ? void this.save() : this.next())), 'wizard.next'));
-    if (this.page) actions.append(this.key(button('Back', 'secondary', () => this.turn(this.page - 1)), 'wizard.back'));
-    if (last) actions.append(this.key(button('Open in the editor', 'secondary', () => this.open()), 'wizard.edit'));
+    actions.append(
+      this.key(
+        button(last ? 'Save workflow' : 'Next', '', () => (last ? void this.save() : this.next())),
+        'wizard.next',
+      ),
+    );
+    if (this.page)
+      actions.append(
+        this.key(
+          button('Back', 'secondary', () => this.turn(this.page - 1)),
+          'wizard.back',
+        ),
+      );
+    if (last)
+      actions.append(
+        this.key(
+          button('Open in the editor', 'secondary', () => this.open()),
+          'wizard.edit',
+        ),
+      );
     actions.append(make('span', 'dim', `Step ${this.page + 1} of ${PAGES.length}`));
     el.append(steps, body);
     if (this.problem) {
@@ -112,7 +129,13 @@ export class Wizard {
     const parts = [make('p', 'hint', 'Work goes through these steps from top to bottom. The team lead talks to you and hands out the work.'), ...list];
     if (wizardWorkflow(a).steps.some((s) => s.repeat)) {
       const rounds = Array.from({ length: MAX_ROUNDS }, (_, i) => String(i + 1)).map((n): [string, string] => [n, n === '1' ? 'Once' : `${n} times`]);
-      parts.push(field('Send work back at most', select('wizard.rounds', rounds, String(a.maxRounds), (n) => (a.maxRounds = Number(n))), 'After that, the team lead asks you what to do.'));
+      parts.push(
+        field(
+          'Send work back at most',
+          select('wizard.rounds', rounds, String(a.maxRounds), (n) => (a.maxRounds = Number(n))),
+          'After that, the team lead asks you what to do.',
+        ),
+      );
     }
     return parts;
   }
@@ -155,23 +178,36 @@ export class Wizard {
       if (m.by) row.append(...byModelFields(key, { ...m, by: m.by }, file, change));
       else row.append(field('Claude model', model));
       if (members.length > 1) {
-        const remove = this.key(button('Remove', 'secondary', () => {
-          members.splice(i, 1);
-          this.making = undefined;
-          this.host.draw();
-        }), `${key}.remove`);
+        const remove = this.key(
+          button('Remove', 'secondary', () => {
+            members.splice(i, 1);
+            this.making = undefined;
+            this.host.draw();
+          }),
+          `${key}.remove`,
+        );
         remove.setAttribute('aria-label', `Remove agent ${i + 1} from ${s.title}`);
         row.append(remove);
       }
       el.append(row);
       el.append(...byNote(m, file));
       if (this.isMaking(s.id, i)) el.append(this.newAgent());
-      el.append(field('Task', textArea(`${key}.task`, m.task, 'What this agent does in this step', 2, (task) => change({ task }))));
+      el.append(
+        field(
+          'Task',
+          textArea(`${key}.task`, m.task, 'What this agent does in this step', 2, (task) => change({ task })),
+        ),
+      );
     });
-    el.append(this.key(button('Add another agent at the same time', 'secondary', () => {
-      members.push(newMember('general-purpose'));
-      this.host.draw();
-    }), `wizard.${s.id}.add`));
+    el.append(
+      this.key(
+        button('Add another agent at the same time', 'secondary', () => {
+          members.push(newMember('general-purpose'));
+          this.host.draw();
+        }),
+        `wizard.${s.id}.add`,
+      ),
+    );
     return el;
   }
 
@@ -182,16 +218,28 @@ export class Wizard {
     name.spellcheck = false;
     el.append(
       field('Name', name, 'Lower case letters, digits and dashes.'),
-      field('What it is good at', textInput('wizard.new.about', n.description, 'Checks claims against their sources', (v) => (n.description = v))),
-      field('Instructions', textArea('wizard.new.prompt', n.prompt, 'You check facts. For every claim, find the source and say whether it supports the claim…', 4, (v) => (n.prompt = v))),
+      field(
+        'What it is good at',
+        textInput('wizard.new.about', n.description, 'Checks claims against their sources', (v) => (n.description = v)),
+      ),
+      field(
+        'Instructions',
+        textArea('wizard.new.prompt', n.prompt, 'You check facts. For every claim, find the source and say whether it supports the claim…', 4, (v) => (n.prompt = v)),
+      ),
     );
     const actions = make('div', 'actions');
     actions.append(
-      this.key(button('Create agent', '', () => void this.create()), 'wizard.new.create'),
-      this.key(button('Cancel', 'secondary', () => {
-        this.making = undefined;
-        this.say('');
-      }), 'wizard.new.cancel'),
+      this.key(
+        button('Create agent', '', () => void this.create()),
+        'wizard.new.create',
+      ),
+      this.key(
+        button('Cancel', 'secondary', () => {
+          this.making = undefined;
+          this.say('');
+        }),
+        'wizard.new.cancel',
+      ),
     );
     actions.querySelectorAll('button').forEach((b) => (b.disabled = this.busy));
     el.append(actions);
@@ -203,12 +251,23 @@ export class Wizard {
     const suggested = suggestName(a, this.host.taken());
     const name = textInput('wizard.name', a.name, suggested, (v) => (a.name = v.trim()));
     name.spellcheck = false;
-    const where = select('wizard.source', [['project', 'This project'], ['user', 'Personal, all projects']], a.source, (v) => (a.source = v as Draft['source']));
+    const where = select(
+      'wizard.source',
+      [
+        ['project', 'This project'],
+        ['user', 'Personal, all projects'],
+      ],
+      a.source,
+      (v) => (a.source = v as Draft['source']),
+    );
     const list = make('ol', 'wizardSummary');
     for (const s of wizardWorkflow(a).steps) {
       const li = make('li', '');
       const back = s.repeat && `goes back to “${chosenSteps(a).find((x) => x.id === s.repeat!.step)!.title}” if there are problems`;
-      const who = s.members.map((x) => asInFile(x, this.host.agents())).map((m) => (m.by || m.model ? `${m.agent} (${m.by ? nameOf(m.by, m.model) : capital(m.model)})` : m.agent)).join(' + ');
+      const who = s.members
+        .map((x) => asInFile(x, this.host.agents()))
+        .map((m) => (m.by || m.model ? `${m.agent} (${m.by ? nameOf(m.by, m.model) : capital(m.model)})` : m.agent))
+        .join(' + ');
       li.append(make('strong', '', s.title), make('span', 'dim', [who, back].filter(Boolean).join(' · ')));
       list.append(li);
     }

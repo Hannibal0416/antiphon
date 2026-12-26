@@ -37,15 +37,24 @@ export async function askAgent(agent: CodingAgent, { system, prompt, schema }: A
           reject(new Error(`${agent.name} gave no usable answer${text.trim() ? `: ${text.trim().slice(0, 200)}` : ''}`));
         }
       });
-      session.start().then(
-        () => session.send(`${system}\n\nUse no tools: everything you need is here. Answer with nothing but one JSON object that fits this schema:\n${JSON.stringify(schema)}\n\nWhat it is about:\n${prompt}`),
-        reject,
-      );
+      session
+        .start()
+        .then(
+          () =>
+            session.send(
+              `${system}\n\nUse no tools: everything you need is here. Answer with nothing but one JSON object that fits this schema:\n${JSON.stringify(schema)}\n\nWhat it is about:\n${prompt}`,
+            ),
+          reject,
+        );
     });
   } finally {
     clearTimeout(timer);
     const id = session.sessionId;
     await session.closeAndWait().catch(() => {});
-    if (id) await agent.saved(config).delete?.(id, cwd).catch(() => {});
+    if (id)
+      await agent
+        .saved(config)
+        .delete?.(id, cwd)
+        .catch(() => {});
   }
 }

@@ -18,8 +18,19 @@ export function askRequest(root: HTMLElement, name: string, places: { copy: bool
       dialog.close();
     };
     const actions = make('div', 'actions');
-    actions.append(button('Start', '', run), button('Cancel', 'secondary', () => dialog.close()));
-    dialog.append(field(`What should /${name} work on?`, text), field('Where', whereSelect('run.where', places, where, (w) => (where = w)), places.copy ? PLACES_HINT : undefined), actions);
+    actions.append(
+      button('Start', '', run),
+      button('Cancel', 'secondary', () => dialog.close()),
+    );
+    dialog.append(
+      field(`What should /${name} work on?`, text),
+      field(
+        'Where',
+        whereSelect('run.where', places, where, (w) => (where = w)),
+        places.copy ? PLACES_HINT : undefined,
+      ),
+      actions,
+    );
     text.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) run();
     });

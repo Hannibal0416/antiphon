@@ -104,40 +104,59 @@ function start(t: TestContext, max = 2, lead: { tools?: boolean; auto?: boolean 
   const news: string[] = [];
   const session = (options: any) => {
     const s: any = Object.assign(new EventEmitter(), {
-      options, sent: [] as any[], closed: false, busy: false, sessionId: `s${sessions.length}`,
+      options,
+      sent: [] as any[],
+      closed: false,
+      busy: false,
+      sessionId: `s${sessions.length}`,
       start: async () => {},
-      send: (text: string, context?: string) => { s.busy = true; s.sent.push({ text, context }); s.emit('turnStart'); },
-      end: (error?: string, failure?: Failure, isReply?: boolean) => { s.busy = false; s.emit('turnEnd', { error, failure, isReply }); },
+      send: (text: string, context?: string) => {
+        s.busy = true;
+        s.sent.push({ text, context });
+        s.emit('turnStart');
+      },
+      end: (error?: string, failure?: Failure, isReply?: boolean) => {
+        s.busy = false;
+        s.emit('turnEnd', { error, failure, isReply });
+      },
       agent: (status: TaskInfo['status']) => s.emit('tasks', [{ id: 'a', kind: 'agent', title: 'x', agentType: 'Explore', status, now: 'Read a.ts', startedAt: 1, steps: [] }]),
-      close: () => (s.closed = true), closeAndWait: async () => {}, stopTask: async () => {},
-      interrupt: async () => s.end(), setPermissionMode: async () => {},
-      contextUsage: async () => ({}), supportedModels: async () => [], supportedCommands: async () => [],
+      close: () => (s.closed = true),
+      closeAndWait: async () => {},
+      stopTask: async () => {},
+      interrupt: async () => s.end(),
+      setPermissionMode: async () => {},
+      contextUsage: async () => ({}),
+      supportedModels: async () => [],
+      supportedCommands: async () => [],
     });
     sessions.push(s);
     return s;
   };
   const asked: boolean[] = [];
   const conversations: Conversation[] = [];
-  const make = () => new Background({
-    folder: dir, store, copies: new Copies(path.join(dir, 'copies')),
-    conversation: (cwd) => {
-      const can = { ...agents.claude.can, tools: lead.tools ?? true };
-      const c = new Conversation(cwd, async () => undefined, { ...agents, claude: { ...agents.claude, can, session } });
-      c.workflow = () => ({ brief: 'The brief', track: TRACK });
-      if (lead.auto) {
-        c.team = () => ({ name: 'Auto', brief: 'Auto', auto: true });
-        c.findTeam = (name) => ({ name: `/${name}`, brief: 'The brief', track: TRACK });
-      }
-      conversations.push(c);
-      return c;
-    },
-    agent: (auto) => (asked.push(auto), 'claude'),
-    team: (name) => (name === 'look' ? { brief: 'The brief', track: TRACK } : undefined),
-    max: () => max,
-    changed: () => {},
-    news: (r) => news.push(`${r.title} ${r.state}`),
-    handover: async (r) => `HANDOVER of ${r.title}`,
-  });
+  const make = () =>
+    new Background({
+      folder: dir,
+      store,
+      copies: new Copies(path.join(dir, 'copies')),
+      conversation: (cwd) => {
+        const can = { ...agents.claude.can, tools: lead.tools ?? true };
+        const c = new Conversation(cwd, async () => undefined, { ...agents, claude: { ...agents.claude, can, session } });
+        c.workflow = () => ({ brief: 'The brief', track: TRACK });
+        if (lead.auto) {
+          c.team = () => ({ name: 'Auto', brief: 'Auto', auto: true });
+          c.findTeam = (name) => ({ name: `/${name}`, brief: 'The brief', track: TRACK });
+        }
+        conversations.push(c);
+        return c;
+      },
+      agent: (auto) => (asked.push(auto), 'claude'),
+      team: (name) => (name === 'look' ? { brief: 'The brief', track: TRACK } : undefined),
+      max: () => max,
+      changed: () => {},
+      news: (r) => news.push(`${r.title} ${r.state}`),
+      handover: async (r) => `HANDOVER of ${r.title}`,
+    });
   const b = make();
   t.after(() => {
     b.dispose();
@@ -145,7 +164,22 @@ function start(t: TestContext, max = 2, lead: { tools?: boolean; auto?: boolean 
   });
   const list = () => store.list(dir, (id) => b.has(id));
   const get = (title: string) => list().find((r) => r.title === title)!;
-  return { dir, store, b, make, asked, sessions, conversations, news, list, get, states: () => list().map((r) => `${r.title} ${r.state}`).sort() };
+  return {
+    dir,
+    store,
+    b,
+    make,
+    asked,
+    sessions,
+    conversations,
+    news,
+    list,
+    get,
+    states: () =>
+      list()
+        .map((r) => `${r.title} ${r.state}`)
+        .sort(),
+  };
 }
 
 test('several work at once, the others wait in line, and each ends by itself', async (t) => {
@@ -264,20 +298,63 @@ test('suspend, resume, abort, an error, and closing the window', async (t) => {
 
 test('the page answers a run in the background and brings its changes over', async (t) => {
   const run = (id: string, more: Partial<ListedRun>): ListedRun => ({
-    id, workflow: '/look', steps: TRACK.steps, at: 0, state: 'waiting', title: id, request: id, agent: 'claude', session: 's', folder: '/p', background: 'copy', live: 'here', agents: [], started: 1, updated: 1, thisProject: true, ...more,
+    id,
+    workflow: '/look',
+    steps: TRACK.steps,
+    at: 0,
+    state: 'waiting',
+    title: id,
+    request: id,
+    agent: 'claude',
+    session: 's',
+    folder: '/p',
+    background: 'copy',
+    live: 'here',
+    agents: [],
+    started: 1,
+    updated: 1,
+    thisProject: true,
+    ...more,
   });
   const runs = [
     run('a', { talk: { said: '', now: [], ask: { kind: 'permission', id: 7, title: 'Claude wants to run a shell command.', detail: 'npm i' } } }),
     run('b', { talk: { said: 'Shall I go on?', now: [] } }),
     run('c', { state: 'done', live: undefined, copy: { root: '/c', repo: '/p', base: 'x', placed: [] } }),
-    run('d', { talk: { said: '', now: [], ask: { kind: 'question', id: 9, number: 1, total: 1, question: 'Which?', header: '', multiSelect: true, options: [{ label: 'A', description: '' }, { label: 'B', description: '' }] } } }),
+    run('d', {
+      talk: {
+        said: '',
+        now: [],
+        ask: {
+          kind: 'question',
+          id: 9,
+          number: 1,
+          total: 1,
+          question: 'Which?',
+          header: '',
+          multiSelect: true,
+          options: [
+            { label: 'A', description: '' },
+            { label: 'B', description: '' },
+          ],
+        },
+      },
+    }),
   ];
   const asked: string[] = [];
   const nothing = () => {};
   const p = await openHub('workflows', {
     'accounts.signedIn': () => [],
-    'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }), 'workflows.list': () => ({ workflows: [], projectDir: '', userDir: '' }), 'workflows.teamSettings': () => [], 'workflows.asking': () => ({ connected: {}, places: {} }), 'workflows.ready': () => [], 'workflows.teamTrack': () => true,
-    'runs.list': () => runs, 'runs.answer': nothing, 'runs.say': nothing, 'runs.bring': () => 2, 'runs.delete': nothing,
+    'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }),
+    'workflows.list': () => ({ workflows: [], projectDir: '', userDir: '' }),
+    'workflows.teamSettings': () => [],
+    'workflows.asking': () => ({ connected: {}, places: {} }),
+    'workflows.ready': () => [],
+    'workflows.teamTrack': () => true,
+    'runs.list': () => runs,
+    'runs.answer': nothing,
+    'runs.say': nothing,
+    'runs.bring': () => 2,
+    'runs.delete': nothing,
     'hub.confirm': ({ detail }) => (asked.push(detail!), true),
   });
   t.after(() => {
@@ -287,7 +364,11 @@ test('the page answers a run in the background and brings its changes over', asy
   await p.settle(10);
   p.post({ type: 'show', tab: 'runs' });
   await p.settle(10);
-  const did = () => p.calls.filter((c) => c.name.startsWith('runs.') && c.name !== 'runs.list').map((c) => c.args[0]).at(-1);
+  const did = () =>
+    p.calls
+      .filter((c) => c.name.startsWith('runs.') && c.name !== 'runs.list')
+      .map((c) => c.args[0])
+      .at(-1);
   const click = async (key: string) => {
     p.$(`[data-key="runs.${key}"]`).click();
     await p.settle(10);
@@ -398,12 +479,18 @@ async function chooses(t: TestContext, end: (s: any) => void) {
 
 test('a chosen workflow is passed on once the turn went well', async (t) => {
   const { s } = await chooses(t, (s) => s.end());
-  assert.deepEqual(s.sent.map((m: any) => m.text), ['one', 'Use /look.']);
+  assert.deepEqual(
+    s.sent.map((m: any) => m.text),
+    ['one', 'Use /look.'],
+  );
 });
 
 test('a failed turn whose error was the reply passes on no chosen workflow', async (t) => {
   const { s, get } = await chooses(t, (s) => s.end('Overloaded', { kind: 'server' }, true));
-  assert.deepEqual(s.sent.map((m: any) => m.text), ['one']);
+  assert.deepEqual(
+    s.sent.map((m: any) => m.text),
+    ['one'],
+  );
   assert.equal(get('one').state, 'failed');
 });
 
@@ -443,6 +530,13 @@ test('another agent takes over a failed run in a new conversation, from a handov
   assert.match(first.context, /HANDOVER of one/);
   const now = get('one');
   assert.deepEqual([now.agent, now.model, now.state, now.handover], ['codex', 'gpt-5', 'working', undefined]);
-  assert.deepEqual(now.leads?.map((l) => [l.agent, l.session, l.reason]), [['claude', 's0', undefined], ['codex', undefined, 'limit']], 'the current session is the run’s own');
+  assert.deepEqual(
+    now.leads?.map((l) => [l.agent, l.session, l.reason]),
+    [
+      ['claude', 's0', undefined],
+      ['codex', undefined, 'limit'],
+    ],
+    'the current session is the run’s own',
+  );
   assert.equal(now.session, 's1');
 });

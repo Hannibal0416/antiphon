@@ -17,11 +17,7 @@ const hook = (label: string, event: string, matcher?: string): Field => ({
   replace: './scripts/check.sh',
   text: `  ${event}:\n    - ${matcher ? `matcher: "${matcher}"\n      ` : ''}hooks:\n        - type: command\n          command: ./scripts/check.sh`,
 });
-const HOOKS = [
-  hook('Hook: before it uses a tool', 'PreToolUse', 'Bash'),
-  hook('Hook: after it used a tool', 'PostToolUse', 'Edit|Write'),
-  hook('Hook: when it finishes', 'Stop'),
-];
+const HOOKS = [hook('Hook: before it uses a tool', 'PreToolUse', 'Bash'), hook('Hook: after it used a tool', 'PostToolUse', 'Edit|Write'), hook('Hook: when it finishes', 'Stop')];
 
 /** See https://code.claude.com/docs/en/sub-agents. The agent form has fields for the other ones. */
 export const AGENT_FIELDS: Field[] = [

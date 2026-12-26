@@ -36,12 +36,15 @@ test('lists plain commands without workflows, with folders in the name, and thos
   saveWorkflow(places, { source: 'project', workflow: { ...TEMPLATES[1].workflow, name: 'team' } });
   add('plug/commands/go.md', 'Go');
   installPlugin(places.configDir, 'tool', path.join(root, 'plug'));
-  assert.deepEqual(listCommands(places).map((c) => [c.source, c.name, c.description, c.hint, c.extra, c.prompt, !!c.readOnly]), [
-    ['project', 'git:tidy', 'Tidies', '[branch]', 'model: haiku', 'Tidy $ARGUMENTS', false],
-    ['user', 'mine', '', '', '', 'Just text', false],
-    ['user', 'other', '', '', '', 'x', true],
-    ['plugin', 'go', '', '', '', 'Go', true],
-  ]);
+  assert.deepEqual(
+    listCommands(places).map((c) => [c.source, c.name, c.description, c.hint, c.extra, c.prompt, !!c.readOnly]),
+    [
+      ['project', 'git:tidy', 'Tidies', '[branch]', 'model: haiku', 'Tidy $ARGUMENTS', false],
+      ['user', 'mine', '', '', '', 'Just text', false],
+      ['user', 'other', '', '', '', 'x', true],
+      ['plugin', 'go', '', '', '', 'Go', true],
+    ],
+  );
 });
 
 test('makes, changes and renames a command, and keeps the rest of its file', (t) => {
@@ -57,7 +60,10 @@ test('makes, changes and renames a command, and keeps the rest of its file', (t)
   assert.equal(fs.existsSync(path.join(root, 'u/commands/old.md')), false);
 
   // The user's text is never lost, and no other file is.
-  const save = (settings: Partial<typeof plain>, more = {}) => () => saveCommand(places, { source: 'project', settings: { ...plain, ...settings }, ...more });
+  const save =
+    (settings: Partial<typeof plain>, more = {}) =>
+    () =>
+      saveCommand(places, { source: 'project', settings: { ...plain, ...settings }, ...more });
   const now = one('new');
   add('u/commands/new.md', 'changed elsewhere');
   assert.throws(save({}, { file: now.file, before: now }), /changed in the meantime/);

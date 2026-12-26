@@ -94,7 +94,8 @@ export class Here {
       reopen: o.reopen,
       answered: o.answered,
       ledger,
-      screenshot: async () => (this.remote.screenshots ? o.screenshot() : { text: 'Screenshots are off. At the Mac, turn on “Allow screenshots” next to this chat on the Connectors page. /status still works.' }),
+      screenshot: async () =>
+        this.remote.screenshots ? o.screenshot() : { text: 'Screenshots are off. At the Mac, turn on “Allow screenshots” next to this chat on the Connectors page. /status still works.' },
       messenger: o.messenger,
       ask: o.ask,
       resume: o.resume,

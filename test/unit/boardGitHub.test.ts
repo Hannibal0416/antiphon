@@ -38,21 +38,33 @@ test('loads all pages of a project', async () => {
     return ok({ node: { items: page } });
   });
   const board = await github.load('PVT');
-  assert.deepEqual(board.cards.map((c) => c.number), [1, 2, 3]);
+  assert.deepEqual(
+    board.cards.map((c) => c.number),
+    [1, 2, 3],
+  );
   assert.equal(board.columnsBy, 'S', 'Status, not the first field');
   assert.equal((await github.load('PVT', 'P')).columnsBy, 'P');
   assert.deepEqual(board.cards[0].values, [{ field: 'S', name: 'Status', text: 'Ready', option: 'r' }]);
   assert.equal(asked.filter((a) => a.variables.after === 'next').length, 2);
-  assert.ok(asked.every((a) => !a.query.includes('PVT')), 'values are never part of the query');
+  assert.ok(
+    asked.every((a) => !a.query.includes('PVT')),
+    'values are never part of the query',
+  );
 });
 
 test('lists projects once, without closed ones, even if the repository is unknown', async () => {
   const p = (id: string, closed = false) => ({ id, number: 1, title: id, url: '', closed, owner: { login: 'kim' } });
   const mine = { viewer: { projectsV2: { nodes: [p('a'), p('b', true)] } } };
   const both = fake((q) => (q.includes('viewer') ? ok(mine) : ok({ repository: { projectsV2: { nodes: [p('c')] } }, repositoryOwner: { projectsV2: { nodes: [p('a')] } } })));
-  assert.deepEqual((await both.github.projects({ owner: 'kim', name: 'x' })).map((x) => x.id), ['c', 'a']);
+  assert.deepEqual(
+    (await both.github.projects({ owner: 'kim', name: 'x' })).map((x) => x.id),
+    ['c', 'a'],
+  );
   const half = fake((q) => (q.includes('viewer') ? ok(mine) : refused('NOT_FOUND', 'no such repository')));
-  assert.deepEqual((await half.github.projects({ owner: 'kim', name: 'x' })).map((x) => x.id), ['a']);
+  assert.deepEqual(
+    (await half.github.projects({ owner: 'kim', name: 'x' })).map((x) => x.id),
+    ['a'],
+  );
 });
 
 test('sends the changes that were asked for, and no others', async () => {
@@ -66,12 +78,10 @@ test('sends the changes that were asked for, and no others', async () => {
   await github.move({ ...on, option: 'r', after: null });
   await github.move({ ...on, option: 'r', after: 'I2', reorderOnly: true });
   await github.move(on);
-  assert.deepEqual(changes().map((c) => /\w+ProjectV2\w+/.exec(c.query)![0]), [
-    'updateProjectV2ItemFieldValue',
-    'updateProjectV2ItemPosition',
-    'updateProjectV2ItemPosition',
-    'clearProjectV2ItemFieldValue',
-  ]);
+  assert.deepEqual(
+    changes().map((c) => /\w+ProjectV2\w+/.exec(c.query)![0]),
+    ['updateProjectV2ItemFieldValue', 'updateProjectV2ItemPosition', 'updateProjectV2ItemPosition', 'clearProjectV2ItemFieldValue'],
+  );
   assert.deepEqual(changes()[2].variables, { project: 'PVT', item: 'I1', after: 'I2' });
   const card = await github.add('PVT', 'New', { id: 'S', name: 'Status', options: [{ id: 'r', name: 'Ready', color: 'GRAY', description: '' }] }, 'r');
   assert.equal(card.values[0].text, 'Ready');
@@ -90,7 +100,10 @@ test('says in plain words what is wrong', async () => {
   assert.match(say('ENOENT', ''), /brew install gh/);
   assert.match(say(4, 'To get started with GitHub CLI, please run:  gh auth login'), /not signed in/);
   assert.match(say(1, 'gh: Bad credentials (HTTP 401)'), /not signed in/);
-  assert.match(say(1, "gh: Your token has not been granted the required scopes to execute this query. The 'title' field requires one of the following scopes: ['read:project']"), /gh auth refresh -s project/);
+  assert.match(
+    say(1, "gh: Your token has not been granted the required scopes to execute this query. The 'title' field requires one of the following scopes: ['read:project']"),
+    /gh auth refresh -s project/,
+  );
   assert.match(say(1, 'gh: API rate limit exceeded for user ID 1.'), /hourly limit/);
   assert.match(say(1, 'Post "https://api.github.com/graphql": dial tcp: lookup api.github.com: no such host'), /internet connection/);
   assert.match(say('timeout', ''), /too long/);

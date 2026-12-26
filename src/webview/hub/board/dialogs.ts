@@ -33,7 +33,10 @@ export function select(options: { value: string; text: string }[], value: string
 
 const COLOR_NAMES = Object.keys(COLORS) as Color[];
 export const colorSelect = (value: Color) =>
-  select(COLOR_NAMES.map((c) => ({ value: c, text: c[0] + c.slice(1).toLowerCase() })), value);
+  select(
+    COLOR_NAMES.map((c) => ({ value: c, text: c[0] + c.slice(1).toLowerCase() })),
+    value,
+  );
 
 /** Adds a column, or changes one of `columns`. */
 export function columnDialog(root: HTMLElement, columns: Column[], column: Column | undefined, done: () => void): void {
@@ -79,7 +82,10 @@ export function columnDialog(root: HTMLElement, columns: Column[], column: Colum
     buttons.append(move('Move left', -1, at === 0), move('Move right', 1, at === others.length));
     if (others.length) {
       const count = column.cards.length;
-      const to = select(others.map((c) => ({ value: c.option!.id, text: c.name })), others[0].option!.id);
+      const to = select(
+        others.map((c) => ({ value: c.option!.id, text: c.name })),
+        others[0].option!.id,
+      );
       to.name = 'cardsTo';
       const remove = button('Remove column', 'secondary', () => {
         const cardsTo = count ? to.value : undefined;
@@ -112,7 +118,10 @@ export function linkDialog(root: HTMLElement, linked: (project: Project) => void
     } catch (err) {
       const problem = make('p', '', (err as Error).message);
       problem.setAttribute('role', 'alert');
-      body.replaceChildren(problem, button('Try again', 'secondary', () => void load()));
+      body.replaceChildren(
+        problem,
+        button('Try again', 'secondary', () => void load()),
+      );
     }
   }
 

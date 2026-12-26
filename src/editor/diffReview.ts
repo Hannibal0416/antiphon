@@ -35,11 +35,7 @@ export class DiffReview implements vscode.FileSystemProvider, vscode.TextDocumen
   readonly onDidChangeFile = this.fileChanges.event;
 
   constructor() {
-    this.subs = [
-      vscode.workspace.registerFileSystemProvider(PROPOSED, this, { isCaseSensitive: true }),
-      vscode.workspace.registerTextDocumentContentProvider(ORIGINAL, this),
-      this.fileChanges,
-    ];
+    this.subs = [vscode.workspace.registerFileSystemProvider(PROPOSED, this, { isCaseSensitive: true }), vscode.workspace.registerTextDocumentContentProvider(ORIGINAL, this), this.fileChanges];
     // Left over from before a window reload; their contents are gone.
     void closeTabs((uri) => uri.scheme === PROPOSED);
   }
@@ -149,8 +145,6 @@ export class DiffReview implements vscode.FileSystemProvider, vscode.TextDocumen
 }
 
 async function closeTabs(match: (modified: vscode.Uri) => boolean): Promise<void> {
-  const tabs = vscode.window.tabGroups.all
-    .flatMap((g) => g.tabs)
-    .filter((t) => t.input instanceof vscode.TabInputTextDiff && match(t.input.modified));
+  const tabs = vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.input instanceof vscode.TabInputTextDiff && match(t.input.modified));
   if (tabs.length) await vscode.window.tabGroups.close(tabs, true);
 }

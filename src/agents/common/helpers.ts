@@ -118,9 +118,15 @@ export class Helpers implements HelperTools {
       if (p instanceof Error) throw p;
       return this.start(p);
     });
-    this.asked.push({ step, started: started.then(() => {}, (err) => {
-      if (round === this.round) this.problems.push(`## ${p instanceof Error ? 'Starting an agent' : p.description}\n\nThat did not work: ${errMessage(err)}.`);
-    }) });
+    this.asked.push({
+      step,
+      started: started.then(
+        () => {},
+        (err) => {
+          if (round === this.round) this.problems.push(`## ${p instanceof Error ? 'Starting an agent' : p.description}\n\nThat did not work: ${errMessage(err)}.`);
+        },
+      ),
+    });
   }
 
   /** A small model sometimes goes on to the next step before it has the reports. */
@@ -158,7 +164,18 @@ export class Helpers implements HelperTools {
     const key = `helper-${++this.count}`;
     let finish = () => {};
     const done = new Promise<void>((resolve) => (finish = resolve));
-    const task: TaskInfo = { id: key, kind: 'agent', title: p.description, agentType: p.agent, by: agent.name, status: 'running', startedAt: Date.now(), prompt: cut(p.prompt, 4000), steps: [], writes: 'direct' };
+    const task: TaskInfo = {
+      id: key,
+      kind: 'agent',
+      title: p.description,
+      agentType: p.agent,
+      by: agent.name,
+      status: 'running',
+      startedAt: Date.now(),
+      prompt: cut(p.prompt, 4000),
+      steps: [],
+      writes: 'direct',
+    };
     const h: Helper = { task, inner: [], session, readOnly, said: '', told: false, done, finish };
     this.follow(h);
     this.list = [...this.list, h].slice(-MAX_HELPERS);
@@ -180,7 +197,16 @@ export class Helpers implements HelperTools {
       throw new Error('the user stopped it');
     }
     const instructions = role?.prompt.trim() || LOOKS_ONLY[p.agent];
-    session.send([`${HELPER_MARK} ${p.description}`, instructions && `Your role:\n\n${instructions}`, `Your task:\n\n${p.prompt}`, 'Do only this task, and do it yourself: start no other agents and no workflow. You work for a team lead, who sees only your last message. End with a report of what you did or found.'].filter(Boolean).join('\n\n'));
+    session.send(
+      [
+        `${HELPER_MARK} ${p.description}`,
+        instructions && `Your role:\n\n${instructions}`,
+        `Your task:\n\n${p.prompt}`,
+        'Do only this task, and do it yourself: start no other agents and no workflow. You work for a team lead, who sees only your last message. End with a report of what you did or found.',
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+    );
     h.begun = true;
     return `${agent.name} works on "${p.description}" now.${note} Start the other agents of this step, then call \`wait\` for the report.`;
   }
@@ -304,7 +330,10 @@ export class Helpers implements HelperTools {
       .map((h) => {
         h.told = true;
         const { title, by, status, report, notes = [] } = h.task;
-        const heard = notes.filter((n) => n.state === 'delivered').map((n) => `\n\nWhile it worked, the user wrote to it: ${JSON.stringify(n.text)}`).join('');
+        const heard = notes
+          .filter((n) => n.state === 'delivered')
+          .map((n) => `\n\nWhile it worked, the user wrote to it: ${JSON.stringify(n.text)}`)
+          .join('');
         const how = { completed: 'has reported', failed: 'failed', stopped: 'was stopped by the user', running: 'is still working' }[status];
         return `## ${title}\n\n${by} ${how}${h.problem && status === 'failed' ? `: ${h.problem}` : ''}.${heard}\n\n${status === 'failed' && report === h.problem ? '' : (report ?? 'It wrote no report.')}`.trim();
       })

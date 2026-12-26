@@ -137,7 +137,10 @@ function read<T>(what: z.ZodType<T>, text: string): T | undefined {
 function tasksOf(text: string): HelperTask[] | Error {
   try {
     const data: unknown = JSON.parse(text);
-    const found = z.array(Start).min(1).safeParse(Array.isArray(data) ? data : [data]);
+    const found = z
+      .array(Start)
+      .min(1)
+      .safeParse(Array.isArray(data) ? data : [data]);
     return found.success ? found.data : new Error(found.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
   } catch (err) {
     return err as Error;

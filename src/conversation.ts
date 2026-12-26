@@ -18,17 +18,7 @@ import { attachmentLabel, mention, type Attachment } from './editor/attachments'
 import { editorNote, type EditorContext } from './editor/editorContext';
 import { screenNote, type Look, type ShareTarget } from './screen/screenShare';
 import { Sharing } from './screen/sharing';
-import type {
-  EarlierTasks,
-  EffortSetting,
-  MicMode,
-  PermissionSetting,
-  ReplyMode,
-  SessionMeta,
-  TaskInfo,
-  UsageInfo,
-  VoiceState,
-} from './types';
+import type { EarlierTasks, EffortSetting, MicMode, PermissionSetting, ReplyMode, SessionMeta, TaskInfo, UsageInfo, VoiceState } from './types';
 import { errMessage, sleep } from './util';
 import { Duplex } from './voice/duplex';
 import { Listener } from './voice/listener';
@@ -226,7 +216,12 @@ export class Conversation extends EventEmitter {
       roles: () => this.roles(),
       compactAt: () => this.led()?.compactAt,
       askPermission: (session, by, request, signal) => this.askPermission(session, { ...request, by }, signal),
-      askQuestions: (session, by, questions, signal) => this.askQuestions(session, questions.map((q) => ({ ...q, header: [by, q.header].filter(Boolean).join(': ') })), signal),
+      askQuestions: (session, by, questions, signal) =>
+        this.askQuestions(
+          session,
+          questions.map((q) => ({ ...q, header: [by, q.header].filter(Boolean).join(': ') })),
+          signal,
+        ),
       closed: (session) => this.asks.declineAll(session),
       edited: (file, original) => {
         this.tracker.edited(file, original);
@@ -237,23 +232,26 @@ export class Conversation extends EventEmitter {
     this.asking = new AssistantCalls({ assistants: () => this.assistants, agent: () => this.agent.name, info, changed });
     const duplex = new Duplex();
     this.speaker = new Speaker({ voice: this.config.voice, rate: this.config.speechRate }, duplex);
-    this.listener = new Listener({
-      config: () => this.config,
-      active: () => this.active,
-      speaking: () => this.speaker.speaking,
-      audible: () => this.speaker.audible,
-      speechStarted: () => {
-        if (this.speaker.speaking) this.talkedOver ??= this.speaker.words;
-        this.speaker.hold();
+    this.listener = new Listener(
+      {
+        config: () => this.config,
+        active: () => this.active,
+        speaking: () => this.speaker.speaking,
+        audible: () => this.speaker.audible,
+        speechStarted: () => {
+          if (this.speaker.speaking) this.talkedOver ??= this.speaker.words;
+          this.speaker.hold();
+        },
+        nothingSaid: () => this.goOn(),
+        recordingEnded: () => this.asks.recordingEnded(),
+        speechEnded: () => this.share.glance(),
+        heard: (text) => this.heard(text),
+        changed,
+        fail: (message) => this.fail(message),
+        debug: (message) => this.emit('debug', message),
       },
-      nothingSaid: () => this.goOn(),
-      recordingEnded: () => this.asks.recordingEnded(),
-      speechEnded: () => this.share.glance(),
-      heard: (text) => this.heard(text),
-      changed,
-      fail: (message) => this.fail(message),
-      debug: (message) => this.emit('debug', message),
-    }, duplex);
+      duplex,
+    );
     this.speaker.on('idle', () => {
       this.listener.lastSpeechEnd = Date.now();
       this.changed();
@@ -942,9 +940,7 @@ export class Conversation extends EventEmitter {
 
   rewindUndone(files: string[]): void {
     // Not sent yet: then Claude never needs to know.
-    this.rewindNote = this.rewindNote
-      ? undefined
-      : `<files_rewound>The user undid the rewind, so these files changed again:\n${files.join('\n')}</files_rewound>`;
+    this.rewindNote = this.rewindNote ? undefined : `<files_rewound>The user undid the rewind, so these files changed again:\n${files.join('\n')}</files_rewound>`;
     this.emit('info', 'Rewind undone.');
   }
 
@@ -1218,7 +1214,14 @@ export class Conversation extends EventEmitter {
     const session = this.agent.session(options, this.config);
     let chosen: WorkflowUse | undefined;
     // Claude has a tool for this.
-    const blocks = this.agent.can.teams && !this.agent.can.tools ? new StartBlocks((task) => this.helpers.startLater(task), (workflow) => (chosen = workflow), (q) => this.asking.askLater(q)) : undefined;
+    const blocks =
+      this.agent.can.teams && !this.agent.can.tools
+        ? new StartBlocks(
+            (task) => this.helpers.startLater(task),
+            (workflow) => (chosen = workflow),
+            (q) => this.asking.askLater(q),
+          )
+        : undefined;
     const showText = (delta: string, speak: boolean) => {
       if (!delta) return;
       this.emit('assistantText', delta);

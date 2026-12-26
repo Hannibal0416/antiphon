@@ -2,7 +2,31 @@ import { normalize, parseReply, type AskView } from '../agents/common/asks';
 import type { Conversation } from '../conversation';
 
 /** Only these words alone. "Yes, but in blue" is another answer. */
-export const CONFIRMS = new Set(['yes', 'yeah', 'yep', 'yes please', 'yes it is', "yes that's right", 'yes that is right', "that's right", 'that is right', 'right', 'correct', 'yes correct', 'ok', 'okay', 'sure', '是', '是的', '对', '对的', '好', '好的', '没错', '正确']);
+export const CONFIRMS = new Set([
+  'yes',
+  'yeah',
+  'yep',
+  'yes please',
+  'yes it is',
+  "yes that's right",
+  'yes that is right',
+  "that's right",
+  'that is right',
+  'right',
+  'correct',
+  'yes correct',
+  'ok',
+  'okay',
+  'sure',
+  '是',
+  '是的',
+  '对',
+  '对的',
+  '好',
+  '好的',
+  '没错',
+  '正确',
+]);
 export const DENIES = new Set(['no', 'nope', 'wrong', "no that's wrong", 'no that is wrong', "that's wrong", 'that is wrong', 'not right', '不', '不是', '不对', '错', '错了']);
 
 /**

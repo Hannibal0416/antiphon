@@ -41,7 +41,4 @@ export type Handlers<A> = {
 export type HubRequest = { type: 'ready' } | { type: 'call'; id: number; name: keyof Api; args: unknown[] };
 
 /** From the extension to the page. */
-export type HubEvent =
-  | { type: 'result'; id: number; value?: unknown; error?: string }
-  | { type: 'show'; tab: TabId }
-  | { type: 'changed'; topic: Topic };
+export type HubEvent = { type: 'result'; id: number; value?: unknown; error?: string } | { type: 'show'; tab: TabId } | { type: 'changed'; topic: Topic };

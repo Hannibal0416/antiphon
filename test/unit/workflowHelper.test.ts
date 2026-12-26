@@ -12,7 +12,13 @@ const IDEA = {
   name: 'report',
   description: 'Researches a topic and writes a report',
   steps: [
-    { title: 'Search', agents: [{ agent: 'Explore', task: 'Find sources' }, { agent: 'writer', task: 'Outline', model: 'haiku' }] },
+    {
+      title: 'Search',
+      agents: [
+        { agent: 'Explore', task: 'Find sources' },
+        { agent: 'writer', task: 'Outline', model: 'haiku' },
+      ],
+    },
     { title: 'Your approval', approval: true },
     { title: 'Check', agents: [{ agent: 'general-purpose', task: 'Check facts' }], back_to: 1, max_rounds: 2 },
   ],
@@ -79,6 +85,9 @@ test('a mistake in a workflow is explained instead of saved', (t) => {
 });
 
 test('the user sees what would be saved', () => {
-  assert.equal(summarizeTool('mcp__workflows__save', IDEA), '/report: Researches a topic and writes a report\n1. Search (Explore: Find sources; writer: Outline)\n2. Your approval (you approve)\n3. Check (general-purpose: Check facts)');
+  assert.equal(
+    summarizeTool('mcp__workflows__save', IDEA),
+    '/report: Researches a topic and writes a report\n1. Search (Explore: Find sources; writer: Outline)\n2. Your approval (you approve)\n3. Check (general-purpose: Check facts)',
+  );
   assert.match(workflowRequest('', true).note, /mcp__workflows__list[\s\S]*personal/);
 });

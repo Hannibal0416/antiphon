@@ -15,14 +15,7 @@ import { loadSdk, sdkPath } from './sdk';
  * through the Agent SDK so voice can continue the same conversations.
  */
 
-type Method =
-  | 'archiveSession'
-  | 'deleteSession'
-  | 'forkSession'
-  | 'getSessionMessages'
-  | 'listSessions'
-  | 'renameSession'
-  | 'unarchiveSession';
+type Method = 'archiveSession' | 'deleteSession' | 'forkSession' | 'getSessionMessages' | 'listSessions' | 'renameSession' | 'unarchiveSession';
 
 /** Calls an SDK session function, in a helper process if another config folder is wanted. */
 async function call<T>(method: Method, args: unknown[], configDir: string): Promise<T> {
@@ -71,7 +64,9 @@ export function savedConversations(configDir: string): Required<SavedConversatio
 
 const toSaved = (s: SDKSessionInfo): SavedConversation => ({
   id: s.sessionId,
-  title: stripEditorNotes(s.customTitle || s.summary || s.firstPrompt || 'Untitled session').replace(/\s+/g, ' ').slice(0, 120),
+  title: stripEditorNotes(s.customTitle || s.summary || s.firstPrompt || 'Untitled session')
+    .replace(/\s+/g, ' ')
+    .slice(0, 120),
   folder: s.cwd,
   branch: s.gitBranch,
   lastModified: s.lastModified,

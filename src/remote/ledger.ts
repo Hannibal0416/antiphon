@@ -167,7 +167,11 @@ export class LedgerFile {
   /** The highest first. */
   private numbers(): number[] {
     try {
-      return fs.readdirSync(this.dir).flatMap((name) => /^ledger-(\d+)\.json$/.exec(name)?.[1] ?? []).map(Number).sort((a, b) => b - a);
+      return fs
+        .readdirSync(this.dir)
+        .flatMap((name) => /^ledger-(\d+)\.json$/.exec(name)?.[1] ?? [])
+        .map(Number)
+        .sort((a, b) => b - a);
     } catch {
       return [];
     }
@@ -202,7 +206,13 @@ export function endLetters(file: LedgerFile, ids: string[], tell?: Omit<Tell, 'i
     const isNews = chat && l.pick && !isOpening(l.pick) && l.pick.window === chat.window && l.pick.chat === chat.chat && JSON.stringify(l.pick) !== JSON.stringify(chat);
     const isFailed = isOpening(l.pick) && ids.includes(l.pick.opening);
     if (!tell && !isNews && !isFailed && !l.letters.some((s) => ids.includes(s.id))) return undefined;
-    return { ...l, ...(isNews && { pick: chat }), ...(isFailed && { pick: undefined, ask: true, askedAt: undefined }), letters: l.letters.filter((s) => !ids.includes(s.id)), tells: tell ? [...l.tells, { ...tell, id: `${ids[0] ?? 'x'}-answer-${l.n}`, at: Date.now() }] : l.tells };
+    return {
+      ...l,
+      ...(isNews && { pick: chat }),
+      ...(isFailed && { pick: undefined, ask: true, askedAt: undefined }),
+      letters: l.letters.filter((s) => !ids.includes(s.id)),
+      tells: tell ? [...l.tells, { ...tell, id: `${ids[0] ?? 'x'}-answer-${l.n}`, at: Date.now() }] : l.tells,
+    };
   });
 }
 

@@ -39,7 +39,15 @@ let root: HTMLElement;
 const side = make('nav', 'side');
 const main = make('div', 'main');
 const picture = new StepsPicture();
-const ideaPlace = select('ideaPlace', [['project', 'This project'], ['user', 'Personal, all projects']], 'project', () => {});
+const ideaPlace = select(
+  'ideaPlace',
+  [
+    ['project', 'This project'],
+    ['user', 'Personal, all projects'],
+  ],
+  'project',
+  () => {},
+);
 /** Kept, so that drawing the page again doesn't lose what was typed. */
 const idea = chatBox({
   title: 'Make it in the chat',
@@ -127,14 +135,21 @@ export const workflowsPage: Page = {
     if (topic === 'inbox') {
       const was = JSON.stringify(asking.connected);
       const before = JSON.stringify(asking.starters);
-      void loadAsking().then(() => {
-        if (JSON.stringify(asking.connected) !== was) forgetMessengers();
-        else if (JSON.stringify(asking.starters) === before) return;
-        if (!main.contains(document.activeElement)) draw();
-      }, () => {});
+      void loadAsking().then(
+        () => {
+          if (JSON.stringify(asking.connected) !== was) forgetMessengers();
+          else if (JSON.stringify(asking.starters) === before) return;
+          if (!main.contains(document.activeElement)) draw();
+        },
+        () => {},
+      );
     }
     // The number of runs is on a button.
-    if (topic === 'runs') void runs.load().then(() => view === 'view' && !main.contains(document.activeElement) && draw(), () => {});
+    if (topic === 'runs')
+      void runs.load().then(
+        () => view === 'view' && !main.contains(document.activeElement) && draw(),
+        () => {},
+      );
     if (topic === 'workflows') void attempt('Could not load the workflows', loadWorkflows);
     if (topic === 'signedIn') void together(loadSignedIn()).then(() => isTypingSetting() || main.contains(document.activeElement) || draw());
     if (topic === 'agents') void together(loadAgents(), loadTeams()).then(() => (isTypingSetting() ? drawSide() : draw()));
@@ -308,14 +323,22 @@ function draw(): void {
   const [team] = teams;
   if (view === 'builder' && current) drawBuilder(current);
   else if (view === 'view' && current?.file) drawCurrent(current, find(current.file)!);
-  else if (view === 'team' && team) main.replaceChildren(...drawView(...pictured(teamViewOf(team)), teamTools(team), [make('p', 'hint', USE_IT), ...savedIn(team, openFile)], trackToggle(teamTrack, (on) => void setTeamTrack(on)), askText(undefined, asking.project)));
+  else if (view === 'team' && team)
+    main.replaceChildren(
+      ...drawView(
+        ...pictured(teamViewOf(team)),
+        teamTools(team),
+        [make('p', 'hint', USE_IT), ...savedIn(team, openFile)],
+        trackToggle(teamTrack, (on) => void setTeamTrack(on)),
+        askText(undefined, asking.project),
+      ),
+    );
   else if (view === 'teamSettings' && team) main.replaceChildren(...drawTeam(team, teamHost(team)));
   else if (view === 'asking') main.replaceChildren(...drawAsking());
   else if (view === 'import' && importing) {
     const i = importing;
     main.replaceChildren(...drawImport(i, { draw, run: () => void runImport(i), cancel: () => go('all') }));
-  }
-  else main.replaceChildren(...(view === 'all' && everyWorkflow().length ? overview() : newWorkflow()));
+  } else main.replaceChildren(...(view === 'all' && everyWorkflow().length ? overview() : newWorkflow()));
   main.scrollTop = scrollTop;
   if (!focused) return;
   const again = root.querySelector<HTMLInputElement>(`[data-key="${CSS.escape(focused)}"]`);
@@ -464,13 +487,22 @@ function drawCurrent(o: Open, now: SavedWorkflow): void {
     tool('Run…', 'secondary', () => void run(o)),
     ...runsButton(`/${now.name}`),
     more([
-    tool('Duplicate', 'secondary', () => openNew(o.workflow, o.source)),
-    tool('Export…', 'secondary', () => void attempt('Could not export the workflow', () => call('workflows.export', { file: now.file }))),
-    tool('Open file', 'secondary', () => void attempt('Could not open the file', () => call('hub.openFile', { path: now.file }))),
-    tool('Delete', 'secondary', () => void remove(o, now)),
+      tool('Duplicate', 'secondary', () => openNew(o.workflow, o.source)),
+      tool('Export…', 'secondary', () => void attempt('Could not export the workflow', () => call('workflows.export', { file: now.file }))),
+      tool('Open file', 'secondary', () => void attempt('Could not open the file', () => call('hub.openFile', { path: now.file }))),
+      tool('Delete', 'secondary', () => void remove(o, now)),
     ]),
   ];
-  main.replaceChildren(...drawView(...pictured(viewOf(now, agents)), buttons, notesFor(o), trackToggle(now.track, (on) => void setTrack(o, on)), [startsText(now.name), askText(o.ask, asking.project), limitText(now.compactAt)].filter(Boolean).join(' ')), briefOf());
+  main.replaceChildren(
+    ...drawView(
+      ...pictured(viewOf(now, agents)),
+      buttons,
+      notesFor(o),
+      trackToggle(now.track, (on) => void setTrack(o, on)),
+      [startsText(now.name), askText(o.ask, asking.project), limitText(now.compactAt)].filter(Boolean).join(' '),
+    ),
+    briefOf(),
+  );
 }
 
 /** Saved at once, without the editor. */
@@ -515,15 +547,26 @@ function drawBuilder(o: Open): void {
   const about = make('div', 'about');
   const name = textInput('name', o.workflow.name, 'build-and-review', (v) => change({ ...o.workflow, name: v.trim() }, false));
   name.spellcheck = false;
-  const source = select('source', [['project', 'This project'], ['user', 'Personal, all projects']], o.source, (v) => {
-    o.source = v as Draft['source'];
-    change(o.workflow);
-  });
+  const source = select(
+    'source',
+    [
+      ['project', 'This project'],
+      ['user', 'Personal, all projects'],
+    ],
+    o.source,
+    (v) => {
+      o.source = v as Draft['source'];
+      change(o.workflow);
+    },
+  );
   source.title = o.source === 'project' ? dirs.projectDir : dirs.userDir;
   about.append(
     field('Name (its slash command)', name),
     field('Saved for', source),
-    field('Description', textInput('description', o.workflow.description, 'What this team is for', (v) => change({ ...o.workflow, description: v }, false))),
+    field(
+      'Description',
+      textInput('description', o.workflow.description, 'What this team is for', (v) => change({ ...o.workflow, description: v }, false)),
+    ),
   );
   const track = trackToggle(o.workflow.track, (v) => change({ ...o.workflow, track: v }, false));
   const limit = limitField(o.workflow.compactAt, (v) => change({ ...o.workflow, compactAt: v }, false));
@@ -569,7 +612,17 @@ function startersOf(o: Open): HTMLElement {
     add.dataset.key = 'addChannel';
     list.append(add);
   }
-  el.append(make('strong', '', 'Start it from a channel'), ...(name ? [list] : []), make('p', 'hint', name ? 'In Slack, Discord or Telegram: what you write there is the request, and the questions and the result come back to the channel.' : 'To start it from Slack, Discord or Telegram, save it first, then press Edit.'));
+  el.append(
+    make('strong', '', 'Start it from a channel'),
+    ...(name ? [list] : []),
+    make(
+      'p',
+      'hint',
+      name
+        ? 'In Slack, Discord or Telegram: what you write there is the request, and the questions and the result come back to the channel.'
+        : 'To start it from Slack, Discord or Telegram, save it first, then press Edit.',
+    ),
+  );
   return el;
 }
 
@@ -582,10 +635,13 @@ function drawAsking(): HTMLElement[] {
   const bar = make('div', 'toolbar');
   bar.append(tool('Save', '', () => void saveAsking(), !changed));
   if (changed) {
-    bar.append(tool('Cancel', 'secondary', () => {
-      askEdit = undefined;
-      draw();
-    }), make('span', 'dim', 'Not saved'));
+    bar.append(
+      tool('Cancel', 'secondary', () => {
+        askEdit = undefined;
+        draw();
+      }),
+      make('span', 'dim', 'Not saved'),
+    );
   }
   const parts: HTMLElement[] = [make('h2', '', 'Where to ask me')];
   const error = askEdit?.checked && askError(ask);
@@ -594,14 +650,19 @@ function drawAsking(): HTMLElement[] {
     note.setAttribute('role', 'alert');
     parts.push(note);
   }
-  parts.push(askProjectFields({
-    ask, connected: asking.connected, usual: usualPlace(),
-    change(to) {
-      askEdit = { ask: to };
-      draw();
-    },
-    draw: () => view === 'asking' && draw(),
-  }), bar);
+  parts.push(
+    askProjectFields({
+      ask,
+      connected: asking.connected,
+      usual: usualPlace(),
+      change(to) {
+        askEdit = { ask: to };
+        draw();
+      },
+      draw: () => view === 'asking' && draw(),
+    }),
+    bar,
+  );
   const others = saved.flatMap((w) => {
     const own = asking.places[w.name];
     return own ? [make('li', '', `/${w.name}: ${own === 'off' ? 'only in VS Code' : `${own.personName} in ${channelName(own.on, own.name)} on ${MESSENGERS[own.on]}`}`)] : [];
@@ -670,9 +731,16 @@ function notesFor(o: Open): HTMLElement[] {
     notes.push(list);
   }
   if (now?.editedByHand) notes.push(make('p', 'note', 'The text of this command was changed by hand. Saving here replaces those changes.'));
-  const missing = agents ? missingAgents(o.workflow, agents.map((a) => a.ref)) : [];
+  const missing = agents
+    ? missingAgents(
+        o.workflow,
+        agents.map((a) => a.ref),
+      )
+    : [];
   if (missing.length) {
-    notes.push(make('p', 'note', `Not found: ${missing.join(', ')}. Choose ${missing.length === 1 ? 'another agent' : 'other agents'}, or add ${missing.length === 1 ? 'it' : 'them'} under Sub-agents.`));
+    notes.push(
+      make('p', 'note', `Not found: ${missing.join(', ')}. Choose ${missing.length === 1 ? 'another agent' : 'other agents'}, or add ${missing.length === 1 ? 'it' : 'them'} under Sub-agents.`),
+    );
   }
   return notes;
 }
@@ -704,7 +772,8 @@ async function save(o: Open): Promise<boolean> {
     return true;
   });
   keepDrafts();
-  if (done && o === current && view === 'builder') show(o); // to look at it
+  if (done && o === current && view === 'builder')
+    show(o); // to look at it
   else if (done) draw();
   return done ?? false;
 }
@@ -775,4 +844,3 @@ function teamHost(team: TeamSettings) {
     openFile,
   };
 }
-

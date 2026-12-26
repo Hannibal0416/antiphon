@@ -9,16 +9,15 @@ interface ModelItem extends vscode.QuickPickItem {
 
 export async function chooseModel(c: Conversation): Promise<void> {
   const current = readConfig().model;
-  const models = await vscode.window.withProgress(
-    { location: vscode.ProgressLocation.Window, title: 'Antiphon: loading models…' },
-    () => c.listModels(),
-  ).then(
-    (list) => list,
-    (err: unknown) => {
-      void vscode.window.showErrorMessage(`Couldn't load the model list: ${errMessage(err)}`);
-      return undefined;
-    },
-  );
+  const models = await vscode.window
+    .withProgress({ location: vscode.ProgressLocation.Window, title: 'Antiphon: loading models…' }, () => c.listModels())
+    .then(
+      (list) => list,
+      (err: unknown) => {
+        void vscode.window.showErrorMessage(`Couldn't load the model list: ${errMessage(err)}`);
+        return undefined;
+      },
+    );
   if (!models) return;
 
   const items: ModelItem[] = models.map((m) => ({

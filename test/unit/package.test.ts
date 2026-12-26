@@ -12,10 +12,21 @@ import { listWorkflows, saveWorkflow } from '../../src/workflows/store';
 import { openHub } from '../helpers/hub';
 
 const flow: Workflow = {
-  name: 'fix-bug', description: 'Fixes: a bug', track: false,
+  name: 'fix-bug',
+  description: 'Fixes: a bug',
+  track: false,
   lead: { agent: '', instructions: 'Be brief.\n\n- yes: "really"\n# no comment' },
   steps: [
-    { id: 's1', kind: 'agents', title: 'Fix', instructions: '', members: [{ agent: 'dev', model: 'opus', effort: 'high', task: 'Fix it\nwell' }, { agent: 'Explore', model: 'gpt-6-luna', effort: 'low', by: 'copilot', task: '' }] },
+    {
+      id: 's1',
+      kind: 'agents',
+      title: 'Fix',
+      instructions: '',
+      members: [
+        { agent: 'dev', model: 'opus', effort: 'high', task: 'Fix it\nwell' },
+        { agent: 'Explore', model: 'gpt-6-luna', effort: 'low', by: 'copilot', task: '' },
+      ],
+    },
     { id: 's2', kind: 'approval', title: 'Your approval', instructions: 'Good?', members: [], repeat: { step: 's1', maxRounds: 3 } },
     { id: 's3', kind: 'agents', title: 'Review', instructions: 'Look', members: [{ agent: 'tool:qa', model: '', effort: '', task: '' }] },
   ],
@@ -56,7 +67,10 @@ test('a workflow goes to someone else and works the same there', (t) => {
   assert.deepEqual([view.agents[0].as.project, view.needs], [{ name: 'dev', there: false }, ['the agent tool:qa', 'the skill tidy']]);
   const saved = importPackage(yours, p, { name: 'my-fix', source: 'project' });
   assert.deepEqual([saved.name, saved.steps], ['my-fix', flow.steps]);
-  assert.deepEqual(listAgents(yours).map((a) => [a.ref, a.source, a.model, a.extra]), [['dev', 'project', 'haiku', '']]);
+  assert.deepEqual(
+    listAgents(yours).map((a) => [a.ref, a.source, a.model, a.extra]),
+    [['dev', 'project', 'haiku', '']],
+  );
 
   // Again: the agent is there already. With one of their own by that name, both stay.
   assert.throws(() => importPackage(yours, p, { name: 'my-fix', source: 'project' }), /already is a command/);
@@ -65,7 +79,13 @@ test('a workflow goes to someone else and works the same there', (t) => {
   add('c/p/.claude/agents/dev.md', '---\nname: dev\ndescription: Mine\n---\nMine\n');
   const other = importPackage(third, p, { name: 'fix-bug', source: 'project' });
   assert.equal(other.steps[0].members[0].agent, 'dev-2');
-  assert.deepEqual(listAgents(third).map((a) => [a.ref, a.description]), [['dev', 'Mine'], ['dev-2', 'Writes code']]);
+  assert.deepEqual(
+    listAgents(third).map((a) => [a.ref, a.description]),
+    [
+      ['dev', 'Mine'],
+      ['dev-2', 'Writes code'],
+    ],
+  );
   assert.deepEqual(viewPackage(third, p).agents[0].as.project, { name: 'dev-2', there: true });
 });
 
@@ -103,15 +123,26 @@ test('skills come along, without what runs by itself, and never replace one', (t
   const p = readPackage(out);
   assert.deepEqual([viewPackage(yours, p).skills[0].as.project, viewPackage(yours, p).needs], [{ name: 'tidy', there: false }, []]);
   importPackage(yours, p, { name: 'one', source: 'project' });
-  assert.deepEqual(listSkills(yours).map((s) => [s.name, path.relative(yours.cwd, s.file)]), [['tidy', '.agents/skills/tidy/SKILL.md']]);
+  assert.deepEqual(
+    listSkills(yours).map((s) => [s.name, path.relative(yours.cwd, s.file)]),
+    [['tidy', '.agents/skills/tidy/SKILL.md']],
+  );
   assert.deepEqual([viewPackage(yours, p).skills[0].as.project.there, viewPackage(yours, p).agents[0].as.project.there], [true, true]);
 
   // They have another one by that name: both stay, and the agent uses the one that came with it.
   const third = places('c');
   add('c/p/.claude/skills/tidy/SKILL.md', skill('', 'Mine.'));
   importPackage(third, p, { name: 'one', source: 'project' });
-  assert.deepEqual(listSkills(third).map((s) => s.name).sort(), ['tidy', 'tidy-2']);
-  assert.deepEqual(listAgents(third).map((a) => [a.ref, a.skills]), [['dev', ['tidy-2']]]);
+  assert.deepEqual(
+    listSkills(third)
+      .map((s) => s.name)
+      .sort(),
+    ['tidy', 'tidy-2'],
+  );
+  assert.deepEqual(
+    listAgents(third).map((a) => [a.ref, a.skills]),
+    [['dev', ['tidy-2']]],
+  );
   assert.match(fs.readFileSync(path.join(third.cwd, '.claude/skills/tidy/SKILL.md'), 'utf8'), /Mine/);
   assert.deepEqual(viewPackage(third, p).agents[0].as.project, { name: 'dev', there: true });
 
@@ -136,12 +167,14 @@ test('skills come along, without what runs by itself, and never replace one', (t
 test('a folder from anyone can not reach other files, and says what is wrong', (t) => {
   const { root, add, places } = setup(t);
   add('secret.md', DEV);
-  const read = (manifest: string, more: Record<string, string> = {}) => () => {
-    fs.rmSync(path.join(root, 'x'), { recursive: true, force: true });
-    add('x/workflow.yml', manifest);
-    for (const [f, text] of Object.entries(more)) add(`x/${f}`, text);
-    return readPackage(path.join(root, 'x/workflow.yml'));
-  };
+  const read =
+    (manifest: string, more: Record<string, string> = {}) =>
+    () => {
+      fs.rmSync(path.join(root, 'x'), { recursive: true, force: true });
+      add('x/workflow.yml', manifest);
+      for (const [f, text] of Object.entries(more)) add(`x/${f}`, text);
+      return readPackage(path.join(root, 'x/workflow.yml'));
+    };
   const steps = 'steps:\n  - agents: [dev]\n';
   const head = 'schema_version: "1.0"\nworkflow: { id: a }\n';
   const provides = (name: string, file: string) => `${head}provides:\n  agents:\n    - { name: ${name}, file: ${file} }\n${steps}`;
@@ -181,14 +214,22 @@ test('the example in the documentation can be imported', (t) => {
 
 test('the page shows what comes in before it is imported', async (t) => {
   const view: PackageView = {
-    workflow: flow, needs: ['the agent tool:qa'],
+    workflow: flow,
+    needs: ['the agent tool:qa'],
     skills: [{ name: 'tidy', description: 'Tidies', dropped: ['hooks', 'allowed-tools'], as: { project: { name: 'tidy', there: true }, user: { name: 'tidy', there: false } } }],
     agents: [{ name: 'dev', description: 'Writes code', dropped: ['hooks'], as: { project: { name: 'dev-2', there: false }, user: { name: 'dev', there: false } } }],
   };
   const p = await openHub('workflows', {
     'accounts.signedIn': () => [],
-    'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }), 'workflows.list': () => ({ workflows: saved, projectDir: '', userDir: '' }), 'workflows.teamSettings': () => [], 'workflows.asking': () => ({ connected: {}, places: {} }), 'workflows.ready': () => [], 'workflows.teamTrack': () => true, 'runs.list': () => [],
-    'workflows.readPackage': () => view, 'workflows.export': () => true,
+    'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }),
+    'workflows.list': () => ({ workflows: saved, projectDir: '', userDir: '' }),
+    'workflows.teamSettings': () => [],
+    'workflows.asking': () => ({ connected: {}, places: {} }),
+    'workflows.ready': () => [],
+    'workflows.teamTrack': () => true,
+    'runs.list': () => [],
+    'workflows.readPackage': () => view,
+    'workflows.export': () => true,
     'workflows.import': ({ name, source }) => (saved.push({ ...flow, name, source, file: '/p/x.md', editedByHand: false }), saved[0]),
   });
   const saved: any[] = [];
@@ -199,7 +240,10 @@ test('the page shows what comes in before it is imported', async (t) => {
   await p.settle(10);
   p.button('Import…').click();
   await p.settle(10);
-  assert.match(p.text('.main'), /Fix · dev, Explore \(Copilot · gpt-6-luna\).*comes in as dev-2.*Left out: hooks.*Skills.*tidy · you have it already.*Left out: hooks, allowed-tools.*not found here: the agent tool:qa/s);
+  assert.match(
+    p.text('.main'),
+    /Fix · dev, Explore \(Copilot · gpt-6-luna\).*comes in as dev-2.*Left out: hooks.*Skills.*tidy · you have it already.*Left out: hooks, allowed-tools.*not found here: the agent tool:qa/s,
+  );
   p.fill('[data-key="import.source"]', 'user');
   assert.match(p.text('.main'), /dev · new/);
   p.fill('[data-key="import.name"]', 'mine');

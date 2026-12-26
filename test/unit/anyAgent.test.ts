@@ -24,7 +24,11 @@ const ITEM = { key: 'k', what: 'issue 1', url: 'u', title: 'Crash', text: 'It cr
 function answering(reply: (s: EventEmitter) => void) {
   const seen: any = {};
   const session = (options: any) => {
-    const s: any = Object.assign(new EventEmitter(), { start: async () => {}, send: (text: string) => ((seen.text = text), setImmediate(() => reply(s))), closeAndWait: async () => (seen.closed = true) });
+    const s: any = Object.assign(new EventEmitter(), {
+      start: async () => {},
+      send: (text: string) => ((seen.text = text), setImmediate(() => reply(s))),
+      closeAndWait: async () => (seen.closed = true),
+    });
     seen.options = options;
     return s;
   };
@@ -51,7 +55,10 @@ test('triage works with an agent other than Claude', async () => {
 });
 
 test('triage ends at the first try to use a tool, whatever is answered then', async () => {
-  for (const event of [['tool', { name: 'WebFetch' }], ['tasks', [{}]]] as [string, unknown][]) {
+  for (const event of [
+    ['tool', { name: 'WebFetch' }],
+    ['tasks', [{}]],
+  ] as [string, unknown][]) {
     const { seen, answer } = ask((s) => (s.emit(...event), says('{"decision":"start","workflow":"fix-bug","reason":""}')(s)));
     const d = decisionOf(await answer, FLOWS);
     assert.deepEqual([d.state, d.workflow, seen.closed], ['ask', undefined, true]);
@@ -98,9 +105,13 @@ function byText(t: TestContext, signedIn: AgentId[] = ['copilot', 'antigravity']
 }
 const block = (o: object) => `Here it is.\n\n\`\`\`antiphon-workflow\n${JSON.stringify(o, null, 1)}\n\`\`\`\nDone.`;
 const IDEA = {
-  name: 'report', description: 'Writes a report',
+  name: 'report',
+  description: 'Writes a report',
   new_agents: [{ name: 'checker', description: 'Checks facts', instructions: 'Check them.', read_only: true }],
-  steps: [{ title: 'Write', agents: [{ agent: 'general-purpose', task: 'Write' }] }, { title: 'Check', agents: [{ agent: 'checker', task: 'Check' }], back_to: 1 }],
+  steps: [
+    { title: 'Write', agents: [{ agent: 'general-purpose', task: 'Write' }] },
+    { title: 'Check', agents: [{ agent: 'checker', task: 'Check' }], back_to: 1 },
+  ],
 };
 const MAKER = { ask: 'the `ask_user` tool', claude: false };
 
@@ -119,7 +130,10 @@ test('an agent without tools makes a workflow by writing it into its reply', (t)
   assert.equal(w.reply(block(IDEA)), 'report');
   const [saved] = listWorkflows(places.cwd, places.configDir);
   assert.deepEqual([saved.source, saved.steps[1].members[0].agent, saved.steps[1].repeat?.step], ['project', 'checker', 's1']);
-  assert.deepEqual(listAgents(places).map((a) => [a.name, a.tools]), [['checker', ['Read', 'Grep', 'Glob']]]);
+  assert.deepEqual(
+    listAgents(places).map((a) => [a.name, a.tools]),
+    [['checker', ['Read', 'Grep', 'Glob']]],
+  );
   assert.equal(w.reply(block({ ...IDEA, name: 'other' })), undefined, 'only one for each request');
 });
 

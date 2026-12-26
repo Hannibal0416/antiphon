@@ -10,15 +10,12 @@ function list() {
     latest = t;
     reports++;
   });
-  const system = (subtype: string, task_id: string, rest: object = {}) =>
-    tasks.handle({ type: 'system', subtype, task_id, run_id: 'r1', ...rest } as never);
+  const system = (subtype: string, task_id: string, rest: object = {}) => tasks.handle({ type: 'system', subtype, task_id, run_id: 'r1', ...rest } as never);
   return {
     tasks,
     reports: () => reports,
-    start: (id: string, rest: object = {}) =>
-      system('task_started', id, { tool_use_id: `tool-${id}`, description: `Do ${id}`, task_type: 'local_agent', prompt: 'please', ...rest }),
-    progress: (id: string, rest: object = {}) =>
-      system('task_progress', id, { description: 'Reading a.txt', usage: { total_tokens: 1200, tool_uses: 1, duration_ms: 1 }, ...rest }),
+    start: (id: string, rest: object = {}) => system('task_started', id, { tool_use_id: `tool-${id}`, description: `Do ${id}`, task_type: 'local_agent', prompt: 'please', ...rest }),
+    progress: (id: string, rest: object = {}) => system('task_progress', id, { description: 'Reading a.txt', usage: { total_tokens: 1200, tool_uses: 1, duration_ms: 1 }, ...rest }),
     update: (id: string, patch: object) => system('task_updated', id, { patch }),
     end: (id: string, status = 'completed', rest: object = {}) => system('task_notification', id, { status, summary: 'All good', ...rest }),
     uses: (parent: string | null, id: string, name: string, input: object) =>
@@ -56,11 +53,20 @@ test('lists only commands that run in the background', async () => {
   l.start('s', { task_type: 'local_bash', is_backgrounded: true, prompt: undefined });
   l.start('w', { task_type: 'local_bash', is_backgrounded: false, prompt: undefined });
   l.start('hidden', { ambient: true });
-  assert.deepEqual((await l.latest()).map((t) => [t.kind, t.prompt]), [['shell', 'npm run watch']]);
+  assert.deepEqual(
+    (await l.latest()).map((t) => [t.kind, t.prompt]),
+    [['shell', 'npm run watch']],
+  );
   l.update('w', { is_backgrounded: true });
   l.end('w', 'stopped');
   const all = await l.latest();
-  assert.deepEqual(all.map((t) => [t.id, t.status]), [['s', 'running'], ['w', 'stopped']]);
+  assert.deepEqual(
+    all.map((t) => [t.id, t.status]),
+    [
+      ['s', 'running'],
+      ['w', 'stopped'],
+    ],
+  );
   assert.equal(all[1].report, undefined);
 });
 
@@ -68,7 +74,10 @@ test('knows which subagent started another', async () => {
   const l = list();
   l.start('a');
   l.start('b', { parent_task_id: 'a' });
-  assert.deepEqual((await l.latest()).map((t) => t.parent), [undefined, 'a']);
+  assert.deepEqual(
+    (await l.latest()).map((t) => t.parent),
+    [undefined, 'a'],
+  );
 });
 
 test('a resumed subagent keeps its past, and late news about the first run is ignored', async () => {
@@ -88,7 +97,13 @@ test('clearing keeps what still runs; when Claude Code exits, everything stops',
   l.end('a');
   l.start('b');
   l.tasks.cleared();
-  assert.deepEqual((await l.latest()).map((t) => t.id), ['b']);
+  assert.deepEqual(
+    (await l.latest()).map((t) => t.id),
+    ['b'],
+  );
   l.tasks.allStopped();
-  assert.deepEqual((await l.latest()).map((t) => t.status), ['stopped']);
+  assert.deepEqual(
+    (await l.latest()).map((t) => t.status),
+    ['stopped'],
+  );
 });

@@ -98,9 +98,7 @@ export class Chat {
     this.byText = new WorkflowByText({ places: () => host.places(), helper: this.helper, signedIn: () => host.signedIn.ids });
     this.changes = new ChangedFiles(host.review);
     const receive = (cmd: PanelCommand) => this.receive(cmd);
-    this.page = memory
-      ? new VoicePanel(host.extensionUri, receive)
-      : new ChatTab(host.extensionUri, receive, { front: () => host.front(this), closed: () => host.closed(this) }, kept);
+    this.page = memory ? new VoicePanel(host.extensionUri, receive) : new ChatTab(host.extensionUri, receive, { front: () => host.front(this), closed: () => host.closed(this) }, kept);
   }
 
   /** If anything was done with it yet. */
@@ -174,7 +172,14 @@ export class Chat {
     this.showTeams();
     const { name: now, auto } = this.teams.current ?? {};
     if (now === before) return;
-    this.page.post({ type: 'info', text: auto ? `Auto: when one of your workflows fits a request, ${this.agent.name} suggests it and asks you first.` : now ? `Agent team: ${now}. ${this.agent.name} leads it from your next message.` : `Regular chat: ${this.agent.name} works on its own again.` });
+    this.page.post({
+      type: 'info',
+      text: auto
+        ? `Auto: when one of your workflows fits a request, ${this.agent.name} suggests it and asks you first.`
+        : now
+          ? `Agent team: ${now}. ${this.agent.name} leads it from your next message.`
+          : `Regular chat: ${this.agent.name} works on its own again.`,
+    });
   }
 
   useAgent(id: AgentId, remember = true): void {
@@ -261,14 +266,17 @@ export class Chat {
   }
 
   rewind(id?: string): void {
-    this.attempt("Couldn't rewind", pickRewind(
-      this.conversation,
-      {
-        filesChanged: () => this.page.post({ type: 'changes', count: this.changes.count }),
-        setInput: (text) => this.page.post({ type: 'setInput', text }),
-      },
-      id,
-    ));
+    this.attempt(
+      "Couldn't rewind",
+      pickRewind(
+        this.conversation,
+        {
+          filesChanged: () => this.page.post({ type: 'changes', count: this.changes.count }),
+          setInput: (text) => this.page.post({ type: 'setInput', text }),
+        },
+        id,
+      ),
+    );
   }
 
   fork(): void {
@@ -391,7 +399,7 @@ export class Chat {
       case 'stopTask':
         return this.attempt("Couldn't stop it", this.conversation.stopTask(cmd.id));
       case 'tellTask':
-        return this.attempt("Your message was not sent", (async () => this.conversation.tellTask(cmd.id, cmd.text))());
+        return this.attempt('Your message was not sent', (async () => this.conversation.tellTask(cmd.id, cmd.text))());
       case 'showEdit':
         return this.attempt("Couldn't show the changes", host.review.show(cmd.id));
       case 'showChanges':

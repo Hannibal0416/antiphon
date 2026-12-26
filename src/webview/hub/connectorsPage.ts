@@ -137,15 +137,47 @@ function draw(): void {
   if (!data) return;
   const { paused } = data;
   const any = data.connectors.some((c) => c.active);
-  keepFocus(tools, () => tools.replaceChildren(...(any ? [
-    make('span', paused ? 'warn' : 'dim', paused ? 'All are paused' : 'Read while VS Code is open'),
-    keyed(button(paused ? 'Resume' : 'Pause All', paused ? '' : 'secondary', () => void act(paused ? 'Could not resume' : 'Could not pause', () => call('inbox.setPaused', { paused: !paused }))), 'paused'),
-  ] : [])));
+  keepFocus(tools, () =>
+    tools.replaceChildren(
+      ...(any
+        ? [
+            make('span', paused ? 'warn' : 'dim', paused ? 'All are paused' : 'Read while VS Code is open'),
+            keyed(
+              button(paused ? 'Resume' : 'Pause All', paused ? '' : 'secondary', () => void act(paused ? 'Could not resume' : 'Could not pause', () => call('inbox.setPaused', { paused: !paused }))),
+              'paused',
+            ),
+          ]
+        : []),
+    ),
+  );
   const { place } = remote;
   if (!place && split.key === CHAT) split.open(NEW);
   split.draw([
-    ...(place ? [{ key: 'chat', entries: [{ key: CHAT, name: `${MESSENGERS[place.on]}: ${channelName(place.on, place.name)}`, about: 'You talk to your agent here', ...(!connected()[place.on] && { badge: make('span', 'warn', 'Not connected') }) }] }] : []),
-    { key: 'all', entries: data.connectors.map((c) => ({ key: c.id, name: nameOf(c), about: c.active && paused ? 'Paused' : c.active ? aboutOf(c).filter(Boolean).join(' · ') : 'Inactive', off: !c.active || paused, ...(c.active && c.problem && { badge: make('span', 'warn', 'Problem') }) })) },
+    ...(place
+      ? [
+          {
+            key: 'chat',
+            entries: [
+              {
+                key: CHAT,
+                name: `${MESSENGERS[place.on]}: ${channelName(place.on, place.name)}`,
+                about: 'You talk to your agent here',
+                ...(!connected()[place.on] && { badge: make('span', 'warn', 'Not connected') }),
+              },
+            ],
+          },
+        ]
+      : []),
+    {
+      key: 'all',
+      entries: data.connectors.map((c) => ({
+        key: c.id,
+        name: nameOf(c),
+        about: c.active && paused ? 'Paused' : c.active ? aboutOf(c).filter(Boolean).join(' · ') : 'Inactive',
+        off: !c.active || paused,
+        ...(c.active && c.problem && { badge: make('span', 'warn', 'Problem') }),
+      })),
+    },
   ]);
 }
 
@@ -176,7 +208,17 @@ function bar(...buttons: HTMLElement[]): HTMLElement {
 }
 
 const github = (view: InboxView) =>
-  kind('GitHub', 'New issues and pull requests of a repository.', 'Uses the sign-in of the gh program.', bar(keyed(button('Add', '', () => openForm({ settings: { kind: 'github', repo: view.repo, what: 'issues', label: '', every: 5 }, backlog: false })), 'add.github')));
+  kind(
+    'GitHub',
+    'New issues and pull requests of a repository.',
+    'Uses the sign-in of the gh program.',
+    bar(
+      keyed(
+        button('Add', '', () => openForm({ settings: { kind: 'github', repo: view.repo, what: 'issues', label: '', every: 5 }, backlog: false })),
+        'add.github',
+      ),
+    ),
+  );
 
 const TALK = 'Write to your agent from your phone, and get its answers there.';
 const PLACES: Record<MessengerId, { token: string; app: string; steps: string[]; leaves: string }> = {
@@ -219,21 +261,56 @@ function messenger(on: MessengerId, team: string | undefined): HTMLElement {
   const name = MESSENGERS[on];
   if (team) {
     const here = remote.place?.on === on && remote.place;
-    const talk = here ? keyed(button('Open', '', () => split.open(CHAT)), `chat.${on}`) : keyed(button('Set up the chat', '', () => openChat(on)), `chat.${on}`);
-    const buttons = [talk, ...inviteButton(on, 'secondary', `${on}.invite`), keyed(button('Disconnect…', 'secondary', () => void disconnect(on)), `${on}.disconnect`)];
+    const talk = here
+      ? keyed(
+          button('Open', '', () => split.open(CHAT)),
+          `chat.${on}`,
+        )
+      : keyed(
+          button('Set up the chat', '', () => openChat(on)),
+          `chat.${on}`,
+        );
+    const buttons = [
+      talk,
+      ...inviteButton(on, 'secondary', `${on}.invite`),
+      keyed(
+        button('Disconnect…', 'secondary', () => void disconnect(on)),
+        `${on}.disconnect`,
+      ),
+    ];
     return kind(name, TALK, `Connected to ${team}.${here ? ` You talk to your agent in ${channelName(on, here.name)}.` : ''}`, bar(...buttons));
   }
-  if (connecting?.on !== on) return kind(name, TALK, 'Not connected.', bar(keyed(button('Connect…', '', () => redraw(() => (connecting = { on, token: '' }))), `${on}.steps`)));
+  if (connecting?.on !== on)
+    return kind(
+      name,
+      TALK,
+      'Not connected.',
+      bar(
+        keyed(
+          button('Connect…', '', () => redraw(() => (connecting = { on, token: '' }))),
+          `${on}.steps`,
+        ),
+      ),
+    );
   const c = connecting;
   const list = make('ol', '');
   list.append(...steps.map((text) => make('li', '', text)));
-  const create = keyed(button(app, 'secondary', () => void attempt(`Could not open ${name}`, () => call('messengers.newApp', { on }))), `${on}.newApp`);
+  const create = keyed(
+    button(app, 'secondary', () => void attempt(`Could not open ${name}`, () => call('messengers.newApp', { on }))),
+    `${on}.newApp`,
+  );
   const box = textInput(`${on}.token`, c.token, token, (v) => (c.token = v));
   box.type = 'password';
   box.addEventListener('keydown', (e) => e.key === 'Enter' && void connect(c));
-  const go = keyed(button(c.busy ? 'Connecting…' : 'Connect', '', () => void connect(c)), `${on}.connect`);
+  const go = keyed(
+    button(c.busy ? 'Connecting…' : 'Connect', '', () => void connect(c)),
+    `${on}.connect`,
+  );
   go.disabled = !!c.busy;
-  const cancel = keyed(button('Cancel', 'secondary', () => redraw(() => (connecting = wanted = undefined))), `${on}.cancel`);
+  const cancel = keyed(
+    button('Cancel', 'secondary', () => redraw(() => (connecting = wanted = undefined))),
+    `${on}.cancel`,
+  );
   return kind(name, TALK, 'Not connected.', list, field('Bot token', box), ...(c.problem ? [make('p', 'note error', c.problem)] : []), bar(go, create, cancel));
 }
 
@@ -285,17 +362,36 @@ function chatForm(c: NonNullable<typeof chat>): HTMLElement {
   const el = make('div', 'connectorForm');
   const same = clashes(c);
   const now = remote.place;
-  const go = keyed(button(c.busy ? 'Starting…' : 'Start chatting', '', () => void startChat(c)), 'chat.start');
+  const go = keyed(
+    button(c.busy ? 'Starting…' : 'Start chatting', '', () => void startChat(c)),
+    'chat.start',
+  );
   go.disabled = !!c.busy || !c.channel || !c.person;
   el.append(
     ...spotFields(c.on, c),
     make('p', '', WRITE),
     ...(same.length ? [make('p', 'note', `${same.map(nameOf).join(' and ')} reads this chat too. A chat has one job, so Start chatting makes that connector inactive.`)] : []),
-    ...(now && (now.on !== c.on || now.channel !== c.channel) ? [make('p', 'note', `You talk to your agent in ${channelName(now.on, now.name)} on ${MESSENGERS[now.on]} now. This chat takes its place, in all windows.`)] : []),
-    ...(isPrivate(c) ? [] : [make('p', 'note', `Everybody in this ${WORDS[c.on].channel} sees your agent’s answers, what your workflows do and the names of your chats. ${c.on === 'telegram' ? 'Your own chat with the bot' : 'A private channel with only you and the bot'} is the better place.`)]),
+    ...(now && (now.on !== c.on || now.channel !== c.channel)
+      ? [make('p', 'note', `You talk to your agent in ${channelName(now.on, now.name)} on ${MESSENGERS[now.on]} now. This chat takes its place, in all windows.`)]
+      : []),
+    ...(isPrivate(c)
+      ? []
+      : [
+          make(
+            'p',
+            'note',
+            `Everybody in this ${WORDS[c.on].channel} sees your agent’s answers, what your workflows do and the names of your chats. ${c.on === 'telegram' ? 'Your own chat with the bot' : 'A private channel with only you and the bot'} is the better place.`,
+          ),
+        ]),
     ...(c.problem ? [make('p', 'note error', c.problem)] : []),
     make('p', 'hint', WORKS),
-    bar(go, keyed(button('Cancel', 'secondary', () => redraw(() => (chat = undefined))), 'chat.cancel')),
+    bar(
+      go,
+      keyed(
+        button('Cancel', 'secondary', () => redraw(() => (chat = undefined))),
+        'chat.cancel',
+      ),
+    ),
   );
   return el;
 }
@@ -324,8 +420,14 @@ async function startChat(c: NonNullable<typeof chat>): Promise<void> {
 function yourChat(): HTMLElement[] {
   const p = remote.place!;
   const name = MESSENGERS[p.on];
-  const change = keyed(button('Change', 'secondary', () => openChat(p.on)), 'chat.change');
-  const stop = keyed(button('Stop', 'secondary', () => void act('Could not stop it', () => call('remote.stop'))), 'chat.stop');
+  const change = keyed(
+    button('Change', 'secondary', () => openChat(p.on)),
+    'chat.change',
+  );
+  const stop = keyed(
+    button('Stop', 'secondary', () => void act('Could not stop it', () => call('remote.stop'))),
+    'chat.stop',
+  );
   const missing = !connected()[p.on];
   const el = make('div', 'connectorForm');
   const slash = p.on === 'telegram' ? '/' : '';
@@ -333,8 +435,16 @@ function yourChat(): HTMLElement[] {
     ...(missing ? [make('p', 'note error', `${name} is not connected, so nothing is read there. Connect it with New connector.`)] : []),
     make('p', '', `${WRITE} With several chats open, it asks which one you mean.`),
     make('p', '', `${slash}status sends a picture of what your workflows do, and ${slash}help lists the rest.`),
-    toggle('chat.screenshots', 'Allow screenshots', `${slash}screenshot then sends a picture of the VS Code window. Everything visible in it, such as code, terminals and passwords, is sent to ${name} and kept there. Everybody in the chat sees it, so a private chat is the better place.`, remote.screenshots, (on) => void allowScreenshots(on)),
-    ...(askedMac ? [make('p', 'note', 'macOS has to allow it too: switch VS Code on in System Settings, under Privacy & Security, Screen & System Audio Recording. Then quit VS Code and open it again.')] : []),
+    toggle(
+      'chat.screenshots',
+      'Allow screenshots',
+      `${slash}screenshot then sends a picture of the VS Code window. Everything visible in it, such as code, terminals and passwords, is sent to ${name} and kept there. Everybody in the chat sees it, so a private chat is the better place.`,
+      remote.screenshots,
+      (on) => void allowScreenshots(on),
+    ),
+    ...(askedMac
+      ? [make('p', 'note', 'macOS has to allow it too: switch VS Code on in System Settings, under Privacy & Security, Screen & System Audio Recording. Then quit VS Code and open it again.')]
+      : []),
     make('p', 'hint', WORKS),
   );
   return [head(`Chat from ${name}`, p.on === 'telegram' && !p.channel.startsWith('-') ? p.name : `${p.personName} in ${channelName(p.on, p.name)}`, [change, stop]), el];
@@ -355,7 +465,15 @@ async function allowScreenshots(on: boolean): Promise<void> {
 function spotFields(on: MessengerId, spot: Spot, forMe = true): HTMLElement[] {
   const words = WORDS[on];
   const all = withChosen(channels, spot.channel, spot.name);
-  const none = !channels ? 'Loading…' : !connected()[on] ? `${MESSENGERS[on]} is not connected` : channels.length ? `Choose a ${words.channel}` : onlyChat ? `No other ${words.channel} yet` : words.none;
+  const none = !channels
+    ? 'Loading…'
+    : !connected()[on]
+      ? `${MESSENGERS[on]} is not connected`
+      : channels.length
+        ? `Choose a ${words.channel}`
+        : onlyChat
+          ? `No other ${words.channel} yet`
+          : words.none;
   const choice = select('form.channel', [['', none], ...all.map((c): [string, string] => [c.id, channelName(on, c.name)])], spot.channel, (id) => {
     Object.assign(spot, { channel: id, name: all.find((c) => c.id === id)?.name ?? '' });
     if (!forMe) return draw();
@@ -365,9 +483,21 @@ function spotFields(on: MessengerId, spot: Spot, forMe = true): HTMLElement[] {
   });
   const field1 = field(words.channel === 'chat' ? (forMe ? 'Your chat' : 'Chat') : 'Channel', choice);
   if (help || channels?.length === 0) {
-    field1.append(make('span', 'hint', [words.which, words.reads].filter(Boolean).join(' ')), keyed(button('Look again', 'link', () => void loadChannels(on, spot, forMe)), 'form.again'), ...inviteButton(on, 'link', 'form.invite'));
+    field1.append(
+      make('span', 'hint', [words.which, words.reads].filter(Boolean).join(' ')),
+      keyed(
+        button('Look again', 'link', () => void loadChannels(on, spot, forMe)),
+        'form.again',
+      ),
+      ...inviteButton(on, 'link', 'form.invite'),
+    );
   } else {
-    field1.append(keyed(button(words.channel === 'chat' ? 'Chat not listed?' : 'Channel not listed?', 'link', () => redraw(() => (help = true))), 'form.help'));
+    field1.append(
+      keyed(
+        button(words.channel === 'chat' ? 'Chat not listed?' : 'Channel not listed?', 'link', () => redraw(() => (help = true))),
+        'form.help',
+      ),
+    );
     // In a private chat with the bot nothing is needed for that.
     if (words.reads && spot.channel.startsWith('-')) field1.append(make('span', 'hint', words.reads));
   }
@@ -379,7 +509,12 @@ function spotFields(on: MessengerId, spot: Spot, forMe = true): HTMLElement[] {
     redraw(() => Object.assign(spot, { person: id, personName: everyone.find((p) => p.id === id)?.name ?? '' })),
   );
   const you = field('Who you are there', who, `Only messages of this person count.${on === 'slack' ? '' : ' Not in the list? Write something there and look again.'}`);
-  you.append(keyed(button('Look again', 'link', () => void loadPeople(on, spot)), 'form.people'));
+  you.append(
+    keyed(
+      button('Look again', 'link', () => void loadPeople(on, spot)),
+      'form.people',
+    ),
+  );
   return [field1, you];
 }
 
@@ -417,9 +552,12 @@ async function loadPeople(on: MessengerId, spot: Spot): Promise<void> {
 // ---- the ones that are set up
 
 export const nameOf = (c: ConnectorSettings): string => (c.kind === 'github' ? `GitHub: ${c.repo}` : `${MESSENGERS[c.kind]}: ${channelName(c.kind, c.name)}`);
-const aboutOf = (c: ConnectorSettings) => (c.kind === 'github' ? [WHAT[c.what], c.label && `label “${c.label}”`] : c.workflow
-    ? [`Your messages start /${c.workflow}`]
-    : [c.word ? `messages with “${c.word}”` : 'All messages', c.assistant && `${c.assistant} answers${c.anyone ? ' anyone' : ''}`]);
+const aboutOf = (c: ConnectorSettings) =>
+  c.kind === 'github'
+    ? [WHAT[c.what], c.label && `label “${c.label}”`]
+    : c.workflow
+      ? [`Your messages start /${c.workflow}`]
+      : [c.word ? `messages with “${c.word}”` : 'All messages', c.assistant && `${c.assistant} answers${c.anyone ? ' anyone' : ''}`];
 
 function connector(c: ListedConnector): HTMLElement[] {
   if (form?.id === c.id) return [head(nameOf(c), '', []), formOf(form)];
@@ -430,15 +568,33 @@ function connector(c: ListedConnector): HTMLElement[] {
   box.checked = c.active;
   box.addEventListener('change', () => void act('Could not switch it', () => call('inbox.setActive', { id: c.id, active: box.checked })));
   active.append(box, c.active ? 'Active' : 'Inactive');
-  const check = keyed(button('Check now', 'secondary', () => void checkNow(c.id)), `check.${c.id}`);
+  const check = keyed(
+    button('Check now', 'secondary', () => void checkNow(c.id)),
+    `check.${c.id}`,
+  );
   check.disabled = checking.has(c.id);
-  const change = keyed(button('Edit', '', () => openForm({ id: c.id, settings: settingsOf(c), backlog: false })), `edit.${c.id}`);
-  const rare = [keyed(button('Delete…', 'secondary', () => void removeConnector(c)), `delete.${c.id}`)];
+  const change = keyed(
+    button('Edit', '', () => openForm({ id: c.id, settings: settingsOf(c), backlog: false })),
+    `edit.${c.id}`,
+  );
+  const rare = [
+    keyed(
+      button('Delete…', 'secondary', () => void removeConnector(c)),
+      `delete.${c.id}`,
+    ),
+  ];
   const when = !c.active || data?.paused ? 'Not checked, and nothing is sorted' : checking.has(c.id) ? 'Checking…' : c.checked ? `Checked ${ago(c.checked)}` : 'Not checked yet';
   const parts = [head(nameOf(c), [...aboutOf(c), everyText(c.every), when].filter(Boolean).join(' · '), [change, ...(c.active && !data?.paused ? [check] : [])], rare), active];
   if (c.problem) parts.push(make('p', 'note error', c.problem));
   parts.push(...autoPart(c));
-  parts.push(bar(keyed(button('Open Inbox', 'secondary', () => goTo('inbox')), 'inbox')));
+  parts.push(
+    bar(
+      keyed(
+        button('Open Inbox', 'secondary', () => goTo('inbox')),
+        'inbox',
+      ),
+    ),
+  );
   return parts;
 }
 
@@ -465,12 +621,35 @@ function autoPart(c: ListedConnector): HTMLElement[] {
   });
   if (!edit && !c.auto && !canCopy) start.querySelector('input')!.disabled = true;
   if (!edit) return [start, ...(c.auto ? [make('p', '', autoText(c.auto, c.starts)), bar(keyed(button('Change', 'secondary', change), 'auto.change'))] : [])];
-  return [start, ...autoFields(edit.settings), bar(keyed(button('Save', '', () => void save(edit.settings)), 'auto.save'), keyed(button('Cancel', 'secondary', () => redraw(() => (autoEdit = undefined))), 'auto.cancel'))];
+  return [
+    start,
+    ...autoFields(edit.settings),
+    bar(
+      keyed(
+        button('Save', '', () => void save(edit.settings)),
+        'auto.save',
+      ),
+      keyed(
+        button('Cancel', 'secondary', () => redraw(() => (autoEdit = undefined))),
+        'auto.cancel',
+      ),
+    ),
+  ];
 }
 
 const settingsOf = (c: ListedConnector): ConnectorSettings => ({ ...ownSettings(c), ...(c.auto && { auto: structuredClone(c.auto) }) });
 const ownSettings = (c: ListedConnector): ConnectorSettings =>
-  c.kind === 'github' ? { kind: c.kind, repo: c.repo, what: c.what, label: c.label, every: c.every } : { kind: c.kind, channel: c.channel, name: c.name, word: c.word, every: c.every, ...(c.workflow && { workflow: c.workflow, person: c.person, personName: c.personName }), ...(c.assistant && { assistant: c.assistant, ...(c.anyone && { anyone: true }) }) };
+  c.kind === 'github'
+    ? { kind: c.kind, repo: c.repo, what: c.what, label: c.label, every: c.every }
+    : {
+        kind: c.kind,
+        channel: c.channel,
+        name: c.name,
+        word: c.word,
+        every: c.every,
+        ...(c.workflow && { workflow: c.workflow, person: c.person, personName: c.personName }),
+        ...(c.assistant && { assistant: c.assistant, ...(c.anyone && { anyone: true }) }),
+      };
 
 async function checkNow(id: string): Promise<void> {
   redraw(() => checking.add(id));
@@ -498,13 +677,17 @@ function openForm(f: NonNullable<typeof form>): void {
 }
 
 const PRIVACY = {
-  github: 'Uses the GitHub sign-in of the gh program and only reads. Your agent for background work, or the one you talk to, sorts each item, which uses a little of its limits. Claude uses a small model for it.',
-  channel: 'Each message is sent to your agent for background work, or the one you talk to, which sorts it and uses a little of its limits. Claude uses a small model for it. Choose channels whose messages may go there.',
+  github:
+    'Uses the GitHub sign-in of the gh program and only reads. Your agent for background work, or the one you talk to, sorts each item, which uses a little of its limits. Claude uses a small model for it.',
+  channel:
+    'Each message is sent to your agent for background work, or the one you talk to, which sorts it and uses a little of its limits. Claude uses a small model for it. Choose channels whose messages may go there.',
 };
 
-const ANSWERS = 'Each message there is a question to the assistant, which looks into the project for an answer and uses the limits of its agent, at most 30 times in 24 hours. The answer waits in the Inbox until you send it.';
+const ANSWERS =
+  'Each message there is a question to the assistant, which looks into the project for an answer and uses the limits of its agent, at most 30 times in 24 hours. The answer waits in the Inbox until you send it.';
 
-const STARTS = 'Each message that you write there starts the workflow in a copy of the project, one run for each message. It asks you in the channel if something is unclear, and posts its result there. Messages of others start nothing. Permissions are still given only in VS Code. This is kept for you and this project, and doesn’t go along when you share the workflow.';
+const STARTS =
+  'Each message that you write there starts the workflow in a copy of the project, one run for each message. It asks you in the channel if something is unclear, and posts its result there. Messages of others start nothing. Permissions are still given only in VS Code. This is kept for you and this project, and doesn’t go along when you share the workflow.';
 
 /** Kept in `form`, so drawing again loses nothing. */
 function formOf(f: NonNullable<typeof form>): HTMLElement {
@@ -538,7 +721,16 @@ function formOf(f: NonNullable<typeof form>): HTMLElement {
   el.append(
     make('p', 'hint', s.kind === 'github' ? PRIVACY.github : s.workflow ? STARTS : s.assistant ? ANSWERS : PRIVACY.channel),
     ...(s.kind !== 'github' && s.workflow && !canCopy ? [make('p', 'note', NO_COPY)] : []),
-    bar(keyed(button(f.id ? 'Save' : 'Add', '', () => void save()), 'form.save'), keyed(button('Cancel', 'secondary', () => redraw(() => (form = undefined))), 'form.cancel')),
+    bar(
+      keyed(
+        button(f.id ? 'Save' : 'Add', '', () => void save()),
+        'form.save',
+      ),
+      keyed(
+        button('Cancel', 'secondary', () => redraw(() => (form = undefined))),
+        'form.cancel',
+      ),
+    ),
   );
   return el;
 }
@@ -565,8 +757,28 @@ function autoFields(s: ConnectorSettings): HTMLElement[] {
   }
   const row = make('div', 'row');
   row.append(
-    field('For items from', select('form.from', [['team', 'My team'], ['anyone', s.kind === 'github' ? 'Anyone' : 'Anyone, also guests and apps']], auto.from, (v) => redraw(() => (auto.from = v as AutoStart['from']))), `Your team: ${s.kind === 'github' ? 'people with access to the repository' : WORDS[s.kind].team}.`),
-    field('At most in 24 hours', select('form.limit', LIMITS.map((n) => [String(n), String(n)]), String(auto.limit), (v) => (auto.limit = Number(v)))),
+    field(
+      'For items from',
+      select(
+        'form.from',
+        [
+          ['team', 'My team'],
+          ['anyone', s.kind === 'github' ? 'Anyone' : 'Anyone, also guests and apps'],
+        ],
+        auto.from,
+        (v) => redraw(() => (auto.from = v as AutoStart['from'])),
+      ),
+      `Your team: ${s.kind === 'github' ? 'people with access to the repository' : WORDS[s.kind].team}.`,
+    ),
+    field(
+      'At most in 24 hours',
+      select(
+        'form.limit',
+        LIMITS.map((n) => [String(n), String(n)]),
+        String(auto.limit),
+        (v) => (auto.limit = Number(v)),
+      ),
+    ),
   );
   const parts: HTMLElement[] = [which, row];
   if (auto.from === 'anyone') parts.push(make('p', 'note', 'Anyone who can write there can then give your agents work and use up your limits. Their text may try to mislead an agent.'));
@@ -574,30 +786,75 @@ function autoFields(s: ConnectorSettings): HTMLElement[] {
 }
 
 const githubFields = (s: GitHubSettings) => [
-  field('Repository', textInput('form.repo', s.repo, 'owner/name', (v) => (s.repo = v))),
-  field('Bring in', select('form.what', Object.entries(WHAT) as [string, string][], s.what, (v) => (s.what = v as GitHubSettings['what']))),
+  field(
+    'Repository',
+    textInput('form.repo', s.repo, 'owner/name', (v) => (s.repo = v)),
+  ),
+  field(
+    'Bring in',
+    select('form.what', Object.entries(WHAT) as [string, string][], s.what, (v) => (s.what = v as GitHubSettings['what'])),
+  ),
 ];
 
 function channelFields(s: ChannelSettings, f: NonNullable<typeof form>): HTMLElement[] {
   const on = s.kind;
   // One that is there stays with its messenger: another one reads something else.
   const several = !f.id && IDS.filter((id) => connected()[id]).length > 1;
-  const first = several ? [field('In', select('form.on', choicesOf(connected()), on, (v) => void choose(v as MessengerId, s, f)))] : [];
+  const first = several
+    ? [
+        field(
+          'In',
+          select('form.on', choicesOf(connected()), on, (v) => void choose(v as MessengerId, s, f)),
+        ),
+      ]
+    : [];
   return [...first, ...spotFields(on, s, !!s.workflow)];
 }
 
 /** What works well without a choice. */
 function rareFields(s: ConnectorSettings, f: NonNullable<typeof form>): HTMLElement[] {
-  const every = field('Check', select('form.every', EVERY.map((n) => [String(n), everyText(n)]), String(s.every), (v) => (s.every = Number(v))));
+  const every = field(
+    'Check',
+    select(
+      'form.every',
+      EVERY.map((n) => [String(n), everyText(n)]),
+      String(s.every),
+      (v) => (s.every = Number(v)),
+    ),
+  );
   const old = toggle('form.backlog', 'Also bring in what is open now', 'The 20 newest. Otherwise only what is new from now on.', f.backlog, (on) => (f.backlog = on));
-  if (s.kind === 'github') return [field('Only with the label', textInput('form.label', s.label, 'Any', (v) => (s.label = v))), every, ...(f.id ? [] : [old])];
+  if (s.kind === 'github')
+    return [
+      field(
+        'Only with the label',
+        textInput('form.label', s.label, 'Any', (v) => (s.label = v)),
+      ),
+      every,
+      ...(f.id ? [] : [old]),
+    ];
   if (s.workflow) return [];
-  const word = field('Only with the text', textInput('form.word', s.word, 'Any', (v) => (s.word = v)));
+  const word = field(
+    'Only with the text',
+    textInput('form.word', s.word, 'Any', (v) => (s.word = v)),
+  );
   if (!s.assistant) return [word, every];
   const names = data?.assistants ?? [];
   // Also one that was deleted, to choose another.
-  const who = select('form.assistant', [...new Set([...names, s.assistant])].map((n): [string, string] => [n, names.includes(n) ? n : `${n} (not found)`]), s.assistant, (v) => (s.assistant = v));
-  const whom = select('form.anyone', [['', 'My team'], ['yes', 'Anyone who can write there']], s.anyone ? 'yes' : '', (v) => (v ? (s.anyone = true) : delete s.anyone));
+  const who = select(
+    'form.assistant',
+    [...new Set([...names, s.assistant])].map((n): [string, string] => [n, names.includes(n) ? n : `${n} (not found)`]),
+    s.assistant,
+    (v) => (s.assistant = v),
+  );
+  const whom = select(
+    'form.anyone',
+    [
+      ['', 'My team'],
+      ['yes', 'Anyone who can write there'],
+    ],
+    s.anyone ? 'yes' : '',
+    (v) => (v ? (s.anyone = true) : delete s.anyone),
+  );
   return [...(f.id ? [field('Who answers', who)] : []), field('It answers', whom, `Your team: ${WORDS[s.kind].team}. You decide about the others in the Inbox.`), word, every];
 }
 

@@ -23,7 +23,11 @@ export class ChannelSource implements Source<MessengerId> {
 }
 
 function toItem({ kind, channel, name }: { kind: MessengerId; channel: string; name: string }, { id, thread, file, ...m }: Message): Item {
-  const title = m.text.split('\n').find((l) => l.trim())?.trim() ?? (file ? `File: ${file}` : '');
+  const title =
+    m.text
+      .split('\n')
+      .find((l) => l.trim())
+      ?.trim() ?? (file ? `File: ${file}` : '');
   return {
     ...m,
     kind,

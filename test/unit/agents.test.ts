@@ -34,8 +34,7 @@ const settings = (a: Partial<AgentSettings> = {}): AgentSettings => ({
   ...{ name: 'fresh', description: 'Use it', model: '', effort: '', tools: undefined, skills: [], color: '', extra: '', prompt: 'Work.' },
   ...a,
 });
-const save = (a: AgentInfo, change: Partial<AgentSettings>, before?: AgentSettings) =>
-  saveAgent(places, { file: a.file, source: 'project', settings: { ...a, ...change }, before });
+const save = (a: AgentInfo, change: Partial<AgentSettings>, before?: AgentSettings) => saveAgent(places, { file: a.file, source: 'project', settings: { ...a, ...change }, before });
 const only = (name: string) => listAgents(places).find((a) => a.name === name)!;
 
 function plugins(): void {
@@ -72,8 +71,7 @@ test('lists agents of the project, the user and plugins; broken files do not sto
 });
 
 test('saving changes only what was changed, byte for byte', () => {
-  const text =
-    '\uFEFF---\n# note\nname: a\ndescription: Reads. Codename: V.\nmodel: inherit\neffort: 7\nhooks:\n  Stop:\n    - x: "y"\n---\nYou.\n\n---\nEnd  \n\n\n'.replace(/\n/g, '\r\n');
+  const text = '\uFEFF---\n# note\nname: a\ndescription: Reads. Codename: V.\nmodel: inherit\neffort: 7\nhooks:\n  Stop:\n    - x: "y"\n---\nYou.\n\n---\nEnd  \n\n\n'.replace(/\n/g, '\r\n');
   const file = put('project/.claude/agents/a.md', text);
   fs.chmodSync(file, 0o600);
   save(only('a'), {});
@@ -126,13 +124,7 @@ test('only touches files in the agent folders', () => {
   put('project/.claude/agents/a.md', agent('a'));
   fs.symlinkSync(outside, at('project/.claude/agents/link.md'));
   fs.symlinkSync(at('outside'), at('project/.claude/agents/linked'));
-  const tries = [
-    outside,
-    at('project/.claude/agents') + '/../../../outside/x.md',
-    at('project/.claude/agents/link.md'),
-    at('project/.claude/agents/linked/x.md'),
-    '.claude/agents/a.md',
-  ];
+  const tries = [outside, at('project/.claude/agents') + '/../../../outside/x.md', at('project/.claude/agents/link.md'), at('project/.claude/agents/linked/x.md'), '.claude/agents/a.md'];
   for (const file of tries) {
     assert.throws(() => saveAgent(places, { file, source: 'project', settings: settings({ name: 'x' }) }), /no longer exists|read-only/, file);
     assert.throws(() => editableAgent(places, file), /no longer exists|read-only/, file);
@@ -161,7 +153,9 @@ test('the extension tells the others about changes, and deletes into the Trash',
     onReply: () => {},
     setupChanged: () => said.push('setup'),
     signedIn: new SignedInAgents({ all: [], check: async () => ({ state: 'missing' }), changed: () => {} }),
-    menuIsFolded: () => false, foldMenu: () => {}, changed: (topic) => said.push(topic),
+    menuIsFolded: () => false,
+    foldMenu: () => {},
+    changed: (topic) => said.push(topic),
     remember: () => {},
     recall: () => undefined,
     agent: () => 'claude',
@@ -173,7 +167,10 @@ test('the extension tells the others about changes, and deletes into the Trash',
     inbox: () => undefined,
     remote: () => undefined,
     schedules: () => undefined,
-    messengers: {} as any, askAssistant: async () => ({ text: '', remember: [] }), openUrl: async () => {}, openFolder: () => {},
+    messengers: {} as any,
+    askAssistant: async () => ({ text: '', remember: [] }),
+    openUrl: async () => {},
+    openFolder: () => {},
   });
   const mine = put('project/.claude/agents/qa.md', agent('qa'));
   await h['agents.delete']({ file: mine });
@@ -261,7 +258,10 @@ test('the file of a sub-agent is read in any format, without what could run by i
     fs.writeFileSync(path.join(dir, name), text);
     return readAgentFile(path.join(dir, name));
   };
-  const claude = read('a.md', '---\r\nname: qa\r\ndescription: Tests\r\nmodel: haiku\r\nskills: tidy\r\nhooks:\r\n  Stop:\r\n    - x\r\npermissionMode: bypassPermissions\r\nclaude-mcpServers: x\r\nmaxTurns: 5\r\n---\r\nTest it.\r\n');
+  const claude = read(
+    'a.md',
+    '---\r\nname: qa\r\ndescription: Tests\r\nmodel: haiku\r\nskills: tidy\r\nhooks:\r\n  Stop:\r\n    - x\r\npermissionMode: bypassPermissions\r\nclaude-mcpServers: x\r\nmaxTurns: 5\r\n---\r\nTest it.\r\n',
+  );
   assert.deepEqual(claude.dropped, ['hooks', 'permissionMode', 'claude-mcpServers']);
   const { name, model, skills, extra, prompt } = claude.settings;
   assert.deepEqual([name, model, skills, extra, prompt], ['qa', 'haiku', ['tidy'], 'maxTurns: 5', 'Test it.']);

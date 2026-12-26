@@ -20,11 +20,25 @@ export function drawImport(i: Importing, host: { draw(): void; run(): void; canc
   const { workflow: w, agents, skills, needs } = i.view;
   const about = make('div', 'about');
   about.append(
-    field('Name (its slash command)', textInput('import.name', i.name, 'build-and-review', (v) => (i.name = v))),
-    field('Save for', select('import.source', [['project', 'This project'], ['user', 'Personal, all projects']], i.source, (v) => {
-      i.source = v as Source;
-      host.draw();
-    })),
+    field(
+      'Name (its slash command)',
+      textInput('import.name', i.name, 'build-and-review', (v) => (i.name = v)),
+    ),
+    field(
+      'Save for',
+      select(
+        'import.source',
+        [
+          ['project', 'This project'],
+          ['user', 'Personal, all projects'],
+        ],
+        i.source,
+        (v) => {
+          i.source = v as Source;
+          host.draw();
+        },
+      ),
+    ),
   );
   const steps = make('ol', '');
   for (const [n, s] of w.steps.entries()) {
@@ -44,7 +58,13 @@ export function drawImport(i: Importing, host: { draw(): void; run(): void; canc
     if (a.dropped.length) li.append(make('p', 'hint', `Left out: ${a.dropped.join(', ')}. These can run commands or give more rights. Add them yourself if you need them.`));
     return li;
   };
-  const parts: HTMLElement[] = [make('h2', '', i.ready ? 'Add a ready-made workflow' : 'Import a workflow'), make('p', '', w.description || 'It has no description.'), about, make('h3', '', 'Steps'), steps];
+  const parts: HTMLElement[] = [
+    make('h2', '', i.ready ? 'Add a ready-made workflow' : 'Import a workflow'),
+    make('p', '', w.description || 'It has no description.'),
+    about,
+    make('h3', '', 'Steps'),
+    steps,
+  ];
   if (agents.length) parts.push(make('h3', '', 'Agents'), list(agents));
   if (skills.length) parts.push(make('h3', '', 'Skills'), list(skills));
   if (needs.length) parts.push(make('p', 'note', `Not included, and not found here: ${needs.join(', ')}. The workflow needs them.`));

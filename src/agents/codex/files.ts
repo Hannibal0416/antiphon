@@ -30,5 +30,6 @@ export const codexFiles: CopyFiles = {
     return { file: `${a.name}.toml`, text: tomlOf({ name: a.name, description: a.description, model: by?.model, effort: by?.effort, prompt: instructions(a, codexFiles) }) };
   },
   hooks,
-  howToWrite: 'It is a custom agent of Codex: one TOML file with only these settings: name, description (when to give it work; the agent that leads decides by this text, so make it specific), developer_instructions (its instructions, between """), and optionally model, only if the user names one of Codex\'s models.',
+  howToWrite:
+    'It is a custom agent of Codex: one TOML file with only these settings: name, description (when to give it work; the agent that leads decides by this text, so make it specific), developer_instructions (its instructions, between """), and optionally model, only if the user names one of Codex\'s models.',
 };

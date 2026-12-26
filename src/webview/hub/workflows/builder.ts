@@ -46,9 +46,7 @@ function lead(host: BuilderHost, w: Workflow): HTMLElement {
   const head = make('div', 'cardHead');
   head.append(make('strong', '', 'Team lead'), make('span', 'dim', 'talks to you and hands out the work'));
   const who = agentSelect('lead.agent', host.agents(), 'No agent in particular', w.lead.agent, (agent) => setLead({ agent }));
-  const text = textArea('lead.instructions', w.lead.instructions, 'What the lead should pay attention to (optional)', 2, (instructions) =>
-    setLead({ instructions }, false),
-  );
+  const text = textArea('lead.instructions', w.lead.instructions, 'What the lead should pay attention to (optional)', 2, (instructions) => setLead({ instructions }, false));
   text.setAttribute('aria-label', 'Instructions for the team lead');
   el.append(head, field('Leads like', who, w.lead.agent ? 'The lead takes on the instructions of this agent.' : 'Drop an agent here to lead in its way.'), text);
   dropZone(el, 'Lead with this agent', {
@@ -127,12 +125,8 @@ function step(host: BuilderHost, w: Workflow, s: Step, i: number): HTMLElement {
       host.change(edit.removeStep(host.workflow(), s.id));
     }),
   );
-  const instructions = textArea(
-    `${s.id}.instructions`,
-    s.instructions,
-    s.kind === 'approval' ? 'What the lead should show or ask you (optional)' : 'What this step is about (optional)',
-    1,
-    (value) => change({ instructions: value }, false),
+  const instructions = textArea(`${s.id}.instructions`, s.instructions, s.kind === 'approval' ? 'What the lead should show or ask you (optional)' : 'What this step is about (optional)', 1, (value) =>
+    change({ instructions: value }, false),
   );
   instructions.setAttribute('aria-label', `Instructions for step ${i + 1}`);
   el.append(head);
@@ -183,7 +177,14 @@ function memberCard(host: BuilderHost, s: Step, m: Member, index: number): HTMLE
   if (settings) b.append(make('span', 'dim', settings));
   b.append(make('span', 'task', m.task || 'No task yet: the lead decides from the step.'));
   const agents = host.agents();
-  if (agents && m.agent && edit.missingAgents({ ...edit.emptyWorkflow(), lead: { agent: m.agent, instructions: '' } }, agents.map((a) => a.ref)).length) {
+  if (
+    agents &&
+    m.agent &&
+    edit.missingAgents(
+      { ...edit.emptyWorkflow(), lead: { agent: m.agent, instructions: '' } },
+      agents.map((a) => a.ref),
+    ).length
+  ) {
     el.classList.add('missing');
     b.append(make('span', 'warn', 'This agent was not found'));
   }
@@ -205,19 +206,24 @@ function memberSettings(host: BuilderHost, w: Workflow, s: Step, m: Member, inde
   const file = edit.fileOf(m.agent, host.agents())?.by;
   const keep: [string, string] = ['', "As in the agent's file"];
   row.append(
-    field('Agent', agentSelect(`${key}.agent`, host.agents(), 'Choose an agent', m.agent, (agent) => change({ agent }))),
+    field(
+      'Agent',
+      agentSelect(`${key}.agent`, host.agents(), 'Choose an agent', m.agent, (agent) => change({ agent })),
+    ),
     ...byField(`${key}.by`, by, file, (by) => change({ by, model: '', effort: '' })),
   );
   if (by) row.append(...byModelFields(key, { ...m, by }, file, change));
-  else row.append(
-    field('Model', select(`${key}.model`, [keep, ...edit.MODELS.map((v): [string, string] => [v, capital(v)])], m.model, (model) => change({ model }))),
-    field(
-      'Effort',
-      select(`${key}.effort`, [keep, ...edit.EFFORTS.map((v): [string, string] => [v, EFFORT_NAMES[v]])], m.effort, (v) =>
-        change({ effort: v as EffortSetting }),
+  else
+    row.append(
+      field(
+        'Model',
+        select(`${key}.model`, [keep, ...edit.MODELS.map((v): [string, string] => [v, capital(v)])], m.model, (model) => change({ model })),
       ),
-    ),
-  );
+      field(
+        'Effort',
+        select(`${key}.effort`, [keep, ...edit.EFFORTS.map((v): [string, string] => [v, EFFORT_NAMES[v]])], m.effort, (v) => change({ effort: v as EffortSetting })),
+      ),
+    );
   const task = textArea(`${key}.task`, m.task, 'What this agent does in this step', 3, (value) => change({ task: value }, false));
 
   const places = w.steps.flatMap((x, i): [string, string][] => (x.kind === 'agents' && x.id !== s.id ? [[x.id, edit.stepName(w, i)]] : []));

@@ -275,7 +275,10 @@ class Follower {
     // Every question says whose it is: other runs may ask in the same chat meanwhile. Only the first one says it aloud.
     const label = this.label();
     // What is asked for could hold a key or a path, and the whole channel would see it.
-    const text = ask?.kind === 'permission' ? 'It needs your permission for something. Allow or deny it in VS Code.' : questionText(ask, this.said, place.on, open.tag, !!this.host.chatPlace?.(this.c) && !!this.host.isPicked?.(this.c));
+    const text =
+      ask?.kind === 'permission'
+        ? 'It needs your permission for something. Allow or deny it in VS Code.'
+        : questionText(ask, this.said, place.on, open.tag, !!this.host.chatPlace?.(this.c) && !!this.host.isPicked?.(this.c));
     const spoken = ask?.kind === 'permission' ? text : aloudText(ask, this.said);
     // The Mac may be offline for a moment.
     if (!(await this.post(open, `${label}\n\n${text}`, isFirst ? `${title.replace(/^\//, '')}.\n${spoken}` : spoken, () => void this.put(open)))) return;
@@ -381,7 +384,9 @@ class Follower {
   private note(text: string): void {
     const { thread } = this;
     if (!thread) return;
-    this.posting = this.posting.then(async () => void (await (await this.host.messenger(thread.on)).post(thread.channel, text, { thread: thread.ts }))).catch((err: unknown) => this.problem(thread.on, err));
+    this.posting = this.posting
+      .then(async () => void (await (await this.host.messenger(thread.on)).post(thread.channel, text, { thread: thread.ts })))
+      .catch((err: unknown) => this.problem(thread.on, err));
   }
 
   /** Once, not each time that it is tried again. */
@@ -403,7 +408,10 @@ function questionText(ask: Extract<AskView, { kind: 'question' }> | undefined, s
     parts.push([`**${ask.question.replace(/\s+/g, ' ').trim()}**${of}`, ...ask.options.map((o, i) => `${i + 1}. ${o.label}${o.description ? `: ${o.description}` : ''}`)].join('\n'));
   }
   const how = ask?.options.length ? `with ${ask.multiSelect ? 'one or more numbers, such as 1, 3,' : 'a number'} or in your own words` : 'in your own words';
-  const or = tag && /^[0-9a-f]+$/.test(tag) && tag.length >= MIN_TAG ? ` Or write a new message that starts with ${tag.slice(0, MIN_TAG)}, such as “${tag.slice(0, MIN_TAG)} ${ask?.options.length ? '1' : 'yes'}”.` : '';
+  const or =
+    tag && /^[0-9a-f]+$/.test(tag) && tag.length >= MIN_TAG
+      ? ` Or write a new message that starts with ${tag.slice(0, MIN_TAG)}, such as “${tag.slice(0, MIN_TAG)} ${ask?.options.length ? '1' : 'yes'}”.`
+      : '';
   if (plain) return [...parts, `Answer ${how}.`].filter(Boolean).join('\n\n');
   return [...parts, `${on === 'telegram' ? 'Reply to this message' : 'Reply in this thread'} ${how}.${or}`].filter(Boolean).join('\n\n');
 }

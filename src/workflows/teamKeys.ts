@@ -19,11 +19,7 @@ export const ROLES = [
 ];
 
 export type TeamKey = { key: string; label: string; hint?: string; fallback: unknown } & (
-  | { kind: 'choice'; options: string[] }
-  | { kind: 'number'; min: number; max: number }
-  | { kind: 'switch' }
-  | { kind: 'lines' }
-  | { kind: 'text'; pattern: RegExp; expected: string }
+  { kind: 'choice'; options: string[] } | { kind: 'number'; min: number; max: number } | { kind: 'switch' } | { kind: 'lines' } | { kind: 'text'; pattern: RegExp; expected: string }
 );
 
 const count = (key: string, label: string, fallback: number, max = 20): TeamKey => ({ key, label, fallback, kind: 'number', min: 1, max });

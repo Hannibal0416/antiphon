@@ -128,7 +128,10 @@ function installing(a: AgentCard, { line, url }: { line: string; url: string }):
 function signingIn(a: AgentCard): HTMLElement[] {
   const ways = a.signIn.map(({ label, about }, way) => {
     const el = make('div', 'way');
-    el.append(action(a, label, way ? 'secondary' : '', () => void signIn(a, way)), make('span', 'hint', about));
+    el.append(
+      action(a, label, way ? 'secondary' : '', () => void signIn(a, way)),
+      make('span', 'hint', about),
+    );
     return el;
   });
   return a.signIn.every((w) => w.here) ? ways : [...ways, make('p', 'hint', `To sign in, a terminal opens, and then your browser. ${a.shared}`)];
@@ -146,9 +149,7 @@ function ready(a: AgentCard): HTMLElement[] {
   tryIt.title = `Sends ${a.name} a short message. This uses a little of your limits`;
   const buttons = [tryIt];
   if (!a.current) buttons.unshift(action(a, `Talk to ${a.name}`, '', () => void attempt("Couldn't switch", () => call('accounts.use', { id: a.id }))));
-  const others = a.signIn.map(({ label }, way) =>
-    action(a, a.signIn.length > 1 ? label : 'Use another account', 'link', () => void switchAccount(a, way)),
-  );
+  const others = a.signIn.map(({ label }, way) => action(a, a.signIn.length > 1 ? label : 'Use another account', 'link', () => void switchAccount(a, way)));
   const parts = [row(...buttons)];
   if (test && !running) {
     const said = make('p', test.ok ? 'passed' : 'note', test.text);

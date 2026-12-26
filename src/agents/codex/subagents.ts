@@ -11,7 +11,12 @@ export const codexSubagents: SubagentRules = {
   ended: () => undefined,
   child({ title, description }) {
     const name = title?.trim() || 'Subagent';
-    const role = name.replace(/^step \d+\s*/i, '').replace(/\s+\d+$/, '').trim().toLowerCase().replace(/\s+/g, '-');
+    const role = name
+      .replace(/^step \d+\s*/i, '')
+      .replace(/\s+\d+$/, '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, '-');
     return { title: name, type: description?.trim() || role || 'subagent' };
   },
 };

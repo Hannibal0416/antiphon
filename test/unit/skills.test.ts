@@ -21,10 +21,13 @@ test('lists the skills of the project and personal ones', (t) => {
   add('p/.claude/skills/other/README.md', 'not a skill');
   add('u/skills/mine/SKILL.md', 'no settings');
   const skills = listSkills({ cwd: path.join(root, 'p'), configDir: path.join(root, 'u') });
-  assert.deepEqual(skills.map((s) => [s.source, s.name, s.description]), [
-    ['project', 'notes', 'Writes: notes'],
-    ['user', 'mine', ''],
-  ]);
+  assert.deepEqual(
+    skills.map((s) => [s.source, s.name, s.description]),
+    [
+      ['project', 'notes', 'Writes: notes'],
+      ['user', 'mine', ''],
+    ],
+  );
 });
 
 test('the request shows only what the user said; the rest is a note for Claude', async () => {
@@ -47,7 +50,10 @@ test('the request shows only what the user said; the rest is a note for Claude',
 test('the Skills page makes new skills and improves existing ones', async (t) => {
   const asked: any[] = [];
   const p = await openHub('skills', {
-    'skills.list': () => ({ skills: [{ name: 'notes', description: 'Writes notes', settings: 'name: notes', file: '/p/notes/SKILL.md', source: 'project', editable: true }], sources: ['project', 'user'] }),
+    'skills.list': () => ({
+      skills: [{ name: 'notes', description: 'Writes notes', settings: 'name: notes', file: '/p/notes/SKILL.md', source: 'project', editable: true }],
+      sources: ['project', 'user'],
+    }),
     'agents.chat': (x) => void asked.push(x),
   });
   t.after(() => p.close());
@@ -94,13 +100,15 @@ test('lists the skills of plugins; those of installed ones are read-only', (t) =
   fs.mkdirSync(path.join(root, 'p/.claude/skills/linked'));
   fs.symlinkSync(path.join(root, 'secret.md'), path.join(root, 'p/.claude/skills/linked/SKILL.md'));
   const places = { cwd: path.join(root, 'p'), configDir: path.join(root, 'u') };
-  assert.deepEqual(listSkills(places).map((s) => [s.source, s.plugin, s.name, s.editable]), [
-    ['project', undefined, 'linked', true],
-    ['project', undefined, 'story', true],
-    ['plugin', 'theirs', 'story', false],
-  ]);
-  const save = (file: string, before = 'name: story\ndescription: Stories') =>
-    saveSkillSettings(places, { file: path.join(root, file), before, settings: 'description: New' });
+  assert.deepEqual(
+    listSkills(places).map((s) => [s.source, s.plugin, s.name, s.editable]),
+    [
+      ['project', undefined, 'linked', true],
+      ['project', undefined, 'story', true],
+      ['plugin', 'theirs', 'story', false],
+    ],
+  );
+  const save = (file: string, before = 'name: story\ndescription: Stories') => saveSkillSettings(places, { file: path.join(root, file), before, settings: 'description: New' });
   save('p/.claude/skills/story/SKILL.md');
   assert.equal(fs.readFileSync(path.join(root, 'p/.claude/skills/story/SKILL.md'), 'utf8'), '---\ndescription: New\n---\n\nText');
   assert.throws(() => save('theirs/skills/story/SKILL.md'), /installed plugin theirs/);

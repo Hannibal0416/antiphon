@@ -32,7 +32,10 @@ export function workflowsForClaude(cwd: string): void {
   new Share({ places: () => copyPlaces({ cwd, configDir: cwd }), ids: () => ['claude'], problem }).workflowsForClaude();
 }
 
-const installed = (name: string) => toolEnv().PATH!.split(':').some((dir) => fs.existsSync(path.join(dir, name)));
+const installed = (name: string) =>
+  toolEnv()
+    .PATH!.split(':')
+    .some((dir) => fs.existsSync(path.join(dir, name)));
 
 /** Every agent the extension offers, with a cheap model for the tests. */
 export const AGENTS: { agent: CodingAgent; model: string }[] = [
@@ -41,7 +44,6 @@ export const AGENTS: { agent: CodingAgent; model: string }[] = [
   ...(codexReady() ? [{ agent: codex, model: 'gpt-6-luna' }] : []),
   ...(antigravityReady() ? [{ agent: antigravity, model: 'gemini-4-hydrogen' }] : []),
 ];
-
 
 /** A folder for the conversations of the tests, removed afterwards. */
 function ownFolder(name: string): string {
@@ -64,7 +66,10 @@ function antigravityReady(): boolean {
   } catch {
     return false;
   }
-  const real = env.PATH!.split(':').map((dir) => path.join(dir, 'agy')).find((f) => fs.existsSync(f));
+  const real = env
+    .PATH!.split(':')
+    .map((dir) => path.join(dir, 'agy'))
+    .find((f) => fs.existsSync(f));
   const dir = ownFolder('antigravity');
   fs.writeFileSync(path.join(dir, 'agy'), `#!/bin/sh\n[ "$1" = acp ] && exec '${real}' "$@" --gemini-dir='${dir}/gemini'\nexec '${real}' "$@"\n`, { mode: 0o755 });
   process.env.PATH = `${dir}:${env.PATH}`;
@@ -112,13 +117,16 @@ export function project(t: TestContext, parent = os.tmpdir()): string {
 
 /** A session with a real agent, Claude if none is given, recording everything it reports. */
 export async function liveSession(t: TestContext, { agent = claude, ...options }: Partial<SessionOptions> & { cwd: string; agent?: CodingAgent }) {
-  const session = agent.session({
-    model: AGENTS.find((a) => a.agent === agent)?.model,
-    permissionMode: 'ask',
-    askPermission: async () => ({ answer: 'yes' }),
-    askQuestions: async () => undefined,
-    ...options,
-  }, readConfig());
+  const session = agent.session(
+    {
+      model: AGENTS.find((a) => a.agent === agent)?.model,
+      permissionMode: 'ask',
+      askPermission: async () => ({ answer: 'yes' }),
+      askQuestions: async () => undefined,
+      ...options,
+    },
+    readConfig(),
+  );
   const seen = {
     text: '',
     calls: [] as ToolCall[],
@@ -147,7 +155,7 @@ export async function liveSession(t: TestContext, { agent = claude, ...options }
 }
 
 export async function until(done: () => boolean, ms = 40_000): Promise<void> {
-  for (const end = Date.now() + ms; !done(); ) {
+  for (const end = Date.now() + ms; !done();) {
     if (Date.now() > end) throw new Error('took too long');
     await new Promise((r) => setTimeout(r, 100));
   }

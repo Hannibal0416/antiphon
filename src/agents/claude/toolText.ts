@@ -22,7 +22,9 @@ export function summarizeTool(name: string, input: Record<string, unknown>): str
     case 'ExitPlanMode':
       return s(input.plan);
     case 'AskUserQuestion':
-      return parseQuestions(input).map((q) => q.question).join('  ');
+      return parseQuestions(input)
+        .map((q) => q.question)
+        .join('  ');
     case 'mcp__board__start_card':
     case 'mcp__board__task_card':
       return s(input.title) || s(input.stage);
@@ -58,7 +60,7 @@ export function permissionRequest(tool: string, input: Record<string, unknown>, 
 
 /** A short, speakable description of a tool request. */
 function speakableToolRequest(name: string, input: Record<string, unknown>): string {
-  const file = (p: unknown) => (typeof p === 'string' ? p.split('/').pop() ?? p : 'a file');
+  const file = (p: unknown) => (typeof p === 'string' ? (p.split('/').pop() ?? p) : 'a file');
   switch (name) {
     case 'Bash':
       return 'run a shell command';
@@ -102,7 +104,11 @@ export function fileEdit(result: unknown): { file: string; original: string | nu
   if (typeof r.originalFile !== 'string' && r.type !== 'create') return undefined;
   let diff = r.structuredPatch.flatMap((h: { lines?: string[] }, i) => [...(i ? [''] : []), ...(h.lines ?? [])]);
   // A new file has no patch; all of it is new.
-  if (r.type === 'create' && typeof r.content === 'string') diff = r.content.replace(/\n$/, '').split('\n').map((l) => `+${l}`);
+  if (r.type === 'create' && typeof r.content === 'string')
+    diff = r.content
+      .replace(/\n$/, '')
+      .split('\n')
+      .map((l) => `+${l}`);
   if (diff.length > MAX_DIFF_LINES) diff = [...diff.slice(0, MAX_DIFF_LINES), '', ` … ${diff.length - MAX_DIFF_LINES} more lines`];
   return { file: r.filePath, original: typeof r.originalFile === 'string' ? r.originalFile.replace(/\r\n/g, '\n') : null, diff };
 }

@@ -163,10 +163,7 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
       const place = { cwd, mcpServers: this.tools ? [await this.tools.open()] : [] };
       this.loading = true;
       this.id = resume ?? '';
-      const s = await this.connection.request<{ sessionId?: string; configOptions?: ConfigOption[] }>(
-        resume ? 'session/load' : 'session/new',
-        resume ? { sessionId: resume, ...place } : place,
-      );
+      const s = await this.connection.request<{ sessionId?: string; configOptions?: ConfigOption[] }>(resume ? 'session/load' : 'session/new', resume ? { sessionId: resume, ...place } : place);
       this.loading = false;
       this.id = resume ?? s.sessionId!;
       if (this.opts.helper && this.profile.ownTitles) rememberHelper(this.id);
@@ -377,7 +374,9 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
 
   private ownFiles(t: ToolInfo): string[] {
     // A patch can name files from the project's folder.
-    return filesOf(t).map((f) => path.resolve(this.opts.cwd, f)).filter((f) => !inside(f, this.profile.home));
+    return filesOf(t)
+      .map((f) => path.resolve(this.opts.cwd, f))
+      .filter((f) => !inside(f, this.profile.home));
   }
 
   // ---------------------------------------------------- what the agent asks
@@ -550,7 +549,9 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
   }
 
   async supportedModels(): Promise<AgentModel[]> {
-    const efforts = choicesOf(this.effort).map((o) => o.value).filter((e) => EFFORTS.includes(e));
+    const efforts = choicesOf(this.effort)
+      .map((o) => o.value)
+      .filter((e) => EFFORTS.includes(e));
     const seen = new Set<string>();
     const models = choicesOf(this.option('model')).flatMap((m) => {
       if (seen.has(m.value)) return [];

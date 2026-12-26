@@ -10,11 +10,18 @@ import { openPanel } from '../helpers/panel';
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Waits for what comes when the agent gets to it, since a busy computer takes longer. The check after it says what is wrong. */
 const until = async (done: () => boolean) => {
-  for (const end = Date.now() + 10_000; !done() && Date.now() < end; ) await pause(10);
+  for (const end = Date.now() + 10_000; !done() && Date.now() < end;) await pause(10);
 };
 
 test('after a summary Claude gets its instructions again, but not its subagents', async () => {
-  const s = new ClaudeSession({ cwd: '/p', permissionMode: 'ask', claudePath: '', askPermission: async () => ({ answer: 'no' }), askQuestions: async () => undefined, afterCompact: () => 'The brief' }) as any;
+  const s = new ClaudeSession({
+    cwd: '/p',
+    permissionMode: 'ask',
+    claudePath: '',
+    askPermission: async () => ({ answer: 'no' }),
+    askQuestions: async () => undefined,
+    afterCompact: () => 'The brief',
+  }) as any;
   const after = (agent_id?: string) => s.summarized({ hook_event_name: 'SessionStart', source: 'compact', agent_id });
   assert.deepEqual(await after(), { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'The brief' } });
   assert.deepEqual(await after('a'), {});
@@ -29,7 +36,10 @@ test("Claude's subagent gets a message after its step, or before it ends, and on
   system('task_started', 'a');
   system('task_started', 'b');
   s.tellTask('a', 'Use tabs');
-  assert.deepEqual(tasks.map((t) => t.notes?.[0].state), ['waiting', undefined]);
+  assert.deepEqual(
+    tasks.map((t) => t.notes?.[0].state),
+    ['waiting', undefined],
+  );
   assert.deepEqual([await step('b'), await step()], [{}, {}]);
   const got = await step('a', 'PostToolUseFailure');
   assert.match(got.hookSpecificOutput.additionalContext, /The user wrote[\s\S]*Use tabs$/);
@@ -40,11 +50,17 @@ test("Claude's subagent gets a message after its step, or before it ends, and on
   const kept = await end();
   assert.deepEqual([kept.decision, /And be brief/.test(kept.reason)], ['block', true]);
   assert.deepEqual(await end(), {}, 'then it may end');
-  system('task_notification', 'a', { status: 'completed', summary: 'This agent\'s report was delivered to you as a message from "a" (its SubagentHandback call). Read it there; it is not repeated here.' });
+  system('task_notification', 'a', {
+    status: 'completed',
+    summary: 'This agent\'s report was delivered to you as a message from "a" (its SubagentHandback call). Read it there; it is not repeated here.',
+  });
   s.tellTask('b', 'Too late');
   system('task_notification', 'b', { status: 'stopped', summary: '' });
   await pause(350);
-  assert.deepEqual(tasks.map((t) => t.notes?.map((n) => n.state)), [['delivered', 'delivered'], ['missed']]);
+  assert.deepEqual(
+    tasks.map((t) => t.notes?.map((n) => n.state)),
+    [['delivered', 'delivered'], ['missed']],
+  );
   assert.equal(tasks[0].report, 'I used tabs', 'its own words, not the notice');
   assert.throws(() => s.tellTask('b', 'x'), /already finished/);
 
@@ -59,21 +75,44 @@ test("Claude's subagent gets a message after its step, or before it ends, and on
 });
 
 const begin = (id: string, prompt: string) => ({ update: { sessionUpdate: 'tool_call', toolCallId: id, title: `job ${id}`, status: 'pending', rawInput: { agent_type: 'general-purpose', prompt } } });
-const done = (id: string, text: string, rawInput?: object) => ({ update: { sessionUpdate: 'tool_call_update', toolCallId: id, status: 'completed', ...(rawInput && { rawInput }), content: [{ type: 'content', content: { type: 'text', text } }] } });
+const done = (id: string, text: string, rawInput?: object) => ({
+  update: { sessionUpdate: 'tool_call_update', toolCallId: id, status: 'completed', ...(rawInput && { rawInput }), content: [{ type: 'content', content: { type: 'text', text } }] },
+});
 
-const read = (id: string, turns: string, text: string) => ({ update: { sessionUpdate: 'tool_call', toolCallId: id, title: 'read', status: 'completed', rawInput: { agent_id: 'ag-1' }, content: [{ type: 'content', content: { type: 'text', text: `Agent is idle. agent_id: ag-1, status: idle, total_turns: ${turns}\n${text}` } }] } });
+const read = (id: string, turns: string, text: string) => ({
+  update: {
+    sessionUpdate: 'tool_call',
+    toolCallId: id,
+    title: 'read',
+    status: 'completed',
+    rawInput: { agent_id: 'ag-1' },
+    content: [{ type: 'content', content: { type: 'text', text: `Agent is idle. agent_id: ag-1, status: idle, total_turns: ${turns}\n${text}` } }],
+  },
+});
 
 test("Copilot's main agent passes a message on to a subagent in the background, in the same turn", async (t) => {
   const a = await start(t);
   let tasks: TaskInfo[] = [];
   a.session.on('tasks', (l) => (tasks = l));
   const turn = a.say([
-    begin('one', 'x'), done('one', 'Agent started in background with agent_id: ag-1.'), begin('two', 'y'), { sleep: 700 },
-    { update: { sessionUpdate: 'tool_call', toolCallId: 'w', title: 'write', status: 'pending', rawInput: { agent_id: 'ag-1', message: 'm' } } }, done('w', 'Message delivered to agent ag-1.'), { sleep: 700 },
-    read('r1', '1', '\n[Turn 0]\nFirst'), read('r2', '1', '\nNo turns starting at turn 1.'), read('r3', '2', '\n[Turn 0]\nFirst\n\n[Turn 1]\n[Message]\nBe brief\n\n[Response]\nSecond'), { sleep: 50 },
+    begin('one', 'x'),
+    done('one', 'Agent started in background with agent_id: ag-1.'),
+    begin('two', 'y'),
+    { sleep: 700 },
+    { update: { sessionUpdate: 'tool_call', toolCallId: 'w', title: 'write', status: 'pending', rawInput: { agent_id: 'ag-1', message: 'm' } } },
+    done('w', 'Message delivered to agent ag-1.'),
+    { sleep: 700 },
+    read('r1', '1', '\n[Turn 0]\nFirst'),
+    read('r2', '1', '\nNo turns starting at turn 1.'),
+    read('r3', '2', '\n[Turn 0]\nFirst\n\n[Turn 1]\n[Message]\nBe brief\n\n[Response]\nSecond'),
+    { sleep: 50 },
   ]);
   await until(() => tasks.length === 2 && tasks[0].writes === 'lead');
-  assert.deepEqual(tasks.map((x) => x.writes), ['lead', undefined], 'one that it waits for would be cancelled');
+  assert.deepEqual(
+    tasks.map((x) => x.writes),
+    ['lead', undefined],
+    'one that it waits for would be cancelled',
+  );
   assert.throws(() => a.session.tellTask('two', 'x'), /nobody can write/);
   a.session.tellTask('one', 'Use tabs');
   assert.equal(tasks[0].notes?.[0].state, 'passing');

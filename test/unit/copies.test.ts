@@ -24,7 +24,11 @@ function setup(t: TestContext) {
   const row = (name: string) => rows().find((r) => r.name === name)!;
   const states = (name: string) => ALL.map((id) => row(name).to[id]!.state).join(' ');
   const item = (name: string, to: Other): CopyItem => ({ ...row(name), to });
-  const make = (name: string, ...to: Other[]) => makeCopies(places, to.map((id) => item(name, id)));
+  const make = (name: string, ...to: Other[]) =>
+    makeCopies(
+      places,
+      to.map((id) => item(name, id)),
+    );
   const trash = async (file: string) => fs.rmSync(file, { recursive: true });
   return { at, put, get: (f: string) => fs.readFileSync(at(f), 'utf8'), places, rows, row, states, item, make, remove: (name: string, to: Other) => removeCopy(places, item(name, to), trash) };
 }
@@ -36,7 +40,10 @@ test('sub-agents become what each agent expects', async (t) => {
   assert.equal(x.states('qa'), 'reads missing missing');
   assert.deepEqual(x.make('qa', ...ALL), []);
   assert.equal(x.states('qa'), 'reads copied copied');
-  assert.match(x.get('p/.codex/agents/qa.toml'), /^# antiphon-copy agent \w{12}\nname = "qa"\ndescription = "Tests \\"it\\""\ndeveloper_instructions = """\nRun C:\\\\new ""\\"now""\\"\.\n\nUse these skills: tidy\.\n"""\n$/);
+  assert.match(
+    x.get('p/.codex/agents/qa.toml'),
+    /^# antiphon-copy agent \w{12}\nname = "qa"\ndescription = "Tests \\"it\\""\ndeveloper_instructions = """\nRun C:\\\\new ""\\"now""\\"\.\n\nUse these skills: tidy\.\n"""\n$/,
+  );
   const f = parseFrontmatter(x.get('p/.agents/agents/qa.md'));
   assert.deepEqual([getText(f, 'name'), getText(f, 'description'), getText(f, 'tools'), getText(f, 'model')], ['qa', 'Tests "it"', undefined, undefined]);
   assert.deepEqual(x.make('look', ...ALL), []);
@@ -65,7 +72,13 @@ test('a copy is updated or removed, but never one that is not ours or was change
   assert.equal(x.states('qa'), 'reads taken changed');
   assert.match(x.make('qa', 'codex')[0], /another one with this name/);
   assert.equal(x.get('p/.codex/agents/qa.toml'), 'name = "qa"\n');
-  assert.throws(() => makeCopies(x.places, [{ kind: 'agent', key: '/etc/passwd', name: 'x', source: 'project', to: 'codex' }]).forEach((p) => { throw new Error(p); }), /no longer exists/);
+  assert.throws(
+    () =>
+      makeCopies(x.places, [{ kind: 'agent', key: '/etc/passwd', name: 'x', source: 'project', to: 'codex' }]).forEach((p) => {
+        throw new Error(p);
+      }),
+    /no longer exists/,
+  );
 });
 
 test('a skill goes with all its files, once for all agents', (t) => {
@@ -114,12 +127,28 @@ test('commands become skills', (t) => {
 test('hooks are added to what is there, where that can work', async (t) => {
   const x = setup(t);
   const hook = (event: string, command: string, more: object = {}, matcher?: string) => ({ [event]: [{ ...(matcher && { matcher }), hooks: [{ type: 'command', command, ...more }] }] });
-  x.put('p/.claude/settings.json', JSON.stringify({ hooks: { ...hook('PreToolUse', '"$CLAUDE_PROJECT_DIR"/check.sh', { timeout: 5 }, 'Bash'), ...hook('Notification', 'say hi'), ...hook('Stop', 'x', { async: true }), ...hook('PostToolUse', 'y', {}, 'WebFetch') } }));
+  x.put(
+    'p/.claude/settings.json',
+    JSON.stringify({
+      hooks: {
+        ...hook('PreToolUse', '"$CLAUDE_PROJECT_DIR"/check.sh', { timeout: 5 }, 'Bash'),
+        ...hook('Notification', 'say hi'),
+        ...hook('Stop', 'x', { async: true }),
+        ...hook('PostToolUse', 'y', {}, 'WebFetch'),
+      },
+    }),
+  );
   x.put('h/.claude/settings.json', JSON.stringify({ hooks: hook('PostToolUse', 'fmt', {}, 'Edit|Write') }));
   x.put('p/.codex/hooks.json', JSON.stringify({ description: 'mine', hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: 'theirs' }] }] } }));
   const check = 'PreToolUse (Bash): "$CLAUDE_PROJECT_DIR"/check.sh';
   const format = 'PostToolUse (Edit|Write): fmt';
-  assert.deepEqual([check, 'Notification: say hi', 'Stop: x', 'PostToolUse (WebFetch): y', format].map(x.states), ['reads missing no', 'reads no no', 'reads no no', 'reads no no', 'missing missing no']);
+  assert.deepEqual([check, 'Notification: say hi', 'Stop: x', 'PostToolUse (WebFetch): y', format].map(x.states), [
+    'reads missing no',
+    'reads no no',
+    'reads no no',
+    'reads no no',
+    'missing missing no',
+  ]);
   assert.match(x.row(check).to.codex!.why!, /approved it there/);
   assert.deepEqual(x.make(check, 'codex'), []);
   assert.deepEqual(x.make(format, 'copilot'), []);
@@ -160,7 +189,10 @@ test('the page shows who has what, and copies hooks only one by one', async (t) 
   p.button('Everything').click();
   p.button('Copy all to Antigravity (1)').click();
   await p.settle(20);
-  assert.deepEqual(p.calls.filter((c) => c.name === 'copies.make').map((c) => c.args[0].items), [[{ kind: 'agent', key: 'qa', name: 'qa', source: 'project', to: 'antigravity' }]]);
+  assert.deepEqual(
+    p.calls.filter((c) => c.name === 'copies.make').map((c) => c.args[0].items),
+    [[{ kind: 'agent', key: 'qa', name: 'qa', source: 'project', to: 'antigravity' }]],
+  );
   assert.match(p.text('#problem'), /qa: no room/);
   assert.deepEqual(p.errors, []);
 });
@@ -171,12 +203,21 @@ test('the page also offers a link for Claude, if something is not in its folders
     { kind: 'agent', key: 'dev', name: 'dev', source: 'project', file: '/p/.agents/agents/dev.md', to: { claude: { state: 'linked', path: '/p/.claude/agents/dev.md' } } },
     { kind: 'workflow', key: 'flow', name: 'flow', source: 'project', file: '/p/.agents/commands/flow.md', to: { claude: { state: 'linked', path: '/x' } } },
   ];
-  const p = await openHub('copies', { 'accounts.signedIn': () => ['claude'] as never, 'copies.list': () => rows, 'copies.make': () => [], 'copies.remove': () => undefined, 'hub.confirm': () => true });
+  const p = await openHub('copies', {
+    'accounts.signedIn': () => ['claude'] as never,
+    'copies.list': () => rows,
+    'copies.make': () => [],
+    'copies.remove': () => undefined,
+    'hub.confirm': () => true,
+  });
   try {
     assert.match(p.text('.list'), /Workflows.*flow/);
     p.button('Link all to Claude (1)').click();
     await p.settle(20);
-    assert.deepEqual(p.calls.filter((c) => c.name === 'copies.make').map((c) => c.args[0].items.map((i: CopyItem) => [i.key, i.to])), [[['qa', 'claude']]]);
+    assert.deepEqual(
+      p.calls.filter((c) => c.name === 'copies.make').map((c) => c.args[0].items.map((i: CopyItem) => [i.key, i.to])),
+      [[['qa', 'claude']]],
+    );
     p.button('qa').click();
     assert.match(p.text('.detail'), /Claude does not have it/);
     p.button('dev').click();

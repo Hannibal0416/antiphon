@@ -117,7 +117,15 @@ test('the session starts with the limit of the team, and again when it is anothe
   let closed = 0;
   const session = { ...inside.session, used: true, closeAndWait: async () => void closed++ };
   inside.session = session;
-  inside.agents = { claude: { ...claude, session: (o: object) => (started.push(o), Object.assign(new EventEmitter(), session, { start: async () => {}, contextUsage: async () => undefined, supportedModels: async () => [], supportedCommands: async () => [] })) } };
+  inside.agents = {
+    claude: {
+      ...claude,
+      session: (o: object) => (
+        started.push(o),
+        Object.assign(new EventEmitter(), session, { start: async () => {}, contextUsage: async () => undefined, supportedModels: async () => [], supportedCommands: async () => [] })
+      ),
+    },
+  };
   await c.say();
   assert.equal(started.length, 0, 'a regular chat has none');
   c.use({ ...A, compactAt: 150_000 });
@@ -152,21 +160,37 @@ function limitedChat(t: { after: (f: () => void) => void }) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'team-')));
   t.after(() => fs.rmSync(root, { recursive: true }));
   const places = { cwd: root, configDir: path.join(root, 'config') };
-  saveWorkflow(places, { source: 'project', workflow: { ...emptyWorkflow(), name: 'look', description: 'Looks', steps: [{ id: 's', kind: 'agents', title: 'Search', instructions: '', members: [newMember('Explore')] }] } });
+  saveWorkflow(places, {
+    source: 'project',
+    workflow: { ...emptyWorkflow(), name: 'look', description: 'Looks', steps: [{ id: 's', kind: 'agents', title: 'Search', instructions: '', members: [newMember('Explore')] }] },
+  });
   const choice = new TeamChoice({ cwd: () => root, configDir: () => places.configDir, recall: () => 'auto', remember: () => {} });
   const c = chat();
   const inside = c.conversation as any;
   const started: { compactAt?: number; resume?: string; afterCompact?: () => string | undefined }[] = [];
   const session = { ...inside.session, used: true, closeAndWait: async () => {} };
   inside.session = session;
-  inside.agents = { claude: { ...claude, session: (o: object) => (started.push(o), Object.assign(new EventEmitter(), session, { start: async () => {}, contextUsage: async () => undefined, supportedModels: async () => [], supportedCommands: async () => [] })) } };
+  inside.agents = {
+    claude: {
+      ...claude,
+      session: (o: object) => (
+        started.push(o),
+        Object.assign(new EventEmitter(), session, { start: async () => {}, contextUsage: async () => undefined, supportedModels: async () => [], supportedCommands: async () => [] })
+      ),
+    },
+  };
   const saved: Run[] = [];
   c.conversation.saveRun = (r) => saved.push(r);
   c.conversation.workflow = (name) => choice.command(name);
   c.conversation.findTeam = (name) => choice.find(name);
   const agent = (id: string, status: string) => inside.showTasks(inside.session, [{ id, kind: 'agent', title: 'x', agentType: 'Explore', status, startedAt: 1, steps: [] }]);
   return {
-    ...c, inside, choice, started, saved, agent,
+    ...c,
+    inside,
+    choice,
+    started,
+    saved,
+    agent,
     /** The limit the session was last started with; none = the user's own Claude Code setting. */
     limit: () => (started.length ? started.at(-1)!.compactAt : undefined),
     finish(id: string) {
@@ -208,12 +232,10 @@ test("a workflow's limit counts only for its work: the regular chat keeps the us
 
   // What Claude Code is given for each of them: only the workflow's sessions get a setting, and only on its command line,
   // which no settings file of the user's holds.
-  assert.deepEqual(c.started.map((o) => compactOptions(o.compactAt)), [
-    { settings: { autoCompactWindow: 150_000 }, settingsDelivery: 'argv' },
-    {},
-    { settings: { autoCompactWindow: 150_000 }, settingsDelivery: 'argv' },
-    {},
-  ]);
+  assert.deepEqual(
+    c.started.map((o) => compactOptions(o.compactAt)),
+    [{ settings: { autoCompactWindow: 150_000 }, settingsDelivery: 'argv' }, {}, { settings: { autoCompactWindow: 150_000 }, settingsDelivery: 'argv' }, {}],
+  );
 });
 
 test('a run that ended earlier and is saved late leaves the limit of the next workflow alone', async (t) => {
@@ -254,12 +276,21 @@ test('Auto offers what there is, and names ready-made workflows the user has not
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'team-')));
   t.after(() => fs.rmSync(root, { recursive: true }));
   let leads = claude.leads;
-  const ready = [{ id: 'look', description: 'Mine already', steps: [] }, { id: 'fix-bug', description: 'Fixes a bug', steps: ['Find', 'Fix'] }];
+  const ready = [
+    { id: 'look', description: 'Mine already', steps: [] },
+    { id: 'fix-bug', description: 'Fixes a bug', steps: ['Find', 'Fix'] },
+  ];
   const choice = new TeamChoice({ cwd: () => root, configDir: () => path.join(root, 'config'), recall: () => 'auto', remember: () => {}, leads: () => leads, ready: () => ready });
   assert.deepEqual([choice.state.active, choice.current], [undefined, undefined]);
-  saveWorkflow({ cwd: root, configDir: path.join(root, 'config') }, { source: 'project', workflow: { ...emptyWorkflow(), name: 'look', description: 'Looks\naround', steps: [{ id: 's', kind: 'agents', title: 'Search', instructions: '', members: [newMember('Explore')] }] } });
+  saveWorkflow(
+    { cwd: root, configDir: path.join(root, 'config') },
+    {
+      source: 'project',
+      workflow: { ...emptyWorkflow(), name: 'look', description: 'Looks\naround', steps: [{ id: 's', kind: 'agents', title: 'Search', instructions: '', members: [newMember('Explore')] }] },
+    },
+  );
   const { brief, auto, track, compactAt } = choice.current!;
-  assert.deepEqual([choice.state.active, auto, track, compactAt, choice.command('look')!.compactAt], ['auto', true, undefined, undefined, 150_000], 'Auto itself keeps the user\'s own limit');
+  assert.deepEqual([choice.state.active, auto, track, compactAt, choice.command('look')!.compactAt], ['auto', true, undefined, undefined, 150_000], "Auto itself keeps the user's own limit");
   assert.match(brief, /- `look`: Looks around \(Search\)[\s\S]*not added[\s\S]*- `fix-bug`: Fixes a bug \(Find → Fix\)/);
   assert.doesNotMatch(brief, /Mine already|antiphon-start/);
   assert.match(choice.find('/Look')!.brief, /You are the team lead/);
@@ -273,10 +304,23 @@ test('a chat used from a chat app suggests a workflow that fits, and never offer
   t.after(() => fs.rmSync(root, { recursive: true }));
   let chosen: string | undefined;
   let leads = claude.leads;
-  const choice = new TeamChoice({ cwd: () => root, configDir: () => path.join(root, 'config'), recall: () => chosen, remember: () => {}, leads: () => leads, ready: () => [{ id: 'fix-bug', description: 'Fixes a bug', steps: [] }] });
+  const choice = new TeamChoice({
+    cwd: () => root,
+    configDir: () => path.join(root, 'config'),
+    recall: () => chosen,
+    remember: () => {},
+    leads: () => leads,
+    ready: () => [{ id: 'fix-bug', description: 'Fixes a bug', steps: [] }],
+  });
   choice.suggest(true);
   assert.equal(choice.current, undefined, 'without a workflow it stays a plain chat');
-  const { file } = saveWorkflow({ cwd: root, configDir: path.join(root, 'config') }, { source: 'project', workflow: { ...emptyWorkflow(), name: 'look', description: 'Looks around', steps: [{ id: 's', kind: 'agents', title: 'Search', instructions: '', members: [newMember('Explore')] }] } });
+  const { file } = saveWorkflow(
+    { cwd: root, configDir: path.join(root, 'config') },
+    {
+      source: 'project',
+      workflow: { ...emptyWorkflow(), name: 'look', description: 'Looks around', steps: [{ id: 's', kind: 'agents', title: 'Search', instructions: '', members: [newMember('Explore')] }] },
+    },
+  );
   const { brief, auto } = choice.current!;
   assert.deepEqual([auto, choice.state.active], [true, undefined], 'the menu still says that it is a regular chat');
   assert.match(brief, /from a chat app[\s\S]*`look`: Looks around[\s\S]*Do not offer to make one/);
@@ -325,10 +369,13 @@ test('Copilot leads with its own tools, and is told where agents are that it may
   fs.writeFileSync(path.join(root, 'plugin/skills/opsx-team/SKILL.md'), 'Run it');
   installPlugin(configDir, 'openspec-agent-teams', path.join(root, 'plugin'));
   const step = (id: string, ...members: Member[]) => ({ id, kind: 'agents' as const, title: id, instructions: '', members });
-  const { file } = saveWorkflow({ cwd: root, configDir }, {
-    source: 'user',
-    workflow: { ...emptyWorkflow(), name: 'look', steps: [step('Search', newMember('Explore'), newMember('Plan')), step('Test', { ...newMember('qa', 'Test all'), model: 'opus' })] },
-  });
+  const { file } = saveWorkflow(
+    { cwd: root, configDir },
+    {
+      source: 'user',
+      workflow: { ...emptyWorkflow(), name: 'look', steps: [step('Search', newMember('Explore'), newMember('Plan')), step('Test', { ...newMember('qa', 'Test all'), model: 'opus' })] },
+    },
+  );
   let leads = copilot.leads;
   const choice = new TeamChoice({ cwd: () => root, configDir: () => configDir, recall: () => file, remember: () => {}, leads: () => leads });
   const { brief } = choice.current!;
@@ -336,7 +383,11 @@ test('Copilot leads with its own tools, and is told where agents are that it may
   assert.match(brief, /- `qa`: Test all/);
   assert.ok(brief.includes(`qa: ${path.join(configDir, 'agents/qa.md')}`));
   assert.doesNotMatch(brief, /AskUserQuestion|subagent_type|Agent tool|mcp__|opus/);
-  assert.deepEqual(choice.state.items.map((i) => i.name), ['look'], 'the plugin is for Claude');
+  assert.deepEqual(
+    choice.state.items.map((i) => i.name),
+    ['look'],
+    'the plugin is for Claude',
+  );
   leads = claude.leads;
   assert.match(choice.current!.brief, /`qa` \(model: `opus`\)/);
   const qa = path.join(configDir, 'agents/qa.md');

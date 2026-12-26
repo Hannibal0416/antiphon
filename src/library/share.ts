@@ -44,7 +44,8 @@ export class Share {
         if (was?.text === text) continue;
         did = true;
         // If the user took one away, a change doesn't bring it back. One that always runs with one agent is only for that one.
-        for (const to of this.o.ids()) if (made.states[to] !== 'missing' || !by || by === to) if (made.states[to] === 'old' || (made.states[to] === 'missing' && was?.made.states[to] !== 'missing')) wanted.push({ ...row, to });
+        for (const to of this.o.ids())
+          if (made.states[to] !== 'missing' || !by || by === to) if (made.states[to] === 'old' || (made.states[to] === 'missing' && was?.made.states[to] !== 'missing')) wanted.push({ ...row, to });
       }
       this.make(places, wanted);
       // Also if nothing is new: the user may have added or removed a link or copy.
@@ -66,10 +67,15 @@ export class Share {
     if (!missing.length) return false;
     const files = new Set(all.flatMap((o) => (o.row.kind === 'workflow' ? [o.row.file] : [])));
     const used = new Set(
-      listWorkflows(places.cwd, places.configDir, places.home).filter((w) => files.has(w.file)).flatMap((w) => [w.lead.agent, ...w.steps.flatMap((s) => s.members.map((m) => m.agent))]),
+      listWorkflows(places.cwd, places.configDir, places.home)
+        .filter((w) => files.has(w.file))
+        .flatMap((w) => [w.lead.agent, ...w.steps.flatMap((s) => s.members.map((m) => m.agent))]),
     );
     const wanted = missing.filter(({ row, by }) => row.kind === 'workflow' || (row.kind === 'agent' && (!by || by === 'claude') && used.has(row.name)));
-    this.make(places, wanted.map(({ row }) => ({ ...row, to: 'claude' as const })));
+    this.make(
+      places,
+      wanted.map(({ row }) => ({ ...row, to: 'claude' as const })),
+    );
     this.look(places);
     return wanted.length > 0;
   }

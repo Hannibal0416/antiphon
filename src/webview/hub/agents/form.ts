@@ -46,7 +46,10 @@ export function agentForm(readOnly: boolean): Form {
   const byEffort = select([['', '']]);
   const color = select([['', 'None'], ...COLORS.map(same)]);
   const dot = make('span', 'dot');
-  const tools = select([['all', 'All tools'], ['some', 'Only the ones chosen here']]);
+  const tools = select([
+    ['all', 'All tools'],
+    ['some', 'Only the ones chosen here'],
+  ]);
   const boxes = new Map(KNOWN.map((t) => [t, checkbox(t)]));
   const otherTools = make('input', '');
   otherTools.placeholder = 'Bash(git log:*), mcp__server__tool';
@@ -118,7 +121,9 @@ export function agentForm(readOnly: boolean): Form {
     modelField.hidden = effortField.hidden = !!by;
     byModelField.hidden = byText.hidden = !by;
     if (!by) byEffortField.hidden = true;
-    byText.textContent = by && `${byHint(by)} It gets the instructions, and changes nothing if Edit, Write and Bash are all left out below. Its file is only in ${HELPER_AGENTS[by]}'s folder, so the others don't see it. ${by === 'claude' ? '' : `In a regular chat, ${HELPER_AGENTS[by]} and Claude can start it; in a workflow, whoever leads.`}`.trimEnd();
+    byText.textContent =
+      by &&
+      `${byHint(by)} It gets the instructions, and changes nothing if Edit, Write and Bash are all left out below. Its file is only in ${HELPER_AGENTS[by]}'s folder, so the others don't see it. ${by === 'claude' ? '' : `In a regular chat, ${HELPER_AGENTS[by]} and Claude can start it; in a workflow, whoever leads.`}`.trimEnd();
     otherModelField.hidden = !!by || model.value !== OTHER;
     choice.hidden = otherToolsField.hidden = tools.value === 'all';
     dot.className = dotClass(color.value);

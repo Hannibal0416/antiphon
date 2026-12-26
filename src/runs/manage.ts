@@ -8,7 +8,14 @@ const FROM: Record<RunOrder['do'], RunState[]> = {
   suspend: ['queued', 'working', 'waiting'],
   abort: ['queued', 'working', 'waiting', 'suspended', 'failed'],
 };
-const NOW: Partial<Record<RunState, string>> = { queued: 'it is in line already', working: 'it is working', waiting: 'it waits for your answer', done: 'it is completed', suspended: 'it is suspended already', aborted: 'it was given up already' };
+const NOW: Partial<Record<RunState, string>> = {
+  queued: 'it is in line already',
+  working: 'it is working',
+  waiting: 'it waits for your answer',
+  done: 'it is completed',
+  suspended: 'it is suspended already',
+  aborted: 'it was given up already',
+};
 const DONE = { resume: 'Resumed', suspend: 'Suspended', abort: 'Gave up' };
 
 /** The lines of its answer, such as "resume 1a2b3c4d". Anything else in them counts for nothing. */

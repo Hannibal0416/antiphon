@@ -10,14 +10,29 @@ import { openHub } from '../helpers/hub';
 import { TEMPLATES } from '../helpers/templates';
 
 const PLACE: AskPlace = { on: 'slack', channel: 'C1', name: 'builds', person: 'U1', personName: 'Kim' };
-const TRACK = { name: '/build', steps: [{ title: 'Plan', agents: ['Plan'] }, { title: 'You approve', agents: [] }, { title: 'Build', agents: ['dev'] }], offBoard: true };
+const TRACK = {
+  name: '/build',
+  steps: [
+    { title: 'Plan', agents: ['Plan'] },
+    { title: 'You approve', agents: [] },
+    { title: 'Build', agents: ['dev'] },
+  ],
+  offBoard: true,
+};
 
 /** A conversation that leads /build, and a Slack that only remembers. */
 function start(t: TestContext, waits = { after: 30, settled: 10, every: 10 }, isAway?: (request: string | undefined) => boolean) {
   const f = fakeConversation();
   const { conversation: c } = f;
   const inside = c as any;
-  const s = { place: PLACE as AskPlace | undefined, posts: [] as { text: string; thread?: string; to?: string; aloud?: string; ts: string }[], replies: [] as { user: string; ts: number; text: string; spoken?: boolean; problem?: string; tagged?: string }[], problems: [] as string[], looks: 0, fail: undefined as Error | undefined };
+  const s = {
+    place: PLACE as AskPlace | undefined,
+    posts: [] as { text: string; thread?: string; to?: string; aloud?: string; ts: string }[],
+    replies: [] as { user: string; ts: number; text: string; spoken?: boolean; problem?: string; tagged?: string }[],
+    problems: [] as string[],
+    looks: 0,
+    fail: undefined as Error | undefined,
+  };
   let now = 100;
   const asking = new AskOutside({
     waits,
@@ -61,7 +76,13 @@ test('an unanswered question goes to Slack with what it is about, and only the c
   f.reply('2');
   await tick(40);
   // The next one comes at once, in the same thread, without the plan, and the old reply doesn't answer it.
-  assert.deepEqual(f.s.posts.slice(1).map((p) => [p.text.split('\n')[0], p.thread]), [['Got it: Blue', first.ts], ['[/build]', first.ts]]);
+  assert.deepEqual(
+    f.s.posts.slice(1).map((p) => [p.text.split('\n')[0], p.thread]),
+    [
+      ['Got it: Blue', first.ts],
+      ['[/build]', first.ts],
+    ],
+  );
   await tick(30);
   assert.equal(result.done, undefined);
   f.reply('only the green one');
@@ -96,10 +117,17 @@ test('every question says which run asks, and a new message that begins with its
   const result = f.questions(2);
   await tick(50);
   const label = '[app · /build: Add a login · 1a2b3c4d]';
-  assert.equal(f.s.posts[0].text, `${label}\n\n**Q0** (1 of 2)\n1. Red\n2. Blue\n\nReply in this thread with a number or in your own words. Or write a new message that starts with 1a2b, such as “1a2b 1”.`);
+  assert.equal(
+    f.s.posts[0].text,
+    `${label}\n\n**Q0** (1 of 2)\n1. Red\n2. Blue\n\nReply in this thread with a number or in your own words. Or write a new message that starts with 1a2b, such as “1a2b 1”.`,
+  );
   f.reply('2', 'U1', { tagged: '1a2b' });
   await tick(40);
-  assert.deepEqual(f.s.posts.slice(1).map((p) => p.text.split('\n')[0]), ['Got it for /build: Add a login: Blue', label], 'the later question is labelled too');
+  assert.deepEqual(
+    f.s.posts.slice(1).map((p) => p.text.split('\n')[0]),
+    ['Got it for /build: Add a login: Blue', label],
+    'the later question is labelled too',
+  );
   f.reply('Red', 'U1', { tagged: '9f9f' });
   await tick(40);
   assert.equal(result.done, undefined, 'another run’s id answers nothing');
@@ -115,7 +143,11 @@ test('an id that fits two waiting runs answers neither, until more of it is writ
   f.asking.follow(other.conversation);
   t.after(() => other.conversation.dispose());
   (other.conversation as any).tracker.requested('Add a logout', TRACK, true);
-  (other.conversation as any).tracker.job = { run: { id: '1a2b9999-0000-4000-8000-000000000000', workflow: '/build', title: 'Add a logout', folder: '/projects/app', state: 'working', steps: TRACK.steps, at: 0, agents: [] }, request: (other.conversation as any).tracker.request, begun: true };
+  (other.conversation as any).tracker.job = {
+    run: { id: '1a2b9999-0000-4000-8000-000000000000', workflow: '/build', title: 'Add a logout', folder: '/projects/app', state: 'working', steps: TRACK.steps, at: 0, agents: [] },
+    request: (other.conversation as any).tracker.request,
+    begun: true,
+  };
   const first = f.questions(1);
   const second = other.questions(1);
   await tick(50);
@@ -270,7 +302,12 @@ test('Slack: posts notify one person, and only a reply that they wrote themselve
     const method = url.replace('https://slack.com/api/', '');
     const body = Object.fromEntries(o.body);
     asked.push({ method, body });
-    const answers: Record<string, unknown> = { 'chat.postMessage': { ts: '5.1' }, 'conversations.replies': { messages }, 'conversations.members': { members: Object.keys(users) }, 'users.info': { user: users[body.user] } };
+    const answers: Record<string, unknown> = {
+      'chat.postMessage': { ts: '5.1' },
+      'conversations.replies': { messages },
+      'conversations.members': { members: Object.keys(users) },
+      'users.info': { user: users[body.user] },
+    };
     return new Response(JSON.stringify({ ok: true, ...(answers[method] as object) }));
   }) as typeof fetch;
   const slack = new Slack('xoxb-1', get);
@@ -278,8 +315,11 @@ test('Slack: posts notify one person, and only a reply that they wrote themselve
   const { body } = asked.at(-1)!;
   assert.deepEqual([body.text, body.thread_ts], ['<@U1> *The plan*\n*Go on*, &lt;!channel&gt;?', '1.1']);
   messages = [
-    { user: 'U1', ts: '5.0', text: 'too early' }, { user: 'U2', ts: '5.2', text: 'not theirs' }, { user: 'U1', bot_id: 'B1', ts: '5.3', text: 'an app' },
-    { user: 'U1', ts: '5.4', text: 'yes &amp; <https://a.b|a link>' }, { user: 'U1', ts: '5.5', text: 'later' },
+    { user: 'U1', ts: '5.0', text: 'too early' },
+    { user: 'U2', ts: '5.2', text: 'not theirs' },
+    { user: 'U1', bot_id: 'B1', ts: '5.3', text: 'an app' },
+    { user: 'U1', ts: '5.4', text: 'yes &amp; <https://a.b|a link>' },
+    { user: 'U1', ts: '5.5', text: 'later' },
   ];
   assert.deepEqual(await slack.replyBy('U1', 'C1', '1.1', '5.1'), { text: 'yes & a link (https://a.b)' });
   messages = messages.slice(0, 3);
@@ -313,11 +353,18 @@ test('the editor chooses the channel and who answers, and saves both', async (t)
   let files: SavedWorkflow[] = [{ ...structuredClone(TEMPLATES[1].workflow), name: 'one', file: '/p/one.md', source: 'project', editedByHand: false }];
   const state = { connected: {} as Partial<Record<MessengerId, string>>, project: undefined as AskPlace | undefined, places: {} as Record<string, NonNullable<AskChoice>> };
   const p = await openHub('workflows', {
-    'accounts.signedIn': () => [], 'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }), 'workflows.list': () => ({ workflows: files, projectDir: '', userDir: '' }),
-    'workflows.keepDrafts': () => {}, 'workflows.teamSettings': () => [], 'workflows.ready': () => [], 'workflows.teamTrack': () => true, 'runs.list': () => [],
+    'accounts.signedIn': () => [],
+    'agents.list': () => ({ agents: [], projectDir: '', userDir: '' }),
+    'workflows.list': () => ({ workflows: files, projectDir: '', userDir: '' }),
+    'workflows.keepDrafts': () => {},
+    'workflows.teamSettings': () => [],
+    'workflows.ready': () => [],
+    'workflows.teamTrack': () => true,
+    'runs.list': () => [],
     'workflows.asking': () => structuredClone(state),
     'workflows.askProject': ({ ask }) => void (state.project = ask),
-    'messengers.channels': () => [{ id: 'C1', name: 'builds' }], 'messengers.members': () => [{ id: 'U1', name: 'Kim' }],
+    'messengers.channels': () => [{ id: 'C1', name: 'builds' }],
+    'messengers.members': () => [{ id: 'U1', name: 'Kim' }],
     'workflows.save': ({ workflow, ask }) => {
       if (ask) state.places[workflow.name] = ask;
       else delete state.places[workflow.name];
@@ -339,7 +386,11 @@ test('the editor chooses the channel and who answers, and saves both', async (t)
   state.connected.slack = 'Acme';
   p.post({ type: 'changed', topic: 'inbox' });
   await p.settle(60);
-  assert.equal(p.calls.some((c) => c.name.startsWith('messengers.')), false, 'Slack is only asked once somebody wants this');
+  assert.equal(
+    p.calls.some((c) => c.name.startsWith('messengers.')),
+    false,
+    'Slack is only asked once somebody wants this',
+  );
   p.fill('[data-key=ask]', 'own');
   await p.settle(60);
   p.button('Save').click();
@@ -415,6 +466,9 @@ test('the editor chooses the channel and who answers, and saves both', async (t)
   assert.match(p.text('.status'), /Not saved/, 'it is a change by itself');
   p.button('Save').click();
   await p.settle(60);
-  assert.deepEqual(saves().slice(-2), [{ ...PLACE, on: 'telegram' }, { ...PLACE, on: 'telegram', aloud: true }]);
+  assert.deepEqual(saves().slice(-2), [
+    { ...PLACE, on: 'telegram' },
+    { ...PLACE, on: 'telegram', aloud: true },
+  ]);
   assert.match(p.text('.main'), /on Telegram, with voice and text, when/);
 });

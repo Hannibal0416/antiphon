@@ -109,10 +109,7 @@ async function load(): Promise<void> {
 /** What to know about all of them. */
 function notes(): HTMLElement[] {
   const off = groups.find((g) => g.off);
-  return [
-    ...(off ? [make('p', 'note', `All hooks are turned off by "disableAllHooks" in ${off.file}.`)] : []),
-    ...groups.flatMap((g) => (g.problem ? [make('p', 'note', g.problem)] : [])),
-  ];
+  return [...(off ? [make('p', 'note', `All hooks are turned off by "disableAllHooks" in ${off.file}.`)] : []), ...groups.flatMap((g) => (g.problem ? [make('p', 'note', g.problem)] : []))];
 }
 
 function listed(g: HookGroup): Group {

@@ -31,7 +31,10 @@ export function askError(ask: AskChoice): string | undefined {
 export function askText(ask: AskChoice, project: AskPlace | undefined): string | undefined {
   if (ask === 'off') return project && 'Asks only in VS Code, unlike other workflows of this project.';
   const place = ask ?? project;
-  return place && `Asks ${place.personName} in ${channelName(place.on, place.name)} on ${MESSENGERS[place.on]}${place.aloud ? ', with voice and text,' : ''} when it waits for more than a minute.${ask ? '' : ' All workflows of this project do, unless they say otherwise.'}`;
+  return (
+    place &&
+    `Asks ${place.personName} in ${channelName(place.on, place.name)} on ${MESSENGERS[place.on]}${place.aloud ? ', with voice and text,' : ''} when it waits for more than a minute.${ask ? '' : ' All workflows of this project do, unless they say otherwise.'}`
+  );
 }
 
 const ABOUT = 'If you don’t answer a question or an approval here within a minute, you are asked in a channel, and the work goes on with your reply. Works while VS Code is open.';
@@ -61,7 +64,10 @@ function begun({ usual, connected }: Pick<AskHost<never>, 'usual' | 'connected'>
 export function askFields(h: AskHost<AskChoice> & { project: AskPlace | undefined }): HTMLElement {
   const { ask, project } = h;
   const el = make('div', 'askOutside');
-  const choices: [string, string][] = [['', project ? `As in the whole project: ${project.personName} in ${channelName(project.on, project.name)} on ${MESSENGERS[project.on]}` : 'Only in VS Code'], ['own', project ? 'In another channel' : 'Also in a channel']];
+  const choices: [string, string][] = [
+    ['', project ? `As in the whole project: ${project.personName} in ${channelName(project.on, project.name)} on ${MESSENGERS[project.on]}` : 'Only in VS Code'],
+    ['own', project ? 'In another channel' : 'Also in a channel'],
+  ];
   // Without a place for the project, there is nothing to stay out of.
   if (project || ask === 'off') choices.push(['off', project ? 'Only in VS Code' : 'Only in VS Code, also once the project has a channel']);
   const pick = select('ask', choices, ask === 'off' ? ask : ask ? 'own' : '', (to) => h.change(to === 'own' ? begun(h) : to === 'off' ? to : undefined));
@@ -74,7 +80,11 @@ export function askFields(h: AskHost<AskChoice> & { project: AskPlace | undefine
 export function askProjectFields(h: AskHost<AskPlace | undefined>): HTMLElement {
   const { ask } = h;
   const el = make('div', 'askOutside');
-  el.append(toggle('ask.project', 'Ask me in a channel for all workflows of this project', `${ABOUT} A workflow can choose another channel, or only VS Code, under Edit.`, !!ask, (yes) => h.change(yes ? begun(h) : undefined)));
+  el.append(
+    toggle('ask.project', 'Ask me in a channel for all workflows of this project', `${ABOUT} A workflow can choose another channel, or only VS Code, under Edit.`, !!ask, (yes) =>
+      h.change(yes ? begun(h) : undefined),
+    ),
+  );
   if (ask) el.append(...placeFields({ ...h, ask }));
   return el;
 }
@@ -85,7 +95,8 @@ const WHO: Record<MessengerId, { missing: string; readers: string }> = {
   discord: { missing: ' If you are not in the list, write something in the channel and press Look again.', readers: READERS },
   telegram: {
     missing: ' In a group, write /start there if you are not in the list.',
-    readers: 'Reply to the message itself, as other workflows can ask in the same chat. In a group everybody can read the questions, with the plan or result they are about, so the chat with only the bot is best.',
+    readers:
+      'Reply to the message itself, as other workflows can ask in the same chat. In a group everybody can read the questions, with the plan or result they are about, so the chat with only the bot is best.',
   },
 };
 
@@ -95,8 +106,12 @@ function placeFields(h: { ask: AskPlace; connected: Connected; change(ask: AskPl
   const name = MESSENGERS[on];
   const row = make('div', 'row');
   // Who answers there is someone else's id here.
-  row.append(field('With', select('ask.on', choicesOf(h.connected), on, (id) =>
-    h.change({ on: id as MessengerId, channel: '', name: '', person: '', personName: '' }))));
+  row.append(
+    field(
+      'With',
+      select('ask.on', choicesOf(h.connected), on, (id) => h.change({ on: id as MessengerId, channel: '', name: '', person: '', personName: '' })),
+    ),
+  );
   if (!h.connected[on]) {
     const connect = button(`Connect ${name}`, 'link', () => goTo('connectors'));
     connect.dataset.key = 'ask.connect';
@@ -105,17 +120,34 @@ function placeFields(h: { ask: AskPlace; connected: Connected; change(ask: AskPl
     return [row, note];
   }
   const mine = channels.get(on);
-  if (!mine) void load(on, h.draw, 'Could not read the channels', () => call('messengers.channels', { on }), (found) => channels.set(on, found ?? []));
+  if (!mine)
+    void load(
+      on,
+      h.draw,
+      'Could not read the channels',
+      () => call('messengers.channels', { on }),
+      (found) => channels.set(on, found ?? []),
+    );
   const place = `${on} ${ask.channel}`;
   const people = members.get(place);
   if (ask.channel && !people) {
     const { channel } = ask;
-    void load(place, h.draw, 'Could not read who is in the channel', () => call('messengers.members', { on, channel }), (found) => members.set(place, found ?? []));
+    void load(
+      place,
+      h.draw,
+      'Could not read who is in the channel',
+      () => call('messengers.members', { on, channel }),
+      (found) => members.set(place, found ?? []),
+    );
   }
   const names = withChosen(mine, ask.channel, ask.name);
   const words = WORDS[on];
-  const where = select('ask.channel', [['', !mine ? 'Loading…' : mine.length ? `Choose a ${words.channel}` : words.none], ...names.map((c): [string, string] => [c.id, channelName(on, c.name)])], ask.channel, (id) =>
-    h.change({ ...ask, channel: id, name: names.find((c) => c.id === id)?.name ?? '' }));
+  const where = select(
+    'ask.channel',
+    [['', !mine ? 'Loading…' : mine.length ? `Choose a ${words.channel}` : words.none], ...names.map((c): [string, string] => [c.id, channelName(on, c.name)])],
+    ask.channel,
+    (id) => h.change({ ...ask, channel: id, name: names.find((c) => c.id === id)?.name ?? '' }),
+  );
   const again = button('Look again', 'link', () => {
     forgetMessengers();
     h.draw();
@@ -124,10 +156,27 @@ function placeFields(h: { ask: AskPlace; connected: Connected; change(ask: AskPl
   const channel = field(on === 'telegram' ? 'Chat' : 'Channel', where, words.which);
   channel.append(again, ...inviteButton(on, 'link', 'ask.invite'));
   const all = withChosen(people, ask.person, ask.personName);
-  const who = select('ask.person', [['', !ask.channel ? `Choose a ${words.channel} first` : !people ? 'Loading…' : 'Choose yourself'], ...all.map((p): [string, string] => [p.id, p.name])], ask.person, (id) =>
-    h.change({ ...ask, person: id, personName: all.find((p) => p.id === id)?.name ?? '' }));
+  const who = select(
+    'ask.person',
+    [['', !ask.channel ? `Choose a ${words.channel} first` : !people ? 'Loading…' : 'Choose yourself'], ...all.map((p): [string, string] => [p.id, p.name])],
+    ask.person,
+    (id) => h.change({ ...ask, person: id, personName: all.find((p) => p.id === id)?.name ?? '' }),
+  );
   row.append(channel, field('Who answers', who, `Only the replies of this person count.${WHO[on].missing}`));
   const how = aloudSelect('ask.aloud', !!ask.aloud, (aloud) => h.change({ ...ask, aloud: aloud || undefined }));
-  row.append(field('Ask with', how, `You can always reply with text or with a voice message, which is turned into text on this Mac. You confirm what was understood before it counts.${words.voice ? ` ${words.voice}` : ''}`));
-  return [row, make('p', 'hint', `${WHO[on].readers} Whether a command may run or a file may change is only decided in VS Code. This is kept for you and this project, and doesn’t go along when you share a workflow.`)];
+  row.append(
+    field(
+      'Ask with',
+      how,
+      `You can always reply with text or with a voice message, which is turned into text on this Mac. You confirm what was understood before it counts.${words.voice ? ` ${words.voice}` : ''}`,
+    ),
+  );
+  return [
+    row,
+    make(
+      'p',
+      'hint',
+      `${WHO[on].readers} Whether a command may run or a file may change is only decided in VS Code. This is kept for you and this project, and doesn’t go along when you share a workflow.`,
+    ),
+  ];
 }

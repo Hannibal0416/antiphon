@@ -16,7 +16,10 @@ export function lookMayHaveChanged(): void {
 /** Reads which look the user chose. What is on the page changes at once. */
 async function loadLook(): Promise<void> {
   const before = (look ??= '');
-  const chosen = await call('preferences.read').then((p) => p.look, () => before);
+  const chosen = await call('preferences.read').then(
+    (p) => p.look,
+    () => before,
+  );
   if (chosen === look) return;
   look = chosen;
   for (const p of pictures) p.lookChanged();

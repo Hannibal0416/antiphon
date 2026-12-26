@@ -24,16 +24,24 @@ interface Words {
 }
 export const WORDS: Record<MessengerId, Words> = {
   slack: {
-    channel: 'channel', none: 'The app is in no channel yet', which: 'Only channels that the app was invited to: write /invite @Antiphon Inbox there, or the name that your app has.',
+    channel: 'channel',
+    none: 'The app is in no channel yet',
+    which: 'Only channels that the app was invited to: write /invite @Antiphon Inbox there, or the name that your app has.',
     team: 'full members of your workspace',
     voice: 'A Slack app that you made earlier first needs the rights files:read and files:write.',
   },
   discord: {
-    channel: 'channel', none: 'The bot is in no server yet', which: 'Only channels that the bot can see.', invite: 'Add to a server',
+    channel: 'channel',
+    none: 'The bot is in no server yet',
+    which: 'Only channels that the bot can see.',
+    invite: 'Add to a server',
     team: 'who manages the server, and everybody in a private channel',
   },
   telegram: {
-    channel: 'chat', none: 'Nobody wrote to the bot lately', which: 'Only chats with the bot in which something happened in the last 24 hours. Press Start there, or add it to a group.', invite: 'Open the bot',
+    channel: 'chat',
+    none: 'Nobody wrote to the bot lately',
+    which: 'Only chats with the bot in which something happened in the last 24 hours. Press Start there, or add it to a group.',
+    invite: 'Open the bot',
     team: 'the person of the chat, and everybody in a private group',
     reads: 'In a group, make the bot an administrator, or it only gets replies to it. Telegram keeps messages for 24 hours, so open VS Code once a day.',
   },
@@ -50,7 +58,15 @@ export function withChosen(list: Channel[] | undefined, id: string, name: string
 
 /** Text always comes along, so that nothing has to be listened to. */
 export const aloudSelect = (key: string, aloud: boolean, change: (aloud: boolean) => void): HTMLSelectElement =>
-  select(key, [['', 'Text'], ['voice', 'Voice and text']], aloud ? 'voice' : '', (to) => change(!!to));
+  select(
+    key,
+    [
+      ['', 'Text'],
+      ['voice', 'Voice and text'],
+    ],
+    aloud ? 'voice' : '',
+    (to) => change(!!to),
+  );
 
 export function inviteButton(on: MessengerId, cls: string, key: string): HTMLElement[] {
   const { invite } = WORDS[on];

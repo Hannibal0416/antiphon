@@ -30,9 +30,7 @@ export class Sharing {
     this.share.start(target);
     this.title = target.label;
     this.host.show(target.label);
-    this.host.info(
-      `Sharing ${target.label}. Claude gets a picture of it with your messages whenever it has changed. The pictures are sent to Claude and stay in the conversation.`,
-    );
+    this.host.info(`Sharing ${target.label}. Claude gets a picture of it with your messages whenever it has changed. The pictures are sent to Claude and stay in the conversation.`);
   }
 
   stop(): void {
