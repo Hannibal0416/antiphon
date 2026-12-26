@@ -164,8 +164,12 @@ export interface Run {
   ended?: number;
   /** How long it waited for the user, in ms, not counting a wait that goes on now. */
   waited?: number;
-  /** Since when it waits for the user; only while it does. */
+  /** Since when a question or a permission prompt waits for the user; only while one does. */
   waitingSince?: number;
+  /** How long it was stopped or waited for a usage limit to reset, in ms, not counting a pause that goes on now. */
+  paused?: number;
+  /** Since when it is paused; only while it is. */
+  pausedSince?: number;
   /** What its lead and its lead's agents used. Missing when the lead reports nothing (only Claude does), and in older runs. */
   usage?: UsageByModel;
   /** Some was not counted: the conversation was opened again, and what it had used before could not be told apart. */

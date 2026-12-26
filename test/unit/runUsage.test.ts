@@ -108,3 +108,68 @@ test('the time it waits for the user is added up', (t) => {
   tracker.answered();
   assert.deepEqual([last().waited, last().waitingSince], [90_000, undefined]);
 });
+
+test('a turn that reports only zeros is left out, so the next total does not count twice', (t) => {
+  const { tracker, agent, last } = track(t);
+  tracker.usage({ [OPUS]: tokens(100, 100, 0, 0, 1) }, 's', true);
+  tracker.requested('Find dogs', TEAM);
+  agent();
+  tracker.usage({ [OPUS]: tokens(0, 0, 0, 0, 0) }, 's', false); // a turn that crashed
+  tracker.usage({}, 's', false);
+  tracker.usage({ [OPUS]: tokens(120, 130, 0, 0, 1.5) }, 's', false); // resumed: the same total, and more
+  assert.deepEqual(last().usage, { [OPUS]: tokens(20, 30, 0, 0, 0.5) });
+});
+
+test('a request whose conversation was opened again says that some of it is missing, also before its first agent', (t) => {
+  const { tracker, agent, last } = track(t);
+  tracker.requested('Find dogs', TEAM);
+  tracker.usage({ [OPUS]: tokens(500, 500) }, 's', false); // the plan, in an old conversation
+  agent();
+  assert.deepEqual([last().usage, last().usagePartial], [undefined, true]);
+});
+
+test('waiting counts while any question or permission prompt is open, and only questions show the run as waiting', (t) => {
+  const { tracker, agent, last } = track(t);
+  tracker.requested('Find dogs', TEAM);
+  agent();
+  const now = Date.now;
+  t.after(() => (Date.now = now));
+  let at = now();
+  Date.now = () => at;
+  tracker.asked();
+  tracker.asked(); // two at once
+  at += 60_000;
+  tracker.answered();
+  assert.equal(last().state, 'waiting', 'one still waits');
+  at += 60_000;
+  tracker.answered();
+  assert.deepEqual([last().state, last().waited], ['working', 120_000]);
+  const allowed = tracker.permissionAsked();
+  assert.equal(last().state, 'working', 'a permission prompt is answered in VS Code only');
+  at += 30_000;
+  allowed();
+  allowed();
+  assert.deepEqual([last().waited, last().waitingSince], [150_000, undefined]);
+});
+
+test('the time a run is stopped or waits for a usage limit is counted apart', (t) => {
+  const { tracker, agent, last } = track(t);
+  tracker.requested('Find dogs', TEAM);
+  const done = agent();
+  const now = Date.now;
+  t.after(() => (Date.now = now));
+  let at = now();
+  Date.now = () => at;
+  tracker.limited(at + 3_600_000);
+  assert.equal(last().pausedSince, at);
+  at += 2 * 3_600_000;
+  done(); // heard of only an hour after the limit reset
+  assert.deepEqual([last().paused, last().pausedSince], [3_600_000, undefined]);
+  const stopped = { ...last() };
+  tracker.left();
+  assert.equal(last().state, 'suspended');
+  const again = track(t);
+  at += 8 * 3_600_000;
+  again.tracker.resume({ ...last(), pausedSince: undefined, updated: stopped.updated }); // stopped by another window
+  assert.equal(again.last().paused, 9 * 3_600_000);
+});

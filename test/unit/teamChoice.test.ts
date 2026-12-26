@@ -228,6 +228,9 @@ test('a run that ended earlier and is saved late leaves the limit of the next wo
   c.inside.tracker.host.save({ ...old, files: [{ path: 'a.ts', made: true }] }, 'done');
   await c.say();
   assert.equal(c.limit(), 150_000, 'the new one keeps its limit');
+  c.inside.tracker.host.save({ ...old, id: 'other', workflow: '/other', state: 'done' }, 'working');
+  await c.say();
+  assert.equal(c.limit(), 150_000, "and so it does when another workflow's run is done");
 });
 
 test('the work is done in the middle of a turn: its limit counts until the turn and its agents are done', async (t) => {

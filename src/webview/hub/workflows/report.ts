@@ -82,20 +82,23 @@ function tookText(r: ListedRun): string {
 /** Bringing its changes over later doesn't make it longer. */
 const endOf = (r: ListedRun) => r.ended ?? Math.max(0, ...r.agents.map((a) => a.ended ?? 0));
 
-/** Where the time went, from the times that were noted: the agents of each step, the wait for the user, and the lead alone. */
+/** Where the time went, from the times that were noted: the agents of each step, the waits, the pauses, and the lead alone. */
 function timeline(r: ListedRun): HTMLElement | undefined {
   const end = endOf(r);
   const all = end - r.started;
   if (all <= 0) return undefined;
   const waited = Math.min(r.waited ?? 0, all);
+  const paused = Math.min(r.paused ?? 0, all - waited);
   const parts = r.steps.map((s, i) => ({ name: `${i + 1}. ${s.title}`, kind: `p${i % 4}`, ms: worked(sorted(r.agents.filter((a) => stepOf(r, a) === i))) })).filter((p) => p.ms > 0);
   const busy = parts.reduce((sum, p) => sum + p.ms, 0);
-  const lead = all - waited - busy;
+  const lead = all - waited - paused - busy;
   if (lead > 0) parts.unshift({ name: 'Lead alone', kind: 'lead', ms: lead });
   if (waited) parts.push({ name: 'Waiting for you', kind: 'wait', ms: waited });
+  if (paused) parts.push({ name: 'Stopped or waiting for a usage limit', kind: 'paused', ms: paused });
   const box = make('div', 'reportTimeline box');
   const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  box.append(make('p', '', `${span(all)}${waited ? `, of which ${span(waited)} waiting for you` : ''}, from ${clock(r.started)} to ${clock(end)}`));
+  const of = [waited && `${span(waited)} waiting for you`, paused && `${span(paused)} stopped`].filter(Boolean).join(' and ');
+  box.append(make('p', '', `${span(all)}${of ? `, of which ${of}` : ''}, from ${clock(r.started)} to ${clock(end)}`));
   const sum = parts.reduce((s, p) => s + p.ms, 0);
   const bar = make('div', 'reportPhases');
   bar.setAttribute('aria-hidden', 'true');
@@ -110,7 +113,7 @@ function timeline(r: ListedRun): HTMLElement | undefined {
     legend.append(item);
   }
   box.append(bar, legend);
-  if (busy + waited > all) box.append(make('p', 'dim', 'Agents of different steps worked at the same time, so the parts add up to more than the whole.'));
+  if (busy + waited + paused > all) box.append(make('p', 'dim', `Agents of different steps worked at the same time, so the parts add up to more than the ${span(all)} that the run took.`));
   return box;
 }
 
@@ -135,27 +138,30 @@ function usage(r: ListedRun): HTMLElement[] {
     el.append(box);
   };
   tile('Cost', all.cost === undefined ? NOT_REPORTED : usd(all.cost));
-  tile('Input tokens', int(all.input + all.cacheRead + all.cacheWrite));
+  tile('All input tokens', int(all.input + all.cacheRead + all.cacheWrite));
   tile('Input read from the cache', share === undefined ? 'No input' : `${(100 * share).toFixed(1)}%`);
   tile('Output tokens', int(all.output));
   const models = Object.entries(r.usage).sort(([, a], [, b]) => (b.cost ?? 0) - (a.cost ?? 0));
   const row = (name: string, u: ModelTokens): string[] => [name, int(u.input), int(u.cacheWrite), int(u.cacheRead), int(u.output), u.cost === undefined ? NOT_REPORTED : usd(u.cost)];
   const rows = models.map(([m, u]) => row(m, u));
   if (models.length > 1) rows.push(row('All', all));
-  const parts: HTMLElement[] = [el, make('h4', '', 'By model'), table(['Model', 'Input', 'Written to the cache', 'Read from the cache', 'Output', 'Cost'], rows)];
+  const parts: HTMLElement[] = [el, make('h4', '', 'By model'), table(['Model', 'Input, not cached', 'Written to the cache', 'Read from the cache', 'Output', 'Cost'], rows)];
   if (r.agents.length) {
     parts.push(make('h4', '', 'By agent'), table(['Agent', 'Step', 'Tokens'], sorted(r.agents).map((a) => {
       const at = stepOf(r, a);
-      return [`${shortName(a.name)} (${a.by ?? lead})`, r.steps[at] ? `${at + 1}. ${r.steps[at].title}` : '', a.tokens === undefined ? NOT_REPORTED : int(a.tokens)];
+      return [`${shortName(a.name)} (${ledBy(r, a)})`, r.steps[at] ? `${at + 1}. ${r.steps[at].title}` : '', a.tokens === undefined ? NOT_REPORTED : int(a.tokens)];
     })));
     notes.push("An agent's tokens come as one number, without a cost of their own. Its cost is in its model's row above.");
   }
   if (r.usagePartial) notes.push('Some is missing: the conversation was opened again, and what it had used before could not be told apart.');
-  notes.unshift(`As ${lead} reported it, with the lead's agents: an estimate, not a bill.`);
+  notes.unshift("As Claude Code reported it, Claude's agents included: an estimate, not a bill.");
   return [...parts, ...notes.map((n) => make('p', 'dim', n))];
 }
 
 const NOT_REPORTED = 'Not reported';
+
+/** Who ran an agent: the one it was given to, or else the agent that led when it started. */
+const ledBy = (r: ListedRun, a: RunAgent) => a.by ?? nameOf([...(r.leads ?? [])].reverse().find((l) => l.from <= a.started)?.agent ?? r.agent, '');
 const sorted = (agents: RunAgent[]) => [...agents].sort((x, y) => x.started - y.started);
 const int = (n: number) => n.toLocaleString('en-US');
 const usd = (n: number) => (n >= 0.01 ? `$${n.toFixed(2)}` : n > 0 ? 'under $0.01' : '$0.00');
@@ -190,7 +196,7 @@ function steps(r: ListedRun): HTMLElement {
 function who(r: ListedRun, agents: RunAgent[]): string {
   const found = new Map<string, number>();
   for (const a of agents) {
-    const name = `${shortName(a.name)} (${a.by ?? nameOf(r.agent, '')})`;
+    const name = `${shortName(a.name)} (${ledBy(r, a)})`;
     found.set(name, (found.get(name) ?? 0) + 1);
   }
   return [...found].map(([name, n]) => (n > 1 ? `${name}, started ${count(n, 'time')}` : name)).join('; ');

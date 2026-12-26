@@ -457,8 +457,9 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
         if (msg.subtype === 'success' && !this.turnHadText && msg.result) this.emit('text', msg.result, false);
         this.turnHadText = false;
         const end = this.endOf(msg);
-        // Before the turn ends, so that it still counts for the work of this turn.
-        if (msg.modelUsage) this.emit('usage', usageOf(msg.modelUsage));
+        // Before the turn ends, so that it still counts for the work of this turn. A failed turn may report zeros; the
+        // next total has what it used anyway.
+        if (msg.subtype === 'success' && msg.modelUsage) this.emit('usage', usageOf(msg.modelUsage));
         this.authFailed = false;
         this.apiError = undefined;
         this.emit('turnEnd', end);

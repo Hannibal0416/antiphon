@@ -225,7 +225,7 @@ export class Conversation extends EventEmitter {
       role: (ref) => this.role(ref),
       roles: () => this.roles(),
       compactAt: () => this.led()?.compactAt,
-      askPermission: (session, by, request, signal) => this.asks.askPermission(session, { ...request, by }, signal),
+      askPermission: (session, by, request, signal) => this.askPermission(session, { ...request, by }, signal),
       askQuestions: (session, by, questions, signal) => this.askQuestions(session, questions.map((q) => ({ ...q, header: [by, q.header].filter(Boolean).join(': ') })), signal),
       closed: (session) => this.asks.declineAll(session),
       edited: (file, original) => {
@@ -1159,9 +1159,21 @@ export class Conversation extends EventEmitter {
 
   private async askQuestions(session: unknown, questions: Question[], signal: AbortSignal): Promise<Answers | undefined> {
     this.tracker.asked();
-    const answers = await this.asks.askQuestions(session, questions, signal);
-    this.tracker.answered();
-    return answers;
+    try {
+      return await this.asks.askQuestions(session, questions, signal);
+    } finally {
+      this.tracker.answered();
+    }
+  }
+
+  /** Its time counts as waiting for the user. */
+  private async askPermission(...args: Parameters<AskQueue['askPermission']>): ReturnType<AskQueue['askPermission']> {
+    const answered = this.tracker.permissionAsked();
+    try {
+      return await this.asks.askPermission(...args);
+    } finally {
+      answered();
+    }
   }
 
   private ensureSession(): Promise<AgentSession> {
@@ -1188,7 +1200,7 @@ export class Conversation extends EventEmitter {
       model: this.config.model || undefined,
       effort: this.config.effort,
       permissionMode: this.config.permissionMode,
-      askPermission: (request, signal) => this.asks.askPermission(session, request, signal),
+      askPermission: (request, signal) => this.askPermission(session, request, signal),
       askQuestions: (questions, signal) => this.askQuestions(session, questions, signal),
       board: this.agent.can.tools ? this.tracker : undefined,
       workflows: this.agent.can.tools ? this.workflowTools : undefined,

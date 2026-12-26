@@ -59,3 +59,4 @@
 :is(.reportPhases span, .reportLegend i).p3 { background: var(--vscode-charts-yellow, #d29922); }
 :is(.reportPhases span, .reportLegend i).wait { background: var(--vscode-descriptionForeground); }
 .runPart h4 { margin: 12px 0 6px; font-weight: 600; }
+:is(.reportPhases span, .reportLegend i).paused { background: repeating-linear-gradient(45deg, var(--vscode-descriptionForeground) 0 3px, transparent 3px 6px); }
