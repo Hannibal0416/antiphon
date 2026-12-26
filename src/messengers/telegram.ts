@@ -73,14 +73,15 @@ export class Telegram implements Messenger {
     return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  async read(channel: string, { from, cursor, word, latest = 0 }: ReadOptions): Promise<{ messages: Message[]; cursor?: string }> {
+  async read(channel: string, { from, cursor, word, latest = 0, replies = false }: ReadOptions): Promise<{ messages: Message[]; cursor?: string }> {
     const me = this.token.split(':')[0];
     const bot = await this.call('getMe');
     await this.checkSight(channel, bot, me);
     const all = (await this.updates()).map((u) => u.message).filter((m) => m && String(m.chat.id) === channel);
     const isNew = (m: any) => (cursor ? m.message_id > Number(cursor) : m.date * 1000 >= Date.parse(from));
     // A reply to the bot belongs to a question of a workflow, and Start only opens the chat.
-    const theirs = all.filter((m) => String(m.reply_to_message?.from?.id) !== me && !/^\/start(@\w+)?(\s|$)/.test(textOf(m)) && (textOf(m) || fileOf(m)));
+    const toBot = (m: any) => String(m.reply_to_message?.from?.id) === me;
+    const theirs = all.filter((m) => (replies || !toBot(m)) && !/^\/start(@\w+)?(\s|$)/.test(textOf(m)) && (textOf(m) || fileOf(m)));
     const before = theirs.filter((m) => !isNew(m));
     // Of the old voice messages only the last ones are listened to.
     const old = latest ? before.filter((m, i) => (textOf(m) ? hasWord({ text: textOf(m) }, word) : i >= before.length - latest)).slice(-latest) : [];
@@ -108,6 +109,7 @@ export class Telegram implements Messenger {
         trusted: !app && isTeam(String(m.from.id)),
         url: urlOf(m, String(bot.username)),
         ...(m.from && { authorId: String(m.from.id) }),
+        ...(replies && toBot(m) && { replyTo: String(m.reply_to_message.message_id) }),
         at: new Date(m.date * 1000).toISOString(),
       };
     });

@@ -54,7 +54,13 @@ interface Driven {
   replying: boolean;
   /** Messages that came while it was busy, the oldest first. */
   queue: string[];
+  title: string;
+  /** When the last message was typed in, to notice a turn that ended without its event. */
+  sentAt: number;
 }
+
+/** A chat that has been idle this long after a message from outside is done, also if its end of turn was missed. */
+const SETTLE_MS = 10_000;
 
 /**
  * The window's side of the remote chat: takes what the router dropped in this window's mail, types it into the chat it
@@ -129,8 +135,9 @@ export class RemoteDesk {
     const c = chat.opened ?? chat.open();
     c.title = chat.title;
     this.follow(c, chat);
-    const d = this.driven.get(c) ?? { from, until: 0, said: '', replying: false, queue: [] };
+    const d = this.driven.get(c) ?? { from, until: 0, said: '', replying: false, queue: [], title: chat.title, sentAt: 0 };
     d.from = from;
+    d.title = chat.title;
     d.until = Date.now() + DRIVEN_MS;
     this.driven.set(c, d);
     if (c.busy || c.waitingForAnswer || d.replying) {
@@ -143,6 +150,7 @@ export class RemoteDesk {
   private async send(c: Conversation, d: Driven, text: string): Promise<void> {
     d.said = '';
     d.replying = true;
+    d.sentAt = Date.now();
     try {
       // Not as a command of the agent: a stranger's "/clear" must not reach it, and the user is away from the Mac.
       await c.sendText(text.startsWith('/') ? `From my phone: ${text}` : text);
@@ -161,18 +169,26 @@ export class RemoteDesk {
     });
     c.on('assistantEnd', () => {
       // Its state settles after the event.
-      setTimeout(() => void this.ended(c, chat));
+      setTimeout(() => void this.ended(c));
     });
     c.on('disposed', () => this.driven.delete(c));
   }
 
-  private async ended(c: Conversation, chat: DeskChat): Promise<void> {
+  /**
+   * Every few seconds: a chat that is idle again, a while after a message from outside, has finished, also if its end
+   * of turn never came, as when the turn failed. Otherwise the remote chat would wait for it, and its queue, forever.
+   */
+  tick(now = Date.now()): void {
+    for (const [c, d] of this.driven) if (d.replying && !c.busy && !c.waitingForAnswer && now - d.sentAt > SETTLE_MS) void this.ended(c);
+  }
+
+  private async ended(c: Conversation): Promise<void> {
     const d = this.driven.get(c);
     if (!d) return;
     if (d.replying && !c.busy) {
       d.replying = false;
       const said = d.said.trim() || 'It finished without saying anything.';
-      await this.post(d.from, `[${this.host.project || 'no folder'} · ${chat.title}]\n\n${cut(said)}`);
+      await this.post(d.from, `[${this.host.project || 'no folder'} · ${d.title}]\n\n${cut(said)}`);
     }
     const next = d.queue.shift();
     if (next !== undefined && !c.busy && !c.waitingForAnswer) await this.send(c, d, next);

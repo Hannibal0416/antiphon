@@ -41,6 +41,8 @@ export interface Message {
   url: string;
   /** The messenger's id of the author, so that only the chosen person's messages count where that matters. */
   authorId?: string;
+  /** The bot's message that this replies to, when replies were asked for. */
+  replyTo?: string;
   /** ISO time */
   at: string;
 }
@@ -54,6 +56,8 @@ export interface ReadOptions {
   word: string;
   /** So many of those from before come too. */
   latest?: number;
+  /** Telegram only: replies to the bot's messages come too, with `replyTo`. Otherwise they are left out, as they answer workflows. */
+  replies?: boolean;
 }
 
 /** What a person answered. */

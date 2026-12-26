@@ -571,6 +571,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
       return bot.value;
     },
     pump: async () => (await telegram.api()).pump(),
+    canReach: async (on) => !!(await messengers[on].account()),
     problem: logOf('remote'),
   });
   here.start();

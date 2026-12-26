@@ -421,3 +421,94 @@ test('a chat that is used from the remote chat asks its questions there at once,
   await tick(40);
   assert.deepEqual(result.answers, { Q0: 'Blue' });
 });
+
+// ---- Review fixes
+
+test('review: two routers at once, as when a slow poll outlasted a heartbeat, type each phone message in once', async (t) => {
+  const dir = tmp(t);
+  const windows = [windowOf('antiphon', { chats: [chat('c1', 'Fix the tests')] })];
+  const inbox: Message[] = ['/use 1', 'one', 'two', 'three'].map((text, i) => ({ id: String(i + 1), text, author: 'Kim', authorId: '13', trusted: true, url: '', at: '' }));
+  const sent: string[] = [];
+  let gate!: () => void;
+  const slow = new Promise<void>((r) => (gate = r));
+  const make = (wait: boolean) =>
+    new RemoteRouter(dir, {
+      place: () => PLACE,
+      messenger: async () => ({ read: async () => (wait && (await slow), { messages: inbox }), post: async () => 'x' }),
+      windows: () => windows,
+      send: (_w, l) => void (l.kind === 'say' && sent.push(l.text)),
+      mac: 'M',
+      stillOwner: () => true,
+      problem: () => {},
+    });
+  const a = make(true);
+  const b = make(false);
+  const first = a.tick();
+  await b.tick();
+  gate();
+  await first;
+  assert.deepEqual(sent, ['one', 'two', 'three'], 'the second router finds them done');
+});
+
+test('review: a router that lost its lease while it read stops before the next message', async (t) => {
+  const dir = tmp(t);
+  const windows = [windowOf('antiphon', { chats: [chat('c1', 'Fix the tests')] })];
+  let owner = true;
+  const sent: string[] = [];
+  const r = new RemoteRouter(dir, {
+    place: () => PLACE,
+    messenger: async () => ({ read: async () => ({ messages: ['/use 1', 'one', 'two'].map((text, i) => ({ id: String(i + 1), text, author: 'Kim', authorId: '13', trusted: true, url: '', at: '' })) }), post: async () => ((owner = false), 'x') }),
+    windows: () => windows,
+    send: (_w, l) => void sent.push(l.kind),
+    mac: 'M',
+    stillOwner: () => owner,
+    problem: () => {},
+  });
+  await r.tick();
+  assert.deepEqual(sent, [], 'after /use it was no longer the owner, so the new owner types the rest');
+  assert.deepEqual(r.state().done, ['1']);
+});
+
+test('review: in the remote chat a Telegram reply to the agent’s answer goes to the chat, and a reply to a question does not', async (t) => {
+  const windows = [windowOf('antiphon', { chats: [chat('c1', 'Fix the tests')], asks: [{ on: 'telegram', channel: '13', label: '[antiphon · /fix · 1a2b3c4d]', tag: '1a2b3c4d', ts: '40' }] })];
+  const r = routing(t, windows);
+  await r.write('/use 1');
+  await r.write('and also the docs', { replyTo: '41' });
+  assert.deepEqual(r.sent.map((x) => x.letter.kind), ['say'], 'a reply to its answer');
+  await r.write('Blue', { replyTo: '40' });
+  assert.equal(r.sent.length, 1, 'the reply to the question is for the run that asked');
+  await r.write('who wrote this?', { authorId: undefined });
+  assert.equal(r.sent.length, 1, 'a message whose author is not known is refused');
+});
+
+test('review: Telegram gives replies to the bot to the remote chat only when asked, with what they reply to', async () => {
+  const KIM = { id: 13, first_name: 'Kim', is_bot: false };
+  const CHAT = { id: 13, type: 'private', first_name: 'Kim' };
+  const updates = [{ update_id: 1, message: { message_id: 50, date: 2_000_000_000, from: KIM, chat: CHAT, text: 'more please', reply_to_message: { message_id: 49, from: { id: 123456, is_bot: true } } } }];
+  const get = (async (url: string) => {
+    const method = url.split('/').at(-1)!;
+    const result = method === 'getUpdates' ? updates : method === 'getMe' ? { id: 123456, is_bot: true, username: 'my_bot' } : KIM;
+    return new Response(JSON.stringify({ ok: true, result }));
+  }) as typeof fetch;
+  const { Telegram } = await import('../../src/messengers/telegram');
+  const api = new Telegram('123456:abcdefghij-klmnopqrst_uv', get, 1);
+  assert.equal((await api.read('13', { from: '2020-01-01T00:00:00Z', word: '' })).messages.length, 0, 'the Inbox still leaves them to workflows');
+  const [m] = (await api.read('13', { from: '2020-01-01T00:00:00Z', word: '', replies: true })).messages;
+  assert.deepEqual([m.text, m.replyTo], ['more please', '49']);
+});
+
+test('review: a chat whose end of turn never came is still answered, and what waited goes in', async () => {
+  const s = desk();
+  s.c.sendText = async (text: string) => void (s.c.sent.push(text), (s.c.busy = true));
+  await s.d.receive({ kind: 'say', chat: s.id(), text: 'first', from: FROM });
+  await s.d.receive({ kind: 'say', chat: s.id(), text: 'second', from: FROM });
+  s.c.emit('assistantText', 'Half done.');
+  s.c.busy = false; // the turn failed, and no end of turn came
+  s.d.tick(Date.now() + 1000);
+  await tick(5);
+  assert.deepEqual(s.posts, [], 'not while it may still be settling');
+  s.d.tick(Date.now() + 11_000);
+  await tick(5);
+  assert.deepEqual(s.posts, ['[antiphon · Fix the tests]\n\nHalf done.']);
+  assert.deepEqual(s.c.sent, ['first', 'second'], 'and the next message went in');
+});

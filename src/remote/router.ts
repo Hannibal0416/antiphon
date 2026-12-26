@@ -10,6 +10,8 @@ import { HELP, parseCommand, type Command } from './commands';
 const FIRST_LOOK_MS = 60_000;
 /** So many message ids are remembered as handled, in case a cursor is lost. */
 const MAX_DONE = 200;
+/** The chat that is picked, in a file of its own. */
+const PICK = 'pick.json';
 
 /** A chat in the last list, by its number there. Kept by id, so that a pick survives a new list. */
 interface Listed {
@@ -41,6 +43,8 @@ export interface RouterHost {
   mac: string;
   /** The Telegram bot's name, so that "/sessions@otherbot" is left to that one. */
   bot?(): Promise<string | undefined>;
+  /** Whether this window still holds the router's lease, checked before each message. */
+  stillOwner?(): boolean;
   now?(): number;
   problem(text: string): void;
 }
@@ -70,9 +74,21 @@ export class RemoteRouter {
     }
   }
 
-  /** The chat that is picked now, as `/use` set it. */
+  /** What the router keeps, with the chat that is picked now, as `/use` set it. */
   state(): RouterState {
-    return readJson<RouterState>(this.file()) ?? { done: [], list: [] };
+    const { pick: _p, with: _w, ...rest } = readJson<RouterState>(this.file()) ?? { done: [], list: [] };
+    const picked = readJson<Pick<RouterState, 'pick' | 'with'>>(path.join(this.dir, PICK)) ?? {};
+    return { ...rest, ...(picked.pick && { pick: picked.pick }), ...(picked.with && { with: picked.with }) };
+  }
+
+  /**
+   * The rest of the state, which only the router writes. The pick has a file of its own, as a window that opens a
+   * new chat for /new picks it too, and one write must not undo the other.
+   */
+  private save(state: RouterState, before: Pick<RouterState, 'pick' | 'with'>): void {
+    const { pick, with: w, ...rest } = state;
+    writeJson(this.file(), rest);
+    if (JSON.stringify([pick, w]) !== JSON.stringify([before.pick, before.with])) writeJson(path.join(this.dir, PICK), { ...(pick && { pick }), ...(w && { with: w }) });
   }
 
   private async pass(): Promise<void> {
@@ -83,26 +99,39 @@ export class RemoteRouter {
     // Another chat was chosen: nothing of the old one counts there.
     if (state.place !== key) state = { place: key, done: [], list: [], from: new Date(this.now() - FIRST_LOOK_MS).toISOString() };
     const api = await this.host.messenger(place);
-    const { messages, cursor } = await api.read(place.channel, { from: state.from ?? new Date(this.now() - FIRST_LOOK_MS).toISOString(), cursor: state.cursor, word: '' });
+    // Replies too: in the remote chat, a reply to one of the bot's answers is for the chat, unless it answers a question.
+    const { messages, cursor } = await api.read(place.channel, { from: state.from ?? new Date(this.now() - FIRST_LOOK_MS).toISOString(), cursor: state.cursor, word: '', replies: true });
     const bot = await this.host.bot?.().catch(() => undefined);
     const from: From = { on: place.on, channel: place.channel, person: place.person };
     for (const m of messages) {
+      // Another window may have taken over meanwhile, as a slow messenger can outlast a heartbeat: it handles the rest.
+      if (this.host.stillOwner && !this.host.stillOwner()) return;
+      // Read again for each message: the done list and the pick may have changed in another window.
+      const now = this.state();
+      if (now.place === key) state = now;
       if (state.done.includes(m.id)) continue;
-      state.done = [...state.done, m.id].slice(-MAX_DONE);
-      if (!this.isTheirs(m, place)) continue;
+      state = { ...state, done: [...state.done, m.id].slice(-MAX_DONE) };
+      const before = { pick: state.pick, with: state.with };
       // Saved first: a message is handled at most once, also if posting the answer fails.
-      writeJson(this.file(), { ...state, cursor: state.cursor });
+      this.save(state, before);
+      if (!this.isTheirs(m, place)) continue;
       state = await this.handle(m, state, from, bot, (text) => api.post(place.channel, text));
+      this.save(state, before);
     }
-    writeJson(this.file(), { ...state, ...(cursor && { cursor }) });
+    if (this.host.stillOwner && !this.host.stillOwner()) return;
+    const last = this.state();
+    this.save({ ...(last.place === key ? last : state), ...(cursor && { cursor }) }, last);
   }
 
-  /** Only the chosen person, in writing or in a voice message that was understood. Not an answer to a run, which its window takes. */
+  /**
+   * Only the chosen person, in writing or in a voice message that was understood, and only a message whose author is
+   * known. Not an answer to a run, by its id or as a reply to its question, which the window that asked takes.
+   */
   private isTheirs(m: Message, place: AskPlace): boolean {
-    if (m.app || !m.text.trim() || (m.authorId !== undefined && m.authorId !== place.person)) return false;
-    if (m.authorId === undefined && !m.trusted) return false;
-    const tags = this.host.windows().flatMap((w) => w.asks.flatMap((a) => (a.tag ? [a.tag] : [])));
-    return !tags.some((tag) => taggedBy(m.text, tag));
+    if (m.app || !m.text.trim() || m.authorId !== place.person) return false;
+    const asks = this.host.windows().flatMap((w) => w.asks.filter((a) => a.on === place.on && a.channel === place.channel));
+    if (m.replyTo && asks.some((a) => a.ts === m.replyTo)) return false;
+    return !asks.some((a) => a.tag && taggedBy(m.text, a.tag));
   }
 
   private async handle(m: Message, state: RouterState, from: From, bot: string | undefined, post: (text: string) => Promise<string>): Promise<RouterState> {
@@ -279,7 +308,5 @@ export function listOf(windows: LiveWindow[]): Listed[] {
 
 /** A window picks the chat it just opened for the user, as if they had written /use. */
 export function pickChat(dir: string, pick: Listed): void {
-  const file = path.join(dir, 'state.json');
-  const state = readJson<RouterState>(file);
-  if (state) writeJson(file, { ...state, pick, with: undefined });
+  writeJson(path.join(dir, PICK), { pick });
 }

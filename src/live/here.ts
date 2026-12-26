@@ -8,10 +8,14 @@ import type { AskPlace } from '../workflows/api';
 import { sharedDir } from './files';
 import { BotOwners, OwnerLease } from './lease';
 import { Claims, WindowMail } from './mail';
-import { LiveRegistry, projectName, type LiveAsk, type LiveRun, type LiveSchedule } from './registry';
+import { BEAT_MS, LiveRegistry, projectName, type LiveAsk, type LiveRun, type LiveSchedule } from './registry';
 
 /** How often a window looks at its mail, and the router at the remote chat. */
 const EVERY_MS = 3000;
+/** How often a window checks again that it can reach the remote chat's messenger. */
+const REACH_MS = 60_000;
+/** A problem of one kind is told at most this often. */
+const TELL_EVERY_MS = 10 * 60_000;
 
 export interface HereOptions {
   id: string;
@@ -33,6 +37,8 @@ export interface HereOptions {
   telegram(): Promise<{ id: string; name: string } | undefined>;
   /** The owner of the bot reads it for all windows. */
   pump(): Promise<void>;
+  /** Whether this window can use the messenger: each VS Code install keeps its own sign-in. */
+  canReach(on: MessengerId): Promise<boolean>;
   problem(text: string): void;
 }
 
@@ -48,9 +54,14 @@ export class Here {
   private readonly mail = new WindowMail(sharedDir('live', 'mail'));
   private readonly router: RemoteRouter;
   private readonly routerLease: OwnerLease;
-  private routing = false;
   private timer: NodeJS.Timeout | undefined;
-  private told = '';
+  private leaseTimer: NodeJS.Timeout | undefined;
+  /** A tick that still runs, as a slow messenger can take longer than the next one. */
+  private ticking = false;
+  /** Whether this window may read the remote chat, by its own sign-in to the messenger. Checked now and then. */
+  private reach: { on?: MessengerId; ok: boolean; at: number } = { ok: false, at: 0 };
+  /** When each problem was told last, so a problem that comes and goes is told once in a while, not every few seconds. */
+  private readonly told = new Map<string, number>();
 
   constructor(private readonly o: HereOptions) {
     this.registry = new LiveRegistry(sharedDir('live'), { id: o.id, app: o.app }, () => ({
@@ -83,6 +94,7 @@ export class Here {
       send: (window, letter) => this.mail.send(window, letter),
       mac: macName(),
       bot: async () => (this.remote.read()?.on === 'telegram' ? (await o.telegram())?.name : undefined),
+      stillOwner: () => this.routerLease.isOwner,
       problem: (text) => this.problem(text),
     });
     this.routerLease = new OwnerLease(sharedDir('remote', 'owner'), o.id);
@@ -92,6 +104,16 @@ export class Here {
     this.registry.start();
     this.timer = setInterval(() => void this.tick(), EVERY_MS);
     this.timer.unref?.();
+    // The router's heartbeat has a timer of its own, so that a slow poll of Telegram can't make its lease look old.
+    this.leaseTimer = setInterval(() => this.leaseTick(), BEAT_MS);
+    this.leaseTimer.unref?.();
+  }
+
+  /** Only a window that can reach the remote chat's messenger takes part. One that can't gives the lease back. */
+  private leaseTick(): void {
+    const place = this.remote.read();
+    if (place && this.reach.on === place.on && this.reach.ok) this.routerLease.tick();
+    else if (this.routerLease.isOwner) this.routerLease.release();
   }
 
   /** Questions that wait in the other windows. */
@@ -109,17 +131,22 @@ export class Here {
   }
 
   private async tick(): Promise<void> {
-    for (const letter of this.mail.take(this.o.id)) await this.desk.receive(letter);
-    await this.pump();
-    const place = this.remote.read();
-    // Only a window that may route takes part: one without the remote chat leaves the lease to the others.
-    if (!place || this.routing) return;
-    if (!this.routerLease.tick()) return;
-    this.routing = true;
+    if (this.ticking) return;
+    this.ticking = true;
     try {
-      await this.router.tick();
+      for (const letter of this.mail.take(this.o.id)) await this.desk.receive(letter);
+      this.desk.tick();
+      await this.pump();
+      const place = this.remote.read();
+      if (!place) return;
+      if (this.reach.on !== place.on || Date.now() - this.reach.at > REACH_MS) {
+        this.reach = { on: place.on, ok: await this.o.canReach(place.on).catch(() => false), at: Date.now() };
+        // At once the first time, rather than after the next beat.
+        this.leaseTick();
+      }
+      if (this.routerLease.isOwner) await this.router.tick();
     } finally {
-      this.routing = false;
+      this.ticking = false;
     }
   }
 
@@ -135,15 +162,18 @@ export class Here {
     }
   }
 
-  /** Once for each text, not every few seconds. */
+  /** Once in a while for each kind of problem, also one whose text changes, not every few seconds. */
   private problem(text: string): void {
-    if (text === this.told) return;
-    this.told = text;
+    const kind = text.split(':')[0];
+    const last = this.told.get(kind) ?? 0;
+    if (Date.now() - last < TELL_EVERY_MS) return;
+    this.told.set(kind, Date.now());
     this.o.problem(text);
   }
 
   dispose(): void {
     clearInterval(this.timer);
+    clearInterval(this.leaseTimer);
     this.routerLease.release();
     this.o.owners.dispose();
     this.registry.dispose();

@@ -68,6 +68,7 @@ function window(id: string, project: string, p: ReturnType<typeof phone>, chats:
     runSchedule: async () => '',
     telegram: async () => undefined,
     pump: async () => {},
+    canReach: async () => true,
     problem: (text) => assert.fail(text),
   };
   return new Here(o);
@@ -122,6 +123,7 @@ test('the whole story: from the phone, list the chats of two windows, pick one, 
   const other = reader === one ? two : one;
   reader.dispose();
   const before = p.posts.length;
+  (other as any).leaseTick(); // its own heartbeat timer
   for (let i = 0; i < 2; i++) await (other as any).tick();
   p.write('/sessions');
   await (other as any).tick();
