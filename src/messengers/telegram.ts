@@ -1,4 +1,4 @@
-import { MaybePosted, MAX_TEXT, partsOf, postParts, type Account, type Channel, type Message, type Messenger, type Person, type ReadOptions, type Reply } from './api';
+import { MaybePosted, MAX_TEXT, partsOf, postParts, taggedBy, type Account, type Channel, type Message, type Messenger, type Person, type ReadOptions, type Reply } from './api';
 import type { Clip, Clips } from '../voice/clips';
 import { formWith, hasWord, Spoken } from './spoken';
 import type { TakenUpdates } from './taken';
@@ -139,11 +139,18 @@ export class Telegram implements Messenger {
     return [...new Map(people.map((p) => [p.id, p])).values()].sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  async replyBy(person: string, channel: string, _thread: string, after: string): Promise<Reply | undefined> {
+  async replyBy(person: string, channel: string, _thread: string, after: string, tag?: string): Promise<Reply | undefined> {
     const asked = this.posted.get(after) ?? [after];
-    const theirs = (await this.updates()).map((u) => u.message).find((m) =>
-      m && String(m.chat.id) === channel && String(m.from?.id) === person && !m.from.is_bot && !m.via_bot && !m.sender_chat && asked.includes(String(m.reply_to_message?.message_id)) && (textOf(m) || (m.voice && this.voice)));
-    return theirs && this.wordsOf(theirs);
+    const mine = (await this.updates()).map((u) => u.message).filter((m) => m && String(m.chat.id) === channel && String(m.from?.id) === person && !m.from.is_bot && !m.via_bot && !m.sender_chat);
+    const theirs = mine.find((m) => asked.includes(String(m.reply_to_message?.message_id)) && (textOf(m) || (m.voice && this.voice)));
+    if (theirs) return this.wordsOf(theirs);
+    if (!tag) return undefined;
+    // Message ids of a chat only grow, so a later one is new. One that replies to something else belongs there.
+    for (const m of mine) {
+      const found = m.message_id > Number(after) && !m.reply_to_message && taggedBy(textOf(m), tag);
+      if (found) return { text: found.text.slice(0, MAX_TEXT), tagged: found.tagged };
+    }
+    return undefined;
   }
 
   /**

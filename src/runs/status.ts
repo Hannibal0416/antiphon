@@ -4,6 +4,20 @@ import type { ListedRun, RunState } from './api';
 /** Of a run's id, as an assistant reads and writes it. */
 export const shortId = (id: string): string => id.slice(0, 8);
 
+const MAX_LABEL_TITLE = 60;
+
+/**
+ * The first line of what a run posts in a messenger, such as "[antiphon · /fix-bug: Fix the login · 1a2b3c4d]".
+ * Several runs, of several projects, can ask in one chat, so each message says whose it is, also when it is not the first.
+ * The id is what the user writes to answer without replying.
+ */
+export function labelOf(workflow: string, run?: { id: string; title?: string; folder?: string }): string {
+  const title = run?.title?.replace(/\s+/g, ' ').trim() ?? '';
+  const short = title.length > MAX_LABEL_TITLE ? `${title.slice(0, MAX_LABEL_TITLE)}…` : title;
+  const project = run?.folder?.split(/[\\/]/).filter(Boolean).at(-1);
+  return `[${[project, `${workflow}${short ? `: ${short}` : ''}`, run && shortId(run.id)].filter(Boolean).join(' · ')}]`;
+}
+
 const OPEN = 20;
 const ENDED = 10;
 const OLDER = 30;

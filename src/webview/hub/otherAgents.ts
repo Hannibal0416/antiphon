@@ -46,8 +46,11 @@ export const byHint = (by: AgentId): string =>
 /** Such as "Copilot · gpt-6-luna". */
 export const nameOf = (by: AgentId, model: string): string => [HELPER_AGENTS[by], model].filter(Boolean).join(' · ');
 
-/** Fills the lists with the models and efforts of an agent; `file` is the model that the sub-agent's file names. That takes a moment the first time; what is chosen stays. */
-export function fillModels(by: AgentId, model: HTMLSelectElement, effort: HTMLSelectElement, chosen: { model: string; effort: string }, file?: string): void {
+/**
+ * Fills the lists with the models and efforts of an agent; `file` is the model that the sub-agent's file names. That takes a moment the first time; what is chosen stays.
+ * `first`: what choosing no model means there, when it is not the agent's usual model.
+ */
+export function fillModels(by: AgentId, model: HTMLSelectElement, effort: HTMLSelectElement, chosen: { model: string; effort: string }, file?: string, first?: string): void {
   const draw = (models: AgentModel[] | undefined, note?: string) => {
     // Something may have been chosen while the list was on its way.
     const now = models || note ? { model: model.value, effort: effort.value } : chosen;
@@ -55,7 +58,7 @@ export function fillModels(by: AgentId, model: HTMLSelectElement, effort: HTMLSe
     const efforts = [...new Set([...(models ?? []).flatMap((m) => m.efforts), ...(now.effort ? [now.effort] : [])])];
     const usual = models?.find((m) => !m.value)?.resolved;
     const name = usual && (all.find((m) => m.value === usual)?.label ?? usual);
-    model.replaceChildren(new Option(file ? `As in its file (${file})` : name ? `Its usual model: ${name}` : 'Its usual model', ''), ...all.map((m) => new Option(m.label, m.value)));
+    model.replaceChildren(new Option(first ?? (file ? `As in its file (${file})` : name ? `Its usual model: ${name}` : 'Its usual model'), ''), ...all.map((m) => new Option(m.label, m.value)));
     if (now.model && !all.some((m) => m.value === now.model)) model.append(new Option(now.model, now.model));
     if (note) {
       const o = new Option(note, 'note');

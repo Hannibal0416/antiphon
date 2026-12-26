@@ -1,8 +1,9 @@
 import { normalize, parseReply, speakableQuestion, type AskView } from '../agents/common/asks';
 import type { Conversation } from '../conversation';
-import { MaybePosted, MESSENGERS, type Messenger, type MessengerId, type Reply } from '../messengers/api';
+import { MaybePosted, MESSENGERS, MIN_TAG, type Messenger, type MessengerId, type Reply } from '../messengers/api';
 import { errMessage } from '../util';
 import type { AskPlace } from '../workflows/api';
+import { labelOf, shortId } from './status';
 
 /** Whoever sits at the Mac answers there, and nothing is posted. */
 const AFTER_MS = 60_000;
@@ -41,6 +42,8 @@ interface Open {
   closed?: boolean;
   /** The reply there is the answer. */
   byReply?: boolean;
+  /** The short id of the run that asks; a message that begins with it answers too. */
+  tag?: string;
 }
 
 /**
@@ -53,7 +56,7 @@ export class AskOutside {
   constructor(private readonly host: Host) {}
 
   follow(c: Conversation): void {
-    const f = new Follower(c, this.host);
+    const f = new Follower(c, this.host, (word, me) => [...this.followed].some((o) => o !== me && o.waitsFor(word)));
     this.followed.add(f);
     c.on('disposed', () => {
       f.dispose();
@@ -82,7 +85,12 @@ class Follower {
   private told = '';
   private gone = false;
 
-  constructor(private readonly c: Conversation, private readonly host: Host) {
+  constructor(
+    private readonly c: Conversation,
+    private readonly host: Host,
+    /** Another run of this window waits for an answer, and its id begins with these letters too. */
+    private readonly shared: (word: string, me: Follower) => boolean,
+  ) {
     c.on('assistantText', (text: string) => {
       if (this.anew && text.trim()) {
         this.said = '';
@@ -114,6 +122,11 @@ class Follower {
     this.close();
   }
 
+  /** It waits in a messenger for an answer, by a run whose id begins with these letters. */
+  waitsFor(word: string): boolean {
+    return !!this.open?.ts && !this.open.closed && !!this.open.tag?.startsWith(word);
+  }
+
   private get waits() {
     return this.host.waits ?? { after: AFTER_MS, settled: SETTLED_MS, every: 0 };
   }
@@ -125,7 +138,8 @@ class Follower {
   private begin(ask: AskView | undefined): void {
     const place = this.c.workflowName && this.host.place(this.c.workflowName);
     if (!place || this.gone) return;
-    const open: Open = { ask, place };
+    const { run } = this.c;
+    const open: Open = { ask, place, ...(run && { tag: shortId(run.id) }) };
     this.open = open;
     open.timer = setTimeout(() => void this.put(open), this.isThere ? 0 : this.waits.after);
   }
@@ -156,11 +170,13 @@ class Follower {
     open.heard = undefined;
     const isFirst = !this.thread;
     const title = `${this.c.workflowName}${run?.title ? `: ${run.title}` : ''}`;
+    // Every question says whose it is: other runs may ask in the same chat meanwhile. Only the first one says it aloud.
+    const label = labelOf(this.c.workflowName ?? '', run);
     // What is asked for could hold a key or a path, and the whole channel would see it.
-    const text = ask?.kind === 'permission' ? 'It needs your permission for something. Allow or deny it in VS Code.' : questionText(ask, this.said, place.on);
+    const text = ask?.kind === 'permission' ? 'It needs your permission for something. Allow or deny it in VS Code.' : questionText(ask, this.said, place.on, open.tag);
     const spoken = ask?.kind === 'permission' ? text : aloudText(ask, this.said);
     // The Mac may be offline for a moment.
-    if (!(await this.post(open, isFirst ? `${title}\n\n${text}` : text, isFirst ? `${title.replace(/^\//, '')}.\n${spoken}` : spoken, () => void this.put(open)))) return;
+    if (!(await this.post(open, `${label}\n\n${text}`, isFirst ? `${title.replace(/^\//, '')}.\n${spoken}` : spoken, () => void this.put(open)))) return;
     if (ask?.kind !== 'permission') this.lookLater(open);
   }
 
@@ -196,7 +212,7 @@ class Follower {
     if (!this.isWanted(open)) return this.open === open ? this.close() : undefined;
     let reply: Reply | undefined;
     try {
-      reply = await (await this.host.messenger(open.place.on)).replyBy(open.place.person, open.place.channel, this.thread!.ts, open.ts!);
+      reply = await (await this.host.messenger(open.place.on)).replyBy(open.place.person, open.place.channel, this.thread!.ts, open.ts!, open.tag);
       this.told = '';
     } catch (err) {
       this.problem(open.place.on, err);
@@ -204,6 +220,8 @@ class Follower {
     if (open.closed) return;
     // Also not if it was switched off meanwhile.
     if (!reply || !this.isWanted(open)) return this.lookLater(open);
+    // A guess must not decide for another run. Asking again also makes only what is written after it count.
+    if (reply.tagged && this.shared(reply.tagged, this)) return this.ambiguous(open, reply.tagged);
     const { ask, heard } = open;
     const said = normalize(reply.text);
     // With the options left and right, "right" is another answer. A plain yes or no was asked for.
@@ -212,7 +230,7 @@ class Follower {
       if (CONFIRMS.has(said)) return this.take(open, heard);
       if (DENIES.has(said)) return this.put(open);
     }
-    if (!reply.spoken) return this.take(open, reply.text);
+    if (!reply.spoken) return this.take(open, reply.text, !!reply.tagged);
     if (reply.problem) this.problem(open.place.on, reply.problem);
     // The question again needs no yes.
     if (reply.text && ask?.kind === 'question' && parseReply(reply.text, ask).type === 'repeat') return this.put(open);
@@ -233,15 +251,24 @@ class Follower {
     this.lookLater(open);
   }
 
-  private async take(open: Open, reply: string): Promise<void> {
+  /** Both runs ask the user to write more of the id, which only one of them has. */
+  private async ambiguous(open: Open, word: string): Promise<void> {
+    const text = `“${word}” is the start of more than one run that waits for you. Write more of its id, such as ${open.tag}, or reply to the question.`;
+    if (!(await this.post(open, text, text, () => void this.look(open)))) return;
+    this.lookLater(open);
+  }
+
+  /** `tagged`: it came by the run's id, not as a reply, so the note says which run took it. */
+  private async take(open: Open, reply: string, tagged = false): Promise<void> {
     const { ask } = open;
+    const got = tagged ? `Got it for ${this.c.workflowName}${this.c.run?.title ? `: ${this.c.run.title}` : ''}` : 'Got it';
     if (ask?.kind === 'question') {
       const r = parseReply(reply, ask);
       if (r.type === 'repeat') return this.put(open);
-      this.answered(open, r.type === 'skip' ? 'Skipped.' : `Got it: ${r.text}`);
+      this.answered(open, r.type === 'skip' ? (tagged ? `${got}: skipped.` : 'Skipped.') : `${got}: ${r.text}`);
       return this.c.answerQuestion(ask.id, r.type === 'skip' ? undefined : r.text);
     }
-    this.answered(open, 'Got it. It goes on.');
+    this.answered(open, `${got}. It goes on.`);
     // Not as a command: from here, only the work goes on.
     await this.c.sendText(reply.startsWith('/') ? `My answer: ${reply}` : reply).catch((err: unknown) => this.problem(open.place.on, err));
   }
@@ -267,7 +294,8 @@ class Follower {
   }
 }
 
-function questionText(ask: Extract<AskView, { kind: 'question' }> | undefined, said: string, on: MessengerId): string {
+/** `tag`: the run's short id, with which an answer needs no reply. */
+function questionText(ask: Extract<AskView, { kind: 'question' }> | undefined, said: string, on: MessengerId, tag?: string): string {
   const before = said.trim();
   // Nothing was said since, such as when the question comes again.
   const parts = [before.length > MAX_SAID ? `…${before.slice(-MAX_SAID)}` : before || (ask ? '' : 'It waits for your answer.')];
@@ -276,7 +304,8 @@ function questionText(ask: Extract<AskView, { kind: 'question' }> | undefined, s
     parts.push([`**${ask.question.replace(/\s+/g, ' ').trim()}**${of}`, ...ask.options.map((o, i) => `${i + 1}. ${o.label}${o.description ? `: ${o.description}` : ''}`)].join('\n'));
   }
   const how = ask?.options.length ? `with ${ask.multiSelect ? 'one or more numbers, such as 1, 3,' : 'a number'} or in your own words` : 'in your own words';
-  return [...parts, `${on === 'telegram' ? 'Reply to this message' : 'Reply in this thread'} ${how}.`].filter(Boolean).join('\n\n');
+  const or = tag && /^[0-9a-f]+$/.test(tag) && tag.length >= MIN_TAG ? ` Or write a new message that starts with ${tag.slice(0, MIN_TAG)}, such as “${tag.slice(0, MIN_TAG)} ${ask?.options.length ? '1' : 'yes'}”.` : '';
+  return [...parts, `${on === 'telegram' ? 'Reply to this message' : 'Reply in this thread'} ${how}.${or}`].filter(Boolean).join('\n\n');
 }
 
 /** The same for the ear: the end of what was said, from the start of a sentence, and the question. */

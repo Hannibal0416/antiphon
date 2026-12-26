@@ -1,3 +1,4 @@
+import { loadSignedIn } from './otherAgents';
 import { attempt, goTo, type Page } from './page';
 import { Runs } from './workflows/runs';
 
@@ -20,6 +21,8 @@ export const runsPage: Page = {
       });
     }
     void load();
+    // The models that a run can be resumed with are only listed for agents that are signed in.
+    void loadSignedIn().then(() => runs.draw(), () => {});
   },
   shown: () => runs.draw(),
   left: () => runs.picture.close(),

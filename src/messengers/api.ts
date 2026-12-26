@@ -61,6 +61,23 @@ export interface Reply {
   spoken?: boolean;
   /** Why that could not be understood. The text is empty then. */
   problem?: string;
+  /** It was not a reply but a message that began with this start of the run's id, which is not part of `text`. */
+  tagged?: string;
+}
+
+/** Fewer letters of a run's id could fit several runs that wait in the same chat. */
+export const MIN_TAG = 4;
+
+/**
+ * A message that begins with the start of a run's id, such as "1a2b yes", is an answer to that run without being a reply.
+ * Returns the letters that were written and the answer after them, or nothing if it doesn't begin with the id.
+ * Only written words count: a voice message could hear the wrong letters.
+ */
+export function taggedBy(text: string, tag: string): { tagged: string; text: string } | undefined {
+  const m = /^\s*\[?#?([0-9a-f]+)\]?(?:[\s:,.;\-–—]+|$)([\s\S]*)$/i.exec(text);
+  if (!m || m[1].length < MIN_TAG || !tag.toLowerCase().startsWith(m[1].toLowerCase())) return undefined;
+  const rest = m[2].trim();
+  return rest ? { tagged: m[1].toLowerCase(), text: rest } : undefined;
 }
 
 /** What Antiphon needs of a messenger. Everything else that one can do stays in its own class. */
@@ -78,8 +95,13 @@ export interface Messenger {
   members(channel: string): Promise<Person[]>;
   /** Posts a text with Markdown, and says which message it is. That also names its thread. `to` is notified, and nobody else. `aloud` is what a voice message with it says. */
   post(channel: string, text: string, o?: { thread?: string; to?: string; aloud?: string }): Promise<string>;
-  /** What this person wrote first in the thread after a message. Nothing that an app wrote for them. */
-  replyBy(person: string, channel: string, thread: string, after: string): Promise<Reply | undefined>;
+  /**
+   * What this person wrote first in the thread after a message. Nothing that an app wrote for them.
+   * `tag`: the short id of the run that asks. Then a message of theirs in the channel itself, after that message and
+   * not in any thread, also counts if it begins with the start of it (see `taggedBy`), so that they need not find the
+   * question to reply to. A reply in the thread comes first.
+   */
+  replyBy(person: string, channel: string, thread: string, after: string, tag?: string): Promise<Reply | undefined>;
 }
 
 /** It may have been posted, so it must not be tried again by itself. */

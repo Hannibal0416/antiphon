@@ -4,10 +4,13 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import type { Failure, ListedRun, Run } from './api';
 import { normalize } from '../agents/common/asks';
-import { MaybePosted, MESSENGERS, type Messenger, type MessengerId, type Reply } from '../messengers/api';
+import { MaybePosted, MESSENGERS, MIN_TAG, type Messenger, type MessengerId, type Reply } from '../messengers/api';
 import { errMessage } from '../util';
 import type { AskPlace } from '../workflows/api';
+import { HELPER_AGENTS } from '../agents/common/abilities';
 import { CONFIRMS, DENIES } from './askOutside';
+import { continueWith } from './models';
+import { labelOf, shortId } from './status';
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * 60_000;
@@ -36,6 +39,7 @@ const BUSY = 'The chat is busy. It goes on as soon as the chat is free.';
 const NOT_CONTINUED = 'It could not be continued. Open Runs in VS Code.';
 const NO_ANSWER = 'No answer, so it stays stopped. Resume it under Runs in VS Code.';
 const CONTINUING = 'Continuing. It goes on in VS Code.';
+const continuingWith = (label: string) => `Continuing with ${label}. It goes on in VS Code.`;
 const STAYS = 'OK, it stays stopped. You can resume it under Runs in VS Code.';
 const ASK_AGAIN = 'Reply yes to continue it, or no to leave it.';
 const NOT_HEARD = 'I could not understand that. Say it again, or write it.';
@@ -60,6 +64,15 @@ export interface Notice {
   heard?: string;
   /** The answer that was yes, and how it came. */
   yes?: 'reply' | 'button';
+  /** That yes asked for another model of the same agent: its value, and its name to tell. */
+  model?: { value: string; label: string };
+  /**
+   * Before a limit resets, or for one with no reset time, the user can already continue with another model.
+   * Replies to the failure count after this message; missing = after the failure itself.
+   */
+  early?: string;
+  /** A post before the reset may have arrived without its id known, so nothing more is read before the reset. */
+  deaf?: boolean;
   /** Nothing more is asked or done for it. */
   over?: boolean;
   /** The `limitUntil` of the last wait that was posted (ms). */
@@ -105,7 +118,10 @@ export class FailureNotices {
       place(workflow: string): AskPlace | undefined;
       messenger(id: MessengerId): Promise<Pick<Messenger, 'post' | 'replyBy'>>;
       ask(text: string): Promise<boolean | undefined>;
-      resume(id: string): Promise<void>;
+      /** `model`: another model of the run's agent, for this run only. */
+      resume(id: string, model?: string): Promise<void>;
+      /** The model of the run's agent that the user named, and the names of those it has. Without this, no model can be named. */
+      model?(run: Run, word: string): Promise<{ found?: { value: string; label: string }; known: string[] }>;
       tell(text: string): void;
       problem(text: string): void;
       now?(): number;
@@ -192,8 +208,8 @@ export class FailureNotices {
     if (run.state === 'failed' && run.failure && run.ended !== undefined) {
       const { failure, ended } = run;
       if (notice.ended !== ended || !notice.told) return true;
-      // Only a question is left for a told failure, and only for a limit with a reset time that is not over.
-      return !notice.over && failure.kind === 'limit' && failure.resetsAt !== undefined;
+      // Only answers are left for a told failure, and only for a limit: another model now, or a yes after the reset.
+      return !notice.over && failure.kind === 'limit';
     }
     if (notice.asked !== undefined && !notice.over && notice.ended !== undefined) return true;
     return run.live === 'here' && run.limitUntil !== undefined && run.limitUntil > this.now() && run.limitUntil > (notice.waited ?? 0);
@@ -230,10 +246,11 @@ export class FailureNotices {
    * A yes that could not be used yet is kept, and tried again on each tick for a day.
    */
   private async question(run: ListedRun, failure: Failure, ended: number): Promise<void> {
-    if (failure.kind !== 'limit' || failure.resetsAt === undefined) return;
+    if (failure.kind !== 'limit') return;
+    if (failure.resetsAt === undefined || this.now() < failure.resetsAt + MINUTE_MS) return this.early(run, failure, ended);
     const { id } = run;
     const now = this.now();
-    if (now < failure.resetsAt + MINUTE_MS || !this.take(id)) return;
+    if (!this.take(id)) return;
     if (!this.fresh(id, (r) => r.state === 'failed' && r.ended === ended)) return;
     let notice = this.read(id);
     if (notice.ended !== ended || notice.over) return;
@@ -243,7 +260,7 @@ export class FailureNotices {
       if (notice.yes) return this.yesOver(run, place, notice, notice.yes, NOT_CONTINUED);
       return this.note(run, place, notice, NO_ANSWER);
     }
-    if (notice.yes) return this.decide(run, notice, true, notice.yes, place);
+    if (notice.yes) return this.decide(run, notice, true, notice.yes, place, notice.model);
     const key = `${id}\n${ended}`;
     if (!this.asking.has(key)) {
       this.asking.add(key);
@@ -266,54 +283,93 @@ export class FailureNotices {
   }
 
   /**
+   * Before the limit resets, nothing is asked, but the failure says that another model can take over now. A yes that
+   * waits for a busy chat is tried on each tick. A limit without a reset time is listened to for a day.
+   */
+  private async early(run: ListedRun, failure: Failure, ended: number): Promise<void> {
+    const { id } = run;
+    if (!this.take(id) || !this.fresh(id, (r) => r.state === 'failed' && r.ended === ended)) return;
+    const notice = this.read(id);
+    if (notice.ended !== ended || notice.over || !notice.told) return;
+    const place = this.host.place(run.workflow);
+    if (notice.yes) return this.decide(run, notice, true, notice.yes, place, notice.model);
+    if (failure.resetsAt === undefined && this.now() - ended >= DAY_MS) return this.write(id, { ...notice, over: true });
+    return this.hear(run, place, true);
+  }
+
+  /**
    * Reads what was written after the question in its thread, and acts on the first reply that is new.
    * A post that fails is not counted: the same reply is read again, and answered, on a later tick.
+   * `early`: before the reset, where only another model can be chosen, and the replies to the failure count.
    */
-  private async hear(run: ListedRun, place: AskPlace | undefined): Promise<void> {
+  private async hear(run: ListedRun, place: AskPlace | undefined, early = false): Promise<void> {
     const { id } = run;
     const notice = this.read(id);
-    if (!place || notice.yes !== undefined || notice.over || notice.silent || notice.after === undefined || notice.thread === undefined) return;
+    const after = early ? (notice.early ?? notice.thread) : notice.after;
+    if (!place || notice.yes !== undefined || notice.over || (early ? notice.deaf : notice.silent) || after === undefined || notice.thread === undefined) return;
     if (!notice.place || !samePlace(place, notice.place)) return;
     const now = this.now();
     const last = this.looked.get(id);
-    const fast = now - (notice.asked ?? now) < FAST_LOOK_MS;
+    const fast = now - ((early ? notice.ended : notice.asked) ?? now) < FAST_LOOK_MS;
     if ((!fast && last !== undefined && now - last < SLOW_LOOK_MS) || (this.retryAt.get(id) ?? 0) > now) return;
     this.looked.set(id, now);
     let reply: Reply | undefined;
     try {
-      reply = await (await this.host.messenger(place.on)).replyBy(place.person, place.channel, notice.thread, notice.after);
+      reply = await (await this.host.messenger(place.on)).replyBy(place.person, place.channel, notice.thread, after, shortId(id));
     } catch (err) {
       this.problem(run, place.on, err);
       return;
     }
     // Read again, as the notice may have been answered while the reply was asked for.
     const current = this.read(id);
-    if (!reply || current.yes !== undefined || current.over || current.after !== notice.after) return;
+    const stillAfter = early ? (current.early ?? current.thread) : current.after;
+    if (!reply || current.yes !== undefined || current.over || stillAfter !== after) return;
     // The run and the channel are read again too: a resume in VS Code or a changed channel makes the reply stale.
     // Then nothing is posted or resumed from it; the next tick tells the thread, or asks the new channel.
     const nowPlace = this.host.place(run.workflow);
     if (this.gone || !this.mine.has(id) || !nowPlace || !samePlace(nowPlace, notice.place) || !this.fresh(id, (r) => r.state === 'failed' && r.ended === current.ended)) return;
     const said = normalize(reply.text);
-    if (current.heard !== undefined && CONFIRMS.has(said)) return this.decide(run, current, true, 'reply', nowPlace);
-    if (current.heard !== undefined && DENIES.has(said)) return this.replyPost(run, nowPlace, current, questionOf(run, nowPlace), { heard: undefined });
-    if (reply.spoken && reply.text) return this.replyPost(run, nowPlace, current, heard(reply.text), { heard: reply.text });
-    if (reply.spoken) {
+    const again = early ? earlyHint(run) : ASK_AGAIN;
+    if (current.heard !== undefined && CONFIRMS.has(said)) return this.choose(run, current, current.heard, nowPlace, early, true);
+    if (current.heard !== undefined && DENIES.has(said)) return this.replyPost(run, nowPlace, current, early ? again : questionOf(run, nowPlace), { heard: undefined }, early);
+    // Before the reset only a model is an answer, so what was heard is only confirmed if it names one.
+    if (reply.spoken && reply.text && (!early || continueWith(reply.text) !== undefined)) return this.replyPost(run, nowPlace, current, heard(reply.text), { heard: reply.text }, early);
+    if (reply.spoken && !reply.text) {
       if (reply.problem) this.report(run, reply.problem);
-      return this.replyPost(run, nowPlace, current, NOT_HEARD, { heard: undefined });
+      return this.replyPost(run, nowPlace, current, NOT_HEARD, { heard: undefined }, early);
     }
-    if (CONFIRMS.has(said)) return this.decide(run, current, true, 'reply', nowPlace);
-    if (DENIES.has(said)) return this.decide(run, current, false, 'reply', nowPlace);
-    return this.replyPost(run, nowPlace, current, ASK_AGAIN, { heard: undefined });
+    return this.choose(run, current, reply.text, nowPlace, early, false);
+  }
+
+  /**
+   * Acts on what the user answered: another model, or after the reset a yes or a no. Anything else is asked again.
+   * `confirmed`: they said yes to what was heard of a voice message, which counts as a yes after the reset.
+   */
+  private async choose(run: ListedRun, notice: Notice, text: string, place: AskPlace, early: boolean, confirmed: boolean): Promise<void> {
+    const word = continueWith(text);
+    if (word !== undefined) {
+      const named = this.host.model ? await this.host.model(run, word).catch((err: unknown) => (this.report(run, errMessage(err)), undefined)) : { known: [] };
+      if (!named) return;
+      if (!named.found) return this.replyPost(run, place, notice, unknownModel(run, word, named.known), { heard: undefined }, early);
+      // The notice may have changed while the models were read.
+      const current = this.read(run.id);
+      if (current.yes !== undefined || current.over) return;
+      return this.decide(run, current, true, 'reply', place, named.found);
+    }
+    const said = normalize(text);
+    if (confirmed || (!early && CONFIRMS.has(said))) return early ? this.replyPost(run, place, notice, earlyHint(run), { heard: undefined }, early) : this.decide(run, notice, true, 'reply', place);
+    if (DENIES.has(said)) return this.decide(run, notice, false, 'reply', place);
+    return this.replyPost(run, place, notice, early ? earlyHint(run) : ASK_AGAIN, { heard: undefined }, early);
   }
 
   /** Posts an answer to a reply in the thread. The reply counts as read only once the post is out, so a failed post is tried again. */
-  private async replyPost(run: ListedRun, place: AskPlace, notice: Notice, text: string, patch: Notice): Promise<void> {
+  private async replyPost(run: ListedRun, place: AskPlace, notice: Notice, text: string, patch: Notice, early = false): Promise<void> {
     const sent = await this.send(run, place, text, notice.thread);
     if (!sent) return;
     const next: Notice = { ...notice, ...patch };
     // A post that may have arrived has no id, so the replies are not read again: they may be answered twice.
-    if (sent.ts === undefined) next.silent = true;
-    else next.after = sent.ts;
+    if (sent.ts === undefined) next[early ? 'deaf' : 'silent'] = true;
+    else next[early ? 'early' : 'after'] = sent.ts;
     this.write(run.id, next);
   }
 
@@ -325,7 +381,7 @@ export class FailureNotices {
     const moved = notice.place !== undefined && !samePlace(notice.place, place);
     if (!moved && (notice.after !== undefined || notice.silent)) return;
     const inThread = !moved && notice.thread !== undefined;
-    const text = inThread ? questionOf(run, place) : `${titleOf(run)}\n\n${questionOf(run, place)}`;
+    const text = inThread ? questionOf(run, place) : `${labelOf(run.workflow, run)}\n\n${questionOf(run, place)}`;
     const sent = await this.send(run, place, text, inThread ? notice.thread : undefined);
     if (!sent) return;
     const next: Notice = { ...notice, place, thread: inThread ? notice.thread : sent.ts, after: sent.ts };
@@ -353,8 +409,9 @@ export class FailureNotices {
    * The run is set over before it is resumed, so that a second answer does nothing.
    * A yes that was kept is not noted again when it is resumed, except for a button, which is told in the thread.
    * `place` is the channel of the workflow now, which the caller has checked is the one the question went to.
+   * `model`: the yes asked for another model of the same agent. It is kept with a yes that waits.
    */
-  private async decide(run: ListedRun, notice: Notice, yes: boolean, by: 'reply' | 'button', place: AskPlace | undefined): Promise<void> {
+  private async decide(run: ListedRun, notice: Notice, yes: boolean, by: 'reply' | 'button', place: AskPlace | undefined, model?: Notice['model']): Promise<void> {
     const { id } = run;
     // The run is looked up anew, as it may have failed anew or been resumed since the caller read it.
     if (notice.over || notice.ended !== run.ended || !this.fresh(id, (r) => r.state === 'failed' && r.ended === run.ended)) return;
@@ -366,19 +423,19 @@ export class FailureNotices {
     if ((!run.background || this.host.isInChat(id)) && this.host.chatBusy(run)) {
       // Said once: the yes is only kept after that.
       if (notice.yes === undefined) await this.yesNote(run, place, notice, BUSY, by);
-      this.write(id, { ...notice, yes: by });
+      this.write(id, { ...notice, yes: by, ...(model && { model }) });
       return;
     }
     const kept = notice.yes !== undefined;
-    this.write(id, { ...notice, over: true, yes: by });
+    this.write(id, { ...notice, over: true, yes: by, ...(model && { model }) });
     try {
-      await this.host.resume(id);
+      await this.host.resume(id, model?.value);
     } catch (err) {
       this.host.problem(`${run.workflow}: ${errMessage(err)}`);
       return this.yesOver(run, place, notice, by, NOT_CONTINUED);
     }
     if (by === 'button') return this.note(run, place, notice, DEALT);
-    if (!kept) return this.note(run, place, notice, CONTINUING);
+    if (!kept) return this.note(run, place, notice, model ? continuingWith(model.label) : CONTINUING);
   }
 
   /** A wait is posted once for each reset time, and only while it is still on. */
@@ -458,7 +515,7 @@ export class FailureNotices {
   private async send(run: { id: string; workflow?: string }, place: AskPlace, text: string, thread?: string): Promise<{ ts?: string } | undefined> {
     try {
       const post = await this.host.messenger(place.on);
-      const ts = await post.post(place.channel, text, { thread, to: place.person, ...(place.aloud && { aloud: aloudOf(text) }) });
+      const ts = await post.post(place.channel, text, { thread, to: place.person, ...(place.aloud && { aloud: aloudOf(text, run.workflow) }) });
       return { ts };
     } catch (err) {
       this.problem(run, place.on, err);
@@ -577,18 +634,45 @@ function failureText(run: Run, failure: Failure): string {
     failure.kind === 'limit' && failure.resetsAt
       ? `It resets on ${when(failure.resetsAt)}. I will ask you then whether to continue.`
       : 'Open Runs in VS Code to read more and to resume it.';
-  return `${titleOf(run)}\n\n${REASONS[failure.kind]}\n\n${ending}`;
+  // Most limits are of one model, so another one of the same agent can go on with the same conversation at once.
+  const now = failure.kind === 'limit' ? `\n\n${withAnother(run)}` : '';
+  return `${labelOf(run.workflow, run)}\n\n${REASONS[failure.kind]}\n\n${ending}${now}`;
 }
 
 function waitText(run: Run, until: number): string {
-  return `${titleOf(run)}\n\nThe token limit is reached (429). It waits, and goes on by itself on ${when(until)}.`;
+  return `${labelOf(run.workflow, run)}\n\nThe token limit is reached (429). It waits, and goes on by itself on ${when(until)}.`;
+}
+
+/** How to continue now with another model, which only the agent that leads it may be: another one would get the project. */
+function withAnother(run: Run): string {
+  const agent = HELPER_AGENTS[run.agent] ?? run.agent;
+  return `To continue now with another ${agent} model, reply “continue with” and its name${run.agent === 'claude' ? ', such as “continue with sonnet”' : ''}.${byId(run, 'that')}`;
+}
+
+function earlyHint(run: Run): string {
+  return `The limit has not reset yet. ${withAnother(run)}`;
+}
+
+function unknownModel(run: Run, word: string, known: string[]): string {
+  const agent = HELPER_AGENTS[run.agent] ?? run.agent;
+  const list = known.length ? ` It has ${known.join(', ')}.` : '';
+  return `I don't know “${word}” as a model of ${agent}, or it fits more than one.${list} Reply “continue with” and one of them.`;
 }
 
 /** Telegram has no threads, so its question is a reply to the message itself. */
 function questionOf(run: Run, place: AskPlace): string {
   const reply = place.on === 'telegram' ? 'Reply to this message' : 'Reply in this thread';
-  return `The token limit should have reset by now. Do you want to continue ${titleOf(run)}?\n\n${reply} with yes or no.`;
+  return `The token limit should have reset by now. Do you want to continue ${titleOf(run)}?\n\n${reply} with yes or no, or with “continue with” and another model.${byId(run, 'your answer')}`;
 }
 
-/** A voice message says the text without the slash, and a full stop ends its first line. */
-const aloudOf = (text: string): string => text.replace(/^\//, '').replace('\n', '.\n');
+/** The start of the run's id answers without a reply. A shorter one would not be taken, so it isn't offered. */
+function byId(run: Run, what: string): string {
+  const tag = shortId(run.id);
+  return /^[0-9a-f]+$/.test(tag) && tag.length >= MIN_TAG ? ` Or write a new message that starts with ${tag.slice(0, MIN_TAG)} and ${what}.` : '';
+}
+
+/** A voice message says the workflow and title in place of the label, without the slash, and a full stop ends that line. */
+const aloudOf = (text: string, workflow?: string): string => {
+  const said = workflow ? text.replace(/^\[[^\]\n]*\]/, (label) => label.slice(1, -1).split(' · ').find((p) => p.startsWith(workflow)) ?? '') : text;
+  return said.replace(/^\//, '').replace('\n', '.\n');
+};

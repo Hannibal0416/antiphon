@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import type { HubContext } from '../../src/hub/context';
-import { MaybePosted, partsOf } from '../../src/messengers/api';
+import { MaybePosted, partsOf, taggedBy } from '../../src/messengers/api';
 import { Discord, inviteUrl } from '../../src/messengers/discord';
 import { DiscordSignIn } from '../../src/messengers/discordSignIn';
 import { messengersHandlers } from '../../src/messengers/handlers';
@@ -612,4 +612,48 @@ test('Slack: a voice message is understood once, and the token goes only to Slac
   }
   assert.ok(!w.asked.some((a) => a.to.includes('example.com')));
   assert.equal(await new Slack('xoxb-1', w.get).replyBy('U1', 'C1', '1.1', '1.1'), undefined);
+});
+
+test('a message that begins with the start of a run’s id is an answer to that run, in any messenger', async () => {
+  const ID = '1a2b3c4d';
+  assert.deepEqual(taggedBy('1a2b yes', ID), { tagged: '1a2b', text: 'yes' });
+  assert.deepEqual(taggedBy(' 1A2B3C: go on with the blue one', ID), { tagged: '1a2b3c', text: 'go on with the blue one' });
+  assert.deepEqual(taggedBy('[1a2b3c4d] 2', ID), { tagged: '1a2b3c4d', text: '2' });
+  for (const no of ['1a2 yes', '1a2c yes', '1a2b', 'yes 1a2b', '1a2byes', '1a2b3c4d5 yes']) assert.equal(taggedBy(no, ID), undefined, no);
+
+  // Telegram: a new message in the chat, not a reply to something else, and only after the question.
+  let all: unknown[] = [];
+  const t = telegram({ getUpdates: () => all });
+  const telegramReply = () => new Telegram(BOT, t.get).replyBy('13', '-77', '5', '6', ID);
+  all = [
+    update({ chat: GROUP, text: '1a2b too early', message_id: 4 }),
+    update({ chat: GROUP, text: '1a2b to something else', message_id: 7, reply_to_message: { message_id: 3 } }),
+    update({ chat: GROUP, text: '1a2b someone else', message_id: 8, from: { id: 14 } }),
+    update({ chat: GROUP, text: '9f9f not this run', message_id: 9 }),
+  ];
+  assert.equal(await telegramReply(), undefined);
+  all.push(update({ chat: GROUP, text: '1a2b Blue', message_id: 10 }));
+  assert.deepEqual(await telegramReply(), { text: 'Blue', tagged: '1a2b' });
+  assert.equal(await new Telegram(BOT, t.get).replyBy('13', '-77', '5', '6'), undefined, 'only with the id of the run');
+  all.push(update({ chat: GROUP, text: 'the reply', reply_to_message: { message_id: 6 } }));
+  assert.deepEqual(await telegramReply(), { text: 'the reply' }, 'a reply to the question comes first');
+
+  // Slack: in the channel itself, not in another thread.
+  let history: unknown[] = [];
+  const s = slackWeb({ 'conversations.replies': { messages: [] }, 'conversations.history': () => ({ messages: [...history].reverse() }) });
+  const slackReply = () => new Slack('xoxb-1', s.get).replyBy('U1', 'C1', '1.1', '5.1', ID);
+  history = [{ user: 'U1', ts: '5.2', thread_ts: '2.2', text: '1a2b in another thread' }, { user: 'U2', ts: '5.3', text: '1a2b not theirs' }];
+  assert.equal(await slackReply(), undefined);
+  history.push({ user: 'U1', ts: '5.4', text: '1a2b yes &amp; more' }, { user: 'U1', ts: '5.5', text: '1a2b later' });
+  assert.deepEqual(await slackReply(), { text: 'yes & more', tagged: '1a2b' });
+  assert.equal(s.asked.find((a) => a.to === 'conversations.history')!.body.oldest, '5.1');
+
+  // Discord: the channel, not the thread, which is a channel of its own.
+  let main: unknown[] = [];
+  const d = discord({ '/channels/501/messages?after=502&limit=100': [], '/channels/201/messages?after=502&limit=100': () => [...main].reverse() });
+  const discordReply = () => new Discord(TOKEN, d.get).replyBy('13', '201', '501', '502', ID);
+  main = [said('503', '13', '1a2b a reply to another', { type: 19 }), said('504', '14', '1a2b not theirs')];
+  assert.equal(await discordReply(), undefined);
+  main.push(said('505', '13', '1a2b 2'));
+  assert.deepEqual(await discordReply(), { text: '2', tagged: '1a2b' });
 });
