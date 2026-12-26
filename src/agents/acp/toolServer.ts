@@ -37,11 +37,17 @@ export class ToolServer {
   private readonly sockets = new Set<net.Socket>();
   /** The agent knows the tools. An organization can forbid them, and then it never asks. */
   known = false;
+  /** Nobody has to wait for that any more. */
+  private settled = false;
   private readonly wasAsked = new Set<() => void>();
   /** Not to be guessed: calls to it are allowed without asking, and a project can bring MCP servers of its own. */
   readonly name = `antiphon-${randomBytes(6).toString('hex')}`;
 
-  constructor(private readonly tools: AgentTool[]) {}
+  /** `refuses` is asked right before a tool runs, and resolves with the reason if it may not. */
+  constructor(
+    private readonly tools: AgentTool[],
+    private readonly refuses: (tool: string, input: Record<string, unknown>) => Promise<string | undefined>,
+  ) {}
 
   async open(): Promise<ServerEntry> {
     const socket = path.join(this.dir, 'tools');
@@ -60,7 +66,7 @@ export class ToolServer {
 
   /** Resolves when the agent has asked for the tools, but no later than after this time. */
   async asked(ms: number): Promise<void> {
-    if (this.known) return;
+    if (this.settled) return;
     let timer: NodeJS.Timeout | undefined;
     await new Promise<void>((resolve) => {
       this.wasAsked.add(resolve);
@@ -71,15 +77,16 @@ export class ToolServer {
 
   /** The agent said that it won't. */
   refused(): void {
+    this.settled = true;
     for (const done of this.wasAsked) done();
   }
 
-  /** Whether there is such a tool, and it could be given exactly this. */
-  takes(tool: unknown, input: unknown): boolean {
-    return !!this.tools
+  /** What one of the tools gets from this input; undefined if there is no such tool, or it couldn't be given exactly this. */
+  takes(tool: unknown, input: unknown): Record<string, unknown> | undefined {
+    return this.tools
       .find((t) => t.name === tool)
       ?.input.strict()
-      .safeParse(input ?? {}).success;
+      .safeParse(input ?? {}).data;
   }
 
   close(): void {
@@ -125,6 +132,11 @@ export class ToolServer {
     const progressToken = params._meta?.progressToken;
     let progress = 0;
     const timer = progressToken !== undefined && setInterval(() => send({ method: 'notifications/progress', params: { progressToken, progress: ++progress } }), STILL_THERE_MS);
-    return runTool(tool, input.data).finally(() => timer && clearInterval(timer));
+    try {
+      const why = await this.refuses(tool.name, input.data);
+      return why ? { content: [{ type: 'text', text: why }], isError: true } : await runTool(tool, input.data);
+    } finally {
+      if (timer) clearInterval(timer);
+    }
   }
 }

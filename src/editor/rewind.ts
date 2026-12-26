@@ -55,8 +55,9 @@ export async function rewindCode(c: Conversation, messageId: string, changed: ()
     return false;
   }
   const files = preview.filesChanged ?? [];
+  const left = (n = 0) => (n ? ` ${n} could not be restored and ${n === 1 ? 'stays as it is' : 'stay as they are'}.` : '');
   if (!files.length) {
-    void vscode.window.showInformationMessage('Your files are already as they were before that message.');
+    void vscode.window.showInformationMessage(preview.skippedLinks ? `Nothing was rewound.${left(preview.skippedLinks)}` : 'Your files are already as they were before that message.');
     return true;
   }
   const go = 'Rewind code';
@@ -64,7 +65,7 @@ export async function rewindCode(c: Conversation, messageId: string, changed: ()
     `Put ${files.length === 1 ? 'this file' : `these ${files.length} files`} back to how ${files.length === 1 ? 'it was' : 'they were'} before that message?`,
     {
       modal: true,
-      detail: `${names(files, c.workingDir)}\n\nYour own changes to them since then are undone too. Files changed only by commands stay as they are.`,
+      detail: `${names(files, c.workingDir)}\n\nYour own changes to them since then are undone too. Files changed only by commands stay as they are.${left(preview.skippedLinks)}`,
     },
     go,
   );
@@ -80,15 +81,14 @@ export async function rewindCode(c: Conversation, messageId: string, changed: ()
   c.filesRewound(files);
   changed();
 
-  const skipped = result.skippedLinks ? ` ${result.skippedLinks} could not be restored and stayed as they are.` : '';
   void vscode.window
-    .showInformationMessage(`Code rewound (${files.length} ${files.length === 1 ? 'file' : 'files'}).${skipped}`, 'Undo')
+    .showInformationMessage(`Code rewound (${files.length} ${files.length === 1 ? 'file' : 'files'}).${left(result.skippedLinks)}`, 'Undo')
     .then((pick) => {
       if (pick !== 'Undo') return;
-      const left = restore(before, after);
+      const others = restore(before, after);
       c.rewindUndone(files);
       changed();
-      if (left.length) void vscode.window.showWarningMessage(`Not restored, because they changed after the rewind: ${left.join(', ')}`);
+      if (others.length) void vscode.window.showWarningMessage(`Not restored, because they changed after the rewind: ${others.join(', ')}`);
       else void vscode.window.showInformationMessage('Your files are back to how they were before the rewind.');
     })
     .then(undefined, (err: unknown) => vscode.window.showErrorMessage(`Couldn't undo the rewind: ${err instanceof Error ? err.message : err}`));

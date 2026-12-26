@@ -5,7 +5,8 @@ import { suggestWorkflows } from '../../workflows/helper';
 import { workflowTools } from '../../workflows/workflowTools';
 import { errMessage } from '../../util';
 import { HELPER_AGENTS, START_FENCE, type AgentId } from './abilities';
-import type { SessionOptions } from './agent';
+import type { PermissionReply, PermissionRequest, SessionOptions } from './agent';
+import { permissionRequest } from './toolText';
 import type { AgentTool } from './tools';
 
 /**
@@ -19,6 +20,13 @@ export function ourTools({ board, workflows, assistants }: Pick<SessionOptions, 
 
 /** The user sees what is saved, and says yes. The others only look, or change what the user has agreed to or can see. */
 export const asksFirst = (tool: string) => tool === 'workflows_save';
+
+export const SAID_NO = 'The user said no.';
+export const NOT_NOW = 'Read-only mode is on, so nothing is saved. Tell the user, and do not try it in another way.';
+
+/** Whether the user agrees to a call that asks first. */
+export const allowed = async (tool: string, input: Record<string, unknown>, ask: (request: PermissionRequest) => Promise<PermissionReply>): Promise<boolean> =>
+  (await ask(permissionRequest(claudeName(tool), input))).answer !== 'no';
 
 /** As Claude's tools are called, which the pages and the questions to the user know. */
 export function claudeName(tool: string): string {
@@ -90,7 +98,9 @@ interface CallHost {
   tools(): AgentTool[];
   /** Puts a call into the conversation. What is returned adds how it ended. */
   shown(tool: string, input: Record<string, unknown>): (text: string, isError: boolean) => void;
-  allowed(tool: string, input: Record<string, unknown>, signal: AbortSignal): Promise<boolean>;
+  /** Asks the user. */
+  ask(request: PermissionRequest, signal: AbortSignal): Promise<PermissionReply>;
+  readOnly(): boolean;
   changed(): void;
 }
 
@@ -150,7 +160,8 @@ export class TextCalls {
     if (!read.success) throw new Error(`the input is not right. ${z.prettifyError(read.error)}`);
     const ended = this.host.shown(name, read.data);
     try {
-      const text = asksFirst(name) && !(await this.host.allowed(name, read.data, signal)) ? 'The user said no.' : await tool.run(read.data);
+      const why = !asksFirst(name) ? undefined : this.host.readOnly() ? NOT_NOW : (await allowed(name, read.data, (r) => this.host.ask(r, signal))) ? undefined : SAID_NO;
+      const text = why ?? (await tool.run(read.data));
       ended(text, false);
       return text;
     } catch (err) {

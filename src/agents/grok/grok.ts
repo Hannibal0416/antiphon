@@ -80,6 +80,7 @@ function profile(config: VoiceConfig, { helper, noTools, onlyFiles }: Pick<Sessi
     },
     unlabelled: true,
     detailsLater: true,
+    madeNew: ({ rawOutput }) => /has been created\.?$/.test(rawOutput?.EditsApplied?.tool_output_for_prompt ?? ''),
     startsItself: true,
     news: grokNews,
     answer: grokAnswer,

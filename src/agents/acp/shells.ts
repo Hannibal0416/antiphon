@@ -1,6 +1,7 @@
 import type { TaskInfo, ToolOutput } from '../../types';
 import type { ToolInfo } from './protocol';
-import { running, startedBy, stopTree } from './processes';
+import { mayRun, now, processes, runs, startedBy, stopTree, type Process } from './processes';
+import { sleep } from '../../util';
 import { commandOf, outputText } from './toolInfo';
 
 /** A command, in the words of the agent. */
@@ -34,6 +35,12 @@ interface Shell extends ShellRef {
   startedAt: number;
   background: boolean;
   stopped: boolean;
+  /** One of a subagent. The agent map shows it with the subagent, so here it only says whose its process is. */
+  nested: boolean;
+  /** Its process, once that is found. */
+  process?: Process;
+  /** It has run for a while, so it is the right one. */
+  sure?: boolean;
   text: string;
   /** What was reported last. */
   shown?: string;
@@ -55,6 +62,14 @@ interface Host {
 }
 
 const EVERY_MS = 1000;
+/** How often to look at all processes for those in the background. In between, only whether theirs are there. */
+const LOOK_MS = 5000;
+/** When to look for the process of a new command. A shell can turn into the last program that it runs at once. */
+const SEEK_MS = [0, 40, 100, 200, 400];
+/** What a shell does first, such as reading the user's profile, is over by then. */
+const SURE_MS = 2500;
+/** The agent can start it before it says so, and `ps` leaves out parts of a second. */
+const EARLIER_MS = 2000;
 /** Quicker ones are over before anybody could press a button. */
 const SHOWN_AFTER_MS = 1000;
 /** The agent usually says itself that a command is over, and how it ended. */
@@ -69,26 +84,37 @@ export class Shells {
   private readonly all = new Map<string, Shell>();
   private timer: NodeJS.Timeout | undefined;
   private looking = false;
+  private seeking = {};
+  private looked = 0;
 
   constructor(private readonly host: Host) {}
 
   has(callId: string): boolean {
-    return this.all.has(callId);
+    return this.all.get(callId)?.nested === false;
   }
 
-  started(t: ToolInfo): void {
+  started(t: ToolInfo, nested = false): void {
     const command = commandOf(t);
     if (!command) return;
     const input = typeof t.rawInput === 'object' ? t.rawInput : {};
     const title = [input.description, input.toolSummary].find((s) => typeof s === 'string' && s) ?? command;
-    this.all.set(t.toolCallId, { callId: t.toolCallId, command, title: String(title), startedAt: Date.now(), background: false, stopped: false, text: '' });
+    this.all.set(t.toolCallId, { callId: t.toolCallId, command, title: String(title), startedAt: Date.now(), background: false, stopped: false, nested, text: '' });
     this.timer ??= setInterval(() => void this.tick(), EVERY_MS);
+    this.seek();
+  }
+
+  /** The user said yes to a command, so it begins only now. */
+  allowed(callId: string): void {
+    const s = this.all.get(callId);
+    if (!s) return;
+    s.startedAt = Date.now();
+    this.seek();
   }
 
   /** It printed something. */
   printed(t: ToolInfo): void {
     const s = this.all.get(t.toolCallId);
-    if (!s || s.over) return;
+    if (!s || s.over || s.nested) return;
     s.text = outputText(t) || s.text;
     this.show(s);
   }
@@ -96,7 +122,10 @@ export class Shells {
   /** Its call is over. True if the command is or was in the background, so that this isn't an ordinary result. */
   ended(t: ToolInfo): boolean {
     const s = this.all.get(t.toolCallId);
-    if (!s) return false;
+    if (!s || s.nested) {
+      this.all.delete(t.toolCallId);
+      return false;
+    }
     const { moved: movedIn, look } = this.host.rules() ?? {};
     // What was still on its way when it was moved can look like its end.
     if (s.id && look) return true;
@@ -116,9 +145,9 @@ export class Shells {
 
   /** The turn is over. Some agents let a command go on without saying so. */
   async turnEnded(): Promise<void> {
-    const open = [...this.all.values()].filter((s) => !s.background && !s.over);
+    const open = [...this.all.values()].filter((s) => !s.background && !s.over && !s.nested);
     if (!open.length) return;
-    const alive = await this.alive(open);
+    const alive = this.alive(await this.look(), open);
     for (const s of open) {
       if (s.over || s.background) continue;
       if (alive.has(s)) this.move(s);
@@ -139,20 +168,26 @@ export class Shells {
   async stop(callId: string): Promise<void> {
     const s = this.all.get(callId);
     if (!s || s.over) throw new Error('it has already finished');
+    // The agent can say that it is over before this has ended.
     s.stopped = true;
-    const { stop } = this.host.rules() ?? {};
-    if (stop) return stop({ ...s });
-    const pid = this.host.pid();
-    const all = pid ? await startedBy(pid) : [];
-    const mine = processOf(s, [...this.all.values()], running(all, s.command));
-    if (!mine) throw new Error('its process was not found');
-    stopTree(all, mine);
+    try {
+      const { stop } = this.host.rules() ?? {};
+      if (stop) return await stop({ ...s });
+      const all = await this.look();
+      const mine = s.process && now(all, s.process);
+      if (!mine) throw new Error('its process was not found. You can ask the agent to stop it');
+      stopTree(all, mine);
+    } catch (err) {
+      s.stopped = false;
+      throw err;
+    }
   }
 
   /** The agent is gone, and what it ran with it. */
   closed(): void {
     clearInterval(this.timer);
     this.timer = undefined;
+    this.seeking = {};
     for (const s of this.all.values()) if (s.background) this.over(s, 'stopped');
     this.all.clear();
   }
@@ -188,7 +223,7 @@ export class Shells {
   }
 
   private async tick(): Promise<void> {
-    const open = [...this.all.values()].filter((s) => !s.over);
+    const open = [...this.all.values()].filter((s) => !s.over && !s.nested);
     if (!open.length) {
       clearInterval(this.timer);
       this.timer = undefined;
@@ -212,7 +247,9 @@ export class Shells {
           else this.over(s, s.stopped ? 'stopped' : news.state);
         }
       } else if (back.length) {
-        const alive = await this.alive(back);
+        const known = back.every((s) => s.process && !s.stopped && mayRun(s.process));
+        if (known && Date.now() - this.looked < LOOK_MS) return;
+        const alive = this.alive(await this.look(), back);
         for (const s of back) {
           if (alive.has(s)) s.gone = undefined;
           else if (Date.now() - (s.gone ??= Date.now()) >= SAID_BY_MS) this.over(s, s.stopped ? 'stopped' : 'completed');
@@ -225,16 +262,75 @@ export class Shells {
     }
   }
 
-  /** Which of them still have a process. */
-  private async alive(shells: Shell[]): Promise<Set<Shell>> {
-    const pid = this.host.pid();
-    const all = pid ? await startedBy(pid).catch(() => []) : [];
-    return new Set(shells.filter((s) => processOf(s, shells, running(all, s.command))));
+  /** Whether this has to find processes, because the agent has no way of its own to stop a command. */
+  private get byProcess(): boolean {
+    const { stop, look } = this.host.rules() ?? {};
+    return !stop && !look;
   }
-}
 
-/** The same command can run more than once. They were started in the order of their processes. */
-function processOf<P>(s: Shell, shells: Shell[], found: P[]): P | undefined {
-  const same = shells.filter((x) => x.command === s.command && !x.over && !(x.stopped && x !== s));
-  return found[same.indexOf(s)];
+  /** Looks for the processes of new commands, often at first. */
+  private seek(): void {
+    if (!this.byProcess) return;
+    const mine = (this.seeking = {}); // it looks for those of an earlier one too
+    const from = Date.now();
+    void (async () => {
+      const missing = () => [...this.all.values()].some((s) => !s.process && !s.over && !this.host.waits(s.callId) && s.startedAt >= from - EARLIER_MS);
+      for (const ms of SEEK_MS) {
+        await sleep(ms);
+        if (mine !== this.seeking || !missing()) return;
+        await this.look();
+      }
+    })().catch(() => {}); // then it can't be stopped alone, which the user is told
+  }
+
+  /** All processes now. Those of commands that had none yet are remembered, because their text can change later. */
+  private async look(): Promise<Process[]> {
+    const pid = this.host.pid();
+    if (!pid) return [];
+    const all = await processes();
+    this.looked = Date.now();
+    const open = [...this.all.values()].filter((s) => !s.over && !this.host.waits(s.callId));
+    // Right after the start, something that the shell did first can have been taken for it.
+    const lost = open.filter((s) => s.process && !s.sure && !now(all, s.process));
+    this.assign(
+      all,
+      pid,
+      open.filter((s) => !s.process),
+    );
+    this.assign(all, pid, lost);
+    for (const s of open) {
+      if (!s.process || !now(all, s.process)) continue;
+      for (let up; (up = this.free(all, pid, s).find((p) => p.pid === s.process!.parent && runs(p.line, s.command)));) s.process = up;
+      s.sure ||= Date.now() - s.process.since > SURE_MS;
+    }
+    return all;
+  }
+
+  private assign(all: Process[], pid: number, to: Shell[]): void {
+    for (const least of [2, 1] as const) {
+      for (const s of to) {
+        if (s.process && now(all, s.process)) continue;
+        const fits = this.free(all, pid, s).filter((p) => runs(p.line, s.command) >= least);
+        // The outermost, such as the shell and not what it started. The same command can run more than once: the oldest is first.
+        s.process = fits.find((p) => !startedBy(all, p.pid).some((x) => this.taken(all, x)) && !fits.some((other) => other.pid === p.parent)) ?? s.process;
+      }
+    }
+  }
+
+  private taken(all: Process[], p: Process): boolean {
+    return [...this.all.values()].some((s) => s.process && now([p], s.process) && now(all, s.process));
+  }
+
+  /** What the agent started since a command began, and that belongs to no other command. */
+  private free(all: Process[], pid: number, { startedAt }: Shell): Process[] {
+    const others = [...this.all.values()].flatMap((s) => (s.process && now(all, s.process)) ?? []);
+    const not = new Set(others.flatMap((p) => [p, ...startedBy(all, p.pid)]));
+    return startedBy(all, pid).filter((p) => !not.has(p) && p.since >= startedAt - EARLIER_MS);
+  }
+
+  /** Which of them still run. One whose process was never found counts as running while any could be it. */
+  private alive(all: Process[], shells: Shell[]): Set<Shell> {
+    const pid = this.host.pid();
+    return new Set(shells.filter((s) => (s.process ? now(all, s.process) : pid && this.free(all, pid, s).length)));
+  }
 }

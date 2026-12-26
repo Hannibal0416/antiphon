@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import { INSTALLED, talkTo, until, workflowsIn } from '../helpers/programs';
@@ -30,6 +31,54 @@ for (const id of INSTALLED) {
     assert.deepEqual(seen.errors, []);
   });
 
+  test(`${id}: keeps its tools after a look at the earlier messages, also with a command in the background`, async (t) => {
+    const talk = await talkTo(t, id);
+    const { c, dir, model, words, seen, say } = talk;
+    workflowsIn(talk);
+    await say('hello');
+    const server = /MCP server `(antiphon-\w+)`/.exec(model.last.replace(/\\/g, ''))![1];
+    const list = () => say(words.mcp(server, 'workflows_list', {}));
+    const users = async () => (await c.saved.history(c.currentSessionId!, dir)).filter((l) => l.role === 'user').length;
+    assert.equal(await users(), 1);
+    assert.match(await list(), /## Workflows/);
+    // The turn of the others lasts as long as their commands.
+    if (id === 'codex' || id === 'grok') {
+      const turn = say(words.run('sleep 50'));
+      await until(() => seen.outputs.length, 'the command is shown');
+      await c.runInBackground(seen.outputs[0].id);
+      await turn;
+      assert.equal(await users(), 3);
+      if (id === 'codex') await assert.rejects(c.fork(seen.users[2]), /Stop the command first/);
+      assert.match(await list(), /## Workflows/);
+      assert.equal(seen.tasks.find((x) => x.kind === 'shell')?.status, 'running');
+    }
+    assert.deepEqual(seen.errors, []);
+  });
+
+  test(`${id}: asks before it saves a workflow, whatever its own settings allow, and saves none in read-only mode`, async (t) => {
+    // Only for this test: its home is a temporary folder.
+    if (id === 'antigravity') {
+      const folder = path.join(os.homedir(), '.gemini', 'antigravity-cli');
+      const file = path.join(folder, 'settings.json');
+      const was = fs.existsSync(file) ? fs.readFileSync(file) : undefined;
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(String(was ?? '{}')), permissions: { allow: ['mcp(*)'] } }));
+      t.after(() => (was ? fs.writeFileSync(file, was) : fs.rmSync(file)));
+    }
+    const talk = await talkTo(t, id);
+    const { c, dir, model, words, seen, say } = talk;
+    const teams = workflowsIn(talk);
+    await say('hello');
+    const server = /MCP server `(antiphon-\w+)`/.exec(model.last.replace(/\\/g, ''))![1];
+    const saved = () => fs.existsSync(path.join(dir, '.agents')) || teams.state.items.some((x) => x.name === 'look-twice');
+    await c.setPermissionMode('readOnly');
+    await say(words.mcp(server, 'workflows_save', IDEA));
+    assert.deepEqual([seen.asked, saved()], [[], false]);
+    await c.setPermissionMode('ask');
+    await say(words.mcp(server, 'workflows_save', IDEA));
+    assert.deepEqual([seen.asked.length, saved()], [1, true]);
+  });
+
   test(`${id}: the same where MCP servers are forbidden`, async (t) => {
     const talk = await talkTo(t, id, { noServers: true });
     const { model, seen, say } = talk;
@@ -45,6 +94,10 @@ for (const id of INSTALLED) {
     assert.match(model.last, /## Workflows/);
     await ask('workflows_save', IDEA);
     assert.equal(seen.asked.length, 1);
+    await talk.c.setPermissionMode('readOnly');
+    await ask('workflows_save', { ...IDEA, name: 'look-again' });
+    assert.equal(seen.asked.length, 1);
+    assert.match(model.last, /Read-only mode is on/);
     await ask('workflows_use', { name: 'look-twice' });
     assert.equal(teams.current?.name, 'look-twice');
     assert.deepEqual(seen.errors, []);

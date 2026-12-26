@@ -41,7 +41,7 @@ export interface ToolInfo {
   rawInput?: Record<string, unknown> | string;
   /** What a command has printed so far, if the agent sends that bit by bit. */
   printed?: string;
-  rawOutput?: { content?: unknown; message?: unknown; detailedContent?: unknown; type?: unknown; task_id?: unknown };
+  rawOutput?: { content?: unknown; message?: unknown; detailedContent?: unknown; type?: unknown; task_id?: unknown; EditsApplied?: { tool_output_for_prompt?: string } };
   content?: ToolContent[];
   locations?: { path: string }[];
   _meta?: { 'x.ai/requestingSessionId'?: string; is_mcp_tool_call?: boolean } | null;

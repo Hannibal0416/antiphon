@@ -63,9 +63,16 @@ for (const id of INSTALLED) {
     await c.setPermissionMode('auto');
     const files = [1, 2, 3, 4, 5].map((n) => path.join(dir, `${n}.txt`));
     for (const f of files) fs.writeFileSync(f, 'one\nzero\nthree\n');
-    await say(...files.map((f) => words.write(f, 'one\ntwo\nthree\n')));
+    const [fresh, empty] = ['new.txt', 'empty.txt'].map((n) => path.join(dir, n));
+    fs.writeFileSync(empty, '');
+    // VS Code has other work too, so it may look only after the edit.
+    const busy = setInterval(() => {
+      for (const end = Date.now() + 150; Date.now() < end;);
+    }, 160);
+    await say(...files.map((f) => words.write(f, 'one\ntwo\nthree\n')), words.write(fresh, 'new\n'), words.write(empty, 'full\n')).finally(() => clearInterval(busy));
     for (const f of files) assert.equal(fs.readFileSync(f, 'utf8'), 'one\ntwo\nthree\n', JSON.stringify(seen));
-    assert.equal((await c.rewindFiles(seen.users[0], false)).filesChanged?.length, 5);
+    assert.equal((await c.rewindFiles(seen.users[0], false)).filesChanged?.length, 7);
     for (const f of files) assert.equal(fs.readFileSync(f, 'utf8'), 'one\nzero\nthree\n');
+    assert.deepEqual([fs.existsSync(fresh), fs.readFileSync(empty, 'utf8')], [false, '']);
   });
 }

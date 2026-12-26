@@ -5,15 +5,16 @@ import type { AgentCommand, AgentModel, AgentSession, Failure, PermissionReply, 
 import type { Picture } from '../../screen/screenShare';
 import type { ContextInfo, EffortSetting, PermissionSetting, TaskInfo, ToolCall } from '../../types';
 import { errMessage } from '../../util';
-import { Checkpoints, dropOldCheckpoints } from './checkpoints';
+import { bytes, Checkpoints, dropOldCheckpoints } from './checkpoints';
+import { undone } from './undone';
 import { Connection, RpcError, unknownMethod, type Command } from './connection';
 import { formQuestions } from './form';
 import type { Answers, Question } from '../common/asks';
 import type { Abilities, AgentId } from '../common/abilities';
 import { rememberHelper } from '../common/helperSessions';
-import { asksFirst, claudeName, ourTools } from '../common/ourTools';
-import { permissionRequest as claudeRequest, summarizeTool } from '../common/toolText';
-import type { Choice, ConfigOption, Content, FormParams, Opened, PermissionParams, Place, ToolInfo, Update } from './protocol';
+import { allowed, asksFirst, claudeName, NOT_NOW, ourTools, SAID_NO } from '../common/ourTools';
+import { summarizeTool } from '../common/toolText';
+import type { Choice, ConfigOption, Content, FormParams, Opened, PermissionParams, ToolInfo, Update } from './protocol';
 import { Shells, type ShellRules } from './shells';
 import { Subagents, type SubagentRules } from './subagents';
 import { askedFiles, commandOf, diffLines, filesOf, outputText, permissionRequest, toolCall } from './toolInfo';
@@ -113,6 +114,8 @@ export interface Profile {
   unlabelled?: boolean;
   /** A new tool call only has a name. What it does comes right after it, still before it is done. */
   detailsLater?: boolean;
+  /** Whether an edit that put text where there was none made the file, if it can tell that from an empty one. */
+  madeNew?(t: ToolInfo): boolean;
   /** Reads a notification that isn't part of the protocol. */
   news?(method: string, params: unknown): News | undefined;
   /** Answers a request that isn't part of the protocol. Undefined if it doesn't know that one. */
@@ -182,6 +185,17 @@ export async function greet<T>(c: Connection, p: Profile): Promise<T> {
   return about;
 }
 
+/** One call says it in the question and again when it is made, maybe in another order. */
+const sameInput = (tool: string, input: object) => JSON.stringify([tool, sorted(input)]);
+const sorted = (v: unknown): unknown =>
+  Array.isArray(v)
+    ? v.map(sorted)
+    : v && typeof v === 'object'
+      ? Object.entries(v)
+          .sort(([a], [b]) => (a < b ? -1 : 1))
+          .map(([k, x]) => [k, sorted(x)])
+      : v;
+
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 /** Of output that comes bit by bit; the end is kept. */
 const MAX_PRINTED = 200_000;
@@ -218,6 +232,7 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
       const update = news?.update;
       if (!update) return;
       if (_meta?.totalTokens !== undefined && !this.child(sessionId)) this.context.used = _meta.totalTokens;
+      if (this.loading && !this.child(sessionId)) this.saidBefore(update);
       // What was said before is shown from the saved conversation.
       if (!this.loading || !/^(?:user_message|agent_message|tool_call|subagent)/.test(update.sessionUpdate)) this.updated(update, this.child(sessionId));
     },
@@ -276,6 +291,8 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     tell: (text) => this.isBusy && this.steer(text, () => {}),
     waits: (id) => this.waitsFor.has(id),
   });
+  /** Calls of our own tools that the user has allowed, and that have not begun yet. */
+  private agreed: string[] = [];
   /** Calls that the user is being asked about. */
   private readonly waitsFor = new Set<string>();
   /** What the agent can do in general, but not in this conversation. */
@@ -294,8 +311,13 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
   used = false;
   private tools: ToolServer | undefined;
   private checkpoints: Checkpoints | undefined;
+  /** The user's last message, here or before the conversation was opened. */
+  private lastSaid: string | undefined;
+  private partOf: 'user' | 'agent' | undefined;
   /** Calls that are the first to edit a file since the last message. */
   private readonly firstEdits = new Set<string>();
+  /** Files that had already been changed when they were copied, since the last message. */
+  private readonly lateFiles = new Set<string>();
 
   constructor(
     private readonly opts: SessionOptions,
@@ -338,7 +360,7 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
       await this.connection.open(this.profile.command, cwd);
       await greet(this.connection, this.profile);
       const tools = ourTools(this.opts, this.profile.id);
-      if (tools.length) this.tools = new ToolServer(tools);
+      if (tools.length) this.tools = new ToolServer(tools, (tool, input) => this.mayRun(tool, input));
       this.place = { cwd, mcpServers: this.tools ? [await this.tools.open()] : [] };
       this.opening = this.profile.ownModes?.[this.mode].opening;
       this.id = resume ?? '';
@@ -374,9 +396,13 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     setImmediate(() => this.tellModel());
   }
 
+  private get howToOpen(): object {
+    return { ...this.place, ...(this.opening && { _meta: this.opening }) };
+  }
+
   /** A new conversation, or a saved one. What was said in it comes again, and is not news. */
   private async open(saved: string | undefined): Promise<Opened> {
-    const how = { ...this.place, ...(this.opening && { _meta: this.opening }) };
+    const how = this.howToOpen;
     this.loading = true;
     try {
       return await this.connection.request<Opened>(saved ? 'session/load' : 'session/new', saved ? { sessionId: saved, ...how } : how);
@@ -394,8 +420,10 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
       this.replayed = updated;
       try {
         return await ask(async <R>(method: string, params: unknown) => {
-          const answer = await this.connection.request<R>(method, params);
-          if (method === 'session/load') this.config = (answer as Opened | null)?.configOptions ?? this.config;
+          if (method !== 'session/load') return this.connection.request<R>(method, params);
+          // With what it has now, or it would lose our tools.
+          const answer = await this.connection.request<R>(method, { ...(params as object), ...this.howToOpen });
+          this.config = (answer as Opened | null)?.configOptions ?? this.config;
           return answer;
         });
       } finally {
@@ -420,6 +448,12 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     else void this.run(message);
   }
 
+  /** Only the last message of the user counts. The parts of one follow each other. */
+  private saidBefore(u: Update): void {
+    if (u.sessionUpdate === 'user_message_chunk') this.lastSaid = [this.partOf === 'user' ? this.lastSaid : undefined, u.content.text ?? ''].filter((s) => s !== undefined).join('\n');
+    if (/^(?:user_message|agent_message|agent_thought|tool_call)/.test(u.sessionUpdate)) this.partOf = u.sessionUpdate === 'user_message_chunk' ? 'user' : 'agent';
+  }
+
   private begin(): void {
     this.isBusy = true;
     this.interrupted = false;
@@ -442,7 +476,11 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
       if (this.isBusy) this.finish({ error: refused, failure: { kind: 'other' } });
       return;
     }
-    if (id) this.checkpoints?.sent(id, text);
+    if (id) {
+      this.checkpoints?.sent(id, text, this.lastSaid);
+      this.lateFiles.clear();
+    }
+    this.lastSaid = text;
     // A slash command must stay as it was typed.
     const command = text.startsWith('/');
     const notes = [this.instructed || command ? '' : this.profile.instructions, command ? '' : this.modeNote(), context].filter(Boolean).join('\n');
@@ -468,6 +506,7 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     for (const calls of [this.calls, this.before, this.askedAbout]) for (const id of calls.keys()) if (!goesOn(id)) calls.delete(id);
     if (!this.subagents.running) this.nested.clear();
     this.begun.clear();
+    this.agreed = [];
     void this.shells.turnEnded();
     this.emit('turnEnd', { error: refusal?.error, failure: refusal?.failure });
     if (this.isBusy || !this.connectionOpen) return;
@@ -517,9 +556,11 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     if (refused) throw new Error(refused);
     if (this.profile.steer) {
       // Its answer only says that it has the message; the turn goes on.
+      this.lastSaid = text;
       this.connection.request(this.profile.steer, { sessionId: this.id, text }).then(delivered, (err) => this.emit('error', err));
       return;
     }
+    this.lastSaid = text;
     this.steering.push(this.prompt([{ type: 'text', text }]));
     delivered();
   }
@@ -626,11 +667,13 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
         if (u.kind === 'edit' || u.kind === 'delete' || u.kind === 'move') {
           const files = this.ownFiles(u);
           this.before.set(u.toolCallId, contents(files));
-          for (const f of files) if (this.checkpoints?.keep(f)) this.firstEdits.add(`${u.toolCallId} ${f}`);
+          for (const f of files) if (this.checkpoints?.keep(f, u.kind !== 'edit')) this.firstEdits.add(`${u.toolCallId} ${f}`);
         }
         if (!this.interrupted) this.subagents.called(u, subagent);
-        if (subagent) this.nested.add(u.toolCallId);
-        else {
+        if (subagent) {
+          this.nested.add(u.toolCallId);
+          if (u.kind === 'execute') this.shells.started(u, true);
+        } else {
           const ours = this.ourCall(u);
           this.emit('tool', ours ?? toolCall(u));
           if (!ours && u.kind === 'execute') this.shells.started(u);
@@ -692,16 +735,31 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     const asked = this.askedAbout.delete(t.toolCallId);
     if (files?.size && !isError && !asked && this.profile.ownModes?.[this.mode].asksFirst) this.didNotAsk([...files.keys()][0]);
     for (const [file, original] of files ?? []) {
+      const isFirst = this.firstEdits.delete(`${t.toolCallId} ${file}`);
       const now = contents([file]).get(file)!;
       // Without a question before the edit, the file could already be changed when it was read.
-      const was = now === original && !isError && !asked && this.profile.detailsLater ? undone(now, t, file, this.opts.cwd) : original;
-      if (this.firstEdits.delete(`${t.toolCallId} ${file}`) && was !== original) this.checkpoints?.correct(file, was);
+      const was = now === original && !isError && !asked ? this.beforeLate(file, t, isFirst, original) : original;
       if (now !== was) this.emit('edited', file, was);
     }
     if (!this.interrupted) this.subagents.finished(t);
-    if (this.nested.has(t.toolCallId) || this.shells.ended(t)) return;
+    const goesOn = this.shells.ended(t);
+    if (goesOn || this.nested.has(t.toolCallId)) return;
     const diff = !isError && t.kind === 'edit' ? diffLines(t) : [];
     this.emit('toolResult', { id: t.toolCallId, text: outputText(t), isError, ...(diff.length && { diff, file: filesOf(t)[0] }) });
+  }
+
+  /** What a file was before an edit that was faster than the look at it. If that can't be told, it is `original`. */
+  private beforeLate(file: string, t: ToolInfo, isFirst: boolean, original: string | null): string | null {
+    const { madeNew } = this.profile;
+    // The copy for going back was made at the same time, and later edits of the file can be in it too.
+    if (isFirst || this.lateFiles.has(file)) {
+      this.lateFiles.add(file);
+      this.checkpoints?.correct(file, (copy) => undone(copy, t, file, this.opts.cwd, madeNew));
+    }
+    const now = bytes(file);
+    // In the list of changes, a new file and one that was empty look the same.
+    const was = now === undefined ? undefined : undone(now, t, file, this.opts.cwd, (x) => madeNew?.(x) ?? true);
+    return was === undefined ? original : was && plainText(was);
   }
 
   /** What makes it ask can be turned off, as by an organization that only allows hooks of its own. */
@@ -727,6 +785,7 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
       this.waitsFor.add(p.toolCall.toolCallId);
       const yes = this.profile.side?.answers?.(p) ?? (await this.permitted({ ...p, sessionId: from, toolCall: title === undefined ? p.toolCall : { ...p.toolCall, title } }));
       this.waitsFor.delete(p.toolCall.toolCallId);
+      if (yes) this.shells.allowed(p.toolCall.toolCallId);
       const option = p.options.find((o) => o.kind === (yes ? 'allow_once' : 'reject_once'));
       return { outcome: option ? { outcome: 'selected', optionId: option.optionId } : { outcome: 'cancelled' } };
     }
@@ -805,10 +864,27 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
   private ours(t: ToolInfo | undefined): { tool: string; input: Record<string, unknown> } | undefined {
     const { tools } = this;
     const c = t && this.profile.mcpTool?.(t);
-    if (!c || !tools?.takes(c.tool, c.input)) return undefined;
+    const input = c && tools?.takes(c.tool, c.input);
+    if (!tools || !input) return undefined;
     // The user is asked about such a call in any case, so it is enough that it looks like ours.
     if (c.server !== tools.name && !(c.server === undefined && asksFirst(String(c.tool)))) return undefined;
-    return { tool: String(c.tool), input: (c.input ?? {}) as Record<string, unknown> };
+    return { tool: String(c.tool), input };
+  }
+
+  /**
+   * Right before one of our tools runs. The user may have allowed the agent every tool of MCP servers in its own settings,
+   * and then it doesn't ask. Resolves with why it may not run.
+   */
+  private async mayRun(tool: string, input: Record<string, unknown>): Promise<string | undefined> {
+    if (!asksFirst(tool)) return undefined;
+    if (this.mode === 'readOnly') {
+      this.refused = true;
+      return NOT_NOW;
+    }
+    const at = this.agreed.indexOf(sameInput(tool, input));
+    if (at >= 0) this.agreed.splice(at, 1);
+    else if (!(await allowed(tool, input, (r) => this.opts.askPermission(r, this.signal)))) return SAID_NO;
+    return undefined;
   }
 
   /**
@@ -829,8 +905,9 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
       return false;
     }
     if (ours) {
-      const request = claudeRequest(claudeName(ours.tool), ours.input);
-      return (await this.whileWanted(sessionId, (signal) => this.opts.askPermission(request, signal))).answer !== 'no';
+      const yes = await this.whileWanted(sessionId, (signal) => allowed(ours.tool, ours.input, (r) => this.opts.askPermission(r, signal)));
+      if (yes) this.agreed.push(sameInput(ours.tool, ours.input));
+      return yes;
     }
     const projectEdit = kind === 'edit' && files.length > 0 && files.every((f) => inside(f, this.opts.cwd) && !runsLater(f, this.opts.cwd));
     if (projectEdit && this.mode === 'acceptEdits') return true;
@@ -1135,43 +1212,13 @@ function runsLater(file: string, folder: string): boolean {
   return [path.relative(folder, at), path.relative(real(folder), real(at))].some((f) => RUNS_LATER.test(f.split(path.sep).join('/')));
 }
 
-/** A file as it was before an edit that is in it. Null = there was none. If that can't be told for sure, it is the file as it is. */
-function undone(now: string | null, t: ToolInfo, file: string, cwd: string): string | null {
-  let text = now;
-  for (const c of [...(t.content ?? [])].reverse()) {
-    if (c.type !== 'diff' || path.resolve(cwd, c.path) !== file) continue;
-    const places: Place[] = c._meta?.details ?? [{ old_string: c.oldText, new_string: c.newText }];
-    for (const p of [...places].reverse()) {
-      if (text === null) return now;
-      const [before, after] = [p.old_string ?? '', p.new_string].map((s) => s.replace(/\r\n/g, '\n'));
-      if (text === after) {
-        text = before || null;
-        continue;
-      }
-      const at = placeOf(text, after, p);
-      if (at === undefined) return now;
-      text = text.slice(0, at) + before + text.slice(at + after.length);
-    }
-  }
-  return text;
-}
-
-/** Where an edit is in a file: at the line that the agent names, or else at the only place with this text. */
-function placeOf(text: string, after: string, { new_line, line_prefix }: Place): number | undefined {
-  if (new_line) {
-    const lines = text.split('\n').slice(0, new_line - 1);
-    const at = lines.reduce((sum, l) => sum + l.length + 1, 0) + (line_prefix?.length ?? 0);
-    if (at <= text.length && text.startsWith(after, at)) return at;
-  }
-  const at = after ? text.indexOf(after) : -1;
-  return at >= 0 && text.indexOf(after, at + 1) < 0 ? at : undefined;
-}
+const plainText = (b: Buffer) => b.toString('utf8').replace(/\r\n/g, '\n');
 
 function contents(files: string[]): Map<string, string | null> {
   const found = new Map<string, string | null>();
   for (const f of files) {
     try {
-      found.set(f, fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n'));
+      found.set(f, plainText(fs.readFileSync(f)));
     } catch {
       found.set(f, null);
     }

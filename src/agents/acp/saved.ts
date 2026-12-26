@@ -1,16 +1,20 @@
 import * as os from 'node:os';
+import { errMessage } from '../../util';
 import type { HistoryLine, SavedConversations } from '../common/agent';
 import { isHelperTitle } from '../common/helpers';
 import { withoutStartBlocks } from '../common/startBlocks';
 import { stripModeNote } from '../common/modeNotes';
 import { stripEditorNotes } from '../../editor/editorContext';
 import { explain, greet, openSession, type Profile, type Request } from './acpSession';
-import { copyCheckpoints, sentIds } from './checkpoints';
+import { copyCheckpoints, sentFrom, sentIds } from './checkpoints';
 import { Connection, unknownMethod } from './connection';
 import { isHelper } from '../common/helperSessions';
 import type { SessionInfo, Update } from './protocol';
 
 const clean = (text: string) => stripModeNote(stripEditorNotes(text).trimStart()).trim();
+
+/** Codex tells nothing again about a conversation that is open while a command of it runs in the background. */
+const HELD_UP = /while background terminals are running/;
 
 /** What was said, with what the agent calls it. */
 interface Said {
@@ -124,12 +128,21 @@ export function acpConversations(profile: Profile): SavedConversations {
     },
     async history(id, folder, max = 60) {
       const replay = new Replay(id, profile);
-      await talkAbout(
-        id,
-        folder,
-        (request) => load(request, id, folder),
-        (u, from) => replay.updated(u, from),
-      );
+      try {
+        await talkAbout(
+          id,
+          folder,
+          (request) => load(request, id, folder),
+          (u, from) => replay.updated(u, from),
+        );
+      } catch (err) {
+        if (!HELD_UP.test(errMessage(err))) throw err;
+        // These are the messages that code can be rewound to.
+        return sentFrom(id)
+          .map((s): HistoryLine => ({ id: s.id, role: 'user', text: clean(s.text) }))
+          .filter((l) => l.text)
+          .slice(-max);
+      }
       const { said } = replay;
       const ids = idsOf(id, said);
       return said
@@ -144,8 +157,13 @@ export function acpConversations(profile: Profile): SavedConversations {
         id,
         folder,
         async (request) => {
-          await load(request, id, folder);
-          await new Promise(setImmediate); // what it says right behind its answer
+          // It is open already in the program that has it, and a copy of all needs no more.
+          if (beforeId || !openSession(id)) {
+            await load(request, id, folder).catch((err) => {
+              throw HELD_UP.test(errMessage(err)) ? new Error(`${profile.name} can't end a copy at a message while a command runs in the background. Stop the command first`) : err;
+            });
+            await new Promise(setImmediate); // what it says right behind its answer
+          }
           if (!beforeId) return { id: await profile.copy(request, id, folder), text: '' };
           const at = idsOf(id, said).indexOf(beforeId);
           if (said[at]?.role !== 'user') throw new Error("that message can't be found in the saved conversation");

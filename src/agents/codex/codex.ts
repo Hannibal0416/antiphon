@@ -48,6 +48,8 @@ function profile(config: VoiceConfig): Profile {
     subagents: codexSubagents,
     mcpTool: ({ rawInput, _meta }) => (_meta?.is_mcp_tool_call && typeof rawInput === 'object' ? { server: rawInput.server, tool: rawInput.tool, input: rawInput.arguments } : undefined),
     oneProgram: true,
+    // It says null for a file that wasn't there.
+    madeNew: () => false,
     copy: (request, id, cwd, end) => {
       if (end && !end.cursor) throw new Error(NO_PLACE);
       return sessionFork(request, id, cwd, end && { cursorId: end.cursor });

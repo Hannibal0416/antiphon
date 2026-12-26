@@ -28,13 +28,13 @@ const HELPER = ['--excluded-tools', 'task'];
 const ONLY_FILES = ['--excluded-tools', 'task,web_fetch,web_search', '--disallow-temp-dir', '--disable-builtin-mcps'];
 const NO_TOOLS = ['--available-tools=', '--disable-builtin-mcps', '--no-custom-instructions'];
 
-function profile(config: VoiceConfig, { helper, noTools, onlyFiles, cwd }: Partial<Pick<SessionOptions, 'helper' | 'noTools' | 'onlyFiles' | 'cwd'>> = {}): Profile {
+function profile(config: VoiceConfig, { helper, noTools, onlyFiles, brief, cwd }: Partial<Pick<SessionOptions, 'helper' | 'noTools' | 'onlyFiles' | 'brief' | 'cwd'>> = {}): Profile {
   const env = toolEnv();
   // It would allow everything, whatever the panel says.
   delete env.COPILOT_ALLOW_ALL;
   const home = env.COPILOT_HOME || path.join(os.homedir(), '.copilot');
   // Nobody watches the commands of a helper. Without a folder it is not for a conversation.
-  const tasks = cwd && !helper && !noTools && !onlyFiles ? new CopilotTasks(cwd, home) : undefined;
+  const tasks = cwd && !helper && !noTools && !onlyFiles && !brief ? new CopilotTasks(cwd, home) : undefined;
   Object.assign(env, tasks?.env);
   return {
     id: 'copilot',

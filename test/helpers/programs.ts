@@ -35,16 +35,7 @@ function patch(file: string, text: string): string {
     .trimEnd()
     .split('\n')
     .map((l) => `+${l}`);
-  const lines = fs.existsSync(file)
-    ? [
-        `*** Update File: ${file}`,
-        '@@',
-        ...before(file)
-          .trimEnd()
-          .split('\n')
-          .map((l) => `-${l}`),
-      ]
-    : [`*** Add File: ${file}`];
+  const lines = fs.existsSync(file) ? [`*** Update File: ${file}`, '@@', ...(before(file) ? before(file).trimEnd().split('\n') : []).map((l) => `-${l}`)] : [`*** Add File: ${file}`];
   return ['*** Begin Patch', ...lines, ...body, '*** End Patch'].join('\n');
 }
 

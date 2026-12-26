@@ -14,7 +14,7 @@ export function withSetting(models: AgentModel[], setting: string): AgentModel[]
 export async function modelsOf(agent: CodingAgent, config: VoiceConfig, wait = 40_000): Promise<AgentModel[]> {
   const cwd = testFolder();
   fs.mkdirSync(cwd, { recursive: true });
-  const session = agent.session({ cwd, permissionMode: 'readOnly', askPermission: async () => ({ answer: 'no' }), askQuestions: async () => undefined }, config);
+  const session = agent.session({ cwd, brief: true, permissionMode: 'readOnly', askPermission: async () => ({ answer: 'no' }), askQuestions: async () => undefined }, config);
   session.on('error', () => {}); // what matters makes the start fail
   let timer: NodeJS.Timeout | undefined;
   const found = session.start().then(() => session.supportedModels());

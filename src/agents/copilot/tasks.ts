@@ -134,7 +134,8 @@ export class CopilotTasks implements Side {
   private async idOf({ command }: ShellRef, fits: (t: Task) => boolean): Promise<string> {
     // Right after the call it may not be there yet.
     for (let tries = 0; tries < 10; tries++) {
-      const task = (await this.list()).find((t) => t.type === 'shell' && t.status === 'running' && t.command === command && fits(t));
+      const open = (await this.list()).filter((t) => t.type === 'shell' && t.status === 'running' && fits(t));
+      const task = open.find((t) => t.command === command) ?? open.find((t) => t.command === withoutCd(command));
       if (task) return task.id;
       await sleep(100);
     }
@@ -172,6 +173,9 @@ export class CopilotTasks implements Side {
     });
   }
 }
+
+/** Copilot leaves out that a command goes to the folder where it is already. */
+const withoutCd = (command: string) => command.replace(/^\s*cd\s+(?:"[^"]*"|'[^']*'|(?:\\.|[^\s;&|\\])+)\s*(?:&&|;)\s*/, '');
 
 function readsExperimental(home: string): boolean {
   return ['settings.json', 'config.json'].some((name) => {

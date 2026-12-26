@@ -71,6 +71,8 @@ export interface SessionOptions {
   assistants?: AssistantTools;
   /** It works for a team lead, so nobody talks with it. */
   helper?: boolean;
+  /** Only for a test or a question about the agent itself. Nobody sees its commands and subagents. */
+  brief?: boolean;
   /** For a question about text from strangers. Agents that can't be started without tools ignore it. */
   noTools?: boolean;
   /** It may read files of the project and nothing else: no web, no commands, no connectors. The others refuse what they would ask for. */

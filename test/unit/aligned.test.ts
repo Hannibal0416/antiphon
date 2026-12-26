@@ -8,11 +8,10 @@ import { createInterface } from 'node:readline';
 import { test, type TestContext } from 'node:test';
 import { z } from 'zod';
 import { agents } from '../../src/agents';
-import { Checkpoints, dropOldCheckpoints } from '../../src/agents/acp/checkpoints';
-import { running, startedBy, stopTree } from '../../src/agents/acp/processes';
+import { Checkpoints, dropOldCheckpoints, sentIds } from '../../src/agents/acp/checkpoints';
 import type { ToolInfo } from '../../src/agents/acp/protocol';
-import { Shells, type ShellRules } from '../../src/agents/acp/shells';
 import type { ToolServer } from '../../src/agents/acp/toolServer';
+import { undone } from '../../src/agents/acp/undone';
 import { childOf } from '../../src/agents/antigravity/subagents';
 import { ourTools, TextCalls, toolsNote } from '../../src/agents/common/ourTools';
 import type { AgentTool } from '../../src/agents/common/tools';
@@ -21,13 +20,10 @@ import { grokShells } from '../../src/agents/grok/shells';
 import { readConfig } from '../../src/config';
 import { startsWithTools } from '../helpers/aligned';
 import { start } from '../helpers/acp';
-import type { ToolCall, ToolOutput } from '../../src/types';
+import type { ToolCall } from '../../src/types';
 
 const OTHERS = ['copilot', 'codex', 'antigravity', 'grok'] as const;
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
-async function until(done: () => unknown, ms = 8000): Promise<void> {
-  for (const end = Date.now() + ms; !done(); await tick()) if (Date.now() > end) throw new Error('took too long');
-}
 function folder(t: TestContext): string {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aligned-')));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -67,6 +63,117 @@ test('rewind: files go back to how they were before a message, with their exact 
   assert.deepEqual(fs.readFileSync(a), bytes);
 });
 
+test('rewind: what a file was before an edit that is already in it, byte for byte, or nothing if that is not sure', () => {
+  const [file, madeNew] = ['/p/a', () => false];
+  const latin = (s: string) => Buffer.from(s, 'latin1');
+  const back = (now: Buffer | null, places: [string | null | undefined, string, number?][], made?: () => boolean) =>
+    undone(
+      now,
+      {
+        toolCallId: '1',
+        content: places.map(([oldText, newText, new_line]) => ({
+          type: 'diff',
+          path: 'a',
+          oldText,
+          newText,
+          ...(new_line && { _meta: { details: [{ old_string: oldText, new_string: newText, new_line }] } }),
+        })),
+      },
+      file,
+      '/p',
+      made,
+    );
+  for (const [name, now, places, was, made] of [
+    ['in the middle', latin('a\ntwo\nc\n'), [['b', 'two']], latin('a\nb\nc\n')],
+    ['other letters than UTF-8', latin('caf\xe9\ntwo\n'), [['one', 'two']], latin('caf\xe9\none\n')],
+    ['Windows lines', latin('a\r\nx\r\ny\r\nc\r\n'), [['b1\nb2', 'x\ny']], latin('a\r\nb1\r\nb2\r\nc\r\n')],
+    ['both kinds of lines', latin('a\r\nb\nx\nc\r\n'), [['w\n', 'x\n']], latin('a\r\nb\nw\nc\r\n')],
+    ['both kinds, and not clear which', latin('a\r\nb\nxc'), [['1\n2', 'x']], undefined],
+    ['the whole file', latin('new\n'), [['old\n', 'new\n']], latin('old\n')],
+    ['a new file', latin('new\n'), [[null, 'new\n']], null],
+    ['an empty one', latin('new\n'), [['', 'new\n']], latin(''), madeNew],
+    ['new or empty', latin('new\n'), [['', 'new\n']], undefined],
+    ['nothing said about it', latin('new\n'), [[undefined, 'new\n']], undefined],
+    ['the text is there twice', latin('x x'), [['y', 'x']], undefined],
+    ['twice, but with the line', latin('x\nx\n'), [['y', 'x', 2]], latin('x\ny\n')],
+    ['text that could not be read', latin('new'), [['caf\uFFFD', 'new']], undefined],
+    ['a deleted file', null, [['old\n', '']], latin('old\n')],
+    ['no edit of it', latin('x'), [], undefined],
+  ] as [string, Buffer | null, [string | null | undefined, string, number?][], Buffer | null | undefined, (() => boolean)?][])
+    assert.deepEqual(back(now, places, made), was, name);
+});
+
+test('rewind: an edit that is faster than the look at the file is worked out, and what is not sure stays as it is', async (t) => {
+  const { cwd, session } = await start(t, {}, {}, undefined, { madeNew: () => false });
+  const names = ['empty.py', 'latin.txt', 'twice.txt', 'unsure.txt'].map((f) => path.join(cwd, f));
+  const [empty, latin, twice, unsure] = names;
+  // As if they were read too late: the edit is there already, and changes nothing.
+  const late = (file: string, oldText: string, newText: string, toolCallId = file) => [
+    { update: { sessionUpdate: 'tool_call', toolCallId, kind: 'edit', status: 'in_progress', locations: [{ path: file }], content: [{ type: 'diff', path: file, oldText, newText }] } },
+    { update: { sessionUpdate: 'tool_call_update', toolCallId, status: 'completed' } },
+  ];
+  fs.writeFileSync(empty, 'x\n');
+  fs.writeFileSync(latin, Buffer.from('caf\xe9\ntwo\r\n', 'latin1'));
+  fs.writeFileSync(twice, 'one\n2\nthree\n4\n');
+  fs.writeFileSync(unsure, 'a a');
+  const edited: unknown[] = [];
+  session.on('edited', (file, was) => edited.push([path.basename(file), was]));
+  await new Promise<void>((resolve) => {
+    session.once('turnEnd', () => resolve());
+    const steps = [late(empty, '', 'x\n'), late(latin, 'one', 'two'), late(twice, 'two', '2'), late(twice, 'four', '4', 'again'), late(unsure, 'b', 'a')];
+    session.send(JSON.stringify(steps.flat()), undefined, undefined, 'late');
+  });
+  assert.deepEqual(edited.slice(0, 2), [
+    ['empty.py', ''],
+    ['latin.txt', 'caf\uFFFD\none\n'],
+  ]);
+  assert.deepEqual(await session.rewindFiles('late', false), { canRewind: true, filesChanged: [empty, latin, twice], skippedLinks: 1 });
+  assert.deepEqual(
+    names.map((f) => fs.readFileSync(f, 'latin1')),
+    ['', 'caf\xe9\none\r\n', 'one\ntwo\nthree\nfour\n', 'a a'],
+  );
+});
+
+test('rewind: a deleted file can be run again, a deleted link comes back, and another window loses nothing', (t) => {
+  const dir = folder(t);
+  const [run, link, other] = ['gradlew', 'link', 'other.txt'].map((f) => path.join(dir, f));
+  fs.writeFileSync(run, '#!/bin/sh\n', { mode: 0o755 });
+  fs.chmodSync(run, 0o755);
+  fs.symlinkSync('gradlew', link);
+  fs.writeFileSync(other, 'was');
+  const [here, there] = [new Checkpoints(dir), new Checkpoints(dir)];
+  here.sent('1', 'hi');
+  there.sent('2', 'hello');
+  there.keep(other);
+  here.keep(link, true);
+  here.keep(run, true);
+  for (const f of [run, link]) fs.rmSync(f);
+  fs.writeFileSync(other, 'now');
+  assert.deepEqual(new Checkpoints(dir).rewind('1', true).filesChanged, [run, other, link]);
+  assert.equal(fs.existsSync(run), false, 'a preview changes nothing');
+  assert.deepEqual(new Checkpoints(dir).rewind('1', false).filesChanged, [run, other, link]);
+  assert.deepEqual([fs.statSync(run).mode & 0o777, fs.readlinkSync(link), fs.readFileSync(other, 'utf8')], [0o755, 'gradlew', 'was']);
+  // Something else has that name now.
+  fs.rmSync(link);
+  fs.writeFileSync(link, 'mine');
+  assert.deepEqual(new Checkpoints(dir).rewind('1', false), { canRewind: true, filesChanged: [], skippedLinks: 1 });
+  assert.equal(fs.readFileSync(link, 'utf8'), 'mine');
+});
+
+test('rewind: equal messages are told apart by what was said before them', (t) => {
+  const c = new Checkpoints(folder(t));
+  const session = (c as any).session;
+  c.sent('1', 'fix it');
+  c.sent('2', 'continue', 'fix it');
+  const ids = (...texts: string[]) => sentIds(session, texts, (s) => s);
+  assert.deepEqual(ids('fix it', 'continue'), ['1', '2']);
+  assert.deepEqual(ids('fix it', 'continue', 'continue'), ['1', '2', undefined], 'the last one was typed in the terminal');
+  c.sent('3', 'continue', 'thanks');
+  assert.deepEqual(ids('continue', 'fix it', 'continue', 'thanks', 'continue'), [undefined, '1', '2', undefined, '3']);
+  // Without the one before, as after a change of what the agent keeps.
+  assert.deepEqual(ids('something', 'continue'), [undefined, '3']);
+});
+
 test('rewind: a link is not written through, and what is older than a month is dropped', (t) => {
   const dir = folder(t);
   const [file, elsewhere] = ['a.txt', 'secret.txt'].map((f) => path.join(dir, f));
@@ -84,85 +191,6 @@ test('rewind: a link is not written through, and what is older than a month is d
   assert.equal(new Checkpoints(dir).rewind('1', true).canRewind, true);
   dropOldCheckpoints(Date.now() + 31 * 24 * 60 * 60 * 1000);
   assert.equal(new Checkpoints(dir).rewind('1', true).canRewind, false);
-});
-
-// ---- commands in the background
-
-function shells(rules?: ShellRules) {
-  const seen: ToolOutput[] = [];
-  const told: string[] = [];
-  const s = new Shells({ rules: () => rules, pid: () => process.pid, report: (o) => seen.push(o), changed: () => {}, tell: (text) => told.push(text), waits: () => false });
-  const call = (id: string, command: string): ToolInfo => ({ toolCallId: id, kind: 'execute', rawInput: { command } });
-  return { s, seen, told, call };
-}
-
-/** As an agent does it. */
-async function runs(t: TestContext, command: string) {
-  const { spawn } = await import('node:child_process');
-  const child = spawn('/bin/sh', ['-c', command], { stdio: 'ignore' });
-  t.after(() => child.kill('SIGKILL'));
-  await tick(100);
-  return child;
-}
-
-test('background: an agent without a way of its own is told not to wait, and the process is stopped', async (t) => {
-  const { s, seen, told, call } = shells();
-  t.after(() => s.closed());
-  const command = 'sleep 31; echo "a  b"';
-  const child = await runs(t, command);
-  s.started(call('1', command));
-  await until(() => seen.length);
-  assert.deepEqual([seen[0].background, seen[0].text], [false, ''], 'it can be moved before it prints anything');
-  await s.background('1');
-  assert.match(told[0], /sleep 31[^]*Do not wait/);
-  assert.deepEqual([seen.at(-1)!.background, s.tasks()[0].status, s.tasks()[0].kind], [true, 'running', 'shell']);
-  await s.stop('1');
-  await until(() => child.signalCode);
-  await until(() => seen.at(-1)!.done, 9000);
-  assert.deepEqual([seen.at(-1)!.done, s.tasks()[0].status], ['stopped', 'stopped']);
-  await assert.rejects(s.stop('1'), /already finished/);
-});
-
-test('background: a command that outlives its turn is kept, and its end is reported once', async (t) => {
-  const { s, seen, call } = shells();
-  t.after(() => s.closed());
-  await runs(t, 'sleep 32');
-  s.started(call('1', 'sleep 32'));
-  s.started(call('2', 'sleep 33'));
-  await s.turnEnded();
-  assert.deepEqual(
-    seen.map((o) => [o.id, o.background]),
-    [['1', true]],
-    'the other one has no process any more',
-  );
-  assert.equal(s.ended({ ...call('1', 'sleep 32'), status: 'failed', printed: 'oh' }), true);
-  assert.deepEqual([seen.at(-1)!.done, seen.at(-1)!.text], ['failed', 'oh']);
-  const count = seen.length;
-  s.ended({ ...call('1', 'sleep 32'), status: 'failed' });
-  assert.equal(seen.length, count);
-});
-
-test('background: a call that ends in the foreground is an ordinary result', (t) => {
-  const { s, call } = shells();
-  t.after(() => s.closed());
-  s.started(call('1', 'ls'));
-  assert.equal(s.ended({ ...call('1', 'ls'), status: 'completed' }), false);
-  assert.equal(s.has('1'), false);
-});
-
-test('background: the right one of two equal commands is found, and only what the agent started', async (t) => {
-  const command = "sleep 34; echo 'é\n2'";
-  const [first, second] = [await runs(t, command), await runs(t, command)];
-  const all = await startedBy(process.pid);
-  assert.deepEqual(
-    running(all, command).map((p) => p.pid),
-    [first.pid, second.pid],
-  );
-  assert.deepEqual(running(all, 'sleep 34567'), []);
-  assert.deepEqual(running(all, ''), []);
-  stopTree(all, running(all, command)[1]);
-  await until(() => second.signalCode);
-  assert.equal(first.signalCode, null);
 });
 
 test('Grok: its own requests move and stop a command, and say how it went', async () => {
@@ -214,6 +242,8 @@ test('Copilot: its extension moves and stops a command, and stops one subagent',
   const asked = extension(tasks, [
     { type: 'shell', id: '0', status: 'running', command: 'ls', canPromoteToBackground: true },
     { type: 'agent', id: 'a7', status: 'running', toolCallId: 'call_1' },
+    { type: 'shell', id: '1', status: 'running', command: 'cd /b && npm start', canPromoteToBackground: true },
+    { type: 'shell', id: '2', status: 'running', command: 'npm start', canPromoteToBackground: true },
   ]);
   assert.deepEqual(await tasks.missing(), {});
   const shell = { callId: 'c', command: 'ls' };
@@ -228,6 +258,13 @@ test('Copilot: its extension moves and stops a command, and stops one subagent',
     ['cancel', { id: 'a7' }],
   ]);
   await assert.rejects(tasks.stopSubagent('call_2'), /already finished/);
+  asked.length = 0;
+  // It leaves out the way to the folder where it is.
+  for (const command of ['cd /b && npm start', 'cd "/a b" && npm start', 'cd /a\\ b; npm start', 'npm start']) await tasks.shells!.background!({ callId: 'c', command });
+  assert.deepEqual(
+    asked.map(([, p]) => (p as { id: string }).id),
+    ['1', '2', '2', '2'],
+  );
   const moved = (content: string) => copilotMoved({ toolCallId: 'c', rawOutput: { content } });
   assert.deepEqual(moved('<command with shellId: 0 moved to background by the user>'), { id: '0' });
   assert.deepEqual(moved('<command started in background with shellId: 1>'), { id: '1' });
@@ -252,6 +289,15 @@ test('Copilot: no other extension starts because of ours, and without ours the b
   fs.mkdirSync(path.join(cwd, 'inside'));
   const none = new CopilotTasks(path.join(cwd, 'inside'), home);
   assert.deepEqual([none.args, none.env, await none.missing()], [[], {}, { background: false, stopTasks: false }]);
+});
+
+test('Copilot: a test and the list of models do without the extension', () => {
+  const side = (more: object) =>
+    (agents.copilot.session({ cwd: '/tmp', permissionMode: 'ask', askPermission: async () => ({ answer: 'no' }), askQuestions: async () => undefined, ...more }, readConfig()) as any).profile.side;
+  assert.equal(side({ brief: true }), undefined);
+  const chat = side({});
+  assert.ok(chat);
+  chat.close();
 });
 
 // ---- one subagent
@@ -327,6 +373,17 @@ for (const id of OTHERS) {
     assert.match(s.text, /"optionId":"yes"/);
     await use(name, 'workflows_save', idea);
     assert.match(s.text, /cancelled/, 'nothing is saved in read-only mode');
+    // The user's own settings of the agent can allow every tool of MCP servers, and then it doesn't ask.
+    const call = async () => {
+      const count = s.asked.length;
+      const answer = await (s.session as any).tools.answer({ method: 'tools/call', params: { name: 'workflows_save', arguments: idea } }, () => {});
+      return [s.asked.length - count, answer.isError ?? false, answer.content[0].text];
+    };
+    assert.deepEqual(await call(), [0, true, 'Read-only mode is on, so nothing is saved. Tell the user, and do not try it in another way.']);
+    await s.session.setPermissionMode('auto');
+    assert.deepEqual(await call(), [1, false, 'ok']);
+    s.answer = 'no';
+    assert.deepEqual(await call(), [1, true, 'The user said no.']);
   });
 }
 
@@ -334,13 +391,13 @@ const tool = (name: string, run: (input: never) => Promise<string>, input: z.Zod
 
 test('tools by text: calls run in order, and only the answers that matter come back', async () => {
   const done: string[] = [];
-  let allow = false;
+  let [allow, readOnly, asked] = [false, false, 0];
   const tools = [
     tool('workflows_list', async () => (await tick(30), done.push('list'), 'None yet')),
     tool('workflows_save', async () => (done.push('save'), 'Saved')),
     tool('board_start_card', async () => (done.push('card'), 'On the board'), z.object({ title: z.string() })),
   ];
-  const calls = new TextCalls({ tools: () => tools, shown: () => () => {}, allowed: async () => allow, changed: () => {} });
+  const calls = new TextCalls({ tools: () => tools, shown: () => () => {}, ask: async () => (asked++, { answer: allow ? 'yes' : 'no' }), readOnly: () => readOnly, changed: () => {} });
   calls.call({ tool: 'workflows_list' });
   calls.call({ tool: 'board_start_card', input: { title: 'x' } });
   assert.deepEqual([calls.unread, calls.busy], [true, true]);
@@ -354,6 +411,10 @@ test('tools by text: calls run in order, and only the answers that matter come b
   allow = true;
   calls.call({ tool: 'workflows_save' });
   assert.match((await calls.answers())!, /Saved/);
+  readOnly = true;
+  calls.call({ tool: 'workflows_save' });
+  assert.match((await calls.answers())!, /Read-only mode is on/);
+  assert.deepEqual([asked, done.filter((x) => x === 'save').length], [2, 1]);
   calls.call({ tool: 'workflows_list' });
   const stopped = calls.answers();
   calls.stopAll();

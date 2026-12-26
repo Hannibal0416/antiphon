@@ -16,7 +16,7 @@ import { Helpers } from './agents/common/helpers';
 import { claudeName, ourTools, TextCalls, toolAnswers, toolsNote } from './agents/common/ourTools';
 import { StartBlocks, type WorkflowUse } from './agents/common/startBlocks';
 import type { AgentTool } from './agents/common/tools';
-import { permissionRequest, summarizeTool } from './agents/common/toolText';
+import { summarizeTool } from './agents/common/toolText';
 import { attachmentLabel, mention, type Attachment } from './editor/attachments';
 import { editorNote, type EditorContext } from './editor/editorContext';
 import { screenNote, type Look, type ShareTarget } from './screen/screenShare';
@@ -243,7 +243,8 @@ export class Conversation extends EventEmitter {
         this.emit('tool', { id, name, summary: summarizeTool(name, input), title: '' });
         return (text, isError) => this.emit('toolResult', { id, text, isError });
       },
-      allowed: async (tool, input, signal) => (await this.askPermission(this.session, permissionRequest(claudeName(tool), input), signal)).answer !== 'no',
+      ask: (request, signal) => this.askPermission(this.session, request, signal),
+      readOnly: () => this.config.permissionMode === 'readOnly',
       changed,
     });
     this.asking = new AssistantCalls({ assistants: () => this.assistants, agent: () => this.agent.name, info, changed });

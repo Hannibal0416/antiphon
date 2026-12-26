@@ -159,7 +159,7 @@ The Antiphon logo at the top right of the editor opens a new chat as a tab. Open
 
 ## Commands and edits
 
-**Commands** show their output in a box in the chat, updated every second while they run. Scroll up in the box to read earlier lines; it stops following until you scroll back down. While one is running, **Run in background** lets the agent carry on without waiting, and **Stop** ends a background command. Codex and Antigravity can't be made to stop waiting at once, so they go on after some seconds, at most 30 with Codex and 10 with Antigravity; Antigravity's turn also stays open until its commands have ended. While a command runs, only the last 8 KB is shown.
+**Commands** show their output in a box in the chat, updated every second while they run. Scroll up in the box to read earlier lines; it stops following until you scroll back down. While one is running, **Run in background** lets the agent carry on without waiting, and **Stop** ends a background command. Codex and Antigravity can't be made to stop waiting at once, so they go on after some seconds, at most 30 with Codex and 10 with Antigravity. For these two, Antiphon stops the command's process itself. If it can't tell which process that is, it says so and stops nothing. The turn of Copilot and Antigravity stays open until their commands in the background have ended. While a command runs, only the last 8 KB is shown.
 
 **Edits** that need your permission open as a diff:
 - Say "yes" or "no", or use the panel, the notification, or ✓ and ✕ above the diff.
@@ -180,7 +180,7 @@ Press **Esc twice** in the chat, type `/rewind`, or choose **Rewind…** in the 
 - **Fork conversation** continues in a copy that ends before that message, with its text back in the box to change. The original stays in your conversation list.
 - **Fork conversation and rewind code** does both.
 
-With Claude, a fork can't rewind code to messages from before the fork; do that in the original. For the other agents Antiphon keeps the earlier versions of the files itself, in `~/.cache/antiphon` on your Mac: for messages sent from Antiphon, and for a month after a conversation was last used. `/fork` copies the whole conversation. Antigravity's copy leaves out a message that it never answered.
+With Claude, a fork can't rewind code to messages from before the fork; do that in the original. For the other agents Antiphon keeps the earlier versions of the files itself, in `~/.cache/antiphon` on your Mac: for messages sent from Antiphon, and for a month after a conversation was last used. If it can't tell for sure how a file was, it leaves the file as it is and tells you. While a command runs in the background, Codex can't fork before a message; stop the command first. `/fork` copies the whole conversation. Antigravity's copy leaves out a message that it never answered.
 
 ## Agent map
 
