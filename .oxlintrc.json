@@ -1,0 +1,36 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // Finds likely bugs, such as a forgotten await. It has no say in how code looks, so leave rules about style out.
+  "options": { "typeAware": true, "reportUnusedDisableDirectives": "error" },
+  "plugins": ["typescript", "unicorn", "oxc"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    // A promise in an if is always true. Async functions as event handlers are fine here.
+    "typescript/no-misused-promises": ["error", { "checksVoidReturn": false }],
+    // The tests of node:test return a promise that nobody has to wait for.
+    "typescript/no-floating-promises": ["error", { "allowForKnownSafeCalls": [{ "from": "package", "package": "node:test", "name": ["test", "describe"] }] }],
+    "typescript/no-misused-spread": ["error", { "allow": ["string"] }],
+    "eslint/no-unused-vars": ["error", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "ignoreRestSiblings": true }],
+
+    // Off, because what they report here is on purpose or a matter of taste.
+    "typescript/unbound-method": "off", // our objects are closures that don't use "this", but are typed with methods
+    "typescript/no-base-to-string": "off", // reports every unknown value that is made a string
+    "typescript/restrict-template-expressions": "off",
+    "typescript/no-meaningless-void-operator": "off",
+    "unicorn/no-useless-spread": "off", // copies a list that changes while it is walked
+    "unicorn/no-new-array": "off",
+    "unicorn/prefer-string-starts-ends-with": "off",
+    "eslint/no-control-regex": "off"
+  },
+  "overrides": [
+    {
+      "files": ["test/**"],
+      "rules": {
+        "eslint/no-unused-expressions": "off", // several short steps on one line
+        "typescript/require-array-sort-compare": "off"
+      }
+    },
+    // Its functions are called by the pages that load it.
+    { "files": ["scripts/gifs/stage.js"], "rules": { "eslint/no-unused-vars": "off" } }
+  ]
+}

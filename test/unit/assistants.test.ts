@@ -109,12 +109,12 @@ test('an assistant goes to another project, its memory only if that was chosen',
   chosen = path.join(out, 'scout', 'assistant.md');
   assert.deepEqual(await to['assistants.readPackage'](), { ...SCOUT, memory: note });
   assert.deepEqual([b.store.list(), changes], [[], 0], 'only read');
-  to['assistants.import']({ name: 'scout', memory: false });
+  void to['assistants.import']({ name: 'scout', memory: false });
   assert.deepEqual(b.store.get('scout'), { ...SCOUT, file: b.at('scout/assistant.md'), memory: '' });
   chosen = path.join(out, 'scout');
   assert.equal((await to['assistants.readPackage']())!.name, 'scout-2');
   assert.throws(() => to['assistants.import']({ name: 'scout', memory: true }), /already is one/);
-  to['assistants.import']({ name: ' scout-2 ', memory: true });
+  void to['assistants.import']({ name: ' scout-2 ', memory: true });
   assert.deepEqual([b.store.get('scout').memory, b.store.get('scout-2').memory, changes], ['', note, 2]);
 });
 

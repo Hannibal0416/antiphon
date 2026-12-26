@@ -185,7 +185,7 @@ test('the extension tells the others about changes, and deletes into the Trash',
   const twice = put('project/.claude/agents/twice.md', agent('twice'));
   const copies = ['copilot', 'codex', 'antigravity'] as const;
   const row = listCopies(copyPlaces(places), [...copies]);
-  h['copies.make']({ items: (['codex', 'antigravity'] as const).map((to) => ({ ...row.find((r) => r.key === twice)!, to })) });
+  void h['copies.make']({ items: (['codex', 'antigravity'] as const).map((to) => ({ ...row.find((r) => r.key === twice)!, to })) });
   const [codex, agy] = [at('project/.codex/agents/twice.toml'), at('project/.agents/agents/twice.md')];
   fs.appendFileSync(agy, 'Mine.\n');
   assert.deepEqual(h['copies.of']({ file: twice }), ['codex']);

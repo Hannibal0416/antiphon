@@ -116,7 +116,7 @@ function draftOf(s?: ListedSchedule): Draft {
   return d;
 }
 
-const whenOf = (d: Draft): When => (d.when === 'hours' ? { kind: 'hours', every: d.every } : d.when === 'daily' ? { kind: 'daily', at: d.at } : { kind: 'weekdays', days: [...d.days].sort(), at: d.at });
+const whenOf = (d: Draft): When => (d.when === 'hours' ? { kind: 'hours', every: d.every } : d.when === 'daily' ? { kind: 'daily', at: d.at } : { kind: 'weekdays', days: [...d.days].sort((a, b) => a - b), at: d.at });
 
 function settingsOf(d: Draft, id: string): Omit<ScheduleSettings, 'on'> {
   const what: ScheduleSettings['what'] = d.kind === 'workflow' ? { kind: 'workflow', workflow: d.workflow, request: d.request.trim() } : { kind: 'assistant', name: d.assistant, question: d.question.trim() };
@@ -225,7 +225,7 @@ function whenFields(d: Draft, key: Key, typed: Change, chosen: Change): HTMLElem
     days.setAttribute('aria-label', 'Days');
     for (const day of [1, 2, 3, 4, 5, 6, 0]) {
       const on = d.days.includes(day);
-      const b = keyed(button(DAY_NAMES[day].slice(0, 3), 'choice', () => chosen({ days: (on ? d.days.filter((x) => x !== day) : [...d.days, day]).sort() })), key(`day${day}`));
+      const b = keyed(button(DAY_NAMES[day].slice(0, 3), 'choice', () => chosen({ days: (on ? d.days.filter((x) => x !== day) : [...d.days, day]).sort((a, b) => a - b) })), key(`day${day}`));
       b.setAttribute('aria-pressed', String(on));
       b.setAttribute('aria-label', DAY_NAMES[day]);
       days.append(b);

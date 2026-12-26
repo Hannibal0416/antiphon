@@ -8,6 +8,10 @@ import { fakeConversation } from '../helpers/conversation';
 import { openPanel } from '../helpers/panel';
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Waits for what comes when the agent gets to it, since a busy computer takes longer. The check after it says what is wrong. */
+const until = async (done: () => boolean) => {
+  for (const end = Date.now() + 10_000; !done() && Date.now() < end; ) await pause(10);
+};
 
 test('after a summary Claude gets its instructions again, but not its subagents', async () => {
   const s = new ClaudeSession({ cwd: '/p', permissionMode: 'ask', claudePath: '', askPermission: async () => ({ answer: 'no' }), askQuestions: async () => undefined, afterCompact: () => 'The brief' }) as any;
@@ -68,16 +72,16 @@ test("Copilot's main agent passes a message on to a subagent in the background, 
     { update: { sessionUpdate: 'tool_call', toolCallId: 'w', title: 'write', status: 'pending', rawInput: { agent_id: 'ag-1', message: 'm' } } }, done('w', 'Message delivered to agent ag-1.'), { sleep: 700 },
     read('r1', '1', '\n[Turn 0]\nFirst'), read('r2', '1', '\nNo turns starting at turn 1.'), read('r3', '2', '\n[Turn 0]\nFirst\n\n[Turn 1]\n[Message]\nBe brief\n\n[Response]\nSecond'), { sleep: 50 },
   ]);
-  await pause(400);
+  await until(() => tasks.length === 2 && tasks[0].writes === 'lead');
   assert.deepEqual(tasks.map((x) => x.writes), ['lead', undefined], 'one that it waits for would be cancelled');
   assert.throws(() => a.session.tellTask('two', 'x'), /nobody can write/);
   a.session.tellTask('one', 'Use tabs');
   assert.equal(tasks[0].notes?.[0].state, 'passing');
-  await pause(100);
+  await until(() => a.text.includes('Use tabs'));
   assert.match(a.text, /`write_agent` with agent_id ag-1 [\s\S]*Use tabs/);
   assert.deepEqual([a.ends, a.session.busy], [0, true], 'the turn goes on');
-  await pause(650);
-  assert.equal(tasks[0].notes?.[0].state, 'delivered');
+  await until(() => tasks[0].notes?.[0].state !== 'passing');
+  assert.deepEqual([tasks[0].notes?.[0].state, a.ends], ['delivered', 0], 'before the turn ends');
   await turn;
   assert.equal(a.ends, 1);
   assert.deepEqual([tasks[0].status, tasks[0].report], ['completed', 'Second']);

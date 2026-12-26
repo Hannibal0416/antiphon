@@ -1,5 +1,5 @@
 import { button, make } from '../elements';
-import { count, fold, redraw } from './fold';
+import { fold, redraw } from './fold';
 
 export interface Entry {
   /** Identifies it on its page, such as its file. */

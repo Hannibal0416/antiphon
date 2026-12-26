@@ -67,6 +67,7 @@ export async function rewindTests(check: Check): Promise<void> {
   fs.writeFileSync(file, 'newer');
   check(restore(before, after).join() === file && read(file) === 'newer' && read(added) === 'made', 'rewind: undo leaves newer edits alone');
 
+  // oxlint-disable-next-line typescript/no-misused-spread -- only its fields are needed
   const none = { ...conversation, rewindFiles: async () => ({ canRewind: false, error: 'x' }) } as unknown as Conversation;
   check((await rewind(none)) === false, 'rewind: nothing saved for that message');
 }

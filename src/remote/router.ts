@@ -3,7 +3,7 @@ import { MaybePosted, taggedBy, type Message, type Messenger } from '../messenge
 import { asksIn, REMOTE_VERSION, type LiveChat, type LiveWindow } from '../live/registry';
 import type { AskPlace } from '../workflows/api';
 import { commandsFor, HELP, numberIn, parseCommand, type Command } from './commands';
-import { empty, isOpening, type From, type Kept, type Ledger, type LedgerFile, type Letter, type Listed, type ListedAssistant, type Tell } from './ledger';
+import { empty, isOpening, type From, type Kept, type Ledger, type LedgerFile, type Letter, type Listed, type ListedAssistant } from './ledger';
 
 /** Messages from before the remote chat was read the first time are not news. */
 const FIRST_LOOK_MS = 60_000;
