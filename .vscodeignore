@@ -11,7 +11,11 @@ tsconfig*.json
 # Nothing in it is needed: what the extension uses is in dist/, and Anthropic's Agent SDK comes from npm.
 node_modules/**
 native/**
+# Agents, skills and the board of whoever develops it
+.agents/**
+.claude/**
 # Notes for whoever develops it
+antiphon/**
 PLAN.md
 TODO.txt
 DONE-REPORT.md

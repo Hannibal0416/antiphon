@@ -12,13 +12,16 @@ out/
 .vscode-test/
 coverage/
 
+# What Antiphon and the agents keep here for one person
+/.agents/
+/.claude/
+
 # Secrets and personal settings
 .env
 .env.*
 !.env.example
 *.pem
 *.key
-.claude/settings.local.json
 CLAUDE.local.md
 
 # Recordings and speech models

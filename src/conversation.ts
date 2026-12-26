@@ -7,7 +7,7 @@ import { MODE_NOTES } from './agents/common/modeNotes';
 import { sessionMeta } from './agents/common/sessionMeta';
 import { LocalBoard } from './board/localBoard';
 import { WorkTracker, type FollowChanges } from './board/workTracker';
-import type { ProjectCopy, Run } from './runs/api';
+import type { Failure, ProjectCopy, Run } from './runs/api';
 import { MODEL_SETTING, readConfig, type VoiceConfig } from './config';
 import { AssistantCalls, answersNote, ASSISTANTS_OFF, assistantsNote, type ChatAssistants } from './assistants/inChat';
 import type { AgentInfo } from './library/api';
@@ -40,6 +40,13 @@ import { autoNote, commandNote, compactedNote, copyNote, reportNote, resumeNote,
 
 const MAX_EARLIER = 50;
 const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
+
+/** What is said of a failed turn. A limit has words of its own, and an error that was the reply is already on the screen. */
+function failureSpeech(error: string, failure: Failure | undefined, isReply: boolean | undefined): string {
+  if (failure?.kind === 'limit') return 'Sorry, the token limit is reached.';
+  if (isReply) return 'Sorry, something went wrong.';
+  return `Sorry, something went wrong: ${error}.`;
+}
 
 /**
  * Events:
@@ -1213,20 +1220,25 @@ export class Conversation extends EventEmitter {
       if (session === this.session) this.tracker.turnStarted();
       this.changed();
     });
-    session.on('turnEnd', ({ error }) => {
+    session.on('limitWait', (resetsAt) => {
+      if (session === this.session) this.tracker.limited(resetsAt);
+    });
+    session.on('turnEnd', ({ error, failure, isReply }) => {
       if (session !== this.session) return;
       if (this.interrupted) blocks?.forget();
       else if (blocks) showText(blocks.end(), true);
       this.finishSentence();
-      this.tracker.turnEnded(this.interrupted || !!error, this.interrupted ? undefined : error);
+      this.tracker.turnEnded(this.interrupted || !!error, this.interrupted ? undefined : error, this.interrupted ? undefined : failure);
       const shown = this.interrupted ? undefined : error;
-      this.emit('assistantEnd', shown);
+      // The panel already shows an error that was the reply, so it is not added as a message again.
+      this.emit('assistantEnd', isReply ? undefined : shown);
       if (this.helpers.unread) void this.passOnReports(session);
       if (this.asking.unread) void this.passOnAnswers(session);
+      // `shown` stays here even when the error is not repeated as a message: a failed turn passes on no workflow.
       const use = shown || this.interrupted ? undefined : chosen;
       chosen = undefined;
       if (use) void this.passOnWorkflow(session, use);
-      if (shown) this.speakReply(`Sorry, something went wrong: ${shown}.`);
+      if (shown) this.speakReply(failureSpeech(shown, failure, isReply));
       this.interrupted = false;
       this.changed();
       void this.refreshContext(session);

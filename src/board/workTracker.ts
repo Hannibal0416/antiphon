@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import type { AgentId } from '../agents/common/abilities';
-import { MAX_FILES, type ProjectCopy, type Run, type RunAgent, type RunFile, type RunReport, type RunState, type RunStep, type Since } from '../runs/api';
+import { MAX_FILES, type Failure, type ProjectCopy, type Run, type RunAgent, type RunFile, type RunReport, type RunState, type RunStep, type Since } from '../runs/api';
 import { mergeFiles } from '../runs/changes';
 import type { TaskInfo } from '../types';
 import type { Work } from './api';
@@ -89,6 +89,8 @@ export class WorkTracker implements BoardTools {
   private plan = '';
   private timer: NodeJS.Timeout | undefined;
   private problem = '';
+  /** What went wrong in the last turn. It is kept until the next one starts, so that a settle after background agents still fails. */
+  private trouble: { problem: string; failure: Failure } | undefined;
   /** How the files were when the run began to work, or went on. */
   private before: { id: string; since: Promise<Since | undefined> } | undefined;
   /** One after the other, so the last one counts. */
@@ -140,6 +142,7 @@ export class WorkTracker implements BoardTools {
   turnStarted(): void {
     clearTimeout(this.timer);
     this.busy = true;
+    this.trouble = undefined;
     this.forget();
   }
 
@@ -197,11 +200,18 @@ export class WorkTracker implements BoardTools {
   }
 
   /** `stopped`: by the user, or by a problem. */
-  turnEnded(stopped: boolean, problem = ''): void {
+  turnEnded(stopped: boolean, problem = '', failure?: Failure): void {
     this.busy = false;
+    this.trouble = problem || failure ? { problem, failure: failure ?? { kind: 'other' } } : undefined;
     // The lead can go on for a while after it said that it is done.
     if (this.job?.run.state === 'done') this.compare(this.job.run);
-    this.settle(stopped, problem);
+    this.settle(stopped);
+  }
+
+  /** A usage limit makes the turn wait for the reset, and then go on by itself. */
+  limited(resetsAt: number): void {
+    const state = this.job?.run.state;
+    if (state === 'working' || state === 'waiting') this.put({ limitUntil: resetsAt });
   }
 
   /** The conversation is left or closed, and its agents with it. */
@@ -211,6 +221,7 @@ export class WorkTracker implements BoardTools {
     this.job = this.request = undefined;
     this.running = [];
     this.busy = false;
+    this.trouble = undefined;
   }
 
   /** Goes on with one that stopped, whose conversation is open again. */
@@ -372,12 +383,18 @@ export class WorkTracker implements BoardTools {
   }
 
   /** Claude stopped working: is it done, or the user's turn? */
-  private settle(stopped = false, problem = ''): void {
+  private settle(stopped = false): void {
     const run = this.job?.run;
     if (this.busy || this.running.length || run?.state !== 'working') return;
     const { at, steps } = run;
-    const state = problem ? 'failed' : stopped ? 'suspended' : steps.length && at === steps.length - 1 ? 'done' : 'waiting';
-    this.put({ state, ...(problem && { problem }), ...(this.said.trim() && !stopped && { summary: cut(this.said) }) });
+    const { trouble } = this;
+    const state = trouble ? 'failed' : stopped ? 'suspended' : steps.length && at === steps.length - 1 ? 'done' : 'waiting';
+    this.put({
+      state,
+      ...(trouble?.problem && { problem: trouble.problem }),
+      ...(trouble && { failure: trouble.failure }),
+      ...(this.said.trim() && !stopped && { summary: cut(this.said) }),
+    });
   }
 
   /** Something else takes its place in the conversation. */
@@ -400,7 +417,12 @@ export class WorkTracker implements BoardTools {
     const now = Date.now();
     const state = change.state ?? before.state;
     const ended = state === 'done' || state === 'aborted' || state === 'failed' ? (before.ended ?? now) : undefined;
-    const run: Run = { ...before, ...change, updated: now, ended, session: this.host.lead?.().session ?? before.session };
+    const run: Run = {
+      ...before, ...change, updated: now, ended, session: this.host.lead?.().session ?? before.session,
+      // A failure and a wait for a limit mean something only in their own states.
+      failure: state === 'failed' ? (change.failure ?? before.failure) : undefined,
+      limitUntil: state === 'working' || state === 'waiting' ? (change.limitUntil ?? before.limitUntil) : undefined,
+    };
     job.run = run;
     const work = workOf(run);
     if (run.card && JSON.stringify(work) !== JSON.stringify(workOf(before))) {

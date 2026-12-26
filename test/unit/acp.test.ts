@@ -122,6 +122,32 @@ test('says what to do if it is not installed or signed in', async (t) => {
   await assert.rejects(start(t, {}, {}, '/nowhere/fake'), /Fake is not installed\. Install it\./);
 });
 
+/** The next turn's end, as the conversation hears it. */
+const nextEnd = (a: Awaited<ReturnType<typeof start>>) => new Promise<{ error?: string; failure?: { kind: string } }>((resolve) => a.session.once('turnEnd', resolve));
+
+test('a refused prompt says what kind of failure it was', async (t) => {
+  const a = await start(t);
+  const refused = (error: { code: number; message: string }) => {
+    const end = nextEnd(a);
+    a.session.send(JSON.stringify([{ fail: error }]));
+    return end;
+  };
+  assert.deepEqual(await refused({ code: -32603, message: '429 Too Many Requests' }), { error: '429 Too Many Requests', failure: { kind: 'limit' } });
+  assert.deepEqual(await refused({ code: -32603, message: 'Model is overloaded' }), { error: 'Model is overloaded', failure: { kind: 'other' } });
+  assert.deepEqual(await refused({ code: -32000, message: 'Authentication required' }), { error: 'Authentication required', failure: { kind: 'signIn' } });
+  assert.deepEqual(await refused({ code: -32603, message: 'Quota 4290 used' }), { error: 'Quota 4290 used', failure: { kind: 'other' } });
+});
+
+test('the last steered prompt decides how the turn ended', async (t) => {
+  const a = await start(t);
+  const end = nextEnd(a);
+  a.session.send(JSON.stringify([{ sleep: 100 }, { fail: { code: -32603, message: '429 Too Many Requests' } }]));
+  a.session.steer(JSON.stringify([{ say: 'ok' }]), () => {});
+  const info = await end;
+  assert.equal(info.error, undefined);
+  assert.equal(info.failure, undefined);
+});
+
 test('a patch for several files, as GPT models write it', () => {
   const call = { toolCallId: '1', kind: 'edit', title: 'apply_patch', rawInput: '*** Begin Patch\n*** Update File: /p/a.txt\n@@\n-two\n+three\n*** Add File: /p/b.txt\n+hi\n*** End Patch\n' };
   assert.deepEqual(filesOf(call), ['/p/a.txt', '/p/b.txt']);

@@ -31,6 +31,8 @@ async function run(prompt) {
     // Goes on without the answer, which is shown when it comes.
     if (s.question) void ask('elicitation/create', { mode: 'form', ...s.question }).then((r) => update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `<${r.action}>` } }));
     if (s.info) update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: s.info } });
+    // The prompt is refused with this error, as an agent does with no quota left.
+    if (s.fail) throw s.fail;
     if (s.sleep) for (let i = 0; i < s.sleep / 10 && !cancelled; i++) await sleep(10);
     if (s.set) {
       config.find((o) => o.id === s.set[0]).currentValue = s.set[1];
