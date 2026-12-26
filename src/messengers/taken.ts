@@ -14,22 +14,29 @@ export class TakenUpdates {
 
   /** The oldest first. */
   read(): any[] {
-    let names: string[];
-    try {
-      names = fs.readdirSync(this.dir).filter((n) => n.endsWith('.json'));
-    } catch {
-      return [];
-    }
     // The owner writes all it reads, and a batch that was confirmed comes again: one of each.
     const found = new Map<number, any>();
-    for (const name of names) {
-      const file = path.join(this.dir, name);
+    // A window that merges the files writes the new one, then deletes the old ones: a file that went while this read
+    // the others may be in the new one, which this did not list, so it looks again.
+    for (let look = 0; look < 5; look++) {
+      let names: string[];
       try {
-        if (Date.now() - fs.statSync(file).mtimeMs > DAY) fs.rmSync(file);
-        else for (const u of JSON.parse(fs.readFileSync(file, 'utf8'))) found.set(u.update_id, u);
+        names = fs.readdirSync(this.dir).filter((n) => n.endsWith('.json'));
       } catch {
-        // Another window deleted it at the same moment.
+        return [];
       }
+      let gone = false;
+      for (const name of names) {
+        const file = path.join(this.dir, name);
+        try {
+          if (Date.now() - fs.statSync(file).mtimeMs > DAY) fs.rmSync(file);
+          else for (const u of JSON.parse(fs.readFileSync(file, 'utf8'))) found.set(u.update_id, u);
+        } catch (err) {
+          // Another window deleted it at the same moment.
+          if ((err as NodeJS.ErrnoException).code === 'ENOENT') gone = true;
+        }
+      }
+      if (!gone) break;
     }
     return [...found.values()].sort((a, b) => a.update_id - b.update_id);
   }

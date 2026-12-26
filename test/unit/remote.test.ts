@@ -515,6 +515,27 @@ test('review: a chat whose end of turn never came is still answered, and what wa
   assert.deepEqual(s.c.sent, ['first', 'second'], 'and the next message went in');
 });
 
+test('re-review: a first message that takes a while to start the agent is not answered early as idle', async () => {
+  const s = desk();
+  let started!: () => void;
+  // The agent takes more than ten seconds to start, and the chat is not busy until it has.
+  s.c.sendText = (text: string) => new Promise<void>((done) => ((started = () => (s.c.sent.push(text), (s.c.busy = true), done())), undefined));
+  void s.d.receive({ kind: 'say', chat: s.id(), text: 'run the tests', from: FROM });
+  await tick(5);
+  s.d.tick(Date.now() + 11_000);
+  s.d.tick(Date.now() + 60_000);
+  await tick(5);
+  assert.deepEqual(s.posts, [], 'nothing is posted while the message is still going in');
+  started();
+  await tick(5);
+  s.d.tick(Date.now() + 11_000);
+  await tick(5);
+  assert.deepEqual(s.posts, [], 'and nothing while it works');
+  s.c.answer('All pass.');
+  await tick(5);
+  assert.deepEqual(s.posts, ['[antiphon · Fix the tests]\n\nAll pass.']);
+});
+
 test('review: a plain “yes” is no answer while a failure notice waits for one in the same chat', async (t) => {
   const s = asking(t, { notices: [{ on: 'telegram', channel: '13', label: '[app · /build: Other · 9f9f0000]', tag: '9f9f0000', ts: '5' }] });
   const result = s.run('1a2b3c4d-0000-4000-8000-000000000000', 'Add a login').questions(1);

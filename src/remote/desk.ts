@@ -57,6 +57,8 @@ interface Driven {
   title: string;
   /** When the last message was typed in, to notice a turn that ended without its event. */
   sentAt: number;
+  /** How many messages have gone in, so that only the last one sets when it went in. */
+  sends: number;
 }
 
 /** A chat that has been idle this long after a message from outside is done, also if its end of turn was missed. */
@@ -135,7 +137,7 @@ export class RemoteDesk {
     const c = chat.opened ?? chat.open();
     c.title = chat.title;
     this.follow(c, chat);
-    const d = this.driven.get(c) ?? { from, until: 0, said: '', replying: false, queue: [], title: chat.title, sentAt: 0 };
+    const d = this.driven.get(c) ?? { from, until: 0, said: '', replying: false, queue: [], title: chat.title, sentAt: 0, sends: 0 };
     d.from = from;
     d.title = chat.title;
     d.until = Date.now() + DRIVEN_MS;
@@ -150,12 +152,17 @@ export class RemoteDesk {
   private async send(c: Conversation, d: Driven, text: string): Promise<void> {
     d.said = '';
     d.replying = true;
-    d.sentAt = Date.now();
+    // Not settled while it is still going in: a first message can take a while to start the agent, and the chat is not
+    // busy until it has.
+    d.sentAt = Infinity;
+    const mine = ++d.sends;
     try {
       // Not as a command of the agent: a stranger's "/clear" must not reach it, and the user is away from the Mac.
       await c.sendText(text.startsWith('/') ? `From my phone: ${text}` : text);
+      // A later message may have gone in meanwhile, and that one is not in yet.
+      if (d.sends === mine) d.sentAt = Date.now();
     } catch (err) {
-      d.replying = false;
+      if (d.sends === mine) d.replying = false;
       await this.post(d.from, `It could not take that: ${errMessage(err)}`);
     }
   }

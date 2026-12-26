@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import type { HubContext } from '../../src/hub/context';
 import { MaybePosted, partsOf, taggedBy } from '../../src/messengers/api';
@@ -697,4 +698,31 @@ test('each messenger says who wrote a message by id, so that the remote chat can
   const tg = telegram({ getUpdates: [update({ text: 'hello', message_id: 3, date: Date.parse(FROM) / 1000 + 5 })], getChat: KIM });
   const [telegramMessage] = (await new Telegram(BOT, tg.get).read('13', { from: FROM, word: '' })).messages;
   assert.equal(telegramMessage.authorId, '13');
+});
+
+test('re-review: a window that reads while another merges the journal still gets every update', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antiphon-journal-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const now = Math.floor(Date.now() / 1000);
+  const journal = new TakenUpdates(dir);
+  for (let i = 0; i < 41; i++) journal.add([{ update_id: i, message: { message_id: i, date: now, text: `m${i}` } }]);
+  // Under the limit again after the merge: one file holds all.
+  assert.equal(fs.readdirSync(dir).length, 1);
+  for (let i = 41; i < 80; i++) journal.add([{ update_id: i, message: { message_id: i, date: now, text: `m${i}` } }]);
+  assert.equal(fs.readdirSync(dir).length, 40, 'at the limit, not merged yet');
+  // A reader has listed the files, and while it reads the first, the owner adds one more and merges them all.
+  const real = createRequire(__filename)('node:fs') as typeof fs;
+  const read = real.readFileSync;
+  let merged = false;
+  t.mock.method(real, 'readFileSync', function (this: unknown, ...args: any[]) {
+    const out = (read as any).apply(this, args);
+    if (!merged && String(args[0]).startsWith(dir)) {
+      merged = true;
+      new TakenUpdates(dir).add([{ update_id: 80, message: { message_id: 80, date: now, text: 'm80' } }]);
+    }
+    return out;
+  });
+  const ids = new TakenUpdates(dir).read().map((u) => u.update_id);
+  assert.ok(merged, 'the merge ran in the middle of the read');
+  assert.deepEqual(ids.filter((i) => i < 80), Array.from({ length: 80 }, (_, i) => i), 'nothing that was there is missed');
 });
