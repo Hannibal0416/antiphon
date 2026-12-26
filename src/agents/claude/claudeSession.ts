@@ -66,6 +66,16 @@ const KIND_OF_ERROR: Partial<Record<SDKAssistantMessageError, Failure['kind']>> 
 };
 
 /** A conversation with Claude Code. */
+/**
+ * A workflow's limit, for this one session only. It goes on the command line, so no settings file of the user's changes,
+ * and without a limit nothing is passed: their own Claude Code settings count, as anywhere else.
+ * Only when it starts: a running session takes the setting, but goes on with its old limit.
+ */
+export function compactOptions(compactAt: number | undefined): Pick<Options, 'settings' | 'settingsDelivery'> {
+  if (!compactAt) return {};
+  return { settings: { autoCompactWindow: compactAt }, settingsDelivery: 'argv' }; // the other way needs a newer Claude Code
+}
+
 export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentSession {
   private query: Query | undefined;
   private inbox: SDKUserMessage[] = [];
@@ -132,11 +142,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
     if (this.opts.onlyFiles) options.disallowedTools = ['Agent', 'Task', 'Bash', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'WebFetch', 'WebSearch'];
     if (this.opts.model) options.model = this.opts.model;
     if (this.opts.effort) options.effort = this.opts.effort;
-    if (this.opts.compactAt) {
-      // Only when it starts: a running session takes the setting, but goes on with its old limit.
-      options.settings = { autoCompactWindow: this.opts.compactAt };
-      options.settingsDelivery = 'argv'; // the other way needs a newer Claude Code
-    }
+    Object.assign(options, compactOptions(this.opts.compactAt));
     const env = await this.opts.env?.();
     if (env) options.env = env;
     const { board, workflows, helpers, assistants } = this.opts;

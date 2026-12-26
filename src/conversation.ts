@@ -112,7 +112,8 @@ export class Conversation extends EventEmitter {
     info: (text) => this.emit('info', text),
     lead: () => ({ agent: this.agent.id as AgentId, session: this.currentSessionId, ...(this.cwd !== this.boardFolder() && { cwd: this.cwd }) }),
     save: (run) => {
-      if (run.state === 'done' || run.state === 'aborted') this.found = undefined;
+      // The work is over, so its limit no longer counts either: the chat goes back to the user's own.
+      if (run.state === 'done' || run.state === 'aborted') this.found = this.started = undefined;
       try {
         this.saveRun(run);
       } catch (err) {
@@ -127,7 +128,7 @@ export class Conversation extends EventEmitter {
   private toldAssistants = '';
   /** With Auto: what is led for the request that is worked on. */
   private found: Lead | undefined;
-  /** What was started here by its command or as a run. It counts until another team than `over` is chosen. */
+  /** What was started here by its command or as a run. It counts until its work is over, or another team than `over` is chosen. */
   private started: { lead: Lead | Team; over?: string } | undefined;
   /** The limit that the session was started with. */
   private compactAt: number | undefined;

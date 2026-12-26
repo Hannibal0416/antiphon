@@ -96,7 +96,8 @@ export class TeamChoice {
     const chosen = this.o.recall();
     if (!chosen) return undefined;
     const teams = this.teams();
-    if (chosen === AUTO) return teams.length ? { name: 'Auto', auto: true, brief: this.auto(teams), compactAt: COMPACT_AT } : undefined;
+    // No limit of its own: until a workflow is found for a request, this is the user's regular chat, with their own setting.
+    if (chosen === AUTO) return teams.length ? { name: 'Auto', auto: true, brief: this.auto(teams) } : undefined;
     const team = teams.find((x) => x.file === chosen);
     return team && { name: team.name, brief: team.brief, track: team.track, compactAt: team.compactAt };
   }

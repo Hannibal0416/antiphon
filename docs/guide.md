@@ -291,7 +291,8 @@ If the `openspec-agent-teams` plugin is installed, **OpenSpec team** is in the l
 
 - Claude Code keeps some room free, so it begins about 30,000 tokens before the limit. It takes no limit below 100,000.
 - The limit counts for the team lead and for each sub-agent. To give one sub-agent a lower limit, open it on the **Sub-agents** page and choose **Summarize its conversation at** from **Add…** under **More settings**.
-- It counts in place of one you set yourself in Claude Code with `/autocompact`; choose **Claude decides** to keep yours. The variable `CLAUDE_CODE_AUTO_COMPACT_WINDOW` counts more than both.
+- It counts in place of one you set yourself in Claude Code with `/autocompact`, but only while the workflow's work goes on; choose **Claude decides** to keep yours there too. The variable `CLAUDE_CODE_AUTO_COMPACT_WINDOW` counts more than both.
+- The regular chat always keeps your own limit. That includes **Auto** until it finds a workflow for a request, and the chat again once a workflow started with its slash command or found by **Auto** is done. The same conversation then goes on with your limit from your next message.
 - If you choose another workflow in the middle of a conversation, the new limit counts from your next message at which no agent is working.
 - Copilot, Codex and Antigravity decide this by themselves.
 - Whoever leads, each new task goes to a new sub-agent, which starts with an empty conversation. If you stop a sub-agent, the others go on; it is not started again for that task, and the next task goes to a new one.
