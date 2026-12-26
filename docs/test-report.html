@@ -35,10 +35,10 @@
 <body>
 <div class="hero">
   <h1>✓ Everything we checked works</h1>
-  <p>All 813 checks passed, and the code has no type mistakes.</p>
+  <p>All 825 checks passed, and the code has no type mistakes.</p>
 </div>
 <div class="numbers">
-  <div><b>813</b>checks passed</div>
+  <div><b>825</b>checks passed</div>
   <div><b>0</b>checks failed</div>
   <div><b>1</b>checks skipped</div>
   <div><b>OK</b>type check</div>
@@ -173,9 +173,9 @@
   <div class="mark">✓</div>
   <div class="body">
     <h2>Talk to Grok</h2>
-    <p>Grok answers out loud, asks before it changes something, shows its plan and its questions, starts helpers, and can be a lead or a member of a team. Tried with the real program and a stand-in for its model, not yet with a real account.</p>
-    <p class="count">All 15 checks passed.</p>
-    <details><summary>See the checks</summary><ul><li class="pass">✓ Grok reads what is in Claude's folders, unless they are not in the usual place</li><li class="pass">✓ messages without IDs are spoken, and a new one begins after a tool call</li><li class="pass">✓ a tool call is shown once it says what it does, and one that never does is shown at its end</li><li class="pass">✓ an edit that was made before it could be read is still told with what was there</li><li class="pass">✓ auto mode is turned on and off by closing the conversation and opening it again</li><li class="pass">✓ a plan is shown with the question, and the mode follows the agent</li><li class="pass">✓ its questions, with one answer, several, or none</li><li class="pass">✓ its subagents are started without asking, but ask for what they do</li><li class="pass">✓ it can go on by itself, and what is sent meanwhile waits</li><li class="pass">✓ a message in the middle of a turn does not wait for its end</li><li class="pass">✓ how much of the context is in use comes with every update</li><li class="pass">✓ a saved conversation has its answers too</li><li class="pass">✓ what Grok writes around a command, a file and a report is not shown</li><li class="pass">✓ the account: not installed, not signed in, ready, and never with permissions of its own</li><li class="pass">✓ it can lead: the name and step go where they are seen, and roles come from files</li></ul></details>
+    <p>Grok answers out loud, asks before it changes something whatever its settings allow, asks before a change of the mode stops its work, shows its plan and its questions, starts helpers, and can be a lead or a member of a team. Tried with the real program and a stand-in for its model, not yet with a real account.</p>
+    <p class="count">All 27 checks passed.</p>
+    <details><summary>See the checks</summary><ul><li class="pass">✓ Grok reads what is in Claude's folders, unless they are not in the usual place</li><li class="pass">✓ messages without IDs are spoken, and a new one begins after a tool call</li><li class="pass">✓ a tool call is shown once it says what it does, and one that never does is shown at its end</li><li class="pass">✓ an edit that was made before it could be read is still told with what was there</li><li class="pass">✓ auto mode is turned on and off by closing the conversation and opening it again</li><li class="pass">✓ changes of the mode are made one after the other</li><li class="pass">✓ auto mode can be turned off while it works: it asks, stops the work and keeps what was said since</li><li class="pass">✓ commands in the background are not stopped by a change of the mode without a question</li><li class="pass">✓ a typed command that is hidden from the menu is refused</li><li class="pass">✓ a question of a subagent stays after the turn, until it is answered, or the subagent or the agent is stopped</li><li class="pass">✓ a change without a question stops the agent, except in auto mode</li><li class="pass">✓ edits are accepted, but not of files that let something run later</li><li class="pass">✓ what a hook adds to a question is not shown, but what it would do is</li><li class="pass">✓ a plan is shown with the question, and the mode follows the agent</li><li class="pass">✓ its questions, with one answer, several, or none</li><li class="pass">✓ its subagents are started without asking, but ask for what they do</li><li class="pass">✓ it can go on by itself, and what is sent meanwhile waits</li><li class="pass">✓ a turn that it started by itself says why it failed, also when the program ends</li><li class="pass">✓ a sign-in that is not accepted is told as one</li><li class="pass">✓ two messages in one turn are not joined, as when the user said something just before its end</li><li class="pass">✓ the hook asks before everything that does not only look</li><li class="pass">✓ a message in the middle of a turn does not wait for its end</li><li class="pass">✓ how much of the context is in use comes with every update</li><li class="pass">✓ a saved conversation has its answers too</li><li class="pass">✓ what Grok writes around a command, a file and a report is not shown</li><li class="pass">✓ the account: not installed, not signed in, ready, and never with permissions of its own</li><li class="pass">✓ it can lead: the name and step go where they are seen, and roles come from files</li></ul></details>
   </div>
 </section>
 <section class="card good">
@@ -375,8 +375,7 @@
 <div class="gap"><b>With real coding agents</b>npm run test:live talks to real agents and uses your limits, so it was not run. Pretend agents stood in for them.</div>
 <div class="gap"><b>Two Macs with one bot</b>This is not built. Use one bot for each Mac in one Telegram group instead, as the guide says.</div>
 <div class="gap"><b>The wiring inside VS Code</b>The parts are tested one by one and together, but the code that connects them to VS Code (extension.ts) only runs inside VS Code, so only the type check covers it here.</div>
-<details><summary>The type check said</summary><pre>&gt; antiphon@0.0.2 typecheck
-&gt; tsc --noEmit &amp;&amp; tsc --noEmit -p tsconfig.webview.json</pre></details>
-<p class="foot">Made by scripts/testReport.mjs on 2026-12-26 13:36 UTC, for commit 2dbc2a9, with npm run typecheck and npm test (unit tests).</p>
+<details><summary>The type check said</summary><pre></pre></details>
+<p class="foot">Made by scripts/testReport.mjs on 2026-12-26 14:37 UTC, for commit 4ab5f11, with npm run typecheck and npm test (unit tests).</p>
 </body>
 </html>

@@ -17,7 +17,18 @@ export interface ConfigOption {
 
 export type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
 
-export type ToolContent = { type: 'content'; content: { type: string; text?: string } } | { type: 'diff'; path: string; oldText?: string | null; newText: string } | { type: 'terminal' };
+/** Where an edit was made, from agents that say it. */
+export interface Place {
+  old_string?: string | null;
+  new_string: string;
+  /** Counted from 1, in the file after the edit. */
+  new_line?: number;
+  /** What comes before it in the same line. */
+  line_prefix?: string;
+}
+
+export type ToolContent =
+  { type: 'content'; content: { type: string; text?: string } } | { type: 'diff'; path: string; oldText?: string | null; newText: string; _meta?: { details?: Place[] } | null } | { type: 'terminal' };
 
 export interface ToolInfo {
   toolCallId: string;
@@ -33,6 +44,7 @@ export interface ToolInfo {
   rawOutput?: { content?: unknown; message?: unknown; detailedContent?: unknown };
   content?: ToolContent[];
   locations?: { path: string }[];
+  _meta?: { 'x.ai/requestingSessionId'?: string } | null;
 }
 
 export interface UpdateMeta {

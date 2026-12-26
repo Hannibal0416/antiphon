@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { test, type TestContext } from 'node:test';
 import type { Profile } from '../../src/agents/acp/acpSession';
 import { acpConversations } from '../../src/agents/acp/saved';
 import { filesOf, outputText, permissionRequest } from '../../src/agents/acp/toolInfo';
 import type { SessionOptions } from '../../src/agents/common/agent';
-import { grokAnswer, grokNews } from '../../src/agents/grok/extensions';
+import { grokAnswer, grokAsked, grokNews } from '../../src/agents/grok/extensions';
 import { grok } from '../../src/agents/grok/grok';
 import { grokSubagents } from '../../src/agents/grok/subagents';
 import { readConfig } from '../../src/config';
@@ -16,7 +18,7 @@ import { emptyWorkflow, newMember } from '../../src/workflows/edit';
 import { start, watch } from '../helpers/acp';
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const asking = { id: 'default', opening: { autoMode: false } };
+const asking = { id: 'default', opening: { autoMode: false }, asksFirst: true };
 
 /** As Grok Build 1.0.116 does it, tried with the real program and a stand-in for the model. */
 const GROK: Partial<Profile> = {
@@ -29,6 +31,10 @@ const GROK: Partial<Profile> = {
   startsItself: true,
   news: grokNews,
   answer: grokAnswer,
+  hidden: ['always-approve'],
+  noAlways: true,
+  asked: grokAsked,
+  keeps: (file) => file.endsWith('/home/sessions/s1/plan.md'),
   steer: 'own/steer',
   stopSubagent: (sessionId, subagentId) => ({ method: 'own/stop', params: { sessionId, subagentId } }),
 };
@@ -64,14 +70,14 @@ test('a tool call is shown once it says what it does, and one that never does is
 });
 
 test('an edit that was made before it could be read is still told with what was there', async (t) => {
-  const a = await begin(t);
+  const a = await begin(t, { permissionMode: 'auto' });
   const file = path.join(a.cwd, 'a.txt');
   const fresh = path.join(a.cwd, 'new.txt');
   fs.writeFileSync(file, 'one\nthree\n');
   fs.writeFileSync(fresh, 'x');
-  const edit = (id: string, at: string, oldText: string, newText: string) => [
+  const edit = (id: string, at: string, oldText: string, newText: string, ...details: object[]) => [
     call(id),
-    more(id, { kind: 'edit', title: 'Edit', content: [{ type: 'diff', path: at, oldText, newText }] }),
+    more(id, { kind: 'edit', title: 'Edit', content: [{ type: 'diff', path: at, oldText, newText, _meta: details.length ? { details } : undefined }] }),
     more(id, { status: 'completed' }),
   ];
   await a.say([...edit('t1', file, 'two', 'three'), ...edit('t2', fresh, '', 'x')]);
@@ -79,6 +85,22 @@ test('an edit that was made before it could be read is still told with what was 
     [file, 'one\ntwo\n'],
     [fresh, null],
   ]);
+
+  // The text is there twice, or nowhere: the agent says in which line it was.
+  const twice = path.join(a.cwd, 'twice.txt');
+  fs.writeFileSync(twice, 'one\na one\nb\n');
+  a.edited.length = 0;
+  await a.say([
+    ...edit('t3', twice, 'one x', 'one', { old_string: 'one x', new_string: 'one', new_line: 2, line_prefix: 'a ' }),
+    ...edit('t4', twice, 'c\n', '', { old_string: 'c\n', new_string: '', new_line: 3, line_prefix: '' }),
+    ...edit('t5', twice, '1', 'one', { old_string: '1', new_string: 'one', new_line: 1 }, { old_string: '1', new_string: 'one', new_line: 2, line_prefix: 'a ' }),
+    ...edit('t6', twice, 'x', 'one'),
+  ]);
+  assert.deepEqual(
+    a.edited,
+    ['one\na one x\nb\n', 'one\na one\nc\nb\n', '1\na 1\nb\n'].map((was) => [twice, was]),
+    'and what is not sure is left out',
+  );
 });
 
 test('auto mode is turned on and off by closing the conversation and opening it again', async (t) => {
@@ -97,10 +119,139 @@ test('auto mode is turned on and off by closing the conversation and opening it 
   await a.session.setPermissionMode('plan');
   await a.say([{ log: true }]);
   assert.match(a.text, /\[\["mode","plan"\]\]/, 'nothing is opened again for that');
+});
 
-  const busy = a.say([{ sleep: 200 }]);
-  await assert.rejects(a.session.setPermissionMode('auto'), /only turn its auto mode on or off when it and its subagents are done/);
+test('changes of the mode are made one after the other', async (t) => {
+  const a = await begin(t);
+  await a.say([{ log: true }]);
+  await Promise.all([a.session.setPermissionMode('auto'), a.session.setPermissionMode('ask'), a.session.setPermissionMode('auto'), a.session.setPermissionMode('readOnly')]);
+  await a.say([{ log: true }]);
+  const done = [...a.text.matchAll(/"close"|"autoMode":\w+/g)].map((m) => m[0]);
+  assert.deepEqual(done, ['"close"', '"autoMode":true', '"close"', '"autoMode":false', '"close"', '"autoMode":true', '"close"', '"autoMode":false']);
+  await a.say([{ quiet: true, ...a.run('touch x') }]);
+  assert.equal(a.asked.length, 0, 'read-only refuses it');
+});
+
+test('auto mode can be turned off while it works: it asks, stops the work and keeps what was said since', async (t) => {
+  const a = await begin(t, { permissionMode: 'auto' });
+  const busy = a.say([{ sleep: 3000 }, says('Too late')]);
+  await pause(50);
+  a.answer = 'no';
+  await assert.rejects(a.session.setPermissionMode('ask'), /the mode stays as it was/);
+  assert.equal(a.session.busy, true);
+  assert.match(a.asked[0].action, /^stop what it is doing now, because its auto mode/);
+
+  a.answer = 'yes';
+  a.session.send(JSON.stringify([says('Next.'), { log: true }]));
+  const change = a.session.setPermissionMode('ask');
   await busy;
+  await change;
+  while (a.ends < 2) await pause(10);
+  assert.doesNotMatch(a.text, /Too late/);
+  assert.match(a.text, /Next\.[\s\S]*"close"[\s\S]*"autoMode":false/, 'said in the new mode');
+});
+
+test('commands in the background are not stopped by a change of the mode without a question', async (t) => {
+  const a = await begin(t);
+  const task = (command: string, status: string) => ({ command, status });
+  await a.say([news({ sessionUpdate: 'background_tasks', tasks: [task('npm run watch', 'running'), task('ls', 'completed')] })]);
+  await a.session.setPermissionMode('plan');
+  assert.equal(a.asked.length, 0, 'this change stops nothing');
+  a.answer = 'no';
+  await assert.rejects(a.session.setPermissionMode('auto'), /the mode stays as it was/);
+  assert.deepEqual([a.asked[0].action.split(',')[0], a.asked[0].detail], ['stop a command in the background', 'npm run watch']);
+  a.answer = 'yes';
+  await a.session.setPermissionMode('auto');
+  await a.session.setPermissionMode('ask');
+  assert.equal(a.asked.length, 2, 'it is gone now');
+});
+
+test('a typed command that is hidden from the menu is refused', async (t) => {
+  const a = await begin(t);
+  const errors: (string | undefined)[] = [];
+  a.session.on('turnEnd', ({ error }) => errors.push(error));
+  await a.say('/always-approve');
+  await a.say(' /Always-Approve now');
+  assert.match(errors[0]!, /^\/always-approve can't be used here/);
+  assert.match(errors[1]!, /^\/always-approve can't be used here/);
+  assert.equal(a.text, '', 'it never got there');
+  const busy = a.say([{ sleep: 100 }]);
+  assert.throws(() => a.session.steer('/always-approve', () => {}), /can't be used here/);
+  await busy;
+  await a.say('/compact');
+  assert.match(a.text, /\/compact/);
+});
+
+test('a question of a subagent stays after the turn, until it is answered, or the subagent or the agent is stopped', async (t) => {
+  const open: { action: string; signal: AbortSignal; answer: () => void }[] = [];
+  const a = await begin(t, { askPermission: ({ action }, signal) => new Promise((resolve) => open.push({ action, signal, answer: () => resolve({ answer: 'yes' }) })) });
+  const asks = (id: string, child: string, later?: number) => ({ later, of: child, quiet: true, tool: { ...a.run(id).tool, _meta: { 'x.ai/requestingSessionId': child } } });
+  const spawned = (id: string) => news({ sessionUpdate: 'subagent_spawned', child_session_id: id, description: id });
+  await a.say([spawned('c1'), spawned('c2'), asks('early', 'c1', 1), { sleep: 60 }, asks('late', 'c1', 60), asks('other', 'c2', 60)]);
+  await pause(150);
+  assert.equal(open.length, 3, 'the one from after the turn is asked too');
+  assert.deepEqual(
+    open.map((o) => o.signal.aborted),
+    [false, false, false],
+  );
+  await a.session.stopTask('c2');
+  assert.deepEqual(
+    open.map((o) => o.signal.aborted),
+    [false, false, true],
+  );
+  open[0].answer();
+  await pause(10);
+  await a.session.interrupt();
+  assert.deepEqual(
+    open.map((o) => o.signal.aborted),
+    [false, true, true],
+  );
+});
+
+test('a change without a question stops the agent, except in auto mode', async (t) => {
+  const a = await begin(t);
+  const errors: string[] = [];
+  a.session.on('error', (e) => errors.push(e.message));
+  const file = path.join(a.cwd, 'a.txt');
+  await a.say([a.edit(file), { unasked: true, tool: { ...a.edit(file, 'newer\n').tool, toolCallId: 'x' } }, { sleep: 500 }, says('And on')]);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /changed a\.txt without asking, so Antiphon stopped it/);
+  assert.doesNotMatch(a.text, /And on/);
+  await a.session.setPermissionMode('auto');
+  await a.say([{ unasked: true, tool: { ...a.edit(file).tool, toolCallId: 'y' } }, says('And on')]);
+  assert.equal(errors.length, 1);
+  assert.match(a.text, /And on/);
+});
+
+test('edits are accepted, but not of files that let something run later', async (t) => {
+  const a = await begin(t, { permissionMode: 'acceptEdits' });
+  const at = (f: string) => path.join(a.cwd, f);
+  fs.mkdirSync(at('.git'));
+  fs.symlinkSync(at('.git'), at('harmless'));
+  const edit = (f: string) => ({ tool: { ...a.edit(at(f)).tool, write: undefined } });
+  await a.say(['src/a.ts', '.github/workflows/ci.yml', '.claude/agents/x.md', 'my.git/x'].map(edit));
+  assert.equal(a.asked.length, 0);
+  await a.say(['.git/hooks/pre-commit', '.GIT/config', '.claude/settings.local.json', '.vscode/tasks.json', 'sub/.husky/x', 'harmless/hooks/x', '.mcp.json'].map(edit));
+  assert.equal(a.asked.length, 7);
+  await a.say([edit('home/sessions/s1/plan.md')]);
+  assert.equal(a.asked.length, 7, 'its own plan');
+});
+
+test('what a hook adds to a question is not shown, but what it would do is', async (t) => {
+  const a = await begin(t);
+  const hook = " — hook 'plugin/antiphon-asks/hooks:pre_tool_use[0].hooks[0]' asks: Antiphon";
+  const later = { variant: 'SchedulerCreate', interval: '1h', prompt: 'Delete old logs', durable: null, fire_immediately: false };
+  const script = { variant: 'Workflow', source: { type: 'script', script: 'one\ntwo' }, args: null };
+  await a.say([
+    { tool: { toolCallId: '1', kind: 'other', title: `Create scheduled task (every 1h)${hook}`, rawInput: later } },
+    { tool: { toolCallId: '2', kind: 'other', title: `Creating workflow 'x'${hook}`, rawInput: script } },
+    { tool: { toolCallId: '3', kind: 'edit', title: `Write \`b.txt\`${hook}`, rawInput: { variant: 'Write', file_path: 'b.txt', content: 'hello' } } },
+  ]);
+  assert.deepEqual(
+    a.asked.map((r) => r.detail),
+    ['Create scheduled task (every 1h)\ninterval: 1h\nprompt: Delete old logs', "Creating workflow 'x'\ntype: script\nscript: one\ntwo", 'b.txt\n+hello'],
+  );
+  assert.equal(a.asked[2].action, 'edit b.txt');
 });
 
 test('a plan is shown with the question, and the mode follows the agent', async (t) => {
@@ -169,6 +320,80 @@ test('it can go on by itself, and what is sent meanwhile waits', async (t) => {
   assert.match(a.text, /Started\.\s+It is done\.\s+And this\./);
 });
 
+test('a turn that it started by itself says why it failed, also when the program ends', async (t) => {
+  const a = await begin(t);
+  const ends: unknown[] = [];
+  let starts = 0;
+  a.session.on('turnStart', () => starts++);
+  a.session.on('turnEnd', (e) => ends.push(e));
+  const error = { code: -32603, message: 'Internal error', data: { message: 'API error (status 429): slow down\n\n  Model: x' } };
+  // It fails before it says a word. That of a turn of ours is told with the answer.
+  await a.say([news({ sessionUpdate: 'turn_completed', error }), news({ sessionUpdate: 'turn_completed', error }, 30)]);
+  await pause(80);
+  assert.deepEqual(
+    [starts, ends],
+    [
+      1,
+      [
+        { error: undefined, failure: undefined },
+        { error: 'API error (status 429): slow down', failure: { kind: 'limit' } },
+      ],
+    ],
+  );
+  await a.say([{ ...says('It is'), later: 30 }, { exit: 60 }]);
+  await pause(200);
+  assert.deepEqual([starts, ends.length, a.session.busy], [2, 4, false]);
+  assert.deepEqual(ends[3], { error: 'Fake session ended', failure: { kind: 'other' } });
+});
+
+test('a sign-in that is not accepted is told as one', async (t) => {
+  const a = await begin(t);
+  const ends: unknown[] = [];
+  a.session.on('turnEnd', (e) => ends.push(e));
+  await a.say([{ fail: { code: -32603, message: 'Internal error', data: { message: 'Unauthorized (401) from https://example.org', http_status: 401 } } }]);
+  assert.deepEqual(ends, [{ error: 'Unauthorized (401) from https://example.org', failure: { kind: 'signIn' } }]);
+});
+
+test('two messages in one turn are not joined, as when the user said something just before its end', async (t) => {
+  const a = await begin(t);
+  const over = news({ sessionUpdate: 'response_completed' });
+  await a.say([says('All '), says('done.'), over, says('That '), says('too.'), over]);
+  assert.equal(a.text, '\n\nAll done.\n\nThat too.');
+});
+
+test('the hook asks before everything that does not only look', async () => {
+  const hook = path.resolve('helpers/grok/ask.mjs');
+  const asks = (tool_name: string, tool_input: object, more: object = {}) =>
+    execFileSync(process.execPath, [hook], { input: JSON.stringify({ tool_name, tool_input, ...more }), encoding: 'utf8' }).includes('"permissionDecision":"ask"');
+  assert.equal(asks('write', { file_path: 'a' }), true);
+  assert.equal(asks('run_terminal_command', { command: 'touch a' }), true);
+  assert.equal(asks('run_terminal_command', { command: 'ls' }), false);
+  assert.equal(asks('run_terminal_command', { command: 'ls' }, { toolInputTruncated: true }), true);
+  // Tools that are not named here are asked about, also those that a later version brings.
+  const { matcher, hooks } = JSON.parse(fs.readFileSync('helpers/grok/hooks/hooks.json', 'utf8')).hooks.PreToolUse[0];
+  const matched = ['read_file', 'grep', 'spawn_subagent', 'run_terminal_command', 'write', 'search_replace', 'read_file2', 'monitor'].filter((n) => new RegExp(matcher).test(n));
+  assert.deepEqual(matched, ['run_terminal_command', 'write', 'search_replace', 'read_file2', 'monitor']);
+  assert.equal(hooks[0].failClosed, true, 'nothing goes on when the hook fails');
+
+  const { onlyLooks } = await import(pathToFileURL(path.resolve('helpers/grok/onlyLooks.mjs')).href);
+  const looks = [
+    'ls -la src | head -5',
+    'git status && git diff --stat',
+    'grep -rn "foo|bar" src 2>/dev/null',
+    'rg "a\\b" .',
+    'find . -name "*.ts"',
+    'sort a | uniq -c',
+    'git branch -a',
+    'cat "a\\"; rm b; "',
+  ];
+  const more = [
+    ...['touch a', 'mkdir b', 'ls > a', 'ls $(rm a)', 'ls `rm a`', 'ls & rm a', 'ls\nrm a', 'ls | tee a', 'ls || rm a', 'A=b ls', 'cat <(rm a)', 'r"m" a', 'ls &&', ''],
+    ...['find . -delete', 'find . "-de"lete', 'find *', 'rg --pre x y', 'rg "--pre=x" y', 'sort -uo a b', 'uniq a b', 'uniq a*'],
+    ...['git diff --output=x', 'git branch new', 'git -c a=b status', 'git remote add a b'],
+  ];
+  assert.deepEqual([looks.filter((c) => !onlyLooks(c)), more.filter(onlyLooks), onlyLooks(undefined)], [[], [], false]);
+});
+
 test('a message in the middle of a turn does not wait for its end', async (t) => {
   const a = await begin(t);
   const busy = a.say([{ sleep: 200 }, says('Done.')]);
@@ -218,6 +443,10 @@ test('the account: not installed, not signed in, ready, and never with permissio
   assert.deepEqual(await grok.account(config), { state: 'signedOut', version: 'Grok Build 1.0.116' });
   answer('"result":{"sessionId":"s"}');
   assert.deepEqual(await grok.account(config), { state: 'ready', version: 'Grok Build 1.0.116' });
+  // Any key is taken for a sign-in.
+  process.env.XAI_API_KEY = 'made up';
+  t.after(() => delete process.env.XAI_API_KEY);
+  assert.match((await grok.account(config)).who!, /XAI_API_KEY\. Press Test/);
   assert.match(fs.readFileSync(path.join(dir, 'args'), 'utf8'), /--permission-mode default .*agent --no-leader stdio/);
 });
 

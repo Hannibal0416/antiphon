@@ -3,6 +3,7 @@
 ## Next
 
 - **Talk to Grok too:** xAI's Grok Build works like the other agents, in the chat, as the lead of a workflow and as a member of one, with plan and auto mode, its questions and its sub-agents. Set it up on the **Accounts** page. It has not been tried with a real account yet.
+- **Safer with the agents other than Claude:** *Accept edits* asks before a change to a Git hook, a VS Code task or an agent's settings, and typed commands that would change what an agent may do, such as `/allow-all`, are refused. Use the panel's menus for that.
 - **Connecting a chat app is simpler:** connect Telegram, Slack or Discord on the **Connectors** page, choose your chat, press **Start chatting**, and write to your agent as you write in the panel. Nothing asks about workflows or assistants. GitHub's form asks only for the repository and what to bring in, and starting workflows by itself has moved to the page of the connector.
 - **The agent suggests a workflow** in such a chat, once, only when your request fits one of yours. A plain *2* or *yes* answers its questions.
 - **Several windows or chats open:** the bot asks which one you mean instead of guessing, keeps your message until you pick, and keeps the pick when a window reloads. It tells you if a message didn't arrive. After this update, reload all VS Code windows, as one with the older version gets no messages from your phone.

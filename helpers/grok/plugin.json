@@ -1,0 +1,5 @@
+{
+  "name": "antiphon-asks",
+  "version": "1.0.0",
+  "description": "Makes Grok ask before anything that is not just looking, whatever the user's settings allow."
+}

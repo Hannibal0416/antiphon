@@ -8,7 +8,7 @@ import type { Account } from '../common/abilities';
 import type { CodingAgent, SessionOptions } from '../common/agent';
 import { toolEnv, type VoiceConfig } from '../../config';
 import { runProgram } from '../../runProgram';
-import { grokAnswer, grokNews } from './extensions';
+import { grokAnswer, grokAsked, grokNews } from './extensions';
 import { GROK_LEADS } from './leading';
 import { grokSubagents } from './subagents';
 
@@ -24,14 +24,21 @@ const ONLY_FILES = [...HELPER, '--disable-web-search', '--no-memory', ...deny('B
 /** It can't be started without tools, so it is refused all of them. */
 const NO_TOOLS = [...ONLY_FILES, ...deny('Read', 'Grep')];
 
+/**
+ * Grok takes over what Claude Code's settings and its own allow, also "acceptEdits" and "bypassPermissions", and no option
+ * turns that off. Then it would not ask, whatever the panel says. So it gets a plugin, for this conversation only, whose
+ * hook tells it to ask before everything but looking. The user's own settings are never changed.
+ */
+const asks = path.join(__dirname, '..', 'helpers', 'grok');
 /** Auto mode has to be turned off in so many words: when it is only left out, Grok goes on editing without asking. */
-const asking = { autoMode: false };
-const careful: OwnMode = { id: 'default', opening: asking };
+const asking = { autoMode: false, yoloMode: false, pluginDirs: [asks] };
+const careful: OwnMode = { id: 'default', opening: asking, asksFirst: true };
 
 function profile(config: VoiceConfig, { helper, noTools, onlyFiles }: Pick<SessionOptions, 'helper' | 'noTools' | 'onlyFiles'> = {}): Profile {
   const env = toolEnv();
   const home = env.GROK_HOME || path.join(os.homedir(), '.grok');
   // Where xAI's own installer puts it.
+  env.ANTIPHON_NODE = process.execPath; // runs the hook
   env.PATH = `${env.PATH}:${path.join(home, 'bin')}:${path.join(os.homedir(), '.local', 'bin')}`;
   return {
     name: 'Grok',
@@ -42,14 +49,18 @@ function profile(config: VoiceConfig, { helper, noTools, onlyFiles }: Pick<Sessi
     ownModes: {
       ask: careful,
       acceptEdits: careful, // accepted by us
-      plan: { id: 'plan', opening: asking },
-      auto: { id: 'default', opening: { autoMode: true } },
+      plan: { ...careful, id: 'plan' },
+      auto: { id: 'default', opening: { autoMode: true, yoloMode: false } },
       readOnly: careful,
     },
     // Goals, loops and workflows go on after their turn, which can't be followed here.
-    hidden: ['always-approve', 'auto', 'plan', 'model', 'permissions', 'goal', 'loop', 'workflow', 'deep-research', 'feedback', 'login', 'logout'],
+    hidden: ['always-approve', 'auto', 'auto-review', 'plan', 'model', 'permissions', 'goal', 'loop', 'workflow', 'deep-research', 'feedback', 'login', 'logout'],
     instructions: voiceNote('ask_user_question'),
     noise: /^$/,
+    // It doesn't offer this for what a hook makes it ask.
+    noAlways: true,
+    asked: grokAsked,
+    keeps: (file) => file.startsWith(path.join(home, 'sessions') + path.sep) && path.basename(file) === 'plan.md',
     ownTitles: true,
     mcpTool: ({ rawInput }) => {
       if (typeof rawInput !== 'object' || typeof rawInput.tool_name !== 'string') return undefined;
@@ -74,8 +85,9 @@ async function account(config: VoiceConfig): Promise<Account> {
   const v = await runProgram({ file, args: ['--version'], env });
   if (!v) return { state: 'missing', problem: config.grokPath && `There is no program at ${config.grokPath}. Change or clear the setting antiphon.grokPath.` };
   const version = `Grok Build ${/\d+(?:\.\d+)+/.exec(v.output)?.[0] ?? ''}`.trim();
-  // It also takes a key, but doesn't say which of them it uses.
-  return (await signedIn(p)).yes ? { state: 'ready', version } : { state: 'signedOut', version };
+  if (!(await signedIn(p)).yes) return { state: 'signedOut', version };
+  // It takes any key for a sign-in, and only finds out that it is wrong when it is used.
+  return env.XAI_API_KEY ? { state: 'ready', version, who: 'There is a key in XAI_API_KEY. Press Test to see if it works' } : { state: 'ready', version };
 }
 
 /** xAI's Grok Build, through the Agent Client Protocol. It signs in by itself: its stored sign-in is never read here. */
