@@ -396,3 +396,28 @@ test('desk: a closed chat, another remote chat, a new chat, an assistant, a resu
   await s.d.receive({ kind: 'schedule', schedule: 's1', from: FROM });
   assert.equal(s.posts.at(-1), 'Started s1.');
 });
+
+test('a chat that is used from the remote chat asks its questions there at once, labelled with its title', async (t) => {
+  const posts: string[] = [];
+  const replies: { ts: number; text: string }[] = [];
+  let now = 100;
+  const a = new AskOutside({
+    waits: { after: 10_000, settled: 10, every: 10 },
+    place: () => undefined,
+    chatPlace: () => PLACE,
+    isRemote: () => true,
+    messenger: async () => ({ post: async (_c, text) => (posts.push(text), String(++now)), replyBy: async (_p, _c, _t, after) => replies.find((r) => r.ts > Number(after)) }),
+    problem: () => {},
+  });
+  t.after(() => a.dispose());
+  const f = fakeConversation();
+  t.after(() => f.conversation.dispose());
+  f.conversation.title = 'Fix the tests';
+  a.follow(f.conversation);
+  const result = f.questions(1);
+  await tick(40);
+  assert.match(posts[0] ?? '', /^\[Fix the tests\]\n\n\*\*Q0\*\*/, 'not after a minute: the user is away from the Mac');
+  replies.push({ ts: ++now, text: '2' });
+  await tick(40);
+  assert.deepEqual(result.answers, { Q0: 'Blue' });
+});

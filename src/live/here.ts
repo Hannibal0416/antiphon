@@ -74,6 +74,7 @@ export class Here {
       place: () => this.remote.read(),
       picked: (p) => pickChat(sharedDir('remote'), p),
       problem: o.problem,
+      changed: () => this.registry.beat(),
     });
     this.router = new RemoteRouter(sharedDir('remote'), {
       place: () => this.remote.read(),

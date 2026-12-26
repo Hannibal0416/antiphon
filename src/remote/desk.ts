@@ -41,6 +41,8 @@ export interface DeskHost {
   picked(chat: { window: string; chat: string; title: string }): void;
   window: string;
   problem(text: string): void;
+  /** The chats changed: the other windows are told at once, or the router would not know a new chat for a few seconds. */
+  changed?(): void;
 }
 
 interface Driven {
@@ -106,6 +108,7 @@ export class RemoteDesk {
       case 'new': {
         const chat = this.host.newChat();
         const id = this.idOf(chat.key);
+        this.host.changed?.();
         this.host.picked({ window: this.host.window, chat: id, title: chat.title });
         return this.post(from, `Opened a new chat in ${this.host.project || 'this window'}, and picked it. Write what you want it to do.`);
       }

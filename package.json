@@ -622,6 +622,7 @@
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.webview.json",
     "test": "npm run build && node test/run.mjs",
+    "test:report": "node scripts/testReport.mjs",
     "test:vscode": "npm run build && node test/run.mjs vscode",
     "test:live": "node test/run.mjs live",
     "vscode:prepublish": "node esbuild.mjs --public",

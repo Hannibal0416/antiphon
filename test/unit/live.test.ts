@@ -185,3 +185,12 @@ test('Telegram: a plain message counts as an answer only when one question waits
   assert.deepEqual(await api.replyBy('13', '13', '9', '9', 'abcd1234', true), { text: 'use the blue one', plain: true });
   assert.equal(await api.replyBy('13', '13', '9', '11', undefined, true), undefined, 'only what came after the question');
 });
+
+test('lease: a window whose process is gone loses the lease at once, even with a fresh heartbeat', (t) => {
+  const dir = tmp(t);
+  writeJson(path.join(dir, 'lease-1.json'), { n: 1, window: 'gone', pid: 999_999_999 });
+  writeJson(path.join(dir, 'beat-1.json'), { at: Date.now() });
+  const me = new OwnerLease(dir, 'me');
+  assert.equal(me.tick(), true);
+  assert.equal(me.current()?.n, 2);
+});
