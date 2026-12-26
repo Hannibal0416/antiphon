@@ -61,11 +61,14 @@ test/                see below
 
 ```bash
 npm run typecheck
+npm run lint         # looks for likely bugs, such as a forgotten await
 npm test             # logic and the panel's page, about 3 seconds
 npm run test:report  # runs the type check and npm test, and writes docs/test-report.html in plain words
 npm run test:vscode  # opens a real VS Code window that closes by itself
 npm run test:live    # talks to the real Claude Code, and to the other agents you are signed in to, which uses a little of your limits
 ```
+
+The type check, the linter and `npm test` also run on each pull request (`.github/workflows/checks.yml`). The linter is [oxlint](https://oxc.rs/docs/guide/usage/linter), and `.oxlintrc.json` says which rules are off and why.
 
 `node test/run.mjs live agent` runs only the checks that every coding agent must pass before the extension offers it.
 

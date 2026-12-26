@@ -1,0 +1,34 @@
+# Checks each pull request: likely bugs, types and the unit tests. It publishes nothing and has no secrets.
+name: Checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push makes the checks of the one before it pointless.
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    # As in publish.yml: the voice helper and some tests need a Mac.
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - id: install
+        run: npm ci
+      # Each one runs even if the one before it failed, so that one push shows everything there is to fix.
+      - run: npm run lint -- --format=github
+      - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run typecheck
+      - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm test

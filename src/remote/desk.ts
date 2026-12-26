@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import { parseReply, type AskView } from '../agents/common/asks';
 import type { Conversation } from '../conversation';
-import { heardOf, heardText, judge, setHeard } from '../runs/spokenAnswer';
+import { heardText, judge, setHeard } from '../runs/spokenAnswer';
 import { MESSENGERS, type Messenger, type MessengerId } from '../messengers/api';
 import type { LiveChat } from '../live/registry';
 import { errMessage } from '../util';
@@ -217,7 +217,7 @@ export class RemoteDesk {
     const c = chat.opened ?? chat.open();
     c.title = chat.title;
     chat.usedOutside?.(true);
-    this.follow(c, chat);
+    this.follow(c);
     const d = this.driven.get(c) ?? { from, until: 0, said: '', replying: false, queue: [], ids: [], title: chat.title, sentAt: 0, sends: 0, over: () => {} };
     d.from = from;
     d.title = chat.title;
@@ -284,7 +284,7 @@ export class RemoteDesk {
     }
   }
 
-  private follow(c: Conversation, chat: DeskChat): void {
+  private follow(c: Conversation): void {
     if (this.followed.has(c)) return;
     this.followed.add(c);
     // Typed or said in VS Code: the user is back, and has the menu of workflows there.
