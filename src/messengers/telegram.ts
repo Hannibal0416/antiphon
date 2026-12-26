@@ -109,7 +109,7 @@ export class Telegram implements Messenger {
         trusted: !app && isTeam(String(m.from.id)),
         url: urlOf(m, String(bot.username)),
         ...(m.from && { authorId: String(m.from.id) }),
-        ...(replies && toBot(m) && { replyTo: String(m.reply_to_message.message_id) }),
+        ...(replies && toBot(m) && { replyTo: String(m.reply_to_message.message_id), replyToLine: firstLine(m.reply_to_message) }),
         at: new Date(m.date * 1000).toISOString(),
       };
     });
@@ -323,3 +323,8 @@ const asHtml = (text: string): string =>
     .replace(/>/g, '&gt;')
     .replace(/^#{1,6} +(.+)$/gm, (_, title: string) => `<b>${title.replace(/\*\*/g, '')}</b>`)
     .replace(/\*\*(\S(?:.*?\S)?)\*\*/g, '<b>$1</b>');
+
+/** Of a message that the bot posted. */
+function firstLine(m: any): string {
+  return String(m.text ?? m.caption ?? '').split('\n')[0].slice(0, 200);
+}

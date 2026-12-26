@@ -10,6 +10,8 @@ import { HELP, parseCommand, type Command } from './commands';
 const FIRST_LOOK_MS = 60_000;
 /** So many message ids are remembered as handled, in case a cursor is lost. */
 const MAX_DONE = 200;
+/** The first line of a run's message: "[antiphon · /fix-bug: Fix the login · 1a2b3c4d]". */
+const RUN_LABEL = /^\[[^\]\n]* · ([0-9a-f]{8})\]/i;
 /** The chat that is picked, in a file of its own. */
 const PICK = 'pick.json';
 
@@ -114,7 +116,9 @@ export class RemoteRouter {
       const before = { pick: state.pick, with: state.with };
       // Saved first: a message is handled at most once, also if posting the answer fails.
       this.save(state, before);
-      if (!this.isTheirs(m, place)) continue;
+      const whose = this.whose(m, place);
+      if (whose === 'over') await api.post(place.channel, 'That question is not waiting any more, so it did not go into the chat. /waiting lists what waits now.').catch((err: unknown) => this.host.problem(`The remote chat: ${(err as Error).message}`));
+      if (whose !== 'chat') continue;
       state = await this.handle(m, state, from, bot, (text) => api.post(place.channel, text));
       this.save(state, before);
     }
@@ -125,13 +129,18 @@ export class RemoteRouter {
 
   /**
    * Only the chosen person, in writing or in a voice message that was understood, and only a message whose author is
-   * known. Not an answer to a run, by its id or as a reply to its question, which the window that asked takes.
+   * known. Not an answer to a run, by its id or as a reply to its question, which the window that asked takes. A reply
+   * to a run's message that waits for nothing, as an answered question or an old notice, is `over`: it is no message
+   * for the chat either. So is a reply to another part of a long question, whose first part has the run's label.
    */
-  private isTheirs(m: Message, place: AskPlace): boolean {
-    if (m.app || !m.text.trim() || m.authorId !== place.person) return false;
+  private whose(m: Message, place: AskPlace): 'chat' | 'run' | 'over' | 'not theirs' {
+    if (m.app || !m.text.trim() || m.authorId !== place.person) return 'not theirs';
     const asks = this.host.windows().flatMap((w) => w.asks.filter((a) => a.on === place.on && a.channel === place.channel));
-    if (m.replyTo && asks.some((a) => a.ts === m.replyTo)) return false;
-    return !asks.some((a) => a.tag && taggedBy(m.text, a.tag));
+    if (m.replyTo && asks.some((a) => a.ts === m.replyTo)) return 'run';
+    if (asks.some((a) => a.tag && taggedBy(m.text, a.tag))) return 'run';
+    const label = m.replyTo && RUN_LABEL.exec(m.replyToLine ?? '');
+    if (label) return asks.some((a) => a.tag && label[1].toLowerCase() === a.tag.toLowerCase()) ? 'run' : 'over';
+    return 'chat';
   }
 
   private async handle(m: Message, state: RouterState, from: From, bot: string | undefined, post: (text: string) => Promise<string>): Promise<RouterState> {

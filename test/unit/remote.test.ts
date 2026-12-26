@@ -483,6 +483,38 @@ test('review: in the remote chat a Telegram reply to the agent’s answer goes t
   assert.equal(r.sent.length, 1, 'a message whose author is not known is refused');
 });
 
+test('re-review: a reply to an answered question, an old notice or the first part of a long question is no message for the chat', async (t) => {
+  const windows = [windowOf('antiphon', { chats: [chat('c1', 'Fix the tests')], asks: [{ on: 'telegram', channel: '13', label: '[antiphon · /fix · 1a2b3c4d]', tag: '1a2b3c4d', ts: '40' }] })];
+  const r = routing(t, windows);
+  await r.write('/use 1');
+  const posts = r.posted.length;
+  // The first part of a long question that still waits: the window that asked takes it, as it knows all the parts.
+  await r.write('Blue', { replyTo: '39', replyToLine: '[antiphon · /fix: Fix the login · 1a2b3c4d]' });
+  assert.deepEqual([r.sent.length, r.posted.length], [0, posts], 'not for the chat, and nothing said');
+  // A question that was answered, or a notice about a run that waits for nothing.
+  await r.write('yes', { replyTo: '30', replyToLine: '[antiphon · /build: Other · 9f9f0000]' });
+  assert.equal(r.sent.length, 0, 'not typed into the chat');
+  assert.equal(r.posted.at(-1), 'That question is not waiting any more, so it did not go into the chat. /waiting lists what waits now.');
+  // A reply to the chat's own answer still goes to it.
+  await r.write('and the docs', { replyTo: '41', replyToLine: '[antiphon · Fix the tests]' });
+  assert.deepEqual(r.sent.map((x) => x.letter.kind), ['say']);
+});
+
+test('re-review: Telegram tells the first line of the bot message a reply is to', async () => {
+  const KIM = { id: 13, first_name: 'Kim', is_bot: false };
+  const CHAT = { id: 13, type: 'private', first_name: 'Kim' };
+  const updates = [{ update_id: 1, message: { message_id: 50, date: 2_000_000_000, from: KIM, chat: CHAT, text: 'yes', reply_to_message: { message_id: 49, from: { id: 123456, is_bot: true }, text: '[antiphon · /build · 9f9f0000]\n\nShall I go on?' } } }];
+  const get = (async (url: string) => {
+    const method = url.split('/').at(-1)!;
+    const result = method === 'getUpdates' ? updates : method === 'getMe' ? { id: 123456, is_bot: true, username: 'my_bot' } : KIM;
+    return new Response(JSON.stringify({ ok: true, result }));
+  }) as typeof fetch;
+  const { Telegram } = await import('../../src/messengers/telegram');
+  const api = new Telegram('123456:abcdefghij-klmnopqrst_uv', get, 1);
+  const [m] = (await api.read('13', { from: '2020-01-01T00:00:00Z', word: '', replies: true })).messages;
+  assert.deepEqual([m.replyTo, m.replyToLine], ['49', '[antiphon · /build · 9f9f0000]']);
+});
+
 test('review: Telegram gives replies to the bot to the remote chat only when asked, with what they reply to', async () => {
   const KIM = { id: 13, first_name: 'Kim', is_bot: false };
   const CHAT = { id: 13, type: 'private', first_name: 'Kim' };

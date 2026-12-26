@@ -43,6 +43,8 @@ export interface Message {
   authorId?: string;
   /** The bot's message that this replies to, when replies were asked for. */
   replyTo?: string;
+  /** The first line of the bot's message that this replies to, so that a reply to a run's message can be told apart. */
+  replyToLine?: string;
   /** ISO time */
   at: string;
 }
