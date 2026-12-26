@@ -1,12 +1,21 @@
 #!/bin/sh
-# Looks for likely bugs before each commit, in about a second. "npm install" turns this on (see "prepare" in package.json).
+# Formats what is committed, and looks for likely bugs, in about a second. "npm install" turns this on (see "prepare" in package.json).
 # "git commit --no-verify" skips it once.
 
 # A worktree that an agent works in has no node_modules, and an app may not find node. That shouldn't stop a commit.
-if [ ! -x node_modules/.bin/oxlint ] || ! command -v node >/dev/null 2>&1; then
-  echo 'The linter was skipped: run "npm install" here to have it check your commits.' >&2
+if [ ! -x node_modules/.bin/oxlint ] || [ ! -x node_modules/.bin/prettier ] || ! command -v node >/dev/null 2>&1; then
+  echo 'Formatting and the linter were skipped: run "npm install" here to have them for your commits.' >&2
   exit 0
 fi
+
+# Only the files in this commit. One that is committed in part is left as it is, or the rest of it would get in too.
+git diff --cached --name-only --diff-filter=ACMR -z -- '*.ts' '*.js' '*.mjs' | xargs -0 sh -c '
+  for f; do
+    shift
+    if git diff --quiet -- "$f"; then set -- "$@" "$f"; fi
+  done
+  [ $# -eq 0 ] || { node_modules/.bin/prettier --write --log-level warn "$@" && git add -- "$@"; }
+' sh || { echo 'Nothing was committed, because Prettier could not format the above.' >&2; exit 1; }
 
 # All files, not only the changed ones: a change in one can be a bug in another. Quiet unless there is something to fix.
 if ! found=$(node_modules/.bin/oxlint 2>&1); then

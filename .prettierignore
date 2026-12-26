@@ -1,0 +1,6 @@
+# Only code. Prettier would put each declaration of a one-line CSS rule on its own line, and the texts are fine as they are.
+*
+!*/
+!*.ts
+!*.js
+!*.mjs
