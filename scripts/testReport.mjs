@@ -52,8 +52,8 @@ const FEATURES = [
   },
   {
     title: 'Your chat app hears when VS Code closes',
-    plain: 'We closed a pretend window with jobs in it, and checked that each chat app that the jobs use got one short message, that nothing was sent when no chat app was set up, and that a slow chat app never kept VS Code from closing.',
-    match: [/^closing: with no chat app/, /^closing: one message for each chat/, /^closing: all chats get their message/],
+    plain: 'We closed a pretend window with jobs in it, and checked that each chat app that the jobs use got one short message, that nothing was sent when no chat app was set up, that a slow chat app never kept VS Code from closing, and that the jobs are written down before VS Code stops them.',
+    match: [/^closing: with no chat app/, /^closing: one message for each chat/, /^closing: all chats get their message/, /^closing: the chat apps are read/, /^closing: on deactivate/],
   },
   {
     title: 'One main chat app for each project',

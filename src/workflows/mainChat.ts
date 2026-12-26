@@ -1,5 +1,5 @@
 import type { MessengerId } from '../messengers/api';
-import { projectPlace } from './askPlaces';
+import { allPlaces, projectPlace } from './askPlaces';
 
 /**
  * The chat apps that were connected when the user was last asked to choose the main one of this project.
@@ -25,3 +25,13 @@ export function shouldAskMain(m: Pick<Memory, 'recall'>, connected: MessengerId[
 
 /** Also when the user closed the question: they can still choose with the command or on the Workflows page. */
 export const keepAsked = (m: Memory, connected: MessengerId[]): void => m.remember(MAIN_ASKED, [...connected].sort());
+
+/**
+ * Whether a run of this workflow would ask in the project's main chat app, and there is none yet. A workflow with a channel
+ * of its own, or set to Only in VS Code, doesn't need one. This is when the question is asked: when it first matters,
+ * not on every project that is opened.
+ */
+export function needsMainFor(m: Pick<Memory, 'recall'>, workflow: string): boolean {
+  const name = workflow.replace(/^\//, '');
+  return !Object.hasOwn(allPlaces(m), name) && !projectPlace(m);
+}

@@ -63,8 +63,9 @@ import { BotOwners } from './live/lease';
 import type { LiveRun } from './live/registry';
 import type { DeskChat } from './remote/desk';
 import { chooseRemoteChat } from './remote/choose';
-import { closeNotices, postCloseNotices, runningStatus } from './runs/closing';
+import { CloseNotifier, runningHere, runningStatus, shutDown } from './runs/closing';
 import { chooseMainChat, offerMainChat } from './workflows/chooseMain';
+import { needsMainFor } from './workflows/mainChat';
 import { agentNamed, chatForHandover, chatForResume, inRunChat, diffOf, handoverNote } from './runs/handover';
 import { labelOf } from './runs/status';
 import { manageSchedules } from './schedules/commands';
@@ -84,7 +85,7 @@ const STATUS: Record<VoiceState, { icon: string; text: string }> = {
 
 let chats: Chats | undefined;
 /** Posts in the chat apps that this window's runs were suspended. Set once the window is ready. */
-let closing: (() => Promise<unknown>) | undefined;
+let closing: CloseNotifier | undefined;
 
 /** What it returns is only for the tests: VS Code allows one diff view of this kind. */
 export async function activate(context: vscode.ExtensionContext): Promise<{ review: DiffReview; chats: Chats; hub: Hub }> {
@@ -628,24 +629,38 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   }
 
   function renderRunsStatus(): void {
-    const now = openFolder ? runningStatus(runs.list(openFolder, isHere)) : undefined;
-    if (!now) return runsStatus.hide();
-    runsStatus.text = now.text;
-    runsStatus.tooltip = now.tooltip;
-    runsStatus.show();
+    const now = openFolder ? runs.list(openFolder, isHere) : [];
+    const shown = runningStatus(now);
+    if (shown) {
+      runsStatus.text = shown.text;
+      runsStatus.tooltip = shown.tooltip;
+      runsStatus.show();
+    } else runsStatus.hide();
+    // Read now, while there is time: a closing window may not get the secret storage in time.
+    void closing?.prepare();
+    // The first run here that would ask in the project's main chat app, while it has none, is when to ask which one.
+    const first = runningHere(now).find((r) => !offeredFor.has(r.id) && needsMainFor(workspaceMemory, r.workflow));
+    if (first) {
+      offeredFor.add(first.id);
+      offerMain();
+    }
   }
-  renderRunsStatus();
-
-  // Only where a chat app is set up for the project or the workflow; otherwise nothing is posted.
-  closing = openFolder ? () => postCloseNotices(closeNotices(runs.list(openFolder, isHere), askPlace), askMessenger) : undefined;
 
   const workspaceMemory = { recall: <T>(key: string) => context.workspaceState.get<T>(key), remember: (key: string, value: unknown) => void context.workspaceState.update(key, value) };
-  /** Asked once, when several chat apps are connected and the project has no channel yet. */
-  const offerMain = () => {
-    if (openFolder) void offerMainChat(workspaceMemory, messengers, here?.remote).catch((err: unknown) => output.appendLine(`Main chat app: ${errMessage(err)}`));
-  };
-  const offering = setTimeout(offerMain, 5_000);
-  context.subscriptions.push({ dispose: () => clearTimeout(offering) });
+  /** Runs that already led to the question, so that each asks at most once. */
+  const offeredFor = new Set<string>();
+  // Only where a chat app is set up for the project or the workflow; otherwise nothing is posted.
+  closing = openFolder ? new CloseNotifier({ runs: () => runs.list(openFolder, isHere), placeFor: askPlace, messenger: askMessenger }) : undefined;
+  /** Asked once, when several chat apps are connected and the project has no channel yet: when a run would ask there, or a chat app was just connected. */
+  function offerMain(): void {
+    if (!openFolder) return;
+    offerMainChat(workspaceMemory, messengers, here?.remote)
+      .then((chosen) => {
+        if (chosen) hub.changed('workflows');
+      })
+      .catch((err: unknown) => output.appendLine(`Main chat app: ${errMessage(err)}`));
+  }
+  renderRunsStatus();
 
   function backgroundEvent(b: Background): PanelEvent {
     return { type: 'background', runs: b.shown().map((r) => ({ ...r, agent: agents[r.agent].name })) };
@@ -753,8 +768,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     vscode.commands.registerCommand('antiphon.remoteChat', () => here && chooseRemoteChat(here.remote, messengers)),
     vscode.commands.registerCommand('antiphon.mainChat', async () => {
       if (!openFolder) return void vscode.window.showInformationMessage('Open a folder first: the main chat app belongs to a project.');
-      await chooseMainChat(workspaceMemory, messengers, here?.remote);
-      hub.changed('workflows');
+      if (await chooseMainChat(workspaceMemory, messengers, here?.remote)) hub.changed('workflows');
     }),
     vscode.commands.registerCommand('antiphon.schedules', async () => {
       if (!scheduler) return void vscode.window.showInformationMessage('Open a folder first: schedules belong to a project.');
@@ -781,12 +795,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   return { review, chats: all, hub };
 }
 
-/** VS Code waits a little for this, so the notices about suspended runs have a moment. The list is read before the chats stop them. */
+/** VS Code waits a little for this, so the notices about suspended runs have a moment. The runs are read before the chats stop them. */
 export async function deactivate(): Promise<void> {
-  const posting = closing?.().catch(() => 0);
+  const notifier = closing;
   closing = undefined;
-  chats?.dispose();
-  chats = undefined;
-  removeImages();
-  await posting;
+  await shutDown(notifier && (() => notifier.notify()), () => {
+    try {
+      chats?.dispose();
+    } finally {
+      chats = undefined;
+      removeImages();
+    }
+  });
 }
