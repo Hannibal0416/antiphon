@@ -71,6 +71,10 @@ function setup(t: TestContext) {
     resumed: [] as string[],
     /** The model of each resume, if another one was asked for. */
     models: [] as (string | undefined)[],
+    /** The agent of each resume, if another one takes over. */
+    agents: [] as (string | undefined)[],
+    /** The other agents the user is signed in to. */
+    others: ['codex'] as string[],
     resumeError: undefined as Error | undefined,
     /** Resumes wait until this is resolved. */
     resumeGate: undefined as Promise<void> | undefined,
@@ -122,13 +126,16 @@ function setup(t: TestContext) {
         },
       }),
       ask: (text) => (world.askError ? Promise.reject(world.askError) : new Promise((resolve) => world.askers.push({ text, resolve }))),
-      resume: async (id, model) => {
+      resume: async (id, model, agent) => {
         if (world.resumeError) throw world.resumeError;
         await world.resumeGate;
         world.resumed.push(id);
         world.models.push(model);
+        world.agents.push(agent);
       },
-      model: async (_run, word) => ({ found: matchModel(MODELS, word), known: MODELS.filter((m) => m.value).map((m) => m.label) }),
+      // As the extension does: a signed-in agent's name is another agent, which then takes over.
+      otherAgents: () => world.others,
+      model: async (_run, word) => (word === 'codex' ? { found: { value: '', label: 'Codex', agent: 'codex' as const }, known: [] } : { found: matchModel(MODELS, word), known: MODELS.filter((m) => m.value).map((m) => m.label) }),
       tell: (text) => {
         if (world.tellError) throw world.tellError;
         world.tells.push(text);
@@ -175,7 +182,7 @@ function run(over: Partial<Run> = {}): Run {
 /** The first line of each message of run r1, which says whose it is. */
 const LABEL = (id = 'r1', title = ': Add a login') => `[app · /build${title} · ${id}]`;
 /** A limit says that another model can continue now. */
-const WITH_ANOTHER = 'To continue now with another Claude model, reply “continue with” and its name, such as “continue with sonnet”.';
+const WITH_ANOTHER = 'To continue now with another Claude model, reply “continue with” and its name, such as “continue with sonnet”. Another agent can take over too, such as “continue with codex”, for this run only.';
 const FAILED_TEXT = (reason: string, last = ENDING, id = 'r1') => `${LABEL(id)}\n\n${reason}\n\n${last}${/429/.test(reason) ? `\n\n${WITH_ANOTHER}` : ''}`;
 
 const LIMIT: Failure = { kind: 'limit', resetsAt: RESET };
@@ -1797,7 +1804,7 @@ test('before the reset, a model it does not have and other words get help, and o
   say('continue with gpt-9');
   world.now = at(70);
   await window.tick();
-  assert.equal(world.posts.at(-1)!.text, 'I don\'t know “gpt-9” as a model of Claude, or it fits more than one. It has Opus 4.7, Sonnet 4.6. Reply “continue with” and one of them.');
+  assert.equal(world.posts.at(-1)!.text, 'I don\'t know “gpt-9” as a model of Claude or as another agent you are signed in to, or it fits more than one. It has Opus 4.7, Sonnet 4.6. Reply “continue with” and one of them.');
   say('yes');
   world.now = at(80);
   await window.tick();
@@ -1865,4 +1872,42 @@ test('other failures listen for no model', async (t) => {
   world.now = at(70);
   await window.tick();
   assert.deepEqual([world.looks.length, world.resumed], [0, []]);
+});
+
+test('before the reset, “continue with codex” hands the run to another agent at once, for this run only', async (t) => {
+  const { store, world, open, say } = setup(t);
+  store.save(run({ failure: LIMIT }));
+  const window = open();
+  world.now = at(60);
+  await window.tick();
+  assert.match(world.posts[0].text, /Another agent can take over too, such as “continue with codex”/);
+  say('continue with codex');
+  world.now = at(70);
+  await window.tick();
+  assert.deepEqual([world.resumed, world.models, world.agents], [['r1'], [undefined], ['codex']]);
+  assert.equal(world.posts.at(-1)!.text, 'Continuing with Codex. It goes on in VS Code.');
+});
+
+test('review: a notice that waits for a reply says so, so that a plain message in its chat answers no other run', async (t) => {
+  const { store, world, open, say } = setup(t);
+  store.save(run({ failure: LIMIT }));
+  const window = open();
+  world.now = at(60);
+  await window.tick();
+  assert.deepEqual(window.listening().map((a) => [a.on, a.channel, a.tag]), [[PLACE.on, PLACE.channel, 'r1']]);
+  say('continue with sonnet');
+  world.now = at(70);
+  await window.tick();
+  assert.deepEqual(window.listening(), [], 'answered: nothing waits any more');
+});
+
+test('review: another agent is offered only when the user is signed in to one', async (t) => {
+  const { store, world, open } = setup(t);
+  world.others = [];
+  store.save(run({ failure: LIMIT }));
+  const window = open();
+  world.now = at(60);
+  await window.tick();
+  assert.ok(!world.posts[0].text.includes('Another agent can take over'), world.posts[0].text);
+  assert.match(world.posts[0].text, /continue with sonnet/);
 });

@@ -9,6 +9,7 @@ import { agents } from '../../src/agents';
 import { Conversation } from '../../src/conversation';
 import type { Failure, ListedRun, Run } from '../../src/runs/api';
 import { Background } from '../../src/runs/background';
+import { handedOver } from '../../src/runs/handover';
 import { Copies } from '../../src/runs/copies';
 import { RunStore } from '../../src/runs/store';
 import type { TaskInfo } from '../../src/types';
@@ -135,6 +136,7 @@ function start(t: TestContext, max = 2, lead: { tools?: boolean; auto?: boolean 
     max: () => max,
     changed: () => {},
     news: (r) => news.push(`${r.title} ${r.state}`),
+    handover: async (r) => `HANDOVER of ${r.title}`,
   });
   const b = make();
   t.after(() => {
@@ -423,4 +425,24 @@ test('a run that cannot start fails as other, with its end time', async (t) => {
   await tick(80);
   assert.deepEqual([get('broken').state, get('broken').failure], ['failed', { kind: 'other' }]);
   assert.equal(typeof get('broken').ended, 'number');
+});
+
+test('another agent takes over a failed run in a new conversation, from a handover note, for this run only', async (t) => {
+  const { b, sessions, get } = start(t);
+  b.start('look', 'one', 'project');
+  await tick(30);
+  sessions[0].end('You hit the limit', { kind: 'limit' });
+  await tick(30);
+  const plain = ({ live: _l, thisProject: _t, ...r }: ListedRun): Run => r;
+  const before = get('one');
+  b.resume(handedOver(plain(before), 'codex', 'gpt-5'));
+  await tick(30);
+  assert.equal(sessions.length, 2, 'a new conversation, as the old one can not be continued by another agent');
+  const first = sessions[1].sent[0];
+  assert.match(first.text, /Take over \/look from where it stopped/);
+  assert.match(first.context, /HANDOVER of one/);
+  const now = get('one');
+  assert.deepEqual([now.agent, now.model, now.state, now.handover], ['codex', 'gpt-5', 'working', undefined]);
+  assert.deepEqual(now.leads?.map((l) => [l.agent, l.session, l.reason]), [['claude', 's0', undefined], ['codex', undefined, 'limit']], 'the current session is the run’s own');
+  assert.equal(now.session, 's1');
 });

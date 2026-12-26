@@ -73,7 +73,7 @@ test('nothing is on top of something else or outside, however wide the page is',
   }
 });
 
-const PREFERENCES: Preferences = { look: 'gone', agent: '', permissionMode: 'ask', sessionOnStart: 'ask', shareEditor: true, askAssistants: true, micMode: 'handsFree', replyMode: 'voice', bargeIn: true, voice: '', speechRate: 190, silenceSeconds: 1.5, language: 'auto', maxBackgroundRuns: 3, backgroundAgent: '', backgroundModel: '' };
+const PREFERENCES: Preferences = { look: 'gone', agent: '', permissionMode: 'ask', sessionOnStart: 'ask', shareEditor: true, askAssistants: true, micMode: 'handsFree', replyMode: 'voice', bargeIn: true, voice: '', speechRate: 190, silenceSeconds: 1.5, language: 'auto', maxBackgroundRuns: 3, backgroundAgent: '', backgroundModel: '', schedules: false };
 async function page(tab: 'home' | 'preferences', more: object = {}) {
   const now = { ...PREFERENCES };
   const p = await openHub(tab, {

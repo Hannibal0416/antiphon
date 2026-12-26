@@ -1,5 +1,12 @@
 # Changelog
 
+## Next
+
+- **Talk to your open chats from your phone:** choose a remote chat with **Antiphon: Choose the Remote Chat**. There, `/sessions` lists the chats of all VS Code windows on the Mac, `/use 2` picks one, and what you write next goes to it, with its answer coming back. `/ask` and `/with` talk to an assistant, `/resume` resumes a run, and `/waiting` lists the questions that wait for you.
+- **All windows on a Mac work together:** VS Code and VS Code Insiders, and every window, see each other's chats, runs and questions. One window reads the Telegram bot for all of them. An id that fits runs in two windows asks for more of it, and a plain message answers the only question that waits in a chat.
+- **Another agent can take over a run:** after a usage limit, or any time a run is stopped, choose another agent next to **Resume**, or reply *continue with codex* to a failure message. It starts from a handover note with the plan, the steps, the reports and the changes so far, for that run only.
+- **Schedules, if you want them:** turn on **Run schedules** under **Preferences**, then **Antiphon: Schedules** starts a workflow or asks an assistant every day, on some weekdays or every few hours, at most 3 times a day.
+
 ## 0.0.2 (beta)
 
 - **Ready-made workflows:** brainstorm what to build next, build a feature from a spec that you approve with several developers at the same time, fix a bug, review a change, or refactor safely. They are on the **Workflows** page, need no plugin, and work with any agent. Add one and change it as you like. They bring three skills, for tests, for finding the cause of a bug, and for design.

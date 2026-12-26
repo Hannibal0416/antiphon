@@ -9,6 +9,7 @@ import type { Lead } from '../workflows/teamChoice';
 import { titleOf } from '../board/workTracker';
 import type { ProjectCopy, Run, Talk } from './api';
 import type { Copies } from './copies';
+import { needsHandover } from './handover';
 import type { RunStore } from './store';
 
 const MAX_SAID = 1500;
@@ -19,6 +20,8 @@ const STAYS: Run['state'][] = ['suspended', 'done', 'failed'];
 
 interface Host {
   folder: string;
+  /** The note with which another agent takes over a run. */
+  handover?(run: Run): Promise<string>;
   store: RunStore;
   copies: Copies;
   /** A conversation that nobody talks to, with the permission mode of the chat; one that started by itself may only edit its copy. */
@@ -190,6 +193,8 @@ export class Background {
       if (run.session) {
         await c.attachSession(run.session, cwd);
         await c.resumeRun(run);
+      } else if (needsHandover(run) && host.handover) {
+        await c.takeOverRun(run, await host.handover(run));
       } else {
         const team = host.team(run.workflow.slice(1));
         if (!team) throw new Error(`there is no workflow ${run.workflow} any more`);

@@ -144,7 +144,7 @@ test('the page can not touch a run of another window, and never deletes a live o
     runs: { store, background: () => undefined, inChat: (id: string) => id === 'here', end: async (_id: string, how: string) => void did.push(how), open: async (r: Run) => void did.push(`open ${r.id}`), resume: async (r: Run) => void did.push(`resume ${r.id}`) },
   } as unknown as HubContext);
   await assert.rejects(async () => h['runs.end']({ id: 'there', how: 'aborted' }), /another VS Code window/);
-  assert.throws(() => h['runs.resume']({ id: 'here' }), /still running/);
+  await assert.rejects(async () => h['runs.resume']({ id: 'here' }), /still running/);
   await h['runs.resume']({ id: 'old' });
   await h['runs.end']({ id: 'here', how: 'suspended' });
   assert.deepEqual(did, ['resume old', 'suspended']);

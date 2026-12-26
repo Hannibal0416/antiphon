@@ -22,6 +22,8 @@ export interface Preferences {
   backgroundAgent: string;
   /** One of that agent's; empty = its usual one. */
   backgroundModel: string;
+  /** The scheduler starts workflows and asks assistants at set times. Off until the user turns it on. */
+  schedules: boolean;
 }
 
 export interface PreferencesApi {

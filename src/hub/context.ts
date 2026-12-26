@@ -53,6 +53,8 @@ export interface HubContext {
     showAgent(id: string, agent?: string): boolean;
     /** `model`: another model of its agent, for this run only. */
     resume(run: Run, model?: string): Promise<void>;
+    /** Another agent takes over a run of the chat, in a new conversation, for this run only. */
+    handOver?(run: Run): Promise<void>;
     /** Its changes are in the project; whoever holds the run has to know. */
     brought(id: string, copy: ProjectCopy): void;
   };
