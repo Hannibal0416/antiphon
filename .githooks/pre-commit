@@ -9,13 +9,15 @@ if [ ! -x node_modules/.bin/oxlint ] || [ ! -x node_modules/.bin/prettier ] || !
 fi
 
 # Only the files in this commit. One that is committed in part is left as it is, or the rest of it would get in too.
-git diff --cached --name-only --diff-filter=ACMR -z -- '*.ts' '*.js' '*.mjs' | xargs -0 sh -c '
+# So are those of "git commit <file>": git keeps another list of what is staged for that, which would still have the old layout.
+case "$GIT_INDEX_FILE" in *next-index-*) ;; *) git diff --cached --name-only --diff-filter=ACMR -z -- '*.ts' '*.js' '*.mjs' | xargs -0 sh -c '
   for f; do
     shift
     if git diff --quiet -- "$f"; then set -- "$@" "$f"; fi
   done
   [ $# -eq 0 ] || { node_modules/.bin/prettier --write --log-level warn "$@" && git add -- "$@"; }
-' sh || { echo 'Nothing was committed, because Prettier could not format the above.' >&2; exit 1; }
+' sh || { echo 'Nothing was committed, because Prettier could not format the above.' >&2; exit 1; } ;;
+esac
 
 # All files, not only the changed ones: a change in one can be a bug in another. Quiet unless there is something to fix.
 if ! found=$(node_modules/.bin/oxlint 2>&1); then

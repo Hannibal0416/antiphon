@@ -69,7 +69,7 @@ npm run test:vscode  # opens a real VS Code window that closes by itself
 npm run test:live    # talks to the real Claude Code, and to the other agents you are signed in to, which uses a little of your limits
 ```
 
-Before each commit, which `npm install` sets up, Prettier formats the files in it, and the linter stops it if it finds something. `git commit --no-verify` skips both once. A file that you commit only in part is not formatted. Prettier leaves CSS and Markdown alone (`.prettierignore`). The type check and the tests don't run by themselves until a version is published, so run them before you merge. The linter is [oxlint](https://oxc.rs/docs/guide/usage/linter), and `.oxlintrc.json` says which rules are off and why.
+Before each commit, which `npm install` sets up, Prettier formats the files in it, and the linter stops it if it finds something. `git commit --no-verify` skips both once. A file that you commit only in part, or with `git commit <file>`, is not formatted: `npm run format` does that. Prettier leaves CSS and Markdown alone (`.prettierignore`). The type check and the tests don't run by themselves until a version is published, so run them before you merge. The linter is [oxlint](https://oxc.rs/docs/guide/usage/linter), and `.oxlintrc.json` says which rules are off and why.
 
 `node test/run.mjs live agent` runs only the checks that every coding agent must pass before the extension offers it.
 
