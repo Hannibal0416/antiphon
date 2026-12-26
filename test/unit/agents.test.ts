@@ -171,6 +171,7 @@ test('the extension tells the others about changes, and deletes into the Trash',
     accountChanged: () => {},
     runs: undefined as never,
     inbox: () => undefined,
+    remote: () => undefined,
     schedules: () => undefined,
     messengers: {} as any, askAssistant: async () => ({ text: '', remember: [] }), openUrl: async () => {}, openFolder: () => {},
   });

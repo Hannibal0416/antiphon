@@ -13,7 +13,7 @@ const FEATURES = [
   {
     title: 'Windows that know about each other',
     plain: 'We opened pretend VS Code windows and checked that each one can see the others, and forgets one that went away.',
-    match: [/^files:/, /^registry:/, /^mail:/, /^claims:/],
+    match: [/^files:/, /^registry:/, /^claims:/],
   },
   {
     title: 'Only one window reads Telegram',
@@ -28,7 +28,32 @@ const FEATURES = [
   {
     title: 'Chat with VS Code from your phone',
     plain: 'We pretended to type /sessions, /use 2 and a message on a phone, and checked that the right chat got it and its answer came back to the phone.',
-    match: [/^commands:/, /^router: \/sessions/, /^router: without a pick/, /^router: only the chosen/, /^router: a picked chat/, /^router: each message/, /^router: a command for another bot/, /^router: a window that opens/, /^router: \/resume/, /^desk: a message is typed/, /^desk: a message for a busy/, /^the remote place/, /^the whole story/, /^a chat that is used from the remote chat/, /^each messenger says who wrote/],
+    match: [/^commands:/, /^router: \/sessions/, /^router: without a pick/, /^router: only the chosen/, /^router: a picked chat/, /^router: each message/, /^router: a command for another bot/, /^router: \/resume/, /^desk: a message is typed/, /^desk: a message for a busy/, /^the remote place/, /^the whole story/, /^a chat that is used from the remote chat/, /^each messenger says who wrote/],
+  },
+  {
+    title: 'Setting up the chat takes two steps',
+    plain: 'We connected a pretend chat app on the Connectors page and checked that it goes straight on to your chat, asks nothing about workflows or assistants, and only starts once the bot could say hello.',
+    match: [/^connecting a chat app goes on/, /^the only chat is chosen by itself/, /^the page starts the chat/, /^GitHub needs two answers/, /^the Connectors page shows/, /^main chat: connecting a chat app asks nothing/, /^the page connects Discord/],
+  },
+  {
+    title: 'Several windows, and no message lost',
+    plain: 'We opened several pretend windows, closed and reloaded them at bad moments, and checked that the bot asks which chat you mean, keeps what you wrote, and never loses a message without a word, sends it twice, or puts it into the wrong chat.',
+    match: [/^several chats:/, /^one window:/, /^\/new:/, /^reload:/, /^a reload in the middle/, /^a window that closes:/, /^a notice that can/, /^storm:/, /^ledger:/, /^desk: a window that can/],
+  },
+  {
+    title: 'Plain answers, and workflows suggested only when one fits',
+    plain: 'When the agent asks something, we checked that “2” or “yes” from the phone answers it. We also checked what the agent is told about suggesting workflows. Whether it then suggests the right one needs a real agent.',
+    match: [/^desk: when the chat asked something/, /^desk: a permission is never/, /^a chat used from a chat app suggests/, /^Slack and Discord: the same words/],
+  },
+  {
+    title: 'Pictures: /status and /screenshot',
+    plain: 'We checked what is in the picture of your workflows, that each chat app gets it, and that a screenshot is only sent when you allowed it for that chat. Drawing it and taking the screenshot need a Mac.',
+    match: [/^\/status/, /^\/screenshot/, /^screenshots are off/, /^each messenger posts a picture/],
+  },
+  {
+    title: 'Channels of their own for workflows and assistants',
+    plain: 'We wrote into a pretend channel and checked that your message starts the workflow once, also with two windows, that messages of others start nothing, and that questions and the result come back there.',
+    match: [/^the channel of a workflow/, /^two windows read the channel of a workflow/, /^a workflow and an assistant get a channel/, /^an assistant gets a channel/, /^a run that began in the channel/],
   },
   {
     title: 'Talk to one assistant',
@@ -82,6 +107,9 @@ const REVIEW = [
   { title: 'Second look: a reply to an old question went into your chat', plain: 'Replying to a question that was already answered, or to an old notice, typed your words into the chat you picked. Now it does not, and the bot tells you the question is not waiting any more.', match: [/^re-review: a reply to an answered question/, /^re-review: Telegram tells the first line/] },
   { title: 'Second look: picking a job up again could use the chat you had open', plain: 'Resuming a job with the same agent could load it into the chat you were using. Now it opens in its own chat or a new tab, and a hand-over that fails closes its tab or puts the chat back.', match: [/^re-review: resuming with the same agent/, /^re-review: a handover that fails/] },
   { title: 'Second look: smaller items', plain: 'A new kind of error is no longer hidden for ten minutes behind an older one, and the check for a half-written file follows the test clock too.', match: [/^re-review: a new error of the same part/, /^re-review: how long a lease file may be in the writing/] },
+  { title: 'Third look: the phone chat in awkward moments', plain: 'We restarted windows, let a new chat fail to open, stopped the phone chat and started it again, left an old window open after an update, and checked that no message is held forever, goes to the wrong project, or comes back from before.', match: [/^a new chat is found again/, /^a chat that can’t be opened/, /^after a restart the only window/, /^stopped and started again/, /^a window that was not reloaded/, /^desk: a chat that can’t be opened/, /^desk: a long question/] },
+  { title: 'Third look: your answer reaches the chat that asked', plain: 'When you talk to another chat than the one that asks, its question now says to reply to it. And what you say aloud as an answer only counts after your yes.', match: [/^another chat is picked while one waits/, /^desk: a spoken answer/, /^desk: its question may say/] },
+  { title: 'Third look: one chat, one job', plain: 'A channel that starts a workflow can’t also be your phone chat or start work in another open project, and an answer that comes a moment too late starts nothing.', match: [/^a chat has one job, also among projects/, /^two projects with a workflow of the same name/, /^a message that answers a waiting run/] },
 ];
 
 const OLD = { title: 'Everything that worked before still works', plain: 'All the older checks of Antiphon ran again, to make sure the new features broke nothing.' };

@@ -5,6 +5,9 @@ import { JSDOM, VirtualConsole } from 'jsdom';
 import { hubHtml } from '../../src/hub/html';
 import type { Api, Handlers, HubEvent, HubRequest, TabId } from '../../src/hub/messages';
 
+/** What few tests are about. */
+const USUAL: Partial<Handlers<Api>> = { 'remote.read': () => ({ screenshots: false }) };
+
 /** The real hub page with its built script, in a simulated browser. `handlers` stand in for the extension. */
 export async function openHub(tab: TabId, handlers: Partial<Handlers<Api>>) {
   const html = hubHtml({ css: [], script: '', dist: '', cspSource: '', nonce: '' }).replace(/<script[\s\S]*<\/script>/, '');
@@ -23,7 +26,7 @@ export async function openHub(tab: TabId, handlers: Partial<Handlers<Api>>) {
       const m = structuredClone(raw);
       if (m.type === 'ready') return void setTimeout(() => post({ type: 'show', tab }));
       calls.push({ name: m.name, args: m.args });
-      const run = handlers[m.name] as ((...args: unknown[]) => unknown) | undefined;
+      const run = (handlers[m.name] ?? USUAL[m.name]) as ((...args: unknown[]) => unknown) | undefined;
       try {
         if (!run) throw new Error(`the test has no answer for ${m.name}`);
         const value = await run(...m.args);
@@ -35,6 +38,7 @@ export async function openHub(tab: TabId, handlers: Partial<Handlers<Api>>) {
   });
   // Missing from the simulated browser.
   window.CSS = { escape: (s: string) => s.replace(/["\\]/g, '\\$&') };
+  window.structuredClone = structuredClone;
   window.HTMLElement.prototype.scrollIntoView = () => {};
   window.HTMLDialogElement.prototype.showModal = function () {
     this.open = true;

@@ -29,6 +29,8 @@ function trackedTeam(w: Workflow): TrackedTeam {
   return { name: `/${w.name}`, steps, offBoard: !w.track };
 }
 
+const knownOf = (x: TeamItem & Lead) => ({ name: x.name, description: x.description, steps: x.track.steps.map((s) => s.title) });
+
 const limitOf = (w: Workflow) => (w.compactAt ?? COMPACT_AT) || undefined;
 
 export const TEAM_OFF =
@@ -84,6 +86,18 @@ export class TeamChoice {
     },
   ) {}
 
+  /** The chat is used from a chat app, see `suggest`. */
+  private suggesting = false;
+
+  /**
+   * The user talks to the regular chat from a chat app: the agent then suggests one of their workflows when a request
+   * fits one, whatever agent it is, as the menu is out of reach there. A choice in the menu counts more. It ends when
+   * the user is back at VS Code, or hasn't written from there for a while.
+   */
+  suggest(isUsed: boolean): void {
+    this.suggesting = isUsed;
+  }
+
   /** For the menu. `active` is empty for a regular chat, also if the chosen workflow is gone. */
   get state(): { items: TeamItem[]; active?: string } {
     const items = this.teams().map(({ file, name, description }) => ({ file, name, description }));
@@ -94,8 +108,9 @@ export class TeamChoice {
   /** Read again each time, so a workflow that was just edited counts at once. */
   get current(): Team | undefined {
     const chosen = this.o.recall();
-    if (!chosen) return undefined;
+    if (!chosen && !this.suggesting) return undefined;
     const teams = this.teams();
+    if (!chosen) return teams.length ? { name: 'Regular chat', auto: true, brief: autoBrief(teams.map(knownOf), [], this.leads, true) } : undefined;
     // No limit of its own: until a workflow is found for a request, this is the user's regular chat, with their own setting.
     if (chosen === AUTO) return teams.length ? { name: 'Auto', auto: true, brief: this.auto(teams) } : undefined;
     const team = teams.find((x) => x.file === chosen);
@@ -121,7 +136,7 @@ export class TeamChoice {
   private auto(teams: (TeamItem & Lead)[]): string {
     const mine = new Set(teams.map((x) => x.name));
     const ready = (this.o.ready?.() ?? []).filter((r) => !mine.has(r.id)).map((r) => ({ name: r.id, ...r }));
-    return autoBrief(teams.map((x) => ({ name: x.name, description: x.description, steps: x.track.steps.map((s) => s.title) })), ready, this.leads);
+    return autoBrief(teams.map(knownOf), ready, this.leads);
   }
 
   private teams(): (TeamItem & Lead)[] {

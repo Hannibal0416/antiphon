@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { createOnce, isAlive, readJson, writeJson } from '../../src/live/files';
 import { BotOwners, OwnerLease } from '../../src/live/lease';
-import { Claims, WindowMail } from '../../src/live/mail';
+import { Claims } from '../../src/live/claims';
 import { asksIn, LiveRegistry, projectName, type Snapshot } from '../../src/live/registry';
 import { TakenUpdates } from '../../src/messengers/taken';
 import { Telegram } from '../../src/messengers/telegram';
@@ -179,20 +179,6 @@ test('bot owners: a lease for each bot, so two bots have their own owners', (t) 
   assert.equal(two.isOwner('111'), false);
   assert.equal(two.isOwner('222'), true, 'another bot');
   assert.equal(one.isOwner('not a bot'), true, 'nothing to share');
-});
-
-test('mail: a letter goes only to its window, once, and an old one is dropped', (t) => {
-  const dir = tmp(t);
-  const mail = new WindowMail(dir);
-  const from = { on: 'telegram', channel: '13', person: '13' } as const;
-  mail.send('w1', { kind: 'say', chat: 'c1', text: 'run the tests', from });
-  mail.send('w1', { kind: 'new', from });
-  mail.send('w2', { kind: 'new', from });
-  mail.send('w1', { kind: 'new', from }, Date.now() - 11 * 60_000);
-  assert.deepEqual(mail.take('w1').map((l) => l.kind), ['say', 'new'], 'the oldest first, and not the old one');
-  assert.deepEqual(mail.take('w1'), [], 'taken once');
-  assert.equal(mail.take('w2').length, 1);
-  assert.throws(() => mail.send('../x', { kind: 'new', from }));
 });
 
 test('claims: of several windows exactly one does a job', (t) => {

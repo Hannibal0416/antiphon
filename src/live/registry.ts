@@ -21,6 +21,10 @@ export interface LiveChat {
   busy: boolean;
   /** It waits for an answer to a question or a permission. */
   waiting: boolean;
+  /** Its conversation, once something was said in it. With it the chat is found again after a reload, or opened again. */
+  session?: string;
+  agentId?: string;
+  cwd?: string;
 }
 
 /** A run that works or waits in a window, or one of its project that can be resumed. */
@@ -31,6 +35,13 @@ export interface LiveRun {
   state: string;
   agent: string;
   model?: string;
+  /** For the picture of /status: the titles of its steps, the one it is at (-1 before the first), and when it began and changed. */
+  steps?: string[];
+  at?: number;
+  started?: number;
+  updated?: number;
+  /** The agents that work on it now. */
+  working?: string[];
 }
 
 /** A question of this window that waits in a messenger for an answer. */
@@ -43,6 +54,8 @@ export interface LiveAsk {
   tag?: string;
   /** The message that asked. */
   ts: string;
+  /** The chat that asks, if it is used from the remote chat. */
+  chat?: string;
 }
 
 /** A schedule of the window's project, when the scheduler is on. */
@@ -68,11 +81,23 @@ export interface LiveWindow {
   asks: LiveAsk[];
   assistants: string[];
   schedules: LiveSchedule[];
+  /** When the user was in it last, in ms. */
+  used?: number;
+  /** Channels whose messages start a workflow of its project. A channel has one job, also among projects. */
+  work?: { on: MessengerId; channel: string }[];
+  /** Which way it takes messages of the remote chat, see `REMOTE_VERSION`. */
+  remote?: number;
   /** When it wrote this, in ms. */
   beat: number;
 }
 
-export type Snapshot = Omit<LiveWindow, 'id' | 'pid' | 'app' | 'beat'>;
+export type Snapshot = Omit<LiveWindow, 'id' | 'pid' | 'app' | 'beat' | 'remote'>;
+
+/**
+ * A window that was not reloaded after an update still runs the old version. One before 2 looks for messages in another
+ * folder, so none may be sent to it: it would never answer.
+ */
+export const REMOTE_VERSION = 2;
 
 /**
  * Every window keeps a small live file in ~/.antiphon/live, so that all windows of all VS Code installs on this Mac know
@@ -101,7 +126,7 @@ export class LiveRegistry {
   beat(): void {
     if (this.gone) return;
     try {
-      const w: LiveWindow = { ...this.snapshot(), id: this.me.id, pid: process.pid, app: this.me.app, beat: this.now() };
+      const w: LiveWindow = { ...this.snapshot(), id: this.me.id, pid: process.pid, app: this.me.app, remote: REMOTE_VERSION, beat: this.now() };
       writeJson(this.file(this.me.id), w);
     } catch {
       // The next beat tries again; a window that can't write is only missing from the list for a while.

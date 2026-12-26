@@ -1,6 +1,6 @@
 import type { Clips } from '../voice/clips';
 import { MaybePosted, MAX_TEXT, taggedBy, type Account, type Channel, type Message, type Messenger, type Person as Member, type ReadOptions, type Reply } from './api';
-import { hasWord, Spoken } from './spoken';
+import { hasWord, pictureFile, Spoken } from './spoken';
 
 const PAGE = 200;
 const MAX_PAGES = 5;
@@ -26,7 +26,7 @@ const MAY_NOT_POST =
   'The Slack app may only read so far. On api.slack.com/apps, open it, add chat:write under OAuth & Permissions, Bot Token Scopes, and press Reinstall. If the bot token is a new one then, connect Slack again with it.';
 
 const NO_FILES =
-  'The Slack app needs two more rights for voice messages. On api.slack.com/apps, open it, add files:read and files:write under OAuth & Permissions, Bot Token Scopes, and press Reinstall. If the bot token is a new one then, connect Slack again with it.';
+  'The Slack app needs two more rights for voice messages and pictures. On api.slack.com/apps, open it, add files:read and files:write under OAuth & Permissions, Bot Token Scopes, and press Reinstall. If the bot token is a new one then, connect Slack again with it.';
 
 /** Opens Slack's page for a new app, with only the rights that are needed: to read, and to post answers and questions, also as voice messages. */
 export function newAppUrl(): string {
@@ -240,11 +240,19 @@ export class Slack implements Messenger {
   private async upload(text: string): Promise<string | undefined> {
     // This is the kind that Slack makes of its own recordings.
     const clip = await this.voice?.speak(text, 'm4a');
-    if (!clip) return undefined;
-    const { upload_url, file_id } = await this.call('files.getUploadURLExternal', { filename: 'voice.m4a', length: String(clip.sound.length) }, { missing_scope: NO_FILES });
-    const r = await this.get(String(upload_url), { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: new Uint8Array(clip.sound), redirect: 'error', signal: AbortSignal.timeout(30_000) }).catch(() => undefined);
-    if (!r?.ok) throw new Error('The voice message could not be sent to Slack.');
+    return clip && this.load(clip.sound, 'voice.m4a', 'The voice message');
+  }
+
+  private async load(data: Uint8Array, filename: string, what: string): Promise<string> {
+    const { upload_url, file_id } = await this.call('files.getUploadURLExternal', { filename, length: String(data.length) }, { missing_scope: NO_FILES });
+    const r = await this.get(String(upload_url), { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: new Uint8Array(data), redirect: 'error', signal: AbortSignal.timeout(30_000) }).catch(() => undefined);
+    if (!r?.ok) throw new Error(`${what} could not be sent to Slack.`);
     return String(file_id);
+  }
+
+  async postPicture(channel: string, file: string, text: string): Promise<void> {
+    const id = await this.load(pictureFile(file).data, 'antiphon.jpg', 'The picture');
+    await this.call('files.completeUploadExternal', { files: JSON.stringify([{ id, title: 'Antiphon' }]), channel_id: channel, initial_comment: escaped(text) }, { unreachable: 'It is not clear whether Slack got the picture. Look in the channel.', missing_scope: NO_FILES });
   }
 
   private async share(file: string, channel: string, thread: string): Promise<void> {

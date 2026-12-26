@@ -76,6 +76,13 @@ export class AskQueue {
     return this.waiting.length > 0;
   }
 
+  /** What the user is being asked now, for an answer from outside VS Code. */
+  get open(): AskView | undefined {
+    const ask = this.current;
+    if (ask?.kind === 'question') return { kind: 'question', id: ask.id, number: ask.index + 1, total: ask.questions.length, ...ask.questions[ask.index] };
+    return ask && { kind: 'permission', id: ask.id, title: '', detail: '' };
+  }
+
   private get current(): Ask | undefined {
     return this.waiting[0];
   }

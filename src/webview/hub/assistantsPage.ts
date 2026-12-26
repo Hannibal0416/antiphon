@@ -277,7 +277,7 @@ function channelFields(a: Assistant): HTMLElement {
     list.append(b);
   }
   list.append(keyed(button('Add channel…', 'secondary', () => openConnector({ assistant: a.name })), `addChannel.${a.name}`));
-  el.append(make('strong', '', 'Answers in channels'), list, make('p', 'hint', 'In Slack, Discord or Telegram. Unless you change the filter, it answers messages with its name in them. Each answer waits in the Inbox until you send it.'));
+  el.append(make('strong', '', 'Answers in channels'), list, make('p', 'hint', 'In Slack, Discord or Telegram. It answers each message there. Each answer waits in the Inbox until you send it.'));
   return el;
 }
 

@@ -1,10 +1,15 @@
 import { randomUUID } from 'node:crypto';
+import * as fs from 'node:fs';
+import { parseReply, type AskView } from '../agents/common/asks';
 import type { Conversation } from '../conversation';
+import { heardOf, heardText, judge, setHeard } from '../runs/spokenAnswer';
 import { MESSENGERS, type Messenger, type MessengerId } from '../messengers/api';
-import type { From, Letter } from '../live/mail';
 import type { LiveChat } from '../live/registry';
 import { errMessage } from '../util';
 import type { AskPlace } from '../workflows/api';
+import { commandsFor } from './commands';
+import { endLetters, isOpening, openedChat, takeLetters, type From, type LedgerFile, type Listed, type Reopen, type Sent, type Tell } from './ledger';
+import { postWith, quoted } from './router';
 
 /** A chat that was used from the remote chat asks its questions there for this long after the last message. */
 const DRIVEN_MS = 60 * 60_000;
@@ -21,6 +26,14 @@ export interface DeskChat {
   /** Undefined if nothing was done with it yet; using it from outside opens it. */
   opened?: Conversation;
   open(): Conversation;
+  /** Whether it is used from a chat app now, so that its agent may suggest a workflow, see `TeamChoice.suggest`. */
+  usedOutside?(isUsed: boolean): void;
+}
+
+/** A picture for the remote chat: its file, which is deleted once it is sent, and the words with it. Without one, only the words. */
+export interface Picture {
+  file?: string;
+  text: string;
 }
 
 export interface DeskHost {
@@ -28,7 +41,13 @@ export interface DeskHost {
   chats(): DeskChat[];
   /** A new chat tab in this window. */
   newChat(): DeskChat;
-  messenger(on: MessengerId): Promise<Pick<Messenger, 'post'>>;
+  /** Opens a conversation from before in a new tab, as after a reload. */
+  reopen(chat: Reopen): Promise<DeskChat>;
+  /** The window as it looks now, if the user allowed that. */
+  screenshot(): Promise<Picture>;
+  /** What all windows know about the remote chat. */
+  ledger: LedgerFile;
+  messenger(on: MessengerId): Promise<Pick<Messenger, 'post' | 'postPicture'>>;
   /** Asks an assistant of this project, as the user asks it, and keeps the notes it wants to remember. */
   ask(name: string, text: string, from: From): Promise<{ text: string; remember: string[] }>;
   /** Resumes a run of this window, with another model or agent if `with` names one. Says what was done. */
@@ -37,10 +56,11 @@ export interface DeskHost {
   runSchedule(id: string): Promise<string>;
   /** The remote chat now: a letter from another one is old. */
   place(): AskPlace | undefined;
-  /** The router picks the chat that was just opened. */
-  picked(chat: { window: string; chat: string; title: string }): void;
   window: string;
+  folder: string;
   problem(text: string): void;
+  /** The user answered the question of a chat with a plain message. */
+  answered?(c: Conversation, answer: string): void;
   /** The chats changed: the other windows are told at once, or the router would not know a new chat for a few seconds. */
   changed?(): void;
 }
@@ -53,10 +73,16 @@ interface Driven {
   /** It waits for the end of the turn to post the answer. */
   replying: boolean;
   /** Messages that came while it was busy, the oldest first. */
-  queue: string[];
+  queue: { id: string; text: string }[];
+  /** The messages that the answer of this turn is for. */
+  ids: string[];
   title: string;
   /** When the last message was typed in, to notice a turn that ended without its event. */
   sentAt: number;
+  /** So many messages from outside go in just now, so a message that the chat reports is not from VS Code. */
+  sending?: number;
+  /** Tells the chat that it isn't used from outside any more. */
+  over(): void;
   /** How many messages have gone in, so that only the last one sets when it went in. */
   sends: number;
 }
@@ -65,26 +91,35 @@ interface Driven {
 const SETTLE_MS = 10_000;
 
 /**
- * The window's side of the remote chat: takes what the router dropped in this window's mail, types it into the chat it
+ * The window's side of the remote chat: takes the letters in the ledger that are for this window, types it into the chat it
  * is for, and posts the agent's answer when the turn ends. Permissions are never given from there: they wait in VS Code.
  */
 export class RemoteDesk {
   private readonly ids = new WeakMap<object, string>();
   private readonly driven = new Map<Conversation, Driven>();
   private readonly followed = new WeakSet<Conversation>();
+  private closing = false;
+  /** What goes to one chat goes in one after the other. */
+  private readonly lanes = new Map<string, Promise<void>>();
 
   constructor(private readonly host: DeskHost) {}
 
   /** For the live registry. */
   chats(): LiveChat[] {
-    return this.host.chats().map((c) => ({
+    return this.host.chats().map((c) => this.live(c));
+  }
+
+  private live(c: DeskChat): LiveChat {
+    const session = c.opened?.savedSessionId;
+    return {
       id: this.idOf(c.key),
       title: c.title,
       agent: c.agent,
       model: c.model,
       busy: !!c.opened?.busy,
       waiting: !!c.opened?.waitingForAnswer,
-    }));
+      ...(session && { session, agentId: c.opened!.agent.id, cwd: c.opened!.workingDir }),
+    };
   }
 
   /** Where a chat that is used from outside asks a question, for `AskOutside`. */
@@ -94,68 +129,147 @@ export class RemoteDesk {
     return { on: d.from.on, channel: d.from.channel, name: 'the remote chat', person: d.from.person, personName: 'you' };
   }
 
-  async receive(letter: Letter): Promise<void> {
-    const place = this.host.place();
-    // The user chose another chat or person since it was sent.
-    if (!place || place.on !== letter.from.on || place.channel !== letter.from.channel || place.person !== letter.from.person) return;
-    try {
-      await this.handle(letter);
-    } catch (err) {
-      await this.post(letter.from, `That didn't work: ${errMessage(err)}`);
+  /** The id of a chat that is used from outside. */
+  chatId(c: Conversation): string | undefined {
+    const chat = this.driven.has(c) ? this.host.chats().find((x) => x.opened === c) : undefined;
+    return chat && this.idOf(chat.key);
+  }
+
+  /**
+   * Plain messages go to this chat now, so its question can say that a number is enough. A list that was shown before
+   * the question doesn't take the number then.
+   */
+  isPicked(c: Conversation): boolean {
+    const id = this.chatId(c);
+    let isIt = false;
+    this.host.ledger.change((l) => {
+      isIt = !!id && !l.with && !!l.pick && !isOpening(l.pick) && l.pick.window === this.host.window && l.pick.chat === id;
+      return isIt && l.choosing ? { ...l, choosing: undefined } : undefined;
+    });
+    return isIt;
+  }
+
+  /**
+   * Takes what is for this window. They are marked as taken before anything is done with them, so nothing is done twice.
+   * It doesn't wait until they are done: an assistant can take minutes, and this window may read the messenger for all.
+   */
+  collect(): void {
+    for (const s of takeLetters(this.host.ledger, this.host.window)) {
+      const { letter } = s;
+      const lane = letter.kind === 'say' ? letter.chat || letter.reopen!.session : letter.kind === 'ask' ? `ask ${letter.assistant}` : s.id;
+      const work = (this.lanes.get(lane) ?? Promise.resolve()).then(() => this.receive(s)).catch((err: unknown) => this.host.problem(`The remote chat: ${errMessage(err)}`));
+      this.lanes.set(lane, work);
+      void work.then(() => this.lanes.get(lane) === work && this.lanes.delete(lane));
     }
   }
 
-  private async handle(letter: Letter): Promise<void> {
+  async receive({ id, letter }: Pick<Sent, 'id' | 'letter'>): Promise<void> {
+    const place = this.host.place();
+    // The user chose another chat or person since it was sent.
+    if (!place || place.on !== letter.from.on || place.channel !== letter.from.channel || place.person !== letter.from.person) return endLetters(this.host.ledger, [id]);
+    try {
+      await this.handle(id, letter);
+    } catch (err) {
+      await this.answer(letter.from, [id], letter.kind === 'new' ? `No new chat could be opened: ${errMessage(err)}` : `That didn't work: ${errMessage(err)}`);
+    }
+  }
+
+  private async handle(id: string, letter: Sent['letter']): Promise<void> {
     const { from } = letter;
     switch (letter.kind) {
       case 'say': {
-        const chat = this.host.chats().find((c) => this.idOf(c.key) === letter.chat);
-        if (!chat) return this.post(from, 'That chat was closed. /sessions lists the open ones.');
-        return this.say(chat, letter.text, from);
+        const { reopen } = letter;
+        const chat = this.host.chats().find((c) => this.idOf(c.key) === letter.chat || (reopen && c.opened?.savedSessionId === reopen.session)) ?? (reopen && (await this.host.reopen(reopen)));
+        if (!chat) return this.answer(from, [id], `${quoted(letter.text)} didn’t arrive: that chat was just closed. /sessions lists the open ones.`);
+        if (reopen) this.host.changed?.();
+        return this.say(chat, id, letter.text, from, letter.spoken);
       }
       case 'new': {
         const chat = this.host.newChat();
-        const id = this.idOf(chat.key);
+        openedChat(this.host.ledger, id, this.listed(chat));
         this.host.changed?.();
-        this.host.picked({ window: this.host.window, chat: id, title: chat.title });
-        return this.post(from, `Opened a new chat in ${this.host.project || 'this window'}, and picked it. Write what you want it to do.`);
+        if (letter.asked) await this.answer(from, [], `Opened a new chat in ${this.host.project || 'this window'}. Write what you want it to do.`);
+        return;
       }
       case 'ask': {
         const answer = await this.host.ask(letter.assistant, letter.text, from);
         const kept = answer.remember.length ? `\n\nIt keeps in mind:\n${answer.remember.map((n) => `- ${n}`).join('\n')}` : '';
-        return this.post(from, `[${this.host.project} · ${letter.assistant}]\n\n${cut(answer.text)}${kept}`);
+        return this.answer(from, [id], `[${this.host.project} · ${letter.assistant}]\n\n${cut(answer.text)}${kept}`);
       }
       case 'resume':
-        return this.post(from, await this.host.resume(letter.run, letter.with));
+        return this.answer(from, [id], await this.host.resume(letter.run, letter.with));
       case 'schedule':
-        return this.post(from, await this.host.runSchedule(letter.schedule));
+        return this.answer(from, [id], await this.host.runSchedule(letter.schedule));
+      case 'screenshot': {
+        const { file, text } = await this.host.screenshot();
+        return this.answer(from, [id], text, file);
+      }
     }
   }
 
-  /** Types it into the chat now, or after the turn that goes on. */
-  private async say(chat: DeskChat, text: string, from: From): Promise<void> {
+  private listed(c: DeskChat): Listed {
+    const { id, title, session, agentId, cwd } = this.live(c);
+    return { window: this.host.window, chat: id, title, project: this.host.project, folder: this.host.folder, ...(session && { session, agent: agentId, cwd }) };
+  }
+
+  /** Types it into the chat now, or after the turn that goes on. If the chat asked something, it is the answer. */
+  private async say(chat: DeskChat, id: string, text: string, from: From, spoken = false): Promise<void> {
     const c = chat.opened ?? chat.open();
     c.title = chat.title;
+    chat.usedOutside?.(true);
     this.follow(c, chat);
-    const d = this.driven.get(c) ?? { from, until: 0, said: '', replying: false, queue: [], title: chat.title, sentAt: 0, sends: 0 };
+    const d = this.driven.get(c) ?? { from, until: 0, said: '', replying: false, queue: [], ids: [], title: chat.title, sentAt: 0, sends: 0, over: () => {} };
     d.from = from;
     d.title = chat.title;
+    d.over = () => chat.usedOutside?.(false);
     d.until = Date.now() + DRIVEN_MS;
     this.driven.set(c, d);
+    const ask = c.openAsk;
+    if (ask?.kind === 'question') return this.reply(c, d, ask, id, text, spoken);
     if (c.busy || c.waitingForAnswer || d.replying) {
-      d.queue.push(text);
+      d.queue.push({ id, text });
+      // Never from here: what it wants to do could hold anything.
+      if (ask) await this.answer(from, [], `[${this.host.project || 'no folder'} · ${chat.title}] waits for a permission, which only VS Code can give. Your message goes in after that.`);
       return;
     }
-    await this.send(c, d, text);
+    await this.send(c, d, id, text);
   }
 
-  private async send(c: Conversation, d: Driven, text: string): Promise<void> {
+  /** The answer to a question of the agent, such as "2" or "yes". What it says in the end is posted then. */
+  private async reply(c: Conversation, d: Driven, ask: Extract<AskView, { kind: 'question' }>, id: string, text: string, spoken: boolean): Promise<void> {
+    const verdict = judge(c, ask, { text, spoken });
+    if (verdict.do === 'confirm') {
+      setHeard(c, ask, text);
+      return this.answer(d.from, [id], `${heardText(ask, text)}\n\nWrite yes, or answer again.`);
+    }
+    const again = () => {
+      setHeard(c, ask, undefined);
+      return this.answer(d.from, [id], `**${ask.question}**\n${ask.options.map((o, i) => `${i + 1}. ${o.label}`).join('\n')}`);
+    };
+    if (verdict.do === 'again') return again();
+    const r = parseReply(verdict.text, ask);
+    if (r.type === 'repeat') return again();
+    setHeard(c, ask, undefined);
+    d.ids.push(id);
+    if (!d.replying) {
+      // The turn was begun in VS Code. From now on the user is here.
+      d.said = '';
+      d.replying = true;
+      d.sentAt = Date.now();
+    }
+    this.host.answered?.(c, r.type === 'skip' ? 'skipped' : r.text);
+    c.answerQuestion(ask.id, r.type === 'skip' ? undefined : r.text);
+  }
+
+  private async send(c: Conversation, d: Driven, id: string, text: string): Promise<void> {
     d.said = '';
     d.replying = true;
+    d.ids = [...d.ids, id];
     // Not settled while it is still going in: a first message can take a while to start the agent, and the chat is not
     // busy until it has.
     d.sentAt = Infinity;
     const mine = ++d.sends;
+    d.sending = (d.sending ?? 0) + 1;
     try {
       // Not as a command of the agent: a stranger's "/clear" must not reach it, and the user is away from the Mac.
       await c.sendText(text.startsWith('/') ? `From my phone: ${text}` : text);
@@ -163,13 +277,21 @@ export class RemoteDesk {
       if (d.sends === mine) d.sentAt = Date.now();
     } catch (err) {
       if (d.sends === mine) d.replying = false;
-      await this.post(d.from, `It could not take that: ${errMessage(err)}`);
+      d.ids = d.ids.filter((x) => x !== id);
+      await this.answer(d.from, [id], `It could not take that: ${errMessage(err)}`);
+    } finally {
+      d.sending!--;
     }
   }
 
   private follow(c: Conversation, chat: DeskChat): void {
     if (this.followed.has(c)) return;
     this.followed.add(c);
+    // Typed or said in VS Code: the user is back, and has the menu of workflows there.
+    c.on('user', () => {
+      const d = this.driven.get(c);
+      if (d && !d.sending) d.over();
+    });
     c.on('assistantText', (text: string) => {
       const d = this.driven.get(c);
       if (d?.replying) d.said += text;
@@ -178,7 +300,14 @@ export class RemoteDesk {
       // Its state settles after the event.
       setTimeout(() => void this.ended(c));
     });
-    c.on('disposed', () => this.driven.delete(c));
+    c.on('disposed', () => {
+      const d = this.driven.get(c);
+      this.driven.delete(c);
+      // When the whole window closes, the next router says so.
+      if (!d || this.closing) return;
+      const ids = [...d.ids, ...d.queue.map((q) => q.id)];
+      if (ids.length) void this.answer(d.from, ids, `[${this.host.project || 'no folder'} · ${d.title}] was closed in VS Code before it answered.`);
+    });
   }
 
   /**
@@ -186,7 +315,10 @@ export class RemoteDesk {
    * of turn never came, as when the turn failed. Otherwise the remote chat would wait for it, and its queue, forever.
    */
   tick(now = Date.now()): void {
-    for (const [c, d] of this.driven) if (d.replying && !c.busy && !c.waitingForAnswer && now - d.sentAt > SETTLE_MS) void this.ended(c);
+    for (const [c, d] of this.driven) {
+      if (d.replying && !c.busy && !c.waitingForAnswer && now - d.sentAt > SETTLE_MS) void this.ended(c);
+      if (d.until < now) d.over();
+    }
   }
 
   private async ended(c: Conversation): Promise<void> {
@@ -195,18 +327,34 @@ export class RemoteDesk {
     if (d.replying && !c.busy) {
       d.replying = false;
       const said = d.said.trim() || 'It finished without saying anything.';
-      await this.post(d.from, `[${this.host.project || 'no folder'} · ${d.title}]\n\n${cut(said)}`);
+      const ids = d.ids.splice(0);
+      await this.answer(d.from, ids, `[${this.host.project || 'no folder'} · ${d.title}]\n\n${cut(said)}`, undefined, c);
     }
+    if (c.busy || c.waitingForAnswer || d.replying) return;
     const next = d.queue.shift();
-    if (next !== undefined && !c.busy && !c.waitingForAnswer) await this.send(c, d, next);
+    if (next) await this.send(c, d, next.id, next.text);
   }
 
-  private async post(from: From, text: string): Promise<void> {
+  /**
+   * Posts an answer, and only then ends the messages it is for. If this window can't post, as a VS Code that isn't
+   * connected to the messenger, one that can does it.
+   */
+  private async answer(from: From, ids: string[], text: string, picture?: string, by?: Conversation): Promise<void> {
+    let tell: Omit<Tell, 'id' | 'at'> | undefined;
     try {
-      await (await this.host.messenger(from.on)).post(from.channel, text);
+      await postWith(await this.host.messenger(from.on), from.channel, commandsFor(from.on, text), picture);
+      if (picture) fs.rmSync(picture, { force: true });
     } catch (err) {
       this.host.problem(`The remote chat in ${MESSENGERS[from.on]}: ${errMessage(err)}`);
+      tell = { text, ...(picture && { picture }) };
     }
+    const chat = by && this.host.chats().find((x) => x.opened === by);
+    endLetters(this.host.ledger, ids, tell, chat && this.listed(chat));
+  }
+
+  /** The window closes. What it took and didn't answer stays in the ledger, where another window finds it. */
+  dispose(): void {
+    this.closing = true;
   }
 
   private idOf(key: object): string {

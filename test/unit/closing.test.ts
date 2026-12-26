@@ -145,15 +145,12 @@ test('main chat: the chosen one is where questions and notices of every workflow
   assert.equal(placeFor(m, '/quiet'), undefined);
 });
 
-test('main chat: connecting a chat app lets the project be asked, after the page is told', async () => {
+test('main chat: connecting a chat app asks nothing about the project, and only tells the page', async () => {
   const order: string[] = [];
   const account = { signIn: async () => void order.push('signIn') } as unknown as HubContext['messengers']['slack'];
-  const ctx = { messengers: { slack: account, discord: account, telegram: account }, changed: (t: string) => order.push(`changed ${t}`), messengerConnected: () => order.push('connected') } as unknown as HubContext;
+  const ctx = { messengers: { slack: account, discord: account, telegram: account }, changed: (t: string) => order.push(`changed ${t}`) } as unknown as HubContext;
   await messengersHandlers(ctx)['messengers.connect']({ on: 'discord', token: 't' });
-  assert.deepEqual(order, ['signIn', 'changed inbox', 'connected']);
-  // Without the hook, as in other hosts of the page, connecting still works.
-  const plain = { ...ctx, messengerConnected: undefined } as unknown as HubContext;
-  await messengersHandlers(plain)['messengers.connect']({ on: 'slack', token: 't' });
+  assert.deepEqual(order, ['signIn', 'changed inbox']);
 });
 
 test('closing: the chat apps are read while runs go on, so the close only posts', async () => {

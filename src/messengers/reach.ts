@@ -37,7 +37,7 @@ export function reachFetch(name: string, isPost: (url: string, init?: RequestIni
 
 export const isSlackPost = (url: string): boolean => /\/api\/(chat\.postMessage|files\.completeUploadExternal)$|^https:\/\/files\.slack\.com\/upload\//.test(url);
 export const isDiscordPost = (_: string, init?: RequestInit): boolean => init?.method === 'POST';
-export const isTelegramPost = (url: string): boolean => /\/send(Message|Voice)$/.test(url);
+export const isTelegramPost = (url: string): boolean => /\/send(Message|Voice|Photo)$/.test(url);
 
 /** The settings go in on standard input, because arguments, and with them the token, can be seen by other programs. */
 async function curl(url: string, init: RequestInit = {}): Promise<Response> {

@@ -68,6 +68,15 @@ export interface AskPlace {
 }
 
 /** What a workflow does about that: a place of its own, only in VS Code, or undefined for the place of the project, if there is one. */
+/** A channel in which the user's messages start a workflow. It is a connector, and changed there. */
+export interface Starter {
+  id: string;
+  workflow: string;
+  on: MessengerId;
+  channel: string;
+  name: string;
+  active: boolean;
+}
 export type AskChoice = AskPlace | 'off' | undefined;
 
 /** Edits that are not saved yet. Kept, so closing the page does not lose them. */
@@ -144,7 +153,7 @@ export interface WorkflowsApi {
   /** `file` is the one being changed, if any; a new name renames it. */
   'workflows.save'(p: { file?: string; source: 'project' | 'user'; workflow: Workflow; ask?: AskChoice }): SavedWorkflow;
   /** What each messenger is connected to, where workflows of this project ask, and what single ones do instead, by name. */
-  'workflows.asking'(): { connected: Partial<Record<MessengerId, string>>; project?: AskPlace; places: Record<string, NonNullable<AskChoice>> };
+  'workflows.asking'(): { connected: Partial<Record<MessengerId, string>>; project?: AskPlace; places: Record<string, NonNullable<AskChoice>>; starters?: Starter[] };
   /** For all workflows of the project without a choice of their own. */
   'workflows.askProject'(p: { ask?: AskPlace }): void;
   /** Asks for a place and saves it there as a folder for others. False if cancelled. */

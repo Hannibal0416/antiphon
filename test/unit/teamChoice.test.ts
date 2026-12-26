@@ -268,6 +268,28 @@ test('Auto offers what there is, and names ready-made workflows the user has not
   assert.doesNotMatch(choice.current!.brief, /mcp__/);
 });
 
+test('a chat used from a chat app suggests a workflow that fits, and never offers to make one', (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'team-')));
+  t.after(() => fs.rmSync(root, { recursive: true }));
+  let chosen: string | undefined;
+  let leads = claude.leads;
+  const choice = new TeamChoice({ cwd: () => root, configDir: () => path.join(root, 'config'), recall: () => chosen, remember: () => {}, leads: () => leads, ready: () => [{ id: 'fix-bug', description: 'Fixes a bug', steps: [] }] });
+  choice.suggest(true);
+  assert.equal(choice.current, undefined, 'without a workflow it stays a plain chat');
+  const { file } = saveWorkflow({ cwd: root, configDir: path.join(root, 'config') }, { source: 'project', workflow: { ...emptyWorkflow(), name: 'look', description: 'Looks around', steps: [{ id: 's', kind: 'agents', title: 'Search', instructions: '', members: [newMember('Explore')] }] } });
+  const { brief, auto } = choice.current!;
+  assert.deepEqual([auto, choice.state.active], [true, undefined], 'the menu still says that it is a regular chat');
+  assert.match(brief, /from a chat app[\s\S]*`look`: Looks around[\s\S]*Do not offer to make one/);
+  assert.doesNotMatch(brief, /fix-bug|turned on Auto/);
+  leads = copilot.leads;
+  assert.match(choice.current!.brief, /```antiphon-start/, 'any agent can do it');
+  chosen = file;
+  assert.match(choice.current!.brief, /You are the team lead/, 'a choice in the menu counts more');
+  chosen = undefined;
+  choice.suggest(false);
+  assert.equal(choice.current, undefined, 'the user is back at VS Code: a plain chat again');
+});
+
 test('team notes are left out when earlier messages are shown', () => {
   assert.equal(stripEditorNotes(`${teamNote('x </agent_team> y')}\nhello`), 'hello');
   assert.equal(stripEditorNotes(`${TEAM_OFF}\nhello`), 'hello');

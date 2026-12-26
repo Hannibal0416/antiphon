@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import * as fs from 'node:fs';
 import { errMessage } from '../util';
 import type { Clip, Clips } from '../voice/clips';
 import { MAX_TEXT, type Reply } from './api';
@@ -61,10 +62,14 @@ export function hasWord({ text, spoken }: Reply, word: string): boolean {
   return spoken ? bare(text).includes(bare(word)) : text.toLowerCase().includes(word.toLowerCase());
 }
 
-/** A form with a voice message in it. Made here, as it also has to go through curl. */
-export function formWith(fields: Record<string, unknown>, name: string, { sound }: Clip): { type: string; body: Uint8Array<ArrayBuffer> } {
+export const voiceFile = ({ sound }: Clip) => ({ data: sound, file: 'voice.ogg', type: 'audio/ogg' });
+/** A picture that this Mac made. */
+export const pictureFile = (path: string) => ({ data: new Uint8Array(fs.readFileSync(path)), file: 'antiphon.jpg', type: 'image/jpeg' });
+
+/** A form with a file in it. Made here, as it also has to go through curl. */
+export function formWith(fields: Record<string, unknown>, name: string, { data, file, type }: { data: Uint8Array; file: string; type: string }): { type: string; body: Uint8Array<ArrayBuffer> } {
   const line = `antiphon-${randomUUID()}`;
   const parts = Object.entries(fields).map(([key, v]) => `--${line}\r\ncontent-disposition: form-data; name="${key}"\r\n\r\n${typeof v === 'string' ? v : JSON.stringify(v)}\r\n`);
-  const start = `${parts.join('')}--${line}\r\ncontent-disposition: form-data; name="${name}"; filename="voice.ogg"\r\ncontent-type: audio/ogg\r\n\r\n`;
-  return { type: `multipart/form-data; boundary=${line}`, body: new Uint8Array(Buffer.concat([Buffer.from(start), sound, Buffer.from(`\r\n--${line}--\r\n`)])) };
+  const start = `${parts.join('')}--${line}\r\ncontent-disposition: form-data; name="${name}"; filename="${file}"\r\ncontent-type: ${type}\r\n\r\n`;
+  return { type: `multipart/form-data; boundary=${line}`, body: new Uint8Array(Buffer.concat([Buffer.from(start), data, Buffer.from(`\r\n--${line}--\r\n`)])) };
 }

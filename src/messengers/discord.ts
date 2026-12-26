@@ -1,6 +1,6 @@
 import type { Clip, Clips } from '../voice/clips';
 import { MaybePosted, MAX_TEXT, partsOf, postParts, taggedBy, type Account, type Channel, type Message, type Messenger, type Person, type ReadOptions, type Reply } from './api';
-import { formWith, hasWord, Spoken } from './spoken';
+import { formWith, hasWord, pictureFile, Spoken, voiceFile } from './spoken';
 
 export const NEW_APP = 'https://discord.com/developers/applications';
 const API = 'https://discord.com/api/v10';
@@ -32,6 +32,7 @@ const RIGHTS = VIEW | (1n << 11n) | (1n << 15n) | (1n << 16n) | (1n << 35n) | (1
 
 const SWITCH_ON = 'On discord.com/developers/applications, open your app, then Bot, switch on Message Content Intent and save.';
 /** Bots that were added before there were voice messages may lack them. */
+const NO_FILES = 'The Discord bot may not send pictures here. It needs the right Attach Files: press Add to a server on the Connectors page again.';
 const NO_VOICE = 'The Discord bot may not send voice messages here. It needs the rights Attach Files and Send Voice Messages: press Add to a server on the Connectors page again, or send only text.';
 const PROBLEMS: Record<number, string> = {
   10003: 'This Discord channel no longer exists. Choose another one.',
@@ -247,17 +248,25 @@ export class Discord implements Messenger {
     });
   }
 
+  /** In the channel itself, as an answer to something written there. */
+  async postPicture(channel: string, file: string, text: string): Promise<void> {
+    await this.look('/users/@me');
+    const [first, ...more] = partsOf(text, MAX_POST);
+    await this.call('POST', `/channels/${channel}/messages`, { content: first, allowed_mentions: { parse: [] }, attachments: [{ id: 0, filename: 'antiphon.jpg' }] }, { ...pictureFile(file), problem: NO_FILES });
+    for (const content of more) await this.call('POST', `/channels/${channel}/messages`, { content, flags: NO_PREVIEWS, allowed_mentions: { parse: [] } });
+  }
+
   private async say(channel: string, clip: Clip, more: object = {}): Promise<string> {
     const about = { id: 0, filename: 'voice.ogg', duration_secs: clip.seconds, waveform: Buffer.from(clip.shape).toString('base64') };
-    return String((await this.call('POST', `/channels/${channel}/messages`, { flags: IS_VOICE, attachments: [about], ...more }, clip)).id);
+    return String((await this.call('POST', `/channels/${channel}/messages`, { flags: IS_VOICE, attachments: [about], ...more }, { ...voiceFile(clip), problem: NO_VOICE })).id);
   }
 
   private look(path: string): Promise<any> {
     return this.call('GET', path);
   }
 
-  private async call(method: 'GET' | 'POST', path: string, body?: unknown, clip?: Clip, again = true): Promise<any> {
-    const form = clip ? formWith({ payload_json: body }, 'files[0]', clip) : body !== undefined ? { type: 'application/json', body: JSON.stringify(body) } : undefined;
+  private async call(method: 'GET' | 'POST', path: string, body?: unknown, file?: Parameters<typeof formWith>[2] & { problem: string }, again = true): Promise<any> {
+    const form = file ? formWith({ payload_json: body }, 'files[0]', file) : body !== undefined ? { type: 'application/json', body: JSON.stringify(body) } : undefined;
     const lost = () => new MaybePosted('It is not clear whether Discord got it. Look in the channel.');
     let r: Response;
     try {
@@ -267,7 +276,7 @@ export class Discord implements Messenger {
         headers: { authorization: `Bot ${this.token}`, 'user-agent': 'DiscordBot (Antiphon, 1)', ...(form && { 'content-type': form.type }) },
         ...(form && { body: form.body }),
         redirect: 'error',
-        signal: AbortSignal.timeout(clip ? 30_000 : 20_000),
+        signal: AbortSignal.timeout(file ? 30_000 : 20_000),
       });
     } catch {
       throw method === 'POST' ? lost() : new Error('Discord can not be reached.');
@@ -278,11 +287,11 @@ export class Discord implements Messenger {
       const wait = Number(answer?.retry_after);
       if (!again || !(wait <= MAX_WAIT_S)) throw new Error('Discord asks to wait a little. Try again in a minute.');
       await new Promise((r) => setTimeout(r, wait * 1000));
-      return this.call(method, path, body, clip, false);
+      return this.call(method, path, body, file, false);
     }
     if (method === 'POST' && (r.status >= 500 || (r.ok && !answer))) throw lost();
     if (r.status === 401) throw new Refused('Discord does not accept this token. Connect Discord again with a fresh one: under Bot, press Reset Token.', 401);
-    if (clip && [50013, 50173].includes(answer?.code)) throw new Refused(NO_VOICE, r.status);
+    if (file && [50013, 50173].includes(answer?.code)) throw new Refused(file.problem, r.status);
     if (!r.ok || !answer) throw new Refused(PROBLEMS[answer?.code] ?? `Discord answered: ${answer?.message ?? r.status}`, r.status);
     return answer;
   }
