@@ -5,7 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import type { Run } from '../../src/runs/api';
-import { agentNamed, diffOf, handedOver, handoverNote, needsHandover } from '../../src/runs/handover';
+import { agentNamed, chatForHandover, diffOf, handedOver, handoverNote, needsHandover } from '../../src/runs/handover';
 
 const RUN: Run = {
   id: '1a2b3c4d-0000', workflow: '/fix-bug', title: 'Fix the login', request: 'The login fails with a 500', agent: 'claude', model: 'claude-opus-4-7', session: 'old-session',
@@ -61,7 +61,8 @@ test('swap: the diff of the run’s copy, with new files named, and a long one c
   fs.writeFileSync(path.join(dir, 'a.txt'), 'x'.repeat(30_000));
   const long = await diffOf(copy, dir);
   assert.ok(long.length < 21_000 && long.includes('The diff goes on. All changed files:\na.txt'));
-  assert.equal(await diffOf(undefined, os.tmpdir()), '', 'not a git folder');
+  assert.equal(await diffOf(undefined, dir), '', 'a run in the project folder sends none of the user’s own changes that aren’t committed');
+  assert.equal(await diffOf({ ...copy, root: os.tmpdir() }, os.tmpdir()), '', 'not a git folder');
 });
 
 test('swap: “codex” or “codex gpt-5” names another agent, but only one that is signed in', () => {
@@ -88,9 +89,45 @@ test('swap: Resume with another agent hands a background run to it, and a run of
   } as any);
   await h['runs.resume']({ id: 'behind', agent: 'codex', model: 'gpt-5' });
   assert.deepEqual([resumed[0].agent, resumed[0].model, resumed[0].handover, resumed[0].session], ['codex', 'gpt-5', true, undefined]);
-  assert.equal(store.read('behind')!.agent, 'codex', 'kept, so another window sees who leads it now');
+  assert.equal(store.read('behind')!.agent, 'claude', 'only the background saves it, once it has the run');
   await h['runs.resume']({ id: 'chat', agent: 'claude', model: 'sonnet' });
   assert.deepEqual([same, handed], [['chat sonnet'], []], 'the same agent goes on in its own conversation');
   await h['runs.resume']({ id: 'chat', agent: 'copilot' });
   assert.deepEqual([handed[0].id, handed[0].agent], ['chat', 'copilot']);
+});
+
+test('review: a swap that fails changes nothing, and trying again doesn’t add the failed lead twice', async (t) => {
+  const { RunStore } = await import('../../src/runs/store');
+  const { runsHandlers } = await import('../../src/runs/handlers');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swap-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const store = new RunStore(dir);
+  store.save({ ...RUN, id: 'behind', folder: '/p', background: 'copy' });
+  store.save({ ...RUN, id: 'chat', folder: '/p' });
+  const before = [store.read('behind'), store.read('chat')];
+  const h = runsHandlers({
+    cwd: () => '/p',
+    runs: { store, background: () => ({ has: () => false, shown: () => [], resume: () => { throw new Error('it is still running'); } }), inChat: () => false, handOver: async () => { throw new Error('the chat is busy'); } },
+  } as any);
+  await assert.rejects(async () => h['runs.resume']({ id: 'behind', agent: 'codex' }), /still running/);
+  await assert.rejects(async () => h['runs.resume']({ id: 'chat', agent: 'codex' }), /busy/);
+  assert.deepEqual([store.read('behind'), store.read('chat')], before, 'both runs are as they were');
+  const failedOnce = handedOver(RUN, 'codex', undefined, 300);
+  const again = handedOver({ ...failedOnce, state: 'failed' }, 'copilot', undefined, 400);
+  assert.deepEqual(again.leads!.map((l) => l.agent), ['claude', 'copilot'], 'the takeover by codex never began, so it is no lead');
+});
+
+test('review: the handover note of a run in the project folder lists its files and says the folder is shared', () => {
+  const note = handoverNote(handedOver({ ...RUN, copy: undefined }, 'codex', undefined), '');
+  assert.ok(note.includes('the user may have changes of their own'));
+  assert.ok(!note.includes('```diff'));
+  const copied = handoverNote(handedOver({ ...RUN, copy: { root: '/c', repo: '/c', base: 'abc', placed: [] } }, 'codex', undefined), '');
+  assert.ok(!copied.includes('changes of their own'), 'a copy is the run’s own');
+});
+
+test('review: another agent takes over in the run’s own chat, or a new tab, never in the chat you have open', () => {
+  const next = handedOver(RUN, 'codex', undefined);
+  const chats = { own: 'the run’s chat', current: 'the chat you have open' };
+  assert.equal(chatForHandover(next, { withRun: () => undefined, withSession: (s) => (s === 'old-session' ? chats.own : undefined) }), chats.own, 'found by the session it had before');
+  assert.equal(chatForHandover(next, { withRun: () => undefined, withSession: (s) => (s === undefined ? chats.current : undefined) }), undefined, 'not by the session that the swap took away: then a new tab');
 });

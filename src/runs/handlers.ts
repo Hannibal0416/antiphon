@@ -53,8 +53,8 @@ export function runsHandlers(ctx: HubContext): Handlers<RunsApi> {
       const chosen = model?.trim() || undefined;
       if (agent && agent !== run.agent) {
         // Another company may get the project now, so only the user's own choice leads here, never something it read.
+        // Nothing is saved here: the run changes only once the new agent has it, so a swap that fails changes nothing.
         const next = handedOver(plain(run), agent, chosen);
-        store.save(next);
         if (run.background && !inChat(id)) return behind().resume(next);
         if (!ctx.runs.handOver) throw new Error('another agent can only take over a run in the background here');
         return ctx.runs.handOver(next);

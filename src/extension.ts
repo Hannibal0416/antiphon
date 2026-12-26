@@ -63,7 +63,7 @@ import { BotOwners } from './live/lease';
 import type { LiveRun } from './live/registry';
 import type { DeskChat } from './remote/desk';
 import { chooseRemoteChat } from './remote/choose';
-import { agentNamed, diffOf, handoverNote } from './runs/handover';
+import { agentNamed, chatForHandover, diffOf, handoverNote } from './runs/handover';
 import { labelOf } from './runs/status';
 import { manageSchedules } from './schedules/commands';
 import { Scheduler } from './schedules/scheduler';
@@ -420,9 +420,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
       resume: async (run, model) => (await openRun(run)).resumeRun(run, model),
       // Another agent can't continue the conversation, so a new one of the chat begins with the handover note.
       handOver: async (run) => {
-        const chat = all.withRun(run.id) ?? all.withSession(run.session) ?? all.current;
+        // The run's own chat, found by the session it had before, or a new tab: never the chat that the user has open.
+        const own = chatForHandover(run, all);
+        if (own && (own.conversation.busy || own.conversation.waitingForAnswer)) throw new Error(`${own.conversation.agent.name} is working on something else in the chat of this run. Stop that first, or wait until it has finished`);
+        const chat = own ?? all.newTab();
         const c = chat.conversation;
-        if (c.busy || c.waitingForAnswer) throw new Error(`${c.agent.name} is working on something else in the chat. Stop that first, or wait until it has finished`);
         chat.page.show();
         chat.useAgent(run.agent, false);
         if (run.model) await c.setModel(run.model, undefined, false);
@@ -529,7 +531,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
       const by = other?.agent ?? run.agent;
       const word = other ? other.model : withWhat;
       const found = word ? matchModel(await modelsOf(agents[by], readConfig(by)), word) : undefined;
-      if (word && !found) return `I don't know “${withWhat}” as a model of ${agents[run.agent].name} or as another agent you are signed in to.`;
+      if (word && !found) return other ? `I don't know “${word}” as a model of ${agents[by].name}.` : `I don't know “${withWhat}” as a model of ${agents[run.agent].name} or as another agent you are signed in to.`;
       agent = other?.agent;
       model = found?.value;
     }
