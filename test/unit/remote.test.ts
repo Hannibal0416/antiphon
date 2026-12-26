@@ -26,7 +26,7 @@ const tmp = (t: TestContext) => {
 const PLACE: AskPlace = { on: 'telegram', channel: '13', name: 'Kim', person: '13', personName: 'Kim' };
 const TRACK = { name: '/build', steps: [{ title: 'Plan', agents: ['Plan'] }, { title: 'Build', agents: ['dev'] }], offBoard: true };
 
-function asking(t: TestContext, o: { elsewhere?: LiveAsk[]; remote?: boolean } = {}) {
+function asking(t: TestContext, o: { elsewhere?: LiveAsk[]; remote?: boolean; notices?: LiveAsk[]; onLook?: () => void } = {}) {
   const posts: { text: string; thread?: string }[] = [];
   const replies: { ts: number; text: string; tagged?: string; plain?: boolean }[] = [];
   const looked: { tag?: string; plain?: boolean }[] = [];
@@ -35,11 +35,13 @@ function asking(t: TestContext, o: { elsewhere?: LiveAsk[]; remote?: boolean } =
     waits: { after: 10, settled: 10, every: 10 },
     place: () => PLACE,
     elsewhere: () => o.elsewhere ?? [],
+    alsoWaiting: () => o.notices ?? [],
     isRemote: () => !!o.remote,
     messenger: async () => ({
       post: async (_c, text, more = {}) => (posts.push({ text, ...more }), String(++now)),
       replyBy: async (_p, _c, _t, after, tag, plain) => {
         looked.push({ tag, plain });
+        o.onLook?.();
         return replies.find((r) => r.ts > Number(after) && (r.tagged ? !!tag?.startsWith(r.tagged) : !r.plain || plain));
       },
     }),
@@ -511,4 +513,26 @@ test('review: a chat whose end of turn never came is still answered, and what wa
   await tick(5);
   assert.deepEqual(s.posts, ['[antiphon · Fix the tests]\n\nHalf done.']);
   assert.deepEqual(s.c.sent, ['first', 'second'], 'and the next message went in');
+});
+
+test('review: a plain “yes” is no answer while a failure notice waits for one in the same chat', async (t) => {
+  const s = asking(t, { notices: [{ on: 'telegram', channel: '13', label: '[app · /build: Other · 9f9f0000]', tag: '9f9f0000', ts: '5' }] });
+  const result = s.run('1a2b3c4d-0000-4000-8000-000000000000', 'Add a login').questions(1);
+  await tick(40);
+  assert.ok(s.looked.length && s.looked.every((l) => !l.plain));
+  s.reply('yes', { plain: true });
+  await tick(40);
+  assert.equal(result.done, undefined, 'the yes was meant for the notice');
+});
+
+test('review: a plain message is checked again after it was read, as another question may have begun to wait', async (t) => {
+  const o = { elsewhere: [] as LiveAsk[], onLook: () => {} };
+  const s = asking(t, o);
+  const result = s.run('1a2b3c4d-0000-4000-8000-000000000000', 'Add a login').questions(1);
+  await tick(40);
+  s.reply('Blue', { plain: true });
+  // While the reply is read, another window posts its question in the same chat.
+  o.onLook = () => void o.elsewhere.push({ on: 'telegram', channel: '13', label: '[web]', ts: '9' });
+  await tick(40);
+  assert.equal(result.done, undefined);
 });

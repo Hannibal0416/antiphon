@@ -237,6 +237,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   const telegram = new TelegramSignIn(context.secrets, logOf('telegram'), { get: reachFetch(MESSENGERS.telegram, isTelegramPost, logOf('telegram')), dir: sharedDir('telegram'), mayRead: (bot) => botOwners.isOwner(bot), clips: voices });
   /** What all windows share: set once the rest of this window is ready. */
   let here: Here | undefined;
+  /** The failure notices of this project, if a folder is open. */
+  let notices: FailureNotices | undefined;
   const messengers = { slack, discord, telegram };
   // Shared by AskOutside and FailureNotices, so both ask in the same place.
   const askPlace = (workflow: string) => placeFor({ recall: (key) => context.workspaceState.get(key) }, workflow);
@@ -245,6 +247,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     place: askPlace,
     messenger: askMessenger,
     elsewhere: () => here?.elsewhere() ?? [],
+    alsoWaiting: () => notices?.listening() ?? [],
     isRemote: (on, channel) => !!here?.isRemote(on, channel),
     chatPlace: (c) => here?.chatPlace(c),
     changed: () => here?.registry.beat(),
@@ -448,7 +451,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   const hub = new Hub(context.extensionUri, hubContext);
   // Only with a folder: the notices are for the runs of that project. They are created after the hub, as resume uses it.
   if (openFolder) {
-    const notices = new FailureNotices({
+    notices = new FailureNotices({
       dir: vscode.Uri.joinPath(context.globalStorageUri, 'notices').fsPath,
       runs: () => runs.list(openFolder, isHere),
       isInChat: (id) => !!all.withRun(id),
@@ -484,8 +487,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
       tell: (text) => void vscode.window.showInformationMessage(text),
       problem: logOf('asking'),
     });
-    const noticing = setInterval(() => void notices.tick().catch((err: unknown) => output.appendLine(`Notices: ${errMessage(err)}`)), 10_000);
-    context.subscriptions.push({ dispose: () => { clearInterval(noticing); notices.dispose(); } });
+    const held = notices;
+    const noticing = setInterval(() => void held.tick().catch((err: unknown) => output.appendLine(`Notices: ${errMessage(err)}`)), 10_000);
+    context.subscriptions.push({ dispose: () => { clearInterval(noticing); held.dispose(); } });
   }
   const schedulesOn = () => vscode.workspace.getConfiguration('antiphon').get('schedules', false);
   const scheduler = openFolder
@@ -548,7 +552,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     chats: () => all.all.map(deskChatOf),
     newChat: () => deskChatOf(all.newTab()),
     messenger: (on) => messengers[on].api(),
-    waiting: () => askOutside.waiting(),
+    waiting: () => [...askOutside.waiting(), ...(notices?.listening() ?? [])],
     runs: liveRuns,
     assistants: () => {
       if (!openFolder) return [];

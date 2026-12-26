@@ -11,6 +11,7 @@ import type { AskPlace } from '../workflows/api';
 import { HELPER_AGENTS } from '../agents/common/abilities';
 import { CONFIRMS, DENIES } from './askOutside';
 import { continueWith } from './models';
+import type { LiveAsk } from '../live/registry';
 import { labelOf, shortId } from './status';
 
 const MINUTE_MS = 60_000;
@@ -129,6 +130,21 @@ export class FailureNotices {
       now?(): number;
     },
   ) {}
+
+  /**
+   * The notices of this window that wait for a reply, for the live registry and the questions of runs: a plain "yes"
+   * must not answer another run's question while a notice waits for one in the same chat.
+   */
+  listening(): LiveAsk[] {
+    const runs = new Map(this.host.runs().map((r) => [r.id, r]));
+    return [...this.mine].flatMap((id) => {
+      const n = this.read(id);
+      const run = runs.get(id);
+      if (!run || !n.place || n.thread === undefined || n.yes !== undefined || n.over) return [];
+      const listens = (n.after !== undefined && !n.silent) || (n.after === undefined && !n.deaf && run.failure?.kind === 'limit');
+      return listens ? [{ on: n.place.on, channel: n.place.channel, label: labelOf(run.workflow, run), tag: shortId(id), ts: n.after ?? n.early ?? n.thread }] : [];
+    });
+  }
 
   async tick(): Promise<void> {
     if (this.busy || this.gone) return;

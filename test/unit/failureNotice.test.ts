@@ -1884,3 +1884,16 @@ test('before the reset, “continue with codex” hands the run to another agent
   assert.deepEqual([world.resumed, world.models, world.agents], [['r1'], [undefined], ['codex']]);
   assert.equal(world.posts.at(-1)!.text, 'Continuing with Codex. It goes on in VS Code.');
 });
+
+test('review: a notice that waits for a reply says so, so that a plain message in its chat answers no other run', async (t) => {
+  const { store, world, open, say } = setup(t);
+  store.save(run({ failure: LIMIT }));
+  const window = open();
+  world.now = at(60);
+  await window.tick();
+  assert.deepEqual(window.listening().map((a) => [a.on, a.channel, a.tag]), [[PLACE.on, PLACE.channel, 'r1']]);
+  say('continue with sonnet');
+  world.now = at(70);
+  await window.tick();
+  assert.deepEqual(window.listening(), [], 'answered: nothing waits any more');
+});

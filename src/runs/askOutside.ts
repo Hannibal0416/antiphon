@@ -31,6 +31,8 @@ interface Host {
   waits?: { after: number; settled: number; every: number };
   /** Questions that wait in the other VS Code windows on this Mac, from the live registry. */
   elsewhere?(): LiveAsk[];
+  /** Other things of this window that wait for a reply in a messenger, such as a failure notice that asks whether to continue. */
+  alsoWaiting?(): LiveAsk[];
   /** The remote chat: a plain message there is for the chat that was picked, never an answer. */
   isRemote?(on: MessengerId, channel: string): boolean;
   /** Where a chat that isn't a workflow asks, while it is used from the remote chat. */
@@ -110,7 +112,7 @@ export class AskOutside {
     const mine = me.waiting();
     if (!mine || this.host.isRemote?.(mine.on, mine.channel)) return false;
     const same = (a: LiveAsk) => a.on === mine.on && a.channel === mine.channel;
-    return ![...this.followed].some((o) => o !== me && o.waiting() && same(o.waiting()!)) && !this.host.elsewhere?.().some(same);
+    return ![...this.followed].some((o) => o !== me && o.waiting() && same(o.waiting()!)) && !this.host.alsoWaiting?.().some(same) && !this.host.elsewhere?.().some(same);
   }
 
   dispose(): void {
@@ -295,6 +297,8 @@ class Follower {
     if (!reply || !this.isWanted(open)) return this.lookLater(open);
     // A guess must not decide for another run. Asking again also makes only what is written after it count.
     if (reply.tagged && this.shared(reply.tagged, this)) return this.ambiguous(open, reply.tagged);
+    // Something else may have begun to wait in the chat while the reply was read: then a plain message is for nobody.
+    if (reply.plain && !this.alone(this)) return this.lookLater(open);
     const { ask, heard } = open;
     const said = normalize(reply.text);
     // With the options left and right, "right" is another answer. A plain yes or no was asked for.
