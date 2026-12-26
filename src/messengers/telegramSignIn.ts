@@ -26,7 +26,12 @@ export class TelegramSignIn extends SignIn<TelegramAccount, Telegram> implements
 
   /** A folder for each bot, named by the part of the token that is no secret, so that two installs with the same bot share it. */
   private taken(token: string): TakenUpdates | undefined {
-    return this.o.dir ? new TakenUpdates(path.join(this.o.dir, token.split(':')[0], 'journal')) : undefined;
+    if (!this.o.dir) return undefined;
+    const bot = token.split(':')[0];
+    const journal = new TakenUpdates(path.join(this.o.dir, bot, 'journal'));
+    // Versions before kept it in the storage of each install. What is there comes along once.
+    if (this.o.oldDir) journal.adopt(path.join(this.o.oldDir, bot));
+    return journal;
   }
 
   newApp(): string {

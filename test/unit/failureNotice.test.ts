@@ -73,6 +73,8 @@ function setup(t: TestContext) {
     models: [] as (string | undefined)[],
     /** The agent of each resume, if another one takes over. */
     agents: [] as (string | undefined)[],
+    /** The other agents the user is signed in to. */
+    others: ['codex'] as string[],
     resumeError: undefined as Error | undefined,
     /** Resumes wait until this is resolved. */
     resumeGate: undefined as Promise<void> | undefined,
@@ -132,6 +134,7 @@ function setup(t: TestContext) {
         world.agents.push(agent);
       },
       // As the extension does: a signed-in agent's name is another agent, which then takes over.
+      otherAgents: () => world.others,
       model: async (_run, word) => (word === 'codex' ? { found: { value: '', label: 'Codex', agent: 'codex' as const }, known: [] } : { found: matchModel(MODELS, word), known: MODELS.filter((m) => m.value).map((m) => m.label) }),
       tell: (text) => {
         if (world.tellError) throw world.tellError;
@@ -1896,4 +1899,15 @@ test('review: a notice that waits for a reply says so, so that a plain message i
   world.now = at(70);
   await window.tick();
   assert.deepEqual(window.listening(), [], 'answered: nothing waits any more');
+});
+
+test('review: another agent is offered only when the user is signed in to one', async (t) => {
+  const { store, world, open } = setup(t);
+  world.others = [];
+  store.save(run({ failure: LIMIT }));
+  const window = open();
+  world.now = at(60);
+  await window.tick();
+  assert.ok(!world.posts[0].text.includes('Another agent can take over'), world.posts[0].text);
+  assert.match(world.posts[0].text, /continue with sonnet/);
 });

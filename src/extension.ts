@@ -234,7 +234,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   const windowId = `${process.pid}-${randomUUID().slice(0, 8)}`;
   // Telegram answers one reader per bot, so one window on the Mac reads it for all of them, by a lease in ~/.antiphon.
   const botOwners = new BotOwners(sharedDir('telegram'), windowId, { changed: (bot, owner) => logOf('telegram')(`${owner ? 'this window reads' : 'another window reads'} bot ${bot} for the windows on this Mac`) });
-  const telegram = new TelegramSignIn(context.secrets, logOf('telegram'), { get: reachFetch(MESSENGERS.telegram, isTelegramPost, logOf('telegram')), dir: sharedDir('telegram'), mayRead: (bot) => botOwners.isOwner(bot), clips: voices });
+  const telegram = new TelegramSignIn(context.secrets, logOf('telegram'), { get: reachFetch(MESSENGERS.telegram, isTelegramPost, logOf('telegram')), dir: sharedDir('telegram'), oldDir: vscode.Uri.joinPath(context.globalStorageUri, 'telegram').fsPath, mayRead: (bot) => botOwners.isOwner(bot), clips: voices });
   /** What all windows share: set once the rest of this window is ready. */
   let here: Here | undefined;
   /** The failure notices of this project, if a folder is open. */
@@ -484,6 +484,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
         const models = await modelsOf(agents[run.agent], readConfig(run.agent));
         return { found: matchModel(models, word), known: models.filter((m) => m.value).map((m) => m.label) };
       },
+      otherAgents: (run) => signedIn.ids.filter((id) => id !== run.agent),
       tell: (text) => void vscode.window.showInformationMessage(text),
       problem: logOf('asking'),
     });

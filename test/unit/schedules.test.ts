@@ -135,3 +135,12 @@ test('scheduler: a schedule that can’t run, or a second one with the same name
   s.delete(id);
   assert.deepEqual(s.list(), []);
 });
+
+test('review: “run now” in two windows at the moment it is due can’t pass the daily cap', async (t) => {
+  const { w, s, make } = scheduler(t);
+  const r = s.save({ name: 'Once', when: { kind: 'daily', at: '07:30' }, what: { kind: 'workflow', workflow: 'look', request: 'x' }, cap: 1 });
+  const other = make();
+  w.now = at(2026, 12, 26, 7, 31);
+  await Promise.all([s.tick(), other.runNow(r.id), s.runNow(r.id)]);
+  assert.equal(w.started.length, 1);
+});

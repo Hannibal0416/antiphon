@@ -104,16 +104,17 @@ export class Scheduler {
   }
 
   private async fire(s: Schedule, due: number | undefined): Promise<string> {
-    const now = this.now();
-    const last = this.ran(s.id);
-    const today = dayOf(now);
-    const count = last.day === today ? (last.count ?? 0) : 0;
-    if (count >= s.cap) {
-      const text = `${s.name} did not run: it ran ${count} times today, which is its limit.`;
+    const today = dayOf(this.now());
+    // Each run of the day takes one of its places by a claim, so that two windows, or "run now" at the time it is due,
+    // can't both take the last one.
+    let place = 0;
+    for (let n = 1; n <= s.cap && !place; n++) if (this.host.claim(`${this.key()}-${s.id}-${today}-place-${n}`)) place = n;
+    if (!place) {
+      const text = `${s.name} did not run: it ran ${s.cap} times today, which is its limit.`;
       this.record(s.id, { ...(due !== undefined && { due }), result: text });
       return text;
     }
-    this.record(s.id, { ...(due !== undefined && { due }), day: today, count: count + 1 });
+    this.record(s.id, { ...(due !== undefined && { due }), day: today, count: place });
     let text: string;
     try {
       if (s.what.kind === 'workflow') {

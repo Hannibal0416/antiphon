@@ -125,6 +125,8 @@ export class FailureNotices {
       resume(id: string, model?: string, agent?: AgentId): Promise<void>;
       /** The model of the run's agent that the user named, and the names of those it has. Without this, no model can be named. */
       model?(run: Run, word: string): Promise<{ found?: { value: string; label: string; agent?: AgentId }; known: string[] }>;
+      /** The agents the user is signed in to besides the run's own, such as "codex", which may take over. */
+      otherAgents?(run: Run): string[];
       tell(text: string): void;
       problem(text: string): void;
       now?(): number;
@@ -135,6 +137,11 @@ export class FailureNotices {
    * The notices of this window that wait for a reply, for the live registry and the questions of runs: a plain "yes"
    * must not answer another run's question while a notice waits for one in the same chat.
    */
+  /** An agent that could take over, to name in the hint, if the user is signed in to one. */
+  private other(run: Run): string | undefined {
+    return this.host.otherAgents?.(run)[0];
+  }
+
   listening(): LiveAsk[] {
     const runs = new Map(this.host.runs().map((r) => [r.id, r]));
     return [...this.mine].flatMap((id) => {
@@ -255,7 +262,7 @@ export class FailureNotices {
       return this.question(run, failure, ended);
     }
     if (now - ended < MINUTE_MS || (this.retryAt.get(id) ?? 0) > now) return;
-    const sent = await this.send(run, place, failureText(run, failure));
+    const sent = await this.send(run, place, failureText(run, failure, this.other(run)));
     if (sent) this.write(id, { ...base, ended, place, told: true, thread: sent.ts });
   }
 
@@ -347,7 +354,7 @@ export class FailureNotices {
     const nowPlace = this.host.place(run.workflow);
     if (this.gone || !this.mine.has(id) || !nowPlace || !samePlace(nowPlace, notice.place) || !this.fresh(id, (r) => r.state === 'failed' && r.ended === current.ended)) return;
     const said = normalize(reply.text);
-    const again = early ? earlyHint(run) : ASK_AGAIN;
+    const again = early ? earlyHint(run, this.other(run)) : ASK_AGAIN;
     if (current.heard !== undefined && CONFIRMS.has(said)) return this.choose(run, current, current.heard, nowPlace, early, true);
     if (current.heard !== undefined && DENIES.has(said)) return this.replyPost(run, nowPlace, current, early ? again : questionOf(run, nowPlace), { heard: undefined }, early);
     // Before the reset only a model is an answer, so what was heard is only confirmed if it names one.
@@ -375,9 +382,9 @@ export class FailureNotices {
       return this.decide(run, current, true, 'reply', place, named.found);
     }
     const said = normalize(text);
-    if (confirmed || (!early && CONFIRMS.has(said))) return early ? this.replyPost(run, place, notice, earlyHint(run), { heard: undefined }, early) : this.decide(run, notice, true, 'reply', place);
+    if (confirmed || (!early && CONFIRMS.has(said))) return early ? this.replyPost(run, place, notice, earlyHint(run, this.other(run)), { heard: undefined }, early) : this.decide(run, notice, true, 'reply', place);
     if (DENIES.has(said)) return this.decide(run, notice, false, 'reply', place);
-    return this.replyPost(run, place, notice, early ? earlyHint(run) : ASK_AGAIN, { heard: undefined }, early);
+    return this.replyPost(run, place, notice, early ? earlyHint(run, this.other(run)) : ASK_AGAIN, { heard: undefined }, early);
   }
 
   /** Posts an answer to a reply in the thread. The reply counts as read only once the post is out, so a failed post is tried again. */
@@ -647,13 +654,13 @@ function when(ms: number): string {
   return `${DAY_NAMES[d.getDay()]} ${d.getDate()} ${MONTH_NAMES[d.getMonth()]} at ${time}`;
 }
 
-function failureText(run: Run, failure: Failure): string {
+function failureText(run: Run, failure: Failure, other?: string): string {
   const ending =
     failure.kind === 'limit' && failure.resetsAt
       ? `It resets on ${when(failure.resetsAt)}. I will ask you then whether to continue.`
       : 'Open Runs in VS Code to read more and to resume it.';
   // Most limits are of one model, so another one of the same agent can go on with the same conversation at once.
-  const now = failure.kind === 'limit' ? `\n\n${withAnother(run)}` : '';
+  const now = failure.kind === 'limit' ? `\n\n${withAnother(run, other)}` : '';
   return `${labelOf(run.workflow, run)}\n\n${REASONS[failure.kind]}\n\n${ending}${now}`;
 }
 
@@ -662,14 +669,15 @@ function waitText(run: Run, until: number): string {
 }
 
 /** How to continue now with another model, or another agent. Antiphon never swaps by itself: another agent gets the project. */
-function withAnother(run: Run): string {
+/** `other`: an agent the user is signed in to besides the run's own; without one, no other agent is offered. */
+function withAnother(run: Run, other?: string): string {
   const agent = HELPER_AGENTS[run.agent] ?? run.agent;
-  const other = run.agent === 'codex' ? 'claude' : 'codex';
-  return `To continue now with another ${agent} model, reply “continue with” and its name${run.agent === 'claude' ? ', such as “continue with sonnet”' : ''}. Another agent can take over too, such as “continue with ${other}”, for this run only.${byId(run, 'that')}`;
+  const swap = other ? ` Another agent can take over too, such as “continue with ${other}”, for this run only.` : '';
+  return `To continue now with another ${agent} model, reply “continue with” and its name${run.agent === 'claude' ? ', such as “continue with sonnet”' : ''}.${swap}${byId(run, 'that')}`;
 }
 
-function earlyHint(run: Run): string {
-  return `The limit has not reset yet. ${withAnother(run)}`;
+function earlyHint(run: Run, other?: string): string {
+  return `The limit has not reset yet. ${withAnother(run, other)}`;
 }
 
 function unknownModel(run: Run, word: string, known: string[]): string {

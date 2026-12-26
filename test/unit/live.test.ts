@@ -242,3 +242,57 @@ test('lease: a window whose process is gone loses the lease at once, even with a
   assert.equal(me.tick(), true);
   assert.equal(me.current()?.n, 2);
 });
+
+test('review: many small journal files become one, and the journal of a version before comes along once', (t) => {
+  const dir = tmp(t);
+  const journal = new TakenUpdates(path.join(dir, 'journal'));
+  const now = Math.round(Date.now() / 1000);
+  for (let i = 1; i <= 45; i++) journal.add([{ update_id: i, message: { message_id: i, date: now } }]);
+  const files = fs.readdirSync(path.join(dir, 'journal'));
+  assert.ok(files.length < 10, `${files.length} files`);
+  assert.deepEqual(journal.read().map((u) => u.update_id), Array.from({ length: 45 }, (_, i) => i + 1), 'none is lost');
+  const old = path.join(dir, 'old', '123456');
+  fs.mkdirSync(old, { recursive: true });
+  fs.writeFileSync(path.join(old, '100-101.json'), JSON.stringify([{ update_id: 100, message: { date: now } }, { update_id: 101, message: { date: now } }]));
+  journal.adopt(old);
+  assert.deepEqual(journal.read().slice(-2).map((u) => u.update_id), [100, 101]);
+  assert.equal(fs.existsSync(old), false, 'once');
+  journal.adopt(old);
+  assert.equal(journal.read().length, 47);
+});
+
+test('review: when the Telegram reader moves to another window mid-poll, the 409 is retried and no update is lost or doubled', async (t) => {
+  const dir = tmp(t);
+  const journal = new TakenUpdates(path.join(dir, '123456', 'journal'));
+  const updates = [1, 2, 3].map((i) => ({ update_id: i, message: { message_id: i, date: 2_000_000_000, from: KIM, chat: CHAT, text: `m${i}` } }));
+  let open = 0;
+  let conflicts = 0;
+  const get = (async (url: string) => {
+    const method = url.split('/').at(-1)!;
+    if (method === 'getUpdates') {
+      // Telegram answers one reader at a time: the second one at the same moment gets a 409.
+      if (open++) {
+        open--;
+        conflicts++;
+        return new Response(JSON.stringify({ ok: false, description: 'Conflict: terminated by other getUpdates request' }), { status: 409 });
+      }
+      await new Promise((r) => setTimeout(r, 20));
+      open--;
+      return new Response(JSON.stringify({ ok: true, result: updates }));
+    }
+    return new Response(JSON.stringify({ ok: true, result: method === 'getMe' ? { id: 1, is_bot: true, username: 'my_bot', can_read_all_group_messages: true } : KIM }));
+  }) as typeof fetch;
+  let owner = 'old';
+  const old = new Telegram(BOT, get, 15, journal, undefined, undefined, () => owner === 'old');
+  const next = new Telegram(BOT, get, 15, journal, undefined, undefined, () => owner === 'new');
+  const slow = old.pump();
+  owner = 'new'; // the lease moved while the old owner's poll is still open
+  await Promise.all([slow, next.pump()]);
+  assert.ok(conflicts >= 1, 'the two polls met');
+  assert.deepEqual(journal.read().map((u) => u.update_id), [1, 2, 3]);
+  // Even if the old owner gives up after its tries, it falls back to the journal instead of failing.
+  const stuck = new Telegram(BOT, (async () => new Response(JSON.stringify({ ok: false, description: 'Conflict' }), { status: 409 })) as typeof fetch, 1, journal, undefined, undefined, () => false);
+  assert.equal((await (stuck as any).look().catch(() => 'failed')), 'failed', 'reading Telegram itself fails');
+  owner = 'none';
+  assert.deepEqual((await (old as any).updates()).map((u: any) => u.update_id), [1, 2, 3], 'but a window without the lease reads the journal');
+});

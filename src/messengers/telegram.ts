@@ -225,7 +225,9 @@ export class Telegram implements Messenger {
   /** Telegram answers only one at a time, so whoever asks meanwhile gets the same. */
   private updates(): Promise<any[]> {
     if (this.mayRead && !this.mayRead()) return Promise.resolve(this.taken?.read() ?? []);
-    this.looking ??= this.look().finally(() => (this.looking = undefined));
+    // A window that lost the lease while it read, as when its poll met the new owner's, reads the journal instead.
+    const look = () => this.look().catch((err: unknown) => (this.mayRead && !this.mayRead() ? (this.taken?.read() ?? []) : Promise.reject(err)));
+    this.looking ??= look().finally(() => (this.looking = undefined));
     return this.looking;
   }
 
