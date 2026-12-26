@@ -235,6 +235,16 @@
         "category": "Antiphon"
       },
       {
+        "command": "antiphon.remoteChat",
+        "title": "Choose the Remote Chat",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.schedules",
+        "title": "Schedules",
+        "category": "Antiphon"
+      },
+      {
         "command": "antiphon.chooseVoice",
         "title": "Choose Voice",
         "category": "Antiphon"
@@ -549,6 +559,11 @@
           "default": true,
           "description": "Tell Claude which file you have open, and send the lines you have selected, with each message. The panel shows what is shared."
         },
+        "antiphon.schedules": {
+          "type": "boolean",
+          "default": false,
+          "description": "Turn on the scheduler: schedules then start workflows or ask assistants at set times while VS Code is open. Each run uses your limits."
+        },
         "antiphon.askAssistants": {
           "type": "boolean",
           "default": true,
@@ -607,6 +622,7 @@
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.webview.json",
     "test": "npm run build && node test/run.mjs",
+    "test:report": "node scripts/testReport.mjs",
     "test:vscode": "npm run build && node test/run.mjs vscode",
     "test:live": "node test/run.mjs live",
     "vscode:prepublish": "node esbuild.mjs --public",

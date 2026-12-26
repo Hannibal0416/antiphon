@@ -3,6 +3,7 @@ import type { Conversation } from '../conversation';
 import { MaybePosted, MESSENGERS, MIN_TAG, taggedBy, type Messenger, type MessengerId, type Reply } from '../messengers/api';
 import { errMessage } from '../util';
 import type { AskPlace } from '../workflows/api';
+import type { LiveAsk } from '../live/registry';
 import type { ListedRun } from './api';
 import { labelOf, shortId } from './status';
 
@@ -28,6 +29,16 @@ interface Host {
   /** The messenger could not be asked. */
   problem(text: string): void;
   waits?: { after: number; settled: number; every: number };
+  /** Questions that wait in the other VS Code windows on this Mac, from the live registry. */
+  elsewhere?(): LiveAsk[];
+  /** Other things of this window that wait for a reply in a messenger, such as a failure notice that asks whether to continue. */
+  alsoWaiting?(): LiveAsk[];
+  /** The remote chat: a plain message there is for the chat that was picked, never an answer. */
+  isRemote?(on: MessengerId, channel: string): boolean;
+  /** Where a chat that isn't a workflow asks, while it is used from the remote chat. */
+  chatPlace?(c: Conversation): AskPlace | undefined;
+  /** What waits changed, so that the other windows can be told at once. */
+  changed?(): void;
 }
 
 /**
@@ -74,12 +85,34 @@ export class AskOutside {
   constructor(private readonly host: Host) {}
 
   follow(c: Conversation): void {
-    const f = new Follower(c, this.host, (word, me) => [...this.followed].some((o) => o !== me && o.waitsFor(word)));
+    const f = new Follower(
+      c,
+      this.host,
+      // Another run waits whose id begins with these letters too, in this window or in another one.
+      (word, me) => [...this.followed].some((o) => o !== me && o.waitsFor(word)) || !!this.host.elsewhere?.().some((a) => a.tag?.startsWith(word)),
+      (me) => this.isAlone(me),
+    );
     this.followed.add(f);
     c.on('disposed', () => {
       f.dispose();
       this.followed.delete(f);
     });
+  }
+
+  /** What waits in a messenger now, for the other windows. */
+  waiting(): LiveAsk[] {
+    return [...this.followed].flatMap((f) => f.waiting() ?? []);
+  }
+
+  /**
+   * Only this question waits in its chat, in all windows, so a plain message there can only be meant for it. Not in the
+   * remote chat, where a plain message goes to the chat that was picked.
+   */
+  private isAlone(me: Follower): boolean {
+    const mine = me.waiting();
+    if (!mine || this.host.isRemote?.(mine.on, mine.channel)) return false;
+    const same = (a: LiveAsk) => a.on === mine.on && a.channel === mine.channel;
+    return ![...this.followed].some((o) => o !== me && o.waiting() && same(o.waiting()!)) && !this.host.alsoWaiting?.().some(same) && !this.host.elsewhere?.().some(same);
   }
 
   dispose(): void {
@@ -106,8 +139,10 @@ class Follower {
   constructor(
     private readonly c: Conversation,
     private readonly host: Host,
-    /** Another run of this window waits for an answer, and its id begins with these letters too. */
+    /** Another run waits for an answer, and its id begins with these letters too. */
     private readonly shared: (word: string, me: Follower) => boolean,
+    /** Nothing else waits in the same chat. */
+    private readonly alone: (me: Follower) => boolean = () => false,
   ) {
     c.on('assistantText', (text: string) => {
       if (this.anew && text.trim()) {
@@ -145,6 +180,23 @@ class Follower {
     return !!this.open?.ts && !this.open.closed && !!this.open.tag?.startsWith(word);
   }
 
+  /** What waits in a messenger now, if anything. */
+  waiting(): LiveAsk | undefined {
+    const { open } = this;
+    if (!open?.ts || open.closed) return undefined;
+    return { on: open.place.on, channel: open.place.channel, label: this.label(), ts: open.ts, ...(open.tag && { tag: open.tag }) };
+  }
+
+  /** Whose question it is. A chat that isn't a workflow is named by its title. */
+  private label(): string {
+    return this.c.workflowName ? labelOf(this.c.workflowName, this.c.run) : `[${this.c.title ?? 'A chat'}]`;
+  }
+
+  /** Where it asks now: the workflow's channel, or the remote chat for a chat that is used from there. */
+  private placeNow(): AskPlace | undefined {
+    return this.c.workflowName ? this.host.place(this.c.workflowName) : this.host.chatPlace?.(this.c);
+  }
+
   private get waits() {
     return this.host.waits ?? { after: AFTER_MS, settled: SETTLED_MS, every: 0 };
   }
@@ -154,12 +206,15 @@ class Follower {
   }
 
   private begin(ask: AskView | undefined): void {
-    const place = this.c.workflowName && this.host.place(this.c.workflowName);
+    // A chat that isn't a workflow asks outside only a question, as its reply is posted at the end of the turn anyway.
+    const place = this.c.workflowName ? this.host.place(this.c.workflowName) : ask && this.host.chatPlace?.(this.c);
     if (!place || this.gone) return;
     const { run } = this.c;
     const open: Open = { ask, place, ...(run && { tag: shortId(run.id) }) };
     this.open = open;
-    open.timer = setTimeout(() => void this.put(open), this.isThere ? 0 : this.waits.after);
+    // From the remote chat the user is away from the Mac, so nobody waits a minute for them to answer there.
+    const now = this.isThere || (!this.c.workflowName && !!this.host.chatPlace?.(this.c));
+    open.timer = setTimeout(() => void this.put(open), now ? 0 : this.waits.after);
   }
 
   /** It was answered, or no longer matters. */
@@ -169,6 +224,7 @@ class Follower {
     this.open = undefined;
     open.closed = true;
     clearTimeout(open.timer);
+    if (open.ts) this.host.changed?.();
     if (open.byReply) return;
     this.isThere = false;
     if (open.ts) this.note('This no longer waits for you. It was answered or stopped in VS Code.');
@@ -176,7 +232,7 @@ class Follower {
 
   /** The user may have changed the workflow since. */
   private isWanted({ closed, ask, place }: Open): boolean {
-    const now = this.c.workflowName && this.host.place(this.c.workflowName);
+    const now = this.placeNow();
     return !closed && (!!ask || this.waitsForWords()) && !!now && now.channel === place.channel && now.person === place.person;
   }
 
@@ -187,9 +243,9 @@ class Follower {
     if (this.thread && (this.thread.channel !== place.channel || (this.thread.run && this.thread.run !== run?.id))) this.thread = undefined;
     open.heard = undefined;
     const isFirst = !this.thread;
-    const title = `${this.c.workflowName}${run?.title ? `: ${run.title}` : ''}`;
+    const title = this.c.workflowName ? `${this.c.workflowName}${run?.title ? `: ${run.title}` : ''}` : (this.c.title ?? 'A chat');
     // Every question says whose it is: other runs may ask in the same chat meanwhile. Only the first one says it aloud.
-    const label = labelOf(this.c.workflowName ?? '', run);
+    const label = this.label();
     // What is asked for could hold a key or a path, and the whole channel would see it.
     const text = ask?.kind === 'permission' ? 'It needs your permission for something. Allow or deny it in VS Code.' : questionText(ask, this.said, place.on, open.tag);
     const spoken = ask?.kind === 'permission' ? text : aloudText(ask, this.said);
@@ -208,6 +264,7 @@ class Follower {
       open.posted = Date.now();
       this.thread = { run: this.c.run?.id, on: place.on, channel: place.channel, ts: this.thread?.ts ?? ts };
       this.told = this.said = ''; // with the next question it isn't said again
+      this.host.changed?.();
     });
     this.posting = work.catch(() => {});
     try {
@@ -230,7 +287,7 @@ class Follower {
     if (!this.isWanted(open)) return this.open === open ? this.close() : undefined;
     let reply: Reply | undefined;
     try {
-      reply = await (await this.host.messenger(open.place.on)).replyBy(open.place.person, open.place.channel, this.thread!.ts, open.ts!, open.tag);
+      reply = await (await this.host.messenger(open.place.on)).replyBy(open.place.person, open.place.channel, this.thread!.ts, open.ts!, open.tag, this.alone(this));
       this.told = '';
     } catch (err) {
       this.problem(open.place.on, err);
@@ -240,6 +297,8 @@ class Follower {
     if (!reply || !this.isWanted(open)) return this.lookLater(open);
     // A guess must not decide for another run. Asking again also makes only what is written after it count.
     if (reply.tagged && this.shared(reply.tagged, this)) return this.ambiguous(open, reply.tagged);
+    // Something else may have begun to wait in the chat while the reply was read: then a plain message is for nobody.
+    if (reply.plain && !this.alone(this)) return this.lookLater(open);
     const { ask, heard } = open;
     const said = normalize(reply.text);
     // With the options left and right, "right" is another answer. A plain yes or no was asked for.
@@ -248,7 +307,7 @@ class Follower {
       if (CONFIRMS.has(said)) return this.take(open, heard);
       if (DENIES.has(said)) return this.put(open);
     }
-    if (!reply.spoken) return this.take(open, reply.text, !!reply.tagged);
+    if (!reply.spoken) return this.take(open, reply.text, !!reply.tagged || !!reply.plain);
     if (reply.problem) this.problem(open.place.on, reply.problem);
     // The question again needs no yes.
     if (reply.text && ask?.kind === 'question' && parseReply(reply.text, ask).type === 'repeat') return this.put(open);
@@ -276,10 +335,14 @@ class Follower {
     this.lookLater(open);
   }
 
-  /** `tagged`: it came by the run's id, not as a reply, so the note says which run took it. */
+  /**
+   * `tagged`: it came by the run's id, or as a plain message, not as a reply, so the note says which run took it: a second
+   * question could have come between reading and sending, and then the mistake is seen.
+   */
   private async take(open: Open, reply: string, tagged = false): Promise<void> {
     const { ask } = open;
-    const got = tagged ? `Got it for ${this.c.workflowName}${this.c.run?.title ? `: ${this.c.run.title}` : ''}` : 'Got it';
+    const whose = this.c.workflowName ? `${this.c.workflowName}${this.c.run?.title ? `: ${this.c.run.title}` : ''}` : (this.c.title ?? 'the chat');
+    const got = tagged ? `Got it for ${whose}` : 'Got it';
     if (ask?.kind === 'question') {
       const r = parseReply(reply, ask);
       if (r.type === 'repeat') return this.put(open);
@@ -308,7 +371,7 @@ class Follower {
     const text = errMessage(err);
     if (this.gone || text === this.told) return;
     this.told = text;
-    this.host.problem(`${this.c.workflowName ?? 'A workflow'} waits for you, but ${MESSENGERS[on]} has a problem: ${text}`);
+    this.host.problem(`${this.c.workflowName ?? this.c.title ?? 'A workflow'} waits for you, but ${MESSENGERS[on]} has a problem: ${text}`);
   }
 }
 

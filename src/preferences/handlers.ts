@@ -19,6 +19,7 @@ const USUAL: Preferences = {
   maxBackgroundRuns: 3,
   backgroundAgent: '',
   backgroundModel: '',
+  schedules: false,
 };
 const KEYS = Object.keys(USUAL) as (keyof Preferences)[];
 

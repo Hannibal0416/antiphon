@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import type { HubContext } from '../../src/hub/context';
 import { MaybePosted, partsOf, taggedBy } from '../../src/messengers/api';
@@ -481,7 +482,7 @@ test('Telegram: what is taken from there stays for others, and goes when it is d
   for (const w of windows) assert.equal((await (await w.api()).read('13', { from: FROM, word: '' })).messages.length, 230);
   assert.ok(queue.length < 100, 'Telegram has deleted the others');
   assert.equal(await windows[0].api(), await windows[0].api(), 'it is made once');
-  const folder = path.join(dir, '123456');
+  const folder = path.join(dir, '123456', 'journal');
   const [file] = fs.readdirSync(folder);
   assert.equal(fs.statSync(path.join(folder, file)).mode & 0o077, 0, 'nobody else can read it');
   fs.utimesSync(path.join(folder, file), 1, 1);
@@ -656,4 +657,72 @@ test('a message that begins with the start of a run’s id is an answer to that 
   assert.equal(await discordReply(), undefined);
   main.push(said('505', '13', '1a2b 2'));
   assert.deepEqual(await discordReply(), { text: '2', tagged: '1a2b' });
+});
+
+test('a plain message answers the only question that waits, in Slack, Discord and Telegram alike, but never a command', async () => {
+  // Telegram: after the question, not a reply to something else, only from the chosen person.
+  let all: unknown[] = [];
+  const t = telegram({ getUpdates: () => all });
+  const telegramReply = (plain: boolean) => new Telegram(BOT, t.get).replyBy('13', '-77', '5', '6', undefined, plain);
+  all = [update({ chat: GROUP, text: 'too early', message_id: 4 }), update({ chat: GROUP, text: 'someone else', message_id: 8, from: { id: 14 } }), update({ chat: GROUP, text: '/sessions', message_id: 9 })];
+  assert.equal(await telegramReply(true), undefined);
+  all.push(update({ chat: GROUP, text: 'Blue', message_id: 10 }));
+  assert.equal(await telegramReply(false), undefined, 'only when one question waits');
+  assert.deepEqual(await telegramReply(true), { text: 'Blue', plain: true });
+
+  // Slack: in the channel itself, not in another thread.
+  let history: unknown[] = [];
+  const s = slackWeb({ 'conversations.replies': { messages: [] }, 'conversations.history': () => ({ messages: [...history].reverse() }) });
+  const slackReply = (plain: boolean) => new Slack('xoxb-1', s.get).replyBy('U1', 'C1', '1.1', '5.1', undefined, plain);
+  history = [{ user: 'U1', ts: '5.2', thread_ts: '2.2', text: 'in another thread' }, { user: 'U2', ts: '5.3', text: 'not theirs' }];
+  assert.equal(await slackReply(true), undefined);
+  history.push({ user: 'U1', ts: '5.4', text: 'the blue one' });
+  assert.equal(await slackReply(false), undefined);
+  assert.deepEqual(await slackReply(true), { text: 'the blue one', plain: true });
+
+  // Discord: the channel, not the thread.
+  let main: unknown[] = [];
+  const d = discord({ '/channels/501/messages?after=502&limit=100': [], '/channels/201/messages?after=502&limit=100': () => [...main].reverse() });
+  const discordReply = (plain: boolean) => new Discord(TOKEN, d.get).replyBy('13', '201', '501', '502', undefined, plain);
+  main = [said('503', '13', 'a reply to another', { type: 19 }), said('504', '14', 'not theirs')];
+  assert.equal(await discordReply(true), undefined);
+  main.push(said('505', '13', 'two'));
+  assert.equal(await discordReply(false), undefined);
+  assert.deepEqual(await discordReply(true), { text: 'two', plain: true });
+});
+
+test('each messenger says who wrote a message by id, so that the remote chat can keep to one person', async () => {
+  const s = slackWeb({ 'auth.test': { user_id: 'B', bot_id: 'B1', url: 'https://x.slack.com/', team_id: 'T1' }, 'conversations.history': { messages: [{ user: 'U1', ts: '9.1', text: 'hi' }] }, 'users.info': { user: { id: 'U1', name: 'kim', team_id: 'T1', profile: {} } } });
+  const [slackMessage] = (await new Slack('xoxb-1', s.get).read('C1', { from: FROM, word: '' })).messages;
+  assert.equal(slackMessage?.authorId, 'U1');
+  const tg = telegram({ getUpdates: [update({ text: 'hello', message_id: 3, date: Date.parse(FROM) / 1000 + 5 })], getChat: KIM });
+  const [telegramMessage] = (await new Telegram(BOT, tg.get).read('13', { from: FROM, word: '' })).messages;
+  assert.equal(telegramMessage.authorId, '13');
+});
+
+test('re-review: a window that reads while another merges the journal still gets every update', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antiphon-journal-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const now = Math.floor(Date.now() / 1000);
+  const journal = new TakenUpdates(dir);
+  for (let i = 0; i < 41; i++) journal.add([{ update_id: i, message: { message_id: i, date: now, text: `m${i}` } }]);
+  // Under the limit again after the merge: one file holds all.
+  assert.equal(fs.readdirSync(dir).length, 1);
+  for (let i = 41; i < 80; i++) journal.add([{ update_id: i, message: { message_id: i, date: now, text: `m${i}` } }]);
+  assert.equal(fs.readdirSync(dir).length, 40, 'at the limit, not merged yet');
+  // A reader has listed the files, and while it reads the first, the owner adds one more and merges them all.
+  const real = createRequire(__filename)('node:fs') as typeof fs;
+  const read = real.readFileSync;
+  let merged = false;
+  t.mock.method(real, 'readFileSync', function (this: unknown, ...args: any[]) {
+    const out = (read as any).apply(this, args);
+    if (!merged && String(args[0]).startsWith(dir)) {
+      merged = true;
+      new TakenUpdates(dir).add([{ update_id: 80, message: { message_id: 80, date: now, text: 'm80' } }]);
+    }
+    return out;
+  });
+  const ids = new TakenUpdates(dir).read().map((u) => u.update_id);
+  assert.ok(merged, 'the merge ran in the middle of the read');
+  assert.deepEqual(ids.filter((i) => i < 80), Array.from({ length: 80 }, (_, i) => i), 'nothing that was there is missed');
 });

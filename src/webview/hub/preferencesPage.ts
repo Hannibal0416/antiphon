@@ -55,6 +55,7 @@ function draw(p: Preferences): void {
       'Background work', 'Sorting what connectors bring in, the workflows they start, and assistants without an agent of their own.',
       ...background(p),
       number(p, 'maxBackgroundRuns', 'Workflows at once in the background', [1, 2, 3, 5, 8]),
+      onOff(p, 'schedules', 'Run schedules', 'Schedules start workflows or ask assistants at set times while VS Code is open, and each one uses your limits. Make them with the command Antiphon: Schedules.'),
     ),
     section(
       'Voice', '',
@@ -120,7 +121,7 @@ function number(p: Preferences, key: 'maxBackgroundRuns' | 'speechRate' | 'silen
   return field(label, select(key, all.map((n) => [String(n), text(n)]), String(p[key]), (v) => void set({ [key]: Number(v) })));
 }
 
-const onOff = (p: Preferences, key: 'bargeIn' | 'shareEditor' | 'askAssistants', label: string, hint: string) => toggle(key, label, hint, p[key], (on) => void set({ [key]: on }));
+const onOff = (p: Preferences, key: 'bargeIn' | 'shareEditor' | 'askAssistants' | 'schedules', label: string, hint: string) => toggle(key, label, hint, p[key], (on) => void set({ [key]: on }));
 
 function language(p: Preferences): HTMLElement {
   const box = textInput('language', p.language, 'auto', () => {});

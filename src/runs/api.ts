@@ -77,6 +77,18 @@ export interface Failure {
   resetsAt?: number;
 }
 
+/** One agent that led a run, for a while. */
+export interface RunLead {
+  agent: AgentId;
+  model?: string;
+  /** Its conversation, which the next lead could not continue. */
+  session?: string;
+  /** When it began to lead, in ms. */
+  from: number;
+  /** Why it took over: after a usage limit, or because the user chose it. Missing for the first one. */
+  reason?: 'limit' | 'chosen';
+}
+
 /** One request that a workflow works on, or worked on. */
 export interface Run {
   id: string;
@@ -97,6 +109,10 @@ export interface Run {
    * the same conversation. Missing = the one the chat or the Background work preference chose.
    */
   model?: string;
+  /** Who led it, the first one first, once another agent took over. `agent` and `session` are always the current ones. */
+  leads?: RunLead[];
+  /** Another agent takes over: its first message is a handover note instead of the resume note. Gone once it began. */
+  handover?: boolean;
   /** The project. */
   folder: string;
   /** Where it works, if that isn't the project's folder. */
@@ -163,8 +179,11 @@ export interface RunsApi {
   'runs.list'(): ListedRun[];
   /** Shows its conversation in the panel. */
   'runs.open'(p: { id: string }): void;
-  /** Goes on where it stopped, in its own conversation. `model`: with another model of its agent, from now on, for this run only. */
-  'runs.resume'(p: { id: string; model?: string }): void;
+  /**
+   * Goes on where it stopped, in its own conversation. `model`: with another model of its agent, from now on, for this run only.
+   * `agent`: with another agent, for this run only, in a new conversation that begins with a handover note.
+   */
+  'runs.resume'(p: { id: string; model?: string; agent?: AgentId }): void;
   /** Shows one of its agents in the agent map, or without one its lead. False if the map doesn't have it any more. */
   'runs.showAgent'(p: { id: string; agent?: string }): boolean;
   'runs.end'(p: { id: string; how: 'suspended' | 'aborted' }): void;
