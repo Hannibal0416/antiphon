@@ -91,10 +91,11 @@ export class TeamChoice {
 
   /**
    * The user talks to the regular chat from a chat app: the agent then suggests one of their workflows when a request
-   * fits one, whatever agent it is, as the menu is out of reach there. A choice in the menu counts more.
+   * fits one, whatever agent it is, as the menu is out of reach there. A choice in the menu counts more. It ends when
+   * the user is back at VS Code, or hasn't written from there for a while.
    */
-  suggest(): void {
-    this.suggesting = true;
+  suggest(isUsed: boolean): void {
+    this.suggesting = isUsed;
   }
 
   /** For the menu. `active` is empty for a regular chat, also if the chosen workflow is gone. */

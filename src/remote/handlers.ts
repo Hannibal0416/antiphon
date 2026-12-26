@@ -32,9 +32,7 @@ export function remoteHandlers(ctx: HubContext, askAccess = askScreenAccess): Ha
       ctx.changed('inbox');
     },
     'remote.stop': () => {
-      const r = remote();
-      r.allowScreenshots(false);
-      r.write(undefined);
+      remote().write(undefined);
       ctx.changed('inbox');
     },
     'remote.allowScreenshots': async ({ on }) => {

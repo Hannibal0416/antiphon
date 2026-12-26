@@ -8,6 +8,7 @@ import type { ConnectorSettings, InboxView, Item } from '../../src/inbox/api';
 import { ChannelSource } from '../../src/inbox/channel';
 import { GitHubSource } from '../../src/inbox/github';
 import { checkSettings } from '../../src/inbox/settings';
+import { Claims } from '../../src/live/claims';
 import { Inbox } from '../../src/inbox/inbox';
 import { watchText } from '../../src/inbox/watch';
 import { InboxStore } from '../../src/inbox/store';
@@ -388,11 +389,11 @@ test('the status bar says what is watched', async (t) => {
 });
 
 /** An inbox with a channel whose messages start a workflow. */
-function channelInbox(t: TestContext, claim?: (job: string) => boolean) {
+function channelInbox(t: TestContext, claim?: (job: string) => boolean, takenBy?: () => string | undefined) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inbox-'));
   t.after(() => fs.rmSync(dir, { recursive: true }));
-  const s = { now: Date.parse('2026-01-01T00:00:00Z'), messages: [] as Message[], started: [] as string[][], posted: [] as string[], runs: [] as Run[], flows: FLOWS, canCopy: true, startFails: '', postFails: undefined as Error | undefined, asked: 0, news: 0 };
-  const read = async (_: string, o: { word: string }) => ({ messages: s.messages.filter((m) => m.text.includes(o.word)) });
+  const s = { now: Date.parse('2026-01-01T00:00:00Z'), messages: [] as Message[], started: [] as string[][], posted: [] as string[], runs: [] as Run[], flows: FLOWS, canCopy: true, startFails: '', postFails: undefined as Error | undefined, asked: 0, news: 0, remote: '13' };
+  const read = async (_: string, o: { word: string; from: string }) => ({ messages: s.messages.filter((m) => m.text.includes(o.word) && m.at >= o.from) });
   const inbox: Inbox = new Inbox({
     store: new InboxStore(dir, '/p'),
     sources: { github: { check: async () => ({ items: [] }) }, channel: new ChannelSource(async () => ({ read }), (_on, _channel, text) => text.startsWith('1a2b')) },
@@ -408,7 +409,7 @@ function channelInbox(t: TestContext, claim?: (job: string) => boolean) {
       s.started.push(p.map(String));
     },
     canCopy: async () => s.canCopy, started: () => {}, runs: () => s.runs, repo: async () => '', changed: () => {}, news: (n) => (s.news += n), now: () => s.now,
-    claim, isRemote: (_on, channel) => channel === '13',
+    claim, takenBy, isRemote: (_on, channel) => channel === s.remote,
   });
   let last = 0;
   const say = (text: string, more: Partial<Message> = {}) => s.messages.push({ id: String(++last), text, author: 'Kim', authorId: '5', trusted: true, url: '', at: '2026-01-01T00:00:00Z', ...more });
@@ -499,4 +500,38 @@ test('two windows read the channel of a workflow, and only one starts it', async
   assert.equal(a.s.started.length + b.s.started.length, 1);
   assert.equal(a.s.posted.length + b.s.posted.length, 1);
   assert.deepEqual([...(await a.events()), ...(await b.events())].sort(), ['The button is dead ignored', 'The button is dead started']);
+});
+
+test('a chat has one job, also among projects: what is written to the agent never starts a workflow', async (t) => {
+  const other: { project?: string } = {};
+  const { s, inbox, say, next, events } = channelInbox(t, undefined, () => other.project);
+  other.project = 'web';
+  assert.throws(() => inbox.save({ settings: STARTS }), /starts a workflow in the project web already/);
+  other.project = undefined;
+  inbox.save({ settings: STARTS });
+  const { id } = (await inbox.list()).connectors[0];
+  await tick(20);
+  // From a window of another project, this channel became the remote chat.
+  s.remote = '-77';
+  say('hello agent', { at: '2026-01-01T00:00:30Z' });
+  await next();
+  assert.deepEqual([await events(), s.started.length], [[], 0]);
+  assert.match((await inbox.list()).connectors[0].problem!, /You talk to your agent in this chat now/);
+  // It moves on: what was for the agent is not caught up on.
+  s.remote = '13';
+  say('Fix the login', { at: '2026-01-01T00:01:30Z' });
+  await next();
+  await next();
+  assert.deepEqual([await events(), (await inbox.list()).connectors[0].problem], [['Fix the login started'], undefined]);
+  inbox.setActive(id, false);
+  other.project = 'web';
+  assert.throws(() => inbox.setActive(id, true), /in the project web already/);
+});
+
+test('two projects with a workflow of the same name each claim their own start', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claims-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const claims = new Claims(dir);
+  const job = 'work-slack-C1 1.2-fix-bug';
+  assert.deepEqual([claims.claimIn('/p/shop', job, 'w1'), claims.claimIn('/p/shop', job, 'w2'), claims.claimIn('/p/web', job, 'w3')], [true, false, true]);
 });

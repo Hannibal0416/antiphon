@@ -274,7 +274,7 @@ test('a chat used from a chat app suggests a workflow that fits, and never offer
   let chosen: string | undefined;
   let leads = claude.leads;
   const choice = new TeamChoice({ cwd: () => root, configDir: () => path.join(root, 'config'), recall: () => chosen, remember: () => {}, leads: () => leads, ready: () => [{ id: 'fix-bug', description: 'Fixes a bug', steps: [] }] });
-  choice.suggest();
+  choice.suggest(true);
   assert.equal(choice.current, undefined, 'without a workflow it stays a plain chat');
   const { file } = saveWorkflow({ cwd: root, configDir: path.join(root, 'config') }, { source: 'project', workflow: { ...emptyWorkflow(), name: 'look', description: 'Looks around', steps: [{ id: 's', kind: 'agents', title: 'Search', instructions: '', members: [newMember('Explore')] }] } });
   const { brief, auto } = choice.current!;
@@ -285,6 +285,9 @@ test('a chat used from a chat app suggests a workflow that fits, and never offer
   assert.match(choice.current!.brief, /```antiphon-start/, 'any agent can do it');
   chosen = file;
   assert.match(choice.current!.brief, /You are the team lead/, 'a choice in the menu counts more');
+  chosen = undefined;
+  choice.suggest(false);
+  assert.equal(choice.current, undefined, 'the user is back at VS Code: a plain chat again');
 });
 
 test('team notes are left out when earlier messages are shown', () => {

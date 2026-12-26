@@ -53,12 +53,16 @@ test('/status is drawn as a JPEG on a Mac', { skip: process.platform !== 'darwin
 test('/screenshot takes the window of the project, or says why there is none', async () => {
   const at = (id: number, title: string, onscreen = true) => ({ id, title, onscreen });
   const windows = [at(1, 'main.ts — web-shop'), at(2, 'index.ts — web (Workspace)', false), at(3, 'a.ts — web — Visual Studio Code')];
-  assert.deepEqual([windowOf(windows, 'web')?.window.id, windowOf(windows, 'web')?.isProject], [3, true], 'not web-shop, and one that can be seen');
-  assert.deepEqual(windowOf(windows, 'other'), { window: windows[0], isProject: false });
+  assert.equal(windowOf(windows, 'web-shop')?.id, 1);
+  assert.equal(windowOf(windows, 'web'), undefined, 'two have that name, so neither is sent');
+  assert.equal(windowOf(windows, 'other'), undefined, 'and never the front one instead');
+  assert.equal(windowOf([at(4, 'web — shop')], 'web'), undefined, 'a file named web in another project');
   assert.equal(windowOf([], 'web'), undefined);
+  assert.equal(windowOf(windows, ''), undefined);
+  windows.splice(1, 1);
 
   const taken: number[] = [];
-  const shot = (look: Look, project = 'web') => windowPicture(project, 'VS Code', { look: async () => look, take: async (id) => (taken.push(id), '/x.jpg') });
+  const shot = (look: Look, project = 'web', twin = false) => windowPicture(project, 'VS Code', twin, { look: async () => look, take: async (id) => (taken.push(id), '/x.jpg') });
   assert.match((await shot('locked')).text, /The Mac is locked.*\/status still works/);
   assert.match((await shot('denied')).text, /System Settings.*reopen VS Code/);
   assert.match((await shot({ windows: [at(1, 'web', false)] })).text, /window of web is minimized/);
@@ -67,5 +71,9 @@ test('/screenshot takes the window of the project, or says why there is none', a
   const good = await shot({ windows });
   assert.deepEqual([good.file, taken], ['/x.jpg', [3]]);
   assert.match(good.text, /^The VS Code window of web, \d\d:\d\d$/);
-  assert.match((await shot({ windows }, 'other')).text, /front VS Code window: main\.ts — web-shop \(I couldn’t find the one of other\)/);
+  for (const no of [await shot({ windows }, 'other'), await shot({ windows }, 'web', true), await shot({ windows }, '')]) {
+    assert.match(no.text, /^I can’t tell for sure which VS Code window is the one (?:of (?:other|web)|without a folder), so there is no screenshot/);
+    assert.equal(no.file, undefined);
+  }
+  assert.deepEqual(taken, [3]);
 });

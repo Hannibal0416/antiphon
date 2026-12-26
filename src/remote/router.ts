@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import { MaybePosted, taggedBy, type Message, type Messenger } from '../messengers/api';
-import { asksIn, type LiveChat, type LiveWindow } from '../live/registry';
+import { asksIn, REMOTE_VERSION, type LiveChat, type LiveWindow } from '../live/registry';
 import type { AskPlace } from '../workflows/api';
 import { commandsFor, HELP, numberIn, parseCommand, type Command } from './commands';
 import { empty, isOpening, type From, type Kept, type Ledger, type LedgerFile, type Letter, type Listed, type ListedAssistant, type Tell } from './ledger';
@@ -17,6 +17,8 @@ const ASK_AGAIN_MS = 10 * 60_000;
 const CHOOSING_MS = 60 * 60_000;
 /** So often in a row a window must be missing before it counts as closed, about 15 seconds: a reload takes a few, and after the Mac slept not all windows say at once that they are there. */
 const MISSING_LOOKS = 5;
+/** The only chat there is gets a message without a word only after it was the only one for so long: after a restart the other windows are not there at once. */
+const ALONE_MS = 15_000;
 /** A window that is there but took nothing for so long hangs. */
 const STUCK_MS = 10 * 60_000;
 /** A notice that can't be posted has no use after a day. */
@@ -29,6 +31,10 @@ const RUN_LABEL = /^\[[^\]\n]* · ([0-9a-f]{8})\]/i;
 export interface RouterHost {
   /** The remote chat, if the user chose one. */
   place(): AskPlace | undefined;
+  /** When the user chose it, in ms: nothing from before counts, also if they had used the same chat once. */
+  since?(): number | undefined;
+  /** The messages that a version before this one has handled there. */
+  doneBefore?(place: AskPlace): string[];
   messenger(place: AskPlace): Promise<Pick<Messenger, 'read' | 'post' | 'postPicture'>>;
   windows(): LiveWindow[];
   /** Such as "MacBook Pro", at the top of lists, as two Macs may share a group. */
@@ -45,7 +51,7 @@ export interface RouterHost {
 
 /** Where messages go now. */
 type Target =
-  | { window: LiveWindow; letter: (text: string, author: string, from: From) => Letter; chat?: LiveChat; pick?: Listed }
+  | { window: LiveWindow; letter: (k: Kept, from: From) => Letter; chat?: LiveChat; pick?: Listed }
   /** `away`: its window is gone for a moment, as in a reload. */
   | 'away'
   | 'gone';
@@ -62,10 +68,13 @@ export class RemoteRouter {
   private busy = false;
   /** How often in a row a window was missing. */
   private readonly missing = new Map<string, number>();
+  /** The windows and chats of the last look, and since when they are the same. */
+  private same = { what: '', since: 0 };
 
   constructor(
     private readonly file: LedgerFile,
     private readonly host: RouterHost,
+    private readonly aloneMs = ALONE_MS,
   ) {}
 
   async tick(): Promise<void> {
@@ -83,17 +92,21 @@ export class RemoteRouter {
   private async pass(): Promise<void> {
     const place = this.host.place();
     if (!place) return;
-    const key = `${place.on}:${place.channel}:${place.person}`;
-    // Another chat was chosen: nothing of the old one counts there.
-    if (this.file.read().place !== key) this.file.change((l) => (l.place === key ? undefined : { ...empty(), place: key, from: new Date(this.now() - FIRST_LOOK_MS).toISOString() }));
+    const since = this.host.since?.();
+    const key = [place.on, place.channel, place.person, since].filter(Boolean).join(':');
+    // Another chat was chosen, or the same one anew: nothing from before counts there.
+    if (this.file.read().place !== key) {
+      const start = Math.max(this.now() - FIRST_LOOK_MS, since ?? 0);
+      this.file.change((l) => (l.place === key ? undefined : { ...empty(), place: key, done: this.host.doneBefore?.(place) ?? [], from: new Date(start).toISOString() }));
+    }
     const from: From = { on: place.on, channel: place.channel, person: place.person };
     const api = await this.host.messenger(place);
     this.look();
     this.file.change((l) => this.settle(l, from));
     await this.tell(api, place);
-    const { cursor: since, from: start } = this.file.read();
+    const { cursor: read, from: start } = this.file.read();
     // Replies too: in the remote chat, a reply to one of the bot's answers is for the chat, unless it answers a question.
-    const { messages, cursor } = await api.read(place.channel, { from: start!, cursor: since, word: '', replies: true });
+    const { messages, cursor } = await api.read(place.channel, { from: start!, cursor: read, word: '', replies: true });
     const bot = await this.host.bot?.().catch(() => undefined);
     for (const m of messages) {
       // Another window may have taken over meanwhile, as a slow messenger can outlast a heartbeat: it handles the rest.
@@ -105,18 +118,32 @@ export class RemoteRouter {
       });
       await this.tell(api, place);
     }
-    if (this.isOwner() && cursor && cursor !== since) this.file.change((l) => (l.place === key ? { ...l, cursor } : undefined));
+    if (this.isOwner() && cursor && cursor !== read) this.file.change((l) => (l.place === key ? { ...l, cursor } : undefined));
   }
 
   private isOwner = (): boolean => !this.host.stillOwner || this.host.stillOwner();
 
   /** Counts for how long each window that matters is missing. */
   private look(): void {
-    const there = new Set(this.host.windows().map((w) => w.id));
+    const windows = this.windows();
+    const what = windows.flatMap((w) => [w.id, ...w.chats.map((c) => c.id)]).join(' ');
+    if (what !== this.same.what || !this.same.since) this.same = { what, since: this.now() };
+    const there = new Set(windows.map((w) => w.id));
     const l = this.file.read();
     const wanted = new Set([...l.letters.map((s) => s.window), ...(l.pick && !isOpening(l.pick) ? [l.pick.window] : []), ...(l.with ? [l.with.window] : [])]);
     for (const id of this.missing.keys()) if (!wanted.has(id)) this.missing.delete(id);
     for (const id of wanted) this.missing.set(id, there.has(id) ? 0 : (this.missing.get(id) ?? 0) + 1);
+  }
+
+  /** Those that can take messages: one that was not reloaded after an update looks for them in another place. */
+  private windows(): LiveWindow[] {
+    return this.host.windows().filter((w) => (w.remote ?? 1) >= REMOTE_VERSION);
+  }
+
+  /** For the lists, or the user would wonder where a chat is. */
+  private oldOnes(): string {
+    const n = this.host.windows().length - this.windows().length;
+    return n ? `\n\n${n === 1 ? 'A VS Code window still runs' : `${n} VS Code windows still run`} an older Antiphon, so ${n === 1 ? 'its' : 'their'} chats are not here. Reload ${n === 1 ? 'it' : 'them'} on the Mac.` : '';
   }
 
   private isGone(window: string): boolean {
@@ -146,7 +173,7 @@ export class RemoteRouter {
   /** What follows from the windows that are there now: letters that can't arrive, and messages that wait for a pick. */
   private settle(l: Ledger, from: From): Ledger | undefined {
     const now = this.now();
-    let next = l;
+    let next = this.learn(l);
     for (const s of l.letters) {
       const isStuck = s.state === 'sent' && now - s.at > STUCK_MS;
       if (!this.isGone(s.window) && !isStuck) continue;
@@ -157,8 +184,10 @@ export class RemoteRouter {
       next = isOpener && next.kept.length ? this.askWho(next, s.id, `${text} Who is this for?`) : this.say(next, s.id, text, now);
     }
     if (next.kept.length) {
+      if (!next.pick && !next.with && !next.ask) next = this.firstPick(next, from);
       const target = this.target(next);
-      if (target === 'gone') next = this.lostPick(next, next.kept.at(-1)!.id);
+      if (!target && next.ask && next.kept.length && !next.askedAt) next = this.askWho(next, next.kept.at(-1)!.id);
+      else if (target === 'gone') next = this.lostPick(next, next.kept.at(-1)!.id);
       else if (target && target !== 'away') next = this.sendKept(next, target, from);
     }
     const old = next.kept.filter((k) => now - k.at > KEEP_MS);
@@ -166,20 +195,40 @@ export class RemoteRouter {
     return next === l ? undefined : next;
   }
 
+  /** What is new about the picked chat, above all its lasting id, by which it is found again after a reload. */
+  private learn(l: Ledger): Ledger {
+    const { pick } = l;
+    if (!pick || isOpening(pick)) return l;
+    const w = this.windows().find((x) => x.id === pick.window);
+    const chat = w?.chats.find((c) => c.id === pick.chat);
+    if (!w || !chat) return l;
+    const now = listed(w, chat);
+    return JSON.stringify(now) === JSON.stringify(pick) ? l : { ...l, pick: now };
+  }
+
+  /** Nothing was ever picked. The only chat there is gets the message, otherwise the user is asked. Unchanged while it isn't sure that it is the only one. */
+  private firstPick(l: Ledger, from: From): Ledger {
+    const windows = this.windows();
+    if (this.host.windows().length !== 1 || windows.length !== 1 || windows[0].chats.length > 1) return { ...l, ask: true };
+    if (this.now() - this.same.since < this.aloneMs) return l;
+    const [w] = windows;
+    return w.chats.length ? { ...l, pick: listed(w, w.chats[0]) } : this.open(`${l.kept[0].id}-new`, l, w, from);
+  }
+
   /** The assistant or chat that messages go to. Undefined if nothing is picked. */
   private target(l: Ledger): Target | undefined {
-    const windows = this.host.windows();
+    const windows = this.windows();
     if (l.with) {
       const { name, folder, window } = l.with;
       const has = (w: LiveWindow) => w.assistants.includes(name);
       const w = windows.find((x) => x.id === window && has(x)) ?? (windows.some((x) => x.id === window) || this.isGone(window) ? windows.find((x) => x.folder === folder && has(x)) : undefined);
-      if (w) return { window: w, letter: (text, author, from) => ({ kind: 'ask', assistant: name, text, from, author }) };
+      if (w) return { window: w, letter: ({ text, author }, from) => ({ kind: 'ask', assistant: name, text, from, author }) };
       return windows.some((x) => x.id === window) || this.isGone(window) ? 'gone' : 'away';
     }
     if (!l.pick) return undefined;
     if (isOpening(l.pick)) return 'away';
     const { pick } = l;
-    const to = (window: LiveWindow, chat: LiveChat): Target => ({ window, chat, pick: listed(window, chat), letter: (text, _author, from) => ({ kind: 'say', chat: chat.id, text, from }) });
+    const to = (window: LiveWindow, chat: LiveChat): Target => ({ window, chat, pick: listed(window, chat), letter: ({ text, spoken }, from) => ({ kind: 'say', chat: chat.id, text, from, ...(spoken && { spoken }) }) });
     const own = windows.find((w) => w.id === pick.window);
     const same = own?.chats.find((c) => c.id === pick.chat);
     if (same) return to(own!, same);
@@ -191,11 +240,11 @@ export class RemoteRouter {
     const w = pick.session && pick.agent && pick.folder ? lastUsed(windows.filter((x) => x.folder === pick.folder)) : undefined;
     if (!w) return 'gone';
     const reopen = { agent: pick.agent!, session: pick.session!, ...(pick.cwd && { cwd: pick.cwd }), title: pick.title };
-    return { window: w, letter: (text, _author, from) => ({ kind: 'say', chat: '', text, from, reopen }) };
+    return { window: w, letter: ({ text, spoken }, from) => ({ kind: 'say', chat: '', text, from, reopen, ...(spoken && { spoken }) }) };
   }
 
   private sendKept(l: Ledger, target: Exclude<Target, string>, from: From): Ledger {
-    const letters = l.kept.map((k) => ({ id: k.id, window: target.window.id, letter: target.letter(k.text, k.author, from), state: 'sent' as const, at: this.now() }));
+    const letters = l.kept.map((k) => ({ id: k.id, window: target.window.id, letter: target.letter(k, from), state: 'sent' as const, at: this.now() }));
     return { ...l, kept: [], askedAt: undefined, letters: [...l.letters, ...letters], ...(target.pick && { pick: target.pick }) };
   }
 
@@ -206,13 +255,13 @@ export class RemoteRouter {
   }
 
   private askWho(l: Ledger, id: string, first?: string): Ledger {
-    const windows = this.host.windows();
+    const windows = this.windows();
     const chats = listOf(windows).length;
     const count = (n: number, what: string) => `${n} ${what}${n === 1 ? ' is' : 's are'} open`;
     const start = first ?? `${chats ? count(chats, 'chat') : count(windows.length, 'window')}. Who is this for?`;
     const project = windows.find((w) => w.project)?.project;
     const lines = [chats ? '/sessions: pick a chat' : project && `/new ${project}: open a chat`, windows.some((w) => w.assistants.length) && '/assistants: pick an assistant'].filter(Boolean);
-    return this.say({ ...l, ask: true, askedAt: this.now() }, id, `${start}\n${lines.join('\n')}\n\nI’ll pass your message on once you pick.`);
+    return this.say({ ...l, ask: true, askedAt: this.now() }, id, `${start}\n${lines.join('\n')}\n\nI’ll pass your message on once you pick.${this.oldOnes()}`);
   }
 
   private say(l: Ledger, id: string, text: string, at = this.now()): Ledger {
@@ -243,29 +292,40 @@ export class RemoteRouter {
     const parsed = m.spoken ? undefined : parseCommand(m.text, bot);
     // A pick on the other Mac's bot: this Mac drops its own, so that only one Mac acts on what comes next.
     if (parsed && 'other' in parsed) return /^\s*\/use@/i.test(m.text) ? { ...l, pick: undefined, with: undefined, ask: true } : l;
-    const windows = this.host.windows();
+    const windows = this.windows();
     if (parsed) {
       const done = this.command(m.id, parsed.command, parsed.slashed, l, windows, from);
-      if (done) return done;
+      if (done) return this.stillAsks(m.id, l, done, from);
     }
     const n = m.spoken ? undefined : numberIn(m.text);
     if (n !== undefined) {
       const isShown = l.choosing && this.now() - l.choosing.at < CHOOSING_MS;
-      if (isShown) return l.choosing!.what === 'chats' ? this.pickChat(m.id, n, l, windows) : this.pickAssistant(m.id, n, l, windows);
+      if (isShown) return this.stillAsks(m.id, l, l.choosing!.what === 'chats' ? this.pickChat(m.id, n, l, windows) : this.pickAssistant(m.id, n, l, windows), from);
       // It answers "Who is this for?" without the list.
       if (!l.pick && !l.with && l.kept.length) return this.showChats(m.id, l, windows);
     }
-    return this.message(m, l, windows, from);
+    return this.message(m, l, from);
+  }
+
+  /**
+   * The chat that was picked asked something, and a plain message would have answered it. That goes somewhere else now,
+   * so the user has to know how to answer it still.
+   */
+  private stillAsks(id: string, before: Ledger, l: Ledger, from: From): Ledger {
+    const chatOf = (x: Ledger) => (x.pick && !isOpening(x.pick) && !x.with ? x.pick : undefined);
+    const [was, is] = [chatOf(before), chatOf(l)];
+    if (!was || (is && is.window === was.window && is.chat === was.chat)) return l;
+    const ask = asksIn(this.windows(), from.on, from.channel).find((a) => a.window === was.window && a.chat === was.chat);
+    return ask ? this.say(l, id, `${ask.label} still waits for an answer. Reply to its question to give it.`) : l;
   }
 
   /** Something for a chat or an assistant. */
-  private message(m: Message, l: Ledger, windows: LiveWindow[], from: From): Ledger {
-    const kept: Kept[] = [...l.kept, { id: m.id, text: m.text, author: m.author, at: this.now() }];
-    const next: Ledger = { ...l, kept, choosing: undefined };
-    if (!l.pick && !l.with && !l.ask && windows.length === 1) {
-      const [w] = windows;
-      if (!w.chats.length) return this.open(`${m.id}-new`, next, w, from);
-      if (w.chats.length === 1) next.pick = listed(w, w.chats[0]);
+  private message(m: Message, l: Ledger, from: From): Ledger {
+    const kept: Kept[] = [...l.kept, { id: m.id, text: m.text, author: m.author, at: this.now(), ...(m.spoken && { spoken: true }) }];
+    let next: Ledger = { ...l, kept, choosing: undefined };
+    if (!l.pick && !l.with && !l.ask) {
+      next = this.firstPick(next, from);
+      if (isOpening(next.pick) || (!next.pick && !next.ask)) return next; // it goes on in settle
     }
     const target = this.target(next);
     if (!target) return l.kept.length && this.now() - (l.askedAt ?? 0) < ASK_AGAIN_MS ? { ...next, choosing: l.choosing } : this.askWho(next, m.id);
@@ -301,7 +361,7 @@ export class RemoteRouter {
         return this.say({ ...l, pick: undefined, with: undefined, ask: true }, id, `No window has the project ${c.project} open. These do: ${[...new Set(windows.map((x) => x.project).filter(Boolean))].join(', ') || 'none'}.`);
       }
       case 'waiting': {
-        const asks = windows.flatMap((w) => asksIn([w], from.on, from.channel));
+        const asks = asksIn(this.host.windows(), from.on, from.channel);
         return this.say(l, id, asks.length ? `${this.host.mac}: ${asks.length} waiting for you\n${asks.map((a) => `- ${a.label}`).join('\n')}\n\nReply to the question, or write its id and your answer, such as “${asks[0].tag?.slice(0, 4) ?? '1a2b'} yes”.` : 'Nothing waits for you here.');
       }
       case 'assistants': {
@@ -402,14 +462,14 @@ export class RemoteRouter {
 
   /** The numbered list of open chats, headed by the Mac's name. */
   private sessions(windows: LiveWindow[], list: Listed[]): string {
-    if (!list.length) return `${this.host.mac}: no chats are open. /new and the name of an open project opens one.`;
+    if (!list.length) return `${this.host.mac}: no chats are open. /new and the name of an open project opens one.${this.oldOnes()}`;
     const lines = list.map((x, i) => {
       const w = windows.find((y) => y.id === x.window)!;
       const c = w.chats.find((y) => y.id === x.chat)!;
       const app = windows.some((y) => y.app !== w.app) ? ` (${w.app.replace(/^Visual Studio Code\s*-?\s*/, '') || 'VS Code'})` : '';
       return `${i + 1}. ${nameOf(w)}${app} · ${c.title} · ${c.agent}${c.model ? `, ${c.model}` : ''} · ${c.waiting ? 'waits for you' : c.busy ? 'busy' : 'idle'}`;
     });
-    return `${this.host.mac}: ${list.length} open chat${list.length === 1 ? '' : 's'}\n${lines.join('\n')}`;
+    return `${this.host.mac}: ${list.length} open chat${list.length === 1 ? '' : 's'}\n${lines.join('\n')}${this.oldOnes()}`;
   }
 
   private now(): number {

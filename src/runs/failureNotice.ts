@@ -9,7 +9,7 @@ import { MaybePosted, MESSENGERS, MIN_TAG, type Messenger, type MessengerId, typ
 import { errMessage } from '../util';
 import type { AskPlace } from '../workflows/api';
 import { HELPER_AGENTS } from '../agents/common/abilities';
-import { CONFIRMS, DENIES } from './askOutside';
+import { CONFIRMS, DENIES } from './spokenAnswer';
 import { continueWith } from './models';
 import type { LiveAsk } from '../live/registry';
 import { labelOf, shortId } from './status';

@@ -9,7 +9,7 @@ import { isSlackPost, reachFetch } from '../../src/messengers/reach';
 import { SlackSignIn } from '../../src/messengers/slackSignIn';
 import { requestOf } from '../../src/inbox/triage';
 import type { ListedRun } from '../../src/runs/api';
-import { isRunAnswer } from '../../src/runs/askOutside';
+import { isAboutRun, isRunAnswer } from '../../src/runs/askOutside';
 import type { Api, Handlers } from '../../src/hub/messages';
 import type { RemoteView } from '../../src/remote/api';
 import type { Starter } from '../../src/workflows/api';
@@ -187,6 +187,7 @@ test('connecting a chat app goes on to the chat with the agent, and asks nothing
   await fill('form.person', 'U1');
   assert.equal(p.$('[data-key="chat.start"]').disabled, false);
   assert.doesNotMatch(p.text('.detail'), /reads this chat too/);
+  assert.match(p.text('.detail'), /Everybody in this channel sees your agent’s answers.*private channel with only you and the bot/);
   // Alone there, nobody asks. A connector that reads it has to give way.
   await fill('form.channel', 'C0123456');
   assert.equal(p.$('[data-key="form.person"]'), null);
@@ -217,6 +218,7 @@ test('the only chat is chosen by itself, and the chat of another app is only rep
   p.button('New connector').click();
   await click('chat.telegram');
   assert.equal(p.$('[data-key="form.person"]'), null);
+  assert.doesNotMatch(p.text('.detail'), /Everybody in this/, 'alone with the bot');
   await click('chat.start');
   assert.deepEqual(did(), ['remote.start', { place: { on: 'telegram', channel: '13', name: 'Ada (private)', person: 'U1', personName: 'Ada' }, off: [] }]);
   assert.match(p.text('.detail'), /Ada \(private\).*\/status/);
@@ -359,7 +361,7 @@ test('a workflow and an assistant get a channel of their own, in any messenger',
   const view: InboxView = { connectors: [], events: [], workflows: ['fix-bug'], assistants: ['scout'], repo: '', connected: { slack: 'Acme', discord: 'Antiphon' } };
   const saved = { ...structuredClone(TEMPLATES[1].workflow), name: 'fix-bug', file: '/p/fix-bug.md', source: 'project' as const, editedByHand: false };
   const scout = { name: 'scout', description: '', agent: '' as const, model: '', instructions: 'x', file: '/x', memory: '' };
-  const starters: Starter[] = [{ id: 'w', workflow: 'fix-bug', on: 'slack', name: 'fixes', active: true }];
+  const starters: Starter[] = [{ id: 'w', workflow: 'fix-bug', on: 'slack', channel: 'C1', name: 'fixes', active: true }];
   const { p, talk, click, fill } = await connectorsHub(t, view, {
     'messengers.connect': ({ on }) => void (view.connected = { ...view.connected, [on]: '@bot' }),
     'messengers.channels': ({ on }) => (on === 'slack' ? [{ id: 'C1', name: 'bugs' }] : on === 'discord' ? [{ id: '123456789012345678', name: 'help' }] : [{ id: '13', name: 'Ada (private)' }, { id: '-77', name: 'Team' }]),
@@ -418,6 +420,10 @@ test('a message that answers a waiting run by its id stays out of the inbox of t
   assert.deepEqual(['1a2b yes', '1a2b3c 2', '1a2b yes', '5e6f yes', '9999 yes', '7777 yes', 'hello', '1a2 yes'].map((t, i) => answers(t, i === 2 ? 'C9' : undefined)), [true, true, false, false, false, true, false, false]);
   assert.ok(isRunAnswer('1a2b yes', 'slack', 'C0123456', [run('1a2b3c4d-1', { state: 'failed', failure: { kind: 'limit' } })], place), 'a limit waits for an answer too');
   assert.ok(!isRunAnswer('1a2b yes', 'slack', 'C0123456', [run('1a2b3c4d-1', { state: 'failed', failure: { kind: 'server' } })], place));
+
+  // In the channel of a workflow an answer can come just as its run ends, and must not start another one.
+  const ended = (text: string) => isAboutRun(text, 'slack', 'C0123456', runs, place);
+  assert.deepEqual(['1a2b yes', '9999 yes', '5e6f yes', '7777 yes', 'hello'].map(ended), [true, true, false, false, false]);
 
   const messages = [{ ts: `${T0 + 20}.000100`, user: 'U1', text: 'a bug' }, { ts: `${T0 + 10}.000100`, user: 'U1', text: '1a2b yes' }];
   const { get } = slack({ ...PEOPLE, 'conversations.history': () => ({ ok: true, messages }) });

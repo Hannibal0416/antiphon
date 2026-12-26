@@ -18,8 +18,11 @@ export interface From {
 
 /** What a window is asked to do for the remote chat. */
 export type Letter =
-  /** `reopen`: the chat is not open in that window, as after a reload, so its conversation is opened there again. */
-  | { kind: 'say'; chat: string; text: string; from: From; reopen?: Reopen }
+  /**
+   * `reopen`: the chat is not open in that window, as after a reload, so its conversation is opened there again.
+   * `spoken`: it was a voice message, which can hear a wrong word, so as an answer to a question it has to be confirmed.
+   */
+  | { kind: 'say'; chat: string; text: string; from: From; reopen?: Reopen; spoken?: boolean }
   /** `asked`: the user wrote /new. Otherwise a message came and no chat was open. */
   | { kind: 'new'; from: From; asked?: boolean }
   | { kind: 'ask'; assistant: string; text: string; from: From; author: string }
@@ -70,6 +73,7 @@ export interface Kept {
   text: string;
   author: string;
   at: number;
+  spoken?: boolean;
 }
 
 /** Something that still has to be posted. It is only crossed off after that, so a crash can say it twice but never lose it. */
@@ -188,11 +192,17 @@ export function takeLetters(file: LedgerFile, window: string): Sent[] {
   return mine;
 }
 
-/** A window is done with a message: the user got its answer. Otherwise `tell` is what they still have to get. */
-export function endLetters(file: LedgerFile, ids: string[], tell?: Omit<Tell, 'id' | 'at'>): void {
+/**
+ * A window is done with a message: the user got its answer. Otherwise `tell` is what they still have to get. `chat` is
+ * the one that answered: a new chat gets its lasting id only with its first message, and the pick must know that id
+ * before a reload can come. If the message was to open a chat, that failed, and nothing may go on waiting for it.
+ */
+export function endLetters(file: LedgerFile, ids: string[], tell?: Omit<Tell, 'id' | 'at'>, chat?: Listed): void {
   file.change((l) => {
-    if (!tell && !l.letters.some((s) => ids.includes(s.id))) return undefined;
-    return { ...l, letters: l.letters.filter((s) => !ids.includes(s.id)), tells: tell ? [...l.tells, { ...tell, id: `${ids[0] ?? 'x'}-answer-${l.n}`, at: Date.now() }] : l.tells };
+    const isNews = chat && l.pick && !isOpening(l.pick) && l.pick.window === chat.window && l.pick.chat === chat.chat && JSON.stringify(l.pick) !== JSON.stringify(chat);
+    const isFailed = isOpening(l.pick) && ids.includes(l.pick.opening);
+    if (!tell && !isNews && !isFailed && !l.letters.some((s) => ids.includes(s.id))) return undefined;
+    return { ...l, ...(isNews && { pick: chat }), ...(isFailed && { pick: undefined, ask: true, askedAt: undefined }), letters: l.letters.filter((s) => !ids.includes(s.id)), tells: tell ? [...l.tells, { ...tell, id: `${ids[0] ?? 'x'}-answer-${l.n}`, at: Date.now() }] : l.tells };
   });
 }
 

@@ -9,10 +9,31 @@ import { cleanPlace } from '../workflows/askPlaces';
  * It is kept in ~/.antiphon, not in a project, as it is for all windows and all installs on the Mac.
  */
 export class RemotePlace {
-  constructor(private readonly file: string) {}
+  constructor(
+    private readonly file: string,
+    private readonly old?: string,
+  ) {}
 
   read(): AskPlace | undefined {
+    this.takeOver();
     return cleanPlace(readJson<AskPlace>(this.file));
+  }
+
+  /** When it was chosen, in ms. What was written before that is not for the agent, also if the same chat was used once. */
+  get since(): number | undefined {
+    return readJson<{ since?: number }>(this.file)?.since;
+  }
+
+  /**
+   * `old` is where versions before this one keep it. It is moved, not copied: a window that was not reloaded after the
+   * update still looks there, finds no remote chat any more, and so doesn't read the messages as well.
+   */
+  private takeOver(): void {
+    if (!this.old) return;
+    const place = cleanPlace(readJson<AskPlace>(this.old));
+    if (!place) return;
+    writeJson(this.file, { ...place, since: Math.round(fs.statSync(this.old, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) });
+    fs.rmSync(this.old, { force: true });
   }
 
   /** Whether /screenshot may show the VS Code window in this chat. Another chat or person has to be allowed anew. */
@@ -33,8 +54,14 @@ export class RemotePlace {
 
   write(place: AskPlace | undefined): void {
     const clean = place && cleanPlace(place);
-    if (clean) writeJson(this.file, clean);
-    else fs.rmSync(this.file, { force: true });
+    if (clean) {
+      const now = this.read();
+      const since = now && keyOf(now) === keyOf(clean) ? this.since : Date.now();
+      return writeJson(this.file, { ...clean, ...(since && { since }) });
+    }
+    // Another time it has to be allowed anew.
+    this.allowScreenshots(false);
+    for (const file of [this.file, this.old]) if (file) fs.rmSync(file, { force: true });
   }
 }
 

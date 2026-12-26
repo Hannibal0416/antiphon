@@ -46,6 +46,8 @@ export interface InboxHost {
   post(item: Item, text: string, aloud: boolean): Promise<void>;
   /** The first window that asks may do it: two of them can have this project open. */
   claim?(job: string): boolean;
+  /** Another project that is open and has a workflow started by this channel. */
+  takenBy?(on: MessengerId, channel: string): string | undefined;
   /** The remote chat, where each message is for the user's agent. */
   isRemote?(on: MessengerId, channel: string): boolean;
   changed(): void;
@@ -101,6 +103,7 @@ export class Inbox {
     const from = `${new Date(this.now).toISOString().slice(0, 19)}Z`; // as GitHub writes it
     let { id } = p;
     if (settings.kind !== 'github' && (settings.workflow || settings.assistant) && this.host.isRemote?.(settings.kind, settings.channel)) throw new Error('you talk to your agent in this one. Choose another');
+    if (settings.kind !== 'github' && settings.workflow) this.assertFree(settings.kind, settings.channel);
     this.change(({ connectors }) => {
       const isWork = (c: ConnectorSettings) => c.kind !== 'github' && !!c.workflow;
       const there = connectors.find((c) => c.id !== p.id && c.active && c.kind !== 'github' && settings.kind === c.kind && c.channel === settings.channel);
@@ -128,6 +131,7 @@ export class Inbox {
       const { kind, channel } = it;
       if (this.host.isRemote?.(kind, channel)) throw new Error('you talk to your agent in this chat, and a chat has one job');
       const others = connectors.filter((c) => c.id !== id && c.active && c.kind === kind && c.channel === channel);
+      if (it.workflow) this.assertFree(kind, channel);
       if (others.length && [it, ...others].some((c) => c.kind !== 'github' && c.workflow)) throw new Error('this channel has another job now');
     }
     this.changeConnector(id, (c) => {
@@ -135,6 +139,12 @@ export class Inbox {
       c.problem = undefined;
     });
     if (active) this.goOn(id);
+  }
+
+  /** Each message there would start a workflow in both projects. */
+  private assertFree(on: MessengerId, channel: string): void {
+    const project = this.host.takenBy?.(on, channel);
+    if (project) throw new Error(`this channel starts a workflow in the project ${project} already. Choose another one`);
   }
 
   /** Those of this project, and whether the user stopped them all. */
@@ -165,6 +175,11 @@ export class Inbox {
     const { connectors, paused } = this.host.store.read();
     const c = connectors.find((x) => x.id === id);
     if (paused || !c?.active || this.checking.has(id)) return;
+    // Chosen for the remote chat since, maybe in another project. What the user writes there is for their agent, also
+    // once the remote chat moves on, so it is passed over and not kept for later.
+    if (c.kind !== 'github' && this.host.isRemote?.(c.kind, c.channel)) {
+      return this.changeConnector(id, (now) => Object.assign(now, { from: `${new Date(this.now).toISOString().slice(0, 19)}Z`, cursor: undefined, checked: this.now, problem: 'You talk to your agent in this chat now, and a chat has one job. Choose another channel here, or delete this.' }));
+    }
     this.checking.add(id);
     try {
       const result = await (c.kind === 'github' ? this.host.sources.github.check(c) : this.host.sources.channel.check(c)).catch((err: unknown) => errMessage(err));
@@ -172,6 +187,7 @@ export class Inbox {
         const now = connectors.find((x) => x.id === id);
         // Switched off, deleted or changed meanwhile: this answer is not wanted any more. The next check reads it again.
         if (paused || !now?.active || now.from !== c.from) return;
+        if (now.kind !== 'github' && this.host.isRemote?.(now.kind, now.channel)) return;
         now.checked = this.now;
         now.problem = typeof result === 'string' ? result : undefined;
         if (typeof result === 'string') return;
@@ -216,7 +232,7 @@ export class Inbox {
 
   /** The channels that start workflows, for the Workflows page. */
   starters(): Starter[] {
-    return this.saved().connectors.flatMap((c) => (c.kind !== 'github' && c.workflow ? [{ id: c.id, workflow: c.workflow, on: c.kind, name: c.name, active: c.active }] : []));
+    return this.saved().connectors.flatMap((c) => (c.kind !== 'github' && c.workflow ? [{ id: c.id, workflow: c.workflow, on: c.kind, channel: c.channel, name: c.name, active: c.active }] : []));
   }
 
   /** A workflow has another name now. */

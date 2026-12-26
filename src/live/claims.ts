@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { createOnce, prune } from './files';
 
@@ -9,6 +10,11 @@ const DAY = 24 * 60 * 60_000;
  */
 export class Claims {
   constructor(private readonly dir: string) {}
+
+  /** For one project: two of them can have a job of the same name. */
+  claimIn(folder: string, key: string, by: string): boolean {
+    return this.claim(`${createHash('sha256').update(folder).digest('hex').slice(0, 12)}-${key}`, by);
+  }
 
   claim(key: string, by: string): boolean {
     const safe = key.replace(/[^\w.-]/g, '_').slice(0, 150);

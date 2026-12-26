@@ -10,6 +10,7 @@ import { field, select, textInput, toggle } from './workflows/parts';
 
 const WHAT: Record<GitHubSettings['what'], string> = { issues: 'Issues', pulls: 'Pull requests', both: 'Issues and pull requests' };
 const REFRESH_MS = 60_000;
+const LOOK_AGAIN_MS = 4000;
 /** Longer than each step in the extension may take together. */
 const CONNECT_MS = 65_000;
 
@@ -39,6 +40,7 @@ let channels: Channel[] | undefined;
 let people: Person[] | undefined;
 /** There is no other one than the chat with the agent. */
 let onlyChat = false;
+let lookingAgain = 0;
 /** How a chat gets into the list is only told on request. */
 let help = false;
 /** Workflows can only start by themselves in a copy of the project. */
@@ -290,12 +292,16 @@ function chatForm(c: NonNullable<typeof chat>): HTMLElement {
     make('p', '', WRITE),
     ...(same.length ? [make('p', 'note', `${same.map(nameOf).join(' and ')} reads this chat too. A chat has one job, so Start chatting makes that connector inactive.`)] : []),
     ...(now && (now.on !== c.on || now.channel !== c.channel) ? [make('p', 'note', `You talk to your agent in ${channelName(now.on, now.name)} on ${MESSENGERS[now.on]} now. This chat takes its place, in all windows.`)] : []),
+    ...(isPrivate(c) ? [] : [make('p', 'note', `Everybody in this ${WORDS[c.on].channel} sees your agent’s answers, what your workflows do and the names of your chats. ${c.on === 'telegram' ? 'Your own chat with the bot' : 'A private channel with only you and the bot'} is the better place.`)]),
     ...(c.problem ? [make('p', 'note error', c.problem)] : []),
     make('p', 'hint', WORKS),
     bar(go, keyed(button('Cancel', 'secondary', () => redraw(() => (chat = undefined))), 'chat.cancel')),
   );
   return el;
 }
+
+/** Nobody else reads along. Only Telegram says so: a chat with a number below 0 is a group. Nothing is said before one is chosen. */
+const isPrivate = (c: Spot & { on: MessengerId }) => !c.channel || (c.on === 'telegram' && !c.channel.startsWith('-'));
 
 /** Connectors that read the same chat. */
 const clashes = (c: Spot & { on: MessengerId }) => (c.channel ? data!.connectors.filter((x) => x.active && x.kind === c.on && x.channel === c.channel) : []);
@@ -380,8 +386,8 @@ function spotFields(on: MessengerId, spot: Spot, forMe = true): HTMLElement[] {
 /** It is still the one that is shown. */
 const isOpen = (spot: Spot) => chat === spot || form?.settings === spot;
 
-async function loadChannels(on: MessengerId, spot: Spot, forMe = true): Promise<void> {
-  redraw(() => (channels = undefined));
+async function loadChannels(on: MessengerId, spot: Spot, forMe = true, again = false): Promise<void> {
+  if (!again) redraw(() => (channels = undefined));
   const found = connected()[on] && (await attempt('Could not read the channels', () => call('messengers.channels', { on })));
   // Another one may have been chosen meanwhile.
   if (!isOpen(spot)) return;
@@ -389,6 +395,9 @@ async function loadChannels(on: MessengerId, spot: Spot, forMe = true): Promise<
   const taken = chat !== spot && remote.place?.on === on ? remote.place.channel : '';
   channels = (found || []).filter((c) => c.id !== taken);
   onlyChat = !channels.length && !!taken && !!found && found.length > 0;
+  // Such as when the user still has to press Start in Telegram: it shows up by itself then.
+  window.clearTimeout(lookingAgain);
+  if (found && !channels.length && !onlyChat) lookingAgain = window.setTimeout(() => isOpen(spot) && channels?.length === 0 && void loadChannels(on, spot, forMe, true), LOOK_AGAIN_MS);
   if (!spot.channel && channels.length === 1) Object.assign(spot, { channel: channels[0].id, name: channels[0].name });
   if (forMe && spot.channel) return loadPeople(on, spot);
   draw();

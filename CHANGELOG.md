@@ -4,7 +4,7 @@
 
 - **Connecting a chat app is simpler:** connect Telegram, Slack or Discord on the **Connectors** page, choose your chat, press **Start chatting**, and write to your agent as you write in the panel. Nothing asks about workflows or assistants. GitHub's form asks only for the repository and what to bring in, and starting workflows by itself has moved to the page of the connector.
 - **The agent suggests a workflow** in such a chat, once, only when your request fits one of yours. A plain *2* or *yes* answers its questions.
-- **Several windows or chats open:** the bot asks which one you mean instead of guessing, keeps your message until you pick, and keeps the pick when a window reloads. It tells you if a message didn't arrive.
+- **Several windows or chats open:** the bot asks which one you mean instead of guessing, keeps your message until you pick, and keeps the pick when a window reloads. It tells you if a message didn't arrive. After this update, reload all VS Code windows, as one with the older version gets no messages from your phone.
 - **Pictures on your phone:** `/status` sends one of your running workflows, and `/screenshot` one of the VS Code window, once you allow that on the **Connectors** page.
 - **Channels for one job, if you want them:** under **Edit**, an assistant or a workflow has **Add channel…**. What you write in a workflow's channel starts it, and its questions and result come back there.
 - **Changed:** channels whose messages an agent sorts into the Inbox can no longer be set up. Those you have go on working.

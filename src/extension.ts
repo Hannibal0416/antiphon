@@ -47,7 +47,7 @@ import type { PanelEvent } from './panel/messages';
 import { sideMenu } from './panel/sideMenu';
 import type { VoiceState } from './types';
 import type { Run, Where } from './runs/api';
-import { AskOutside, isRunAnswer } from './runs/askOutside';
+import { AskOutside, isAboutRun, isRunAnswer } from './runs/askOutside';
 import { FailureNotices } from './runs/failureNotice';
 import { matchModel } from './runs/models';
 import { modelsOf } from './accounts/models';
@@ -270,6 +270,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     isRemote: (on, channel) => !!here?.isRemote(on, channel) || !!inbox?.startsWork(on, channel),
     isAway: (request) => !!inbox?.channelOf(request),
     chatPlace: (c) => here?.chatPlace(c),
+    isPicked: (c) => !!here?.isPicked(c),
+    chatId: (c) => here?.chatId(c),
+    project: () => (openFolder ? path.basename(openFolder) : 'no folder'),
     changed: () => here?.registry.beat(),
     problem: (text) => {
       logOf('asking')(text);
@@ -307,7 +310,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   const makeInbox = (folder: string) =>
     new Inbox({
       store: new InboxStore(vscode.Uri.joinPath(context.globalStorageUri, 'inbox').fsPath, folder),
-      sources: { github: new GitHubSource(runGh), channel: new ChannelSource((on) => messengers[on].api(), (on, channel, text) => isRunAnswer(text, on, channel, runs.list(folder, isHere), askPlace)) },
+      sources: { github: new GitHubSource(runGh), channel: new ChannelSource((on) => messengers[on].api(), (on, channel, text): boolean => [isRunAnswer, ...(inbox?.startsWork(on, channel) ? [isAboutRun] : [])].some((is) => is(text, on, channel, runs.list(folder, isHere), askPlace))) },
       workflows: () =>
         listWorkflows(folder, voiceConfigDir(readConfig().configDir)).map((w) => ({ name: w.name, description: w.description, steps: w.steps.map((s) => s.title) })),
       assistants: () => new AssistantStore(folder).list().map((a) => a.name),
@@ -336,7 +339,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
         const r = repoOf(await runGit(folder, ['remote', 'get-url', 'origin']));
         return r ? `${r.owner}/${r.name}` : '';
       },
-      claim: (job) => here?.claims.claim(job, windowId) ?? true,
+      claim: (job) => here?.claims.claimIn(folder, job, windowId) ?? true,
+      takenBy: (on, channel) => here?.workElsewhere(on, channel),
       isRemote: (on, channel) => !!here?.isRemote(on, channel),
       changed: () => {
         hub.changed('inbox');
@@ -569,7 +573,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
 
   /** Read again only now and then: the secret storage may ask the Keychain. */
   let bot: { at: number; value?: { id: string; name: string } } = { at: 0 };
-  const deskChatOf = (chat: Chat): DeskChat => ({ key: chat, title: chat.title ?? 'The chat in the side bar', agent: chat.agent.name, model: chat.opened?.meta.modelLabel ?? '', opened: chat.opened, open: () => chat.conversation, usedOutside: () => chat.teams.suggest() });
+  const deskChatOf = (chat: Chat): DeskChat => ({ key: chat, title: chat.title ?? 'The chat in the side bar', agent: chat.agent.name, model: chat.opened?.meta.modelLabel ?? '', opened: chat.opened, open: () => chat.conversation, usedOutside: (isUsed) => chat.teams.suggest(isUsed) });
   /** When the user was in this window last: of two windows with one project, a chat from outside opens in that one. */
   let used = vscode.window.state.focused ? Date.now() : 0;
   context.subscriptions.push(vscode.window.onDidChangeWindowState(() => (used = Date.now())));
@@ -626,7 +630,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
       tab.page.setTitle(title);
       return deskChatOf(tab);
     },
-    screenshot: () => windowPicture(openFolder ? path.basename(openFolder) : '', vscode.env.appName ?? 'VS Code'),
+    screenshot: () => windowPicture(openFolder ? path.basename(openFolder) : '', vscode.env.appName ?? 'VS Code', !!here?.hasTwin()),
     answered: (c, answer) => askOutside.answeredThere(c, answer),
     used: () => used,
     messenger: (on) => messengers[on].api(),
@@ -638,6 +642,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
       return assistantNames.names;
     },
     schedules: () => scheduler?.live() ?? [],
+    work: () => inbox?.starters().filter((s) => s.active).map(({ on, channel }) => ({ on, channel })) ?? [],
     // The chosen person asks from their own phone, so the answer goes to them at once. Runs are changed only with /resume there.
     ask: async (name, text) => {
       const folder = openFolder ?? workspaceDir();

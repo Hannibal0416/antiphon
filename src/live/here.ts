@@ -7,7 +7,7 @@ import { RemoteRouter } from '../remote/router';
 import { errMessage } from '../util';
 import { statusNow } from '../remote/statusPicture';
 import type { AskPlace } from '../workflows/api';
-import { sharedDir } from './files';
+import { readJson, sharedDir } from './files';
 import { BotOwners, OwnerLease } from './lease';
 import { Claims } from './claims';
 import { BEAT_MS, LiveRegistry, projectName, type LiveAsk, type LiveRun, type LiveSchedule } from './registry';
@@ -38,6 +38,8 @@ export interface HereOptions {
   runs(): LiveRun[];
   assistants(): string[];
   schedules(): LiveSchedule[];
+  /** The channels whose messages start its workflows. */
+  work?(): { on: MessengerId; channel: string }[];
   ask: DeskHost['ask'];
   resume: DeskHost['resume'];
   runSchedule: DeskHost['runSchedule'];
@@ -57,7 +59,7 @@ export interface HereOptions {
 export class Here {
   readonly registry: LiveRegistry;
   readonly claims = new Claims(sharedDir('live', 'claims'));
-  readonly remote = new RemotePlace(sharedDir('remote', 'place.json'));
+  readonly remote = new RemotePlace(sharedDir('remote', 'chat.json'), sharedDir('remote', 'place.json'));
   readonly desk: RemoteDesk;
   private readonly router: RemoteRouter;
   private readonly routerLease: OwnerLease;
@@ -80,6 +82,7 @@ export class Here {
       assistants: safe(() => o.assistants(), []),
       schedules: safe(() => o.schedules(), []),
       used: o.used(),
+      work: safe(() => o.work?.() ?? [], []),
     }));
     const ledger = new LedgerFile(sharedDir('remote', 'ledger'));
     this.desk = new RemoteDesk({
@@ -102,6 +105,11 @@ export class Here {
     });
     this.router = new RemoteRouter(ledger, {
       place: () => this.remote.read(),
+      since: () => this.remote.since,
+      doneBefore: (p) => {
+        const old = readJson<{ place?: string; done?: string[] }>(sharedDir('remote', 'state.json'));
+        return old?.place === `${p.on}:${p.channel}:${p.person}` && Array.isArray(old.done) ? old.done : [];
+      },
       messenger: (p) => o.messenger(p.on),
       windows: () => this.registry.list(),
       mac: macName(),
@@ -143,11 +151,30 @@ export class Here {
     return this.desk.placeOf(c);
   }
 
+  isPicked(c: Parameters<RemoteDesk['placeOf']>[0]): boolean {
+    return this.desk.isPicked(c);
+  }
+
+  chatId(c: Parameters<RemoteDesk['placeOf']>[0]): string | undefined {
+    return this.desk.chatId(c);
+  }
+
+  /** The other project whose workflow is started by this channel, if a window has it open. */
+  workElsewhere(on: MessengerId, channel: string): string | undefined {
+    return this.registry.others().find((w) => w.folder !== this.o.folder && w.work?.some((x) => x.on === on && x.channel === channel))?.project;
+  }
+
+  /** Another window of this app has another folder of the same name, so their titles are the same. */
+  hasTwin(): boolean {
+    const mine = projectName(this.o.folder);
+    return this.registry.others().some((w) => w.app === this.o.app && w.folder !== this.o.folder && w.project === mine);
+  }
+
   private async tick(): Promise<void> {
     if (this.ticking) return;
     this.ticking = true;
     try {
-      await this.desk.collect();
+      this.desk.collect();
       this.desk.tick();
       await this.pump();
       const place = this.remote.read();

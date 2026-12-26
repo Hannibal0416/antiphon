@@ -73,6 +73,7 @@ export interface Starter {
   id: string;
   workflow: string;
   on: MessengerId;
+  channel: string;
   name: string;
   active: boolean;
 }

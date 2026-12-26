@@ -13,7 +13,7 @@ import { RemoteDesk, type DeskChat } from '../../src/remote/desk';
 import type { HubContext } from '../../src/hub/context';
 import { remoteHandlers } from '../../src/remote/handlers';
 import { RemotePlace } from '../../src/remote/place';
-import { endLetters, LedgerFile, openedChat, takeLetters, type Letter } from '../../src/remote/ledger';
+import { isOpening, endLetters, LedgerFile, openedChat, takeLetters, type Letter } from '../../src/remote/ledger';
 import { RemoteRouter } from '../../src/remote/router';
 import type { AskPlace } from '../../src/workflows/api';
 import { fakeConversation, tick } from '../helpers/conversation';
@@ -149,23 +149,24 @@ test('commands: the slash forms, and the same words without the slash only in th
 // ---- The router
 
 function windowOf(id: string, more: Partial<LiveWindow> = {}): LiveWindow {
-  return { id, pid: 1, app: 'Visual Studio Code', folder: `/p/${id}`, project: id, chats: [], runs: [], asks: [], assistants: [], schedules: [], beat: 0, ...more };
+  return { id, pid: 1, app: 'Visual Studio Code', folder: `/p/${id}`, project: id, chats: [], runs: [], asks: [], assistants: [], schedules: [], beat: 0, remote: 2, ...more };
 }
 
 /** `take`: the windows take what is for them at once, as they do every few seconds. */
-function routing(t: TestContext, windows: LiveWindow[], { take = true, on = 'telegram' as AskPlace['on'] } = {}) {
+function routing(t: TestContext, windows: LiveWindow[], { take = true, on = 'telegram' as AskPlace['on'], alone = 0 } = {}) {
   const dir = tmp(t);
   const file = new LedgerFile(dir);
   const sent: { window: string; letter: Letter; id: string }[] = [];
   const posted: string[] = [];
   const problems: string[] = [];
   const inbox: Message[] = [];
-  const o = { now: undefined as number | undefined, offline: false };
+  const o = { now: undefined as number | undefined, offline: false, since: undefined as number | undefined, off: false };
   let id = 0;
   const router = new RemoteRouter(file, {
-    place: () => ({ ...PLACE, on, ...(on === 'slack' && { channel: 'C1' }) }),
+    place: () => (o.off ? undefined : { ...PLACE, on, ...(on === 'slack' && { channel: 'C1' }) }),
+    since: () => o.since,
     messenger: async () => ({
-      read: async (_c, { cursor }) => ({ messages: inbox.filter((m) => Number(m.id) > Number(cursor ?? 0)), cursor: inbox.at(-1)?.id ?? cursor }),
+      read: async (_c, { cursor, from }) => ({ messages: inbox.filter((m) => (cursor ? Number(m.id) > Number(cursor) : m.at >= from!)), cursor: inbox.at(-1)?.id ?? cursor }),
       post: async (_c, text) => {
         if (o.offline) throw new Error('offline');
         return posted.push(text), 'x';
@@ -178,7 +179,7 @@ function routing(t: TestContext, windows: LiveWindow[], { take = true, on = 'tel
     now: () => o.now ?? Date.now(),
     status: async () => ({ text: '1 working' }),
     problem: (text) => void problems.push(text),
-  });
+  }, alone);
   const ticks = async (n = 1) => {
     for (let i = 0; i < n; i++) await router.tick();
     const fresh = file.read().letters.filter((l) => !sent.some((s) => s.id === l.id));
@@ -437,8 +438,9 @@ test('/status is answered without a pick, and /screenshot goes to the window of 
 });
 
 /**
- * What docs/tla/RemoteChat.tla says, but with the real code: two windows that route and take at the same time, close,
- * reload and close chats at any moment, a few hundred times. Each message is typed in at most once, only into the chat
+ * What docs/tla/RemoteChat.tla says, but with the real code: three windows that route and take at the same time, close,
+ * reload, fail to open a chat and close chats at any moment, a few hundred times. A new chat has no lasting id until
+ * something was said in it. Each message is typed in at most once, only into the chat
  * that was picked last, in order, and in the end the user heard about every one.
  */
 test('storm: whatever closes when, no message is lost without a word, doubled, or in the wrong chat', async (t) => {
@@ -449,6 +451,8 @@ test('storm: whatever closes when, no message is lost without a word, doubled, o
     const inbox: Message[] = [];
     const heard: string[] = [];
     const typed = new Map<string, string[]>();
+    /** Which conversation a chat without a lasting id will have. */
+    const later = new Map<string, string>();
     let gen = 0;
     /** One place for a window, which can be closed and opened again. A chat stays the same by its conversation. */
     const open = (project: string, chats = [chat('', 'Chat', { session: `${project}-1`, agentId: 'claude' })]) => {
@@ -470,30 +474,40 @@ test('storm: whatever closes when, no message is lost without a word, doubled, o
         mac: 'M',
         status: async () => ({ text: '' }),
         problem: (text) => assert.fail(text),
-      });
+      }, 0);
       return c;
     };
     const cells: ReturnType<typeof open>[] = [];
-    cells.push(open('a'), open('b'));
+    cells.push(open('a'), open('b'), open('a', []));
     const desk = (c: (typeof cells)[number]) => {
       for (const l of takeLetters(file, c.w.id)) {
         if (l.letter.kind === 'new') {
-          const it = chat(`${c.w.id}-${c.w.chats.length}`, 'New chat', { session: `${c.w.project}-new${l.id}`, agentId: 'claude' });
+          if (!random(4)) {
+            endLetters(file, [l.id]);
+            continue;
+          }
+          const it = chat(`${c.w.id}-n${l.id}`, 'New chat', { agentId: 'claude' });
+          later.set(it.id, `${c.w.project}-new${l.id}`);
           c.w.chats.push(it);
-          openedChat(file, l.id, { window: c.w.id, chat: it.id, title: it.title, project: c.w.project, folder: c.w.folder, session: it.session, agent: 'claude' });
+          openedChat(file, l.id, { window: c.w.id, chat: it.id, title: it.title, project: c.w.project, folder: c.w.folder });
         } else if (l.letter.kind === 'say') {
           const say = l.letter;
           let at = c.w.chats.find((x) => x.id === say.chat || x.session === say.reopen?.session);
-          if (!at && say.reopen) c.w.chats.push((at = chat(`${c.w.id}-${c.w.chats.length}`, 'Chat', { session: say.reopen.session, agentId: 'claude' })));
-          if (at) c.hand.push({ id: l.id, text: say.text, session: at.session!, typed: false });
+          if (!at && say.reopen) c.w.chats.push((at = chat(`${c.w.id}-r${l.id}`, 'Chat', { session: say.reopen.session, agentId: 'claude' })));
+          if (at) c.hand.push({ id: l.id, text: say.text, session: at.session ?? later.get(at.id)!, typed: false });
           else (heard.push(`closed: “${say.text}”`), endLetters(file, [l.id]));
         }
       }
       const [first] = c.hand;
       if (!first) return;
-      if (!first.typed) return typed.set(first.session, [...(typed.get(first.session) ?? []), first.text]), void (first.typed = true);
+      const at = c.w.chats.find((x) => (x.session ?? later.get(x.id)) === first.session);
+      if (!first.typed) {
+        typed.set(first.session, [...(typed.get(first.session) ?? []), first.text]);
+        if (at) at.session = first.session;
+        return void (first.typed = true);
+      }
       heard.push(`answer: “${first.text}”`);
-      endLetters(file, [first.id]);
+      endLetters(file, [first.id], undefined, at && { window: c.w.id, chat: at.id, title: at.title, project: c.w.project, folder: c.w.folder, session: at.session, agent: 'claude' });
       c.hand.shift();
     };
     /** By message, which conversations it may go to. */
@@ -516,7 +530,7 @@ test('storm: whatever closes when, no message is lost without a word, doubled, o
           if (script.length < 6) script.push({ text: `m${script.length}` });
           break;
         case 4:
-          if (gen < 5) (c.closed = true), (cells[i] = open(c.w.project, random(2) ? c.w.chats : []));
+          if (gen < 7) (c.closed = true), (cells[i] = open(c.w.project, random(2) ? c.w.chats.filter((x) => x.session) : []));
           break;
         case 5:
           if (!random(3)) c.w.chats.pop();
@@ -554,8 +568,117 @@ test('storm: whatever closes when, no message is lost without a word, doubled, o
       if (where.length && before && before !== 'any' && !later) assert.equal(where[0].session, before, `round ${round}: ${text} went to another chat`);
     }
     for (const [, list] of typed) assert.deepEqual(list, [...list].sort(), `round ${round}: in order`);
-    assert.deepEqual([l.letters, l.tells], [[], []], `round ${round}: nothing is left behind`);
+    assert.deepEqual([l.letters, l.tells, isOpening(l.pick)], [[], [], false], `round ${round}: nothing is left behind`);
   }
+});
+
+test('a new chat is found again after a reload, as the pick learns its lasting id', async (t) => {
+  const windows = [windowOf('web'), windowOf('shop', { chats: [chat('s1', 'Cart')] })];
+  const r = routing(t, windows);
+  await r.write('/new web');
+  windows[0].chats.push(chat('c9', 'New chat'));
+  openedChat(r.file, '1', { window: 'web', chat: 'c9', title: 'New chat', project: 'web', folder: '/p/web' });
+  await r.write('start with the header');
+  Object.assign(windows[0].chats[0], { session: 's9', agentId: 'claude', title: 'The header' });
+  await r.ticks();
+  windows[0] = { ...windows[0], id: 'web2', chats: [{ ...windows[0].chats[0], id: 'd1' }] };
+  await r.write('and the footer');
+  assert.deepEqual(r.sent.at(-1), { window: 'web2', letter: { kind: 'say', chat: 'd1', text: 'and the footer', from: FROM }, id: '3' });
+  assert.ok(!r.posted.some((x) => /is closed/.test(x)));
+
+  // The window that has the chat tells it with its answer, so a reload between two looks of the router changes nothing.
+  const file = new LedgerFile(tmp(t));
+  const pick = { window: 'w', chat: 'c', title: 'New chat', project: 'web', folder: '/p/web' };
+  file.change((l) => ({ ...l, pick, letters: [{ id: '1', window: 'w', letter: { kind: 'say', chat: 'c', text: 'x', from: FROM }, state: 'taken', at: 0 }] }));
+  endLetters(file, ['1'], undefined, { ...pick, session: 's' });
+  assert.deepEqual([(file.read().pick as any).session, file.read().letters], ['s', []]);
+  endLetters(file, [], undefined, { ...pick, chat: 'other', session: 'z' });
+  assert.equal((file.read().pick as any).session, 's', 'another chat says nothing about it');
+});
+
+test('a chat that can’t be opened: what waits for it is not held forever, the user is asked', async (t) => {
+  const r = routing(t, two());
+  await r.write('/new web');
+  await r.write('start with the header');
+  assert.equal(r.posted.length, 0);
+  endLetters(r.file, ['1']);
+  await r.ticks();
+  assert.match(r.posted.at(-1)!, /Who is this for\?/);
+  await r.write('/use 2');
+  assert.deepEqual(texts(r), [['c2', 'start with the header']]);
+});
+
+test('after a restart the only window there is waits for the others before it takes a message', async (t) => {
+  const windows = two().slice(0, 1);
+  const r = routing(t, windows, { alone: 15_000 });
+  r.o.now = Date.now();
+  await r.write('deploy it');
+  assert.deepEqual([r.sent.length, r.posted.length], [0, 0]);
+  r.o.now += 6000;
+  windows.push(two()[1]);
+  await r.ticks();
+  assert.equal(r.sent.length, 0, 'the message may be for the other project');
+  assert.match(r.posted[0], /^3 chats are open\. Who is this for\?/);
+
+  const alone = routing(t, two().slice(0, 1), { alone: 15_000 });
+  alone.o.now = Date.now();
+  await alone.write('deploy it');
+  await alone.write('and tell me');
+  alone.o.now += 15_000;
+  await alone.ticks();
+  assert.deepEqual([texts(alone), alone.posted], [[['c1', 'deploy it'], ['c1', 'and tell me']], []], 'nobody else came');
+});
+
+test('stopped and started again: what was written in between is not for the agent', async (t) => {
+  const r = routing(t, [windowOf('web', { chats: [chat('c1', 'Docs')] })]);
+  const at = Date.now();
+  r.o.since = at - 50_000;
+  await r.write('one', { at: new Date(at - 40_000).toISOString() });
+  r.o.off = true;
+  await r.write('private words', { at: new Date(at - 30_000).toISOString() });
+  r.o.off = false;
+  r.o.since = at - 20_000;
+  await r.write('two', { at: new Date(at - 10_000).toISOString() });
+  assert.deepEqual(texts(r), [['c1', 'one'], ['c1', 'two']]);
+
+  const store = new RemotePlace(path.join(tmp(t), 'chat.json'));
+  store.write(PLACE);
+  const { since } = store;
+  assert.ok(since! >= at);
+  store.write({ ...PLACE, name: 'Kim again' });
+  assert.equal(store.since, since, 'the same chat goes on');
+  store.allowScreenshots(true);
+  store.write(undefined);
+  store.write(PLACE);
+  assert.equal(store.screenshots, false, 'however it was stopped, screenshots have to be allowed anew');
+});
+
+test('a window that was not reloaded after the update gets no messages, doesn’t read them, and is named', async (t) => {
+  const windows = [...two().slice(0, 1), windowOf('old', { chats: [chat('o1', 'Old')], remote: undefined })];
+  const r = routing(t, windows);
+  await r.write('hello');
+  assert.match(r.posted[0], /^1 chat is open\. [\s\S]*A VS Code window still runs an older Antiphon, so its chats are not here\. Reload it on the Mac\.$/);
+  await r.write('/sessions');
+  assert.match(r.posted.at(-1)!, /: 1 open chat\n1\. antiphon/);
+
+  // It looks for the remote chat where it was before, which is empty from now on.
+  const dir = tmp(t);
+  const [old, file] = [path.join(dir, 'place.json'), path.join(dir, 'chat.json')];
+  fs.writeFileSync(old, JSON.stringify(PLACE));
+  const store = new RemotePlace(file, old);
+  assert.deepEqual([store.read(), fs.existsSync(old), store.since! > 0], [PLACE, false, true]);
+  assert.deepEqual(new RemotePlace(file, old).read(), PLACE, 'and all new windows find it');
+});
+
+test('another chat is picked while one waits for an answer: the user is told how to answer it still', async (t) => {
+  const windows = two();
+  const r = routing(t, windows);
+  await r.write('/use 1');
+  windows[0].asks = [{ on: 'telegram', channel: '13', label: '[antiphon · Fix the tests]', ts: '500', chat: 'c1' }];
+  await r.write('/use 2');
+  assert.deepEqual(r.posted.slice(-2), ['Now talking to [web · Docs].', '[antiphon · Fix the tests] still waits for an answer. Reply to its question to give it.']);
+  await r.write('/use 3');
+  assert.equal(r.posted.at(-1), 'Now talking to [web · Landing page].', 'said once');
 });
 
 test('router: /new, /waiting, /assistants, /ask and /with go to the right project', async (t) => {
@@ -610,7 +733,7 @@ test('router: a command for another bot is left to it, and a spoken message is n
   assert.equal(r.posted.length, 0);
   await r.write('/use 1');
   await r.write('/sessions', { spoken: true });
-  assert.deepEqual(r.sent.at(-1)!.letter, { kind: 'say', chat: 'c1', text: '/sessions', from: { on: 'telegram', channel: '13', person: '13' } }, 'it goes to the chat as words');
+  assert.deepEqual(r.sent.at(-1)!.letter, { kind: 'say', chat: 'c1', text: '/sessions', from: { on: 'telegram', channel: '13', person: '13' }, spoken: true }, 'it goes to the chat as words');
   await r.write('/use@home_bot 1');
   assert.equal(r.picked(), undefined, 'the other Mac took the pick, so this one drops its own');
   await r.write('/help');
@@ -686,7 +809,10 @@ class FakeChat extends EventEmitter {
     this.waitingForAnswer = false;
   }
   sent: string[] = [];
+  agent = { id: 'claude' };
+  workingDir = '/p/antiphon';
   async sendText(text: string) {
+    this.emit('user', text);
     this.sent.push(text);
     this.busy = true;
   }
@@ -699,23 +825,26 @@ class FakeChat extends EventEmitter {
 }
 
 function desk() {
-  const o = { unconnected: false };
+  const o = { unconnected: false, noNew: '', asking: undefined as Promise<void> | undefined, outside: [] as boolean[] };
   let n = 0;
   const c = new FakeChat();
   const posts: string[] = [];
   const key = {};
   const ledger = new LedgerFile(fs.mkdtempSync(path.join(os.tmpdir(), 'desk-')));
-  const deskChat: DeskChat = { key, title: 'Fix the tests', agent: 'Claude', model: 'Opus', opened: c as any, open: () => c as any };
+  const deskChat: DeskChat = { key, title: 'Fix the tests', agent: 'Claude', model: 'Opus', opened: c as any, open: () => c as any, usedOutside: (is) => void o.outside.push(is) };
   const d = new RemoteDesk({
     project: 'antiphon',
     window: 'w1',
     chats: () => [deskChat],
-    newChat: () => ({ key: {}, title: 'New chat', agent: 'Claude', model: '', open: () => c as any }),
+    newChat: () => {
+      if (o.noNew) throw new Error(o.noNew);
+      return { key: {}, title: 'New chat', agent: 'Claude', model: '', open: () => c as any };
+    },
     messenger: async () => {
       if (o.unconnected) throw new Error('not connected');
       return { post: async (_ch, text) => (posts.push(text), '1'), postPicture: async (_ch, file, text) => void posts.push(`${text} (${file})`) };
     },
-    ask: async (name, text) => ({ text: `${name} says: ${text.length} letters`, remember: ['runs are fine'] }),
+    ask: async (name, text) => (await o.asking, { text: `${name} says: ${text.length} letters`, remember: ['runs are fine'] }),
     resume: async (run, w) => `Resumed ${run}${w ? ` with ${w}` : ''}.`,
     runSchedule: async (id) => `Started ${id}.`,
     place: () => PLACE,
@@ -772,10 +901,14 @@ test('a chat that is used from the remote chat asks its questions there at once,
   const posts: string[] = [];
   const replies: { ts: number; text: string }[] = [];
   let now = 100;
+  let picked = false;
   const a = new AskOutside({
     waits: { after: 10_000, settled: 10, every: 10 },
     place: () => undefined,
     chatPlace: () => PLACE,
+    isPicked: () => picked,
+    chatId: () => 'c1',
+    project: () => 'web',
     isRemote: () => true,
     messenger: async () => ({ post: async (_c, text) => (posts.push(text), String(++now)), replyBy: async (_p, _c, _t, after) => replies.find((r) => r.ts > Number(after)) }),
     problem: () => {},
@@ -787,10 +920,16 @@ test('a chat that is used from the remote chat asks its questions there at once,
   a.follow(f.conversation);
   const result = f.questions(1);
   await tick(40);
-  assert.match(posts[0] ?? '', /^\[Fix the tests\]\n\n\*\*Q0\*\*/, 'not after a minute: the user is away from the Mac');
+  assert.match(posts[0] ?? '', /^\[web · Fix the tests\]\n\n\*\*Q0\*\*/, 'not after a minute: the user is away from the Mac');
+  assert.match(posts[0], /Reply to this message with a number/, 'another chat is picked, so a plain number would go there');
+  assert.equal(a.waiting()[0].chat, 'c1');
   replies.push({ ts: ++now, text: '2' });
   await tick(40);
   assert.deepEqual(result.answers, { Q0: 'Blue' });
+  picked = true;
+  f.questions(1);
+  await tick(40);
+  assert.match(posts.at(-1)!, /\n\nAnswer with a number or in your own words\.$/, 'now a plain number gets there');
 });
 
 test('desk: when the chat asked something, a plain “2” or “yes” is the answer, also in a turn that began in VS Code', async () => {
@@ -802,6 +941,75 @@ test('desk: when the chat asked something, a plain “2” or “yes” is the a
   s.c.answer('Done.');
   await tick(5);
   assert.deepEqual(s.posts, ['[antiphon · Fix the tests]\n\nDone.']);
+});
+
+test('desk: a spoken answer only counts after a yes, however that comes', async () => {
+  const s = desk();
+  const ask = (id: number) => {
+    s.c.busy = s.c.waitingForAnswer = true;
+    s.c.openAsk = { kind: 'question', id, number: 1, total: 1, question: 'Which?', header: '', multiSelect: false, options: [{ label: 'Red', description: '' }, { label: 'Blue', description: '' }] };
+  };
+  const say = (text: string, spoken = false) => s.receive({ kind: 'say', chat: s.id(), text, from: FROM, spoken });
+  ask(4);
+  await say('number two', true);
+  assert.deepEqual([s.c.answers, s.posts], [[], ['I heard: “number two”, which is **Blue**. Is that right?\n\nWrite yes, or answer again.']]);
+  await say('no');
+  assert.deepEqual([s.c.answers, s.posts.at(-1)], [[], '**Which?**\n1. Red\n2. Blue']);
+  await say('the first one', true);
+  await say('yes', true);
+  assert.deepEqual(s.c.answers, ['Red']);
+  ask(5);
+  await say('blue', true);
+  await say('1');
+  assert.deepEqual(s.c.answers, ['Red', 'Red'], 'a written answer needs no yes');
+  ask(6);
+  await say('yes');
+  assert.deepEqual(s.c.answers.at(-1), 'yes', 'what was heard for another question is over');
+});
+
+test('desk: a chat that can’t be opened is told, and nothing waits for it any more', async () => {
+  const s = desk();
+  s.o.noNew = 'no agent is signed in';
+  s.ledger.change((l) => ({ ...l, pick: { opening: 'm1' }, letters: [{ id: 'm1', window: 'w1', letter: { kind: 'new', from: FROM }, state: 'taken', at: 0 }] }));
+  await s.receive({ kind: 'new', from: FROM });
+  assert.deepEqual(s.posts, ['No new chat could be opened: no agent is signed in']);
+  const { pick, ask, letters } = s.ledger.read();
+  assert.deepEqual([pick, ask, letters], [undefined, true, []]);
+});
+
+test('desk: a long question to an assistant holds up nothing else', async () => {
+  const s = desk();
+  let done = () => {};
+  s.o.asking = new Promise((r) => (done = r));
+  const letter = (id: string, l: Letter) => ({ id, window: 'w1', letter: l, state: 'sent' as const, at: 0 });
+  s.ledger.change((l) => ({ ...l, letters: [letter('a', { kind: 'ask', assistant: 'scout', text: 'how?', from: FROM, author: 'you' }), letter('b', { kind: 'say', chat: s.id(), text: 'go on', from: FROM })] }));
+  s.d.collect();
+  await tick(5);
+  assert.deepEqual([s.c.sent, s.posts], [['go on'], []]);
+  done();
+  await tick(5);
+  assert.match(s.posts[0], /scout says/);
+});
+
+test('desk: its question may say that a number is enough only while the chat is picked, and then a list takes no number', async () => {
+  const s = desk();
+  await s.receive({ kind: 'say', chat: s.id(), text: 'x', from: FROM });
+  const c = s.c as any;
+  assert.deepEqual([s.d.chatId(c), s.d.isPicked(c)], [s.id(), false]);
+  s.ledger.change((l) => ({ ...l, pick: { window: 'w1', chat: s.id(), title: '', project: '', folder: '' }, choosing: { what: 'chats', at: 0 } }));
+  assert.deepEqual([s.d.isPicked(c), s.ledger.read().choosing], [true, undefined]);
+  s.ledger.change((l) => ({ ...l, with: { window: 'w1', name: 'scout', project: '', folder: '' } }));
+  assert.equal(s.d.isPicked(c), false, 'an assistant gets what is written now');
+});
+
+test('desk: the agent stops suggesting workflows once the user is back at VS Code, or has not written for an hour', async () => {
+  const s = desk();
+  await s.receive({ kind: 'say', chat: s.id(), text: 'x', from: FROM });
+  assert.deepEqual(s.o.outside, [true], 'its own message is none from VS Code');
+  s.c.emit('user', 'typed in the panel');
+  assert.deepEqual(s.o.outside, [true, false]);
+  s.d.tick(Date.now() + 61 * 60_000);
+  assert.deepEqual(s.o.outside, [true, false, false]);
 });
 
 test('desk: a permission is never given from there, and the message waits', async () => {
