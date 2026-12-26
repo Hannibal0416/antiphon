@@ -11,6 +11,22 @@ const root = path.resolve(import.meta.dirname, '..');
 /** Each feature, how a five-year-old would hear about it, and which tests belong to it, by the start of their names. */
 const FEATURES = [
   {
+    title: 'Every agent can do the same',
+    plain:
+      'We gave Copilot, Codex, Antigravity and Grok the same buttons as Claude: going back to an earlier message, copying a conversation, making workflows in the chat, commands in the background, and stopping one helper. Here pretend agents were used. The real programs were tried too, with a pretend brain: run “node test/run.mjs programs”.',
+    match: [
+      /^every agent offers/,
+      /^rewind:/,
+      /^(?:copilot|codex|antigravity|grok): /,
+      /^messages that were not sent/,
+      /^background: /,
+      /^Grok: its own/,
+      /^Copilot: (?:its extension|no other)/,
+      /^Antigravity: the session/,
+      /^tools(?: by text)?: /,
+    ],
+  },
+  {
     title: 'Windows that know about each other',
     plain: 'We opened pretend VS Code windows and checked that each one can see the others, and forgets one that went away.',
     match: [/^files:/, /^registry:/, /^claims:/],

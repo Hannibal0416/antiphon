@@ -84,7 +84,7 @@ export class CopilotTasks implements Side {
       await Promise.race([this.ready, new Promise((resolve) => (timer = setTimeout(resolve, READY_MS)))]);
       clearTimeout(timer);
     }
-    return this.socket ? {} : { background: true, stopTasks: true };
+    return this.socket ? {} : { background: false, stopTasks: false };
   }
 
   /** It asks before it starts an extension. Ours is the only one that the user knows nothing of and that may start. */

@@ -153,3 +153,23 @@ function pick(t: string, q: Question): string[] | undefined {
   const option = n && q.options[n - 1];
   return option ? [option.label] : undefined;
 }
+
+/** The questions in a call of the AskUserQuestion tool. */
+export function parseQuestions(input: Record<string, unknown>): Question[] {
+  const list = Array.isArray(input.questions) ? input.questions : [];
+  return list.flatMap((q): Question[] => {
+    if (typeof q?.question !== 'string') return [];
+    const options = (Array.isArray(q.options) ? q.options : []).flatMap((o: Record<string, unknown>) =>
+      typeof o?.label === 'string'
+        ? [
+            {
+              label: o.label,
+              description: typeof o.description === 'string' ? o.description : '',
+              preview: typeof o.preview === 'string' ? o.preview : undefined,
+            },
+          ]
+        : [],
+    );
+    return [{ question: q.question, header: String(q.header ?? ''), options, multiSelect: q.multiSelect === true }];
+  });
+}

@@ -1,7 +1,7 @@
 // Bundles the tests and runs them.
 //   node test/run.mjs          unit tests and the panel in a simulated browser
 //   node test/run.mjs unit agents     only the files whose name starts with "agents"
-//   node test/run.mjs programs the real Copilot, Codex, Antigravity and Grok, if installed, with a stand-in for their models (no account needed)
+//   node test/run.mjs programs   the real Copilot, Codex, Antigravity and Grok, if installed, with a stand-in for their models (no account needed)
 //   node test/run.mjs live     talks to the real Claude Code (uses a little of your limit)
 //   node test/run.mjs restart  opens VS Code twice, to see that the chats come back
 //   node test/run.mjs vscode   inside a real VS Code window that opens and closes by itself

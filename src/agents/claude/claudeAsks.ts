@@ -1,5 +1,4 @@
 import type { PermissionUpdate } from '@anthropic-ai/claude-agent-sdk';
-import type { Question } from '../common/asks';
 
 /**
  * What "don't ask again" would allow, in words. Undefined if it shouldn't be
@@ -22,24 +21,4 @@ export function describeAlways(updates: PermissionUpdate[] | undefined): string 
     }
   }
   return parts.join('; ');
-}
-
-/** The questions in a call of the AskUserQuestion tool. */
-export function parseQuestions(input: Record<string, unknown>): Question[] {
-  const list = Array.isArray(input.questions) ? input.questions : [];
-  return list.flatMap((q): Question[] => {
-    if (typeof q?.question !== 'string') return [];
-    const options = (Array.isArray(q.options) ? q.options : []).flatMap((o: Record<string, unknown>) =>
-      typeof o?.label === 'string'
-        ? [
-            {
-              label: o.label,
-              description: typeof o.description === 'string' ? o.description : '',
-              preview: typeof o.preview === 'string' ? o.preview : undefined,
-            },
-          ]
-        : [],
-    );
-    return [{ question: q.question, header: String(q.header ?? ''), options, multiSelect: q.multiSelect === true }];
-  });
 }
