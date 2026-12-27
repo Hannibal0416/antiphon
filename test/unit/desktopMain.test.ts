@@ -420,8 +420,12 @@ test('the environment is that of the user’s terminal, whatever it says while i
   const own = await shellEnv(env, shell(`echo Welcome; PATH=/opt/x:/usr/bin:/bin; TOKEN='a=b\nc'; export PATH TOKEN; shift; /bin/sh -c "$1"; echo Bye`));
   assert.deepEqual([own.PATH, own.TOKEN, own.VSCODE_PID, own.ELECTRON_RUN_AS_NODE], ['/opt/x:/usr/bin:/bin', 'a=b\nc', undefined, undefined]);
   assert.deepEqual(await shellEnv(env, shell('exit 1')), { PATH: '/bin', HOME: dir });
-  // One that hangs, and one that leaves something running, which holds on to what it says.
-  for (const body of ["trap '' TERM; while :; do sleep 1; done", '(sleep 5; echo x) &']) assert.deepEqual(await shellEnv(env, shell(body), 300), { PATH: '/bin', HOME: dir }, body);
+  // One that hangs, and one that leaves something running, which holds on to what it says. That one has answered.
+  assert.deepEqual(await shellEnv(env, shell("trap '' TERM; while :; do sleep 1; done"), 300), { PATH: '/bin', HOME: dir });
+  const before = Date.now();
+  const left = await shellEnv(env, shell(`sleep 9 &\nA=1; export A; shift; /bin/sh -c "$1"`));
+  assert.deepEqual([left.A, Date.now() - before < 5000], ['1', true]);
+  assert.deepEqual(await shellEnv(env, path.join(dir, 'none')), { PATH: '/bin', HOME: dir });
   assert.deepEqual(withoutOthers({ A: '1', NODE_OPTIONS: 'x', TERM_PROGRAM: 'vscode', CLAUDECODE: '1' }), { A: '1' });
 });
 
@@ -438,6 +442,11 @@ test('desktop: a yes counts only for the folder that was shown, and the next one
   assert.deepEqual([a.programs.length, a.state.trust?.folder], [1, three]);
   await a.send(a.answer(true));
   assert.deepEqual([a.programs.map((p) => p.folder), a.state.trust], [[one, three], undefined]);
+  // One that is gone by then doesn't keep the next one from being asked about.
+  for (const name of ['four', 'five']) await a.send({ type: 'openProject', folder: a.project(name) });
+  fs.rmSync(path.join(a.dir, 'four'), { recursive: true });
+  await a.send(a.answer(true));
+  assert.deepEqual([a.programs.length, a.state.trust?.name], [2, 'five']);
 });
 
 test('desktop: what the user presses for a project in the back brings it to the front', async (t) => {
@@ -456,9 +465,20 @@ test('desktop: what is chosen before the window or the app is ready is done afte
   const early = app(t, undefined, false);
   await early.send({ type: 'openProject', folder: early.project('shop') }, { type: 'ready' });
   assert.deepEqual([early.sent, early.programs], [[], []]);
+  // The settings are there already, but what needs a project waits for the projects.
+  await early.send({ type: 'loadSettings' });
+  for (const does of ['settings', 'newChat'] as const) early.desk.menu(does);
+  assert.deepEqual(
+    early.sent.map((e) => (e.type === 'menu' ? e.does : e.type)),
+    ['settings', 'settings'],
+  );
   early.desk.begin();
   await tick();
   assert.equal(early.state.trust?.name, 'shop');
+  assert.deepEqual(
+    early.sent.slice(2).map((e) => (e.type === 'menu' ? e.does : e.type)),
+    ['state', 'newChat'],
+  );
   const { a } = await two(t);
   const menus = () => a.sent.filter((e) => e.type === 'menu');
   a.desk.menu('settings');

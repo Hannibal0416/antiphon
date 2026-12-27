@@ -32,7 +32,10 @@ function stayHere(): void {
     if (/^(?:https?|mailto):/.test(link.href)) window.parent.postMessage({ openLink: link.href } satisfies ForWindow, '*');
   };
   window.addEventListener('click', openLink);
-  window.addEventListener('auxclick', openLink);
+  // The middle button. The right one is for the menu of the Mac.
+  window.addEventListener('auxclick', (e) => e.button === 1 && openLink(e));
+  // Another page of the app could write to this one too, but only the window may say what is shown here.
+  window.addEventListener('message', (e) => e.source !== window.parent && e.stopImmediatePropagation(), { capture: true });
   // What is dropped and not taken would be opened in place of the page. Text can still go into a field.
   const refuse = (e: DragEvent) => {
     const isField = (e.target as Element).closest?.('input, textarea') && !e.dataTransfer?.types.includes('Files');

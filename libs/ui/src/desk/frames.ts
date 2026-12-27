@@ -46,6 +46,8 @@ export class Frames {
     const project = s.projects.find((p) => p.id === s.front?.project);
     if (front && project?.state === 'open' && !this.all.has(front) && (s.front!.page === HUB || project.chats.some((c) => c.id === s.front!.page))) {
       const frame = make('iframe', '');
+      // For the buttons that copy something.
+      frame.allow = 'clipboard-write';
       frame.src = `${pagesOf(project.id)}/${s.front!.page}`;
       frame.title = s.front!.page === HUB ? `The pages of ${project.name}` : 'The chat';
       this.all.set(front, frame);

@@ -82,6 +82,8 @@ const MAX_RECENT = 20;
 const LEAVE_MS = 8000;
 /** Those that an engine answers. */
 const FOR_ENGINE = new Set<string>(['page', 'openTab', 'newChat', 'closeChat', 'savedChats', 'answer', 'at', 'stopWork', 'status', 'review', 'openFile'] satisfies ForEngine['type'][]);
+/** These need no project, so they also work while the app starts. */
+const ANYTIME = new Set<string>(['ready', 'closeWindow', 'loadSettings', 'setting', 'openLink'] satisfies DeskCommand['type'][]);
 /** What these show is in front, wherever the user pressed for it. */
 const SHOWS = new Set<string>(['openTab', 'newChat', 'savedChats', 'status'] satisfies ForEngine['type'][]);
 
@@ -118,7 +120,7 @@ export class Desk {
   }
 
   async receive(command: DeskCommand): Promise<void> {
-    if (!this.begun && command.type !== 'ready') return void this.early.push(command);
+    if (!this.begun && !ANYTIME.has(command.type)) return void this.early.push(command);
     try {
       await this.act(command);
     } catch (err) {
@@ -157,7 +159,9 @@ export class Desk {
         // A yes counts only for the folder that the user was shown.
         const asked = this.trust.find((x) => x.folder === command.folder);
         this.trust = this.trust.filter((x) => x !== asked);
-        if (!asked || !command.yes) return this.changed();
+        // Also if it can't be opened any more: another one may wait.
+        this.changed();
+        if (!asked || !command.yes) return;
         this.remember(asked.folder);
         return this.open(asked.folder, asked.agent);
       }
@@ -177,8 +181,8 @@ export class Desk {
 
   /** From the menu bar of the Mac, which the page answers. */
   menu(does: MenuCommand): void {
-    if (this.listens) return this.host.send({ type: 'menu', does });
-    // A window is on its way, and hears it once it can.
+    // Without the projects, the page would do something else. A window that is on its way hears it once it can.
+    if (this.listens && (this.begun || does === 'closeChat' || does === 'settings')) return this.host.send({ type: 'menu', does });
     this.chosen = does;
   }
 

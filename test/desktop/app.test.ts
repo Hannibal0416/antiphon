@@ -59,6 +59,8 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     const reach = `const type = (look) => { try { return typeof look(); } catch (err) { return err.name; } };
       return [type(() => window.antiphonApp), type(() => window.require), type(() => parent.antiphonApp), type(() => parent.document)]`;
     assert.deepEqual(await app.page.run(reach), ['undefined', 'undefined', 'SecurityError', 'SecurityError']);
+    // Only the window may say what is shown.
+    await app.page.run(`window.postMessage({ type: 'assistantText', text: 'false words' }, '*')`);
     assert.equal(await app.run(`return typeof window.require`), 'undefined');
   });
 
@@ -67,7 +69,7 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.until('it waits', `$('.dot.you') && byText('1 waits for you')`);
     assert.equal(await app.page.run(`return $('#log strong')?.textContent`), 'engine');
     await app.page.press('Allow');
-    await app.page.until('it goes on', `document.body.textContent.includes('[allow_once]')`);
+    await app.page.until('it goes on', `document.body.textContent.includes('[allow_once]') && !document.body.textContent.includes('false words')`);
     await app.until('it is done', `!$('.dot')`);
   });
 
@@ -75,8 +77,10 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.write(steps({ say: 'Read [the docs](https://example.com/docs) and [this](javascript:alert(1)).' }));
     await app.page.until('the link', `$('#log a[href^="https"]')`);
     await app.page.run(`$('#log a[href^="https"]').click()`);
+    // The right button is for a menu, and opens nothing.
+    await app.page.run(`$('#log a[href^="https"]').dispatchEvent(new MouseEvent('auxclick', { button: 2, bubbles: true, cancelable: true }))`);
     for (let i = 0; i < 100 && !app.said().includes('opens https://example.com/docs'); i++) await new Promise((r) => setTimeout(r, 50));
-    assert.match(app.said(), /opens https:\/\/example\.com\/docs/);
+    assert.equal(app.said().split('opens https://example.com/docs').length, 2);
     await app.write('Still there?');
     await app.page.until('the chat', `$('#log').textContent.includes('Still there?') && !$('#log a[href^="javascript"]')`);
     await app.until('it is done', `!$('.dot')`);
@@ -142,6 +146,13 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     assert.equal(await app.run(`return $('dialog')`), null, 'a folder is asked about once');
   });
 
+  await step('an error in an engine is written down, and the chats go on', async () => {
+    await app.run(`antiphonApp.send({ type: 'status', project: 'p2', name: 'nothing like this' })`);
+    await app.write(steps({ say: 'As before' }));
+    await app.page.until('the answer', `document.body.textContent.includes('As before')`);
+    assert.match(app.said(), /TypeError/);
+  });
+
   await step('an engine that falls over says so, and the other project goes on', async () => {
     process.kill(await engineOf(app, 'garden'), 'SIGKILL');
     await app.until('the problem', `$('.side .problem')?.textContent.includes('Its program ended')`);
@@ -166,7 +177,7 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.run(`all('.projectHead .tool')[0].click()`);
     await app.press('Close project');
     await app.until('the start page', `byText('New project…') && !$('.project')`);
-    assert.equal(await app.quit(), 0);
+    assert.equal(await app.quit(true), 0);
   });
 
   await step('it closes when the Mac says so, also while an agent waits for an answer', async () => {

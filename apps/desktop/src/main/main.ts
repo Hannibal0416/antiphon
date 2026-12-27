@@ -115,19 +115,29 @@ function openWindow(): void {
 
 let left = false;
 let leaving = false;
+/** The Mac itself is on its way out. */
+let goesOff = false;
+/** Takes away the question whether to quit. */
+let asking: AbortController | undefined;
+/** Without `ask`, it is settled, also while the user is asked. */
 async function quit(ask = true): Promise<void> {
+  if (!ask) asking?.abort();
+  if (leaving || (ask && asking)) return;
+  if (ask && !(await mayStop())) return;
   if (leaving) return;
   leaving = true;
-  if (!(await stopAll(ask))) return void (leaving = false);
+  await desk?.leaveAll();
   left = true;
   // Electron drops a quit that comes while it still works on the one that was held up.
   setImmediate(() => app.quit());
 }
 
 /** False if the user wants to stay. */
-async function stopAll(ask: boolean): Promise<boolean> {
+async function mayStop(): Promise<boolean> {
   const working = desk?.working ?? [];
-  if (ask && working.length) {
+  if (!working.length) return true;
+  asking = new AbortController();
+  try {
     const { response } = await dialog.showMessageBox({
       type: 'warning',
       message: working.length > 1 ? `${working.length} things are still at work or wait for you.` : 'Something is still at work or waits for you.',
@@ -135,11 +145,12 @@ async function stopAll(ask: boolean): Promise<boolean> {
       buttons: ['Quit', 'Cancel'],
       defaultId: 1,
       cancelId: 1,
+      signal: asking.signal,
     });
-    if (response === 1) return false;
+    return response === 0;
+  } finally {
+    asking = undefined;
   }
-  await desk?.leaveAll();
-  return true;
 }
 
 function main(): void {
@@ -153,7 +164,7 @@ function main(): void {
     else early.push(file);
   });
   app.on('before-quit', (e) => {
-    if (left) return;
+    if (left || goesOff) return;
     e.preventDefault();
     void quit();
   });
@@ -163,7 +174,7 @@ function main(): void {
     process.on('SIGTERM', () => void quit(false));
     // The Mac restarts or the user logs out. Holding up the quit that follows would cancel that for all apps.
     powerMonitor.on('shutdown', () => {
-      left = true;
+      goesOff = true;
       void quit(false);
     });
     for (const name of Object.keys(process.env)) if (!(name in withoutOthers(process.env))) delete process.env[name];
@@ -236,8 +247,8 @@ function main(): void {
         ),
       ),
     );
-    // Nothing here needs the camera, the place of the Mac or the like. The microphone comes with pull request 8, and not through a page.
-    session.defaultSession.setPermissionRequestHandler((_, __, answer) => answer(false));
+    // A button may copy something. Nothing here needs the camera, the place of the Mac or the like. The microphone comes with pull request 8, and not through a page.
+    session.defaultSession.setPermissionRequestHandler((_, what, answer) => answer(what === 'clipboard-sanitized-write'));
     for (const folder of early) void it.receive({ type: 'openProject', folder });
     openWindow();
     log(`Antiphon ${app.getVersion()} on ${os.release()}\n`);

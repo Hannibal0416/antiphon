@@ -110,8 +110,9 @@ export async function openDesktop(home: string) {
       document.getElementById('form').requestSubmit();`);
   };
   const shot = async (file: string) => fs.writeFileSync(file, Buffer.from((await ask('Page.captureScreenshot')).data, 'base64'));
-  const quit = async () => {
-    child.kill('SIGTERM');
+  /** `asking` = as the user does it, so that it asks if something is at work. */
+  const quit = async (asking = false) => {
+    child.kill(asking ? 'SIGINT' : 'SIGTERM');
     const late = setTimeout(() => child.kill('SIGKILL'), 15_000);
     const code = await ended;
     clearTimeout(late);

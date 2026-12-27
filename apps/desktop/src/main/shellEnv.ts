@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import * as os from 'node:os';
 
@@ -16,20 +16,28 @@ export function withoutOthers(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 export function shellEnv(env = process.env, shell = env.SHELL || os.userInfo().shell || '/bin/zsh', max = MAX_MS): Promise<NodeJS.ProcessEnv> {
   const mark = randomUUID();
   return new Promise((resolve) => {
-    // One that hangs, or that leaves something running, must not keep the app from opening. A shell that someone types into ignores a polite end.
-    const late = setTimeout(() => {
-      child.kill('SIGKILL');
-      resolve(withoutOthers(env));
-    }, max);
+    let said = '';
     // Some set up their PATH only in a shell that someone types into, hence "-i".
-    const child = execFile(shell, ['-ilc', `printf '%s' ${mark}; /usr/bin/env -0; printf '%s' ${mark}`], { env, maxBuffer: 16 * 1024 * 1024 }, (_, out) => {
+    const child = spawn(shell, ['-ilc', `printf '%s' ${mark}; /usr/bin/env -0; printf '%s' ${mark}`], { env, stdio: ['ignore', 'pipe', 'ignore'] });
+    const end = () => {
       clearTimeout(late);
-      const [, text] = out.split(mark);
+      child.stdout.destroy();
+      const [, text, rest] = said.split(mark);
       const found = Object.fromEntries((text ?? '').split('\0').flatMap((line) => (line.includes('=') ? [[line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]] : [])));
       // Without an answer, it stays as it is.
-      resolve(withoutOthers(found.PATH ? { ...env, ...found } : env));
+      resolve(withoutOthers(rest !== undefined && found.PATH ? { ...env, ...found } : env));
+    };
+    const late = setTimeout(() => {
+      // It hangs, and a shell that someone types into ignores a polite end.
+      child.kill('SIGKILL');
+      end();
+    }, max);
+    child.on('error', end);
+    child.stdout.setEncoding('utf8').on('data', (text: string) => {
+      said += text;
+      // Not when it ends: it may have left something running that holds on to it.
+      if (said.split(mark).length > 2) end();
     });
-    child.stdin?.on('error', () => {});
-    child.stdin?.end();
+    child.stdout.on('close', end);
   });
 }

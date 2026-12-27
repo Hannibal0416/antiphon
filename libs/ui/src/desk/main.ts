@@ -282,7 +282,7 @@ function menu(does: MenuCommand): void {
   }
 }
 
-// A folder that is dropped anywhere is opened, and nothing else may take over the page.
+// A folder that is dropped next to the pages is opened, and nothing else may take over the page.
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => {
   e.preventDefault();

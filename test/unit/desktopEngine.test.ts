@@ -200,6 +200,9 @@ test('engine: the pages of the project, and settings that change while it runs',
   assert.deepEqual(e.page('hub'), [{ type: 'changed', topic: 'preferences' }]);
   await host().run('openSettings');
   assert.deepEqual(e.of('call').at(-1)?.name, 'openSettings');
+  // Never opened, because a folder can be a program on the Mac.
+  await host().showFolder('/x/Tool.app');
+  assert.deepEqual(e.of('call').at(-1), { type: 'call', id: e.of('call').at(-1)!.id, name: 'showInFinder', args: ['/x/Tool.app'] });
 });
 
 // ------------------------------------------------------------------ parts

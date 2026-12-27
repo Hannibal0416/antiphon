@@ -3,7 +3,7 @@ import type { AppHas } from '@antiphon/shared/app';
 import { host, setHost, type ChangedFile, type Choice, type Host, type ListOptions, type Message, type Picked, type ProjectFile, type SecretQuestion, type Tone } from '@antiphon/core/host';
 
 type Asked =
-  | { kind: 'tell' | 'ask'; tone: Tone; text: string; detail?: string; actions: string[] }
+  | { kind: 'tell' | 'ask'; tone: Tone; text: string; detail?: string; waits?: boolean; actions: string[] }
   | { kind: 'pick' | 'pickMany'; items: Choice[]; options: ListOptions<Choice> }
   | { kind: 'text'; title: string; value: string }
   | { kind: 'files'; title: string; files?: boolean; folders?: boolean; many?: boolean };
