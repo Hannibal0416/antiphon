@@ -51,12 +51,12 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.page.until('its page', `$('#input')`);
   });
 
-  await step('the page of a chat has the colors of the app, and nothing that needs a microphone', async () => {
+  await step('the page of a chat has the colors of the app, and the microphone says what it still needs', async () => {
     const color = 'getComputedStyle(document.body).backgroundColor';
     assert.deepEqual(await app.page.run(`const seen = (id) => !!document.getElementById(id).offsetParent; return [${color}, seen('mic'), seen('share'), seen('model')]`), [
       await app.run(`return ${color}`),
-      false,
-      false,
+      true,
+      true,
       true,
     ]);
     // The pages of the chats can't reach the app but through the window around them, and not into that either.
@@ -66,6 +66,11 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     // Only the window may say what is shown.
     await app.page.run(`window.postMessage({ type: 'assistantText', text: 'false words' }, '*')`);
     assert.equal(await app.run(`return typeof window.require`), 'undefined');
+    // Neither GitHub's Macs nor Linux have the programs that listen.
+    await app.page.run(`document.getElementById('mic').click()`);
+    await app.until('what is missing', `/needs sox and whisper-cpp|supports macOS only/.test($('.toast')?.textContent ?? '')`);
+    await app.run(`$('.toast .close, .toast button[aria-label]')?.click()`);
+    assert.equal(await app.run(`return document.title`), 'New chat — shop');
   });
 
   await step('an agent answers, asks before it runs something, and goes on after Allow', async () => {
