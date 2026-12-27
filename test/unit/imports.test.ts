@@ -34,40 +34,9 @@ const LIBS: Record<string, Lib> = {
  * The only files that may use `vscode`: what is about its editor, its windows and its dialogs. Everything else asks the
  * `Host` in libs/core/src/host.ts. Take a file out when it no longer needs it, and think twice before you add one.
  */
-const USES_VSCODE = [
-  'accounts/terminal.ts',
-  'assistants/handlers.ts',
-  'board/handlers.ts',
-  'commands/addFiles.ts',
-  'commands/modelPicker.ts',
-  'commands/openFile.ts',
-  'commands/rewindPicker.ts',
-  'commands/sessionPicker.ts',
-  'commands/setup.ts',
-  'commands/shareScreen.ts',
-  'commands/voicePicker.ts',
-  'editor/changedFiles.ts',
-  'editor/diffReview.ts',
-  'editor/editorContext.ts',
-  'editor/rewind.ts',
-  'extension.ts',
-  'hub/hub.ts',
-  'inbox/watch.ts',
-  'library/handlers.ts',
-  'messengers/pickChat.ts',
-  'oldName.ts',
-  'panel/chat.ts',
-  'panel/chats.ts',
-  'panel/panel.ts',
-  'panel/showConversation.ts',
-  'panel/sideMenu.ts',
-  'preferences/handlers.ts',
-  'remote/choose.ts',
-  'schedules/handlers.ts',
-  'vscodeHost.ts',
-  'workflows/chooseMain.ts',
-  'workflows/handlers.ts',
-].map((f) => `apps/vscode/src/${f}`);
+const USES_VSCODE = ['accounts/terminal.ts', 'editor/diffReview.ts', 'editor/editorContext.ts', 'extension.ts', 'hub/hub.ts', 'oldName.ts', 'panel/panel.ts', 'panel/sideMenu.ts', 'vscodeHost.ts'].map(
+  (f) => `apps/vscode/src/${f}`,
+);
 
 const read = (file: string) => fs.readFileSync(path.resolve(file), 'utf8');
 /** What is really there. macOS leaves a .DS_Store in libs/, and after a change of branches the folder of a lib can stay without its files. */
@@ -182,6 +151,14 @@ test('esbuild finds no way to VS Code from the other files either, and no packag
 
 test('no other file uses a type that VS Code makes known everywhere', () => {
   for (const file of files) if (!USES_VSCODE.includes(file)) assert.doesNotMatch(read(file), /\bThenable\b/, `${file}: PromiseLike is the same`);
+});
+
+test('the extension uses no npm package that it does not name', () => {
+  // It would work all the same, as npm puts everything into one folder, but possibly with another version.
+  const named = Object.keys(JSON.parse(read('apps/vscode/package.json')).devDependencies);
+  for (const file of inPart(SRC))
+    for (const to of imports.get(file)!)
+      assert.ok(files.has(to) || to.startsWith('node:') || to === 'vscode' || named.some((n) => to === n || to.startsWith(`${n}/`)), `${file} → ${to}: name it in apps/vscode/package.json`);
 });
 
 test('a page reaches the app only through app.ts', () => {

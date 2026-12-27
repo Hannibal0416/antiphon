@@ -1,74 +1,40 @@
 import * as crypto from 'node:crypto';
 import * as vscode from 'vscode';
-import { CHAT_TAB } from '../editor/editorContext';
 import { pageHtml } from '@antiphon/core/panel/html';
-import type { PanelCommand, PanelEvent } from '@antiphon/shared/panel/messages';
+import { ChatPage, type PageEvents, type PageView } from '@antiphon/core/panel/page';
+import type { PanelCommand } from '@antiphon/shared/panel/messages';
+import { CHAT_TAB } from '../editor/editorContext';
 
-const CURRENT = new Set<PanelEvent['type']>(['state', 'meta', 'keep', 'cache', 'context', 'usage', 'attachments', 'editor', 'ask', 'sharing', 'changes', 'tasks', 'background', 'teams', 'agents']);
 const VIEW_ID = 'antiphon.view';
 
-/** Where a chat is shown. Keeps a log, so the page can be closed and opened again. */
-export abstract class ChatPage {
-  private webview: vscode.Webview | undefined;
-  private log: PanelEvent[] = [];
-  private ready = false;
-  /** What to open once the page is there. */
-  private toOpen: PanelEvent | undefined;
-  /** Latest value of events that describe the current state rather than history. */
-  private readonly latest = new Map<string, PanelEvent>();
+/** The page of a chat in VS Code. */
+abstract class WebviewPage extends ChatPage {
+  private readonly shown = new Map<vscode.Webview, PageView>();
 
   constructor(
     protected readonly extensionUri: vscode.Uri,
-    private readonly onCommand: (cmd: PanelCommand) => void,
+    on: PageEvents,
     private readonly inTab: boolean,
-  ) {}
-
-  /** Bring it up, and leave the cursor in the editor. */
-  abstract show(): void;
-  /** Whether the user sees it at the moment. */
-  abstract readonly visible: boolean;
-  /** What the conversation is about; nothing for a new one. */
-  setTitle(_title: string): void {}
+  ) {
+    super(on);
+  }
 
   protected get options(): vscode.WebviewOptions {
     return { enableScripts: true, localResourceRoots: ['media', 'dist'].map((d) => vscode.Uri.joinPath(this.extensionUri, d)) };
   }
 
   protected open(webview: vscode.Webview): void {
-    this.webview = webview;
-    this.ready = false;
-    webview.onDidReceiveMessage((msg: PanelCommand) => {
-      if (msg.type === 'ready') {
-        for (const ev of this.log) void webview.postMessage(ev);
-        for (const ev of this.latest.values()) void webview.postMessage(ev);
-        if (this.toOpen) void webview.postMessage(this.toOpen);
-        this.toOpen = undefined;
-        this.ready = true;
-      }
-      this.onCommand(msg);
-    });
+    const view: PageView = { post: (event) => void webview.postMessage(event) };
+    this.shown.set(webview, view);
+    const receive = this.opened(view);
+    webview.onDidReceiveMessage((command: PanelCommand) => receive(command));
     webview.html = this.html(webview);
   }
 
   protected closed(webview: vscode.Webview): void {
-    if (this.webview !== webview) return;
-    this.webview = undefined;
-    this.ready = false;
-  }
-
-  post(ev: PanelEvent): void {
-    if (ev.type === 'openMap') {
-      if (!this.ready) this.toOpen = ev;
-    } else if (CURRENT.has(ev.type)) {
-      this.latest.set(ev.type, ev);
-    } else if (ev.type === 'clear') {
-      this.log = [];
-    } else if (ev.type !== 'openMenu' && ev.type !== 'setInput' && !(ev.type === 'toolOutput' && !ev.done)) {
-      // Output of a running command is replaced every second, so only the last one is history.
-      this.log.push(ev);
-      if (this.log.length > 2000) this.log.splice(0, this.log.length - 2000);
-    }
-    void this.webview?.postMessage(ev);
+    const view = this.shown.get(webview);
+    if (view) this.closedView(view);
+    this.shown.delete(webview);
   }
 
   private html(webview: vscode.Webview): string {
@@ -84,11 +50,11 @@ export abstract class ChatPage {
 }
 
 /** The chat in the secondary side bar, which is always there. */
-export class VoicePanel extends ChatPage implements vscode.WebviewViewProvider {
+export class VoicePanel extends WebviewPage implements vscode.WebviewViewProvider {
   private view: vscode.WebviewView | undefined;
 
-  constructor(extensionUri: vscode.Uri, onCommand: (cmd: PanelCommand) => void) {
-    super(extensionUri, onCommand, false);
+  constructor(extensionUri: vscode.Uri, on: PageEvents) {
+    super(extensionUri, on, false);
   }
 
   register(): vscode.Disposable {
@@ -99,13 +65,16 @@ export class VoicePanel extends ChatPage implements vscode.WebviewViewProvider {
 
   /** Called by VS Code when the view is first shown, and again if it is moved elsewhere. */
   resolveWebviewView(view: vscode.WebviewView): void {
+    // It is moved: the old one is gone, also if VS Code says so later.
+    if (this.view) this.closed(this.view.webview);
     this.view = view;
+    const { webview } = view;
     view.onDidDispose(() => {
-      this.closed(view.webview);
+      this.closed(webview);
       if (this.view === view) this.view = undefined;
     });
-    view.webview.options = this.options;
-    this.open(view.webview);
+    webview.options = this.options;
+    this.open(webview);
   }
 
   get visible(): boolean {
@@ -121,11 +90,12 @@ export class VoicePanel extends ChatPage implements vscode.WebviewViewProvider {
 const NEW_CHAT = 'New chat';
 
 /** A chat as a tab in the editor area. There can be any number of them. */
-export class ChatTab extends ChatPage {
+export class ChatTab extends WebviewPage {
   private readonly panel: vscode.WebviewPanel;
 
-  constructor(extensionUri: vscode.Uri, onCommand: (cmd: PanelCommand) => void, on: { front(): void; closed(): void }, kept?: vscode.WebviewPanel) {
-    super(extensionUri, onCommand, true);
+  /** `kept`: one that VS Code opened again. */
+  constructor(extensionUri: vscode.Uri, on: PageEvents, kept?: vscode.WebviewPanel) {
+    super(extensionUri, on, true);
     this.panel = kept ?? vscode.window.createWebviewPanel(CHAT_TAB, NEW_CHAT, vscode.ViewColumn.Active, { ...this.options, retainContextWhenHidden: true });
     if (kept) kept.webview.options = this.options;
     this.panel.iconPath = vscode.Uri.joinPath(extensionUri, 'media', 'logo.png');
@@ -142,7 +112,7 @@ export class ChatTab extends ChatPage {
     return this.panel.visible;
   }
 
-  get title(): string {
+  override get title(): string {
     return this.panel.title;
   }
 
@@ -155,7 +125,7 @@ export class ChatTab extends ChatPage {
     this.panel.reveal(undefined, true);
   }
 
-  close(): void {
+  override close(): void {
     this.panel.dispose();
   }
 }

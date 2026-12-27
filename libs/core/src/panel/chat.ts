@@ -1,40 +1,46 @@
-import * as vscode from 'vscode';
-import type { SignedInAgents } from '@antiphon/core/accounts/signedIn';
-import { agents } from '@antiphon/core/agents/index';
+import type { SignedInAgents } from '../accounts/signedIn';
+import { agents } from '../agents/index';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
-import type { CodingAgent } from '@antiphon/core/agents/common/agent';
+import type { CodingAgent } from '../agents/common/agent';
+import type { EditReviewer } from '../agents/common/askQueue';
 import { addFiles, addScreenshot, pasteImage } from '../commands/addFiles';
 import { openFile } from '../commands/openFile';
 import { fork, pickRewind } from '../commands/rewindPicker';
 import { pickSession, showHistory } from '../commands/sessionPicker';
 import { checkPrerequisites } from '../commands/setup';
 import { shareScreen } from '../commands/shareScreen';
-import { panelConfigDir, readConfig, voiceConfigDir } from '@antiphon/core/config';
-import type { Conversation } from '@antiphon/core/conversation';
+import { panelConfigDir, readConfig, voiceConfigDir } from '../config';
+import type { Conversation } from '../conversation';
 import { ChangedFiles } from '../editor/changedFiles';
-import type { DiffReview } from '../editor/diffReview';
-import type { EditorShare } from '../editor/editorContext';
+import type { EditorShare } from '../editor/share';
+import { host as app } from '../host';
 import type { TabId } from '@antiphon/shared/hub/messages';
-import { makerOf } from '@antiphon/core/library/chat';
-import type { Places } from '@antiphon/core/library/store';
+import { makerOf } from '../library/chat';
+import type { Places } from '../library/store';
 import type { EffortSetting, MicMode, PermissionSetting } from '@antiphon/shared/types';
-import { errMessage, tilde, workspaceDir } from '@antiphon/core/util';
-import { WorkflowByText } from '@antiphon/core/workflows/byText';
-import { WorkflowHelper } from '@antiphon/core/workflows/helper';
-import { listReady } from '@antiphon/core/workflows/ready';
-import { TeamChoice } from '@antiphon/core/workflows/teamChoice';
+import { errMessage, tilde, workspaceDir } from '../util';
+import { WorkflowByText } from '../workflows/byText';
+import { WorkflowHelper } from '../workflows/helper';
+import { listReady } from '../workflows/ready';
+import { TeamChoice } from '../workflows/teamChoice';
 import type { KeptChat, PanelCommand } from '@antiphon/shared/panel/messages';
-import { ChatTab, VoicePanel, type ChatPage } from './panel';
-import { showConversation } from './showConversation';
+import type { ChatPage, NewPage } from './page';
+import { showConversation, type Log } from './showConversation';
+
+/** Shows the edits that an agent proposes. */
+export interface ProposedEdits extends EditReviewer {
+  /** Brings one back if the user closed it. */
+  show(id: number): Promise<void>;
+}
 
 /** What all chats have in common. */
 export interface ChatHost {
-  extensionUri: vscode.Uri;
   places(): Places;
   signedIn: SignedInAgents;
-  review: DiffReview;
-  share: EditorShare;
-  output: vscode.OutputChannel;
+  review: ProposedEdits;
+  /** Only an app with an editor has it. */
+  share?: EditorShare;
+  output: Log;
   /** The conversation of a chat, before anything is said. */
   create(chat: Chat): Conversation;
   trackPlugin(): boolean;
@@ -55,10 +61,12 @@ export interface ChatHost {
   isOpenElsewhere(session: string, from: Chat): boolean;
   openHub(tab: TabId): void;
   openSettings(): void;
+  /** Opens a conversation in the panel of Claude Code. False if that isn't there. Undefined if this app never has it. */
+  openInClaudeCode?(session: string): PromiseLike<boolean>;
   closed(chat: Chat): void;
 }
 
-/** One conversation with its page: the one in the side bar, or a tab in the editor area. */
+/** One conversation with its page: the one that is always there, or one that the user can close, such as a tab. */
 export class Chat {
   readonly page: ChatPage;
   readonly teams: TeamChoice;
@@ -70,10 +78,9 @@ export class Chat {
 
   constructor(
     private readonly host: ChatHost,
-    /** Where a choice of the team is kept; a tab forgets it. */
-    memory?: { recall(): string | undefined; remember(file: string | undefined): void },
-    /** A tab that VS Code opened again. */
-    kept?: vscode.WebviewPanel,
+    newPage: NewPage,
+    /** Where a choice of the team is kept. Only the chat that is always there has it; the others forget it. */
+    private readonly memory?: { recall(): string | undefined; remember(file: string | undefined): void },
   ) {
     let team: string | undefined;
     const { recall, remember } = memory ?? { recall: () => team, remember: (file) => void (team = file) };
@@ -98,9 +105,8 @@ export class Chat {
       maker: () => makerOf(this.agent),
     });
     this.byText = new WorkflowByText({ places: () => host.places(), helper: this.helper, signedIn: () => host.signedIn.ids });
-    this.changes = new ChangedFiles(host.review);
-    const receive = (cmd: PanelCommand) => this.receive(cmd);
-    this.page = memory ? new VoicePanel(host.extensionUri, receive) : new ChatTab(host.extensionUri, receive, { front: () => host.front(this), closed: () => host.closed(this) }, kept);
+    this.changes = new ChangedFiles();
+    this.page = newPage({ receive: (cmd) => this.receive(cmd), front: () => host.front(this), closed: () => host.closed(this) });
   }
 
   /** If anything was done with it yet. */
@@ -112,9 +118,9 @@ export class Chat {
     return this.c?.agent ?? agents[readConfig().agent];
   }
 
-  /** Only a tab has one. */
+  /** The chat that is always there has none. */
   get title(): string | undefined {
-    return this.page instanceof ChatTab ? this.page.title : undefined;
+    return this.page.title;
   }
 
   get conversation(): Conversation {
@@ -122,7 +128,7 @@ export class Chat {
     const { host, page } = this;
     const c = host.create(this);
     this.c = c;
-    c.editorContext = () => host.share.current;
+    c.editorContext = () => host.share?.current;
     c.team = () => this.teams.current;
     c.findTeam = (name) => this.teams.find(name);
     c.workflowTools = this.helper;
@@ -199,7 +205,7 @@ export class Chat {
     if (!(await checkPrerequisites())) return;
     const c = this.conversation;
     // First start in this window: choose which conversation to talk in. A tab was opened for a new one.
-    if (!c.hasSession && this.page instanceof VoicePanel && readConfig().sessionOnStart !== 'new') {
+    if (!c.hasSession && this.memory && readConfig().sessionOnStart !== 'new') {
       const choice = await this.pick(readConfig().sessionOnStart === 'latest');
       if (choice === undefined) return; // cancelled
     }
@@ -228,10 +234,10 @@ export class Chat {
     if ((await this.pick(false)) === undefined) return;
     this.page.show();
     // The user may prefer to go on in writing there, without the microphone.
-    if (this.page instanceof VoicePanel && !this.conversation.isActive) await this.start();
+    if (this.memory && !this.conversation.isActive) await this.start();
   }
 
-  /** Lets VS Code remember what this tab shows. */
+  /** Lets the app remember what this tab shows. */
   private keep(): void {
     const { c, title } = this;
     if (!c || title === undefined) return;
@@ -304,27 +310,28 @@ export class Chat {
 
   async openInClaudeCode(): Promise<void> {
     const { c } = this;
+    const open = this.host.openInClaudeCode;
+    if (!open) return;
     if (c && !c.agent.can.claudePanel) {
-      void vscode.window.showInformationMessage(`Claude Code can't open a conversation with ${c.agent.name}.`);
+      void app().tell('info', `Claude Code can't open a conversation with ${c.agent.name}.`);
       return;
     }
     // The panel can only open sessions from its own config folder.
     const mine = voiceConfigDir(readConfig().configDir);
     const theirs = panelConfigDir();
     if (mine !== theirs) {
-      void vscode.window.showWarningMessage(
+      void app().tell(
+        'warning',
         `The Claude Code panel uses ${tilde(theirs)}, but Antiphon uses ${tilde(mine)}, so the panel can't open this conversation. Clear the antiphon.configDir setting to use the same folder as Claude Code.`,
       );
       return;
     }
     const id = await c?.detach();
     if (!id) {
-      void vscode.window.showInformationMessage('There is no voice conversation yet. Say something first.');
+      void app().tell('info', 'There is no voice conversation yet. Say something first.');
       return;
     }
-    const uri = vscode.Uri.parse(`${vscode.env.uriScheme}://anthropic.claude-code/open?session=${encodeURIComponent(id)}`);
-    const ok = await vscode.env.openExternal(uri);
-    if (!ok) void vscode.window.showErrorMessage('Could not open the Claude Code panel. Is the Claude Code extension installed?');
+    if (!(await open(id))) void app().tell('error', 'Could not open the Claude Code panel. Is the Claude Code extension installed?');
     else this.page.post({ type: 'info', text: 'Opened this conversation in the Claude Code panel. Voice is paused; click the microphone to keep talking in it.' });
   }
 
@@ -373,7 +380,7 @@ export class Chat {
       case 'permissionMode':
         return this.attempt("Couldn't change mode", this.conversation.setPermissionMode(cmd.value as PermissionSetting));
       case 'addFile':
-        return this.attempt("Couldn't add the file", addFiles(this.conversation, cmd.from));
+        return this.attempt("Couldn't add the file", addFiles(this.conversation, cmd.from, host.share));
       case 'screenshot':
         return this.screenshot();
       case 'shareScreen':
@@ -383,9 +390,9 @@ export class Chat {
       case 'pasteImage':
         return this.attempt("Couldn't add the image", pasteImage(this.conversation, cmd.mediaType, cmd.data));
       case 'dismissEditor':
-        return host.share.dismiss();
+        return host.share?.dismiss();
       case 'shareEditor':
-        return void vscode.workspace.getConfiguration('antiphon').update('shareEditor', cmd.value, vscode.ConfigurationTarget.Global);
+        return void app().saveSetting('shareEditor', cmd.value);
       case 'removeAttachment':
         return this.conversation.removeAttachment(cmd.id);
       case 'rewind':
@@ -393,7 +400,7 @@ export class Chat {
       case 'openFile':
         return this.attempt("Couldn't open the file", openFile(cmd.path, this.c?.workingDir ?? workspaceDir()));
       case 'copy':
-        return void vscode.env.clipboard.writeText(cmd.text);
+        return app().copy(cmd.text);
       case 'runInBackground':
         return this.attempt("Couldn't move the command to the background", this.conversation.runInBackground(cmd.id));
       case 'stopCommand':

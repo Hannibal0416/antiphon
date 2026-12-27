@@ -1,15 +1,21 @@
-import * as vscode from 'vscode';
 import type { AskView } from '@antiphon/shared/agents/common/asks';
-import type { HistoryLine } from '@antiphon/core/agents/common/agent';
+import type { HistoryLine } from '../agents/common/agent';
 import { explainScreenAccess } from '../commands/shareScreen';
-import type { Conversation } from '@antiphon/core/conversation';
-import type { Attachment } from '@antiphon/core/editor/attachments';
+import type { Conversation } from '../conversation';
+import type { Attachment } from '../editor/attachments';
 import type { EarlierTasks, CacheInfo, ContextInfo, SessionMeta, TaskInfo, ToolCall, ToolOutput, ToolResult, UsageInfo } from '@antiphon/shared/types';
-import { tilde } from '@antiphon/core/util';
+import { host } from '../host';
+import { tilde } from '../util';
 import type { Chat } from './chat';
 
-/** Passes on what happens in a conversation to the panel, the log and the rest of VS Code. */
-export function showConversation(c: Conversation, chat: Chat, output: vscode.OutputChannel, sharing: (label?: string) => void): void {
+/** Where an app writes down what happens, for looking into a problem. */
+export interface Log {
+  append(text: string): void;
+  appendLine(text: string): void;
+}
+
+/** Passes on what happens in a conversation to its page, the log and the app. */
+export function showConversation(c: Conversation, chat: Chat, output: Log, sharing: (label?: string) => void): void {
   const { page: panel, changes } = chat;
   c.on('toolOutput', (o: ToolOutput) => panel.post({ type: 'toolOutput', ...o }));
   c.on('toolResult', (r: ToolResult) => panel.post({ type: 'toolResult', ...r }));
@@ -60,7 +66,7 @@ export function showConversation(c: Conversation, chat: Chat, output: vscode.Out
   c.on('history', (line: HistoryLine) => panel.post({ type: 'history', role: line.role, text: line.text, id: line.id }));
   // Remember choices for next time (also when switched by voice).
   c.on('setting', (key: string, value: string) => {
-    void vscode.workspace.getConfiguration('antiphon').update(key, value, vscode.ConfigurationTarget.Global);
+    void host().saveSetting(key, value);
   });
   c.on('info', (text: string) => {
     output.appendLine(`[info] ${text}`);
@@ -69,7 +75,7 @@ export function showConversation(c: Conversation, chat: Chat, output: vscode.Out
   c.on('error', (text: string) => {
     output.appendLine(`[error] ${text}`);
     panel.post({ type: 'error', text });
-    void vscode.window.showErrorMessage(`Antiphon: ${text}`);
+    void host().tell('error', `Antiphon: ${text}`);
   });
 }
 
@@ -78,5 +84,5 @@ async function askThere(chat: Chat): Promise<void> {
   if (chat.title === undefined) return chat.page.show();
   if (chat.page.visible) return;
   const open = 'Open';
-  if ((await vscode.window.showInformationMessage(`${chat.agent.name} has a question for you in “${chat.title}”.`, open)) === open) chat.page.show();
+  if ((await host().tell('info', `${chat.agent.name} has a question for you in “${chat.title}”.`, open)) === open) chat.page.show();
 }

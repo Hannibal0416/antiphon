@@ -1,9 +1,9 @@
-import * as vscode from 'vscode';
-import type { HubContext } from '@antiphon/core/hub/context';
+import { host } from '../host';
+import type { HubContext } from '../hub/context';
 import type { Handlers } from '@antiphon/shared/hub/messages';
 import type { SchedulesApi } from '@antiphon/shared/schedules/api';
 
-/** The Schedules page. Making and changing them stays in VS Code: the remote chat can only list them and start one now. */
+/** The Schedules page. Making and changing them stays in the app: the remote chat can only list them and start one now. */
 export function schedulesHandlers(ctx: Pick<HubContext, 'schedules' | 'changed'>): Handlers<SchedulesApi> {
   const source = () => {
     const s = ctx.schedules();
@@ -30,7 +30,7 @@ export function schedulesHandlers(ctx: Pick<HubContext, 'schedules' | 'changed'>
     'schedules.delete': ({ id }) => source().scheduler.delete(id),
     'schedules.runNow': async ({ id }) => void (await source().scheduler.runNow(id)),
     async 'schedules.chooseRemote'() {
-      await vscode.commands.executeCommand('antiphon.remoteChat');
+      await host().run('antiphon.remoteChat');
       ctx.changed('schedules');
     },
   };

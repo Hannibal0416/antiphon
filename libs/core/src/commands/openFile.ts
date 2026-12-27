@@ -1,8 +1,9 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import * as vscode from 'vscode';
-import { tilde } from '@antiphon/core/util';
+import { pathToFileURL } from 'node:url';
+import { host } from '../host';
+import { tilde } from '../util';
 
 /** Opens a file Claude mentioned, such as src/panel.ts:42 or src/panel.ts#L42-L50. */
 export async function openFile(target: string, cwd: string): Promise<void> {
@@ -15,14 +16,11 @@ export async function openFile(target: string, cwd: string): Promise<void> {
   const m = /^(.*?)(?:#L?(\d+)(?:-L?\d+)?|:(\d+)(?:[-:]\d+)?)?$/s.exec(name.replace(/^file:\/\//, ''));
   const file = path.resolve(cwd, (m?.[1] ?? name).replace(/^~(?=\/)/, os.homedir()));
   if (!fs.existsSync(file)) {
-    void vscode.window.showInformationMessage(`There is no file ${tilde(file)}.`);
+    void host().tell('info', `There is no file ${tilde(file)}.`);
     return;
   }
-  const uri = vscode.Uri.file(file);
-  if (fs.statSync(file).isDirectory()) return void (await vscode.commands.executeCommand('revealInExplorer', uri));
-  const line = Number(m?.[2] ?? m?.[3] ?? 0);
-  const selection = line ? new vscode.Range(line - 1, 0, line - 1, 0) : undefined;
-  await vscode.commands.executeCommand('vscode.open', uri, { selection, preview: true });
+  if (fs.statSync(file).isDirectory()) return host().showFolder(file);
+  await host().openFile(file, Number(m?.[2] ?? m?.[3] ?? 0) || undefined);
 }
 
 /**
@@ -37,5 +35,5 @@ export async function openInBrowser(target: string, cwd: string): Promise<void> 
   if (inside.startsWith('..') || path.isAbsolute(inside) || !/\.html?$/i.test(real) || !fs.statSync(real).isFile()) {
     throw new Error('only web pages in the open folder can be shown in the browser');
   }
-  await vscode.env.openExternal(vscode.Uri.file(real));
+  await host().openOutside(pathToFileURL(real).href);
 }

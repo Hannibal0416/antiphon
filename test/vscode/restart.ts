@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as vscode from 'vscode';
-import type { Chats } from '../../apps/vscode/src/panel/chats';
+import type { Chats } from '@antiphon/core/panel/chats';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const tabs = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.input instanceof vscode.TabInputWebview);

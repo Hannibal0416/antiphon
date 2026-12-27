@@ -1,14 +1,10 @@
-import * as fs from 'node:fs';
-import * as vscode from 'vscode';
-import type { DiffReview } from './diffReview';
-import { readText } from '@antiphon/core/editor/edits';
+import { host } from '../host';
+import { readText } from './edits';
 
 /** The files that were edited in one conversation. */
 export class ChangedFiles {
   /** Each file as it was before the agent first edited it. Null = it didn't exist. */
   private readonly before = new Map<string, string | null>();
-
-  constructor(private readonly review: Pick<DiffReview, 'keepOriginal'>) {}
 
   /** The agent edited a file; `original` is what it held just before. */
   edited(file: string, original: string | null): number {
@@ -32,16 +28,12 @@ export class ChangedFiles {
   async show(agent = 'Claude'): Promise<void> {
     const files = this.files();
     if (!files.length) {
-      void vscode.window.showInformationMessage(`${agent} has not changed any files with its edit tools in this conversation.`);
+      void host().tell('info', `${agent} has not changed any files with its edit tools in this conversation.`);
       return;
     }
-    const stamp = `changes-${Date.now()}`;
-    const rows = files.map((file) => {
-      const now = vscode.Uri.file(file);
-      const text = this.before.get(file);
-      if (typeof text !== 'string') return [now, undefined, now];
-      return [now, this.review.keepOriginal(file, stamp, text), fs.existsSync(file) ? now : undefined];
-    });
-    await vscode.commands.executeCommand('vscode.changes', `${agent}'s changes in this conversation`, rows);
+    await host().showChanges(
+      `${agent}'s changes in this conversation`,
+      files.map((file) => ({ file, before: this.before.get(file) ?? null })),
+    );
   }
 }

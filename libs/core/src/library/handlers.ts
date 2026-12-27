@@ -1,19 +1,19 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import * as vscode from 'vscode';
 import { HELPER_AGENTS, type AgentId } from '@antiphon/shared/agents/common/abilities';
-import type { HubContext } from '@antiphon/core/hub/context';
+import { host, type Watch } from '../host';
+import type { HubContext } from '../hub/context';
 import type { Handlers } from '@antiphon/shared/hub/messages';
 import type { AgentsApi } from '@antiphon/shared/library/api';
-import { chatRequest, commandRequest, hookRequest } from '@antiphon/core/library/chat';
-import { isLink } from '@antiphon/core/workflows/files';
-import { copyPlaces, listCopies, madeOf, makeCopies, removeCopy, unmake } from '@antiphon/core/library/copies';
-import { editableCommand, listCommands, saveCommand } from '@antiphon/core/library/commands';
-import { addHook, hookPlaces, hooksFile, listHooks, removeHook } from '@antiphon/core/library/hooks';
-import { agentFolders, homeOf, howToWrite } from '@antiphon/core/library/homes';
-import { folders, newDir, newSources, type Kind, type Places } from '@antiphon/core/library/places';
-import { editableSkill, listSkills, saveSkillSettings } from '@antiphon/core/library/skills';
-import { editableAgent, listAgents, readAgentFile, saveAgent } from '@antiphon/core/library/store';
+import { chatRequest, commandRequest, hookRequest } from './chat';
+import { isLink } from '../workflows/files';
+import { copyPlaces, listCopies, madeOf, makeCopies, removeCopy, unmake } from './copies';
+import { editableCommand, listCommands, saveCommand } from './commands';
+import { addHook, hookPlaces, hooksFile, listHooks, removeHook } from './hooks';
+import { agentFolders, homeOf, howToWrite } from './homes';
+import { folders, newDir, newSources, type Kind, type Places } from './places';
+import { editableSkill, listSkills, saveSkillSettings } from './skills';
+import { editableAgent, listAgents, readAgentFile, saveAgent } from './store';
 
 export function agentsHandlers(ctx: HubContext): Handlers<AgentsApi> {
   const places = (): Places => ({ cwd: ctx.cwd(), configDir: ctx.configDir() });
@@ -28,7 +28,7 @@ export function agentsHandlers(ctx: HubContext): Handlers<AgentsApi> {
 
   // Claude or the user may also change the files outside the page.
   let watched = '';
-  let watchers: vscode.Disposable[] = [];
+  let watchers: Watch[] = [];
   let timer: NodeJS.Timeout | undefined;
   const check = () => {
     if (watched && snapshot() !== known) changed();
@@ -51,15 +51,12 @@ export function agentsHandlers(ctx: HubContext): Handlers<AgentsApi> {
         .map((p) => hooksFile(places(), p))
         .map((file) => [path.dirname(file), path.basename(file)]),
     ];
-    watchers = patterns.flatMap(([dir, pattern]) => {
-      const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(dir), pattern));
-      return [w, w.onDidChange(soon), w.onDidCreate(soon), w.onDidDelete(soon)];
-    });
+    watchers = patterns.map(([dir, pattern]) => host().watch(dir, pattern, soon));
   };
   const trash = async (file: string) => {
     // A link is only taken away: what it leads to is kept elsewhere for a reason.
     if (isLink(file)) fs.unlinkSync(file);
-    else await vscode.workspace.fs.delete(vscode.Uri.file(file), { recursive: true, useTrash: true });
+    else await host().trash(file);
   };
   /** Moves an original to the Trash, and takes away what other agents got of it if the user wants that. */
   const drop = async (original: string, file: string, copies?: boolean) => {
@@ -97,9 +94,9 @@ export function agentsHandlers(ctx: HubContext): Handlers<AgentsApi> {
       return { agents: listAgents(places()), projectDir: newDir(places(), 'agents', 'project'), userDir: newDir(places(), 'agents', 'user') };
     },
     'agents.readFile': async () => {
-      const [from] = (await vscode.window.showOpenDialog({ canSelectFiles: true, title: 'Import a sub-agent', openLabel: 'Import', filters: { 'Sub-agent': ['md', 'toml'] } })) ?? [];
+      const [from] = (await host().chooseFiles({ files: true, title: 'Import a sub-agent', openLabel: 'Import', filters: { 'Sub-agent': ['md', 'toml'] } })) ?? [];
       if (!from) return undefined;
-      const read = readAgentFile(from.fsPath);
+      const read = readAgentFile(from);
       const skills = listSkills(places()).map((s) => (s.plugin ? `${s.plugin}:${s.name}` : s.name));
       return { ...read, missing: read.settings.skills.filter((s) => !skills.includes(s)) };
     },

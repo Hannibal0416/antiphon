@@ -2,6 +2,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { host } from '@antiphon/core/host';
 import type { EditorContext } from '@antiphon/core/editor/editorNote';
+import type { EditorShare } from '@antiphon/core/editor/share';
 
 /** What VS Code calls the tabs of chats in the editor area. */
 export const CHAT_TAB = 'antiphon.chat';
@@ -13,11 +14,11 @@ export function selectedLines(s: vscode.Selection): [number, number] {
 }
 
 /** Follows the active editor and reports what would be shared with the next message. */
-export class EditorShare implements vscode.Disposable {
+export class VSCodeEditor implements EditorShare, vscode.Disposable {
   private readonly subs: vscode.Disposable[] = [];
   private dismissed: { file: string; selection: string } | undefined;
   private timer: NodeJS.Timeout | undefined;
-  /** VS Code reports none while a chat in the editor area has the focus. */
+  /** The last one the user was in: VS Code reports none while a chat has the focus. */
   private lastEditor = vscode.window.activeTextEditor;
 
   constructor(private readonly onChange: (c: EditorContext | undefined) => void) {
@@ -52,13 +53,22 @@ export class EditorShare implements vscode.Disposable {
   }
 
   get current(): EditorContext | undefined {
-    if (!EditorShare.enabled) return undefined;
+    if (!VSCodeEditor.enabled) return undefined;
     const c = this.read();
     if (!c || !this.dismissed) return c;
     const key = selectionKey(c);
     if (c.file === this.dismissed.file && (key === '' || key === this.dismissed.selection)) return undefined;
     this.dismissed = undefined;
     return c;
+  }
+
+  async file(): Promise<{ path: string; lines?: [number, number] } | undefined> {
+    const editor = this.lastEditor;
+    if (!editor || editor.document.uri.scheme !== 'file') return undefined;
+    // The agent reads the file from disk, so unsaved changes would be missing.
+    if (editor.document.isDirty) await editor.document.save();
+    const { selection } = editor;
+    return { path: editor.document.uri.fsPath, lines: selection.isEmpty ? undefined : selectedLines(selection) };
   }
 
   dispose(): void {

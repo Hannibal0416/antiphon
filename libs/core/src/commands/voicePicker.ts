@@ -1,8 +1,8 @@
 import { execFile, spawn } from 'node:child_process';
-import * as vscode from 'vscode';
-import { readConfig } from '@antiphon/core/config';
+import { readConfig } from '../config';
+import { host, pickOne, type Choice } from '../host';
 
-interface VoiceItem extends vscode.QuickPickItem {
+interface VoiceItem extends Choice {
   voice: string;
   sample: string;
 }
@@ -18,7 +18,7 @@ async function listVoices(): Promise<VoiceItem[]> {
     items.push({ label: voice.trim(), description: locale, voice: voice.trim(), sample });
   }
   // Put high-quality voices and the user's language first.
-  const lang = vscode.env.language.split('-')[0];
+  const lang = host().language.split('-')[0];
   const score = (v: VoiceItem) => (/(Premium|Enhanced)/.test(v.voice) ? 0 : 2) + (v.description?.startsWith(lang) ? 0 : 1);
   return items.sort((a, b) => score(a) - score(b) || a.label.localeCompare(b.label));
 }
@@ -36,21 +36,15 @@ export async function chooseVoice(changed: () => void): Promise<void> {
     preview = spawn('say', args);
   };
 
-  const qp = vscode.window.createQuickPick<VoiceItem>();
-  qp.title = 'Antiphon: choose a voice (move with arrows to hear a sample)';
-  qp.placeholder = 'Premium and Enhanced voices sound best. Get more in System Settings → Accessibility → Spoken Content.';
-  qp.items = all;
-  qp.activeItems = all.filter((i) => i.voice === current).slice(0, 1);
-  qp.onDidChangeActive(([item]) => item && play(item));
-  const picked = await new Promise<VoiceItem | undefined>((resolve) => {
-    qp.onDidAccept(() => resolve(qp.selectedItems[0]));
-    qp.onDidHide(() => resolve(undefined));
-    qp.show();
+  const picked = await pickOne(all, {
+    title: 'Antiphon: choose a voice (move with arrows to hear a sample)',
+    placeHolder: 'Premium and Enhanced voices sound best. Get more in System Settings → Accessibility → Spoken Content.',
+    active: all.find((i) => i.voice === current),
+    onActive: play,
   });
-  qp.dispose();
   preview?.kill();
   if (!picked) return;
-  await vscode.workspace.getConfiguration('antiphon').update('voice', picked.voice, vscode.ConfigurationTarget.Global);
+  await host().saveSetting('voice', picked.voice);
   changed();
-  void vscode.window.showInformationMessage(`Antiphon will now speak as ${picked.label}.`);
+  void host().tell('info', `Antiphon will now speak as ${picked.label}.`);
 }

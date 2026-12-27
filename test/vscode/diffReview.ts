@@ -1,9 +1,11 @@
-import { ChangedFiles } from '../../apps/vscode/src/editor/changedFiles';
+import { ChangedFiles } from '@antiphon/core/editor/changedFiles';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { DiffReview } from '../../apps/vscode/src/editor/diffReview';
-import { antiphon, sleep, workspace, type Check } from '.';
+import { setHost } from '@antiphon/core/host';
+import { vscodeHost } from '../../apps/vscode/src/vscodeHost';
+import { antiphon, noSecrets, sleep, workspace, type Check } from '.';
 
 const allTabs = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs);
 const diffs = () => allTabs().filter((t) => t.input instanceof vscode.TabInputTextDiff);
@@ -51,7 +53,8 @@ export async function diffReviewTests(check: Check): Promise<void> {
   review.finish(4);
   await sleep(500);
 
-  const changes = new ChangedFiles(review);
+  setHost(vscodeHost(noSecrets, () => review));
+  const changes = new ChangedFiles();
   check(changes.edited(file, fs.readFileSync(file, 'utf8')) === 0, 'changes: none yet');
   fs.writeFileSync(file, input.content);
   check(changes.edited(file, 'later') === 1, 'changes: a file counts once');

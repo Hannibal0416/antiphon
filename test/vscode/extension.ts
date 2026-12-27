@@ -1,14 +1,14 @@
 import { CHAT_TAB } from '../../apps/vscode/src/editor/editorContext';
-import type { Chats } from '../../apps/vscode/src/panel/chats';
+import type { Chats } from '@antiphon/core/panel/chats';
 import { ROWS } from '../../apps/vscode/src/panel/sideMenu';
 import * as vscode from 'vscode';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { runInTerminal } from '../../apps/vscode/src/accounts/terminal';
-import { agentsHandlers } from '../../apps/vscode/src/library/handlers';
+import { agentsHandlers } from '@antiphon/core/library/handlers';
 import type { Hub } from '../../apps/vscode/src/hub/hub';
 import type { HubContext } from '@antiphon/core/hub/context';
-import { preferencesHandlers } from '../../apps/vscode/src/preferences/handlers';
+import { preferencesHandlers } from '@antiphon/core/preferences/handlers';
 import { antiphon, sleep, workspace, type Check } from '.';
 
 export async function extensionTests(check: Check): Promise<void> {

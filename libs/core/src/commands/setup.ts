@@ -1,8 +1,8 @@
 import { execFile, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import * as vscode from 'vscode';
-import { readConfig, toolEnv } from '@antiphon/core/config';
+import { readConfig, toolEnv } from '../config';
+import { host } from '../host';
 
 const MODEL_URL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin';
 
@@ -19,11 +19,11 @@ export async function checkPrerequisites(): Promise<boolean> {
   // A mistyped folder would otherwise be created empty and look like a signed-out account.
   const { configDir } = readConfig();
   if (configDir && !fs.existsSync(configDir)) {
-    void vscode.window.showErrorMessage(`Antiphon: the folder in antiphon.configDir doesn't exist: ${configDir}`);
+    void host().tell('error', `Antiphon: the folder in antiphon.configDir doesn't exist: ${configDir}`);
     return false;
   }
   if (process.platform !== 'darwin') {
-    void vscode.window.showErrorMessage('Antiphon currently supports macOS only (it uses `say` for speech).');
+    void host().tell('error', 'Antiphon currently supports macOS only (it uses `say` for speech).');
     return false;
   }
   const missing: string[] = [];
@@ -31,45 +31,42 @@ export async function checkPrerequisites(): Promise<boolean> {
   if (!(await hasCommand('whisper-cli', ['--help']))) missing.push('whisper-cpp');
   if (missing.length) {
     const cmd = `brew install ${missing.join(' ')}`;
-    const pick = await vscode.window.showErrorMessage(`Antiphon needs ${missing.join(' and ')}. Install with: ${cmd}`, 'Run in Terminal');
-    if (pick) {
-      const term = vscode.window.createTerminal('Antiphon setup');
-      term.show();
-      term.sendText(cmd);
-    }
+    const pick = await host().tell('error', `Antiphon needs ${missing.join(' and ')}. Install with: ${cmd}`, 'Run in Terminal');
+    if (pick) host().typeInTerminal('Antiphon setup', cmd);
     return false;
   }
 
   const model = readConfig().whisperModel;
   if (!fs.existsSync(model)) {
-    const pick = await vscode.window.showWarningMessage(`The Whisper speech model isn't downloaded yet (${model}, about 142 MB).`, 'Download');
+    const pick = await host().tell('warning', `The Whisper speech model isn't downloaded yet (${model}, about 142 MB).`, 'Download');
     if (pick !== 'Download') return false;
     return downloadModel(model);
   }
   return true;
 }
 
-function downloadModel(dest: string): Thenable<boolean> {
+function downloadModel(dest: string): PromiseLike<boolean> {
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   const tmp = `${dest}.part`;
-  return vscode.window.withProgress(
-    { location: vscode.ProgressLocation.Notification, title: 'Downloading Whisper model…', cancellable: true },
-    (_progress, token) =>
+  return host().progress(
+    'Downloading Whisper model…',
+    (stop) =>
       new Promise<boolean>((resolve) => {
         const curl = spawn('curl', ['-fsSL', '-o', tmp, MODEL_URL], { env: toolEnv() });
-        token.onCancellationRequested(() => curl.kill());
+        stop.addEventListener('abort', () => curl.kill());
         curl.on('close', (code) => {
           if (code === 0) {
             fs.renameSync(tmp, dest);
             resolve(true);
           } else {
             fs.rmSync(tmp, { force: true });
-            if (!token.isCancellationRequested) {
-              void vscode.window.showErrorMessage(`Model download failed (curl exit ${code}).`);
+            if (!stop.aborted) {
+              void host().tell('error', `Model download failed (curl exit ${code}).`);
             }
             resolve(false);
           }
         });
       }),
+    { canStop: true },
   );
 }

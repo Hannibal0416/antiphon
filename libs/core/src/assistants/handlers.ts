@@ -1,12 +1,12 @@
 import * as path from 'node:path';
-import * as vscode from 'vscode';
-import type { HubContext } from '@antiphon/core/hub/context';
+import { host } from '../host';
+import type { HubContext } from '../hub/context';
 import type { Handlers } from '@antiphon/shared/hub/messages';
 import type { AssistantsApi, PackedAssistant } from '@antiphon/shared/assistants/api';
-import { keepNotes } from '@antiphon/core/assistants/ask';
-import { exportAssistant, filesThere, readAssistant } from '@antiphon/core/assistants/package';
-import { listReady, readReady } from '@antiphon/core/assistants/ready';
-import { AssistantStore } from '@antiphon/core/assistants/store';
+import { keepNotes } from './ask';
+import { exportAssistant, filesThere, readAssistant } from './package';
+import { listReady, readReady } from './ready';
+import { AssistantStore } from './store';
 
 export function assistantsHandlers(ctx: HubContext): Handlers<AssistantsApi> {
   const store = () => new AssistantStore(ctx.cwd());
@@ -25,7 +25,7 @@ export function assistantsHandlers(ctx: HubContext): Handlers<AssistantsApi> {
       changed();
     },
     'assistants.delete': async ({ name }) => {
-      await vscode.workspace.fs.delete(vscode.Uri.file(store().folder(name)), { recursive: true, useTrash: true });
+      await host().trash(store().folder(name));
       changed();
     },
     'assistants.export': async ({ name }) => {
@@ -34,31 +34,29 @@ export function assistantsHandlers(ctx: HubContext): Handlers<AssistantsApi> {
       if (a.memory) {
         const [without, along] = ['Without Memory', 'With Memory'];
         const detail = 'Its notes can name people and say things about your project. Whoever gets the folder can read them.';
-        const pick = await vscode.window.showInformationMessage(`Export the memory of ${name} too?`, { modal: true, detail }, without, along);
+        const pick = await host().ask('info', { text: `Export the memory of ${name} too?`, detail }, without, along);
         if (!pick) return false;
         memory = pick === along;
       }
-      const [to] = (await vscode.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, title: `Export ${name}`, openLabel: 'Export here' })) ?? [];
+      const [to] = (await host().chooseFiles({ folders: true, title: `Export ${name}`, openLabel: 'Export here' })) ?? [];
       if (!to) return false;
-      const dir = path.join(to.fsPath, name);
+      const dir = path.join(to, name);
       const there = filesThere(dir, memory);
-      if (
-        there.length &&
-        (await vscode.window.showWarningMessage(`Replace the assistant in ${dir}?`, { modal: true, detail: `These files are replaced: ${there.join(', ')}` }, 'Replace')) !== 'Replace'
-      )
-        return false;
+      if (there.length && (await host().ask('warning', { text: `Replace the assistant in ${dir}?`, detail: `These files are replaced: ${there.join(', ')}` }, 'Replace')) !== 'Replace') return false;
       exportAssistant(dir, a, memory);
       const show = 'Show in Finder';
-      void vscode.window.showInformationMessage(`Exported to ${dir}${a.memory && !memory ? ', without its memory' : ''}.`, show).then((pick) => {
-        if (pick) void vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(path.join(dir, 'assistant.md')));
-      });
+      void host()
+        .tell('info', `Exported to ${dir}${a.memory && !memory ? ', without its memory' : ''}.`, show)
+        .then((pick) => {
+          if (pick) void host().showInFinder(path.join(dir, 'assistant.md'));
+        });
       return true;
     },
     'assistants.readPackage': async () => {
-      const [from] = (await vscode.window.showOpenDialog({ canSelectFiles: true, canSelectFolders: true, title: 'Import an assistant', openLabel: 'Import', filters: { Assistant: ['md'] } })) ?? [];
+      const [from] = (await host().chooseFiles({ files: true, folders: true, title: 'Import an assistant', openLabel: 'Import', filters: { Assistant: ['md'] } })) ?? [];
       if (!from) return undefined;
       return (read = readAssistant(
-        from.fsPath,
+        from,
         store()
           .list()
           .map((a) => a.name),

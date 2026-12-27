@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { addFiles, followEditor, removeImages } from './commands/addFiles';
-import { chooseModel } from './commands/modelPicker';
-import { chooseVoice } from './commands/voicePicker';
+import { addFiles, removeImages } from '@antiphon/core/commands/addFiles';
+import { chooseModel } from '@antiphon/core/commands/modelPicker';
+import { chooseVoice } from '@antiphon/core/commands/voicePicker';
 import { readBackground, readConfig, voiceConfigDir, agentIsChosen, setUsualAgent } from '@antiphon/core/config';
 import { loadKey } from '@antiphon/core/agents/claude/apiKey';
 import { SignedInAgents } from '@antiphon/core/accounts/signedIn';
@@ -19,7 +19,7 @@ import type { ChatAssistants } from '@antiphon/core/assistants/inChat';
 import { statusOf } from '@antiphon/shared/runs/status';
 import { AssistantStore } from '@antiphon/core/assistants/store';
 import { DiffReview } from './editor/diffReview';
-import { EditorShare } from './editor/editorContext';
+import { CHAT_TAB, VSCodeEditor } from './editor/editorContext';
 import type { HubContext } from '@antiphon/core/hub/context';
 import { host, setHost } from '@antiphon/core/host';
 import { Hub } from './hub/hub';
@@ -38,14 +38,15 @@ import { SlackSignIn } from '@antiphon/core/messengers/slackSignIn';
 import { TelegramSignIn } from '@antiphon/core/messengers/telegramSignIn';
 import { InboxStore } from '@antiphon/core/inbox/store';
 import { clips } from '@antiphon/core/voice/clips';
-import { WatchStatus } from './inbox/watch';
+import { WatchStatus } from '@antiphon/core/inbox/watch';
 import type { AskPlace } from '@antiphon/shared/workflows/api';
 import { placeFor } from '@antiphon/core/workflows/askPlaces';
 import { listWorkflows } from '@antiphon/core/workflows/store';
 import { vscodeHost } from './vscodeHost';
 import { takeOver } from './oldName';
-import type { Chat } from './panel/chat';
-import { Chats } from './panel/chats';
+import type { Chat } from '@antiphon/core/panel/chat';
+import { Chats } from '@antiphon/core/panel/chats';
+import { ChatTab, VoicePanel } from './panel/panel';
 import type { PanelEvent } from '@antiphon/shared/panel/messages';
 import { sideMenu } from './panel/sideMenu';
 import type { VoiceState } from '@antiphon/shared/types';
@@ -69,14 +70,14 @@ import { BotOwners } from '@antiphon/core/live/lease';
 import type { LiveRun } from '@antiphon/core/live/registry';
 import type { DeskChat } from '@antiphon/core/remote/desk';
 import { windowPicture } from '@antiphon/core/screen/windowPicture';
-import { chooseRemoteChat } from './remote/choose';
+import { chooseRemoteChat } from '@antiphon/core/remote/choose';
 import { CloseNotifier, runningHere, runningStatus, shutDown } from '@antiphon/core/runs/closing';
-import { chooseMainChat, offerMainChat } from './workflows/chooseMain';
+import { chooseMainChat, offerMainChat } from '@antiphon/core/workflows/chooseMain';
 import { needsMainFor } from '@antiphon/core/workflows/mainChat';
 import { agentNamed, chatForHandover, chatForResume, inRunChat, diffOf, handoverNote } from '@antiphon/core/runs/handover';
 import { labelOf } from '@antiphon/shared/runs/status';
 import { Scheduler } from '@antiphon/core/schedules/scheduler';
-import { TRACK_PLUGIN } from './workflows/handlers';
+import { TRACK_PLUGIN } from '@antiphon/core/workflows/handlers';
 
 const STATUS: Record<VoiceState, { icon: string; text: string }> = {
   off: { icon: '$(mic)', text: 'Antiphon' },
@@ -97,7 +98,7 @@ let leaving: (() => void) | undefined;
 
 /** What it returns is only for the tests: VS Code allows one diff view of this kind. */
 export async function activate(context: vscode.ExtensionContext): Promise<{ review: DiffReview; chats: Chats; hub: Hub }> {
-  setHost(vscodeHost(context.secrets));
+  setHost(vscodeHost(context.secrets, () => review));
   const output = vscode.window.createOutputChannel('Antiphon');
   await takeOver(context, (text) => output.appendLine(text));
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
@@ -135,11 +136,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   });
   const agentsEvent = (): PanelEvent => ({ type: 'agents', items: signedIn.ids.map((id) => ({ id, name: agents[id].name })) });
   const review = new DiffReview();
-  const share = new EditorShare((c) => {
+  const share = new VSCodeEditor((c) => {
     const lines = c?.selection ? `, lines ${c.selection.from}-${c.selection.to}` : '';
     all.post({
       type: 'editor',
-      enabled: EditorShare.enabled,
+      enabled: VSCodeEditor.enabled,
       item: c && { label: c.label, title: tilde(c.file) + lines, selection: !!c.selection },
     });
   });
@@ -152,9 +153,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     all.setupChanged();
     showTeams();
   };
+  let side: VoicePanel;
   const all = (chats = new Chats(
     {
-      extensionUri: context.extensionUri,
       places: setupPlaces,
       signedIn,
       review,
@@ -203,6 +204,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
       },
       openHub: (tab) => hub.open(tab),
       openSettings: () => void vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${context.extension.id}`),
+      openInClaudeCode: (session) => vscode.env.openExternal(vscode.Uri.parse(`${vscode.env.uriScheme}://anthropic.claude-code/open?session=${encodeURIComponent(session)}`)),
+    },
+    {
+      side: (on) => (side = new VoicePanel(context.extensionUri, on)),
+      tab: (on) => new ChatTab(context.extensionUri, on),
     },
     { recall: () => context.workspaceState.get('team'), remember: (file) => void context.workspaceState.update('team', file) },
   ));
@@ -415,7 +421,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
       })
     : undefined;
   const inbox = openFolder ? makeInbox(openFolder) : undefined;
-  const watching = new WatchStatus(inbox, (page) => hub.open(page));
+  const watchStatus = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 99);
+  watchStatus.command = 'antiphon.watching';
+  const watching = new WatchStatus(
+    {
+      show: ({ text, icon, tooltip }) => {
+        watchStatus.text = icon ? `$(${icon}) ${text}` : text;
+        watchStatus.tooltip = tooltip;
+        watchStatus.show();
+      },
+      hide: () => watchStatus.hide(),
+    },
+    inbox,
+    (page) => hub.open(page),
+  );
   watching.refresh();
   const tick = () => {
     watching.refresh();
@@ -741,13 +760,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   share.refresh();
   context.subscriptions.push(
     all,
-    all.register(),
-    all.restoreTabs(),
+    side!.register(),
+    // The tabs that were there when VS Code was closed, each when the user looks at it.
+    vscode.window.registerWebviewPanelSerializer(CHAT_TAB, {
+      deserializeWebviewPanel: async (panel, state) => all.reopen((on) => new ChatTab(context.extensionUri, on, panel), state),
+    }),
     sideMenu(() => hub.reveal()),
     share,
     review,
     hub,
-    watching,
+    watchStatus,
     runs.watch(runsChanged),
     { dispose: () => clearInterval(ticking) },
     { dispose: () => background?.dispose() },
@@ -849,7 +871,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   }
 
   context.subscriptions.push(
-    followEditor(),
     vscode.commands.registerCommand('antiphon.newChat', () => void all.newTab()),
     vscode.commands.registerCommand('antiphon.microphone', () => (all.talking ?? all.current).microphone()),
     vscode.commands.registerCommand('antiphon.screenshot', () => {

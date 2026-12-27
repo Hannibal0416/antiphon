@@ -1,13 +1,12 @@
-import * as vscode from 'vscode';
-import type { HubContext } from '@antiphon/core/hub/context';
+import type { HubContext } from '../hub/context';
 import type { Handlers } from '@antiphon/shared/hub/messages';
-import { host } from '@antiphon/core/host';
+import { host, type Watch } from '../host';
 import type { BoardApi } from '@antiphon/shared/board/api';
-import { boards } from '@antiphon/core/board/boards';
-import { runGh, runGit } from '@antiphon/core/board/gh';
+import { boards } from './boards';
+import { runGh, runGit } from './gh';
 
 export function boardHandlers(ctx: HubContext): Handlers<BoardApi> {
-  let watcher: vscode.FileSystemWatcher | undefined;
+  let watcher: Watch | undefined;
   let watched: string | undefined;
   return boards({
     // ctx.cwd() falls back to the home folder, which is no place for a board.
@@ -18,13 +17,9 @@ export function boardHandlers(ctx: HubContext): Handlers<BoardApi> {
       if (watched === board.file) return;
       watcher?.dispose();
       watched = board.file;
-      watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(ctx.cwd()), board.name));
-      const changed = () => {
+      watcher = host().watch(ctx.cwd(), board.name, () => {
         if (board.changed()) ctx.changed('board');
-      };
-      watcher.onDidChange(changed);
-      watcher.onDidCreate(changed);
-      watcher.onDidDelete(changed);
+      });
     },
     remember: ctx.remember,
     recall: ctx.recall,

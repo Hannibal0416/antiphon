@@ -1,19 +1,19 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import * as vscode from 'vscode';
-import { newDir } from '@antiphon/core/library/places';
-import { installedPlugins } from '@antiphon/core/agents/claude/plugins';
-import type { HubContext } from '@antiphon/core/hub/context';
+import { newDir } from '../library/places';
+import { installedPlugins } from '../agents/claude/plugins';
+import { host } from '../host';
+import type { HubContext } from '../hub/context';
 import type { Handlers } from '@antiphon/shared/hub/messages';
 import type { Draft, WorkflowsApi } from '@antiphon/shared/workflows/api';
-import { allPlaces, ASK_PROJECT, cleanChoice, cleanPlace, keepPlace, projectPlace } from '@antiphon/core/workflows/askPlaces';
-import { connectedOf } from '@antiphon/core/messengers/handlers';
-import { workflowRequest } from '@antiphon/core/workflows/helper';
-import { importPackage, packWorkflow, readPackage, viewPackage, writePackage, type Package } from '@antiphon/core/workflows/package';
-import { listReady, readReady } from '@antiphon/core/workflows/ready';
-import { listWorkflows, ownWorkflow, saveWorkflow } from '@antiphon/core/workflows/store';
-import { readTeam, setTeamValue } from '@antiphon/core/workflows/team';
+import { allPlaces, ASK_PROJECT, cleanChoice, cleanPlace, keepPlace, projectPlace } from './askPlaces';
+import { connectedOf } from '../messengers/handlers';
+import { workflowRequest } from './helper';
+import { importPackage, packWorkflow, readPackage, viewPackage, writePackage, type Package } from './package';
+import { listReady, readReady } from './ready';
+import { listWorkflows, ownWorkflow, saveWorkflow } from './store';
+import { readTeam, setTeamValue } from './team';
 import { SCOPES, TEAM_PLUGIN } from '@antiphon/shared/workflows/teamKeys';
 
 const DRAFTS = 'workflows.drafts';
@@ -54,28 +54,26 @@ export function workflowsHandlers(ctx: HubContext, home = os.homedir()): Handler
     },
     'workflows.export': async ({ file }) => {
       const w = ownWorkflow(places(), file);
-      const [to] = (await vscode.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, title: `Export ${w.name}`, openLabel: 'Export here' })) ?? [];
+      const [to] = (await host().chooseFiles({ folders: true, title: `Export ${w.name}`, openLabel: 'Export here' })) ?? [];
       if (!to) return false;
-      const dir = path.join(to.fsPath, w.name);
+      const dir = path.join(to, w.name);
       const { files, dropped, needs } = packWorkflow(places(), w);
       const there = [...files.keys()].filter((f) => fs.existsSync(path.join(dir, f)));
-      if (
-        there.length &&
-        (await vscode.window.showWarningMessage(`Replace the workflow in ${dir}?`, { modal: true, detail: `These files are replaced: ${there.join(', ')}` }, 'Replace')) !== 'Replace'
-      )
-        return false;
+      if (there.length && (await host().ask('warning', { text: `Replace the workflow in ${dir}?`, detail: `These files are replaced: ${there.join(', ')}` }, 'Replace')) !== 'Replace') return false;
       writePackage(dir, files);
       const notes = [dropped.length && `Left out, as they can run commands or hold keys: ${dropped.join(', ')}.`, needs.length && `Not included: ${needs.join(', ')}.`].filter(Boolean);
       const show = 'Show in Finder';
-      void vscode.window.showInformationMessage([`Exported to ${dir}.`, ...notes].join(' '), show).then((pick) => {
-        if (pick) void vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(path.join(dir, 'workflow.yml')));
-      });
+      void host()
+        .tell('info', [`Exported to ${dir}.`, ...notes].join(' '), show)
+        .then((pick) => {
+          if (pick) void host().showInFinder(path.join(dir, 'workflow.yml'));
+        });
       return true;
     },
     'workflows.readPackage': async () => {
-      const [from] = (await vscode.window.showOpenDialog({ canSelectFiles: true, canSelectFolders: true, title: 'Import a workflow', openLabel: 'Import', filters: { Workflow: ['yml'] } })) ?? [];
+      const [from] = (await host().chooseFiles({ files: true, folders: true, title: 'Import a workflow', openLabel: 'Import', filters: { Workflow: ['yml'] } })) ?? [];
       if (!from) return undefined;
-      read = readPackage(from.fsPath);
+      read = readPackage(from);
       return viewPackage(places(), read);
     },
     'workflows.ready': () => listReady(),
@@ -100,7 +98,7 @@ export function workflowsHandlers(ctx: HubContext, home = os.homedir()): Handler
     },
     'workflows.delete': async ({ file }) => {
       const found = ownWorkflow(places(), file);
-      await vscode.workspace.fs.delete(vscode.Uri.file(found.file), { useTrash: true });
+      await host().trash(found.file);
       keepPlace(ctx, found.name, undefined);
       changed();
       return true;

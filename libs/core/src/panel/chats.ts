@@ -1,21 +1,30 @@
-import * as vscode from 'vscode';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
-import { CHAT_TAB } from '../editor/editorContext';
+import { host as app } from '../host';
 import { Chat, type ChatHost } from './chat';
 import type { PanelEvent } from '@antiphon/shared/panel/messages';
-import { ChatTab, VoicePanel } from './panel';
+import type { NewPage } from './page';
 
 type SharedHost = Omit<ChatHost, 'front' | 'silenceOthers' | 'newTab' | 'goTo' | 'isOpenElsewhere' | 'closed'>;
 
-/** The chat in the side bar, and those in the editor area. */
-export class Chats implements vscode.Disposable {
+/** How an app shows chats: the one that is always there, and those the user opens and closes. */
+export interface Pages {
+  side: NewPage;
+  tab: NewPage;
+}
+
+/** The chats of a window. In VS Code, that is the one in the side bar, and those in the editor area. */
+export class Chats {
   /** The one in the side bar comes first. */
   private list: Chat[] = [];
   private last: Chat;
   private readonly host: ChatHost;
   private ending = false;
 
-  constructor(host: SharedHost, memory: { recall(): string | undefined; remember(file: string | undefined): void }) {
+  constructor(
+    host: SharedHost,
+    private readonly pages: Pages,
+    memory: { recall(): string | undefined; remember(file: string | undefined): void },
+  ) {
     this.host = {
       ...host,
       front: (chat) => {
@@ -35,7 +44,7 @@ export class Chats implements vscode.Disposable {
       },
       closed: (chat) => this.closed(chat),
     };
-    this.last = this.side = new Chat(this.host, memory);
+    this.last = this.side = new Chat(this.host, pages.side, memory);
     this.list.push(this.side);
   }
 
@@ -55,12 +64,8 @@ export class Chats implements vscode.Disposable {
     return this.list.find((c) => c.opened?.isActive);
   }
 
-  register(): vscode.Disposable {
-    return (this.side.page as VoicePanel).register();
-  }
-
   newTab(): Chat {
-    const chat = new Chat(this.host);
+    const chat = new Chat(this.host, this.pages.tab);
     this.list.push(chat);
     this.host.front(chat);
     return chat;
@@ -68,18 +73,14 @@ export class Chats implements vscode.Disposable {
 
   /** Closes a tab that was opened for something that failed. */
   closeTab(chat: Chat): void {
-    if (chat.page instanceof ChatTab) chat.page.close();
+    chat.page.close();
   }
 
-  /** Opens the tabs again that were there when VS Code was closed, each when the user looks at it. */
-  restoreTabs(): vscode.Disposable {
-    return vscode.window.registerWebviewPanelSerializer(CHAT_TAB, {
-      deserializeWebviewPanel: async (panel, state) => {
-        const chat = new Chat(this.host, undefined, panel);
-        this.list.push(chat);
-        chat.attempt("Couldn't open the conversation again", chat.restore(state));
-      },
-    });
+  /** A tab that was there when the app was closed, with what it was given to remember. */
+  reopen(page: NewPage, state: unknown): void {
+    const chat = new Chat(this.host, page);
+    this.list.push(chat);
+    chat.attempt("Couldn't open the conversation again", chat.restore(state));
   }
 
   post(event: PanelEvent): void {
@@ -115,7 +116,7 @@ export class Chats implements vscode.Disposable {
   /** VS Code can't ask before it closes a tab. */
   private async offerAgain({ agent, session, cwd }: { agent: { id: string; name: string }; session: string; cwd: string }): Promise<void> {
     const again = 'Open Again';
-    if ((await vscode.window.showWarningMessage(`${agent.name} was still working in the chat you closed, and stopped. The conversation is kept.`, again)) !== again) return;
+    if ((await app().tell('warning', `${agent.name} was still working in the chat you closed, and stopped. The conversation is kept.`, again)) !== again) return;
     const open = this.withSession(session);
     if (open) return open.page.show();
     const chat = this.newTab();
@@ -127,7 +128,7 @@ export class Chats implements vscode.Disposable {
     this.ending = true;
     for (const c of this.list) {
       c.dispose();
-      if (c.page instanceof ChatTab) c.page.close();
+      c.page.close();
     }
   }
 }

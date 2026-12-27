@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import * as vscode from 'vscode';
-import type { Conversation } from '@antiphon/core/conversation';
+import type { Conversation } from '../conversation';
+import { host } from '../host';
 
 /** File contents at one moment; null = no such file. */
 export type Snapshot = Map<string, Buffer | null>;
@@ -49,7 +49,8 @@ const names = (files: string[], cwd: string) => {
 export async function rewindCode(c: Conversation, messageId: string, changed: () => void): Promise<boolean> {
   const preview = await c.rewindFiles(messageId, true);
   if (!preview.canRewind) {
-    void vscode.window.showInformationMessage(
+    void host().tell(
+      'info',
       `There is no saved state of your files for that message, so the code can't be rewound to it. ${c.agent.leads.claudeTools ? '' : 'It is only kept for messages that were sent from Antiphon, for a month.'}`.trim(),
     );
     return false;
@@ -57,14 +58,14 @@ export async function rewindCode(c: Conversation, messageId: string, changed: ()
   const files = preview.filesChanged ?? [];
   const left = (n = 0) => (n ? ` ${n} could not be restored and ${n === 1 ? 'stays as it is' : 'stay as they are'}.` : '');
   if (!files.length) {
-    void vscode.window.showInformationMessage(preview.skippedLinks ? `Nothing was rewound.${left(preview.skippedLinks)}` : 'Your files are already as they were before that message.');
+    void host().tell('info', preview.skippedLinks ? `Nothing was rewound.${left(preview.skippedLinks)}` : 'Your files are already as they were before that message.');
     return true;
   }
   const go = 'Rewind code';
-  const answer = await vscode.window.showWarningMessage(
-    `Put ${files.length === 1 ? 'this file' : `these ${files.length} files`} back to how ${files.length === 1 ? 'it was' : 'they were'} before that message?`,
+  const answer = await host().ask(
+    'warning',
     {
-      modal: true,
+      text: `Put ${files.length === 1 ? 'this file' : `these ${files.length} files`} back to how ${files.length === 1 ? 'it was' : 'they were'} before that message?`,
       detail: `${names(files, c.workingDir)}\n\nYour own changes to them since then are undone too. Files changed only by commands stay as they are.${left(preview.skippedLinks)}`,
     },
     go,
@@ -73,7 +74,7 @@ export async function rewindCode(c: Conversation, messageId: string, changed: ()
   if (c.busy) throw new Error(`${c.agent.name} started working again. Try again when it has finished.`);
 
   // Unsaved changes become part of what Undo brings back.
-  for (const d of vscode.workspace.textDocuments) if (d.isDirty && files.includes(d.uri.fsPath)) await d.save();
+  await host().saveOpen(files);
   const before = snapshot(files);
   const result = await c.rewindFiles(messageId, false);
   if (!result.canRewind) throw new Error(result.error ?? 'The files could not be rewound.');
@@ -81,16 +82,16 @@ export async function rewindCode(c: Conversation, messageId: string, changed: ()
   c.filesRewound(files);
   changed();
 
-  void vscode.window
-    .showInformationMessage(`Code rewound (${files.length} ${files.length === 1 ? 'file' : 'files'}).${left(result.skippedLinks)}`, 'Undo')
+  void host()
+    .tell('info', `Code rewound (${files.length} ${files.length === 1 ? 'file' : 'files'}).${left(result.skippedLinks)}`, 'Undo')
     .then((pick) => {
       if (pick !== 'Undo') return;
       const others = restore(before, after);
       c.rewindUndone(files);
       changed();
-      if (others.length) void vscode.window.showWarningMessage(`Not restored, because they changed after the rewind: ${others.join(', ')}`);
-      else void vscode.window.showInformationMessage('Your files are back to how they were before the rewind.');
+      if (others.length) void host().tell('warning', `Not restored, because they changed after the rewind: ${others.join(', ')}`);
+      else void host().tell('info', 'Your files are back to how they were before the rewind.');
     })
-    .then(undefined, (err: unknown) => vscode.window.showErrorMessage(`Couldn't undo the rewind: ${err instanceof Error ? err.message : err}`));
+    .then(undefined, (err: unknown) => host().tell('error', `Couldn't undo the rewind: ${err instanceof Error ? err.message : err}`));
   return true;
 }

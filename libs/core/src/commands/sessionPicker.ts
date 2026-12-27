@@ -1,26 +1,18 @@
 import * as path from 'node:path';
-import * as vscode from 'vscode';
-import { testFolder } from '@antiphon/core/accounts/tryAgent';
-import type { SavedConversation } from '@antiphon/core/agents/common/agent';
-import { readConfig, voiceConfigDir } from '@antiphon/core/config';
-import type { Conversation } from '@antiphon/core/conversation';
-import { errMessage, tilde, timeAgo, workspaceDir } from '@antiphon/core/util';
+import { testFolder } from '../accounts/tryAgent';
+import type { SavedConversation } from '../agents/common/agent';
+import { readConfig, voiceConfigDir } from '../config';
+import type { Conversation } from '../conversation';
+import { host, type Choice, type ListButton } from '../host';
+import { errMessage, tilde, timeAgo, workspaceDir } from '../util';
 
 type SessionAction = 'rename' | 'archive' | 'unarchive' | 'delete';
 
-interface SessionItem extends vscode.QuickPickItem {
+interface SessionItem extends Choice {
   session?: SavedConversation; // undefined = new conversation
 }
 
-interface SessionButton extends vscode.QuickInputButton {
-  action: SessionAction;
-}
-
-const sessionButton = (icon: string, tooltip: string, action: SessionAction): SessionButton => ({
-  iconPath: new vscode.ThemeIcon(icon),
-  tooltip,
-  action,
-});
+const sessionButton = (icon: string, tooltip: string, id: SessionAction): ListButton => ({ id, icon, tooltip });
 
 /** Two chats must not write to the same conversation. */
 export interface OtherChats {
@@ -48,7 +40,7 @@ export async function pickSession(c: Conversation, autoPickLatest: boolean, else
       const localIds = new Set(local.map((s) => s.id));
       others = (await c.saved.list(undefined, { archived, limit: 40 })).filter((s) => !localIds.has(s.id) && s.folder !== testFolder());
     } catch (err) {
-      void vscode.window.showWarningMessage(`Couldn't read your ${c.agent.name} conversations: ${errMessage(err)}`);
+      void host().tell('warning', `Couldn't read your ${c.agent.name} conversations: ${errMessage(err)}`);
     }
     const latest = autoPickLatest && local.find((s) => !elsewhere?.has(s.id));
     if (latest) {
@@ -65,7 +57,7 @@ export async function pickSession(c: Conversation, autoPickLatest: boolean, else
       try {
         await manageSession(c, choice.session, choice.action);
       } catch (err) {
-        void vscode.window.showErrorMessage(`Couldn't ${choice.action} the conversation: ${errMessage(err)}`);
+        void host().tell('error', `Couldn't ${choice.action} the conversation: ${errMessage(err)}`);
       }
       continue;
     }
@@ -84,7 +76,7 @@ export async function pickSession(c: Conversation, autoPickLatest: boolean, else
   await showHistory(c);
   const where = cwd === here ? '' : ` (working in ${tilde(cwd)})`;
   c.emit('info', `Talking in: ${picked.title}${where}`);
-  if (c.agent.can.claudePanel) void vscode.window.showInformationMessage('If this conversation is open in a Claude Code tab, close that tab while you talk. Use "Open in Claude Code" to switch back.');
+  if (c.agent.can.claudePanel) void host().tell('info', 'If this conversation is open in a Claude Code tab, close that tab while you talk. Use "Open in Claude Code" to switch back.');
   return picked.id;
 }
 
@@ -96,7 +88,8 @@ async function chooseSession(c: Conversation, here: string, configDir: string, a
     const isCurrent = s.id === current;
     const folder = s.folder ? path.basename(s.folder) : '';
     return {
-      label: (isCurrent ? '$(mic-filled) ' : '$(comment-discussion) ') + s.title,
+      label: s.title,
+      icon: isCurrent ? 'mic-filled' : 'comment-discussion',
       description: [showFolder && folder ? `$(folder) ${folder}` : '', timeAgo(s.lastModified), s.branch].filter(Boolean).join(' · '),
       detail: isCurrent ? 'Current voice conversation' : activeJustNow(s) ? '$(warning) Active just now. If it is still running in a Claude Code tab or terminal, stop it there first.' : undefined,
       session: s,
@@ -108,31 +101,26 @@ async function chooseSession(c: Conversation, here: string, configDir: string, a
       ],
     };
   };
-  const separator = (label: string): SessionItem => ({ label, kind: vscode.QuickPickItemKind.Separator });
-  const items: SessionItem[] = archived ? [] : [{ label: '$(add) New conversation', description: `in ${path.basename(here)}` }];
+  const separator = (label: string): SessionItem => ({ label, heading: true });
+  const items: SessionItem[] = archived ? [] : [{ label: 'New conversation', icon: 'add', description: `in ${path.basename(here)}` }];
   if (local.length) items.push(separator(`This folder (${path.basename(here)})`), ...local.map((s) => toItem(s, false)));
   if (others.length) items.push(separator('Other folders'), ...others.map((s) => toItem(s, true)));
 
-  const qp = vscode.window.createQuickPick<SessionItem>();
-  qp.title = archived ? 'Antiphon: archived conversations' : `Antiphon: which conversation do you want to talk in? (${c.agent.id === 'claude' ? tilde(voiceConfigDir(configDir)) : c.agent.name})`;
-  qp.placeholder =
+  const title = archived ? 'Antiphon: archived conversations' : `Antiphon: which conversation do you want to talk in? (${c.agent.id === 'claude' ? tilde(voiceConfigDir(configDir)) : c.agent.name})`;
+  const placeHolder =
     archived && !items.length
       ? 'Nothing is archived'
       : `Your ${c.agent.id === 'claude' ? 'Claude Code sessions' : `${c.agent.name} conversations`}, most recent first. Type to filter by title or folder.`;
-  qp.items = items;
-  qp.matchOnDescription = true;
-  if (c.saved.setArchived) qp.buttons = [{ iconPath: new vscode.ThemeIcon(archived ? 'arrow-left' : 'archive'), tooltip: archived ? 'Back' : 'Show archived' }];
-  const first = items.find((i) => i.session) ?? items[0];
-  if (first) qp.activeItems = [first];
-  const choice = await new Promise<SessionChoice>((resolve) => {
-    qp.onDidAccept(() => qp.selectedItems[0] && resolve({ session: qp.selectedItems[0].session }));
-    qp.onDidTriggerButton(() => resolve('toggleArchived'));
-    qp.onDidTriggerItemButton((e) => resolve({ session: e.item.session, action: (e.button as SessionButton).action }));
-    qp.onDidHide(() => resolve(undefined));
-    qp.show();
+  const choice = await host().pick(items, {
+    title,
+    placeHolder,
+    matchOnDescription: true,
+    buttons: c.saved.setArchived ? [{ id: 'toggleArchived', icon: archived ? 'arrow-left' : 'archive', tooltip: archived ? 'Back' : 'Show archived' }] : [],
+    active: items.find((i) => i.session) ?? items[0],
   });
-  qp.dispose();
-  return choice;
+  if (!choice) return undefined;
+  if (!choice.item) return 'toggleArchived';
+  return { session: choice.item.session, action: choice.button as SessionAction | undefined };
 }
 
 const activeJustNow = (s: SavedConversation) => Date.now() - s.lastModified < 2 * 60_000;
@@ -140,16 +128,16 @@ const activeJustNow = (s: SavedConversation) => Date.now() - s.lastModified < 2 
 async function manageSession(c: Conversation, s: SavedConversation, action: SessionAction): Promise<void> {
   const name = s.title;
   if (action === 'rename') {
-    const title = (await vscode.window.showInputBox({ title: 'Rename conversation', value: name, ignoreFocusOut: true }))?.trim();
+    const title = (await host().askText('Rename conversation', name))?.trim();
     if (title && title !== name) await c.saved.rename?.(s.id, title, s.folder);
     return;
   }
   if (action !== 'delete') return c.saved.setArchived?.(s.id, action === 'archive', s.folder);
   const go = 'Delete';
-  const answer = await vscode.window.showWarningMessage(
-    `Delete “${name}”?`,
+  const answer = await host().ask(
+    'warning',
     {
-      modal: true,
+      text: `Delete “${name}”?`,
       detail: `It is deleted for good, also from Claude Code. Your files are not touched. To only hide it, archive it instead.${
         activeJustNow(s) ? '\n\nIt was active just now and may still be open in Claude Code.' : ''
       }`,

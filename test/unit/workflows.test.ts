@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
 import type { HubContext } from '@antiphon/core/hub/context';
 import type { Workflow } from '@antiphon/shared/workflows/api';
 import * as edit from '@antiphon/shared/workflows/edit';
-import { workflowsHandlers } from '../../apps/vscode/src/workflows/handlers';
+import { workflowsHandlers } from '@antiphon/core/workflows/handlers';
 import { commandText, leadBrief, listWorkflows, ownWorkflow, saveWorkflow } from '@antiphon/core/workflows/store';
 import { readTeam, setTeamValue, teamFile } from '@antiphon/core/workflows/team';
 import { firstAnswers, KINDS, suggestName, wizardWorkflow, type KindId } from '@antiphon/shared/workflows/wizard';
@@ -271,7 +271,7 @@ test('the extension side: saving, drafts, the Trash and the plugin team', async 
 
   await assert.rejects(async () => h['workflows.delete']({ file: '/etc/hosts' }));
   assert.equal(await h['workflows.delete']({ file: saved.file }), true);
-  assert.deepEqual(trashed, [[saved.file, { useTrash: true }]]);
+  assert.deepEqual(trashed, [[saved.file, { recursive: true, useTrash: true }]]);
   assert.deepEqual(events, ['setup', 'workflows']);
 
   const set = { plugin: 'openspec-agent-teams', scope: 'user' as const, key: 'max_parallel', value: 4 };

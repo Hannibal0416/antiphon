@@ -10,12 +10,13 @@ export type Check = (ok: unknown, name: string, detail?: string) => void;
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Whoever publishes it. */
 export const antiphon = () => vscode.extensions.all.find((e) => e.id.endsWith('.antiphon'))!;
+export const noSecrets = { get: async () => undefined, store: async () => {}, delete: async () => {} };
 export const workspace = process.env.TEST_WORKSPACE!;
 
 /** VS Code calls this in its test window. */
 export async function run(): Promise<void> {
   // The tests are a bundle of their own, next to the extension's, so they need one too.
-  setHost(vscodeHost({ get: async () => undefined, store: async () => {}, delete: async () => {} }));
+  setHost(vscodeHost(noSecrets));
   const lines: string[] = [];
   const check: Check = (ok, name, detail = '') => lines.push(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : ` ${detail}`}`);
   for (const tests of [diffReviewTests, rewindTests, extensionTests, agentFilesTests]) {

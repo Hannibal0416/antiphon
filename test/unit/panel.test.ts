@@ -475,7 +475,7 @@ test('the agent map opens at an agent or a workflow that was clicked on the Runs
 });
 
 test('what is to be opened in the agent map waits until the page is there', () => {
-  const page = new VoicePanel('' as never, () => {});
+  const page = new VoicePanel('' as never, { receive() {}, front() {}, closed() {} });
   const got: string[] = [];
   let receive = (_m: PanelCommand): void => {};
   const webview = { asWebviewUri: (u: string) => u, cspSource: 'x', postMessage: (e: PanelEvent) => got.push(e.type), onDidReceiveMessage: (f: typeof receive) => (receive = f) };

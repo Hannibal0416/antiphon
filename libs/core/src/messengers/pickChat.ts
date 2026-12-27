@@ -1,5 +1,5 @@
-import * as vscode from 'vscode';
 import type { AskPlace } from '@antiphon/shared/workflows/api';
+import { host, pickOne } from '../host';
 import { MESSENGERS, type Messenger, type MessengerId } from '@antiphon/shared/messengers/api';
 
 export type Connectable = Record<MessengerId, { account(): Promise<unknown>; api(): Promise<Messenger> }>;
@@ -18,10 +18,10 @@ export async function connectedIds(messengers: Connectable): Promise<MessengerId
 export async function pickChat(api: Messenger, id: MessengerId, titles: { chat: string; person: string }): Promise<AskPlace | undefined> {
   const channels = await api.channels();
   if (!channels.length) {
-    void vscode.window.showInformationMessage(id === 'telegram' ? 'Open the chat with your bot in Telegram, press Start, and try again.' : `The ${MESSENGERS[id]} app sees no channels yet.`);
+    void host().tell('info', id === 'telegram' ? 'Open the chat with your bot in Telegram, press Start, and try again.' : `The ${MESSENGERS[id]} app sees no channels yet.`);
     return undefined;
   }
-  const channel = await vscode.window.showQuickPick(
+  const channel = await pickOne(
     channels.map((c) => ({ label: c.name, id: c.id })),
     { title: titles.chat },
   );
@@ -30,7 +30,7 @@ export async function pickChat(api: Messenger, id: MessengerId, titles: { chat: 
   const person =
     people.length === 1
       ? { label: people[0].name, id: people[0].id }
-      : await vscode.window.showQuickPick(
+      : await pickOne(
           people.map((p) => ({ label: p.name, id: p.id })),
           { title: titles.person },
         );

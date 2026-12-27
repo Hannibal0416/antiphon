@@ -3,43 +3,19 @@ import * as fs from 'node:fs';
 import Module from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { test } from 'node:test';
 import * as vscode from 'vscode';
 import { agents } from '@antiphon/core/agents/index';
 import { askForKey, keyEnd, loadKey, saveKey } from '@antiphon/core/agents/claude/apiKey';
 import { savedConversations } from '@antiphon/core/agents/claude/sessions';
 import type { SessionOptions } from '@antiphon/core/agents/common/agent';
 import { claudeEnv, readBackground, readConfig } from '@antiphon/core/config';
-import { host, setHost, shipped, type Host, type SecretQuestion } from '@antiphon/core/host';
+import { host, shipped } from '@antiphon/core/host';
 import { workspaceDir } from '@antiphon/core/util';
 import { Duplex } from '@antiphon/core/voice/duplex';
 import { vscodeHost } from '../../apps/vscode/src/vscodeHost';
+import { otherApp } from '../helpers/app';
 import { BUILT } from '../helpers/built';
-
-/** An app that isn't VS Code. */
-function otherApp(t: TestContext, settings: Record<string, Record<string, unknown>> = {}) {
-  const was = host();
-  t.after(() => setHost(was));
-  const kept = new Map<string, string>();
-  const errors: string[] = [];
-  const app = {
-    folder: undefined as string | undefined,
-    answer: (_: SecretQuestion): string | undefined => undefined,
-    kept,
-    errors,
-  };
-  const it: Host = {
-    root: '/app',
-    secrets: { get: async (k) => kept.get(k), store: async (k, v) => void kept.set(k, v), delete: async (k) => void kept.delete(k) },
-    folder: () => app.folder,
-    settings: (of) => ({ get: <T>(name: string, fallback: T) => (settings[of]?.[name] as T | undefined) ?? fallback }),
-    askSecret: async (question) => app.answer(question),
-    showError: (text) => void errors.push(text),
-    progress: (_, work) => work(),
-  };
-  setHost(it);
-  return Object.assign(app, { host: it });
-}
 
 test('the settings, the open folder and the shipped files come from the app it runs in', (t) => {
   const mine: Record<string, unknown> = { agent: 'codex', codexModel: 'big', codexPath: '~/codex', language: '' };
@@ -114,6 +90,103 @@ test('in VS Code, all of it is what VS Code says', async (t) => {
   ]);
   // The folder above the one with the built code. For the tests that is the project itself, so that they use its helpers without a build.
   assert.equal(h.root, process.cwd());
+});
+
+test('in VS Code, questions, lists and files are what VS Code has for them', async (t) => {
+  const code = vscode as any;
+  const before = { ...code.window };
+  const { fs: files, createFileSystemWatcher, getConfiguration } = code.workspace;
+  const { executeCommand } = code.commands;
+  t.after(() => {
+    for (const name of Object.keys(code.window)) if (!(name in before)) code.window[name] = undefined;
+    Object.assign(code.window, before);
+    Object.assign(code.workspace, { fs: files, createFileSystemWatcher, getConfiguration });
+    code.commands.executeCommand = executeCommand;
+  });
+  const calls: unknown[][] = [];
+  const say =
+    (name: string, answer?: unknown) =>
+    async (...args: unknown[]) => (calls.push([name, ...args]), answer);
+  Object.assign(code.window, { showInformationMessage: say('info', 'Yes'), showWarningMessage: say('warning'), showErrorMessage: say('error') });
+  const h = vscodeHost(host().secrets);
+  assert.equal(await h.tell('info', 'Hi', 'Yes'), 'Yes');
+  await h.tell('warning', { text: 'Hi', detail: 'More' }, 'No');
+  await h.ask('error', { text: 'Really?', detail: 'Gone' }, 'Delete');
+  assert.deepEqual(calls.splice(0), [
+    ['info', 'Hi', 'Yes'],
+    ['warning', 'Hi', { detail: 'More' }, 'No'],
+    ['error', 'Really?', { modal: true, detail: 'Gone' }, 'Delete'],
+  ]);
+
+  // A plain list, and one with several.
+  code.window.showQuickPick = async (lines: any[], options: any) => (calls.push([lines.map((l) => l.label), options.title]), options.canPickMany ? lines : lines[1]);
+  const items = [{ label: 'One', icon: 'add' }, { label: 'Two' }];
+  assert.deepEqual(await h.pick(items, { title: 't' }), { item: items[1] });
+  assert.deepEqual(await h.pickMany(items, { title: 'm' }), items);
+  assert.deepEqual(calls.splice(0), [
+    [['$(add) One', 'Two'], 't'],
+    [['$(add) One', 'Two'], 'm'],
+  ]);
+
+  // One with buttons needs VS Code's own kind of list.
+  const on: Record<string, (x: any) => void> = {};
+  const list: any = { selectedItems: [], show() {}, dispose: () => void calls.push(['closed']) };
+  for (const name of ['onDidChangeActive', 'onDidAccept', 'onDidTriggerButton', 'onDidTriggerItemButton', 'onDidHide']) list[name] = (f: (x: any) => void) => (on[name] = f);
+  code.window.createQuickPick = () => list;
+  const went: string[] = [];
+  const withButton = [{ label: 'One' }, { label: 'Two', buttons: [{ id: 'trash', icon: 'trash', tooltip: 'Delete' }] }];
+  const open = () => h.pick(withButton, { title: 't', active: withButton[1], onActive: (i) => void went.push(i.label), buttons: [{ id: 'all', icon: 'archive', tooltip: 'All' }] });
+  let picked = open();
+  assert.deepEqual([list.activeItems[0].label, list.items[1].buttons[0].tooltip, list.buttons[0].tooltip], ['Two', 'Delete', 'All']);
+  on.onDidChangeActive([list.items[0]]);
+  on.onDidChangeActive([]);
+  on.onDidTriggerItemButton({ item: list.items[1], button: list.items[1].buttons[0] });
+  assert.deepEqual([await picked, went], [{ item: withButton[1], button: 'trash' }, ['One']]);
+  picked = open();
+  on.onDidTriggerButton(list.buttons[0]);
+  assert.deepEqual(await picked, { button: 'all' });
+  picked = open();
+  on.onDidAccept(undefined); // nothing is selected
+  list.selectedItems = [list.items[0]];
+  on.onDidAccept(undefined);
+  assert.deepEqual(await picked, { item: withButton[0] });
+  picked = open();
+  on.onDidHide(undefined);
+  assert.equal(await picked, undefined);
+  assert.equal(calls.splice(0).length, 4, 'each list is taken away');
+
+  // A setting of the project would hide a change for all projects.
+  code.workspace.getConfiguration = () => ({ inspect: (name: string) => ({ workspaceValue: name === 'look' ? 'map' : undefined }), update: say('update') });
+  await h.saveSetting('look', 'simple', true);
+  await h.saveSetting('look', 'simple');
+  await h.saveSetting('voice', 'Zoe', true);
+  assert.deepEqual(
+    calls.splice(0).map((c) => c[3]),
+    [code.ConfigurationTarget.Workspace, code.ConfigurationTarget.Global, code.ConfigurationTarget.Global],
+  );
+
+  let changed = 0;
+  const heard: (() => void)[] = [];
+  const event = (f: () => void) => (heard.push(f), { dispose: say('unheard') });
+  code.Uri.file = (fsPath: string) => ({ fsPath });
+  code.workspace.createFileSystemWatcher = (pattern: any) => (
+    calls.push([pattern.base.fsPath, pattern.pattern]),
+    { onDidChange: event, onDidCreate: event, onDidDelete: event, dispose: say('unwatched') }
+  );
+  const w = h.watch('/p', '*.md', () => changed++);
+  heard.forEach((f) => f());
+  w.dispose();
+  assert.deepEqual([changed, calls.splice(0)], [3, [['/p', '*.md'], ['unheard'], ['unheard'], ['unheard'], ['unwatched']]]);
+
+  code.commands.executeCommand = say('run');
+  await h.run('trustFolders');
+  await h.run('antiphon.remoteChat');
+  await h.showInFinder('/p/a');
+  assert.deepEqual(calls, [
+    ['run', 'workbench.trust.manage'],
+    ['run', 'antiphon.remoteChat'],
+    ['run', 'revealFileInOS', { fsPath: '/p/a' }],
+  ]);
 });
 
 test('the agents are started with the helpers that ship with Antiphon', (t) => {
