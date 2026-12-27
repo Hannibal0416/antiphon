@@ -1,5 +1,6 @@
 import { HELPER_AGENTS } from '../agents/common/abilities';
 import type { ListedRun, RunState } from './api';
+import { lostAgents, lostText } from './lost';
 
 /** Of a run's id, as an assistant reads and writes it. */
 export const shortId = (id: string): string => id.slice(0, 8);
@@ -86,6 +87,7 @@ function detail(r: ListedRun, now: number, time: (at: number) => string, ids: bo
   const over = r.state === 'done' || r.state === 'aborted' || r.state === 'failed';
   const step = r.steps[r.at];
   const ask = r.talk?.ask;
+  const lost = lostAgents(r);
   const bad = r.report?.checks?.filter((c) => c.result === 'failed') ?? [];
   const lines = [
     ids && `Id: ${shortId(r.id)}`,
@@ -102,6 +104,7 @@ function detail(r: ListedRun, now: number, time: (at: number) => string, ids: bo
         .slice(-8)
         .map((a) => `${a.name}, ${AGENTS[a.status]}: ${short(a.title, 80)}`)
         .join('; ')}`,
+    lost.length && `Work that is missing: ${lostText(lost)}, and nobody has done it since: ${short(lost.map((a) => a.title).join('; '), 300)}`,
     r.problem && `Problem: ${short(r.problem, 300)}`,
     r.summary && `Result: ${short(r.summary, 600)}`,
     bad.length && `Checks that failed: ${bad.map((c) => short(c.name, 80)).join('; ')}`,

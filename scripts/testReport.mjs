@@ -27,6 +27,12 @@ const FEATURES = [
     ],
   },
   {
+    title: 'You hear it when helpers hit a limit',
+    plain:
+      'Ten pretend helpers were told “too many requests” (429) at the same moment. We checked that you get one message and not ten, that the job is not called done when nobody did the work, and that a short wait that ends well bothers nobody. The real Claude Code was tried too, with a pretend limit: run “node test/run.mjs programs claudeLimits”.',
+    match: [/^agents lost:/],
+  },
+  {
     title: 'Windows that know about each other',
     plain: 'We opened pretend VS Code windows and checked that each one can see the others, and forgets one that went away.',
     match: [/^files:/, /^registry:/, /^claims:/],

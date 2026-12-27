@@ -50,6 +50,7 @@ import type { VoiceState } from './types';
 import type { Run, Where } from './runs/api';
 import { AskOutside, isAboutRun, isRunAnswer } from './runs/askOutside';
 import { FailureNotices } from './runs/failureNotice';
+import { lostAgents, lostText } from './runs/lost';
 import { matchModel } from './runs/models';
 import { modelsOf } from './accounts/models';
 import { runsHandlers } from './runs/handlers';
@@ -405,7 +406,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
           return c;
         },
         news: async (run) => {
-          const what = run.state === 'done' ? 'is done' : run.state === 'failed' ? `failed${run.problem ? `: ${run.problem}` : ''}` : 'is waiting for you';
+          const lost = run.state === 'done' ? lostAgents(run) : [];
+          const what =
+            run.state === 'done' ? `is done${lost.length ? `, but ${lostText(lost)}` : ''}` : run.state === 'failed' ? `failed${run.problem ? `: ${run.problem}` : ''}` : 'is waiting for you';
           const open = 'Open Runs';
           if ((await vscode.window.showInformationMessage(`${run.workflow} ${what}: ${run.title}`, open)) === open) hub.open('runs');
         },
@@ -567,6 +570,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
       },
       otherAgents: (run) => signedIn.ids.filter((id) => id !== run.agent),
       tell: (text) => void vscode.window.showInformationMessage(text),
+      alert: async (text) => {
+        const open = 'Open Runs';
+        if ((await vscode.window.showWarningMessage(text, open)) === open) hub.open('runs');
+      },
       problem: logOf('asking'),
     });
     const held = notices;

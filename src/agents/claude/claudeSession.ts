@@ -26,6 +26,7 @@ import { HELPER_TOOLS, helperServer, othersPrompt } from './helperServer';
 import { rememberHelper } from '../common/helperSessions';
 import { BOARD_TOOLS, boardServer } from './boardServer';
 import { suggestWorkflows } from '../../workflows/helper';
+import { KIND_OF_ERROR } from './failures';
 import { installedClaude } from './program';
 import { loadSdk } from './sdk';
 import { VOICE_PROMPT } from './prompts';
@@ -71,13 +72,10 @@ const WRITTEN_TO = `The user can write to your running subagents directly. If a 
 
 const NOT_SIGNED_IN = 'you are not signed in to Claude, or the sign-in or API key is no longer valid. Click Claude in the upper left of the chat and choose Accounts';
 
-/** The kind of an API error. Those not listed are 'other'. */
-const KIND_OF_ERROR: Partial<Record<SDKAssistantMessageError, Failure['kind']>> = {
-  oauth_org_not_allowed: 'signIn',
-  billing_error: 'billing',
-  overloaded: 'server',
-  server_error: 'server',
-};
+/** A subagent that waits this long before it tries again waits for a usage limit to reset. Shorter waits are no news. */
+const LONG_WAIT_MS = 5 * 60_000;
+/** A limit that was reported this long ago is no longer the reason why a subagent stops now. */
+const JUST_NOW_MS = 10 * 60_000;
 
 /**
  * A workflow's limit, for this one session only. It goes on the command line, so no settings file of the user's changes,
@@ -125,10 +123,15 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
   private apiError: SDKAssistantMessageError | undefined;
   /** The last usage report. Only a rejected one, with a reset time still ahead, gives a time. */
   private rateLimit: SDKRateLimitInfo | undefined;
+  /** The last rejected one. Another request may go through right after it, so that a subagent's failure can come later than the next report. */
+  private rejected: { info: SDKRateLimitInfo; at: number } | undefined;
   /** Tool calls of the main agent, which have a place in the transcript. */
   private readonly shownTools = new Set<string>();
   private readonly steering: { text: string; delivered: () => void }[] = [];
-  private readonly taskList = new TaskList((tasks) => this.emit('tasks', tasks));
+  private readonly taskList = new TaskList(
+    (tasks) => this.emit('tasks', tasks),
+    () => limitFailure(this.rejected && Date.now() - this.rejected.at < JUST_NOW_MS ? this.rejected.info : undefined),
+  );
   private readonly commands = new RunningCommands(
     (taskId) => this.commandOutput(taskId),
     (output) => this.emit('toolOutput', output),
@@ -485,6 +488,14 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
       }
       case 'rate_limit_event': {
         this.rateLimit = msg.rate_limit_info;
+        if (msg.rate_limit_info.status === 'rejected') this.rejected = { info: msg.rate_limit_info, at: Date.now() };
+        return;
+      }
+      case 'tool_progress': {
+        // A subagent that the lead waits for tries again. The lead has nothing else to do, so the turn waits too.
+        const { subagent_retry: retry } = msg;
+        if (retry?.error_category !== 'rate_limit' || retry.retry_delay_ms < LONG_WAIT_MS) return;
+        this.emit('limitWait', limitFailure(this.rejected?.info).resetsAt ?? Date.now() + retry.retry_delay_ms);
         return;
       }
       case 'system': {
@@ -532,15 +543,8 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
 
   private failureOf(msg: SDKResultMessage): Failure {
     const status = 'api_error_status' in msg ? msg.api_error_status : undefined;
-    if (this.apiError === 'rate_limit' || status === 429) return this.limitFailure();
+    if (this.apiError === 'rate_limit' || status === 429) return limitFailure(this.rateLimit);
     return { kind: (this.apiError && KIND_OF_ERROR[this.apiError]) ?? 'other' };
-  }
-
-  /** Only a Claude plan says when a limit resets, and only a reset time still ahead counts. */
-  private limitFailure(): Failure {
-    const at = this.rateLimit?.resetsAt;
-    const resetsAt = this.rateLimit?.status === 'rejected' && at ? at * 1000 : 0;
-    return resetsAt > Date.now() ? { kind: 'limit', resetsAt } : { kind: 'limit' };
   }
 
   /** The messages about a subagent's edits don't say what changed; this does. */
@@ -665,6 +669,12 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
       ...(answer === 'always' && always && { updatedPermissions: options.suggestions }),
     };
   };
+}
+
+/** Only a Claude plan says when a limit resets, and only a reset time still ahead counts. */
+function limitFailure(info: SDKRateLimitInfo | undefined): Failure {
+  const resetsAt = info?.status === 'rejected' && info.resetsAt ? info.resetsAt * 1000 : 0;
+  return resetsAt > Date.now() ? { kind: 'limit', resetsAt } : { kind: 'limit' };
 }
 
 /**

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { Failure, ListedRun, Run } from './api';
+import type { Failure, ListedRun, Run, RunAgent } from './api';
 import { normalize } from '../agents/common/asks';
 import { MaybePosted, MESSENGERS, MIN_TAG, type Messenger, type MessengerId, type Reply } from '../messengers/api';
 import { errMessage } from '../util';
@@ -12,6 +12,7 @@ import { HELPER_AGENTS } from '../agents/common/abilities';
 import { CONFIRMS, DENIES } from './spokenAnswer';
 import { continueWith } from './models';
 import type { LiveAsk } from '../live/registry';
+import { failureOfLost, lostAgents, lostText, WHY } from './lost';
 import { labelOf, shortId } from './status';
 
 const MINUTE_MS = 60_000;
@@ -22,6 +23,8 @@ const RETRY_MS = 30_000;
 const FAST_LOOK_MS = 10 * MINUTE_MS;
 /** After that the replies are read at most this often, so that the messenger is not asked on each tick. */
 const SLOW_LOOK_MS = 29_000;
+/** Agents that are stopped in this time after the first ones are part of the same message. */
+const HOUR_MS = 60 * MINUTE_MS;
 /** An owner file that cannot be read is kept this long, as another window may still be writing it. */
 const WRITING_MS = 10_000;
 
@@ -80,6 +83,8 @@ export interface Notice {
   over?: boolean;
   /** The `limitUntil` of the last wait that was posted (ms). */
   waited?: number;
+  /** When it was last told that agents were stopped while the run went on, and until when that covers more of them. */
+  lost?: Partial<Record<Failure['kind'], { at: number; until: number }>>;
 }
 
 interface Owner {
@@ -107,6 +112,8 @@ export class FailureNotices {
   private readonly reported = new Set<string>();
   /** The questions this window has put to VS Code, by run and failure. A restart asks again, so this is not kept in the notice. */
   private readonly asking = new Set<string>();
+  /** What was shown in VS Code already, while the post in the channel is still tried again. */
+  private readonly alerted = new Set<string>();
   /** Ticks and answers run one after the other, so an answer never acts on a notice that a tick is changing. */
   private chain: Promise<void> = Promise.resolve();
   /** Answers that are not finished. Their notice is held until they are, as another window would take it and act again. */
@@ -128,6 +135,8 @@ export class FailureNotices {
       /** The agents the user is signed in to besides the run's own, such as "codex", which may take over. */
       otherAgents?(run: Run): string[];
       tell(text: string): void;
+      /** News about a run that the user should look at, in VS Code. */
+      alert?(text: string): void;
       problem(text: string): void;
       now?(): number;
     },
@@ -215,7 +224,8 @@ export class FailureNotices {
       return;
     }
     await this.dealt(run, undefined);
-    if (run.live === 'here' && run.limitUntil !== undefined) return this.waiting(run, run.limitUntil);
+    if (run.live === 'here' && run.limitUntil !== undefined) await this.waiting(run, run.limitUntil);
+    return this.agentsLost(run);
   }
 
   /** The run as the store has it now, if it is this project's and `want` accepts it. */
@@ -237,6 +247,7 @@ export class FailureNotices {
       return !notice.over && failure.kind === 'limit';
     }
     if (notice.asked !== undefined && !notice.over && notice.ended !== undefined) return true;
+    if (this.untold(run, notice).length) return true;
     return run.live === 'here' && run.limitUntil !== undefined && run.limitUntil > this.now() && run.limitUntil > (notice.waited ?? 0);
   }
 
@@ -254,8 +265,11 @@ export class FailureNotices {
     const notice = this.read(id);
     if (notice.ended === ended && notice.told) return this.question(run, failure, ended);
     // A wait that was posted before keeps its reset time, whatever failed since.
-    const base: Notice = notice.ended === ended ? notice : { waited: notice.waited };
+    // This message is about its agents too, so they are not told again once the run goes on.
+    const base: Notice = { ...(notice.ended === ended ? notice : { waited: notice.waited }), ...this.toldNow(lostAgents(run), notice) };
     const place = this.host.place(run.workflow, run.request);
+    // The chat only has the lead's words, as its turn went through. In the background, every failure is shown anyway.
+    if (failure.agents && !run.background && now - ended < DAY_MS) this.alertOnce(`${id} ${ended}`, `${run.workflow} stopped, as ${failure.agents} of its agents ${WHY[failure.kind]}: ${run.title}`);
     // Nothing is posted here, so the question can go on at once.
     if (!place || now - ended >= DAY_MS) {
       this.write(id, { ...base, ended, told: true });
@@ -464,6 +478,55 @@ export class FailureNotices {
     if (!kept) return this.note(run, place, notice, model ? continuingWith(model.label) : CONTINUING);
   }
 
+  /**
+   * The agents that were stopped while the run goes on, or was called done without them, and that the user hasn't heard
+   * about. One message is for all that a limit stops at about the same time: until it resets, or else for an hour.
+   */
+  private untold(run: ListedRun, notice: Notice): RunAgent[] {
+    if (this.now() - run.updated > DAY_MS || run.live === 'elsewhere' || !(run.state === 'done' || (run.live === 'here' && (run.state === 'working' || run.state === 'waiting')))) return [];
+    const now = this.now();
+    const list = lostAgents(run).filter((a) => {
+      const told = notice.lost?.[a.failure!.kind];
+      return a.ended !== undefined && now - a.ended < DAY_MS && !(told && a.ended <= Math.max(told.at, told.until));
+    });
+    // The lead may start them again at once, and then it is no news. More of them may come too.
+    return list.some((a) => now - a.ended! >= MINUTE_MS) ? list : [];
+  }
+
+  private toldNow(lost: RunAgent[], notice: Notice): Pick<Notice, 'lost'> {
+    const at = this.now();
+    const told = { ...notice.lost };
+    for (const { failure } of lost) told[failure!.kind] = { at, until: Math.max(failure!.resetsAt ?? at + HOUR_MS, told[failure!.kind]?.until ?? 0) };
+    return Object.keys(told).length ? { lost: told } : {};
+  }
+
+  /** The run doesn't fail over them, so the user would not hear of it otherwise. */
+  private async agentsLost(listed: ListedRun): Promise<void> {
+    const { id } = listed;
+    if (!this.untold(listed, this.read(id)).length || !this.take(id)) return;
+    const run = this.fresh(id, () => true);
+    const notice = this.read(id);
+    const lost = run ? this.untold(run, notice) : [];
+    if (!run || !lost.length) return;
+    this.alertOnce(
+      [id, ...new Set(lost.map((a) => a.failure!.kind)), Math.max(...lost.map((a) => a.ended!))].join(' '),
+      `${run.workflow}: ${lostText(lost)}. ${run.state === 'done' ? 'The run is called done without their work' : 'The run goes on without them'}: ${run.title}`,
+    );
+    const place = this.host.place(run.workflow, run.request);
+    if (place) {
+      if ((this.retryAt.get(id) ?? 0) > this.now() || !(await this.send(run, place, lostNews(run, lost)))) return;
+    }
+    // Read again, as the post took a while.
+    const current = this.read(id);
+    this.write(id, { ...current, ...this.toldNow(lost, current) });
+  }
+
+  private alertOnce(key: string, text: string): void {
+    if (this.alerted.has(key)) return;
+    this.alerted.add(key);
+    this.host.alert?.(text);
+  }
+
   /** A wait is posted once for each reset time, and only while it is still on. */
   private async waiting(run: ListedRun, until: number): Promise<void> {
     const { id } = run;
@@ -655,12 +718,40 @@ function when(ms: number): string {
   return `${DAY_NAMES[d.getDay()]} ${d.getDate()} ${MONTH_NAMES[d.getMonth()]} at ${time}`;
 }
 
+/** What a failed run says. If its agents were stopped, it says so, as the lead itself had no error. */
+function reasonOf(run: Run, failure: Failure): string {
+  if (!failure.agents) return REASONS[failure.kind];
+  return `It failed: ${ofIts(failure.agents)} ${WHY[failure.kind]}, and the step they worked on has no result.`;
+}
+
+const ofIts = (n: number) => `${n} of its agents`;
+const MAX_NAMED = 3;
+const MAX_NAME = 60;
+
+function lostNews(run: ListedRun, lost: RunAgent[]): string {
+  const names = lost.slice(0, MAX_NAMED).map((a) => `“${a.title.length > MAX_NAME ? `${a.title.slice(0, MAX_NAME)}…` : a.title}”`);
+  const more = lost.length - names.length;
+  const { resetsAt } = failureOfLost(lost);
+  const goes =
+    run.state === 'done'
+      ? 'The lead says that the run is done, so check what they were to do before you rely on it.'
+      : `The run ${run.state === 'waiting' ? 'waits for you now' : 'goes on'}. If it has to stop because of this, I tell you here how to continue it.`;
+  return `${labelOf(run.workflow, run)}\n\n${lostText(lost, ofIts)}, and nobody has done their work since: ${names.join(', ')}${more ? ` and ${more} more` : ''}.\n\n${resetsAt ? `The limit resets on ${when(resetsAt)}. ` : ''}${goes}`;
+}
+
+/** Only agents of another program were stopped, so another model of the lead changes nothing for them. */
+const byOthers = (run: Run, failure: Failure): boolean =>
+  !!failure.agents &&
+  lostAgents(run)
+    .filter((a) => a.step === run.at)
+    .every((a) => a.by && a.by !== HELPER_AGENTS[run.agent]);
+
 function failureText(run: Run, failure: Failure, other?: string): string {
   const ending =
     failure.kind === 'limit' && failure.resetsAt ? `It resets on ${when(failure.resetsAt)}. I will ask you then whether to continue.` : 'Open Runs in VS Code to read more and to resume it.';
   // Most limits are of one model, so another one of the same agent can go on with the same conversation at once.
-  const now = failure.kind === 'limit' ? `\n\n${withAnother(run, other)}` : '';
-  return `${labelOf(run.workflow, run)}\n\n${REASONS[failure.kind]}\n\n${ending}${now}`;
+  const now = failure.kind === 'limit' && !byOthers(run, failure) ? `\n\n${withAnother(run, other)}` : '';
+  return `${labelOf(run.workflow, run)}\n\n${reasonOf(run, failure)}\n\n${ending}${now}`;
 }
 
 function waitText(run: Run, until: number): string {

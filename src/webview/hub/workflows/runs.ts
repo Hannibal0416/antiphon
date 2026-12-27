@@ -8,6 +8,7 @@ import { HELPER_AGENTS, type AgentId } from '../../../agents/common/abilities';
 import { select, textArea } from './parts';
 import { agentKey, runModel } from '../steps/model';
 import { StepsPicture } from '../steps/picture';
+import { lostAgents, lostText, WHY } from '../../../runs/lost';
 import { span } from '../../../runs/status';
 import { reportView, words } from './report';
 
@@ -20,6 +21,7 @@ export const STATES: Record<RunState, string> = {
   aborted: 'Aborted',
   failed: 'Failed',
 };
+const FAILURES: Record<keyof typeof WHY, string> = { limit: 'token limit (429)', signIn: 'not signed in', billing: 'billing', server: 'service problem', other: 'no reason given' };
 const AGENT_STATES: Record<RunAgent['status'], string> = { running: 'Working', completed: 'Done', failed: 'Failed', stopped: 'Stopped' };
 
 type Part = 'report' | 'steps' | 'agents' | 'plan' | 'files';
@@ -102,6 +104,8 @@ export class Runs {
   }
 
   private badge(r: ListedRun): HTMLElement {
+    // The lead called it done, but nobody did the work of agents that a limit or the like stopped.
+    if (r.state === 'done' && lostAgents(r).length) return make('span', 'runState failed', 'Completed, work missing');
     return make('span', `runState ${r.state}`, STATES[r.state]);
   }
 
@@ -129,6 +133,11 @@ export class Runs {
     // What needs the user is above the parts, so that none of them hides it.
     if (r.talk) el.append(...this.talk(r, r.talk));
     if (r.problem) el.append(make('p', 'note error', r.problem));
+    const lost = lostAgents(r);
+    if (lost.length) {
+      const names = lost.map((a) => a.title).join('; ');
+      el.append(make('p', 'note error', `${lostText(lost)}, and nobody has done their work since: ${names}`));
+    }
     if (r.copy) el.append(...this.copy(r));
     const parts = this.parts(r);
     if (parts.length) {
@@ -465,7 +474,7 @@ export class Runs {
 }
 
 const keyOf = (r: ListedRun, a: RunAgent) => `${r.id} ${a.id} ${a.started}`;
-const agentState = (a: RunAgent) => [AGENT_STATES[a.status], a.ended && span(a.ended - a.started)].filter(Boolean).join(', ');
+const agentState = (a: RunAgent) => [AGENT_STATES[a.status], a.failure && FAILURES[a.failure.kind], a.ended && span(a.ended - a.started)].filter(Boolean).join(', ');
 
 function stepText(r: ListedRun): string {
   if (r.state === 'done' || !r.steps[r.at]) return '';

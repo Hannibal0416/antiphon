@@ -1,3 +1,5 @@
+import type { Failure } from './runs/api';
+
 /** Plain types that both the extension and the panel's page use. */
 
 export type PermissionSetting = 'ask' | 'acceptEdits' | 'plan' | 'auto' | 'readOnly';
@@ -117,6 +119,8 @@ export interface TaskInfo {
   steps: string[];
   /** What a subagent reported back. */
   report?: string;
+  /** Why a subagent failed, if that is known, such as at a usage limit. */
+  failure?: Failure;
   /** How the user can write to it while it runs; missing if that is not possible. */
   writes?: 'direct' | 'lead';
   notes?: TaskNote[];

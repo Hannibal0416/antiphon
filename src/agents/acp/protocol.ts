@@ -62,7 +62,8 @@ export interface ChildUpdate {
   title?: string | null;
   /** Its role. */
   description?: string | null;
-  state?: { state: string; stopReason?: string };
+  /** `problem`: why it failed, from an agent that says it. */
+  state?: { state: string; stopReason?: string; problem?: string };
 }
 
 export type Update = { _meta?: UpdateMeta | null } & (

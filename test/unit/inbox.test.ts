@@ -546,7 +546,7 @@ test('the channel of a workflow: each message of the user starts it once, and th
   );
 
   // The result is tried again while the Mac is offline, and then posted once.
-  s.runs = [{ id: 'r', workflow: '/fix-bug', state: 'done', request, summary: 'It works again.', updated: s.now } as Run];
+  s.runs = [{ id: 'r', workflow: '/fix-bug', state: 'done', request, summary: 'It works again.', updated: s.now, agents: [] as Run['agents'] } as Run];
   s.postFails = new Error('offline');
   await next();
   assert.equal(s.posted.length, 1);

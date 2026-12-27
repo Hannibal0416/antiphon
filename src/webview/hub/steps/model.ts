@@ -1,4 +1,5 @@
 import type { ListedRun, RunAgent, RunState } from '../../../runs/api';
+import { hasNoResult, lostAgents } from '../../../runs/lost';
 
 /** ready: nothing runs, it is only shown. next: its turn comes. live: works now. you: waits for the user. */
 export type StepState = 'ready' | 'next' | 'live' | 'you' | 'done' | 'stopped' | 'failed';
@@ -54,11 +55,15 @@ export function runModel(r: ListedRun, words: Words): StepsModel {
     if (before >= 0) list[before] = { agent, times: list[before].times + 1 };
     else list.push({ agent, times: 1 });
   }
+  const lost = lostAgents(r);
   return {
     key: r.id,
     lead: { key: 'lead', name: 'Team lead', about: words.lead, state: r.at < 0 && r.state === 'working' ? 'live' : 'ready', opens: words.opens() },
     steps: r.steps.map((s, i) => {
-      const state = r.state === 'done' || i < r.at ? 'done' : i === r.at ? NOW[r.state] : 'next';
+      const over = r.state === 'done' || i < r.at;
+      // The lead went on without it, which doesn't make it done.
+      const empty = over && hasNoResult(r, i, lost);
+      const state = empty ? 'failed' : over ? 'done' : i === r.at ? NOW[r.state] : 'next';
       const agents = found[i].map(({ agent: a, times }): StepNode => ({
         key: agentKey(a),
         name: shortName(a.name),
@@ -67,7 +72,7 @@ export function runModel(r: ListedRun, words: Words): StepsModel {
         state: AGENT[a.status],
         opens: words.opens(a),
       }));
-      if (state !== 'done') {
+      if (!over) {
         const there = found[i].map((x) => x.agent.name);
         s.agents.forEach((name, n) => {
           const at = there.findIndex((x) => same(x, name));
@@ -75,7 +80,7 @@ export function runModel(r: ListedRun, words: Words): StepsModel {
           else agents.push({ key: `${i}.${n}`, name: shortName(name), about: 'Not started', state: 'next' });
         });
       }
-      const about = state === 'done' ? 'Done' : i === r.at ? words.now : s.agents.length ? 'Next' : 'Next, by you';
+      const about = empty ? 'No result' : over ? 'Done' : i === r.at ? words.now : s.agents.length ? 'Next' : 'Next, by you';
       return { node: { key: `step.${i}`, name: `${i + 1}. ${s.title}`, about, state }, agents };
     }),
   };

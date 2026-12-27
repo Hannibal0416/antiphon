@@ -4,6 +4,7 @@ import type { AgentId } from '../agents/common/abilities';
 import { MAX_FILES, type Failure, type ProjectCopy, type Run, type RunAgent, type RunFile, type RunReport, type RunState, type RunStep, type Since, type UsageByModel } from '../runs/api';
 import { plus, since } from '../runs/usage';
 import { mergeFiles } from '../runs/changes';
+import { failureOfLost, hasNoResult, lostAgents, lostText, notMadeUpFor } from '../runs/lost';
 import type { TaskInfo } from '../types';
 import type { Work } from './api';
 import type { LocalBoard, Stage } from './localBoard';
@@ -83,6 +84,10 @@ export class WorkTracker implements BoardTools {
   private job: { run: Run; request: Request; begun: boolean } | undefined;
   /** Agents that were seen starting. One that is resumed starts again. */
   private readonly seen = new Set<string>();
+  /** When the request that is worked on came, or its run was opened again. Agents from before that belong to other work of the conversation. */
+  private cameAt = 0;
+  /** When the user last let the work go on. What stopped agents before that is known to them. */
+  private wentOn = 0;
   private running: TaskInfo[] = [];
   private busy = false;
   /** When the turn that goes on now began. */
@@ -143,6 +148,8 @@ export class WorkTracker implements BoardTools {
       this.early = undefined;
       this.earlyPartial = false;
     }
+    this.wentOn = Date.now();
+    if (!this.job) this.cameAt = this.wentOn;
     // Whatever stopped it, it goes on now.
     if (this.request && this.job && this.job.run.state !== 'aborted') this.put({ state: 'working', problem: undefined });
   }
@@ -192,17 +199,25 @@ export class WorkTracker implements BoardTools {
     const agents = list.filter((t) => t.kind === 'agent' && !t.parent);
     const before = this.running;
     this.running = agents.filter((t) => t.status === 'running');
+    let isNew = false;
     for (const t of agents) {
       const key = `${t.id} ${t.startedAt}`;
       if (this.seen.has(key)) continue;
       this.seen.add(key);
+      isNew = true;
       this.agentStarted(t, before);
     }
     this.agentsChanged(agents);
-    if (this.busy || this.running.length || !before.length) return;
+    this.othersChanged(list);
+    // At a usage limit they can all stop before they were ever seen at work, and the turn with them.
+    if (this.busy || this.running.length || !(before.length || isNew)) return;
     // The last one in the background is done. Usually Claude goes on by itself now.
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.settle(), this.host.pause ?? 3000);
+    this.timer = setTimeout(() => this.settle(), this.pause);
+  }
+
+  private get pause(): number {
+    return this.host.pause ?? 3000;
   }
 
   text(delta: string): void {
@@ -304,12 +319,14 @@ export class WorkTracker implements BoardTools {
   resume(run: Run): void {
     this.hold(run);
     this.turnStarted();
-    this.put({ state: 'working', problem: undefined });
+    this.wentOn = Date.now();
+    this.put({ state: 'working', problem: undefined, others: undefined });
   }
 
   /** The conversation of one that stopped is open again; the next message goes on with it. */
   hold(run: Run): void {
     this.left();
+    this.cameAt = Date.now();
     this.request = { text: run.request, team: { name: run.workflow, steps: run.steps, offBoard: !run.card }, command: true, carded: true };
     this.job = { run, request: this.request, begun: true };
   }
@@ -323,6 +340,7 @@ export class WorkTracker implements BoardTools {
     this.left();
     this.turnStarted();
     this.plan = '';
+    this.cameAt = this.wentOn = Date.now();
     this.request = { text: run.request, team, command: true };
     this.job = { run, request: this.request, begun: false };
     this.put({ state: 'working' });
@@ -351,7 +369,10 @@ export class WorkTracker implements BoardTools {
 
   finishCard(summary: string, report?: RunReport): string {
     this.put({ state: 'done', summary: cut(summary), report });
-    return this.answer('The card is done.');
+    const lost = this.job ? lostAgents(this.job.run) : [];
+    // The lead may not have noticed, or may have gone on without a word about it.
+    const missing = lost.length ? ` But ${lostText(lost)}, and no later agent did their work: ${titlesOf(lost)}. Tell the user what is missing because of that.` : '';
+    return this.answer('The card is done.') + missing;
   }
 
   private answer(text: string): string {
@@ -404,6 +425,16 @@ export class WorkTracker implements BoardTools {
       return t && t.status !== 'running' ? { ...agentOf(t), step: a.step } : a;
     });
     if (agents.some((a, i) => a !== run.agents[i])) this.put({ agents });
+  }
+
+  /** The agents of no step are only kept while one of them failed for a known reason and nobody made up for it. */
+  private othersChanged(list: TaskInfo[]): void {
+    const run = this.job?.run;
+    if (!run || !(run.state === 'working' || run.state === 'waiting')) return;
+    const known = new Set(run.agents.map((a) => `${a.id} ${a.started}`));
+    const mine = list.filter((t) => t.kind === 'agent' && t.startedAt >= this.cameAt && !known.has(`${t.id} ${t.startedAt}`));
+    const lost = [...new Set(mine.map((t) => t.parent))].flatMap((parent) => notMadeUpFor(mine.filter((t) => t.parent === parent).map(agentOf)));
+    if (JSON.stringify(lost) !== JSON.stringify(run.others ?? [])) this.put({ others: lost.length ? lost : undefined });
   }
 
   private create(title: string): void {
@@ -462,12 +493,20 @@ export class WorkTracker implements BoardTools {
     this.put({});
   }
 
-  /** Claude stopped working: is it done, or the user's turn? */
-  private settle(stopped = false): void {
+  /** Claude stopped working: is it done, or the user's turn? `waited`: it had the time to go on after its agents were stopped. */
+  private settle(stopped = false, waited = false): void {
     const run = this.job?.run;
     if (this.busy || this.running.length || run?.state !== 'working') return;
     const { at, steps } = run;
-    const { trouble } = this;
+    const noResult = this.trouble || stopped ? undefined : this.withoutResult(run);
+    if (noResult && !waited) {
+      // The news about its agents may still be on the way to the lead, which can start them again. A run in the
+      // background is closed once it has failed, and at a limit an answer can take long to begin.
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.settle(false, true), 10 * this.pause);
+      return;
+    }
+    const trouble = this.trouble ?? noResult;
     const state = trouble ? 'failed' : stopped ? 'suspended' : steps.length && at === steps.length - 1 ? 'done' : 'waiting';
     this.put({
       state,
@@ -475,6 +514,18 @@ export class WorkTracker implements BoardTools {
       ...(trouble && { failure: trouble.failure }),
       ...(this.said.trim() && !stopped && { summary: cut(this.said) }),
     });
+    // Its own error is in the chat already. What stopped its agents is not, and the lead's words may not say it.
+    if (trouble && trouble !== this.trouble) this.host.info(`${run.workflow} stopped: ${trouble.problem}. You can resume it under Runs.`);
+  }
+
+  /**
+   * The lead ended its turn, but all agents of the step it is at were stopped by a usage limit or the like. Nothing came
+   * out of the step then, whatever the lead made of it, so the run can't be done, and the user can resume it later.
+   */
+  private withoutResult(run: Run): WorkTracker['trouble'] {
+    const lost = lostAgents(run).filter((a) => a.step === run.at && (a.ended ?? Infinity) >= this.wentOn);
+    if (!hasNoResult(run, run.at, lost)) return undefined;
+    return { problem: `${lostText(lost)}, so step ${run.at + 1} has no result`, failure: failureOfLost(lost) };
   }
 
   /** Something else takes its place in the conversation. */
@@ -589,7 +640,15 @@ const agentOf = (t: TaskInfo): RunAgent => ({
   ended: t.endedAt,
   report: t.report && cut(t.report),
   ...(t.tokens !== undefined && { tokens: t.tokens }),
+  ...(t.status === 'failed' && t.failure && { failure: t.failure }),
 });
+
+const MAX_TITLES = 5;
+const titlesOf = (agents: RunAgent[]) =>
+  agents
+    .slice(0, MAX_TITLES)
+    .map((a) => JSON.stringify(titleOf(a.title)))
+    .join(', ') + (agents.length > MAX_TITLES ? ` and ${agents.length - MAX_TITLES} more` : '');
 
 /** It was stopped and can go on, or hasn't begun. */
 const isStopped = (r: Run) => r.state === 'suspended' || r.state === 'failed' || r.state === 'queued';

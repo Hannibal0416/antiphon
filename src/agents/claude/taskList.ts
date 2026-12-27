@@ -1,7 +1,9 @@
-import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { SDKAssistantMessageError, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { Failure } from '../../runs/api';
 import type { TaskInfo } from '../../types';
 import { isOnlyNotice, missed } from '../common/notes';
 import { summarizeTool } from '../common/toolText';
+import { errorIn, KIND_OF_ERROR } from './failures';
 
 const MAX_TASKS = 60;
 const MAX_STEPS = 100;
@@ -11,6 +13,8 @@ interface Task extends TaskInfo {
   runId: string;
   /** Commands Claude waits for are in the transcript only. */
   listed: boolean;
+  /** The API error of its last message. It can still go on after one, so it only counts when it fails. */
+  apiError?: SDKAssistantMessageError;
 }
 
 /** Keeps track of subagents and background tasks, for the agent map. */
@@ -20,7 +24,11 @@ export class TaskList {
   private readonly commands = new Map<string, string>();
   private timer: NodeJS.Timeout | undefined;
 
-  constructor(private readonly report: (tasks: TaskInfo[]) => void) {}
+  constructor(
+    private readonly report: (tasks: TaskInfo[]) => void,
+    /** A usage limit, with its reset time if that is known. */
+    private readonly limit: () => Failure = () => ({ kind: 'limit' }),
+  ) {}
 
   handle(msg: SDKMessage): void {
     if (msg.type === 'assistant') return this.toolsUsed(msg);
@@ -64,14 +72,14 @@ export class TaskList {
         if (!t) return;
         if (msg.patch.is_backgrounded) t.listed = true;
         const { status } = msg.patch;
-        if (status === 'completed' || status === 'failed') this.end(t, status);
+        if (status === 'completed' || status === 'failed') this.end(t, status, msg.patch.error);
         else if (status === 'killed') this.end(t, 'stopped');
         return this.changed();
       }
       case 'task_notification': {
         const t = this.find(msg);
         if (!t) return;
-        this.end(t, msg.status);
+        this.end(t, msg.status, msg.summary);
         if (msg.usage) t.tokens = msg.usage.total_tokens;
         if (t.kind === 'agent' && !isOnlyNotice(msg.summary)) t.report = cut(msg.summary, 20_000);
         return this.changed();
@@ -119,6 +127,7 @@ export class TaskList {
 
   private toolsUsed(msg: Extract<SDKMessage, { type: 'assistant' }>): void {
     const agent = msg.parent_tool_use_id && [...this.tasks.values()].find((t) => t.toolId === msg.parent_tool_use_id);
+    if (agent) agent.apiError = msg.error;
     for (const block of msg.message.content) {
       if (block.type !== 'tool_use') continue;
       const summary = summarizeTool(block.name, block.input as Record<string, unknown>);
@@ -135,7 +144,10 @@ export class TaskList {
     return t && (msg.run_id ?? t.runId) >= t.runId ? t : undefined;
   }
 
-  private end(t: Task, status: TaskInfo['status']): void {
+  /** `why`: what Claude Code says about a failure. */
+  private end(t: Task, status: TaskInfo['status'], why?: string): void {
+    // The news about its end comes twice, and an older version gives the reason only the second time.
+    if (t.kind === 'agent' && status === 'failed' && (t.status === 'running' || t.status === 'failed')) t.failure ??= this.failureOf(t.apiError ?? errorIn(why));
     if (t.status !== 'running') return;
     t.status = status;
     t.endedAt = Date.now();
@@ -143,6 +155,12 @@ export class TaskList {
     if (t.notes) t.notes = missed(t.notes);
     if (t.kind === 'shell' && !t.listed) this.tasks.delete(t.id);
     if (t.toolId) this.commands.delete(t.toolId);
+  }
+
+  /** Undefined for anything that isn't about the account or the service, such as too many turns. */
+  private failureOf(error: SDKAssistantMessageError | undefined): Failure | undefined {
+    const kind = error && KIND_OF_ERROR[error];
+    return kind === 'limit' ? this.limit() : kind && { kind };
   }
 
   private dropOldest(): void {
@@ -160,6 +178,6 @@ export class TaskList {
   private send(): void {
     clearTimeout(this.timer);
     this.timer = undefined;
-    this.report([...this.tasks.values()].filter((t) => t.listed).map(({ runId: _run, listed: _listed, ...info }) => info));
+    this.report([...this.tasks.values()].filter((t) => t.listed).map(({ runId: _run, listed: _listed, apiError: _error, ...info }) => info));
   }
 }

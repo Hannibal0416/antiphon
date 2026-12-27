@@ -1,4 +1,5 @@
 import type { ProjectCopy, Run } from '../runs/api';
+import { lostAgents, lostText } from '../runs/lost';
 import type { TrackedTeam } from '../board/workTracker';
 import { listAgents } from '../library/store';
 import { AUTO, type ReadyWorkflow, type TeamItem, type Workflow } from './api';
@@ -55,10 +56,20 @@ export function compactedNote(brief: string): string {
 
 export const reportNote = (reports: string): string => tagged(`These agents have finished. Go on with the work from here.\n\n${reports}`);
 
-export function resumeNote({ steps, at, request }: Run): string {
+/** Agents that the lead started itself. Those of another program keep the model they were given. */
+function lostNote(run: Run): string {
+  const lost = lostAgents(run);
+  if (!lost.length) return '';
+  const named = lost.map((a) => JSON.stringify(a.title.length > 100 ? `${a.title.slice(0, 100)}…` : a.title)).slice(0, 20);
+  const own = run.model && lost.some((a) => a.failure!.kind === 'limit' && !a.by);
+  return ` ${lostText(lost)}, so their work is still missing: ${named.join(', ')}. Give it to new agents.${own ? ` The user chose the model ${run.model} to go on with because of the limit, so start those agents with it too, also if their files name another one.` : ''}`;
+}
+
+export function resumeNote(run: Run): string {
+  const { steps, at, request } = run;
   const where = steps[at] ? `It stopped at step ${at + 1} of ${steps.length}, ${JSON.stringify(steps[at].title)}.` : 'It stopped before the first step.';
   return tagged(
-    `The user resumes the workflow's work on this request: ${JSON.stringify(request)}\n\n${where} Agents that had not reported by then were stopped. See what is already there, start again what is missing, and go on from that step. Don't repeat what is done.`,
+    `The user resumes the workflow's work on this request: ${JSON.stringify(request)}\n\n${where} Agents that had not reported by then were stopped.${lostNote(run)} See what is already there, start again what is missing, and go on from that step. Don't repeat what is done.`,
   );
 }
 
