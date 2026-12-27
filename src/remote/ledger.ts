@@ -23,8 +23,10 @@ export type Letter =
    * `spoken`: it was a voice message, which can hear a wrong word, so as an answer to a question it has to be confirmed.
    */
   | { kind: 'say'; chat: string; text: string; from: From; reopen?: Reopen; spoken?: boolean }
-  /** `asked`: the user wrote /new. Otherwise a message came and no chat was open. */
+  /** `asked`: the user wrote /newchat or /newcode. Otherwise a message came and no chat was open. */
   | { kind: 'new'; from: From; asked?: boolean }
+  /** Make this project, or find it, and open it in a window. That window then gets the letter as a `new` one. */
+  | { kind: 'newcode'; project: string; from: From }
   | { kind: 'ask'; assistant: string; text: string; from: From; author: string }
   | { kind: 'resume'; run: string; with?: string; from: From }
   | { kind: 'schedule'; schedule: string; from: From }
@@ -67,13 +69,15 @@ export interface ListedAssistant {
   folder: string;
 }
 
-/** Something the user wrote before it was clear who it is for. */
+/** Something the user wrote before it was clear who it is for, or before the chat for it was open. */
 export interface Kept {
   id: string;
   text: string;
   author: string;
   at: number;
   spoken?: boolean;
+  /** The message for which a chat is being opened, if it was written for that one. It goes there whatever is picked since. */
+  opening?: string;
 }
 
 /** Something that still has to be posted. It is only crossed off after that, so a crash can say it twice but never lose it. */
@@ -115,6 +119,9 @@ export interface Ledger {
   /** The list that was shown last: a number alone picks from it. */
   choosing?: { what: 'chats' | 'assistants'; at: number };
 }
+
+/** What waits until the user picks a chat, and not for one that is being opened. */
+export const loose = (l: Ledger): Kept[] => l.kept.filter((k) => !k.opening);
 
 export const isOpening = (p: Ledger['pick']): p is { opening: string } => !!p && 'opening' in p;
 
@@ -216,10 +223,38 @@ export function endLetters(file: LedgerFile, ids: string[], tell?: Omit<Tell, 'i
   });
 }
 
-/** The chat for /new is open. It is picked only if the user hasn't picked another one since. */
-export function openedChat(file: LedgerFile, id: string, chat: Listed): void {
+/**
+ * The new chat is open. What the user wrote for it goes there in the same step, so that no other pick can come between.
+ * It is picked only if the user hasn't picked another one since. Undefined if nobody waited for it any more. Otherwise
+ * how many messages went there, and whether the next one does too.
+ */
+export function openedChat(file: LedgerFile, id: string, chat: Listed): { sent: number; isPicked: boolean; isBehindAssistant: boolean } | undefined {
+  let opened: ReturnType<typeof openedChat>;
   file.change((l) => {
+    const own = l.letters.find((s) => s.id === id);
+    opened = undefined;
+    if (!own) return undefined;
     const isWanted = isOpening(l.pick) && l.pick.opening === id;
-    return { ...l, letters: l.letters.filter((s) => s.id !== id), ...(isWanted && { pick: chat }) };
+    const mine = l.kept.filter((k) => k.opening === id);
+    opened = { sent: mine.length, isPicked: isWanted && !l.with, isBehindAssistant: isWanted && !!l.with };
+    const { from } = own.letter;
+    const letters = mine.map((k): Sent => ({
+      id: k.id,
+      window: chat.window,
+      letter: { kind: 'say', chat: chat.chat, text: k.text, from, ...(k.spoken && { spoken: true }) },
+      state: 'sent',
+      at: Date.now(),
+    }));
+    return { ...l, letters: [...l.letters.filter((s) => s.id !== id), ...letters], kept: l.kept.filter((k) => !mine.includes(k)), ...(isWanted && { pick: chat }) };
   });
+  return opened;
+}
+
+/**
+ * The window `by` did its part and another one goes on. In one step, so that at any moment exactly one window has the
+ * letter. If nobody waits for it any more, as when the remote chat was stopped meanwhile, nothing happens.
+ */
+export function passOn(file: LedgerFile, id: string, by: string, to: { window: string; letter: Letter }): void {
+  const isIt = (s: Sent) => s.id === id && s.window === by && s.state === 'taken';
+  file.change((l) => (l.letters.some(isIt) ? { ...l, letters: l.letters.map((s) => (isIt(s) ? { id, ...to, state: 'sent', at: Date.now() } : s)) } : undefined));
 }

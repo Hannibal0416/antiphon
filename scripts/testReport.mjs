@@ -86,7 +86,18 @@ const FEATURES = [
     title: 'Several windows, and no message lost',
     plain:
       'We opened several pretend windows, closed and reloaded them at bad moments, and checked that the bot asks which chat you mean, keeps what you wrote, and never loses a message without a word, sends it twice, or puts it into the wrong chat.',
-    match: [/^several chats:/, /^one window:/, /^\/new:/, /^reload:/, /^a reload in the middle/, /^a window that closes:/, /^a notice that can/, /^storm:/, /^ledger:/, /^desk: a window that can/],
+    match: [
+      /^several chats:/,
+      /^one window:/,
+      /^\/new(?:chat)?:/,
+      /^reload:/,
+      /^a reload in the middle/,
+      /^a window that closes:/,
+      /^a notice that can/,
+      /^storm:/,
+      /^ledger:/,
+      /^desk: a window that can/,
+    ],
   },
   {
     title: 'Plain answers, and workflows suggested only when one fits',
@@ -113,9 +124,15 @@ const FEATURES = [
     ],
   },
   {
+    title: 'Start a new project from your phone',
+    plain:
+      'We wrote /newcode shop on a pretend phone and checked that one window makes the folder, that nothing in a folder that was there already is touched, that tricky names and links can’t lead to other places, and that the next message goes to the new project. When the new window says nothing, the bot says what to do at the Mac. A real VS Code window was not opened.',
+    match: [/^projects:/, /^\/newcode/],
+  },
+  {
     title: 'Talk to one assistant',
     plain: 'We asked an assistant a question from the phone with /ask and /with, and checked that the right project’s assistant answered.',
-    match: [/^router: \/new, \/waiting, \/assistants/, /^desk: a closed chat, another remote chat/],
+    match: [/^router: \/newchat, \/waiting, \/assistants/, /^desk: a closed chat, another remote chat/],
   },
   {
     title: 'Another agent can take over a job',

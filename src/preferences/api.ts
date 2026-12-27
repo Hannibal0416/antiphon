@@ -24,6 +24,8 @@ export interface Preferences {
   backgroundModel: string;
   /** The scheduler starts workflows and asks assistants at set times. Off until the user turns it on. */
   schedules: boolean;
+  /** Where /newcode in the remote chat makes new projects. */
+  projectsFolder: string;
 }
 
 export interface PreferencesApi {
@@ -31,6 +33,8 @@ export interface PreferencesApi {
   'preferences.set'(p: Partial<Preferences>): void;
   /** Lets the user listen to the voices and choose one. */
   'preferences.chooseVoice'(): void;
+  /** Shows VS Code's own page where the user can trust the projects folder. Antiphon never does that itself. */
+  'preferences.trustProjects'(): void;
   /** All settings of the extension, in VS Code. */
   'preferences.openAll'(): void;
 }

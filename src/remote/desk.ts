@@ -5,10 +5,10 @@ import type { Conversation } from '../conversation';
 import { heardText, judge, setHeard } from '../runs/spokenAnswer';
 import { MESSENGERS, type Messenger, type MessengerId } from '../messengers/api';
 import type { LiveChat } from '../live/registry';
-import { errMessage } from '../util';
+import { errMessage, sleep, tilde } from '../util';
 import type { AskPlace } from '../workflows/api';
 import { commandsFor } from './commands';
-import { endLetters, isOpening, openedChat, takeLetters, type From, type LedgerFile, type Listed, type Reopen, type Sent, type Tell } from './ledger';
+import { endLetters, isOpening, openedChat, passOn, takeLetters, type From, type LedgerFile, type Listed, type Reopen, type Sent, type Tell } from './ledger';
 import { postWith, quoted } from './router';
 
 /** A chat that was used from the remote chat asks its questions there for this long after the last message. */
@@ -48,6 +48,14 @@ export interface DeskHost {
   /** What all windows know about the remote chat. */
   ledger: LedgerFile;
   messenger(on: MessengerId): Promise<Pick<Messenger, 'post' | 'postPicture'>>;
+  /** The folder of a project for /newcode, made if it isn't there. Throws in words for the user if it can't be. */
+  makeProject(name: string): { folder: string; isNew: boolean };
+  /** In a VS Code window of its own. */
+  openProject(folder: string): Promise<void>;
+  /** The window that has this folder open and runs Antiphon, also if it is this one. */
+  windowWith(folder: string): string | undefined;
+  /** How often to look for a window that was just opened, and for how long, in ms. */
+  openWait?: { every: number; for: number };
   /** Asks an assistant of this project, as the user asks it, and keeps the notes it wants to remember. */
   ask(name: string, text: string, from: From): Promise<{ text: string; remember: string[] }>;
   /** Resumes a run of this window, with another model or agent if `with` names one. Says what was done. */
@@ -86,6 +94,9 @@ interface Driven {
   /** How many messages have gone in, so that only the last one sets when it went in. */
   sends: number;
 }
+
+/** A new window has this long to say that Antiphon runs in it. It takes some seconds, more when the Mac is busy. */
+const OPEN_WAIT = { every: 1000, for: 60_000 };
 
 /** A chat that has been idle this long after a message from outside is done, also if its end of turn was missed. */
 const SETTLE_MS = 10_000;
@@ -164,14 +175,27 @@ export class RemoteDesk {
   }
 
   async receive({ id, letter }: Pick<Sent, 'id' | 'letter'>): Promise<void> {
-    const place = this.host.place();
     // The user chose another chat or person since it was sent.
-    if (!place || place.on !== letter.from.on || place.channel !== letter.from.channel || place.person !== letter.from.person) return endLetters(this.host.ledger, [id]);
+    if (!this.isCurrent(letter.from)) return endLetters(this.host.ledger, [id]);
     try {
       await this.handle(id, letter);
     } catch (err) {
-      await this.answer(letter.from, [id], letter.kind === 'new' ? `No new chat could be opened: ${errMessage(err)}` : `That didn't work: ${errMessage(err)}`);
+      await this.answer(
+        letter.from,
+        [id],
+        letter.kind === 'new'
+          ? `No new chat could be opened: ${errMessage(err)}`
+          : letter.kind === 'newcode'
+            ? `${letter.project} was not opened: ${errMessage(err)}`
+            : `That didn't work: ${errMessage(err)}`,
+      );
     }
+  }
+
+  /** Whether that is still the remote chat. */
+  private isCurrent(from: From): boolean {
+    const place = this.host.place();
+    return !!place && place.on === from.on && place.channel === from.channel && place.person === from.person;
   }
 
   private async handle(id: string, letter: Sent['letter']): Promise<void> {
@@ -186,11 +210,13 @@ export class RemoteDesk {
       }
       case 'new': {
         const chat = this.host.newChat();
-        openedChat(this.host.ledger, id, this.listed(chat));
+        const opened = openedChat(this.host.ledger, id, this.listed(chat));
         this.host.changed?.();
-        if (letter.asked) await this.answer(from, [], `Opened a new chat in ${this.host.project || 'this window'}. Write what you want it to do.`);
+        if (letter.asked && opened) await this.answer(from, [], `Opened a new chat in ${this.host.project || 'this window'}. ${openedText(opened)}`);
         return;
       }
+      case 'newcode':
+        return this.newProject(id, letter.project, from);
       case 'ask': {
         const answer = await this.host.ask(letter.assistant, letter.text, from);
         const kept = answer.remember.length ? `\n\nIt keeps in mind:\n${answer.remember.map((n) => `- ${n}`).join('\n')}` : '';
@@ -205,6 +231,49 @@ export class RemoteDesk {
         return this.answer(from, [id], text, file);
       }
     }
+  }
+
+  /**
+   * Opens a project, and passes the letter on to its window, which opens the chat. What the user writes meanwhile waits
+   * for that. VS Code starts Antiphon only in a folder that the user trusts, and only they can say that, at the Mac: no
+   * window can tell another one that it waits for this, so one that says nothing for a while is taken to do so.
+   * Meanwhile the user may stop the remote chat or choose another one, and then the old one hears nothing more.
+   */
+  private async newProject(id: string, name: string, from: From): Promise<void> {
+    const { folder, isNew } = this.host.makeProject(name);
+    const shown = tilde(folder);
+    const isWanted = () => this.isCurrent(from) && this.host.ledger.read().letters.some((s) => s.id === id);
+    const { every, for: long } = this.host.openWait ?? OPEN_WAIT;
+    const until = Date.now() + long;
+    let window = this.host.windowWith(folder);
+    if (window) await this.answer(from, [], `${shown} is open already, so I’m opening a new chat there.`);
+    else {
+      // Not longer than it may take in all, or messages would wait for a command that never comes back.
+      let timer: NodeJS.Timeout | undefined;
+      const tooLong = new Promise<void>((r) => (timer = setTimeout(r, long)));
+      await Promise.race([this.host.openProject(folder), tooLong]).finally(() => clearTimeout(timer));
+      const what = isNew ? `I made ${shown} and opened it` : `${shown} was there already. I changed nothing in it and opened it`;
+      if (!isWanted()) return endLetters(this.host.ledger, [id]);
+      const { pick, with: assistant } = this.host.ledger.read();
+      const isNext = isOpening(pick) && pick.opening === id && !assistant;
+      await this.answer(from, [], `${what} in a new VS Code window.${isNext ? ' What you write next goes there once it is ready.' : ''}`);
+      while (!(window = this.host.windowWith(folder)) && !this.closing && Date.now() < until && isWanted()) await sleep(every);
+    }
+    // When this window closes, the next router says so.
+    if (this.closing) return;
+    if (!isWanted()) return endLetters(this.host.ledger, [id]);
+    if (window) return passOn(this.host.ledger, id, this.host.window, { window, letter: { kind: 'new', from, asked: true } });
+    const projects = shown.slice(0, shown.lastIndexOf('/')) || '/';
+    await this.answer(
+      from,
+      [id],
+      [
+        `${shown} is there, but Antiphon doesn’t run in its window yet. VS Code most likely doesn’t trust the folder, and only you can change that, at the Mac, once for all projects in ${projects}. In the new window:`,
+        '- If VS Code asks whether you trust the authors, tick the box for the parent folder and say yes.',
+        `- If it doesn’t ask, click Restricted Mode at the bottom left. Under Trusted Folders & Workspaces, press Add Folder and choose ${projects}.`,
+        `Then write /newcode ${name} again.`,
+      ].join('\n\n'),
+    );
   }
 
   private listed(c: DeskChat): Listed {
@@ -365,6 +434,12 @@ export class RemoteDesk {
     }
     return id;
   }
+}
+
+function openedText(o: NonNullable<ReturnType<typeof openedChat>>): string {
+  const went = o.sent ? `Your message${o.sent === 1 ? ' went' : 's went'} there. ` : '';
+  if (o.isPicked) return went.trim() || 'Write what you want it to do.';
+  return `${went}${o.isBehindAssistant ? 'You talk to an assistant now, and /with off goes to the new chat.' : 'You picked something else meanwhile, so /sessions has it.'}`;
 }
 
 function cut(text: string): string {

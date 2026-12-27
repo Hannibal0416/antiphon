@@ -10,6 +10,9 @@ import { field, select, textInput, toggle } from './workflows/parts';
 
 let root: HTMLElement;
 let now: Preferences | undefined;
+/** What the page shows already, so that it isn't drawn again for that: it would replace a button just as the user presses it. */
+let shown = '';
+const stamp = (p: Preferences) => JSON.stringify([p, signedInAgents()]);
 
 /** The settings that are changed most, in one place. */
 export const preferencesPage: Page = {
@@ -31,6 +34,8 @@ async function load(): Promise<void> {
   await attempt('Could not read the settings', async () => {
     [now] = await Promise.all([call('preferences.read'), loadSignedIn()]);
   });
+  if (now && shown === stamp(now)) return;
+  shown = '';
   if (now && !root.contains(document.activeElement?.closest('input[type=text]') ?? null)) draw(now);
 }
 
@@ -87,6 +92,22 @@ function draw(p: Preferences): void {
           keyed(
             button('Set up schedules', 'secondary', () => goTo('schedules')),
             'openSchedules',
+          ),
+        ),
+      ),
+      section(
+        'New projects from your phone',
+        'In the chat app you talk to your agent from, “/newcode shop” makes the folder “shop” in here and opens it in a new VS Code window.',
+        projects(p),
+        make(
+          'p',
+          'hint',
+          'Trust this folder once in VS Code, or each new project waits for you at the Mac. On the page that opens, press Add Folder under Trusted Folders & Workspaces. That counts for all that is in it, also for tasks and other extensions.',
+        ),
+        buttons(
+          keyed(
+            button('Trust it in VS Code…', 'secondary', () => void attempt('Could not open the page', () => call('preferences.trustProjects'))),
+            'trustProjects',
           ),
         ),
       ),
@@ -195,6 +216,17 @@ function language(p: Preferences): HTMLElement {
   const box = textInput('language', p.language, 'auto', () => {});
   box.addEventListener('change', () => void set({ language: box.value.trim() || 'auto' }));
   return field('Language I speak', box, 'Such as en, zh or ja; auto finds out by itself.');
+}
+
+function projects(p: Preferences): HTMLElement {
+  const box = textInput('projectsFolder', p.projectsFolder, '~/workspace', () => {});
+  box.addEventListener('change', () => {
+    box.value = box.value.trim() || '~/workspace';
+    // The press that ends the typing may be on the button below.
+    shown = stamp({ ...now!, projectsFolder: box.value });
+    void set({ projectsFolder: box.value });
+  });
+  return field('Folder for new projects', box, 'It is made when it is needed.');
 }
 
 function buttons(...list: HTMLElement[]): HTMLElement {

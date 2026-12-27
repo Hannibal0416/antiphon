@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import type { Handlers } from '../hub/messages';
+import { makeProjectsFolder, PROJECTS_FOLDER, projectsFolder } from '../projects';
 import type { Preferences, PreferencesApi } from './api';
 
 const USUAL: Preferences = {
@@ -20,6 +21,7 @@ const USUAL: Preferences = {
   backgroundAgent: '',
   backgroundModel: '',
   schedules: false,
+  projectsFolder: PROJECTS_FOLDER,
 };
 const KEYS = Object.keys(USUAL) as (keyof Preferences)[];
 
@@ -32,6 +34,7 @@ export function preferencesHandlers(): Handlers<PreferencesApi> {
       for (const [key, value] of Object.entries(changed)) {
         if (!Object.hasOwn(USUAL, key) || typeof value !== typeof USUAL[key as keyof Preferences]) throw new Error(`${key} can't be set to that`);
         if (typeof value === 'number' && !(value > 0 && Number.isFinite(value))) throw new Error('enter a number above 0');
+        if (key === 'projectsFolder') projectsFolder(value);
         const at = settings().inspect(key);
         // One for this project would hide the change.
         const target = at?.workspaceValue !== undefined ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
@@ -39,6 +42,11 @@ export function preferencesHandlers(): Handlers<PreferencesApi> {
       }
     },
     'preferences.chooseVoice': () => void vscode.commands.executeCommand('antiphon.chooseVoice'),
+    async 'preferences.trustProjects'() {
+      // It can only be chosen there if it exists.
+      makeProjectsFolder(projectsFolder(settings().get('projectsFolder', PROJECTS_FOLDER)));
+      await vscode.commands.executeCommand('workbench.trust.manage');
+    },
     'preferences.openAll': () => void vscode.commands.executeCommand('workbench.action.openSettings', 'antiphon.'),
   };
 }

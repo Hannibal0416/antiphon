@@ -13,7 +13,7 @@ import { RemoteDesk, type DeskChat } from '../../src/remote/desk';
 import type { HubContext } from '../../src/hub/context';
 import { remoteHandlers } from '../../src/remote/handlers';
 import { RemotePlace } from '../../src/remote/place';
-import { isOpening, endLetters, LedgerFile, openedChat, takeLetters, type Letter } from '../../src/remote/ledger';
+import { isOpening, endLetters, LedgerFile, openedChat, passOn, takeLetters, type Letter } from '../../src/remote/ledger';
 import { RemoteRouter } from '../../src/remote/router';
 import type { AskPlace } from '../../src/workflows/api';
 import { fakeConversation, tick } from '../helpers/conversation';
@@ -144,7 +144,19 @@ test('commands: the slash forms, and the same words without the slash only in th
   assert.deepEqual(c('use 2'), { kind: 'use', n: 2 });
   assert.equal(c('use the other approach'), undefined, 'a sentence is a message');
   assert.deepEqual(c('/use off'), { kind: 'unuse' });
-  assert.deepEqual(c('/new antiphon'), { kind: 'new', project: 'antiphon' });
+  assert.deepEqual(c('/newchat'), { kind: 'newchat' });
+  assert.deepEqual(c('newchat'), { kind: 'newchat' }, 'Slack and Discord');
+  assert.deepEqual(c('/newchat web'), { kind: 'newchat', named: true }, 'it says that it takes no name');
+  assert.deepEqual(c('newchat please'), { kind: 'newchat', named: true }, 'no sentence begins like that');
+  assert.equal(c('new chat please'), undefined);
+  assert.deepEqual(c('/new antiphon'), { kind: 'new', project: 'antiphon' }, 'the old name is still known, to say the new one');
+  assert.deepEqual(c('/new'), { kind: 'new', project: '' });
+  assert.equal(c('new page please'), undefined);
+  assert.deepEqual(c('/newcode my-shop'), { kind: 'newcode', project: 'my-shop' });
+  assert.deepEqual(c('newcode my-shop'), { kind: 'newcode', project: 'my-shop' });
+  assert.deepEqual(c('/newcode my shop'), { kind: 'newcode', project: 'my shop' }, 'the user is told why that is no name');
+  assert.deepEqual(c('newcode my shop'), { kind: 'newcode', project: 'my shop' }, 'never to the agent, which might make the folder somewhere else');
+  assert.equal(c('the newcode is broken'), undefined);
   assert.deepEqual(c('/ask workflow-admin how are my runs?'), { kind: 'ask', name: 'workflow-admin', text: 'how are my runs?' });
   assert.equal(c('ask him later'), undefined, 'without the slash, ask is always a message');
   assert.deepEqual(c('/with memory-keeper'), { kind: 'with', name: 'memory-keeper' });
@@ -163,7 +175,7 @@ test('commands: the slash forms, and the same words without the slash only in th
 // ---- The router
 
 function windowOf(id: string, more: Partial<LiveWindow> = {}): LiveWindow {
-  return { id, pid: 1, app: 'Visual Studio Code', folder: `/p/${id}`, project: id, chats: [], runs: [], asks: [], assistants: [], schedules: [], beat: 0, remote: 2, ...more };
+  return { id, pid: 1, app: 'Visual Studio Code', folder: `/p/${id}`, project: id, chats: [], runs: [], asks: [], assistants: [], schedules: [], beat: 0, remote: 2, opens: true, ...more };
 }
 
 /** `take`: the windows take what is for them at once, as they do every few seconds. */
@@ -205,7 +217,7 @@ function routing(t: TestContext, windows: LiveWindow[], { take = true, on = 'tel
     if (take)
       endLetters(
         file,
-        fresh.filter((l) => l.letter.kind !== 'new').map((l) => l.id),
+        fresh.filter((l) => l.letter.kind !== 'new' && l.letter.kind !== 'newcode').map((l) => l.id),
       );
   };
   const write = async (text: string, more: Partial<Message> = {}) => {
@@ -393,11 +405,12 @@ test('one window: its only chat gets a message at once, without a chat one is op
   assert.match(both.posted.at(-1)!, /^1 chat is open\. Who is this for\?/);
 });
 
-test('/new: what is written next waits for the new chat, and never lands in the old one', async (t) => {
+test('/newchat: what is written next waits for the new chat, and never lands in the old one', async (t) => {
   const windows = two();
   const r = routing(t, windows);
-  await r.write('/use 1');
-  await r.write('/new web');
+  await r.write('/use 2');
+  await r.write('/newchat');
+  assert.deepEqual(r.letters().at(-1), { window: 'web', letter: { kind: 'new', from: FROM, asked: true } }, 'in the project of the chat');
   await r.write('start with the header');
   assert.equal(texts(r).length, 0, 'TLC found that it went to the old chat');
   windows[1].chats.push(chat('c9', 'New chat'));
@@ -405,16 +418,225 @@ test('/new: what is written next waits for the new chat, and never lands in the 
   await r.ticks();
   assert.deepEqual(texts(r), [['c9', 'start with the header']]);
   // A pick made meanwhile counts more than a chat that opens late.
-  await r.write('/new web');
+  await r.write('/newchat');
   await r.write('/use 1');
-  openedChat(r.file, '4', { window: 'web', chat: 'c10', title: 'New chat', project: 'web', folder: '/p/web' });
+  assert.deepEqual(openedChat(r.file, '4', { window: 'web', chat: 'c10', title: 'New chat', project: 'web', folder: '/p/web' }), { sent: 0, isPicked: false, isBehindAssistant: false });
   assert.equal(r.picked()?.chat, 'c1');
 });
 
-test('/new: of two windows with the project, the one that was used last opens the chat', async (t) => {
-  const r = routing(t, [windowOf('a', { project: 'web', used: 5 }), windowOf('b', { project: 'web', used: 9 })]);
-  await r.write('/new web');
-  assert.equal(r.sent.at(-1)!.window, 'b');
+test('/newchat: only from a chat, so without one the bot lists them, and the message after that is not lost', async (t) => {
+  const r = routing(t, two());
+  await r.write('/newchat');
+  assert.equal(r.sent.length, 0, 'never a guess between projects');
+  assert.match(r.posted[0], /^\/newchat opens a chat in the project you talk to, and you are in no chat now\. Pick one first/);
+  assert.match(r.posted[1], /^MacBook Pro: 3 open chats/);
+  await r.write('3');
+  await r.write('/newchat');
+  assert.equal(r.sent.at(-1)!.window, 'web');
+  await r.write('/newchat');
+  assert.equal(r.posted.at(-1), 'A new chat is being opened already. What you write next goes there.');
+  assert.equal(r.sent.length, 1);
+
+  // A name could mean another project than the one it would open in.
+  await r.write('/use 1');
+  await r.write('/newchat web');
+  assert.match(r.posted.at(-1)!, /^\/newchat takes no name/);
+  assert.equal(r.sent.length, 1);
+
+  // The only chat there is counts, though nobody picked it. An assistant is no chat, so the chat from before counts.
+  const one = routing(t, two().slice(0, 1));
+  await one.write('/newchat');
+  assert.equal(one.sent.at(-1)!.window, 'antiphon');
+  const early = routing(t, two().slice(0, 1), { alone: 15_000 });
+  await early.write('/newchat');
+  assert.equal(early.sent.length, 0, 'other windows may still be opening');
+  const helped = routing(t, two());
+  await helped.write('/use 2');
+  await helped.write('/with memory-keeper');
+  await helped.write('/newchat');
+  assert.equal(helped.sent.at(-1)!.window, 'web');
+});
+
+test('/newchat: a chat whose window reloads or was closed', async (t) => {
+  const windows = two();
+  const r = routing(t, windows);
+  await r.write('/use 2');
+  const [web] = windows.splice(1);
+  await r.write('/newchat');
+  assert.equal(r.posted.at(-1), 'VS Code is reloading the window of your chat. Write /newchat again in a moment.');
+  await r.ticks(6);
+  await r.write('/newchat');
+  assert.match(r.posted.at(-2)!, /you are in no chat now/);
+  windows.push({ ...web, chats: web.chats.slice(1) });
+  await r.write('/newchat');
+  assert.match(r.posted.at(-2)!, /you are in no chat now/, 'that chat was closed');
+  assert.equal(r.sent.length, 0);
+});
+
+test('/new: says its new name and changes nothing, and is never sent to the agent', async (t) => {
+  const r = routing(t, two());
+  await r.write('/use 2');
+  for (const text of ['/new', '/new web', '/new page for the shop']) {
+    await r.write(text);
+    assert.equal(r.posted.at(-1), '/new is called /newchat now, without a name: it opens a chat in the project you talk to. /newcode shop makes or opens a project.');
+  }
+  assert.deepEqual([r.sent.length, r.picked()?.chat], [0, 'c2']);
+
+  const slack = routing(t, two(), { on: 'slack' });
+  await slack.write('use 2', {});
+  await slack.write('new web');
+  assert.match(slack.posted.at(-1)!, /^new is called newchat now, .* newcode shop makes/);
+  await slack.write('new header');
+  assert.deepEqual(texts(slack), [['c2', 'new header']], 'words, as no project has that name');
+});
+
+test('/newcode: one window gets it, the one that was used last, and what is written next waits for the new project', async (t) => {
+  const windows = two();
+  Object.assign(windows[0], { used: 9 });
+  windows.push(windowOf('old', { used: 99, opens: undefined }));
+  const r = routing(t, windows);
+  await r.write('/use 2');
+  await r.write('/newcode shop');
+  assert.deepEqual(r.letters(), [{ window: 'antiphon', letter: { kind: 'newcode', project: 'shop', from: FROM } }], 'not the one that was not reloaded after the update');
+  await r.write('make a page');
+  // Its window made the folder and saw the new window, which opens the chat.
+  assert.equal(takeLetters(r.file, 'antiphon').length, 1);
+  windows.push(windowOf('shop', { chats: [chat('s0', 'Side')] }));
+  passOn(r.file, '2', 'antiphon', { window: 'shop', letter: { kind: 'new', from: FROM, asked: true } });
+  await r.ticks(3);
+  assert.equal(texts(r).length, 0, 'also not into the chat that a new window has anyway');
+  assert.equal(takeLetters(r.file, 'shop').length, 1);
+  windows.at(-1)!.chats.push(chat('s1', 'New chat'));
+  openedChat(r.file, '2', { window: 'shop', chat: 's1', title: 'New chat', project: 'shop', folder: '/p/shop' });
+  await r.ticks();
+  assert.deepEqual(texts(r), [['s1', 'make a page']]);
+});
+
+test('/newcode: a message goes to the project it was written for, whatever is opened or picked after it', async (t) => {
+  const windows = two();
+  const r = routing(t, windows);
+  await r.write('/newcode shop'); // 1
+  await r.write('build a shop page');
+  await r.write('/newcode blog'); // 3
+  await r.write('build a blog');
+  await r.write('/use 2');
+  assert.equal(r.posted.at(-1), 'Now talking to [web · Docs].', 'nothing goes there but what comes next');
+  await r.write('fix the docs');
+  assert.deepEqual(texts(r), [['c2', 'fix the docs']]);
+  const chatOf = (project: string) => ({ window: project, chat: `${project}-c`, title: 'New chat', project, folder: `/p/${project}` });
+  for (const project of ['blog', 'shop']) windows.push(windowOf(project, { chats: [chat(`${project}-c`, 'New chat')] }));
+  assert.deepEqual(openedChat(r.file, '3', chatOf('blog')), { sent: 1, isPicked: false, isBehindAssistant: false });
+  assert.deepEqual(openedChat(r.file, '1', chatOf('shop')), { sent: 1, isPicked: false, isBehindAssistant: false });
+  await r.ticks(2);
+  assert.deepEqual(texts(r), [
+    ['c2', 'fix the docs'],
+    ['blog-c', 'build a blog'],
+    ['shop-c', 'build a shop page'],
+  ]);
+  assert.deepEqual([r.picked()?.chat, r.file.read().kept], ['c2', []]);
+  assert.equal(openedChat(r.file, '1', chatOf('shop')), undefined, 'nobody waits for it any more');
+});
+
+test('/newcode: if one of two can’t be opened, its message goes nowhere else, and the user is told', async (t) => {
+  const r = routing(t, two());
+  await r.write('/newcode shop'); // 1
+  await r.write('build a shop page');
+  await r.write('/newcode blog'); // 3
+  await r.write('build a blog');
+  endLetters(r.file, ['1']);
+  await r.ticks();
+  assert.equal(r.posted.at(-1), '“build a shop page” didn’t arrive: the chat it was for could not be opened. Write it again where you want it.');
+  assert.deepEqual(
+    r.file.read().kept.map((k) => k.text),
+    ['build a blog'],
+  );
+  // The one that is picked: its message waits for another pick, as nothing else was chosen.
+  endLetters(r.file, ['3']);
+  await r.ticks();
+  assert.match(r.posted.at(-1)!, /Who is this for\?/);
+  await r.write('/use 1');
+  assert.deepEqual(texts(r), [['c1', 'build a blog']]);
+
+  // An assistant doesn't get it either, whether the opening fails or its window closes.
+  for (const closes of [false, true]) {
+    const windows = two();
+    const w = routing(t, windows);
+    await w.write('/newcode shop');
+    await w.write('build a shop page');
+    await w.write('/with memory-keeper');
+    assert.equal(w.posted.at(-1), 'Now talking to memory-keeper of antiphon. /with off stops that.');
+    await w.write('/newchat');
+    assert.equal(w.posted.at(-1), 'A new chat is being opened already. You talk to memory-keeper now, and /with off goes to the chat.');
+    if (closes) windows.shift();
+    else endLetters(w.file, ['1']);
+    await w.ticks(6);
+    assert.match(w.posted.at(-1)!, /^“build a shop page” didn’t arrive/);
+    assert.equal(w.sent.filter((x) => x.letter.kind === 'ask').length, 0);
+  }
+});
+
+test('/newcode: the bot says where a message goes that waited for a pick, and twice the same name is one wish', async (t) => {
+  const r = routing(t, two());
+  await r.write('make a page');
+  await r.write('/newcode shop'); // 2
+  assert.equal(r.posted.at(-1), 'Your message goes to shop once it is open.');
+  await r.write('/use 1');
+  await r.write('/newcode Shop');
+  assert.equal(r.posted.at(-1), 'Shop is being opened already. What you write next goes there.');
+  await r.write('and a cart');
+  assert.equal(r.sent.length, 1, 'no second window');
+  openedChat(r.file, '2', { window: 'web', chat: 'c3', title: 'New chat', project: 'shop', folder: '/p/shop' });
+  await r.ticks();
+  assert.deepEqual(texts(r), [
+    ['c3', 'make a page'],
+    ['c3', 'and a cart'],
+  ]);
+});
+
+test('/newcode: a name that could lead elsewhere is refused before any window gets it, and nothing goes to the old chat', async (t) => {
+  const r = routing(t, two());
+  for (const name of ['', '..', '.', '../x', '/etc', 'a/b', 'a\\b', '~', '.ssh', '-rf', 'my shop', 'x\ny', '商店', 'a'.repeat(101), 'x.code-workspace']) {
+    await r.write('/use 1');
+    await r.write(`/newcode ${name}`);
+    assert.match(
+      r.posted.at(-1)!,
+      /It begins with a letter or a digit, and has only letters, digits, dots, dashes and underscores, no spaces, such as \/newcode my-shop\. No chat is picked now, so what you write next doesn’t go to the one from before\.$/,
+      name,
+    );
+    assert.equal(r.file.read().pick, undefined);
+  }
+  assert.equal(r.sent.length, 0);
+  await r.write('/newcode ..');
+  assert.match(r.posted.at(-1)!, /my-shop\.$/, 'nothing was picked, so nothing is said about it');
+
+  const slack = routing(t, two(), { on: 'slack' });
+  await slack.write('use 1');
+  await slack.write('newcode my shop');
+  assert.match(slack.posted.at(-1)!, /^“my shop” can’t be the name of a project\. .* such as newcode my-shop\./);
+  assert.equal(slack.sent.length, 0);
+});
+
+test('/newcode: when the window that opens the project closes, the user is told and asked', async (t) => {
+  const windows = two();
+  const r = routing(t, windows);
+  await r.write('/newcode shop');
+  await r.write('make a page');
+  takeLetters(r.file, 'antiphon');
+  windows.shift();
+  await r.ticks(6);
+  assert.match(r.posted.at(-1)!, /^I don’t know if shop was opened: its VS Code window was closed or reloaded meanwhile\. Write \/newcode shop again\. Who is this for\?/);
+  assert.deepEqual([r.file.read().letters.length, r.file.read().kept.length], [0, 1]);
+  // Too late: the user has heard that it failed.
+  passOn(r.file, '1', 'antiphon', { window: 'web', letter: { kind: 'new', from: FROM } });
+  assert.equal(r.file.read().letters.length, 0);
+  // Nor may a window pass on what another one has, or what it hasn't taken yet.
+  await r.write('/newcode shop');
+  const before = r.file.read().letters;
+  for (const by of ['antiphon', 'web']) passOn(r.file, '3', by, { window: 'x', letter: { kind: 'new', from: FROM } });
+  assert.deepEqual(r.file.read().letters, before);
+  takeLetters(r.file, 'web');
+  passOn(r.file, '3', 'antiphon', { window: 'x', letter: { kind: 'new', from: FROM } });
+  assert.equal(r.file.read().letters[0].window, 'web');
 });
 
 test('reload: a message waits for the window, then goes to the same conversation, wherever it is open', async (t) => {
@@ -504,7 +726,7 @@ test('/status is answered without a pick, and /screenshot goes to the window of 
  * that was picked last, in order, and in the end the user heard about every one.
  */
 test('storm: whatever closes when, no message is lost without a word, doubled, or in the wrong chat', async (t) => {
-  let seed = 7;
+  let seed = 2;
   const random = (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), Math.floor((seed / 0x7fffffff) * n));
   for (let round = 0; round < 60; round++) {
     const file = new LedgerFile(tmp(t));
@@ -512,16 +734,18 @@ test('storm: whatever closes when, no message is lost without a word, doubled, o
     const heard: string[] = [];
     const typed = new Map<string, string[]>();
     /** Which conversation a chat without a lasting id will have. */
-    const later = new Map<string, string>();
+    const opened = new Map<string, string>();
     let gen = 0;
+    let isCalm = false;
     /** One place for a window, which can be closed and opened again. A chat stays the same by its conversation. */
     const open = (project: string, chats = [chat('', 'Chat', { session: `${project}-1`, agentId: 'claude' })]) => {
       const id = `${project}-w${++gen}`;
       const w = windowOf(id, { project, folder: `/p/${project}`, chats: chats.map((c, i) => ({ ...c, id: `${id}-${i}` })) });
-      const c: { w: LiveWindow; closed: boolean; hand: { id: string; text: string; session: string; typed: boolean }[]; router: RemoteRouter } = {
+      const c: { w: LiveWindow; closed: boolean; hand: { id: string; text: string; session: string; typed: boolean }[]; making: { id: string; project: string }[]; router: RemoteRouter } = {
         w,
         closed: false,
         hand: [],
+        making: [],
         router: undefined as any,
       };
       c.router = new RemoteRouter(
@@ -556,20 +780,27 @@ test('storm: whatever closes when, no message is lost without a word, doubled, o
             continue;
           }
           const it = chat(`${c.w.id}-n${l.id}`, 'New chat', { agentId: 'claude' });
-          later.set(it.id, `${c.w.project}-new${l.id}`);
+          opened.set(it.id, `${c.w.project}-new${l.id}`);
           c.w.chats.push(it);
           openedChat(file, l.id, { window: c.w.id, chat: it.id, title: it.title, project: c.w.project, folder: c.w.folder });
         } else if (l.letter.kind === 'say') {
           const say = l.letter;
-          let at = c.w.chats.find((x) => x.id === say.chat || x.session === say.reopen?.session);
+          let at = c.w.chats.find((x) => x.id === say.chat || (say.reopen && x.session === say.reopen.session));
           if (!at && say.reopen) c.w.chats.push((at = chat(`${c.w.id}-r${l.id}`, 'Chat', { session: say.reopen.session, agentId: 'claude' })));
-          if (at) c.hand.push({ id: l.id, text: say.text, session: at.session ?? later.get(at.id)!, typed: false });
+          if (at) c.hand.push({ id: l.id, text: say.text, session: at.session ?? opened.get(at.id)!, typed: false });
           else (heard.push(`closed: “${say.text}”`), endLetters(file, [l.id]));
-        }
+        } else if (l.letter.kind === 'newcode') c.making.push({ id: l.id, project: l.letter.project });
+      }
+      // The window of the project is there, or it never came.
+      const made = isCalm || !random(3) ? c.making.shift() : undefined;
+      if (made) {
+        const there = cells.find((x) => !x.closed && x.w.project === made.project);
+        if (there && random(5)) passOn(file, made.id, c.w.id, { window: there.w.id, letter: { kind: 'new', from: FROM, asked: true } });
+        else endLetters(file, [made.id]);
       }
       const [first] = c.hand;
       if (!first) return;
-      const at = c.w.chats.find((x) => (x.session ?? later.get(x.id)) === first.session);
+      const at = c.w.chats.find((x) => (x.session ?? opened.get(x.id)) === first.session);
       if (!first.typed) {
         typed.set(first.session, [...(typed.get(first.session) ?? []), first.text]);
         if (at) at.session = first.session;
@@ -588,7 +819,7 @@ test('storm: whatever closes when, no message is lost without a word, doubled, o
         case 0:
           if (script.length < 6) {
             const project = random(2) ? 'a' : 'b';
-            script.push({ text: `/new ${project}`, pick: `${project}-new${inbox.length + 1}` });
+            script.push(random(3) ? { text: `/newcode ${project}`, pick: `${project}-new${inbox.length + 1}` } : { text: '/newchat', pick: 'any' });
           }
           break;
         case 1:
@@ -621,6 +852,7 @@ test('storm: whatever closes when, no message is lost without a word, doubled, o
     }
     // Then nothing goes wrong any more, and a pick at the end frees what is still kept.
     const calm = async () => {
+      isCalm = true;
       for (let i = 0; i < 14; i++) for (const c of cells) if (!c.closed) (await c.router.tick(), desk(c), await tick(0));
     };
     await calm();
@@ -632,13 +864,19 @@ test('storm: whatever closes when, no message is lost without a word, doubled, o
       assert.ok(where.length <= 1, `round ${round}: ${text} was typed in ${where.length} times`);
       const kept = l.kept.some((k) => k.text === text);
       assert.ok(kept || heard.some((h) => h.includes(`“${text}”`)), `round ${round}: nobody heard about ${text}`);
-      // After /new, only into that chat, unless something was picked after it, for which the user was asked.
+      // After /newcode, only into the chat that was opened for it, whatever was picked since. If none was opened, the
+      // user was asked, and picked another one.
       const before = script
         .slice(0, i)
         .filter((x) => x.pick)
         .at(-1)?.pick;
       const later = script.slice(i).some((x) => x.pick);
-      if (where.length && before && before !== 'any' && !later) assert.equal(where[0].session, before, `round ${round}: ${text} went to another chat`);
+      if (!where.length || !before || before === 'any') continue;
+      const { session } = where[0];
+      const wasOpened = [...opened.values()].includes(before);
+      // The same name again while the first one is still being opened is one wish.
+      const isSameProject = session.startsWith(before.slice(0, before.indexOf('-new') + 4));
+      if (wasOpened || !later) assert.ok(session === before || (!wasOpened && isSameProject), `round ${round}: ${text} was for ${before} and went to ${session}`);
     }
     for (const [, list] of typed) assert.deepEqual(list, [...list].sort(), `round ${round}: in order`);
     assert.deepEqual([l.letters, l.tells, isOpening(l.pick)], [[], [], false], `round ${round}: nothing is left behind`);
@@ -646,9 +884,11 @@ test('storm: whatever closes when, no message is lost without a word, doubled, o
 });
 
 test('a new chat is found again after a reload, as the pick learns its lasting id', async (t) => {
-  const windows = [windowOf('web'), windowOf('shop', { chats: [chat('s1', 'Cart')] })];
+  const windows = [windowOf('web', { chats: [chat('c8', 'Side')] })];
   const r = routing(t, windows);
-  await r.write('/new web');
+  await r.write('/newchat');
+  windows.push(windowOf('shop', { chats: [chat('s1', 'Cart')] }));
+  windows[0].chats.shift();
   windows[0].chats.push(chat('c9', 'New chat'));
   openedChat(r.file, '1', { window: 'web', chat: 'c9', title: 'New chat', project: 'web', folder: '/p/web' });
   await r.write('start with the header');
@@ -671,7 +911,7 @@ test('a new chat is found again after a reload, as the pick learns its lasting i
 
 test('a chat that can’t be opened: what waits for it is not held forever, the user is asked', async (t) => {
   const r = routing(t, two());
-  await r.write('/new web');
+  await r.write('/newcode web');
   await r.write('start with the header');
   assert.equal(r.posted.length, 0);
   endLetters(r.file, ['1']);
@@ -767,7 +1007,7 @@ test('another chat is picked while one waits for an answer: the user is told how
   assert.equal(r.posted.at(-1), 'Now talking to [web · Landing page].', 'said once');
 });
 
-test('router: /new, /waiting, /assistants, /ask and /with go to the right project', async (t) => {
+test('router: /newchat, /waiting, /assistants, /ask and /with go to the right project', async (t) => {
   const windows = [
     windowOf('antiphon', {
       chats: [chat('c1', 'Fix the tests')],
@@ -777,10 +1017,9 @@ test('router: /new, /waiting, /assistants, /ask and /with go to the right projec
     windowOf('web', { assistants: ['workflow-admin'] }),
   ];
   const r = routing(t, windows);
-  await r.write('/new web');
-  assert.deepEqual(r.letters().at(-1), { window: 'web', letter: { kind: 'new', from: { on: 'telegram', channel: '13', person: '13' }, asked: true } });
-  await r.write('/new nothing');
-  assert.match(r.posted.at(-1)!, /^No window has the project nothing open/);
+  await r.write('/use 1');
+  await r.write('/newchat');
+  assert.deepEqual(r.letters().at(-1), { window: 'antiphon', letter: { kind: 'new', from: { on: 'telegram', channel: '13', person: '13' }, asked: true } });
   await r.write('/waiting');
   assert.match(r.posted.at(-1)!, /^MacBook Pro: 1 waiting for you\n- \[antiphon · \/fix: Login · 1a2b3c4d\]/);
   await r.write('/assistants');
@@ -929,7 +1168,19 @@ class FakeChat extends EventEmitter {
 }
 
 function desk() {
-  const o = { unconnected: false, noNew: '', asking: undefined as Promise<void> | undefined, outside: [] as boolean[] };
+  const o = {
+    unconnected: false,
+    noNew: '',
+    asking: undefined as Promise<void> | undefined,
+    outside: [] as boolean[],
+    noProject: '',
+    exists: false,
+    opened: [] as string[],
+    opens: true,
+    stuck: false,
+    off: false,
+    there: undefined as string | undefined,
+  };
   let n = 0;
   const c = new FakeChat();
   const posts: string[] = [];
@@ -951,10 +1202,21 @@ function desk() {
     ask: async (name, text) => (await o.asking, { text: `${name} says: ${text.length} letters`, remember: ['runs are fine'] }),
     resume: async (run, w) => `Resumed ${run}${w ? ` with ${w}` : ''}.`,
     runSchedule: async (id) => `Started ${id}.`,
-    place: () => PLACE,
+    place: () => (o.off ? undefined : PLACE),
     folder: '/p/antiphon',
     ledger,
     reopen: async () => deskChat,
+    makeProject: (name) => {
+      if (o.noProject) throw new Error(o.noProject);
+      return { folder: `/w/${name}`, isNew: !o.exists };
+    },
+    openProject: async (folder) => {
+      o.opened.push(folder);
+      if (o.stuck) return new Promise(() => {});
+      if (o.opens) setTimeout(() => (o.there = 'w9'), 15);
+    },
+    windowWith: () => o.there,
+    openWait: { every: 5, for: 60 },
     screenshot: async () => ({ text: 'The window' }),
     problem: () => {},
   });
@@ -1103,6 +1365,112 @@ test('desk: a chat that can’t be opened is told, and nothing waits for it any 
   assert.deepEqual(s.posts, ['No new chat could be opened: no agent is signed in']);
   const { pick, ask, letters } = s.ledger.read();
   assert.deepEqual([pick, ask, letters], [undefined, true, []]);
+});
+
+/** A desk that has just taken the letter for /newcode shop, for which messages wait. */
+function opening() {
+  const s = desk();
+  const letter: Letter = { kind: 'newcode', project: 'shop', from: FROM };
+  s.ledger.change((l) => ({ ...l, pick: { opening: 'm1' }, letters: [{ id: 'm1', window: 'w1', letter, state: 'taken', at: 0 }] }));
+  return { ...s, go: () => s.receive(letter) };
+}
+
+test('/newcode: the window makes the project, opens it, and passes the rest on to its window once that is there', async () => {
+  const s = opening();
+  const done = s.go();
+  await tick(5);
+  assert.deepEqual(s.posts, ['I made /w/shop and opened it in a new VS Code window. What you write next goes there once it is ready.']);
+  assert.ok(isOpening(s.ledger.read().pick), 'what is written meanwhile waits');
+  await done;
+  assert.deepEqual(s.o.opened, ['/w/shop']);
+  const [letter] = s.ledger.read().letters;
+  assert.deepEqual([letter.window, letter.state, letter.letter], ['w9', 'sent', { kind: 'new', from: FROM, asked: true }]);
+
+  const old = opening();
+  old.o.exists = true;
+  await old.go();
+  assert.match(old.posts[0], /^\/w\/shop was there already\. I changed nothing in it and opened it in a new VS Code window\./);
+
+  const open = opening();
+  open.o.there = 'w1';
+  await open.go();
+  assert.deepEqual([open.posts, open.o.opened], [['/w/shop is open already, so I’m opening a new chat there.'], []], 'no second window');
+  assert.equal(open.ledger.read().letters[0].window, 'w1');
+});
+
+test('/newcode: when the new window says nothing, the bot says why and what to do, and nothing waits for it any more', async () => {
+  const s = opening();
+  s.o.opens = false;
+  await s.go();
+  assert.match(s.posts.at(-1)!, /^\/w\/shop is there, but Antiphon doesn’t run in its window yet\. VS Code most likely doesn’t trust the folder/);
+  assert.match(s.posts.at(-1)!, /press Add Folder and choose \/w\.\n\nThen write \/newcode shop again\.$/);
+  const { pick, ask, letters } = s.ledger.read();
+  assert.deepEqual([pick, ask, letters], [undefined, true, []]);
+
+  assert.match(s.posts.at(-1)!, /- If VS Code asks whether you trust the authors, tick the box for the parent folder/, 'versions before 1.126 ask');
+
+  // A command of VS Code that never comes back holds nothing up for longer.
+  const stuck = opening();
+  stuck.o.stuck = true;
+  await stuck.go();
+  assert.match(stuck.posts.at(-1)!, /doesn’t run in its window yet/);
+  assert.equal(stuck.ledger.read().letters.length, 0);
+
+  const no = opening();
+  no.o.noProject = 'it is a file';
+  await no.go();
+  assert.deepEqual([no.posts, no.o.opened, no.ledger.read().letters], [['shop was not opened: it is a file'], [], []]);
+
+  // The user picked something else before the first notice, so it promises nothing.
+  const left = opening();
+  left.ledger.change((l) => ({ ...l, pick: undefined }));
+  await left.go();
+  assert.equal(left.posts[0], 'I made /w/shop and opened it in a new VS Code window.');
+
+  // The remote chat is stopped while it waits: the old one hears nothing more.
+  const off = opening();
+  off.o.opens = false;
+  const ended = off.go();
+  await tick(10);
+  off.o.off = true;
+  await ended;
+  assert.deepEqual([off.posts.length, off.ledger.read().letters.length], [1, 0]);
+
+  // The window closes while it waits: its letter stays, so that another window finds it and says so.
+  const closing = opening();
+  closing.o.opens = false;
+  const done = closing.go();
+  await tick(10);
+  closing.d.dispose();
+  await done;
+  assert.deepEqual([closing.posts.length, closing.ledger.read().letters.length], [1, 1]);
+});
+
+test('desk: a new chat that opens after the user picked another one says where it is', async () => {
+  const s = desk();
+  const letter: Letter = { kind: 'new', from: FROM, asked: true };
+  const kept = { author: 'Kim', at: Date.now(), opening: 'm1' };
+  const open = (more: object) => {
+    s.ledger.change((l) => ({ ...l, pick: undefined, with: undefined, kept: [], letters: [{ id: 'm1', window: 'w1', letter, state: 'taken', at: 0 }], ...more }));
+    return s.d.receive({ id: 'm1', letter });
+  };
+  await open({ kept: [{ id: 'k', text: 'x', ...kept }] });
+  assert.equal(s.posts.at(-1), 'Opened a new chat in antiphon. Your message went there. You picked something else meanwhile, so /sessions has it.');
+  await open({ pick: { opening: 'm1' } });
+  assert.equal(s.posts.at(-1), 'Opened a new chat in antiphon. Write what you want it to do.');
+  await open({
+    pick: { opening: 'm1' },
+    kept: [
+      { id: 'k', text: 'x', ...kept },
+      { id: 'j', text: 'y', ...kept },
+    ],
+  });
+  assert.equal(s.posts.at(-1), 'Opened a new chat in antiphon. Your messages went there.');
+  await open({ pick: { opening: 'm1' }, with: { window: 'w1', name: 'memory-keeper', project: 'antiphon', folder: '/p/antiphon' } });
+  assert.equal(s.posts.at(-1), 'Opened a new chat in antiphon. You talk to an assistant now, and /with off goes to the new chat.');
+  const n = s.posts.length;
+  await open({ letters: [] });
+  assert.equal(s.posts.length, n, 'the remote chat was started anew meanwhile');
 });
 
 test('desk: a long question to an assistant holds up nothing else', async () => {

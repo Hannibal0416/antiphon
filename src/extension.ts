@@ -59,6 +59,7 @@ import { Copies } from './runs/copies';
 import { changedSince, lookBefore } from './runs/changes';
 import { RunStore } from './runs/store';
 import { errMessage, tilde, workspaceDir } from './util';
+import { makeProject, PROJECTS_FOLDER, projectsFolder } from './projects';
 import { sharedDir } from './live/files';
 import { Here } from './live/here';
 import { BotOwners } from './live/lease';
@@ -685,6 +686,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
       tab.page.setTitle(title);
       return deskChatOf(tab);
     },
+    makeProject: (name) => makeProject(projectsFolder(vscode.workspace.getConfiguration('antiphon').get('projectsFolder', PROJECTS_FOLDER)), name),
+    openProject: async (folder) => void (await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(folder), { forceNewWindow: true })),
     screenshot: () => windowPicture(openFolder ? path.basename(openFolder) : '', vscode.env.appName ?? 'VS Code', !!here?.hasTwin()),
     answered: (c, answer) => askOutside.answeredThere(c, answer),
     used: () => used,

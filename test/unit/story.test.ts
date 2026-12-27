@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { Here, type HereOptions } from '../../src/live/here';
 import { BotOwners } from '../../src/live/lease';
 import { sharedDir } from '../../src/live/files';
+import { makeProject, projectsFolder } from '../../src/projects';
 import type { Message, Messenger } from '../../src/messengers/api';
 import { tick } from '../helpers/conversation';
 
@@ -50,7 +51,7 @@ function phone() {
   return { api, posts, write };
 }
 
-function window(id: string, project: string, p: ReturnType<typeof phone>, chats: { title: string; c: Chat }[]): Here {
+function window(id: string, project: string, p: ReturnType<typeof phone>, chats: { title: string; c: Chat }[], more: Partial<HereOptions> = {}): Here {
   const o: HereOptions = {
     id,
     app: 'Visual Studio Code',
@@ -68,6 +69,8 @@ function window(id: string, project: string, p: ReturnType<typeof phone>, chats:
       chats.push({ title, c });
       return { key: c, title, agent: 'Claude', model: '', opened: c as any, open: () => c as any };
     },
+    makeProject: (name) => makeProject(projectsFolder(''), name),
+    openProject: async () => assert.fail('no project was asked for'),
     screenshot: async () => ({ text: 'a window' }),
     answered: () => {},
     used: () => 0,
@@ -83,6 +86,7 @@ function window(id: string, project: string, p: ReturnType<typeof phone>, chats:
     pump: async () => {},
     canReach: async () => true,
     problem: (text) => assert.fail(text),
+    ...more,
   };
   return new Here(o);
 }
@@ -122,7 +126,9 @@ test('the whole story: from the phone, list the chats of two windows, pick one, 
   assert.deepEqual([docs.sent, fixing.sent], [['write the changelog'], []], 'it went to the other window, and only there');
   assert.equal(p.posts.at(-1), '[web · Docs]\n\nDone: write the changelog');
 
-  p.write('/new antiphon');
+  p.write('/use 1');
+  await tickAll();
+  p.write('/newchat');
   await tickAll();
   assert.equal(p.posts.at(-1), 'Opened a new chat in antiphon. Write what you want it to do.');
   p.write('hello there');
@@ -182,4 +188,63 @@ test('a reload in the middle: the same conversation goes on, and a message that 
     'the same conversation, opened again in the new window',
   );
   assert.equal(p.posts.at(-1), '[web · Docs]\n\nDone: and the readme');
+});
+
+test('/newcode, the whole way: the folder is made, its window opens, and the next message is typed in there', async (t) => {
+  const p = phone();
+  const home = projectsFolder('');
+  const [one, web]: Here[] = [];
+  const windows: Here[] = [one, web].filter(Boolean);
+  const chats: { title: string; c: Chat }[] = [{ title: 'Side', c: new Chat() }];
+  const opened: string[] = [];
+  /** What VS Code does: a new window, in which Antiphon starts a moment later. */
+  const openProject = async (folder: string) => {
+    opened.push(folder);
+    setTimeout(() => {
+      const w = window(`w${windows.length + 1}`, 'shop', p, chats, { folder, openProject });
+      windows.push(w);
+      w.registry.beat();
+    }, 30);
+  };
+  const old = new Chat();
+  windows.push(window('w1', 'antiphon', p, [{ title: 'Fix the tests', c: old }], { openProject }), window('w2', 'web', p, [{ title: 'Docs', c: new Chat() }], { openProject }));
+  t.after(() => {
+    for (const w of windows) w.dispose();
+    for (const dir of [sharedDir(), home]) fs.rmSync(dir, { recursive: true, force: true });
+  });
+  windows[0].remote.write({ on: 'telegram', channel: '13', name: 'Kim', person: '13', personName: 'Kim' });
+  for (const w of windows) w.registry.beat();
+  const round = async (n: number) => {
+    for (let i = 0; i < n; i++) {
+      for (const w of [...windows]) await (w as any).tick();
+      await tick(10);
+    }
+  };
+  await round(1);
+  p.write('/use 1');
+  await round(1);
+  p.write('/newcode shop');
+  p.write('make a page');
+  await round(2);
+  assert.ok(fs.statSync(`${home}/shop`).isDirectory());
+  assert.deepEqual(opened, [`${home}/shop`], 'by one of the two windows only');
+  assert.equal(p.posts.at(-1), 'I made ~/workspace/shop and opened it in a new VS Code window. What you write next goes there once it is ready.');
+  await tick(1100); // it looks for the window every second
+  await round(6);
+  assert.deepEqual(p.posts.slice(-2), ['Opened a new chat in shop. Your message went there.', '[shop · New chat]\n\nDone: make a page']);
+  assert.deepEqual([chats.map((x) => x.c.sent), old.sent], [[[], ['make a page']], []], 'in the new chat, and not in the one from before');
+
+  // Only on a disk of a Mac are both names the same folder. projects.test.ts plays that on Linux.
+  p.write(fs.existsSync(`${home}/SHOP`) ? '/newcode Shop' : '/newcode shop');
+  await round(3);
+  assert.ok(p.posts.includes('~/workspace/shop is open already, so I’m opening a new chat there.'));
+  assert.equal(opened.length, 1);
+
+  // A window that was not reloaded after an update can't take the chat. It has the folder open, so it counts as none.
+  const live = sharedDir('live', 'w3.json');
+  const { remote, ...older } = JSON.parse(fs.readFileSync(live, 'utf8'));
+  const find = (windows[0] as any).desk.host.windowWith as (folder: string) => string | undefined;
+  assert.deepEqual([remote, find(`${home}/shop`)], [2, 'w3']);
+  fs.writeFileSync(live, JSON.stringify(older));
+  assert.equal(find(`${home}/shop`), undefined);
 });

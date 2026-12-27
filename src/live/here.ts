@@ -4,13 +4,14 @@ import { RemoteDesk, type DeskChat, type DeskHost } from '../remote/desk';
 import { LedgerFile } from '../remote/ledger';
 import { RemotePlace } from '../remote/place';
 import { RemoteRouter } from '../remote/router';
+import { isSameFolder } from '../projects';
 import { errMessage } from '../util';
 import { statusNow } from '../remote/statusPicture';
 import type { AskPlace } from '../workflows/api';
 import { readJson, sharedDir } from './files';
 import { BotOwners, OwnerLease } from './lease';
 import { Claims } from './claims';
-import { BEAT_MS, LiveRegistry, projectName, type LiveAsk, type LiveRun, type LiveSchedule } from './registry';
+import { BEAT_MS, LiveRegistry, projectName, REMOTE_VERSION, type LiveAsk, type LiveRun, type LiveSchedule } from './registry';
 
 /** How often a window looks for what is for it, and the router at the remote chat. */
 const EVERY_MS = 3000;
@@ -27,6 +28,8 @@ export interface HereOptions {
   chats(): DeskChat[];
   newChat(): DeskChat;
   reopen: DeskHost['reopen'];
+  makeProject: DeskHost['makeProject'];
+  openProject: DeskHost['openProject'];
   /** The window as it looks now. Only asked if the user allowed that for the remote chat. */
   screenshot: DeskHost['screenshot'];
   answered: DeskHost['answered'];
@@ -92,6 +95,10 @@ export class Here {
       folder: o.folder,
       newChat: o.newChat,
       reopen: o.reopen,
+      makeProject: o.makeProject,
+      openProject: o.openProject,
+      // One that was not reloaded after an update takes no letters.
+      windowWith: (folder) => this.registry.list().find((w) => (w.remote ?? 1) >= REMOTE_VERSION && isSameFolder(w.folder, folder))?.id,
       answered: o.answered,
       ledger,
       screenshot: async () =>

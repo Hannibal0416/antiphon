@@ -9,6 +9,8 @@
 - **The agent suggests a workflow** in such a chat, once, only when your request fits one of yours. A plain *2* or *yes* answers its questions.
 - **Several windows or chats open:** the bot asks which one you mean instead of guessing, keeps your message until you pick, and keeps the pick when a window reloads. It tells you if a message didn't arrive. After this update, reload all VS Code windows, as one with the older version gets no messages from your phone.
 - **Pictures on your phone:** `/status` sends one of your running workflows, and `/screenshot` one of the VS Code window, once you allow that on the **Connectors** page.
+- **Start a project from your phone:** `/newcode shop` makes the folder `~/workspace/shop`, opens it in a new VS Code window, and your next message goes to a chat there. A project that is there already is only opened. Trust `~/workspace` once in VS Code first, for which **Preferences** has a button; you can also choose another folder there.
+- **Changed:** `/new antiphon` is now `/newchat`, without a name. It opens a chat in the project you talk to, and only works from a chat. `/new` tells you so.
 - **Channels for one job, if you want them:** under **Edit**, an assistant or a workflow has **Add channel…**. What you write in a workflow's channel starts it, and its questions and result come back there.
 - **Changed:** channels whose messages an agent sorts into the Inbox can no longer be set up. Those you have go on working.
 - **See running workflows before you close VS Code:** the status bar counts the workflows that work or wait in this window, as closing it suspends them. When it closes, the chat app of those runs gets a short message saying which were suspended.
