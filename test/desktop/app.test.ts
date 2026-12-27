@@ -28,6 +28,7 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
       } catch (err) {
         failed = err;
         const pictures = process.env.PICTURES;
+        if (pictures) fs.mkdirSync(pictures, { recursive: true });
         if (pictures) await app.shot(path.join(pictures, `${name.replace(/\W+/g, '-')}.png`)).catch(() => {});
         throw err;
       }
@@ -77,7 +78,8 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     const signs = `const before = $('.top .pill'); for (const [name, text] of [['voice', 'Listening in my-shop-website'], ['sharing', 'Antigravity can see your screen for customer-blog'], ['update', 'Restart to update']]) {
       const b = document.createElement('button'); b.className = 'pill test ' + name; b.innerHTML = '<svg class="menuIcon" viewBox="0 0 16 16"></svg><span></span>'; b.lastChild.textContent = text; before.before(b); }`;
     for (const width of [720, 900, 1000, 1100]) {
-      await app.run(`window.resizeTo(${width}, 700)`);
+      // Not the window itself: the Mac keeps it as narrow as its screen, which is 1024 at GitHub.
+      await app.tools('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 0, mobile: false });
       await app.until(`a window of ${width}`, `innerWidth === ${width}`);
       for (const layout of ['tabs', 'wall', 'read', 'side']) {
         await app.run(`window.antiphonApp.send({ type: 'setting', name: 'layout', value: '${layout}' })`);
@@ -86,7 +88,7 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
         assert.ok(Number(end) <= width, `${layout} at ${width}: ${end}`);
       }
     }
-    await app.run(`window.resizeTo(1200, 800)`);
+    await app.tools('Emulation.clearDeviceMetricsOverride', {});
   });
 
   await step('an agent answers, asks before it runs something, and goes on after Allow', async () => {
