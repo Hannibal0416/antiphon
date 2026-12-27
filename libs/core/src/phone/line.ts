@@ -1,0 +1,259 @@
+import type { ServerResponse } from 'node:http';
+import { DOOR_VERSION, type FromRunner, type FromWatcher, type PhoneWish } from '../together/messages';
+import { knock } from '../together/door';
+import type { Line } from '../together/line';
+import type { LiveWindow } from '../live/registry';
+import type { ChatRef, FromPhone, PhoneProject, ToPhone } from '@antiphon/shared/phone/messages';
+import { PHONE_VERSION } from '@antiphon/shared/phone/messages';
+import type { PanelEvent } from '@antiphon/shared/panel/messages';
+import type { PhoneDevice } from '@antiphon/shared/phone/api';
+import { errMessage } from '../util';
+import { phoneCommand } from './may';
+
+/** What belongs to a window of the Mac, or to a page there. */
+const NOT_THERE = new Set<PanelEvent['type']>(['keep', 'editor', 'sharing', 'shared', 'teams', 'openMap', 'openMenu', 'agents']);
+
+/** So much of what was sent is kept, for a phone that comes back after a tunnel or a while in a pocket. */
+const MOST = { messages: 5000, letters: 8_000_000 };
+/** A window takes a message at once, unless it is stuck. */
+const TAKES_MS = 10_000;
+/** A run or a chat can take a while to start. */
+const WISH_MS = 90_000;
+/** A page shows one chat, and keeps a few. */
+const MOST_CHATS = 20;
+
+const ALIVE_MS = 15_000;
+
+/** What the lines of all phones need from the window with the door. */
+export interface PhoneDesk {
+  mac: string;
+  windows(): LiveWindow[];
+  projects(): PhoneProject[];
+  /** Opens this project, which is made if it isn't there. Gives back its window. */
+  openProject(name: string): Promise<string>;
+}
+
+interface Shown {
+  line?: Line<FromWatcher, FromRunner>;
+  /** Waits until the window has taken the command with this number. */
+  taking: Map<number, { done(): void; failed(err: Error): void }>;
+  last: number;
+  isGone: boolean;
+  /** Once the window has said yes or no. */
+  ready: Promise<void>;
+}
+
+const keyOf = ({ window, chat }: ChatRef) => `${window} ${chat}`;
+
+/** One page of a phone. It has a number for each thing it is told, so that it can go on where it was after the connection broke. */
+export class PhoneLine {
+  private res: ServerResponse | undefined;
+  private kept: { n: number; text: string }[] = [];
+  private letters = 0;
+  private last = 0;
+  private list = '';
+  private readonly chats = new Map<string, Shown>();
+  private mayAllow: boolean;
+  private aliveAt = 0;
+  /** When nobody was there any more. */
+  leftAt: number | undefined;
+  isOver = false;
+
+  constructor(
+    readonly device: PhoneDevice,
+    private readonly desk: PhoneDesk,
+  ) {
+    this.mayAllow = device.mayAllow;
+    this.send({ type: 'hello', version: PHONE_VERSION, mac: desk.mac, device: device.name, mayAllow: device.mayAllow });
+    this.look();
+  }
+
+  /** Whether it still has all that came after this. */
+  has(after: number): boolean {
+    return after <= this.last && after >= (this.kept[0]?.n ?? this.last + 1) - 1;
+  }
+
+  /** The phone is there, and got everything up to `after`. */
+  attach(res: ServerResponse, after: number): void {
+    this.res?.end();
+    this.res = res;
+    this.leftAt = undefined;
+    for (const { n, text } of this.kept) if (n > after) write(res, n, text);
+    res.on('close', () => {
+      if (this.res !== res) return;
+      this.res = undefined;
+      this.leftAt = Date.now();
+    });
+  }
+
+  send(message: ToPhone): void {
+    if (this.isOver) return;
+    const text = JSON.stringify(message);
+    const n = ++this.last;
+    this.kept.push({ n, text });
+    this.letters += text.length;
+    while (this.kept.length > MOST.messages || this.letters > MOST.letters) this.letters -= this.kept.shift()!.text.length;
+    if (!this.res) return;
+    write(this.res, n, text);
+    // It doesn't read any more. It gets the rest when it comes back.
+    if (this.res.writableLength > MOST.letters) this.res.destroy();
+  }
+
+  /** From time to time: the list of chats, and what the user changed on the Mac. */
+  look(device: PhoneDevice | null = this.device): void {
+    if (!device) {
+      this.send({ type: 'removed' });
+      return this.end();
+    }
+    if (device.mayAllow !== this.mayAllow) {
+      this.mayAllow = device.mayAllow;
+      this.send({ type: 'may', mayAllow: this.mayAllow });
+    }
+    if (this.last > 1 && !this.res) return;
+    // So that both sides notice when the other one is gone without a word.
+    if (Date.now() - this.aliveAt > ALIVE_MS) {
+      this.aliveAt = Date.now();
+      this.res?.write('event: alive\ndata: \n\n');
+    }
+    const projects = this.desk.projects();
+    const list = JSON.stringify(projects);
+    if (list === this.list) return;
+    this.list = list;
+    this.send({ type: 'list', projects });
+  }
+
+  /** `key`: the same for a message that the phone sends again. `device`: as the user has it on the Mac now. */
+  async do(what: FromPhone, key: string, device: PhoneDevice): Promise<unknown> {
+    switch (what.type) {
+      case 'open':
+        return this.open(refOf(what.chat));
+      case 'leave':
+        return this.leave(refOf(what.chat));
+      case 'do': {
+        const command = phoneCommand(what.command);
+        if (!command) throw new Error('That only works on your Mac');
+        if (command.type === 'answerPermission' && command.answer === 'yes' && !device.mayAllow) throw new Error('This phone may not allow commands. You can switch that on for it on your Mac');
+        const ref = refOf(what.chat);
+        const shown = this.chats.get(keyOf(ref));
+        if (!shown) throw new Error('Open the chat again');
+        await shown.ready;
+        const n = ++shown.last;
+        return new Promise<void>((resolve, reject) => {
+          if (shown.isGone) return reject(new Error('That chat was just closed'));
+          const timer = setTimeout(() => (shown.taking.delete(n), reject(new Error('The window on your Mac doesn’t answer'))), TAKES_MS);
+          shown.taking.set(n, { done: () => (clearTimeout(timer), resolve()), failed: (err) => (clearTimeout(timer), reject(err)) });
+          shown.line!.send({ type: 'do', n, command, key, mayAllow: device.mayAllow });
+        });
+      }
+      case 'newChat': {
+        const window = String(what.window);
+        return { window, chat: await this.wish(window, { do: 'new' }) } satisfies ChatRef;
+      }
+      case 'newProject': {
+        const window = await this.desk.openProject(String(what.name));
+        return { window, chat: await this.wish(window, { do: 'new' }) } satisfies ChatRef;
+      }
+      case 'resume':
+        return this.wish(String(what.window), { do: 'resume', run: String(what.run) });
+      default:
+        throw new Error('That is not possible from a phone');
+    }
+  }
+
+  end(): void {
+    if (this.isOver) return;
+    this.isOver = true;
+    for (const { line } of this.chats.values()) line?.end();
+    this.chats.clear();
+    this.res?.end();
+    this.res = undefined;
+  }
+
+  private doorOf(window: string): string {
+    const w = this.desk.windows().find((x) => x.id === window);
+    if (!w?.door) throw new Error('That window was closed on your Mac');
+    return w.door;
+  }
+
+  /** Shows a chat from here on, with all that came so far. */
+  private async open(chat: ChatRef): Promise<void> {
+    this.leave(chat);
+    if (this.chats.size >= MOST_CHATS) this.leave(this.oldest());
+    const shown: Shown = { taking: new Map(), last: 0, isGone: false, ready: Promise.resolve() };
+    this.chats.set(keyOf(chat), shown);
+    const gone = (why: string, soon?: boolean) => {
+      if (shown.isGone) return;
+      shown.isGone = true;
+      for (const t of shown.taking.values()) t.failed(new Error('The chat was closed on your Mac before that arrived'));
+      if (this.chats.get(keyOf(chat)) !== shown) return;
+      this.chats.delete(keyOf(chat));
+      this.send({ type: 'closed', chat, why, ...(soon && { soon }) });
+    };
+    shown.ready = (async () => {
+      const line = (shown.line = await knock(this.doorOf(chat.window)));
+      if (shown.isGone || this.chats.get(keyOf(chat)) !== shown) return line.end();
+      await new Promise<void>((resolve) => {
+        line.onMessage((message) => {
+          if (message.type === 'no') {
+            gone(message.why, message.soon);
+            line.end();
+          } else this.heard(chat, shown, message);
+          resolve();
+        });
+        line.onEnd(() => {
+          gone('It was closed on your Mac.', true);
+          resolve();
+        });
+        line.send({ type: 'watch', version: DOOR_VERSION, app: this.device.name, chat: chat.chat, phone: true });
+      });
+    })().catch((err: unknown) => gone(errMessage(err), true));
+    await shown.ready;
+  }
+
+  private heard(chat: ChatRef, shown: Shown, message: FromRunner): void {
+    if (this.chats.get(keyOf(chat)) !== shown) return;
+    switch (message.type) {
+      case 'chat':
+        return this.send({ type: 'open', chat, agent: message.agent, ...(message.session && { session: message.session }) });
+      case 'event':
+        return NOT_THERE.has(message.event.type) ? undefined : this.send({ type: 'event', chat, event: message.event });
+      case 'edit': {
+        const { id, tool, input } = message;
+        return this.send({ type: 'edit', chat, edit: { id, tool, input } });
+      }
+      case 'took':
+        shown.taking.get(message.n)?.done();
+        return void shown.taking.delete(message.n);
+    }
+  }
+
+  private leave(chat: ChatRef): void {
+    const shown = this.chats.get(keyOf(chat));
+    this.chats.delete(keyOf(chat));
+    shown?.line?.end();
+  }
+
+  private oldest(): ChatRef {
+    const [window, chat] = this.chats.keys().next().value!.split(' ');
+    return { window, chat };
+  }
+
+  private async wish(window: string, wish: PhoneWish): Promise<string> {
+    const line = await knock(this.doorOf(window));
+    return new Promise<string>((resolve, reject) => {
+      const timer = setTimeout(() => (line.end(), reject(new Error('The window on your Mac doesn’t answer'))), WISH_MS);
+      line.onMessage((m) => {
+        const error = m.type === 'wish' ? m.error : m.type === 'no' ? m.why : undefined;
+        if (error !== undefined) reject(new Error(error));
+        else if (m.type === 'wish') resolve(m.value ?? '');
+      });
+      line.onEnd(() => (clearTimeout(timer), reject(new Error('The window on your Mac was just closed'))));
+      line.send({ type: 'wish', version: DOOR_VERSION, wish });
+    });
+  }
+}
+
+const refOf = (chat: ChatRef | undefined): ChatRef => ({ window: String(chat?.window), chat: String(chat?.chat) });
+
+/** JSON has no line breaks, so it is always one line. */
+const write = (res: ServerResponse, n: number, text: string) => void res.write(`id: ${n}\ndata: ${text}\n\n`);

@@ -9,7 +9,7 @@ import { Door } from './door';
 import type { ElsewhereChat } from './following';
 import { Holds } from './holds';
 import type { Line } from './line';
-import type { FromRunner, FromWatcher, Refusal } from './messages';
+import type { FromRunner, FromWatcher, PhoneWish, Refusal } from './messages';
 
 export interface TogetherOptions {
   window: string;
@@ -17,7 +17,9 @@ export interface TogetherOptions {
   /** Not there until the window is ready. */
   registry(): LiveRegistry | undefined;
   /** Another window wants to show the chat with this id, or the one with this conversation. Gives back why it can't. */
-  letWatch(chat: { id: string } | { session: string }, line: Line<FromRunner, FromWatcher>, app: string): Refusal | undefined;
+  letWatch(chat: { id: string } | { session: string }, line: Line<FromRunner, FromWatcher>, app: string, isPhone: boolean): Refusal | undefined;
+  /** Does what the user wants from their phone, see `phone/`. */
+  wish(wish: PhoneWish): Promise<string>;
   /** The chats of other windows that this one shows. */
   shown(): ElsewhereChat[];
   problem(text: string): void;
@@ -41,12 +43,11 @@ export class Together {
           .some((w) => w.id === window),
     );
     try {
-      this.door = new Door(
-        sharedDir('live', 'doors'),
-        o.window,
-        (line, chat, app) => o.letWatch(chat.startsWith(BY_SESSION) ? { session: chat.slice(BY_SESSION.length) } : { id: chat }, line, app),
-        o.problem,
-      );
+      this.door = new Door(sharedDir('live', 'doors'), o.window, {
+        letIn: (line, chat, app, isPhone) => o.letWatch(chat.startsWith(BY_SESSION) ? { session: chat.slice(BY_SESSION.length) } : { id: chat }, line, app, isPhone),
+        wish: (wish) => o.wish(wish),
+        problem: o.problem,
+      });
     } catch (err) {
       o.problem(`Other windows can't show the chats of this one: ${(err as Error).message}`);
     }

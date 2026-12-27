@@ -27,3 +27,13 @@
 .page-connectors .autoFlows .check { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .watching { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
 .watching:empty { display: none; }
+/* The user's own phone */
+.page-connectors .phonePart ol { margin: 0; padding-left: 20px; }
+.page-connectors .pairing { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.page-connectors .pairing .qr { flex: none; width: 220px; height: 220px; border-radius: 6px; }
+.page-connectors .pairing > div { flex: 1 1 260px; display: grid; gap: 8px; justify-items: start; }
+.page-connectors .pairing .code { font: 600 1.4em var(--vscode-editor-font-family, monospace); letter-spacing: 0.08em; user-select: text; }
+.page-connectors .devices { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.page-connectors .devices li { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; align-items: center; padding: 10px 12px; }
+.page-connectors .devices .about { display: grid; }
+.page-connectors .devices .toggle { grid-column: 1 / -1; }

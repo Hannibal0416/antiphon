@@ -150,7 +150,7 @@ const countRuns = () =>
 listen((event) => {
   if (event.type === 'show') {
     if (!current) void countInbox().then(countRuns);
-    return show(event.tab);
+    return show(event.tab, event.entry);
   }
   if (event.topic === 'inbox') void countInbox();
   if (event.topic === 'runs') void countRuns();

@@ -1,5 +1,5 @@
 import type { PermissionReply, PermissionRequest } from './agent';
-import { parsePermission, parseReply, speakableQuestion, type Answers, type AskView, type PermissionAnswer, type Question } from '@antiphon/shared/agents/common/asks';
+import { parsePermission, parseReply, speakableQuestion, wholeCommand, type Answers, type AskView, type PermissionAnswer, type Question } from '@antiphon/shared/agents/common/asks';
 
 /** Shows a non-voice way to answer a permission request (e.g. a notification). */
 export type PermissionUi = (message: string, detail: string, always?: string) => Promise<PermissionAnswer | undefined>;
@@ -80,7 +80,7 @@ export class AskQueue {
   get open(): AskView | undefined {
     const ask = this.current;
     if (ask?.kind === 'question') return { kind: 'question', id: ask.id, number: ask.index + 1, total: ask.questions.length, ...ask.questions[ask.index] };
-    return ask && { kind: 'permission', id: ask.id, title: '', detail: '' };
+    return ask && { kind: 'permission', id: ask.id, title: '', detail: '', command: wholeCommand(ask.request.tool, ask.request.input) };
   }
 
   private get current(): Ask | undefined {
@@ -124,7 +124,7 @@ export class AskQueue {
     const { tool, input, action, detail, always, by } = ask.request;
     const title = `${by ?? this.host.agent()} wants to ${action}.`;
     const diff = this.reviewer?.open(id, tool, input, this.host.cwd()) ?? false;
-    this.host.show({ kind: 'permission', id, title, detail, always, diff } satisfies AskView);
+    this.host.show({ kind: 'permission', id, title, detail, always, diff, command: wholeCommand(tool, input) } satisfies AskView);
     this.host.info(`Permission needed: ${tool}${detail ? ` — ${detail}` : ''}`);
     this.host.speak(`${by ? `${by} would` : "I'd"} like to ${action}. Should I go ahead?${always ? this.hint('always', ' You can also say "always allow".') : ''}`);
     this.host.changed();

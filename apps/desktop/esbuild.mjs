@@ -1,6 +1,6 @@
 // Puts everything of the desktop app into dist/desktop/ at the top of the repository. "npm run desktop" starts it from there.
 import * as fs from 'node:fs';
-import { buildApp, copied, forNode, HELPERS, pages } from '../../scripts/appBuild.mjs';
+import { buildApp, copied, forNode, HELPERS, pages, phonePage } from '../../scripts/appBuild.mjs';
 
 const APP = 'apps/desktop';
 // For others: package.mjs makes an app of it. Then Claude needs a key, and the Agent SDK is loaded when it is used.
@@ -36,6 +36,7 @@ await buildApp({
     copied(OUT, '.', ['LICENSE', ...HELPERS]),
     settings,
     ...pages(OUT, { desk: 'libs/ui/src/desk/main.ts' }),
+    ...phonePage(OUT),
     { entryPoints: [`${APP}/styles/**/*`], outbase: `${APP}/styles`, loader: { '.css': 'copy', '.woff2': 'copy', '.ttf': 'copy', '.txt': 'copy' }, outdir: `${OUT}/dist/styles`, logLevel: 'warning' },
     // The road of the two walks, which Home in VS Code has too.
     { entryPoints: ['libs/ui/src/road/road.css'], loader: { '.css': 'copy' }, outdir: `${OUT}/dist/styles`, logLevel: 'warning' },

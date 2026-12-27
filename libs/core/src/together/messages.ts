@@ -33,6 +33,13 @@ export interface Refusal {
   soon?: boolean;
 }
 
+/** What a phone wants from a window, apart from its chats. The window with the door passes it on, see `phone/`. */
+export type PhoneWish =
+  /** A new chat. Gives back its id. */
+  | { do: 'new' }
+  /** Goes on with a run. Gives back what was done, for the user. */
+  | { do: 'resume'; run: string };
+
 /** From the window that runs a chat to one that also shows it. */
 export type FromRunner =
   | ({ type: 'chat' } & ChatNow)
@@ -45,15 +52,23 @@ export type FromRunner =
   | { type: 'call'; id: number; name: string; args: unknown[] }
   /** The work that call was about is done. */
   | { type: 'done'; id: number }
+  /** To a wish of a phone, which was the only message. */
+  | { type: 'wish'; value?: string; error?: string }
   /** It can't be shown there. */
   | ({ type: 'no' } & Refusal);
 
 /** From the window that also shows a chat to the one that runs it. */
 export type FromWatcher =
   /** The first message: which version it speaks, which app it is, and which chat it wants. */
-  | { type: 'watch'; version: number; app: string; chat: string }
-  /** `input`: how the user changed an edit before allowing it. */
-  | { type: 'do'; n: number; command: PanelCommand; input?: Record<string, unknown> }
+  /** `phone`: it is for the user's phone, which may do less. `app` is its name then. */
+  | { type: 'watch'; version: number; app: string; chat: string; phone?: true }
+  /** Also a first message, in place of that one. */
+  | { type: 'wish'; version: number; wish: PhoneWish }
+  /**
+   * `input`: how the user changed an edit before allowing it. `key`: a phone can lose the answer and send it again, so what
+   * has this key is done once. `mayAllow`: that phone may allow commands.
+   */
+  | { type: 'do'; n: number; command: PanelCommand; input?: Record<string, unknown>; key?: string; mayAllow?: boolean }
   /** Files for the next message, which the user chose at this window. */
   | { type: 'attach'; items: FileToAdd[] }
   | { type: 'answer'; id: number; answer?: unknown }

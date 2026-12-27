@@ -96,6 +96,12 @@ export const pages = (out, more = {}) => [
   { entryPoints: ['libs/ui/styles/*.css'], loader: { '.css': 'copy' }, outdir: `${out}/dist/styles`, logLevel: 'info' },
 ];
 
+/** The page for the user's phone, which the app shows from `dist/phone/`. */
+export const phonePage = (out) => [
+  { entryPoints: { phone: 'apps/phone/src/main.ts' }, bundle: true, minify: true, outdir: `${out}/dist/phone`, platform: 'browser', format: 'iife', target: 'es2022', logLevel: 'info' },
+  copied(`${out}/dist/phone`, 'apps/phone/static', ['*']),
+];
+
 /** Code that runs in Node. The app has to say whether it is for others, who can't use a Claude plan; see libs/core/src/agents/claude/apiKey.ts. */
 export const forNode = ({ isPublic, ...o }) => {
   if (typeof isPublic !== 'boolean') throw new Error('say whether this build is for others');

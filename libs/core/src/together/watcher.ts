@@ -1,6 +1,9 @@
+import type { AskView } from '@antiphon/shared/agents/common/asks';
 import type { PanelCommand } from '@antiphon/shared/panel/messages';
 import type { Host } from '../host';
 import type { ChatPage, PageView } from '../panel/page';
+import { phoneHost } from '../phone/host';
+import { phoneCommand } from '../phone/may';
 import { AskingThere } from './asking';
 import type { Line } from './line';
 import type { AskedEdit, ChatNow, FileToAdd, FromRunner, FromWatcher } from './messages';
@@ -33,12 +36,18 @@ const MAY = new Set<PanelCommand['type']>([
   'send',
 ]);
 
+/** So many messages of phones a chat remembers, to do each once. */
+const KEYS = 500;
+const done = new WeakMap<Watched, Set<string>>();
+
 /** The side of a chat that this needs. */
 export interface Watched {
   readonly page: ChatPage;
   now(): ChatNow;
   /** The edits that wait for an answer. */
   edits(): AskedEdit[];
+  /** What the agent asks now. */
+  readonly openAsk: AskView | undefined;
   /** What the user does at the other window. */
   receive(command: PanelCommand, from: Watcher): void;
   /** How the user changed an edit there, before the answer. */
@@ -57,8 +66,9 @@ export class Watcher {
   constructor(
     private readonly chat: Watched,
     private readonly line: Line<FromRunner, FromWatcher>,
-    /** Such as "Visual Studio Code". */
+    /** Such as "Visual Studio Code", or the name of a phone. */
     readonly app: string,
+    readonly isPhone = false,
   ) {
     this.asking = new AskingThere((message) => line.send(message));
     this.view = { isAway: true, post: (event) => line.send({ type: 'event', event }) };
@@ -77,7 +87,7 @@ export class Watcher {
 
   /** The app of this window, whose questions the user gets at the other one. */
   host(mine: Host): Host {
-    return this.asking.host(mine);
+    return this.isPhone ? phoneHost(mine, (text, isError) => this.view.post({ type: isError ? 'error' : 'info', text })) : this.asking.host(mine);
   }
 
   /** Another conversation, or its first message. */
@@ -102,19 +112,45 @@ export class Watcher {
     this.line.end();
   }
 
+  /** A phone sends again what it got no answer to. */
+  private isNew(key: unknown): boolean {
+    if (typeof key !== 'string') return false;
+    const keys = done.get(this.chat) ?? new Set();
+    done.set(this.chat, keys);
+    if (keys.has(key)) return false;
+    keys.add(key);
+    if (keys.size > KEYS) keys.delete(keys.values().next().value!);
+    return true;
+  }
+
+  /** Yes only to a command that the phone shows in full. No is always possible. */
+  private isAllowed(command: PanelCommand, mayAllow: boolean): boolean {
+    const ask = this.chat.openAsk;
+    if (command.type === 'answerPermission')
+      return command.answer === 'no' || (command.answer === 'yes' && mayAllow && ask?.kind === 'permission' && ask.id === command.id && ask.command !== undefined);
+    if (command.type !== 'send' || ask?.kind !== 'permission') return true;
+    // In words it would be an answer to that, also "always".
+    this.view.post({ type: 'info', text: 'Your message was not sent, because a permission waits. Answer that first, here or on your Mac. Your message is in the box again.' });
+    this.view.post({ type: 'setInput', text: command.text, adds: true });
+    return false;
+  }
+
   private heard(message: FromWatcher): void {
     if (this.isClosing) return;
     switch (message.type) {
       case 'do': {
-        const { n, command, input } = message;
-        if (MAY.has(command?.type)) {
+        const { n, command, input, key } = message;
+        if (this.isPhone) {
+          const clean = phoneCommand(command);
+          if (clean && this.isNew(key) && this.isAllowed(clean, message.mayAllow === true)) this.chat.receive(clean, this);
+        } else if (MAY.has(command?.type)) {
           if (command.type === 'answerPermission' && input) this.chat.edited(command.id, input);
           this.chat.receive(command, this);
         }
         return this.line.send({ type: 'took', n });
       }
       case 'attach':
-        return this.chat.attach(message.items);
+        return this.isPhone ? undefined : this.chat.attach(message.items);
       default:
         return this.asking.heard(message);
     }

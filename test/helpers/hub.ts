@@ -7,7 +7,7 @@ import type { Api, Handlers, HubEvent, HubRequest, TabId } from '@antiphon/share
 import { BUILT } from './built';
 
 /** What few tests are about. */
-const USUAL: Partial<Handlers<Api>> = { 'remote.read': () => ({ screenshots: false }), 'chats.list': () => [] };
+const USUAL: Partial<Handlers<Api>> = { 'remote.read': () => ({ screenshots: false }), 'phone.read': () => ({ on: false, ready: false, devices: [] }), 'chats.list': () => [] };
 
 /** The real hub page with its built script, in a simulated browser. `handlers` stand in for the extension. */
 export async function openHub(tab: TabId, handlers: Partial<Handlers<Api>>) {

@@ -58,10 +58,21 @@ test('the package has the helpers and all that comes with Antiphon, and nothing 
   // Such as the code before the build, its map, or Anthropic's Agent SDK, which only F5 has next to it.
   assert.deepEqual(
     packed.filter(
-      (file) => !top.includes(file) && !/^(dist\/([\w-]+\.(js|css)|voice-io|styles\/\w+\.css)|docs\/(images\/\w+\.gif|[\w-]+\.(md|html))|helpers\/.+|media\/\w+\.(svg|png)|ready-made\/.+)$/.test(file),
+      (file) =>
+        !top.includes(file) &&
+        !/^(dist\/([\w-]+\.(js|css)|voice-io|styles\/\w+\.css|phone\/[\w-]+\.(html|js|css|png))|docs\/(images\/\w+\.gif|[\w-]+\.(md|html))|helpers\/.+|media\/\w+\.(svg|png)|ready-made\/.+)$/.test(
+          file,
+        ),
     ),
     [],
   );
+});
+
+test('the package has the phone’s page, with all that it asks for', () => {
+  const page = fs.readFileSync(path.join(BUILT, 'dist/phone/index.html'), 'utf8');
+  const files = [...page.matchAll(/(?:href|src)="\/([\w.-]+)"/g)].map((m) => m[1]).filter((f) => f !== 'app.webmanifest');
+  for (const file of [...files, 'icon-180.png', 'icon-512.png']) there(`dist/phone/${file}`);
+  assert.ok(files.length > 2);
 });
 
 test('with F5 and in the tests, the Agent SDK is not downloaded', () => {
