@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { schedulesHandlers } from '../../apps/vscode/src/schedules/handlers';
+import { schedulesHandlers } from '@antiphon/core/schedules/handlers';
 import { Scheduler } from '@antiphon/core/schedules/scheduler';
 import * as fs from 'node:fs';
 import * as os from 'node:os';

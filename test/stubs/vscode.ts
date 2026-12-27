@@ -8,7 +8,24 @@ export const workspace = {
 export const window = { withProgress: (_: unknown, work: () => unknown) => work() };
 export const commands = { executeCommand: async (..._: unknown[]): Promise<unknown> => undefined };
 export const ConfigurationTarget = { Global: 1, Workspace: 2 };
-export const ProgressLocation = { Notification: 15 };
+export const ProgressLocation = { Window: 10, Notification: 15 };
+export class ThemeIcon {
+  constructor(readonly id: string) {}
+}
+export class RelativePattern {
+  constructor(
+    readonly base: unknown,
+    readonly pattern: string,
+  ) {}
+}
+export class Range {
+  constructor(
+    readonly line: number,
+    readonly character: number,
+  ) {}
+}
+export const QuickPickItemKind = { Separator: -1 };
+export const env = { language: 'en' };
 export class TabInputCustom {}
 export class TabInputNotebook {}
 export const Uri = { joinPath: (...parts: string[]) => parts.join('/') };

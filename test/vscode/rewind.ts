@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { Conversation } from '@antiphon/core/conversation';
-import { restore, rewindCode, snapshot } from '../../apps/vscode/src/editor/rewind';
+import { restore, rewindCode, snapshot } from '@antiphon/core/editor/rewind';
 import { sleep, workspace, type Check } from '.';
 
 export async function rewindTests(check: Check): Promise<void> {
@@ -68,6 +68,6 @@ export async function rewindTests(check: Check): Promise<void> {
   check(restore(before, after).join() === file && read(file) === 'newer' && read(added) === 'made', 'rewind: undo leaves newer edits alone');
 
   // oxlint-disable-next-line typescript/no-misused-spread -- only its fields are needed
-  const none = { ...conversation, rewindFiles: async () => ({ canRewind: false, error: 'x' }) } as unknown as Conversation;
+  const none = { ...conversation, agent: { leads: { claudeTools: true } }, rewindFiles: async () => ({ canRewind: false, error: 'x' }) } as unknown as Conversation;
   check((await rewind(none)) === false, 'rewind: nothing saved for that message');
 }

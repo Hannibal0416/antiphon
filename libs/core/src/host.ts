@@ -1,4 +1,5 @@
 import * as path from 'node:path';
+import type { Program } from './agents/common/agent';
 
 /** Reads what the user set. */
 export interface Settings {
@@ -21,6 +22,97 @@ export interface SecretQuestion {
   problem(text: string): string | undefined;
 }
 
+export type Tone = 'info' | 'warning' | 'error';
+
+export interface Message {
+  text: string;
+  /** Smaller, below it. */
+  detail?: string;
+}
+
+/** Something small to press in a list. */
+export interface ListButton {
+  id: string;
+  /** The name of a codicon, such as `trash`. */
+  icon: string;
+  tooltip: string;
+}
+
+/** A line of a list to pick from. In the texts below the label, `$(name)` stands for a codicon too, as in VS Code. */
+export interface Choice {
+  label: string;
+  /** The name of a codicon in front of it. */
+  icon?: string;
+  /** Dim, next to the label. */
+  description?: string;
+  /** On a line of its own. */
+  detail?: string;
+  /** Only a heading for those below it. */
+  heading?: boolean;
+  buttons?: ListButton[];
+}
+
+export interface ListOptions<T> {
+  title: string;
+  placeHolder?: string;
+  /** Typing looks for these too, not only for the labels. */
+  matchOnDescription?: boolean;
+  matchOnDetail?: boolean;
+  /** Where the list begins. Undefined: at none of them, and without it, at the first one. */
+  active?: T | undefined;
+  /** The user went to this one, without choosing it. */
+  onActive?(item: T): void;
+  /** For the whole list. */
+  buttons?: ListButton[];
+}
+
+/** What was pressed: a line, a button on a line, or a button of the list. */
+export interface Picked<T> {
+  item?: T;
+  button?: string;
+}
+
+export interface FilesQuestion {
+  title: string;
+  /** What the button says. */
+  openLabel: string;
+  files?: boolean;
+  folders?: boolean;
+  many?: boolean;
+  /** Which files, as a name and the ends of their names. */
+  filters?: Record<string, string[]>;
+}
+
+/** A file as it was, next to how it is now. */
+export interface ChangedFile {
+  file: string;
+  /** Null if it didn't exist. */
+  before: string | null;
+}
+
+export interface ProjectFile {
+  file: string;
+  /** Its path as the user knows it, which begins in the project. */
+  shown: string;
+}
+
+export interface Watch {
+  dispose(): void;
+}
+
+export interface Progress {
+  /** Lets the user stop it. */
+  canStop?: boolean;
+  /** Where it doesn't get in the way, for something short. */
+  quiet?: boolean;
+}
+
+/**
+ * What each app does in its own way. `antiphon.…` are commands of ours that need more than a page has. The others open a
+ * page of the app: all its settings, or where the user says which folders are trusted.
+ */
+export type AppCommand = 'antiphon.remoteChat' | 'antiphon.chooseVoice' | 'openSettings' | 'trustFolders';
+
 /**
  * The app that Antiphon runs in. Today that is only VS Code (`vscodeHost.ts`). Whatever isn't about an editor asks this
  * instead of `vscode`, so that another app can use the same code. `test/unit/imports.test.ts` says which files may
@@ -30,15 +122,61 @@ export interface Host {
   /** The folder with what ships with Antiphon: `helpers/`, `ready-made/` and `dist/`. */
   readonly root: string;
   readonly secrets: Secrets;
+  /** The user's language, such as `en` or `de-CH`. */
+  readonly language: string;
   /** The project that is open. */
   folder(): string | undefined;
   /** As they are now, so don't keep it. The ones of Claude Code are only read: Antiphon never changes another agent's settings. */
   settings(of: 'antiphon' | 'claudeCode'): Settings;
+  /**
+   * Changes a setting of Antiphon, for all projects. With `visible`, it is changed for this project instead if there is one
+   * for it, which would hide the change.
+   */
+  saveSetting(name: string, value: unknown, visible?: boolean): PromiseLike<void>;
+
+  // --------------------------------------------------- telling and asking
+
   /** The answer isn't shown while it is typed. Undefined if the user gave none. */
   askSecret(question: SecretQuestion): PromiseLike<string | undefined>;
   showError(text: string): void;
-  /** Says that something is going on until it is done. */
-  progress<T>(title: string, work: () => Promise<T>): PromiseLike<T>;
+  /** Says something without getting in the way. The answer is the action the user pressed, if any, and may never come. */
+  tell(tone: Tone, what: string | Message, ...actions: string[]): PromiseLike<string | undefined>;
+  /** Asks right now, in front of everything. Undefined if the user cancelled, which is always possible. */
+  ask(tone: Tone, what: string | Message, ...actions: string[]): PromiseLike<string | undefined>;
+  askText(title: string, value: string): PromiseLike<string | undefined>;
+  /** Undefined if the user picked nothing. */
+  pick<T extends Choice>(items: T[], options: ListOptions<T>): PromiseLike<Picked<T> | undefined>;
+  pickMany<T extends Choice>(items: T[], options: ListOptions<T>): PromiseLike<T[] | undefined>;
+  /** Files and folders anywhere on the Mac. */
+  chooseFiles(question: FilesQuestion): PromiseLike<string[] | undefined>;
+  /** Says that something is going on until it is done. `stop` is only aborted if the user may stop it. */
+  progress<T>(title: string, work: (stop: AbortSignal) => PromiseLike<T>, how?: Progress): PromiseLike<T>;
+
+  // ----------------------------------------------------- files and the Mac
+
+  /** `line` counts from 1. */
+  openFile(file: string, line?: number): PromiseLike<void>;
+  /** In the list of files, or the Finder. */
+  showFolder(folder: string): PromiseLike<void>;
+  showInFinder(file: string): PromiseLike<void>;
+  /** Moves a file or a folder to the Trash. */
+  trash(file: string): PromiseLike<void>;
+  /** Calls `changed` when a file in the folder that fits the pattern is made, changed or deleted. */
+  watch(folder: string, pattern: string, changed: () => void): Watch;
+  /** Files of the open project that a user may want to add, without what is built or downloaded. */
+  projectFiles(): PromiseLike<ProjectFile[]>;
+  /** Saves those of them that are open with changes. */
+  saveOpen(files: string[]): PromiseLike<void>;
+  /** All of them next to how they were. */
+  showChanges(title: string, files: ChangedFile[]): PromiseLike<void>;
+  /** A web page, a page of the system's settings, or a file, in whatever opens it. False if nothing did. */
+  openOutside(url: string): PromiseLike<boolean>;
+  copy(text: string): void;
+  /** Runs a program where the user can answer it. Ends when it does. */
+  runInTerminal(name: string, program: Program): Promise<void>;
+  /** Types a command into a new terminal, which stays open. */
+  typeInTerminal(name: string, command: string): void;
+  run(command: AppCommand): PromiseLike<void>;
 }
 
 let current: Host | undefined;
@@ -56,3 +194,6 @@ export function host(): Host {
 
 /** The path of something that ships with Antiphon, such as `shipped('helpers', 'tools.mjs')`. */
 export const shipped = (...parts: string[]): string => path.join(host().root, ...parts);
+
+/** Undefined if the user picked none. */
+export const pickOne = async <T extends Choice>(items: T[], options: ListOptions<T>): Promise<T | undefined> => (await host().pick(items, options))?.item;

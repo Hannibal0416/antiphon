@@ -1,0 +1,49 @@
+import type { Handlers } from '@antiphon/shared/hub/messages';
+import { host } from '../host';
+import { makeProjectsFolder, PROJECTS_FOLDER, projectsFolder } from '../projects';
+import type { Preferences, PreferencesApi } from '@antiphon/shared/preferences/api';
+
+const USUAL: Preferences = {
+  look: 'map',
+  agent: '',
+  permissionMode: 'ask',
+  sessionOnStart: 'ask',
+  shareEditor: true,
+  askAssistants: true,
+  micMode: 'handsFree',
+  replyMode: 'voice',
+  bargeIn: true,
+  voice: '',
+  speechRate: 190,
+  silenceSeconds: 2,
+  language: 'auto',
+  maxBackgroundRuns: 3,
+  backgroundAgent: '',
+  backgroundModel: '',
+  schedules: false,
+  projectsFolder: PROJECTS_FOLDER,
+};
+const KEYS = Object.keys(USUAL) as (keyof Preferences)[];
+
+/** The Preferences page. What it changes counts for all projects, like in VS Code's own settings. */
+export function preferencesHandlers(): Handlers<PreferencesApi> {
+  const settings = () => host().settings('antiphon');
+  return {
+    'preferences.read': () => Object.fromEntries(KEYS.map((k) => [k, settings().get(k, USUAL[k])])) as unknown as Preferences,
+    async 'preferences.set'(changed) {
+      for (const [key, value] of Object.entries(changed)) {
+        if (!Object.hasOwn(USUAL, key) || typeof value !== typeof USUAL[key as keyof Preferences]) throw new Error(`${key} can't be set to that`);
+        if (typeof value === 'number' && !(value > 0 && Number.isFinite(value))) throw new Error('enter a number above 0');
+        if (key === 'projectsFolder') projectsFolder(value);
+        await host().saveSetting(key, value, true);
+      }
+    },
+    'preferences.chooseVoice': () => void host().run('antiphon.chooseVoice'),
+    async 'preferences.trustProjects'() {
+      // It can only be chosen there if it exists.
+      makeProjectsFolder(projectsFolder(settings().get('projectsFolder', PROJECTS_FOLDER)));
+      await host().run('trustFolders');
+    },
+    'preferences.openAll': () => void host().run('openSettings'),
+  };
+}

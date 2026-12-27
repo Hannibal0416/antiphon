@@ -1,0 +1,47 @@
+# Runs all checks on each pull request, on a Mac like the user's, also in a real VS Code window. It has no secrets and publishes nothing.
+name: Checks
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    # Apple silicon, for the voice helper.
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+
+  vscode:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: brew install --cask visual-studio-code
+      - run: npm ci
+      # A window that opens and closes by itself.
+      - run: npm run test:vscode
+      # VS Code twice, to see that the chats come back.
+      - run: node test/run.mjs restart

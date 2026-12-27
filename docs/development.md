@@ -34,17 +34,16 @@ apps/vscode/         the extension: its package.json, with its version, and what
   src/               in folders named like those in libs/core/src/
     extension.ts     entry point: commands, status bar, buttons in the panel
     vscodeHost.ts    the settings, secrets and folder of VS Code, for host.ts below
-    commands/        pickers and dialogs: conversations, models, voices, files, setup
-    editor/          open file and selection, diffs, rewind
-    panel/           the VS Code side of the panel
-    hub/             the VS Code side of the page with agents, skills, hooks, workflows and the board
+    editor/          open file and selection, diffs
+    panel/, hub/     show the two pages in VS Code
 libs/shared/src/     what the extension shares with its pages, and later with other apps: types, messages
                      and small rules, in folders named like those in libs/core/src/. It uses nothing else, not even Node
 libs/ui/src/         the panel's page: transcript, tool output, menus, input bar, agent map
 libs/ui/src/hub/     the page with agents, skills, hooks, workflows and the board: its tabs
 libs/ui/styles/      the styles of both pages, which the build copies into the package
 libs/core/src/       the engine: everything that needs Node but no VS Code
-  host.ts            what the code needs of the app it runs in: settings, secrets, the open folder
+  host.ts            what the code needs of the app it runs in: settings, secrets, the open folder, questions, files
+  commands/          pickers and dialogs: conversations, models, voices, files, setup
   conversation.ts    the listen → transcribe → Claude → speak loop
   voice/             microphone, speech-to-text, spoken phrases, text-to-speech
   agents/            the coding agents, one folder each, and the list of them in index.ts
@@ -56,7 +55,7 @@ libs/core/src/       the engine: everything that needs Node but no VS Code
     common/          what the extension needs from any coding agent, permission requests and questions
   accounts/          installing, signing in and testing
   screen/            screenshots and live screen sharing
-  editor/            attachments, the edits an agent proposes, notes about the open file
+  editor/            attachments, the edits an agent proposes, rewind, notes about the open file
   library/           the user's own subagents, skills, commands and hooks, and copies of them for other agents
   workflows/         workflow files, the team lead's instructions, team or regular chat
   runs/              the list of workflow runs, one file each in VS Code's storage for the extension
@@ -66,7 +65,7 @@ libs/core/src/       the engine: everything that needs Node but no VS Code
   inbox/             connectors, the queue of what came in, and triage
   live/, remote/     what the windows on a Mac share, and the chat from a phone
   schedules/         the optional scheduler
-  panel/, hub/       the HTML around the two pages
+  panel/, hub/       the chats and what is behind the two pages, wherever they are shown, and the HTML around them
 helpers/             small programs that the agents start, for every app
 native/              Swift helper that speaks and listens at the same time
 docs/                the guide, the workflow format and this page
@@ -105,7 +104,7 @@ npm run test:vscode  # opens a real VS Code window that closes by itself
 npm run test:live    # talks to the real Claude Code, and to the other agents you are signed in to, which uses a little of your limits
 ```
 
-Before each commit, which `npm install` sets up, Prettier formats the files in it, and the linter stops it if it finds something. `git commit --no-verify` skips both once. A file that you commit only in part, or with `git commit <file>`, is not formatted: `npm run format` does that. Prettier leaves CSS and Markdown alone (`.prettierignore`). The type check and the tests don't run by themselves until a version is published, so run them before you merge. The linter is [oxlint](https://oxc.rs/docs/guide/usage/linter), and `.oxlintrc.json` says which rules are off and why.
+Before each commit, which `npm install` sets up, Prettier formats the files in it, and the linter stops it if it finds something. `git commit --no-verify` skips both once. A file that you commit only in part, or with `git commit <file>`, is not formatted: `npm run format` does that. Prettier leaves CSS and Markdown alone (`.prettierignore`). On each pull request, GitHub runs the type check, the linter, the unit tests and those in a real VS Code window on a Mac (`.github/workflows/checks.yml`). The linter is [oxlint](https://oxc.rs/docs/guide/usage/linter), and `.oxlintrc.json` says which rules are off and why.
 
 `node test/run.mjs programs` starts the real Copilot, Codex, Antigravity and Grok, those that are installed, with a stand-in for their models. It needs no account and uses nothing of your limits. It checks rewind, fork, workflows in the chat, commands in the background and stopping a sub-agent. Set `TEST_NAME=copilot` to try only one of them. `node test/run.mjs programs claudeLimits` does the same with Claude Code: its sub-agents hit a pretend 429, sign-in or billing error, and the run and the chat app have to say so.
 

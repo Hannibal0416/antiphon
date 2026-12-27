@@ -1,14 +1,14 @@
 import { CHAT_TAB } from '../../apps/vscode/src/editor/editorContext';
-import type { Chats } from '../../apps/vscode/src/panel/chats';
+import type { Chats } from '@antiphon/core/panel/chats';
 import { ROWS } from '../../apps/vscode/src/panel/sideMenu';
 import * as vscode from 'vscode';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { runInTerminal } from '../../apps/vscode/src/accounts/terminal';
-import { agentsHandlers } from '../../apps/vscode/src/library/handlers';
+import { agentsHandlers } from '@antiphon/core/library/handlers';
 import type { Hub } from '../../apps/vscode/src/hub/hub';
 import type { HubContext } from '@antiphon/core/hub/context';
-import { preferencesHandlers } from '../../apps/vscode/src/preferences/handlers';
+import { preferencesHandlers } from '@antiphon/core/preferences/handlers';
 import { antiphon, sleep, workspace, type Check } from '.';
 
 export async function extensionTests(check: Check): Promise<void> {
@@ -99,7 +99,7 @@ async function chatTabs(check: Check): Promise<void> {
 
   // A click on an agent on the Runs page. Nothing really runs here.
   const { hub } = (await antiphon().activate()) as { hub: Hub };
-  const showAgent = (id: string, agent?: string) => (hub as any).handlers['runs.showAgent']({ id, agent }) as boolean;
+  const showAgent = (id: string, agent?: string) => hub.page.handlers['runs.showAgent']({ id, agent }) as boolean;
   const inside = one.conversation as any;
   inside.tracker.hold({ id: 'run-1', workflow: '/look', steps: [], at: 0, state: 'suspended', title: 'x', request: 'x', agent: 'claude', folder: workspace, agents: [], started: 1, updated: 1 });
   inside.ownTasks = [{ id: 'agent-1', kind: 'agent', title: 'x', status: 'completed', startedAt: 1, steps: [] }];
