@@ -72,11 +72,11 @@ npx nx graph                             # what depends on what, in the browser
 npx nx reset                             # forgets all results
 ```
 
-Nx is a thin layer on top: it remembers the results of the type check, the linter and `npm test` in `.nx/`. When it skips the tests, it doesn't build either, so run `npm run build` when you need a new `dist/`. All npm scripts work without Nx. It sends no usage data (`analytics` in `nx.json`) and uses no Nx Cloud.
+Nx is a thin layer on top: it remembers the results of the type check, the linter and `npm test` in `.nx/cache/`, and uses them again as long as the files, the installed packages and the version of Node are the same. When it skips the tests, it doesn't build either, so run `npm run build` when you need a new `dist/`. All npm scripts work without Nx. It sends no usage data (`analytics` in `nx.json`) and uses no Nx Cloud, and leaves no process running in the background.
 
 Nx can't use TypeScript 7 yet. So `package.json` has two, [the way Nx describes](https://nx.dev/docs/technologies/typescript/guides/typescript-7): `typescript` is version 6, only for Nx, and `@typescript/native` is version 7, which `tsc` is. Once Nx takes version 7, `typescript` can be that again and `@typescript/native` can go.
 
-To take Nx out: delete `nx.json` and `project.json`, remove `nx` and `@typescript/native` from `package.json`, set `typescript` back to `^7.1.2` there, and run `npm install`.
+To take Nx out: delete `nx.json` and `project.json`, remove `nx` and `@typescript/native` from `package.json`, set `typescript` back to `^7.1.2` there, delete `scripts/nxInputs.mjs` and the folder `.nx/`, and run `npm install`.
 
 ## Tests
 

@@ -34,6 +34,8 @@ const panel = await esbuild.context({
   target: 'es2022',
   logLevel: 'info',
 });
+// Without those that were deleted since the last build.
+fs.rmSync('dist/styles', { recursive: true, force: true });
 // The styles as they are, so that the package needs no other folder of the pages.
 const styles = await esbuild.context({
   entryPoints: ['libs/ui/styles/*.css'],

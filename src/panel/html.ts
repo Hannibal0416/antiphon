@@ -7,7 +7,7 @@ export interface PageOptions {
   inTab: boolean;
 }
 
-/** The panel's page. src/webview fills it. */
+/** The panel's page. libs/ui/src fills it. */
 export function pageHtml(o: PageOptions): string {
   return `<!doctype html>
 <html lang="en">

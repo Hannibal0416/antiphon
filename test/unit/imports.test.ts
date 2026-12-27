@@ -146,6 +146,14 @@ test('no other file uses a type that VS Code makes known everywhere', () => {
   for (const file of files) if (!USES_VSCODE.includes(file)) assert.doesNotMatch(read(file), /\bThenable\b/, `${file}: PromiseLike is the same`);
 });
 
+test('a page reaches the app only through app.ts', () => {
+  // VS Code gives its interface once for each page and throws the second time.
+  assert.deepEqual(
+    inPart(UI).filter((f) => read(f).includes('acquireVsCodeApi')),
+    [`${UI}app.ts`],
+  );
+});
+
 test('what is shared uses nothing else, so neither Node nor an editor nor a browser', () => {
   assert.ok(inPart(SHARED).length > 20);
   for (const file of inPart(SHARED)) for (const to of imports.get(file)!) assert.ok(to.startsWith(SHARED), `${file} → ${to}`);
@@ -176,7 +184,10 @@ test('a lib is asked for by its name, not by a path to its folder', () => {
 test('every lib is where esbuild and Nx look for it', () => {
   const { paths } = JSON.parse(read('tsconfig.json')).compilerOptions;
   const { devDependencies } = JSON.parse(read('package.json'));
-  for (const lib of fs.readdirSync(path.resolve('libs'))) {
+  // macOS leaves a .DS_Store there, and after a change of branches the folder of a lib can stay without its files.
+  const libs = fs.readdirSync(path.resolve('libs')).filter((lib) => fs.existsSync(path.resolve('libs', lib, 'package.json')));
+  assert.ok(libs.length > 1);
+  for (const lib of libs) {
     // node_modules leads to the libs too. But a Git worktree inside the project has none of its own, and would build with the libs of the project around it.
     assert.deepEqual(paths[`@antiphon/${lib}/*`], [`./libs/${lib}/src/*`], `${lib} is missing under "paths" in tsconfig.json`);
     // Nx looks here for what uses a lib, not at the imports. Otherwise it takes old results after a change in the lib.
