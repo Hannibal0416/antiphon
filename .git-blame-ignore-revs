@@ -1,3 +1,5 @@
-# Commits that only changed the layout. GitHub leaves them out of blame. For git itself, once:
+# Commits that only changed the layout, or only moved files and changed their import lines. GitHub leaves them out of blame. For git itself, once:
 #   git config blame.ignoreRevsFile .git-blame-ignore-revs
 b5a896bc6c232d810f3cfb4af50e6621325877fa
+caa1a34dbed36079274be5ca90478c58e3215deb
+dc49119c3e2f38953e53fe82c5ac1f86150d42f4
