@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vm from 'node:vm';
 import { JSDOM, VirtualConsole } from 'jsdom';
-import { hubHtml } from '../../src/hub/html';
+import { hubHtml } from '@antiphon/core/hub/html';
 import type { Api, Handlers, HubEvent, HubRequest, TabId } from '@antiphon/shared/hub/messages';
 
 /** What few tests are about. */

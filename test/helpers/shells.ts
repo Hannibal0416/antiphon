@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import type { TestContext } from 'node:test';
-import type { ToolInfo } from '../../src/agents/acp/protocol';
-import { Shells, type ShellRules } from '../../src/agents/acp/shells';
+import type { ToolInfo } from '@antiphon/core/agents/acp/protocol';
+import { Shells, type ShellRules } from '@antiphon/core/agents/acp/shells';
 import type { ToolOutput } from '@antiphon/shared/types';
 
 export const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));

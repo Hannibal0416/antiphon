@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { looksUnfinished, SHARE_START, SHARE_STOP } from '../../src/voice/phrases';
+import { looksUnfinished, SHARE_START, SHARE_STOP } from '@antiphon/core/voice/phrases';
 import { fakeConversation, tick, WINDOW } from '../helpers/conversation';
 
 function sharing() {

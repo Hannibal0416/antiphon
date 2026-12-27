@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import { addField, AGENT_FIELDS, IGNORED_IN_PLUGINS, without } from '@antiphon/shared/library/fields';
-import { readSettings } from '../../src/library/settingsText';
+import { readSettings } from '@antiphon/core/library/settingsText';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { SignedInAgents } from '../../src/accounts/signedIn';
+import { SignedInAgents } from '@antiphon/core/accounts/signedIn';
 import { after, beforeEach, test } from 'node:test';
 import * as vscode from 'vscode';
 import { installPlugin } from '../helpers/plugin';
 import type { AgentInfo, AgentSettings } from '@antiphon/shared/library/api';
-import { copyPlaces, listCopies } from '../../src/library/copies';
+import { copyPlaces, listCopies } from '@antiphon/core/library/copies';
 import { agentsHandlers } from '../../src/library/handlers';
-import { editableAgent, listAgents, readAgentFile, saveAgent, type Places } from '../../src/library/store';
+import { editableAgent, listAgents, readAgentFile, saveAgent, type Places } from '@antiphon/core/library/store';
 
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'antiphon-agents-')));
 after(() => fs.rmSync(base, { recursive: true, force: true }));

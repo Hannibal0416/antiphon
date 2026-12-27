@@ -3,10 +3,10 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { summarizeTool } from '../../src/agents/common/toolText';
-import { WorkflowHelper, workflowRequest } from '../../src/workflows/helper';
-import { listWorkflows } from '../../src/workflows/store';
-import { TeamChoice } from '../../src/workflows/teamChoice';
+import { summarizeTool } from '@antiphon/core/agents/common/toolText';
+import { WorkflowHelper, workflowRequest } from '@antiphon/core/workflows/helper';
+import { listWorkflows } from '@antiphon/core/workflows/store';
+import { TeamChoice } from '@antiphon/core/workflows/teamChoice';
 
 const IDEA = {
   name: 'report',

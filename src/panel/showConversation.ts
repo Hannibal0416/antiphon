@@ -1,11 +1,11 @@
 import * as vscode from 'vscode';
 import type { AskView } from '@antiphon/shared/agents/common/asks';
-import type { HistoryLine } from '../agents/common/agent';
+import type { HistoryLine } from '@antiphon/core/agents/common/agent';
 import { explainScreenAccess } from '../commands/shareScreen';
-import type { Conversation } from '../conversation';
-import type { Attachment } from '../editor/attachments';
+import type { Conversation } from '@antiphon/core/conversation';
+import type { Attachment } from '@antiphon/core/editor/attachments';
 import type { EarlierTasks, CacheInfo, ContextInfo, SessionMeta, TaskInfo, ToolCall, ToolOutput, ToolResult, UsageInfo } from '@antiphon/shared/types';
-import { tilde } from '../util';
+import { tilde } from '@antiphon/core/util';
 import type { Chat } from './chat';
 
 /** Passes on what happens in a conversation to the panel, the log and the rest of VS Code. */

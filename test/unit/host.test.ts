@@ -5,14 +5,14 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import * as vscode from 'vscode';
-import { agents } from '../../src/agents';
-import { askForKey, keyEnd, loadKey, saveKey } from '../../src/agents/claude/apiKey';
-import { savedConversations } from '../../src/agents/claude/sessions';
-import type { SessionOptions } from '../../src/agents/common/agent';
-import { claudeEnv, readBackground, readConfig } from '../../src/config';
-import { host, setHost, shipped, type Host, type SecretQuestion } from '../../src/host';
-import { workspaceDir } from '../../src/util';
-import { Duplex } from '../../src/voice/duplex';
+import { agents } from '@antiphon/core/agents/index';
+import { askForKey, keyEnd, loadKey, saveKey } from '@antiphon/core/agents/claude/apiKey';
+import { savedConversations } from '@antiphon/core/agents/claude/sessions';
+import type { SessionOptions } from '@antiphon/core/agents/common/agent';
+import { claudeEnv, readBackground, readConfig } from '@antiphon/core/config';
+import { host, setHost, shipped, type Host, type SecretQuestion } from '@antiphon/core/host';
+import { workspaceDir } from '@antiphon/core/util';
+import { Duplex } from '@antiphon/core/voice/duplex';
 import { vscodeHost } from '../../src/vscodeHost';
 
 /** An app that isn't VS Code. */

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ListedRun } from '@antiphon/shared/runs/api';
-import { carryOut, readOrders } from '../../src/runs/manage';
+import { carryOut, readOrders } from '@antiphon/core/runs/manage';
 import { statusOf } from '@antiphon/shared/runs/status';
 
 const at = (h: number, m = 0) => new Date(2026, 11, 24, h, m).getTime();

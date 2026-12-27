@@ -3,10 +3,10 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { agents } from '../../src/agents';
-import { Checkpoints } from '../../src/agents/acp/checkpoints';
+import { agents } from '@antiphon/core/agents/index';
+import { Checkpoints } from '@antiphon/core/agents/acp/checkpoints';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
-import { readConfig } from '../../src/config';
+import { readConfig } from '@antiphon/core/config';
 
 const OTHERS = ['copilot', 'codex', 'antigravity', 'grok'] as const;
 

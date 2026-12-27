@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ClaudeSession } from '../../src/agents/claude/claudeSession';
+import { ClaudeSession } from '@antiphon/core/agents/claude/claudeSession';
 
 // Made-up SDK messages, handed to the session as the SDK would send them.
 const session = () => new ClaudeSession({ cwd: '/p', permissionMode: 'ask', claudePath: '', askPermission: async () => ({ answer: 'no' }), askQuestions: async () => undefined }) as any;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { processes, runs as isOf, startedBy } from '../../src/agents/acp/processes';
+import { processes, runs as isOf, startedBy } from '@antiphon/core/agents/acp/processes';
 import { runs, shells, tick, until } from '../helpers/shells';
 
 test('background: an agent without a way of its own is told not to wait, and the process is stopped', async (t) => {

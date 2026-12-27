@@ -4,10 +4,10 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
-import { NOISE } from '../../src/agents/copilot/copilot';
-import type { ToolInfo } from '../../src/agents/acp/protocol';
-import { ToolServer } from '../../src/agents/acp/toolServer';
-import { askTool } from '../../src/assistants/askTool';
+import { NOISE } from '@antiphon/core/agents/copilot/copilot';
+import type { ToolInfo } from '@antiphon/core/agents/acp/protocol';
+import { ToolServer } from '@antiphon/core/agents/acp/toolServer';
+import { askTool } from '@antiphon/core/assistants/askTool';
 import type { ToolCall } from '@antiphon/shared/types';
 import { start } from '../helpers/acp';
 

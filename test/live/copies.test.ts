@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { test } from 'node:test';
-import { copyPlaces, listCopies, makeCopies, type CopyPlaces, type Other } from '../../src/library/copies';
-import { agents } from '../../src/agents';
+import { copyPlaces, listCopies, makeCopies, type CopyPlaces, type Other } from '@antiphon/core/library/copies';
+import { agents } from '@antiphon/core/agents/index';
 import { AGENTS, liveSession, project } from '../helpers/live';
 
 // What an agent finds of a project that was set up for Claude, with copies where it needs them.

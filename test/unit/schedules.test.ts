@@ -3,8 +3,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { Claims } from '../../src/live/claims';
-import { MAX_ANSWER, Scheduler, type SchedulerHost } from '../../src/schedules/scheduler';
+import { Claims } from '@antiphon/core/live/claims';
+import { MAX_ANSWER, Scheduler, type SchedulerHost } from '@antiphon/core/schedules/scheduler';
 import { checkWhen, dayOf, describe, dueNow, nextTime, summaryOf, timesBetween } from '@antiphon/shared/schedules/times';
 
 /** In the Mac's own time, as the schedules are. */

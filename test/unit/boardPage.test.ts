@@ -5,8 +5,8 @@ import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { Api, Handlers } from '@antiphon/shared/hub/messages';
 import type { Board, Card } from '@antiphon/shared/board/api';
-import { boards } from '../../src/board/boards';
-import { BOARD_FILE } from '../../src/board/localBoard';
+import { boards } from '@antiphon/core/board/boards';
+import { BOARD_FILE } from '@antiphon/core/board/localBoard';
 import { openHub } from '../helpers/hub';
 
 /** The page with the real local board in a new folder. GitHub is only there if a test gives answers for it. */

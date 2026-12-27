@@ -7,7 +7,7 @@ import * as path from 'node:path';
 import { runInTerminal } from '../../src/accounts/terminal';
 import { agentsHandlers } from '../../src/library/handlers';
 import type { Hub } from '../../src/hub/hub';
-import type { HubContext } from '../../src/hub/context';
+import type { HubContext } from '@antiphon/core/hub/context';
 import { preferencesHandlers } from '../../src/preferences/handlers';
 import { antiphon, sleep, workspace, type Check } from '.';
 

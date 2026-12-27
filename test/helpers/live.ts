@@ -1,18 +1,18 @@
-import { copyPlaces } from '../../src/library/copies';
-import { Share } from '../../src/library/share';
+import { copyPlaces } from '@antiphon/core/library/copies';
+import { Share } from '@antiphon/core/library/share';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { TestContext } from 'node:test';
 import { execFileSync } from 'node:child_process';
-import type { CodingAgent, SessionOptions } from '../../src/agents/common/agent';
-import { antigravity } from '../../src/agents/antigravity/antigravity';
-import { claude } from '../../src/agents/claude/claude';
-import { codex } from '../../src/agents/codex/codex';
-import { copilot } from '../../src/agents/copilot/copilot';
-import { grok } from '../../src/agents/grok/grok';
-import { readConfig, toolEnv, voiceConfigDir } from '../../src/config';
-import type { Picture } from '../../src/screen/screenShare';
+import type { CodingAgent, SessionOptions } from '@antiphon/core/agents/common/agent';
+import { antigravity } from '@antiphon/core/agents/antigravity/antigravity';
+import { claude } from '@antiphon/core/agents/claude/claude';
+import { codex } from '@antiphon/core/agents/codex/codex';
+import { copilot } from '@antiphon/core/agents/copilot/copilot';
+import { grok } from '@antiphon/core/agents/grok/grok';
+import { readConfig, toolEnv, voiceConfigDir } from '@antiphon/core/config';
+import type { Picture } from '@antiphon/core/screen/screenShare';
 import type { TaskInfo, ToolCall, ToolOutput, ToolResult } from '@antiphon/shared/types';
 
 // Tests must not reach the account's connectors: Claude would make real documents there.

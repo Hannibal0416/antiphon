@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { test } from 'node:test';
-import { agents } from '../../src/agents';
+import { agents } from '@antiphon/core/agents/index';
 import type { AskView } from '@antiphon/shared/agents/common/asks';
-import { Conversation } from '../../src/conversation';
+import { Conversation } from '@antiphon/core/conversation';
 import type { ContextInfo } from '@antiphon/shared/types';
 import { AGENTS, closeAfter, project } from '../helpers/live';
 

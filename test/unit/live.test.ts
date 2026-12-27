@@ -3,12 +3,12 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { createOnce, isAlive, readJson, writeJson } from '../../src/live/files';
-import { BotOwners, OwnerLease } from '../../src/live/lease';
-import { Claims } from '../../src/live/claims';
-import { asksIn, LiveRegistry, projectName, type Snapshot } from '../../src/live/registry';
-import { TakenUpdates } from '../../src/messengers/taken';
-import { Telegram } from '../../src/messengers/telegram';
+import { createOnce, isAlive, readJson, writeJson } from '@antiphon/core/live/files';
+import { BotOwners, OwnerLease } from '@antiphon/core/live/lease';
+import { Claims } from '@antiphon/core/live/claims';
+import { asksIn, LiveRegistry, projectName, type Snapshot } from '@antiphon/core/live/registry';
+import { TakenUpdates } from '@antiphon/core/messengers/taken';
+import { Telegram } from '@antiphon/core/messengers/telegram';
 
 const tmp = (t: TestContext) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'live-'));
@@ -369,7 +369,7 @@ test('review: when the Telegram reader moves to another window mid-poll, the 409
 });
 
 test('re-review: a new error of the same part is told at once, while the same one comes once in ten minutes', async () => {
-  const { Told } = await import('../../src/live/here');
+  const { Told } = await import('@antiphon/core/live/here');
   let now = 0;
   const told = new Told(10 * 60_000, () => now);
   assert.equal(told.first('Telegram: Conflict (409)'), true);

@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import type { Program } from '../agents/common/agent';
+import type { Program } from '@antiphon/core/agents/common/agent';
 
 /** Runs a program in a terminal of its own, which closes when it has succeeded and stays open if it failed. */
 export function runInTerminal(name: string, { file, args, env }: Program): Promise<void> {

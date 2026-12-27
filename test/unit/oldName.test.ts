@@ -4,13 +4,13 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { fromToml } from '../../src/agents/codex/toml';
-import { isHelperTitle } from '../../src/agents/common/helpers';
-import { withoutStartBlocks } from '../../src/agents/common/startBlocks';
+import { fromToml } from '@antiphon/core/agents/codex/toml';
+import { isHelperTitle } from '@antiphon/core/agents/common/helpers';
+import { withoutStartBlocks } from '@antiphon/core/agents/common/startBlocks';
 import { getText } from '@antiphon/shared/library/frontmatter';
-import { listCopies, makeCopies } from '../../src/library/copies';
+import { listCopies, makeCopies } from '@antiphon/core/library/copies';
 import { copyCache, copyStorage, moveProjectFiles } from '../../src/oldName';
-import { listWorkflows, saveWorkflow } from '../../src/workflows/store';
+import { listWorkflows, saveWorkflow } from '@antiphon/core/workflows/store';
 import { TEMPLATES } from '../helpers/templates';
 
 function files(t: TestContext) {

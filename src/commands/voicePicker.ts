@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import * as vscode from 'vscode';
-import { readConfig } from '../config';
+import { readConfig } from '@antiphon/core/config';
 
 interface VoiceItem extends vscode.QuickPickItem {
   voice: string;

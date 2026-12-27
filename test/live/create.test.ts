@@ -2,15 +2,15 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describe, test } from 'node:test';
-import { chatRequest } from '../../src/library/chat';
-import { homeOf, howToWrite } from '../../src/library/homes';
-import { listAgents } from '../../src/library/store';
+import { chatRequest } from '@antiphon/core/library/chat';
+import { homeOf, howToWrite } from '@antiphon/core/library/homes';
+import { listAgents } from '@antiphon/core/library/store';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
-import { claude } from '../../src/agents/claude/claude';
-import { WorkflowByText } from '../../src/workflows/byText';
-import { WorkflowHelper } from '../../src/workflows/helper';
-import { listWorkflows } from '../../src/workflows/store';
-import { TeamChoice } from '../../src/workflows/teamChoice';
+import { claude } from '@antiphon/core/agents/claude/claude';
+import { WorkflowByText } from '@antiphon/core/workflows/byText';
+import { WorkflowHelper } from '@antiphon/core/workflows/helper';
+import { listWorkflows } from '@antiphon/core/workflows/store';
+import { TeamChoice } from '@antiphon/core/workflows/teamChoice';
 import { AGENTS, liveSession, project, until } from '../helpers/live';
 
 /** Picks the first option of every question. */

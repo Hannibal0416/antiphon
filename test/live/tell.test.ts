@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { agents } from '../../src/agents';
+import { agents } from '@antiphon/core/agents/index';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
-import { Conversation } from '../../src/conversation';
+import { Conversation } from '@antiphon/core/conversation';
 import type { TaskInfo } from '@antiphon/shared/types';
 import { AGENTS, closeAfter, noAccount, project, until } from '../helpers/live';
 

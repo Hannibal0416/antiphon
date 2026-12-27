@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
-import { diffLines, filesOf, permissionRequest } from '../../src/agents/acp/toolInfo';
+import { diffLines, filesOf, permissionRequest } from '@antiphon/core/agents/acp/toolInfo';
 import { start, watch } from '../helpers/acp';
 
 test('"always allow" is kept here, so read-only still refuses', async (t) => {

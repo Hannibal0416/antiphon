@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { agents } from '../../src/agents';
+import { agents } from '@antiphon/core/agents/index';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
-import { Conversation } from '../../src/conversation';
+import { Conversation } from '@antiphon/core/conversation';
 import { AGENTS, closeAfter, noAccount, project } from '../helpers/live';
 
 test('two chats work at the same time in one folder, and one goes on when the other is closed', async (t) => {

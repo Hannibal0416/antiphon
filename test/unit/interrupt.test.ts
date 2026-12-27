@@ -3,9 +3,9 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
-import { Duplex } from '../../src/voice/duplex';
-import { isEcho, isNod } from '../../src/voice/phrases';
-import { Speaker } from '../../src/voice/speaker';
+import { Duplex } from '@antiphon/core/voice/duplex';
+import { isEcho, isNod } from '@antiphon/core/voice/phrases';
+import { Speaker } from '@antiphon/core/voice/speaker';
 import { fakeConversation, tick } from '../helpers/conversation';
 
 /** A conversation in which Claude is in the middle of an answer. */

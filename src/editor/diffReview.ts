@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { editedInput, propose, type Proposal } from './edits';
+import { editedInput, propose, type Proposal } from '@antiphon/core/editor/edits';
 
 const ORIGINAL = 'antiphon-original';
 const PROPOSED = 'antiphon-proposed';

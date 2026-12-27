@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import type { Conversation } from '../conversation';
+import type { Conversation } from '@antiphon/core/conversation';
 import { rewindCode } from '../editor/rewind';
 import { showHistory } from './sessionPicker';
 

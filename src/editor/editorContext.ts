@@ -1,7 +1,7 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { host } from '../host';
-import type { EditorContext } from './editorNote';
+import { host } from '@antiphon/core/host';
+import type { EditorContext } from '@antiphon/core/editor/editorNote';
 
 /** What VS Code calls the tabs of chats in the editor area. */
 export const CHAT_TAB = 'antiphon.chat';

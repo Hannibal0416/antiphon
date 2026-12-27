@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { Board, Broken } from '@antiphon/shared/board/api';
-import { BOARD_FILE, LocalBoard } from '../../src/board/localBoard';
+import { BOARD_FILE, LocalBoard } from '@antiphon/core/board/localBoard';
 
 function open(t: TestContext) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'board-'));

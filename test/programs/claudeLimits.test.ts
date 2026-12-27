@@ -3,11 +3,11 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { agents } from '../../src/agents';
-import { Conversation } from '../../src/conversation';
-import { FailureNotices } from '../../src/runs/failureNotice';
+import { agents } from '@antiphon/core/agents/index';
+import { Conversation } from '@antiphon/core/conversation';
+import { FailureNotices } from '@antiphon/core/runs/failureNotice';
 import { lostAgents } from '@antiphon/shared/runs/lost';
-import { RunStore } from '../../src/runs/store';
+import { RunStore } from '@antiphon/core/runs/store';
 import { claudeIsInstalled, standInClaude, type Answer } from '../helpers/standInClaude';
 import { until } from '../helpers/programs';
 

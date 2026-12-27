@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import type { Conversation } from '../conversation';
+import type { Conversation } from '@antiphon/core/conversation';
 
 /** File contents at one moment; null = no such file. */
 export type Snapshot = Map<string, Buffer | null>;

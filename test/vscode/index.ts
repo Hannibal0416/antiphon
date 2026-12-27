@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as vscode from 'vscode';
-import { setHost } from '../../src/host';
+import { setHost } from '@antiphon/core/host';
 import { vscodeHost } from '../../src/vscodeHost';
 import { diffReviewTests } from './diffReview';
 import { agentFilesTests, extensionTests } from './extension';

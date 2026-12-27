@@ -2,18 +2,18 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { HELPER_AGENTS, type AgentId } from '@antiphon/shared/agents/common/abilities';
-import type { HubContext } from '../hub/context';
+import type { HubContext } from '@antiphon/core/hub/context';
 import type { Handlers } from '@antiphon/shared/hub/messages';
 import type { AgentsApi } from '@antiphon/shared/library/api';
-import { chatRequest, commandRequest, hookRequest } from './chat';
-import { isLink } from '../workflows/files';
-import { copyPlaces, listCopies, madeOf, makeCopies, removeCopy, unmake } from './copies';
-import { editableCommand, listCommands, saveCommand } from './commands';
-import { addHook, hookPlaces, hooksFile, listHooks, removeHook } from './hooks';
-import { agentFolders, homeOf, howToWrite } from './homes';
-import { folders, newDir, newSources, type Kind, type Places } from './places';
-import { editableSkill, listSkills, saveSkillSettings } from './skills';
-import { editableAgent, listAgents, readAgentFile, saveAgent } from './store';
+import { chatRequest, commandRequest, hookRequest } from '@antiphon/core/library/chat';
+import { isLink } from '@antiphon/core/workflows/files';
+import { copyPlaces, listCopies, madeOf, makeCopies, removeCopy, unmake } from '@antiphon/core/library/copies';
+import { editableCommand, listCommands, saveCommand } from '@antiphon/core/library/commands';
+import { addHook, hookPlaces, hooksFile, listHooks, removeHook } from '@antiphon/core/library/hooks';
+import { agentFolders, homeOf, howToWrite } from '@antiphon/core/library/homes';
+import { folders, newDir, newSources, type Kind, type Places } from '@antiphon/core/library/places';
+import { editableSkill, listSkills, saveSkillSettings } from '@antiphon/core/library/skills';
+import { editableAgent, listAgents, readAgentFile, saveAgent } from '@antiphon/core/library/store';
 
 export function agentsHandlers(ctx: HubContext): Handlers<AgentsApi> {
   const places = (): Places => ({ cwd: ctx.cwd(), configDir: ctx.configDir() });

@@ -1,4 +1,4 @@
-import { setHost } from '../../src/host';
+import { setHost } from '@antiphon/core/host';
 import { vscodeHost } from '../../src/vscodeHost';
 
 /** The real one, on top of the stand-in for VS Code. A test that needs other settings changes that stand-in. */

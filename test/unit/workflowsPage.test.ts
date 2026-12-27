@@ -5,7 +5,7 @@ import type { Api, Handlers } from '@antiphon/shared/hub/messages';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import type { Draft, SavedWorkflow, TeamSettings } from '@antiphon/shared/workflows/api';
 import { TEMPLATES } from '../helpers/templates';
-import { readTeam } from '../../src/workflows/team';
+import { readTeam } from '@antiphon/core/workflows/team';
 import { openHub } from '../helpers/hub';
 
 const agent = (name: string, source: AgentInfo['source'] = 'project'): AgentInfo => ({

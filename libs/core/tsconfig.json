@@ -1,0 +1,9 @@
+{
+  // Node, but neither an editor nor a browser.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["src"],
+  "exclude": []
+}

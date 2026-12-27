@@ -2,9 +2,9 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { TestContext } from 'node:test';
-import { AcpSession, type Profile } from '../../src/agents/acp/acpSession';
-import type { PermissionReply, PermissionRequest, SessionOptions } from '../../src/agents/common/agent';
-import { copilotSubagents } from '../../src/agents/copilot/subagents';
+import { AcpSession, type Profile } from '@antiphon/core/agents/acp/acpSession';
+import type { PermissionReply, PermissionRequest, SessionOptions } from '@antiphon/core/agents/common/agent';
+import { copilotSubagents } from '@antiphon/core/agents/copilot/subagents';
 import type { TaskInfo } from '@antiphon/shared/types';
 
 const NOTE = '<voice_conversation>be brief</voice_conversation>';

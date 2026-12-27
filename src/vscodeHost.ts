@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import type { Host, Secrets } from './host';
+import type { Host, Secrets } from '@antiphon/core/host';
 
 /** Antiphon as an extension of VS Code. */
 export const vscodeHost = (secrets: Secrets): Host => ({

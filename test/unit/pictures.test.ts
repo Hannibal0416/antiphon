@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { test } from 'node:test';
-import type { LiveRun, LiveWindow } from '../../src/live/registry';
-import { drawStatus, makePicture, runsNow, statusLine, statusNow, type Shape } from '../../src/remote/statusPicture';
-import { windowOf, windowPicture, type Look } from '../../src/screen/windowPicture';
+import type { LiveRun, LiveWindow } from '@antiphon/core/live/registry';
+import { drawStatus, makePicture, runsNow, statusLine, statusNow, type Shape } from '@antiphon/core/remote/statusPicture';
+import { windowOf, windowPicture, type Look } from '@antiphon/core/screen/windowPicture';
 
 const NOW = Date.parse('2026-01-01T12:00:00Z');
 const run = (id: string, state: string, more: Partial<LiveRun> = {}): LiveRun => ({

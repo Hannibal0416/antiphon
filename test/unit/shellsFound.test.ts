@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { processes } from '../../src/agents/acp/processes';
+import { processes } from '@antiphon/core/agents/acp/processes';
 import { runs, shells, tick, until } from '../helpers/shells';
 
 test('background: a command is followed and stopped after its text has changed, and nothing else is', async (t) => {

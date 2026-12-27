@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describe, test } from 'node:test';
-import { agents } from '../../src/agents';
-import { saveAgent } from '../../src/library/store';
+import { agents } from '@antiphon/core/agents/index';
+import { saveAgent } from '@antiphon/core/library/store';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import { AGENTS, liveSession, noAccount, project } from '../helpers/live';
 
