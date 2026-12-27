@@ -1,4 +1,6 @@
 /* The colors and fonts that VS Code gives its pages. In an app of its own, the pages get them from here. */
+@import url("choirs-colors.css");
+@import url("choirs.css");
 :root {
   color-scheme: light dark;
   --vscode-font-family: -apple-system, BlinkMacSystemFont, sans-serif;

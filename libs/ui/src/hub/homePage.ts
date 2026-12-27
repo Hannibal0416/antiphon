@@ -15,6 +15,7 @@ let look: Look | undefined;
 let shown: Shown | undefined;
 let drawn = '';
 let last = 0;
+let lastChats = 0;
 
 /** What is connected, what works now, and what waits for the user. */
 export const homePage: Page = {
@@ -32,16 +33,27 @@ export const homePage: Page = {
     shown?.close();
     shown = undefined;
   },
-  changed() {
-    // Everything can be on it. Otherwise it loads when it is shown.
-    if (!root.hidden) void load();
+  changed(topic) {
+    if (root.hidden) return; // it loads when it is shown
+    // Everything else can be on it in one way or another. What a chat does changes often, and is only one part.
+    if (topic !== 'chats') void load();
+    else if (look?.hasChats) void loadChats();
   },
 };
+
+async function loadChats(): Promise<void> {
+  const n = ++lastChats;
+  const chats = await call('chats.list').catch(() => undefined);
+  if (!chats || n !== lastChats || !graph || !shown || root.hidden) return;
+  graph = { ...graph, chats };
+  shown.update(graph);
+  drawn = JSON.stringify(graph);
+}
 
 async function load(): Promise<void> {
   const n = ++last;
   try {
-    const [inbox, runs, workflows, agents, assistants, { look: chosen }, signedIn] = await Promise.all([
+    const [inbox, runs, workflows, agents, assistants, { look: chosen }, signedIn, chats] = await Promise.all([
       call('inbox.list'),
       call('runs.list'),
       call('workflows.list'),
@@ -49,9 +61,11 @@ async function load(): Promise<void> {
       call('assistants.list'),
       call('preferences.read'),
       call('accounts.signedIn'),
+      call('chats.list'),
     ]);
     if (n !== last || root.hidden) return;
-    data = { inbox, waiting: inbox.events.filter(waiting).length, runs, workflows: workflows.workflows, agents: agents.agents, assistants };
+    lastChats++; // these are newer than what is still on its way
+    data = { inbox, waiting: inbox.events.filter(waiting).length, runs, workflows: workflows.workflows, agents: agents.agents, assistants, chats };
     graph = graphOf(data);
     draw(lookOf(chosen), signedIn.length > 0);
   } catch (err) {

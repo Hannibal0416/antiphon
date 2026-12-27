@@ -637,7 +637,7 @@
         "antiphon.look": {
           "type": "string",
           "default": "map",
-          "description": "How Home shows what goes on, and workflows their steps: map, simple or 3d. The Preferences page shows a picture of each."
+          "description": "How Home shows what goes on, and workflows their steps: map, simple, 3d or choirs. The Preferences page shows a picture of each."
         }
       }
     }

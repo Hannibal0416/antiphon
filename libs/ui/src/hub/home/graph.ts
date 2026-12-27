@@ -2,7 +2,7 @@ import { channelName, MESSENGERS } from '@antiphon/shared/messengers/api';
 import type { AgentInfo } from '@antiphon/shared/library/api';
 import type { Assistant } from '@antiphon/shared/assistants/api';
 import { HELPER_AGENTS } from '@antiphon/shared/agents/common/abilities';
-import type { TabId } from '@antiphon/shared/hub/messages';
+import type { HomeChat, TabId } from '@antiphon/shared/hub/messages';
 import type { InboxView } from '@antiphon/shared/inbox/api';
 import type { ListedRun } from '@antiphon/shared/runs/api';
 import type { SavedWorkflow } from '@antiphon/shared/workflows/api';
@@ -12,6 +12,8 @@ import { asInFile } from '@antiphon/shared/workflows/edit';
 export interface Graph {
   nodes: GraphNode[];
   edges: GraphEdge[];
+  /** The open chats, which only some looks show. */
+  chats: HomeChat[];
 }
 export interface GraphNode {
   id: string;
@@ -39,6 +41,7 @@ export interface HomeData {
   workflows: SavedWorkflow[];
   agents: AgentInfo[];
   assistants: Assistant[];
+  chats: HomeChat[];
 }
 
 export const COLUMNS = ['Work comes in', 'It is sorted', 'Who takes it on', 'Who does it'];
@@ -123,7 +126,7 @@ export function graphOf(d: HomeData): Graph {
 
   const nodes = [sources, [inbox], takers, [...doers.values()]].flatMap((column) => fewest(column, edges));
   const shown = new Set(nodes.map((n) => n.id));
-  return { nodes, edges: edges.filter((e) => shown.has(e.from) && shown.has(e.to)) };
+  return { nodes, edges: edges.filter((e) => shown.has(e.from) && shown.has(e.to)), chats: d.chats };
 }
 
 /** The ones that matter most now, and one that stands for the rest. */

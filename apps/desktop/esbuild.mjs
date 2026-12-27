@@ -35,7 +35,7 @@ await buildApp({
     copied(OUT, '.', ['LICENSE', ...HELPERS]),
     settings,
     ...pages(OUT, { desk: 'libs/ui/src/desk/main.ts' }),
-    { entryPoints: [`${APP}/styles/*.css`], loader: { '.css': 'copy' }, outdir: `${OUT}/dist/styles`, logLevel: 'warning' },
+    { entryPoints: [`${APP}/styles/**/*`], outbase: `${APP}/styles`, loader: { '.css': 'copy', '.woff2': 'copy', '.txt': 'copy' }, outdir: `${OUT}/dist/styles`, logLevel: 'warning' },
     // The Agent SDK is only loaded when Claude is used; see libs/core/src/agents/claude/sdk.ts.
     forNode({
       isPublic,

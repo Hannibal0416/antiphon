@@ -22,7 +22,7 @@ const nonce = randomBytes(16).toString('base64');
 app.setName('Antiphon');
 // For a second one next to it, such as in the tests.
 if (process.env.ANTIPHON_DATA) app.setPath('userData', path.resolve(process.env.ANTIPHON_DATA));
-protocol.registerSchemesAsPrivileged([{ scheme: 'antiphon', privileges: { standard: true, secure: true } }]);
+protocol.registerSchemesAsPrivileged([{ scheme: 'antiphon', privileges: { standard: true, secure: true, corsEnabled: true } }]);
 
 let window: BrowserWindow | undefined;
 let desk: Desk | undefined;
@@ -227,7 +227,7 @@ function main(): void {
     });
     desk = it;
     protocol.handle('antiphon', ({ url }) => {
-      const found = pageAt(url, { root, nonce, html: (project, page) => it.html(project, page) });
+      const found = pageAt(url, { root, nonce, style: settings.style, html: (project, page) => it.html(project, page) });
       if (!found) return new Response('There is nothing here', { status: 404 });
       return new Response(typeof found.body === 'string' ? found.body : new Uint8Array(found.body), { headers: found.headers });
     });

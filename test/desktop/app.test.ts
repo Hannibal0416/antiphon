@@ -152,6 +152,33 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.until('the side bar', `$('.side') && !$('.frames.wall')`);
   });
 
+  await step('the chats sing on Home and above the chat, and a new style reaches every open page at once', async () => {
+    await app.press('Home');
+    await app.page.until('the choir', `all('.choirs .c-singer').length >= 1`);
+    // Its fonts come from another address than the page.
+    assert.equal(
+      await app.page.run(`await document.fonts.load('800 16px "Bricolage Grotesque"'); return [...document.fonts].some((f) => f.family.includes('Bricolage') && f.status === 'loaded')`),
+      true,
+    );
+    await app.page.run(`$('.choirs .c-singer').dispatchEvent(new Event('click'))`);
+    await app.until('its chat', `$('.band [aria-current]') && $('.chat [aria-current]')`);
+    const ground = () => app.page.run<string>(`return getComputedStyle(document.getElementById('form')).backgroundColor`);
+    const paper = await ground();
+    await app.run(`$('button.layout').click()`);
+    await app.press('Style and colors…');
+    await app.until('the pairs', `$('.swatch input')`);
+    await app.run(`all('.swatch input')[3].click()`);
+    await app.page.until('the page has it', `document.documentElement.dataset.colors === 'rose'`);
+    assert.notEqual(await ground(), paper);
+    await app.run(`const style = $('select[data-setting=style]'); style.value = 'plain'; style.dispatchEvent(new Event('change'))`);
+    await app.page.until('the plain one', `document.documentElement.dataset.style === 'plain'`);
+    assert.equal(await app.run(`return $('.band').hidden`), true);
+    await app.run(
+      `const style = $('select[data-setting=style]'); style.value = 'choirs'; style.dispatchEvent(new Event('change')); all('dialog button').find((b) => b.textContent === 'Close').click()`,
+    );
+    await app.until('the singers', `!$('.band').hidden && !$('dialog')`);
+  });
+
   await step('it closes by itself, and what was open is back', async () => {
     assert.equal(await app.quit(), 0);
     app = await openDesktop(home);

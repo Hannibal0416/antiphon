@@ -4,7 +4,6 @@ import type { KeptChat, PanelCommand, PanelEvent } from '@antiphon/shared/panel/
 
 const NEW_CHAT = 'New chat';
 const MAX_TITLE = 60;
-const WORKS = new Set(['transcribing', 'thinking']);
 
 export interface ChatsHost {
   send(event: EngineEvent): void;
@@ -113,8 +112,6 @@ export class DeskPage extends ChatPage {
   private name = NEW_CHAT;
   private agent: string | undefined;
   private state: ChatState = '';
-  private works = false;
-  private asks = false;
   private view: PageView | undefined;
   private heard: ((command: PanelCommand) => void) | undefined;
   /** What it takes to open this chat again. */
@@ -163,10 +160,8 @@ export class DeskPage extends ChatPage {
     super.post(event);
     switch (event.type) {
       case 'state':
-        this.works = WORKS.has(event.state);
         break;
       case 'ask':
-        this.asks = !!event.ask;
         if (event.ask?.kind === 'permission' && event.ask.diff) this.all.host.asked(event.ask.id, this.id);
         break;
       case 'meta':
@@ -189,7 +184,7 @@ export class DeskPage extends ChatPage {
         return;
     }
     const was = this.state;
-    this.state = this.asks ? 'you' : this.works ? 'live' : (was === 'live' || was === 'you') && !this.all.isFront(this.id) ? 'done' : was === 'done' ? 'done' : '';
+    this.state = this.doing || ((was === 'live' || was === 'you') && !this.all.isFront(this.id) ? 'done' : was === 'done' ? 'done' : '');
     this.all.changed();
   }
 

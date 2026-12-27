@@ -1,0 +1,110 @@
+import { type Material, type Mesh, type Object3D, type PerspectiveCamera, Raycaster, type Scene, type Texture, Vector2, WebGLRenderer } from 'three';
+import { nothingMoves } from '../../../motion';
+
+/** After so many milliseconds without the user, the graphics chip rests. */
+const REST_AFTER = 9000;
+/** Two pictures are at least so many milliseconds apart. */
+const APART = 30;
+
+/** A scene that the user can turn, and whose parts open something. */
+export interface Play {
+  scene: Scene;
+  camera: PerspectiveCamera;
+  /** What a press can hit. userData.i is the number that opens. */
+  hits: Object3D[];
+  size(width: number, height: number): void;
+  /** How far the pointer went since the press. `done`: it was let go. */
+  drag(dx: number, dy: number, done: boolean): void;
+  /** At a time in seconds, or as it rests. Gives back whether something still moves. */
+  update(seconds: number, moving: boolean): boolean;
+}
+
+/** Shows a scene over what the host holds. It is drawn only while something moves, and rests after a while. Gives back what ends it. */
+export function stage(host: HTMLElement, play: Play, open: (i: number) => void): () => void {
+  const renderer = new WebGLRenderer({ antialias: true });
+  const canvas = renderer.domElement;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  // The drawing below says the same, and its singers can be reached with the keyboard.
+  canvas.setAttribute('aria-hidden', 'true');
+  let frame = 0;
+  let ended = false;
+  let last = 0;
+  const began = performance.now();
+  let woke = began;
+  let pressed: { x: number; y: number } | undefined;
+
+  const paint = (now: number) => {
+    frame = 0;
+    if (ended) return;
+    const may = !nothingMoves() && !document.hidden && now - woke < REST_AFTER;
+    if (may && now - last < APART) return void (frame = requestAnimationFrame(paint));
+    last = now;
+    const more = play.update((now - began) / 1000, may);
+    renderer.render(play.scene, play.camera);
+    if (may && more) frame = requestAnimationFrame(paint);
+  };
+  const draw = () => (frame ||= requestAnimationFrame(paint));
+  const wake = () => {
+    woke = performance.now();
+    draw();
+  };
+  const sizes = new ResizeObserver(() => {
+    const { clientWidth: w, clientHeight: h } = host;
+    if (!w || !h) return;
+    renderer.setSize(w, h, false);
+    play.camera.aspect = w / h;
+    play.size(w, h);
+    play.camera.updateProjectionMatrix();
+    draw();
+  });
+  const seen = () => document.hidden || wake();
+
+  const end = () => {
+    if (ended) return;
+    ended = true;
+    cancelAnimationFrame(frame);
+    sizes.disconnect();
+    document.removeEventListener('visibilitychange', seen);
+    play.scene.traverse((part) => {
+      const { geometry, material } = part as Partial<Mesh>;
+      geometry?.dispose();
+      for (const m of [material ?? []].flat() as (Material & { map?: Texture | null })[]) {
+        m.map?.dispose();
+        m.dispose();
+      }
+    });
+    renderer.dispose();
+    renderer.forceContextLoss();
+    canvas.remove();
+  };
+
+  canvas.addEventListener('pointerdown', (e) => {
+    pressed = { x: e.clientX, y: e.clientY };
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!pressed) return;
+    play.drag(e.clientX - pressed.x, e.clientY - pressed.y, false);
+    wake();
+  });
+  canvas.addEventListener('pointercancel', () => (pressed = undefined));
+  canvas.addEventListener('pointerup', (e) => {
+    if (!pressed) return;
+    const [dx, dy] = [e.clientX - pressed.x, e.clientY - pressed.y];
+    pressed = undefined;
+    play.drag(dx, dy, true);
+    wake();
+    if (Math.hypot(dx, dy) > 5) return;
+    const at = canvas.getBoundingClientRect();
+    const ray = new Raycaster();
+    ray.setFromCamera(new Vector2(((e.clientX - at.left) / at.width) * 2 - 1, 1 - ((e.clientY - at.top) / at.height) * 2), play.camera);
+    const hit = ray.intersectObjects(play.hits, true)[0];
+    if (hit) open(hit.object.userData.i as number);
+  });
+  // The drawing below shows again.
+  canvas.addEventListener('webglcontextlost', end);
+  document.addEventListener('visibilitychange', seen);
+  host.append(canvas);
+  sizes.observe(host);
+  return end;
+}

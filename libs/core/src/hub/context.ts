@@ -12,7 +12,7 @@ import type { Copies } from '../runs/copies';
 import type { RunStore } from '../runs/store';
 import type { RemotePlace } from '../remote/place';
 import type { SchedulesSource } from '../schedules/scheduler';
-import type { Topic } from '@antiphon/shared/hub/messages';
+import type { HomeChat, Topic } from '@antiphon/shared/hub/messages';
 
 /** What the pages of the hub can do outside it. */
 export interface HubContext {
@@ -28,6 +28,8 @@ export interface HubContext {
   setupChanged(): void;
   /** Tells the page that something changed, so it can load it again. */
   changed(topic: Topic): void;
+  /** The open chats of this window. */
+  chats: { list(): HomeChat[]; show(id: number): void };
   /** The agent the user talks to. */
   agent(): AgentId;
   /** The same one, for making something with it in the chat. */

@@ -1,5 +1,6 @@
 import type { HubEvent, HubRequest, TabId } from '../hub/messages';
 import type { KeptChat, PanelCommand, PanelEvent } from '../panel/messages';
+import type { Style } from './style';
 
 // The desktop app has three kinds of programs. Each open project has an engine, a process of its own with the chats, runs and
 // agents of that project, as a window of VS Code has. The main process has the window, the files with settings, and the Keychain.
@@ -66,7 +67,8 @@ export type FromWindow =
   /** The user goes to this chat to write. */
   | { type: 'write' }
   /** It has little room, next to other chats. */
-  | { type: 'small'; small: boolean };
+  | { type: 'small'; small: boolean }
+  | { type: 'style'; style: Style };
 
 /** What is in front. No page: the project has just opened, or its last chat was closed. */
 export interface Front {
@@ -82,6 +84,7 @@ export interface DeskState {
   projects: DeskProject[];
   recent: RecentProject[];
   layout: Layout;
+  style: Style;
   front?: Front;
   /** Where the user is asked before a folder is opened for the first time. */
   trust?: { folder: string; name: string; path: string; /** What in it could run by itself, such as "2 hooks". */ brings: string[] };

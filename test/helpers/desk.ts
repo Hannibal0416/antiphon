@@ -3,14 +3,17 @@ import * as path from 'node:path';
 import * as vm from 'node:vm';
 import { JSDOM, VirtualConsole } from 'jsdom';
 import type { DeskCommand, DeskEvent, DeskProject, DeskState } from '@antiphon/shared/desk/messages';
+import type { Style } from '@antiphon/shared/desk/style';
 import { deskHtml } from '../../apps/desktop/src/main/page';
 
 const DIST = path.resolve('dist/desktop/dist');
 
 export const projectOf = (id: string, more: Partial<DeskProject> = {}): DeskProject => ({ id, name: id, path: `~/work/${id}`, state: 'open', chats: [], status: [], work: [], asks: 0, ...more });
 
+export const STYLE: Style = { style: 'choirs', colors: 'paper', calm: false, scene: 'auto' };
+
 /** The page of the window of the desktop app, with its built script, in a simulated browser. The pages in its frames stay empty. */
-export function openDesk() {
+export function openDesk(o: { width?: number } = {}) {
   const errors: string[] = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', (e: Error) => !/Not implemented|resource/.test(e.message) && errors.push(e.message));
@@ -22,6 +25,11 @@ export function openDesk() {
   // Missing from the simulated browser.
   window.matchMedia = () => ({ matches: true, addEventListener() {} });
   window.HTMLElement.prototype.scrollIntoView = () => {};
+  window.CSS = { escape: (s: string) => s.replace(/["\\]/g, '\\$&') };
+  window.ResizeObserver = class {
+    observe() {}
+  };
+  Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', { get: () => o.width ?? 0 });
   window.HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
   };
@@ -47,7 +55,8 @@ export function openDesk() {
     button,
     press: (label: string) => button(label).click(),
     hear: (event: DeskEvent) => heard(structuredClone(event)),
-    state: (state: Partial<DeskState>) => heard({ type: 'state', state: { projects: [], recent: [], projectsFolder: '~/workspace', agents: [], layout: 'side', ...structuredClone(state) } }),
+    state: (state: Partial<DeskState>) =>
+      heard({ type: 'state', state: { projects: [], recent: [], projectsFolder: '~/workspace', agents: [], layout: 'side', style: STYLE, ...structuredClone(state) } }),
     /** What was sent since the last time. */
     said: () => sent.splice(0),
     type(selector: string, value: string) {

@@ -171,6 +171,7 @@ test('the extension tells the others about changes, and deletes into the Trash',
     askAssistant: async () => ({ text: '', remember: [] }),
     openUrl: async () => {},
     openFolder: () => {},
+    chats: { list: () => [], show: () => {} },
   });
   const mine = put('project/.claude/agents/qa.md', agent('qa'));
   await h['agents.delete']({ file: mine });

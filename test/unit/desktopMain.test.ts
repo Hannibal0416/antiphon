@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { DeskChat, DeskCommand, DeskEvent, DeskState, EngineCommand, EngineEvent } from '@antiphon/shared/desk/messages';
+import type { Style } from '@antiphon/shared/desk/style';
 import { checkKept, Desk, type Memories } from '../../apps/desktop/src/main/desk';
 import { isObject, JsonFile, shownAsPage } from '../../apps/desktop/src/main/files';
 import { pageAt } from '../../apps/desktop/src/main/page';
@@ -11,6 +12,7 @@ import { brings, isEmpty, namesOf } from '../../apps/desktop/src/main/projects';
 import { SecretFile } from '../../apps/desktop/src/main/secrets';
 import { declaredIn, EDITORS, LEFT_OUT, Settings } from '../../apps/desktop/src/main/settings';
 import { shellEnv, withoutOthers } from '../../apps/desktop/src/main/shellEnv';
+import { STYLE } from '../helpers/desk';
 
 // The main process of the desktop app, but for the window itself: which projects are open, and what is kept.
 
@@ -400,10 +402,15 @@ test('pages: only what ships with the app is served, whatever the address says',
   const root = folder(t);
   fs.mkdirSync(path.join(root, 'dist'));
   for (const f of ['dist/a.js', 'dist/a.map', 'secret.js']) fs.writeFileSync(path.join(root, f), f);
-  const at = (address: string) => pageAt(address, { root, nonce: 'n', html: (project, page) => (project === 'p1' ? `${page} of p1` : undefined) });
+  const at = (address: string, more: Partial<Style> = {}) =>
+    pageAt(address, { root, nonce: 'n', style: { ...STYLE, ...more }, html: (project, page) => (project === 'p1' ? `<html lang="en">${page} of p1` : undefined) });
   assert.equal(at('antiphon://app/')!.headers['x-frame-options'], 'DENY');
   assert.match(String(at('antiphon://app/')!.body), /script nonce="n" src="antiphon:\/\/app\/dist\/desk\.js"/);
-  assert.deepEqual([at('antiphon://p1/chat2')!.body, at('antiphon://p2/chat2'), at('antiphon://p1/'), at('antiphon://p1/dist/a.js')], ['chat2 of p1', undefined, undefined, undefined]);
+  assert.deepEqual([at('antiphon://p2/chat2'), at('antiphon://p1/'), at('antiphon://p1/dist/a.js')], [undefined, undefined, undefined]);
+  // Each page has the style of the user from its first moment on.
+  assert.equal(at('antiphon://p1/chat2')!.body, '<html data-style="choirs" data-colors="paper" data-scene="auto" lang="en">chat2 of p1');
+  assert.equal(at('antiphon://p1/chat2', { style: 'plain', calm: true })!.body, '<html data-style="plain" data-calm="" data-scene="auto" lang="en">chat2 of p1');
+  assert.match(String(at('antiphon://app/', { colors: 'rose' })!.body), /<html data-style="choirs" data-colors="rose"/);
   assert.equal(String(at('antiphon://app/dist/a.js')!.body), 'dist/a.js');
   for (const wrong of ['app/dist/a.map', 'app/secret.js', 'app/dist/../secret.js', 'app/dist/%2e%2e/secret.js', 'app/dist/..%2fsecret.js', 'app/dist/none.js', 'other/dist/a.js', 'app/p1/chat2'])
     assert.equal(at(`antiphon://${wrong}`), undefined, wrong);
@@ -435,9 +442,13 @@ test('desktop: the layout counts for the whole window, and is there after a rest
   assert.equal(a.state.layout, 'side');
   await a.send({ type: 'setting', name: 'layout', value: 'wall' }, { type: 'setting', name: 'layout', value: 'round' });
   assert.equal(a.state.layout, 'wall');
+  assert.deepEqual(a.state.style, STYLE);
+  await a.send({ type: 'setting', name: 'colors', value: 'rose' }, { type: 'setting', name: 'colors', value: 'pink' }, { type: 'setting', name: 'calm', value: true });
+  assert.deepEqual(a.state.style, { ...STYLE, colors: 'rose', calm: true });
   const b = app(t, a.dir);
   await tick();
   assert.equal(b.state.layout, 'wall');
+  assert.equal(b.state.style.colors, 'rose');
 });
 
 test('desktop: a yes counts only for the folder that was shown, and the next one is asked about after it', async (t) => {

@@ -1,4 +1,5 @@
 import './look.css';
+import type { OnStage } from '../../../choirs/home';
 import { make } from '../../../elements';
 import type { Graph } from '../../home/graph';
 import { place } from '../../home/place';
@@ -36,6 +37,8 @@ export interface Picture {
 
 /** What scene.ts gives the page. It is a file of its own, because the 3D library is larger than all pages together. */
 export interface Scene {
+  /** The choir of the look "Two choirs", over its drawing. Gives back what ends it. */
+  choirs(host: HTMLElement, chats: OnStage[], o: { isDark: boolean; open(chat: number): void }): () => void;
   show(host: HTMLElement, picture: Picture, open: (id: string) => void): Shown<Picture>;
 }
 declare global {
@@ -46,7 +49,7 @@ declare global {
 
 let loading: Promise<Scene> | undefined;
 /** Only when it is shown for the first time. */
-function scene(): Promise<Scene> {
+export function scenes(): Promise<Scene> {
   return (loading ??= new Promise<Scene>((resolve, reject) => {
     const own = document.querySelector<HTMLScriptElement>('script[data-dist]');
     const script = document.createElement('script');
@@ -66,10 +69,15 @@ function showScene<T>(host: HTMLElement, first: T, toPicture: (now: T) => Pictur
   let now = first;
   let shown: Shown<Picture> | undefined;
   let closed = false;
-  let drawn = JSON.stringify(first);
+  /** Without what the scene doesn't show. */
+  const seen = (now: T) => {
+    const { nodes, edges } = toPicture(now);
+    return JSON.stringify([nodes, edges]);
+  };
+  let drawn = seen(first);
   const note = make('p', 'look3dNote', 'Loading the 3D map…');
   host.append(note);
-  scene()
+  scenes()
     .then((s) => {
       if (closed) return;
       shown = s.show(host, toPicture(now), (id) => open(id, now));
@@ -79,7 +87,7 @@ function showScene<T>(host: HTMLElement, first: T, toPicture: (now: T) => Pictur
   return {
     update(next) {
       now = next;
-      const what = JSON.stringify(next);
+      const what = seen(next);
       if (what !== drawn) shown?.update(toPicture(next));
       drawn = what;
     },

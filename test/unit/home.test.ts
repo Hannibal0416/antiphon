@@ -54,7 +54,7 @@ const run = (workflow: string, more: object = {}) => ({
 });
 const connector = (id: string, more: object = {}) => ({ id, kind: 'slack', name: 'help', channel: 'C1', word: '', every: 5, active: true, from: '', ...more });
 const data = (more: object = {}): HomeData =>
-  ({ inbox: { connectors: [], events: [], workflows: [], assistants: [], repo: '' }, waiting: 0, runs: [], workflows: [], agents: [], assistants: [], ...more }) as HomeData;
+  ({ inbox: { connectors: [], events: [], workflows: [], assistants: [], repo: '' }, waiting: 0, runs: [], workflows: [], agents: [], assistants: [], chats: [], ...more }) as HomeData;
 const inboxOf = (...connectors: object[]) => ({ connectors, events: [], workflows: [], assistants: [], repo: '' });
 
 test('an empty project shows what can be made', () => {

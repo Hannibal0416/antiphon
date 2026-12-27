@@ -464,6 +464,7 @@ export class Desk {
         projects: projects.map((p, i) => ({ id: p.id, name: names[i], path: tilde(p.folder), ...p.shown, asks: asksOf(p) })),
         recent: recentOf(host.kept.now.recent.filter((f) => !open.has(f))),
         layout: host.settings.all.layout as Layout,
+        style: host.settings.style,
         ...(front && { front }),
         ...(trust && { trust: { folder: trust.folder, name: path.basename(trust.folder), path: tilde(trust.folder), brings: brings(trust.folder) } }),
         projectsFolder: tildeOf(host.settings.all.projectsFolder),

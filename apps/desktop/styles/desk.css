@@ -64,7 +64,7 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .top { display: flex; flex: none; align-items: center; gap: 10px; height: 44px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
 .top .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .top .dim { flex: none; }
-.pill { display: flex; align-items: center; gap: 6px; padding: 3px 11px; border-radius: 14px; border-color: var(--line); color: var(--dim); background: none; }
+.pill { display: flex; flex: none; align-items: center; white-space: nowrap; gap: 6px; padding: 3px 11px; border-radius: 14px; border-color: var(--line); color: var(--dim); background: none; }
 .pill:hover:enabled { background: var(--vscode-list-hoverBackground); }
 .pill.some { border-color: var(--vscode-charts-orange); font-weight: 600; color: var(--vscode-charts-orange); }
 .middle { display: flex; flex: 1; min-height: 0; }

@@ -1,0 +1,28 @@
+// How the desktop app looks. Its main process writes it into each page that it serves, and the window tells the open ones when it changes.
+
+export interface Style {
+  style: 'choirs' | 'plain';
+  /** One of COLORS. */
+  colors: string;
+  /** No singers, and nothing that moves by itself. */
+  calm: boolean;
+  /** Whether the choir on Home is shown in 3D. auto: while the Mac has power from the wall. */
+  scene: 'auto' | '3d' | 'still';
+}
+
+/** The pairs for "Two choirs", the first one for the night side and the second one for the day side. scripts/colorPairs.mjs makes them. */
+export const COLORS: Record<string, string> = {
+  paper: 'Black and paper',
+  sun: 'Teal and sun',
+  coral: 'Navy and coral',
+  rose: 'Forest and rose',
+  mint: 'Plum and mint',
+  sky: 'Cocoa and sky',
+  peach: 'Wine and peach',
+  lime: 'Indigo and lime',
+};
+
+/** Attributes of a page, by the names that `dataset` has for them. Undefined = it has none. */
+export function attributesOf({ style, colors, calm, scene }: Style): Record<string, string | undefined> {
+  return { style, colors: style === 'choirs' ? colors : undefined, calm: calm ? '' : undefined, scene };
+}

@@ -3,6 +3,9 @@ import type { PanelCommand, PanelEvent } from '@antiphon/shared/panel/messages';
 /** These describe the current state rather than history, so only the latest of each counts. */
 const CURRENT = new Set<PanelEvent['type']>(['state', 'meta', 'keep', 'cache', 'context', 'usage', 'attachments', 'editor', 'ask', 'sharing', 'changes', 'tasks', 'background', 'teams', 'agents']);
 
+const WORKS = new Set(['transcribing', 'thinking']);
+let numbers = 0;
+
 /** One place where the page of a chat is open: a part of a window now, and later a phone too. */
 export interface PageView {
   post(event: PanelEvent): void;
@@ -27,6 +30,8 @@ export abstract class ChatPage {
   private readonly views = new Map<PageView, boolean>();
   private log: PanelEvent[] = [];
   private readonly latest = new Map<string, PanelEvent>();
+  /** Another one for each page, for as long as Antiphon runs. */
+  readonly number = ++numbers;
   /** What to open once a page is there. */
   private toOpen: PanelEvent | undefined;
 
@@ -44,6 +49,14 @@ export abstract class ChatPage {
   setTitle(_title: string): void {}
   /** Not for the chat that is always there. */
   close(): void {}
+
+  /** Whether it waits for the user, or works. */
+  get doing(): 'you' | 'live' | '' {
+    const ask = this.latest.get('ask');
+    const state = this.latest.get('state');
+    if (ask?.type === 'ask' && ask.ask) return 'you';
+    return state?.type === 'state' && WORKS.has(state.state) ? 'live' : '';
+  }
 
   /** The page is loading in one more place. What it says goes into the function that this gives back. */
   protected opened(view: PageView): (command: PanelCommand) => void {

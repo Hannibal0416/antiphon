@@ -1,5 +1,6 @@
 import type { AppHas } from '@antiphon/shared/app';
 import type { DeskCommand, DeskEvent, ForWindow, FromWindow } from '@antiphon/shared/desk/messages';
+import { attributesOf, type Style } from '@antiphon/shared/desk/style';
 
 /** The app that shows a page, such as VS Code. */
 export interface App<Message, State = never> {
@@ -46,7 +47,17 @@ function stayHere(): void {
   window.addEventListener('message', (e: MessageEvent<FromWindow>) => {
     if (e.data.type === 'write') document.getElementById('input')?.focus();
     if (e.data.type === 'small') document.body.classList.toggle('small', e.data.small);
+    if (e.data.type === 'style') wear(e.data.style);
   });
+}
+
+/** Shows this page in the style that the user chose. */
+export function wear(style: Style): void {
+  const { dataset } = document.documentElement;
+  for (const [name, value] of Object.entries(attributesOf(style))) {
+    if (value === undefined) delete dataset[name];
+    else dataset[name] = value;
+  }
 }
 
 /** VS Code says whether its colors are dark. Elsewhere the Mac does. */

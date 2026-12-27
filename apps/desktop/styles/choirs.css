@@ -1,0 +1,198 @@
+/* The style "Two choirs": the night side for the agents, the day side for the user. Its colors are in choirs-colors.css. */
+@font-face { font-family: "Dela Gothic One"; font-weight: 400; font-display: swap; src: url(fonts/dela-gothic-one-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: "Bricolage Grotesque"; font-weight: 800; font-display: swap; src: url(fonts/bricolage-grotesque-latin-800-normal.woff2) format("woff2"); }
+:root[data-style="choirs"] {
+  --display: "Dela Gothic One", system-ui, sans-serif;
+  --c-font: "Bricolage Grotesque", system-ui, sans-serif;
+  --vscode-widget-shadow: #0000;
+}
+:root[data-style="choirs"] .choirs { --c-font: "Bricolage Grotesque", system-ui, sans-serif; }
+
+/* ------------------------------------------- the window: what is on the night side has its colors */
+[data-style="choirs"] :is(body > .side, .rail, .strip, .startLeft, .tile header) {
+  --vscode-foreground: var(--c-onNight); --vscode-descriptionForeground: var(--c-onNight2); --dim: var(--c-onNight2); --line: var(--c-step1);
+  --vscode-sideBar-background: var(--side); --vscode-list-hoverBackground: var(--c-step1); --vscode-toolbar-hoverBackground: var(--c-step1);
+  --vscode-charts-blue: var(--c-live); --vscode-charts-orange: var(--c-call2); --vscode-testing-iconPassed: var(--c-white); --vscode-errorForeground: var(--c-rose);
+  --vscode-focusBorder: var(--c-acc); --vscode-textLink-foreground: var(--c-live);
+  color: var(--c-onNight); border: 0; color-scheme: dark;
+}
+[data-style="choirs"] :is(h1, h2, .top .title) { font-family: var(--display); font-weight: 400; }
+[data-style="choirs"] h1 { font-size: 30px; }
+[data-style="choirs"] h2 { font-size: 18px; }
+[data-style="choirs"] :is(.top .title, .changes header h2) { font-size: 17px; line-height: 1.2; }
+
+[data-style="choirs"] body > nav button.row { border-radius: 999px; }
+[data-style="choirs"] .side .row { padding: 4px 11px; }
+[data-style="choirs"] .rail .row { min-height: 36px; border-radius: 14px; }
+[data-style="choirs"] :is(.side, .rail) .row[aria-current] { --vscode-charts-blue: currentColor; --vscode-charts-orange: currentColor; --vscode-testing-iconPassed: currentColor; font-weight: 700; }
+[data-style="choirs"] .projectHead { gap: 8px; min-height: 40px; margin-bottom: 4px; padding: 0 6px 0 11px; border-radius: 14px; background: var(--c-step1); }
+[data-style="choirs"] .projectHead h2 { font: 800 16px var(--c-font); }
+[data-style="choirs"] .projectHead .tool:hover { background: var(--c-deep); }
+[data-style="choirs"] :is(.part h3, .pagesOf, .part > .row[aria-expanded]) { font: 800 13px var(--c-font); color: var(--c-star); }
+[data-style="choirs"] :is(.part h3, .pagesOf) { padding-left: 11px; }
+[data-style="choirs"] .chat .close { top: 4px; right: 5px; border-radius: 999px; background: var(--side); }
+[data-style="choirs"] .rail hr { border-top: 2px solid var(--c-step1); }
+
+[data-style="choirs"] body.l-tabs { grid-template-rows: 50px minmax(0, 1fr); }
+[data-style="choirs"] .tab .row { min-height: 40px; margin-top: 10px; padding: 0 13px; border: 0; border-radius: 16px 16px 0 0; color: var(--c-onNight); background: var(--c-step1); }
+[data-style="choirs"] .tab .row:hover { background: var(--c-deep); }
+[data-style="choirs"] .tab .row[aria-current] { --vscode-charts-blue: currentColor; --vscode-charts-orange: currentColor; --vscode-testing-iconPassed: currentColor; color: var(--fg); background: var(--vscode-editor-background); }
+[data-style="choirs"] .tabs { gap: 4px; }
+[data-style="choirs"] .tab .close { top: 18px; background: var(--c-deep); }
+
+/* The small signs: a raised hand, a mouth with sound, a tick */
+.dot svg { display: none; }
+[data-style="choirs"] .dot[class] { width: 16px; height: 16px; border-radius: 0; background: none; animation: none; }
+[data-style="choirs"] .dot svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+[data-style="choirs"] .dot .hand { fill: currentColor; stroke: none; }
+[data-style="choirs"] .dot.you { color: var(--vscode-charts-orange); }
+[data-style="choirs"] .dot.live { color: var(--vscode-charts-blue); }
+[data-style="choirs"] .dot.done { color: var(--vscode-testing-iconPassed); }
+
+[data-style="choirs"] .top { height: 48px; border: 0; }
+[data-style="choirs"] .pill { border: 2px solid var(--line); font-family: var(--c-font); font-weight: 800; }
+[data-style="choirs"] .pill.some { --vscode-charts-orange: var(--c-ink); border-color: var(--c-call); color: var(--c-ink); background: var(--c-call); }
+[data-style="choirs"] .pill.some:hover:enabled { background: var(--c-call2); }
+
+/* The singers above the chat. The same way as in walker() of libs/ui/src/choirs/band.ts */
+.band { flex: none; height: 72px; overflow: hidden; background: var(--c-day); }
+.band > svg { display: block; width: 100%; height: 72px; }
+.band .c-singer { cursor: pointer; }
+.band .c-singer:hover .c-one { translate: 0 -3px; }
+.band .c-singer:focus-visible { outline: 3px solid var(--c-acc); outline-offset: -3px; }
+.band .c-me { pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-calm]) .c-walk { animation: cGo var(--ms) cubic-bezier(0.35, 0, 0.35, 1) var(--at) both; }
+  :root:not([data-calm]) .c-walk .c-turn { animation: cTurn var(--ms) step-end var(--at) both; }
+  :root:not([data-calm]) .c-walk .c-step { animation: cStep 0.24s ease-in-out var(--at) var(--n) alternate; }
+  :root:not([data-calm]) .band .c-one.live .c-head { animation: cSway 1.6s ease-in-out var(--sway, 0s) infinite alternate; }
+  :root:not([data-calm]) .band .c-ring { animation: cRing 4.8s ease-out calc(var(--ring, 0s) + var(--k, 0s)) infinite; }
+}
+.band .c-ring.k1 { --k: 0.2s; }
+.band .c-ring.k2 { --k: 0.4s; }
+.band .c-ring.k3 { --k: 0.6s; }
+@keyframes cGo { from { transform: translateX(var(--from)); } }
+@keyframes cTurn { 0% { transform: scaleX(var(--face)); } 100% { transform: none; } }
+@keyframes cStep { from { transform: rotate(-4deg); } to { transform: translateY(-3px) rotate(4deg); } }
+@keyframes cSway { from { translate: 0 0; } to { translate: 0 -2.5px; } }
+@keyframes cRing { 0% { opacity: 0; } 18%, 70% { opacity: 1; } 100% { opacity: 0.25; } }
+
+/* Buttons, fields, menus and dialogs, in the window and in its pages */
+[data-style="choirs"] :is(button:where(:not(.link, .icon, .tool, .entry, .on, .row, .rewind, .item, .part, .pill, .lookChoice, .menuItem, .agent, .option, .box, .chip *, .efforts *, .moreList *, .codeHead *, #menu *, #toEnd)), .more > summary) { padding: 6px 15px; border: 2px solid var(--vscode-button-background); border-radius: 999px; font: 800 14px/1.3 var(--c-font); }
+[data-style="choirs"] :is(button.secondary, .more > summary) { border-color: var(--vscode-input-border); }
+[data-style="choirs"] :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, .page textarea) { padding: 7px 11px; border: 2px solid var(--vscode-input-border); border-radius: 12px; }
+[data-style="choirs"] input:is([type="checkbox"], [type="radio"]) { accent-color: var(--vscode-button-background); }
+[data-style="choirs"] button.tool { border-radius: 999px; }
+[data-style="choirs"] :is(button, summary, input, select, textarea, [tabindex]):focus-visible { outline: 3px solid var(--vscode-focusBorder); outline-offset: 1px; }
+[data-style="choirs"] .menu { padding: 7px; border-width: 2px; border-radius: 18px; }
+[data-style="choirs"] .menu .entry { border-radius: 12px; }
+[data-style="choirs"] :is(.menu, .page) .entry strong { font: 800 15px/1.3 var(--c-font); }
+[data-style="choirs"] dialog { padding: 24px; border: 3px solid var(--vscode-menu-border); border-radius: 24px; background: var(--vscode-editor-background); box-shadow: none; }
+[data-style="choirs"] dialog::backdrop { background: color-mix(in srgb, var(--c-night) 72%, transparent); }
+[data-style="choirs"] dialog.picker { padding: 14px; }
+[data-style="choirs"] .toast { border: 2px solid var(--vscode-menu-border); border-left: 10px solid var(--vscode-charts-blue); border-radius: 18px; background: var(--vscode-editor-background); }
+[data-style="choirs"] .toast.warning { border-left-color: var(--c-call); }
+[data-style="choirs"] .toast.error { border-left-color: var(--vscode-charts-red); }
+
+/* The wall, the changes, and what is there without a project */
+[data-style="choirs"] .frames.wall { gap: 14px; padding: 14px; background: var(--box); }
+[data-style="choirs"] .wall .tile { border: 2px solid var(--vscode-menu-border); border-radius: 18px; background: var(--side); }
+[data-style="choirs"] .wall .tile.front { box-shadow: 0 0 0 2px var(--vscode-menu-border); }
+[data-style="choirs"] .wall .tile.you { border-color: var(--c-call); box-shadow: 0 0 0 2px var(--c-call); }
+[data-style="choirs"] .tile header { min-height: 38px; padding: 5px 8px 5px 14px; }
+[data-style="choirs"] .tile header strong { font: 800 15px var(--c-font); }
+[data-style="choirs"] .changes { border: 0; }
+[data-style="choirs"] .changes header { min-height: 48px; border: 0; background: var(--box); }
+[data-style="choirs"] .startLeft .dim { color: var(--c-onNight2); }
+[data-style="choirs"] .startLeft .bar button:not(.secondary) { border-color: var(--c-acc); color: var(--c-ink); background: var(--c-acc); }
+[data-style="choirs"] .startLeft .bar button.secondary { border-color: var(--c-onNight); color: var(--c-onNight); background: none; }
+[data-style="choirs"] .startLeft button.secondary:hover { background: var(--c-step1); }
+[data-style="choirs"] .startRight { gap: 10px; background: var(--c-day); }
+[data-style="choirs"] .startRight > :is(h2, p) { color: var(--c-onDay); }
+[data-style="choirs"] .startRight .recent { position: relative; }
+[data-style="choirs"] .startRight .entry { padding: 13px 18px; border: 2px solid var(--vscode-input-border); border-radius: 18px; background: var(--vscode-editor-background); }
+[data-style="choirs"] .startRight .entry:hover { background: var(--vscode-list-hoverBackground); }
+[data-style="choirs"] .startRight .close { position: absolute; right: 12px; }
+
+/* Choosing the colors */
+.swatches { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; width: 100%; margin: 0; padding: 0; border: 0; }
+.swatches legend { padding: 0 0 6px; font-weight: 600; }
+.swatch { position: relative; display: grid; gap: 4px; padding: 5px 5px 7px; border: 2px solid var(--line); border-radius: 12px; font-size: 12px; text-align: center; }
+.swatch:hover { background: var(--vscode-list-hoverBackground); }
+.swatch:has(:checked) { border-color: var(--vscode-focusBorder); }
+.swatch:has(:focus-visible) { outline: 2px solid var(--vscode-focusBorder); outline-offset: 2px; }
+.swatch input { position: absolute; opacity: 0; }
+.sample { height: 40px; border-radius: 8px; background: linear-gradient(100deg, var(--c-night) 52%, var(--c-seam) 52% 55%, var(--c-day) 55%); }
+
+/* ------------------------------------------- the page of a chat: what the agent says grows out of the night at the left, the user's words out of the day at the right */
+[data-style="choirs"] body.tab { --pad: max(22px, calc(50vw - 374px)); --edge: 14px; padding-right: var(--edge); background: linear-gradient(to left, var(--c-day) var(--edge), transparent var(--edge)) var(--vscode-editor-background); }
+[data-style="choirs"] body.tab #top { margin-right: calc(-1 * var(--edge)); padding: 6px 14px 4px 12px; background: var(--vscode-editor-background); }
+[data-style="choirs"] body.tab #who { font: 800 14px var(--c-font); }
+[data-style="choirs"] body.tab #log { padding: 16px var(--pad) 10px; overflow-x: hidden; }
+[data-style="choirs"] .tab .msg.assistant { margin: 0 34px 16px calc(-1 * var(--pad)); padding: 14px 24px 15px var(--pad); border-radius: 0 22px 22px 0; background: var(--box); }
+[data-style="choirs"] .tab .msg.assistant.streaming { background: none; }
+[data-style="choirs"] .tab .msg.assistant:empty { padding-block: 0; }
+[data-style="choirs"] .tab .msg.user { max-width: calc(86% + var(--pad)); margin: 0 calc(-1 * var(--pad)) 16px auto; padding: 11px var(--pad) 12px 22px; border: 0; border-radius: 22px 0 0 22px; font-weight: 500; color: var(--c-onDay); background: var(--c-day); }
+[data-style="choirs"] .toolTitle { font: 800 13px var(--c-font); }
+[data-style="choirs"] :is(.output, .code, .askDetail) { border-radius: 12px; }
+[data-style="choirs"] .md :not(pre) > code { padding: 1px 6px; border-radius: 6px; }
+[data-style="choirs"] .md :is(h1, h2, h3, h4) { font: 800 1.15em/1.3 var(--c-font); }
+[data-style="choirs"] .tab .hint { color: var(--vscode-descriptionForeground); }
+[data-style="choirs"] #toEnd { border: 2px solid var(--vscode-input-border); }
+
+[data-style="choirs"] body.tab #form {
+  --vscode-foreground: var(--c-onDay); --vscode-descriptionForeground: var(--c-onDay); --vscode-toolbar-hoverBackground: color-mix(in srgb, var(--c-onDay) 14%, transparent);
+  --vscode-testing-iconPassed: var(--c-onDay); --vscode-editorWarning-foreground: var(--c-onDay);
+  margin: 0 calc(-1 * var(--edge)) 0 0; padding: 12px calc(var(--pad) + var(--edge)) 10px var(--pad); border: 0; border-radius: 0; background: var(--c-day);
+}
+[data-style="choirs"] body.tab #input { padding: 9px 14px; border: 2px solid var(--vscode-input-border); border-radius: 16px; background: var(--vscode-input-background); }
+[data-style="choirs"] body.tab #input:focus-visible { outline: 3px solid var(--vscode-focusBorder); outline-offset: 0; }
+[data-style="choirs"] #form .bar { padding-top: 8px; }
+[data-style="choirs"] #form #menu { border-width: 2px; border-radius: 18px; padding: 7px; }
+[data-style="choirs"] #form #menu:not(.top) { right: var(--pad); left: var(--pad); }
+[data-style="choirs"] #form #menu .heading { color: inherit; opacity: 0.8; }
+[data-style="choirs"] #menu .row { border-radius: 12px; }
+[data-style="choirs"] #form #send { padding: 8px; border-radius: 50%; }
+[data-style="choirs"] #changes { padding: 3px 12px; border: 2px solid var(--vscode-input-border); border-radius: 999px; font-weight: 700; }
+[data-style="choirs"] #form .chip { border: 2px solid var(--c-onDay); border-radius: 999px; }
+
+[data-style="choirs"] body.tab #ask { margin: 8px var(--pad) 14px; padding: 14px 18px 15px; border: 3px solid var(--vscode-input-border); border-radius: 20px; color: var(--c-askText); background: var(--c-ask); }
+[data-style="choirs"] .askTitle { font: 400 16px/1.35 var(--display); }
+[data-style="choirs"] #ask :is(.detail, .optionText, .hint) { color: inherit; }
+[data-style="choirs"] #ask .askDetail { color: var(--vscode-foreground); }
+[data-style="choirs"] #ask .actions button { border-radius: 999px; }
+[data-style="choirs"] #ask .actions button.secondary { border-color: var(--c-askText); color: var(--c-askText); background: none; }
+[data-style="choirs"] #ask .actions button.secondary:hover { background: var(--c-askHover); }
+[data-style="choirs"] #ask .option { border: 2px solid var(--c-askText); border-radius: 14px; }
+[data-style="choirs"] #ask .option:hover { background: var(--c-askHover); }
+[data-style="choirs"] :is(#usageDialog, #mapDialog) { padding: 8px; border: 3px solid var(--vscode-menu-border); border-radius: 24px; }
+[data-style="choirs"] .agent { border-width: 2px; border-radius: 14px; }
+
+/* In a tile of the wall */
+[data-style="choirs"] body.tab.small { --pad: 14px; --edge: 10px; }
+[data-style="choirs"] body.small #log { padding-top: 12px; }
+[data-style="choirs"] .small .msg.assistant { margin-right: 26px; margin-bottom: 10px; padding-block: 10px 11px; border-radius: 0 16px 16px 0; }
+[data-style="choirs"] .small .msg.user { margin-bottom: 10px; padding-block: 8px 9px; border-radius: 16px 0 0 16px; }
+[data-style="choirs"] body.tab.small #form { gap: 6px; padding: 7px 10px; }
+[data-style="choirs"] body.tab.small #form .bar { padding: 0; }
+[data-style="choirs"] body.tab.small #input { padding: 6px 12px; }
+[data-style="choirs"] body.tab.small #ask { margin: 4px 12px 10px; padding: 9px 12px 10px; border-width: 2px; border-radius: 14px; }
+
+/* ------------------------------------------- the pages of a project */
+[data-style="choirs"] .menuElsewhere #heading { padding: 12px 22px 14px; border: 0; }
+[data-style="choirs"] .menuElsewhere #heading h1 { font-size: 25px; line-height: 1.15; }
+[data-style="choirs"] .menuElsewhere .page:is(.page-home, .page-preferences) { padding: 4px 22px 22px; }
+[data-style="choirs"] .page h3 { font: 800 14px/1.3 var(--c-font); }
+[data-style="choirs"] .split > .side { width: 262px; padding: 14px 12px 0; }
+[data-style="choirs"] .page :is(.entry, .lookChoice) { border-radius: 14px; }
+[data-style="choirs"] .split > .side .entry { padding: 9px 13px; }
+[data-style="choirs"] .fold > summary { border-radius: 999px; }
+[data-style="choirs"] .parts { flex-wrap: wrap; gap: 8px; border: 0; }
+[data-style="choirs"] .part[aria-pressed] { padding: 4px 14px; border: 2px solid var(--line); border-radius: 999px; font: 800 14px/1.4 var(--c-font); }
+[data-style="choirs"] .part[aria-pressed="true"] { border-color: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); background: var(--vscode-list-activeSelectionBackground); }
+[data-style="choirs"] .page .box { border: 0; border-radius: 16px; background: var(--box); }
+[data-style="choirs"] .page .note { border-width: 2px; border-radius: 14px; padding: 8px 14px; }
+[data-style="choirs"] .homeNext { gap: 10px; }
+[data-style="choirs"] .homeNext > div { padding: 14px 18px; border: 2px solid var(--line); border-radius: 18px; }
+[data-style="choirs"] .homeNext > div strong { font: 400 20px var(--display); }
+[data-style="choirs"] .lookChoice[aria-pressed="true"] { border-color: var(--vscode-input-border); }

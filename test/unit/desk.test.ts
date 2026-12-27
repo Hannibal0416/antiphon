@@ -423,7 +423,7 @@ test('desk: the layout is chosen from a menu with pictures', () => {
   const d = openDesk();
   d.state({ projects: [projectOf('shop', { chats: [chat('c1')] })], front: front('shop', 'c1'), layout: 'tabs' });
   d.said();
-  d.press('Layout: Tabs');
+  d.press('Layout and style: Tabs');
   assert.deepEqual(
     d.all('.menu .entry').map((e) => [e.querySelector('strong').textContent, e.getAttribute('aria-checked'), !!e.querySelector('svg')]),
     [
@@ -431,6 +431,7 @@ test('desk: the layout is chosen from a menu with pictures', () => {
       ['Tabs', 'true', true],
       ['Wall', 'false', true],
       ['Reading', 'false', true],
+      ['Style and colors…', null, false],
     ],
   );
   d.press('Wall');
