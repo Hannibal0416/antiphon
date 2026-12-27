@@ -18,7 +18,7 @@ function buildVoiceIO() {
 buildVoiceIO();
 
 const watch = process.argv.includes('--watch');
-/** The version for others can't use a Claude plan; see src/agents/claude/apiKey.ts. ANTIPHON_OWN=1 packages one for yourself. */
+/** The version for others can't use a Claude plan; see libs/core/src/agents/claude/apiKey.ts. ANTIPHON_OWN=1 packages one for yourself. */
 const isPublic = process.argv.includes('--public') && !process.env.ANTIPHON_OWN;
 // Only if that look is still there.
 const map3d = 'libs/ui/src/hub/looks/map3d/scene.ts';
@@ -52,7 +52,7 @@ const ctx = await esbuild.context({
   target: 'node20',
   sourcemap: true,
   define: { ANTIPHON_PUBLIC: String(isPublic) },
-  // The Agent SDK is only loaded when Claude is used; see src/agents/claude/sdk.ts.
+  // The Agent SDK is only loaded when Claude is used; see libs/core/src/agents/claude/sdk.ts.
   external: ['vscode'],
   logLevel: 'info',
 });

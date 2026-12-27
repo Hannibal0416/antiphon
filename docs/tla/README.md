@@ -1,6 +1,6 @@
 # A model of the remote chat
 
-`RemoteChat.tla` describes in TLA+ how a message goes from a chat app to a chat in VS Code while several windows share one remote chat. The code is in `src/remote/ledger.ts`, `router.ts` and `desk.ts`. TLC tries every order in which the steps can happen, such as a window that closes between any two of them, which no test can do.
+`RemoteChat.tla` describes in TLA+ how a message goes from a chat app to a chat in VS Code while several windows share one remote chat. The code is in `libs/core/src/remote/ledger.ts`, `router.ts` and `desk.ts`. TLC tries every order in which the steps can happen, such as a window that closes between any two of them, which no test can do.
 
 ## What it checks
 
@@ -41,7 +41,7 @@ The last eight are there to show that the rules can catch something. Each of the
 - That the code does what the model says. The tests in `test/unit/remote.test.ts` check that, with random orders and windows that close.
 - Stopping the remote chat and starting it again, and a window that was not reloaded after an update. Tests check those.
 - An answer given as a reply to the question itself. It goes straight to the chat that asked, not through here.
-- The channel of a workflow. That a message there starts it once rests on a file that only one window can create (`src/live/claims.ts`), and a test.
+- The channel of a workflow. That a message there starts it once rests on a file that only one window can create (`libs/core/src/live/claims.ts`), and a test.
 
 ## Run it
 
