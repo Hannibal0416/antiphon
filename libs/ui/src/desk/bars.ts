@@ -14,6 +14,7 @@ export function listButton(host: BarHost, label = 'Chats and pages'): HTMLElemen
   const b = button('', 'tool', host.openList);
   b.append(icon('list')!, make('span', '', label));
   b.setAttribute('aria-haspopup', 'dialog');
+  b.dataset.name = 'list';
   return b;
 }
 
@@ -74,7 +75,9 @@ export function rail(s: DeskState, host: BarHost, toWall: () => void): HTMLEleme
   };
   const chats = sign('Chats', icon('bubble')!, toWall);
   if (s.front?.page !== HUB) chats.setAttribute('aria-current', 'page');
-  bar.append(sign('Chats and pages', icon('list')!, host.openList), chats);
+  const list = sign('Chats and pages', icon('list')!, host.openList);
+  list.dataset.name = 'list';
+  bar.append(list, chats);
   const project = projectOf(s);
   if (project?.state !== 'open') return bar;
   const current = s.front?.page === HUB ? host.tab(project.id) : undefined;

@@ -1,7 +1,7 @@
 import type { PanelEvent } from '@antiphon/shared/panel/messages';
 import { renderMap, showInMap } from './agentMap';
 import { renderAsk } from './ask';
-import { input, keep, post } from './dom';
+import { input, keep, placesCursor, post } from './dom';
 import { renderAttachments, renderBar, renderCache, renderChanges, renderEditor, renderSharing, renderTeam, setInput } from './inputBar';
 import { refreshMenu, showMenu } from './menus';
 import { ui } from './state';
@@ -126,4 +126,4 @@ window.addEventListener('keydown', (e) => {
   if (twice && ui.meta.agent.can.rewind) post({ type: 'rewind' });
 });
 post({ type: 'ready' });
-if (document.body.classList.contains('tab')) input.focus();
+if (document.body.classList.contains('tab') && !placesCursor) input.focus();

@@ -3,6 +3,7 @@ import { deskApp, followColors } from '../app';
 import { button, make } from '../elements';
 import { changesPane } from './changes';
 import { ask, newProjectDialog, toast, trustDialog, type Asked } from './dialogs';
+import { keepingFocus } from './again';
 import { Frames } from './frames';
 import { icon } from './icons';
 import { closeMenu, openMenu } from './menu';
@@ -73,11 +74,15 @@ function closeChat(project: DeskProject, id: string): void {
 /** Each agent keeps its own. */
 function savedChats(project: DeskProject, by: HTMLElement): void {
   const { agents } = state;
-  if (agents.length < 2) return app.send({ type: 'savedChats', project: project.id });
+  const show = (agent?: string) => {
+    closeList();
+    app.send({ type: 'savedChats', project: project.id, ...(agent && { agent }) });
+  };
+  if (agents.length < 2) return show();
   openMenu(
     by,
     `Saved chats in ${project.name}`,
-    agents.map(({ id, name }) => ({ label: name, run: () => app.send({ type: 'savedChats', project: project.id, agent: id }) })),
+    agents.map(({ id, name }) => ({ label: name, run: () => show(id) })),
   );
 }
 
@@ -128,14 +133,31 @@ function bar(): HTMLElement | undefined {
 function toWall(): void {
   isLarge = false;
   const last = chatsOf(state).find((p) => wall.includes(keyOf(p)) && p.project === projectOf(state)) ?? chatsOf(state)[0];
-  if (state.front?.page === HUB && last) goTo(last);
+  if (!chatOf(state) && last) goTo(last);
   draw();
 }
+
+/** For the list that lies over the window. It goes away with whatever the user chose in it, also when they are there already. */
+const listHost: BarHost = {
+  ...host,
+  send(command) {
+    if (command.type !== 'closeProject') closeList();
+    host.send(command);
+  },
+  goTo(project, page) {
+    closeList();
+    host.goTo(project, page);
+  },
+  newProject() {
+    closeList();
+    host.newProject();
+  },
+};
 
 function openList(): void {
   closeMenu();
   closeList();
-  const list = sideBar(state, host, closeList);
+  const list = sideBar(state, listHost, leaveList);
   over = list;
   document.body.append(list);
   (list.querySelector<HTMLElement>('.row[aria-current]') ?? list.querySelector<HTMLElement>('.row'))?.focus();
@@ -146,44 +168,58 @@ function closeList(): void {
   over = undefined;
 }
 
+/** Without a choice, so the user is back at the button that opened it. */
+function leaveList(): void {
+  if (!over) return;
+  closeList();
+  document.querySelector<HTMLElement>('[data-name="list"]')?.focus();
+}
+
 function draw(): void {
   const key = state.front ? `${state.front.project}/${state.front.page ?? ''}` : '';
-  const scrolled = side.scrollTop;
   const next = bar() ?? make('nav', 'none');
-  // A menu belongs to a button that is replaced here.
-  const focused = focusIn(side);
-  side.replaceWith(next);
+  replaced(side, next);
   side = next;
-  side.scrollTop = scrolled;
-  if (focused !== undefined) side.querySelectorAll<HTMLElement>('button')[focused]?.focus();
   document.body.className = `${document.body.className.replace(/\b(?:empty|l-\w+)\b/g, '').trim()} l-${state.layout}${state.projects.length ? '' : ' empty'}`.trim();
   if (state.layout !== 'wall') isLarge = false;
   wall = onWall(state, wall);
-  drawTop();
+  keepingFocus(top, () => {
+    drawTop();
+    return top;
+  });
   if (over) {
     // It stays open while something changes in it, and closes once the user went somewhere.
     if (key === drawn && state.layout !== 'side' && state.projects.length) {
-      const fresh = sideBar(state, host, closeList);
-      const at = focusIn(over);
-      over.replaceWith(fresh);
+      const fresh = sideBar(state, listHost, leaveList);
+      replaced(over, fresh);
       over = fresh;
-      if (at !== undefined) fresh.querySelectorAll<HTMLElement>('button')[at]?.focus();
     } else closeList();
   }
   frames.draw(state, isWall() ? { keys: wall, wall: true } : { keys: key ? [key] : [], wall: false });
   drawMiddle();
   drawPane(key);
-  if (key !== drawn) {
-    closeMenu();
-    if (state.front?.page && state.front.page !== HUB) frames.focus(state);
-    drawn = key;
-  }
+  // One that waits doesn't move the tabs while the user looks for another.
+  if (key !== drawn || state.layout !== drawnLayout) side.querySelector('.tabs [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (key !== drawn) closeMenu();
+  // After another layout was chosen, the user goes on where they were.
+  if ((key !== drawn || (drawnLayout && state.layout !== drawnLayout)) && state.front?.page && state.front.page !== HUB) frames.focus(state);
+  drawn = key;
+  drawnLayout = state.layout;
 }
+let drawnLayout: Layout | undefined;
 
-const focusIn = (el: HTMLElement) => {
-  const i = [...el.querySelectorAll<HTMLElement>('button')].indexOf(document.activeElement as HTMLElement);
-  return i < 0 ? undefined : i;
-};
+/** Puts a list in the place of an older one, scrolled as far, and with the cursor on the same button. */
+function replaced(old: HTMLElement, fresh: HTMLElement): void {
+  const { scrollTop } = old;
+  const scrollLeft = old.querySelector('.tabs')?.scrollLeft ?? 0;
+  keepingFocus(old, () => {
+    old.replaceWith(fresh);
+    return fresh;
+  });
+  fresh.scrollTop = scrollTop;
+  const tabs = fresh.querySelector('.tabs');
+  if (tabs) tabs.scrollLeft = scrollLeft;
+}
 
 /** What is in front, and what waits for the user anywhere. */
 function drawTop(): void {
@@ -206,7 +242,16 @@ function drawTop(): void {
         ),
       );
       b.setAttribute('aria-haspopup', 'menu');
+      b.dataset.name = 'more';
       parts.push(b);
+    }
+    // One without a chat has no tile.
+    if (project && !here) {
+      const says = { opening: `${project.name} opens…`, open: `No chat is open in ${project.name}`, ended: `${project.name} has stopped` }[project.state];
+      const note = make('span', 'dim note', says);
+      note.title = project.problem ?? '';
+      parts.push(note);
+      if (project.state === 'ended') parts.push(button('Open again', 'link', () => app.send({ type: 'front', project: project.id })));
     }
   } else if (state.layout === 'wall' && isLarge && here) parts.push(button('All chats', 'secondary', toWall));
   if (!isWall() && project && (here || state.front?.page === HUB)) {
@@ -231,6 +276,7 @@ function drawTop(): void {
     const pill = button('', `pill${waiting ? ' some' : ''}`, goToWaiting);
     pill.append(...(waiting ? [mark('you')!] : []), waiting ? `${waiting} ${waiting > 1 ? 'wait' : 'waits'} for you` : 'Nothing waits');
     pill.disabled = !waiting;
+    pill.dataset.name = 'waits';
     parts.push(pill, layoutButton());
   }
   top.replaceChildren(...parts);
@@ -252,6 +298,7 @@ function layoutButton(): HTMLElement {
   );
   b.append(layoutPicture(state.layout), icon('down')!);
   b.title = 'Layout';
+  b.dataset.name = 'layout';
   b.setAttribute('aria-label', `Layout: ${LAYOUTS[state.layout].name}`);
   b.setAttribute('aria-haspopup', 'menu');
   return b;
@@ -273,6 +320,8 @@ function drawMiddle(): void {
   const project = projectOf(state);
   start?.remove();
   start = undefined;
+  // The wall has the other chats, and the line at the top says what this project is missing.
+  if (isWall()) return;
   if (!project) start = startPage(state, { send: (command) => app.send(command), newProject });
   else if (project.state === 'open' && !state.front?.page) {
     start = make('div', 'nothing');
@@ -405,7 +454,7 @@ function menu(does: MenuCommand): void {
 window.addEventListener('mousedown', (e) => over && !over.contains(e.target as Node) && !(e.target as Element).closest('.menu') && closeList());
 // A click in a frame isn't heard here.
 window.addEventListener('blur', closeList);
-window.addEventListener('keydown', (e) => e.key === 'Escape' && !document.querySelector('dialog') && closeList());
+window.addEventListener('keydown', (e) => e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog') && leaveList());
 
 // A folder that is dropped next to the pages is opened, and nothing else may take over the page.
 window.addEventListener('dragover', (e) => e.preventDefault());

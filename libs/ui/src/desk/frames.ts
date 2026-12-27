@@ -2,10 +2,14 @@ import { HUB, pagesOf, type DeskCommand, type DeskState, type ForWindow, type Fr
 import type { HubRequest, TabId } from '@antiphon/shared/hub/messages';
 import type { PanelCommand } from '@antiphon/shared/panel/messages';
 import { make } from '../elements';
+import { keepingFocus } from './again';
 import { icon } from './icons';
 import { iconButton, mark, WORDS } from './side';
 import { chatsOf } from './state';
 import { keyOf } from './wall';
+
+/** How long after the window put the cursor in a page that page may take to say so. */
+const SAYS_IT_MS = 300;
 
 interface Page {
   tile: HTMLElement;
@@ -39,8 +43,8 @@ export class Frames {
   /** Which page of the settings each project shows. */
   readonly tabs = new Map<string, TabId>();
   private shown: Shown = { keys: [], wall: false };
-  /** The page that the window put the cursor in, until it says that it has it. */
-  private sentTo: string | undefined;
+  /** The pages that the window put the cursor in, and when, until they say that they have it. */
+  private readonly sentTo = new Map<string, number>();
 
   constructor(private readonly host: FramesHost) {
     window.addEventListener('message', (e: MessageEvent<PanelCommand | HubRequest | ForWindow>) => {
@@ -53,11 +57,16 @@ export class Frames {
           this.tabs.set(project, command.tab);
           host.tabChanged();
         }
-        if (command.type === 'ready') this.tellSize(key);
+        if (command.type === 'ready') {
+          this.tellSize(key);
+          // The cursor was put in it before it was there.
+          if (document.activeElement === frame) this.deliver(project, page, { type: 'write' } satisfies FromWindow);
+        }
         if (command.type === 'focus') {
-          // Said a moment after the window went there itself, when the user can be somewhere else already.
-          if (this.sentTo === key) this.sentTo = undefined;
-          else if (this.shown.wall) host.wentTo(project, page);
+          // Said a moment after the window went there itself, when the user can be somewhere else already. One that never says it doesn't take the next click for that.
+          const isOwn = performance.now() - (this.sentTo.get(key) ?? -Infinity) < SAYS_IT_MS;
+          this.sentTo.delete(key);
+          if (!isOwn && this.shown.wall) host.wentTo(project, page);
         }
         // There is no room for these in a tile.
         if (command.type === 'showChanges' || command.type === 'showEdit') host.enlarge(project, page);
@@ -88,6 +97,8 @@ export class Frames {
       tile.hidden = at < 0;
       tile.style.order = String(at);
       tile.classList.toggle('front', wall && key === front);
+      if (wall && key === front) tile.setAttribute('aria-current', 'true');
+      else tile.removeAttribute('aria-current');
       head.hidden = !wall;
     }
     if (wall) this.drawHeads(s);
@@ -124,14 +135,17 @@ export class Frames {
       const dot = mark(chat.state);
       const larger = iconButton('large', `Open ${chat.title} large`, () => this.host.enlarge(project.id, chat.id));
       larger.title = 'Open large';
-      page.head.replaceChildren(
-        ...(sign ? [sign] : []),
-        title,
-        ...(s.projects.length > 1 ? [make('span', 'dim', project.name)] : []),
-        make('span', 'grow'),
-        ...(dot ? [dot, make('span', 'dim', WORDS[chat.state])] : []),
-        larger,
-      );
+      keepingFocus(page.head, () => {
+        page.head.replaceChildren(
+          ...(sign ? [sign] : []),
+          title,
+          ...(s.projects.length > 1 ? [make('span', 'dim', project.name)] : []),
+          make('span', 'grow'),
+          ...(dot ? [dot, make('span', 'dim', WORDS[chat.state])] : []),
+          larger,
+        );
+        return page.head;
+      });
       page.head.ondblclick = () => this.host.enlarge(project.id, chat.id);
     }
   }
@@ -151,7 +165,7 @@ export class Frames {
     const key = `${s.front.project}/${s.front.page}`;
     const frame = this.all.get(key)?.frame;
     if (frame && document.activeElement !== frame) {
-      this.sentTo = key;
+      this.sentTo.set(key, performance.now());
       frame.focus();
     }
     this.deliver(s.front.project, s.front.page, { type: 'write' } satisfies FromWindow);

@@ -6,6 +6,8 @@ export interface App<Message, State = never> {
   send(message: Message): void;
   /** The app gives it back when it opens the page again. */
   keep(state: State): void;
+  /** The window around the page puts the cursor in it, because it shows several pages and knows in which one the user is. */
+  placesCursor?: boolean;
 }
 
 declare function acquireVsCodeApi(): { postMessage(message: unknown): void; setState(state: unknown): void };
@@ -20,7 +22,7 @@ export function connect<Message, State = never>(): App<Message, State> {
   followColors();
   stayHere();
   // Only the window of the app shows these pages.
-  return { send: (message) => window.parent.postMessage(message, '*'), keep() {} };
+  return { send: (message) => window.parent.postMessage(message, '*'), keep() {}, placesCursor: true };
 }
 
 /** VS Code opens links itself, and keeps a page from going elsewhere. In a frame, both are up to the page: it would be gone after a click. */

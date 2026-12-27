@@ -138,7 +138,7 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.until('garden again', `$('.top').textContent.includes('Plant a tree')`);
   });
 
-  await step('on the wall both chats are seen and answer, and no page loads again', async () => {
+  await step('on the wall both chats are seen, and no page loads again', async () => {
     await app.page.run(`window.stays = true`);
     await app.press('Layout');
     await app.press('Wall');
@@ -158,6 +158,27 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.until('both chats', `all('.chat').length === 2`);
     assert.equal(await app.run(`return $('.top .title').textContent`), 'Plant a tree');
     assert.equal(await app.run(`return $('dialog')`), null, 'a folder is asked about once');
+  });
+
+  await step('the chats that the wall loads leave the cursor where the user is, and each answers', async () => {
+    const front = `$('.tile.front iframe')?.src`;
+    await app.press('Layout');
+    await app.press('Wall');
+    await app.until('all of them', `all('.tile:not([hidden]) iframe').length === 2`);
+    const [here, other] = await app.run<string[]>(`const here = ${front}; return [here, all('.tile iframe').map((f) => f.src).find((src) => src !== here)]`);
+    // The others load now, and each could take the cursor.
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.deepEqual(await app.run(`return [${front}, document.activeElement.src]`), [here, here]);
+    await app.page.until('the cursor', `document.activeElement.id === 'input'`);
+    await app.write(steps({ say: 'I am the first' }));
+    await app.page.until('its answer', `document.body.textContent.includes('I am the first')`);
+    await app.run(`all('.tile iframe').find((f) => f.src === '${other}').focus()`);
+    await app.until('the other one', `${front} === '${other}'`);
+    await app.write(steps({ say: 'I am the second' }));
+    await app.page.until('its answer', `document.body.textContent.includes('I am the second') && !document.body.textContent.includes('the first')`);
+    await app.press('Layout');
+    await app.press('Side bar');
+    await app.until('the side bar', `$('.side') && !$('.frames.wall')`);
   });
 
   await step('an error in an engine is written down, and the chats go on', async () => {
