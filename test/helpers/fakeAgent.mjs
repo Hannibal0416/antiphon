@@ -53,6 +53,8 @@ async function run(prompt) {
   }
   for (const s of steps) {
     if (cancelled) break;
+    // What Antiphon really sent, with its notes.
+    if (s.prompt) update({ sessionUpdate: 'agent_message_chunk', messageId: 'm', content: { type: 'text', text: JSON.stringify(prompt) } });
     if (s.say) update({ sessionUpdate: 'agent_message_chunk', messageId: 'm', content: { type: 'text', text: s.say } });
     // `later` = after the turn, as a subagent can do.
     if (s.update) s.later ? setTimeout(update, s.later, s.update, s.of) : update(s.update, s.of);

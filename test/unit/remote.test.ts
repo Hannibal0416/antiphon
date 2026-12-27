@@ -679,7 +679,7 @@ test('a window that closes: a message it had not taken did not arrive, one it ha
   windows.pop();
   await r.ticks(8);
   assert.deepEqual(r.posted.slice(1), [
-    'Its window was closed or reloaded before I could post an answer to “first”. Look at what is done before you write it again.',
+    'The window of that chat was closed or reloaded before I could post an answer to “first”. Look at what is done before you write it again.',
     '“second” didn’t arrive: its window was closed or reloaded. Write it again.',
   ]);
   assert.equal(r.file.read().letters.length, 0);

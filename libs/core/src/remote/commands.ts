@@ -120,7 +120,7 @@ export const HELP = [
   '/assistants: pick an assistant, or /ask name and a question',
   '',
   '/status: a picture of the workflows that work or wait',
-  '/screenshot: a picture of its window, if you allowed that on the Mac',
+  '/screenshot: a picture of the project’s window, if you allowed that on the Mac',
   '/waiting: the questions that wait for you',
   '/resume 1a2b: go on with a run, also with another model or agent (/resume 1a2b codex)',
   '/schedules: what starts by itself, and /run name to start it now',

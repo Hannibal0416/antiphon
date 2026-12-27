@@ -1,16 +1,21 @@
 import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { test } from 'node:test';
 import { voicePrompt } from '@antiphon/core/agents/claude/prompts';
 import { voiceNote } from '@antiphon/core/agents/acp/voiceNote';
 import { readConfig } from '@antiphon/core/config';
 import { host } from '@antiphon/core/host';
+import { aboutApp } from '@antiphon/core/page';
 import { HELP } from '@antiphon/core/remote/commands';
 import { currentScreen, ownWindow, type ShareTarget } from '@antiphon/core/screen/screenShare';
+import type { AppHas } from '@antiphon/shared/app';
 import type { SessionMeta } from '@antiphon/shared/types';
 import { otherApp, press } from '../helpers/app';
 import { openHub } from '../helpers/hub';
 import { openPanel } from '../helpers/panel';
-import { startWindow } from '../helpers/window';
+import { BUILT } from '../helpers/built';
+import { startWindow, steps, until } from '../helpers/window';
 
 // The same code runs in VS Code and in an app of its own. What the user reads names the app they are in, and what it hasn't got isn't offered.
 
@@ -22,6 +27,9 @@ test('the chat offers in VS Code what it always did, and in an app only what tha
   const menus = () => {
     const p = openPanel();
     t.after(() => p.close());
+    const style = p.document.createElement('style');
+    style.textContent = fs.readFileSync(path.join(BUILT, 'dist/styles/panel.css'), 'utf8');
+    p.document.head.append(style);
     p.post({ type: 'meta', meta: META });
     const rows = (id: string) => {
       p.click(id);
@@ -46,9 +54,7 @@ test('the chat offers in VS Code what it always did, and in an app only what tha
   assert.equal(app.p.document.documentElement.dataset.without, 'voice screen editor claudePanel trustPage');
   assert.match(app.p.$('#input').placeholder, /^Type,/);
   assert.doesNotMatch(app.p.document.documentElement.outerHTML, /VS Code/);
-  // The style that hides them goes by these.
-  for (const id of ['#mic', '#micMenu', '.hint']) assert.ok(app.p.$(id).closest('.needsVoice'), id);
-  for (const id of ['#screenshot', '#share']) assert.ok(app.p.$(id).matches('.needsScreen'), id);
+  for (const id of ['.split', '.hint', '#screenshot', '#share', '#model']) assert.deepEqual([id, code.seen(id), app.seen(id)], [id, true, id === '#model']);
   assert.deepEqual([...code.p.errors, ...app.p.errors], []);
 });
 
@@ -111,6 +117,44 @@ test('its window is found by the process that has it, not by what VS Code left i
   Object.assign(app.host.app, { windowsPid: () => 88 });
   assert.equal(ownWindow(windows)?.pid, 88);
   assert.equal(currentScreen([...windows, { kind: 'screen', id: 1, label: '', bounds }])?.id, 1);
+});
+
+test('the first message says nothing about speaking where nobody can, and what an app is called can hold any sign', async (t) => {
+  const first = async (has: Partial<AppHas>) => {
+    const { pages } = startWindow(t, { has });
+    const page = pages[0].look();
+    page.say({ type: 'send', text: steps({ prompt: true }) });
+    await until(() => page.of('assistantEnd').length, 'the answer');
+    return page
+      .of('assistantText')
+      .map((e) => e.text)
+      .join('');
+  };
+  assert.match(await first({ voice: true }), /Text-reply mode: the user is still speaking/);
+  assert.doesNotMatch(await first(NOTHING), /speaking|Whisper|Text-reply/);
+
+  const app = otherApp(t);
+  Object.assign(app.host.app, { name: 'A "b" <c> & d' });
+  assert.match(aboutApp(), /^data-app="A &#34;b&#34; &#60;c> &#38; d" /);
+  const p = openPanel();
+  t.after(() => p.close());
+  assert.equal(p.document.documentElement.dataset.app, 'A "b" <c> & d');
+  assert.match(p.$('#screenshot').title, /of this A "b" <c> & d window/);
+});
+
+test('schedules that the other app changes show here too, and a folder that can’t be made stops nothing', (t) => {
+  const { app, window, hubView, start, lines } = startWindow(t);
+  const page = hubView();
+  const lists = path.join(process.env.HOME!, '.antiphon/schedules/lists');
+  const watched = app.watched.find((w) => w.folder === lists)!;
+  watched.changed();
+  assert.deepEqual(page.got.at(-1), { type: 'changed', topic: 'schedules' });
+  window.dispose();
+  assert.ok(watched.gone);
+  fs.rmSync(path.dirname(lists), { recursive: true });
+  fs.writeFileSync(path.dirname(lists), 'in the way');
+  start().dispose();
+  assert.ok(lines.some((l) => /^Schedules: (ENOTDIR|EEXIST)/.test(l)));
 });
 
 test('the help in the chat apps fits both apps', () => assert.doesNotMatch(HELP, /VS Code/));

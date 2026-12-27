@@ -626,7 +626,7 @@ function lostText(letter: Letter, taken: boolean, stuck: boolean): string {
     case 'say':
     case 'ask':
       return taken
-        ? `Its window was closed or reloaded before I could post an answer to ${quoted(letter.text)}. Look at what is done before you write it again.`
+        ? `The window of that chat was closed or reloaded before I could post an answer to ${quoted(letter.text)}. Look at what is done before you write it again.`
         : `${quoted(letter.text)} didn’t arrive: ${why}. Write it again.`;
     case 'new':
       return `No new chat was opened: ${why}.`;
@@ -636,10 +636,9 @@ function lostText(letter: Letter, taken: boolean, stuck: boolean): string {
     case 'screenshot':
       return `There is no screenshot: ${why}.`;
     default:
-      return taken ? `${cap(why)} while it did that. Look at Runs before you try it again.` : `That didn’t arrive: ${why}. Write it again.`;
+      return taken ? `The window ${stuck ? 'stopped answering' : 'was closed or reloaded'} while it did that. Look at Runs before you try it again.` : `That didn’t arrive: ${why}. Write it again.`;
   }
 }
-const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 /** The words go below the picture. Without one, or if it can't be sent, they go alone. */
 export async function postWith(api: Pick<Messenger, 'post' | 'postPicture'>, channel: string, text: string, picture?: string): Promise<void> {

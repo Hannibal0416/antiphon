@@ -88,7 +88,7 @@ function draw(p: Preferences): void {
       section(
         'Scheduler',
         `Starts workflows or asks assistants at set times, while ${appName} is open and the Mac is awake.`,
-        onOff(p, 'schedules', 'Run schedules', 'Each run uses your limits. While this is off, your schedules are kept but nothing starts.'),
+        onOff(p, 'schedules', 'Run schedules', `Each run uses your limits. While this is off, your schedules are kept, but ${appName} starts none.`),
         buttons(
           keyed(
             button('Set up schedules', 'secondary', () => goTo('schedules')),

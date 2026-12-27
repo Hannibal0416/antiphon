@@ -10,7 +10,7 @@ import { statusNow } from '../remote/statusPicture';
 import type { AskPlace } from '@antiphon/shared/workflows/api';
 import { readJson, sharedDir } from './files';
 import { BotOwners, OwnerLease } from './lease';
-import { Claims, DAY } from './claims';
+import { Claims, StartedWork } from './claims';
 import { BEAT_MS, LiveRegistry, projectName, REMOTE_VERSION, type LiveAsk, type LiveRun, type LiveSchedule } from './registry';
 
 /** How often a window looks for what is for it, and the router at the remote chat. */
@@ -62,8 +62,7 @@ export interface HereOptions {
 export class Here {
   readonly registry: LiveRegistry;
   readonly claims = new Claims(sharedDir('live', 'claims'));
-  /** Which work that came in was started already. An app that was closed for weeks still finds it in GitHub, and must not start it again. */
-  readonly started = new Claims(sharedDir('live', 'started'), 90 * DAY);
+  readonly started = new StartedWork(sharedDir('live', 'started'));
   readonly remote = new RemotePlace(sharedDir('remote', 'chat.json'), sharedDir('remote', 'place.json'));
   readonly desk: RemoteDesk;
   private readonly router: RemoteRouter;

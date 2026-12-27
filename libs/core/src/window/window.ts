@@ -367,7 +367,9 @@ export function openWindow(app: WindowApp): AntiphonWindow {
         const r = repoOf(await runGit(folder, ['remote', 'get-url', 'origin']));
         return r ? `${r.owner}/${r.name}` : '';
       },
-      claim: (job) => here?.started.claimIn(folder, job, windowId) ?? true,
+      claim: (job) => here?.claims.claimIn(folder, job, windowId) ?? true,
+      take: (work) => here?.started.take(folder, work, app.storage) ?? true,
+      giveBack: (work) => here?.started.giveBack(folder, work, app.storage),
       takenBy: (on, channel) => here?.workElsewhere(on, channel),
       isRemote: (on, channel) => !!here?.isRemote(on, channel),
       changed: () => {
@@ -610,13 +612,18 @@ export function openWindow(app: WindowApp): AntiphonWindow {
             .then((picked) => picked === open && openHub('schedules'));
         },
         changed: () => hub.changed('schedules'),
+        problem: (text) => log.appendLine(`Schedules: ${text}`),
       })
     : undefined;
   if (openFolder) {
     // VS Code and the app share the schedules of a project, so a change in one shows in the other.
     const lists = sharedDir('schedules', 'lists');
-    fs.mkdirSync(lists, { recursive: true });
-    ending.push(host().watch(lists, '*.json', () => hub.changed('schedules')));
+    try {
+      fs.mkdirSync(lists, { recursive: true });
+      ending.push(host().watch(lists, '*.json', () => hub.changed('schedules')));
+    } catch (err) {
+      log.appendLine(`Schedules: ${errMessage(err)}`);
+    }
   }
   const scheduling = setInterval(() => void scheduler?.tick().catch((err: unknown) => log.appendLine(`Schedules: ${errMessage(err)}`)), 60_000);
   ending.push({ dispose: () => clearInterval(scheduling) });

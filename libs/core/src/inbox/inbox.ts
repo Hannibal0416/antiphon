@@ -47,6 +47,10 @@ export interface InboxHost {
   post(item: Item, text: string, aloud: boolean): Promise<void>;
   /** The first window that asks may do it: two of them can have this project open. */
   claim?(job: string): boolean;
+  /** False if another app that has this project open too starts this work, or did in the last months. */
+  take?(work: string): boolean;
+  /** It was taken, but could not be started. */
+  giveBack?(work: string): void;
   /** Another project that is open and has a workflow started by this channel. */
   takenBy?(on: MessengerId, channel: string): string | undefined;
   /** The remote chat, where each message is for the user's agent. */
@@ -493,6 +497,7 @@ export class Inbox {
     const canCopy = await this.host.canCopy().catch(() => false);
     let event: InboxEvent | undefined;
     let elsewhere = false;
+    let work = '';
     // Marked as started first: whatever goes wrong then, it is never started twice.
     this.change(({ connectors, events, paused }) => {
       const e = events.find((x) => x.id === id && x.state === 'ready');
@@ -503,7 +508,9 @@ export class Inbox {
       e.held = whyNot(e, c.auto, recent.length, canCopy);
       if (e.held) return;
       // VS Code and the app can both have this project open, each with an inbox of its own. The workflow isn't in the name, as they may have chosen different ones.
-      if (this.host.claim && !this.host.claim(`auto-${e.kind}-${e.key}`)) return void (elsewhere = !!Object.assign(e, { state: 'ignored', reason: ELSEWHERE }));
+      // Two connectors of one app may start different ones for the same issue, so what they read is in it.
+      work = `${readsOf(c)} ${e.key}`;
+      if (this.host.take && !this.host.take(work)) return void (elsewhere = !!Object.assign(e, { state: 'ignored', reason: ELSEWHERE }));
       c.starts = [...recent, this.now];
       Object.assign(e, { state: 'started', auto: true, request: requestOf(e, true) });
       event = e;
@@ -513,6 +520,7 @@ export class Inbox {
     try {
       await this.host.start(event.workflow!, event.request!, 'copy', true);
     } catch (err) {
+      this.host.giveBack?.(work);
       this.change(({ events }) => {
         const e = events.find((x) => x.id === id);
         if (e) Object.assign(e, { state: 'ready', auto: undefined, request: undefined, held: `It could not start: ${errMessage(err)}` });
@@ -575,6 +583,6 @@ function whyNot(e: InboxEvent, auto: AutoStart, recent: number, canCopy: boolean
   return canCopy ? undefined : 'No copy of the project can be made. That needs a git repository with a commit.';
 }
 
-const ELSEWHERE = 'Another window with this project started it.';
+const ELSEWHERE = 'Another window with this project took it.';
 const GONE = 'it is no longer in the inbox';
 const NO_ANSWER = 'only messages from Slack, Discord or Telegram can be answered here';

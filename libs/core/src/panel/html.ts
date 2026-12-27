@@ -1,5 +1,5 @@
 import { appName, host } from '../host';
-import { aboutApp } from '../page';
+import { aboutApp, escaped } from '../page';
 
 export interface PageOptions {
   css: unknown;
@@ -53,7 +53,7 @@ export function pageHtml(o: PageOptions): string {
   <div class="bar">
     <button type="button" class="tool" id="add" title="Add files to your next message (spoken or typed)" aria-label="Add files" aria-haspopup="menu">
       <svg viewBox="0 0 16 16"><path d="M8 2.5v11M2.5 8h11"/></svg></button>
-    <button type="button" class="tool needsScreen" id="screenshot" title="Add a screenshot of this ${appName()} window to your next message" aria-label="Add a screenshot">
+    <button type="button" class="tool needsScreen" id="screenshot" title="Add a screenshot of this ${escaped(appName())} window to your next message" aria-label="Add a screenshot">
       <svg viewBox="0 0 16 16"><path d="M1.5 5.5a1 1 0 0 1 1-1h2l1.2-2h4.6l1.2 2h2a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z"/><circle cx="8" cy="8.75" r="2.4"/></svg></button>
     <button type="button" class="tool needsScreen" id="share" title="Share a window or your screen" aria-label="Share a window or your screen">
       <svg viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="9" rx="1.5"/><path d="M5.5 14h5M8 9.5v-4M6.2 7.2L8 5.4l1.8 1.8"/></svg></button>

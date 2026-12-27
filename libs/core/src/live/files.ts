@@ -59,6 +59,31 @@ export function createWhole(file: string, value: unknown): boolean {
   }
 }
 
+/** Longer than any change of a file takes, so a lock this old was left by a program that crashed. */
+const LOCK_MS = 5000;
+
+/**
+ * Reads, changes and writes a file that several apps share, without another one doing that at the same time. The work must
+ * not wait for anything.
+ */
+export function withLock<T>(file: string, work: () => T): T {
+  const lock = `${file}.lock`;
+  for (const end = Date.now() + 2 * LOCK_MS; !createOnce(lock, process.pid);) {
+    if (Date.now() > end) throw new Error(`${file} is in use. Try again`);
+    try {
+      if (Date.now() - fs.statSync(lock).mtimeMs > LOCK_MS) fs.rmSync(lock, { force: true });
+    } catch {
+      // It was just given free.
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2);
+  }
+  try {
+    return work();
+  } finally {
+    fs.rmSync(lock, { force: true });
+  }
+}
+
 /** Only asks whether the process is there. After a restart of the Mac a number may belong to another program, which the callers allow for with a heartbeat. */
 export function isAlive(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false;

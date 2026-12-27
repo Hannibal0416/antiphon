@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { appName } from '../host';
-import { readJson, writeJson } from '../live/files';
+import { readJson, withLock, writeJson } from '../live/files';
 import type { LiveSchedule } from '../live/registry';
-import { errMessage } from '../util';
+import { errMessage, tilde } from '../util';
 import { DEFAULT_CAP, GRACE_MS, MAX_CAP, type Ran, type Schedule, type What } from '@antiphon/shared/schedules/api';
 import { checkWhen, dayOf, dueNow, nextTime } from '@antiphon/shared/schedules/times';
 
@@ -37,6 +38,7 @@ export interface SchedulerHost {
   post(text: string): Promise<void>;
   /** A notification in the app. */
   tell(text: string): void;
+  problem?(text: string): void;
   /** The list, or what came of one, changed. */
   changed?(): void;
   now?(): number;
@@ -61,7 +63,12 @@ export class Scheduler {
   private busy = false;
 
   constructor(private readonly host: SchedulerHost) {
-    this.bringOver();
+    try {
+      this.bringOver();
+    } catch (err) {
+      // The rest of the window still has to open. The next start tries again.
+      this.host.problem?.(`the schedules could not be brought over: ${errMessage(err)}`);
+    }
     this.noticeSwitch();
   }
 
@@ -78,9 +85,32 @@ export class Scheduler {
     return since;
   }
 
+  /** Throws if the file is damaged: starting over would lose the schedules without a word. */
   list(): Schedule[] {
-    const kept = readJson<Schedule[]>(this.listFile());
-    return Array.isArray(kept) ? kept.filter(isSchedule) : [];
+    return this.read().filter(isSchedule);
+  }
+
+  /** Also those that a newer version of the other app made and this one doesn't know, so that they stay in the file. */
+  private read(): unknown[] {
+    const file = this.listFile();
+    let text: string;
+    try {
+      text = fs.readFileSync(file, 'utf8');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw err;
+    }
+    try {
+      const all = JSON.parse(text) as unknown;
+      if (Array.isArray(all)) return all;
+    } catch {
+      // said below
+    }
+    throw new Error(`the file ${tilde(file)} with your schedules is damaged. Repair or delete it`);
+  }
+
+  private change(edit: (all: unknown[]) => unknown[]): void {
+    withLock(this.listFile(), () => writeJson(this.listFile(), edit(this.read())));
   }
 
   /** A project can have been open in several installs of VS Code before, each with a list of its own. */
@@ -88,14 +118,16 @@ export class Scheduler {
     const { memory } = this.host;
     if (memory.recall<boolean>(MOVED)) return;
     const old = memory.recall<Schedule[]>(SCHEDULES);
-    const now = this.list();
-    const more = Array.isArray(old) ? old.filter((s) => isSchedule(s) && !now.some((x) => x.id === s.id)) : [];
-    if (more.length) this.keep([...now, ...more.map((s) => ({ ...s, name: freeName(s.name, now) }))]);
+    const mine = Array.isArray(old) ? old.filter(isSchedule) : [];
+    // What passed while the scheduler was off here wasn't missed, and must not start at once in an install where it is on.
+    const created = (s: Schedule) => (this.host.enabled() ? s.created : this.now());
+    if (mine.length)
+      this.change((all) => {
+        const now = all.filter(isSchedule);
+        const more = mine.filter((s) => !now.some((x) => x.id === s.id));
+        return [...all, ...more.map((s) => ({ ...s, created: created(s), name: freeName(s.name, now) }))];
+      });
     memory.remember(MOVED, true);
-  }
-
-  private keep(all: Schedule[]): void {
-    writeJson(this.listFile(), all);
   }
 
   /** A new one, or one that changed. Throws if it can't run. */
@@ -108,13 +140,13 @@ export class Scheduler {
     const next: Schedule = { toRemote: false, cap: DEFAULT_CAP, on: true, ...before, ...s, name: s.name.trim(), id: before?.id ?? randomUUID(), created: before?.created ?? this.now() };
     // Otherwise one that is moved to an hour ago, or turned on again, would run at once, as if that time had been missed.
     if (before && ((next.on && !before.on) || JSON.stringify(next.when) !== JSON.stringify(before.when))) next.created = this.now();
-    this.keep(before ? all.map((x) => (x.id === next.id ? next : x)) : [...all, next]);
+    this.change((now) => (now.some((x) => idOf(x) === next.id) ? now.map((x) => (idOf(x) === next.id ? next : x)) : [...now, next]));
     this.host.changed?.();
     return next;
   }
 
   delete(id: string): void {
-    this.keep(this.list().filter((x) => x.id !== id));
+    this.change((all) => all.filter((x) => idOf(x) !== id));
     const { [id]: gone, ...others } = this.ranAll();
     if (gone) writeJson(this.file(), others);
     this.host.changed?.();
@@ -124,7 +156,13 @@ export class Scheduler {
   live(): LiveSchedule[] {
     if (!this.host.enabled()) return [];
     const now = this.now();
-    return this.list().map((s) => ({ id: s.id, name: s.name, ...(s.on && { next: nextTime(s, now) }) }));
+    let all: Schedule[];
+    try {
+      all = this.list();
+    } catch {
+      return []; // the page and the log say what is wrong
+    }
+    return all.map((s) => ({ id: s.id, name: s.name, ...(s.on && { next: nextTime(s, now) }) }));
   }
 
   /** When it last ran, and what came of it. */
@@ -246,7 +284,14 @@ const shortened = (answer: string) =>
 
 const checkCap = (n: number) => (Number.isInteger(n) && n >= 1 && n <= MAX_CAP ? undefined : `1 to ${MAX_CAP} runs a day at most`);
 
+const idOf = (s: unknown) => (s as Partial<Schedule> | null)?.id;
+
+/** Anything can be in the file: a newer version may know more kinds. */
 function isSchedule(s: unknown): s is Schedule {
   const x = s as Schedule;
-  return !!x && typeof x.id === 'string' && typeof x.name === 'string' && !!x.when && !checkWhen(x.when) && !!x.what && !checkWhat(x.what);
+  try {
+    return !!x && typeof x.id === 'string' && typeof x.name === 'string' && !!x.when && !checkWhen(x.when) && !!x.what && !checkWhat(x.what);
+  } catch {
+    return false;
+  }
 }

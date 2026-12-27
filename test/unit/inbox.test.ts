@@ -8,7 +8,7 @@ import type { ConnectorSettings, InboxView, Item } from '@antiphon/shared/inbox/
 import { ChannelSource } from '@antiphon/core/inbox/channel';
 import { GitHubSource } from '@antiphon/core/inbox/github';
 import { checkSettings } from '@antiphon/core/inbox/settings';
-import { Claims, DAY } from '@antiphon/core/live/claims';
+import { Claims, StartedWork } from '@antiphon/core/live/claims';
 import { Inbox } from '@antiphon/core/inbox/inbox';
 import { watchText } from '@antiphon/core/inbox/watch';
 import { InboxStore } from '@antiphon/core/inbox/store';
@@ -31,7 +31,7 @@ const item = (n: number, more: Partial<Item> = {}): Item => ({
   ...more,
 });
 
-function start(t: TestContext, claim?: (job: string) => boolean) {
+function start(t: TestContext, work?: StartedWork, app = 'code') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inbox-'));
   t.after(() => fs.rmSync(dir, { recursive: true }));
   const s = {
@@ -80,7 +80,7 @@ function start(t: TestContext, claim?: (job: string) => boolean) {
     changed: () => {},
     news: (n) => s.news.push(n),
     now: () => s.now,
-    claim,
+    ...(work && { take: (what) => work.take('/p', what, app), giveBack: (what) => work.giveBack('/p', what, app) }),
   });
   return { dir, s, inbox, states: async () => (await inbox.list()).events.map((e) => `${e.what.split('#')[1]} ${e.state}`).sort() };
 }
@@ -377,9 +377,8 @@ test('a connector starts only what it may, and says why it did not', async (t) =
 test('VS Code and the app both read a repository, and only one starts what came in, also weeks later', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claims-'));
   t.after(() => fs.rmSync(dir, { recursive: true }));
-  const claims = new Claims(dir, 90 * DAY);
-  const window = (id: string) => start(t, (job) => claims.claimIn('/p', job, id));
-  const [a, b] = [window('code'), window('app')];
+  const work = new StartedWork(dir);
+  const [a, b] = [start(t, work, 'code'), start(t, work, 'app')];
   // They needn't choose the same workflow.
   a.s.flows = b.s.flows = [...FLOWS, { name: 'research', description: '', steps: [] }];
   b.s.answer = async () => ({ decision: 'start', workflow: 'research', reason: '' });
@@ -387,15 +386,18 @@ test('VS Code and the app both read a repository, and only one starts what came 
   for (const w of [a, b]) w.s.items = [item(1, { trusted: true })];
   a.inbox.save({ settings: { ...SETTINGS, auto } });
   await tick(30);
-  // A job of another day clears old claims away, but not this one.
-  const [file] = fs.readdirSync(dir);
-  fs.utimesSync(path.join(dir, file), new Date(), Date.now() / 1000 - 30 * 86_400);
-  claims.claimIn('/p', 'something else', 'code');
+  // The next work that comes in clears old ones away, but not this one.
+  const aged = (days: number) => {
+    for (const file of fs.readdirSync(dir)) fs.utimesSync(path.join(dir, file), new Date(), Date.now() / 1000 - days * 86_400);
+    work.take('/p', `other ${days}`, 'code');
+    return fs.readdirSync(dir).length;
+  };
+  assert.equal(aged(80), 2);
   b.inbox.save({ settings: { ...SETTINGS, auto } });
   await tick(30);
   assert.deepEqual([await a.states(), a.s.started.length, await b.states(), b.s.started.length], [['1 started'], 1, ['1 ignored'], 0]);
   const [there] = (await b.inbox.list()).events;
-  assert.deepEqual([there.reason, there.auto, b.s.news], ['Another window with this project started it.', undefined, []]);
+  assert.deepEqual([there.reason, there.auto, b.s.news], ['Another window with this project took it.', undefined, []]);
   // That one didn't count, so the limit of one a day is still free here.
   b.s.items = [item(1, { trusted: true }), item(2, { trusted: true })];
   b.s.now += 5 * 60_000;
@@ -404,6 +406,34 @@ test('VS Code and the app both read a repository, and only one starts what came 
   // The user can start it all the same.
   await b.inbox.start(there.id, 'fix-bug', 'copy');
   assert.equal(b.s.started.length, 2);
+  assert.equal(aged(91), 1, 'after three months nobody needs to know');
+});
+
+test('two connectors of one app each start their own work for an issue, and what could not start is free for the other app', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claims-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const work = new StartedWork(dir);
+  const { s, inbox, states } = start(t, work);
+  const auto = { workflows: ['fix-bug'], from: 'team' as const, limit: 5 };
+  s.items = [item(1, { trusted: true })];
+  inbox.save({ settings: { ...SETTINGS, label: 'triage', auto } });
+  await tick(20);
+  inbox.save({ settings: { ...SETTINGS, label: 'ready', auto } });
+  await tick(20);
+  assert.deepEqual([await states(), s.started.length], [['1 started', '1 started'], 2]);
+  // Made again, it reads the same once more. This app took that work itself.
+  inbox.remove((await inbox.list()).connectors.find((c) => c.kind === 'github' && c.label === 'ready')!.id);
+  inbox.save({ settings: { ...SETTINGS, label: 'ready', auto } });
+  await tick(20);
+  assert.equal(s.started.length, 3);
+
+  const other = start(t, work, 'app');
+  s.items = other.s.items = [item(2, { trusted: true })];
+  s.startFails = 'no sign-in';
+  await inbox.checkAll();
+  other.inbox.save({ settings: { ...SETTINGS, label: 'ready', auto } });
+  await tick(20);
+  assert.deepEqual([(await inbox.list()).events.find((e) => e.title === 'Issue 2')!.held, await other.states()], ['It could not start: no sign-in', ['2 started']]);
 });
 
 test('switched off while triage thinks, nothing starts', async (t) => {
