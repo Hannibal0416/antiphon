@@ -27,6 +27,7 @@ test('an agent that is still starting ends with its chat', async () => {
     Object.assign(new EventEmitter(), {
       start: () => (started++, new Promise<void>((r) => (ready = r))),
       close: () => closed++,
+      closeAndWait: async () => void closed++,
     });
   const c = new Conversation('/tmp', async () => undefined, { ...agents, claude: Object.assign(Object.create(agents.claude), { session }) });
   const sending = c.sendText('hello');

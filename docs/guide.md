@@ -440,7 +440,8 @@ You can have the same chat open in two windows of this Mac, also in two apps, su
 - **Both show it live.** What you write in either goes to the same agent, in the order in which you send it. A question is in both, and the first answer counts.
 - **One window runs it:** the one where the chat was opened. The other says *Runs in VS Code* above the box. The microphone, screen sharing and the note about your open file work only where it runs.
 - **If you close it where it is only shown,** nothing changes.
-- **If the window that runs it closes,** the other goes on with the conversation. If the agent was working, that stopped, and the chat says so: write “go on”. Nothing you wrote is sent again by itself. If a message may not have arrived, it is back in the box.
+- **If the window that runs it closes,** the other goes on with the conversation. If the agent was working, that stopped, and the chat says so: write “go on”. Nothing you wrote is sent again by itself. If a message may not have arrived, it is back in the box. Files that you had added but not sent are gone, and the chat says that too.
+- **Runs in the background count too:** while one works in a conversation, no chat opens it, and a run doesn't go on with one that you have open in another window.
 - **Both need this version of Antiphon.** After an update, reload the older window.
 
 The windows talk through a socket in `~/.antiphon/live` that only your account can open. Nothing leaves the Mac.

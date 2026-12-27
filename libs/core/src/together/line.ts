@@ -55,10 +55,16 @@ export class Line<Out, In> {
       let message: In;
       try {
         message = JSON.parse(line) as In;
+        if (!message || typeof message !== 'object') throw new Error('not a message');
       } catch {
         return this.end();
       }
-      for (const heard of this.heard) heard(message);
+      // The other side can be another version. What can't be understood ends the connection, and never this program.
+      try {
+        for (const heard of this.heard) heard(message);
+      } catch {
+        return this.end();
+      }
     }
   }
 }

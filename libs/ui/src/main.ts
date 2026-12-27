@@ -108,7 +108,7 @@ function show(ev: PanelEvent): void {
     case 'openMap':
       return showInMap(ev.key);
     case 'setInput':
-      setInput(ev.text);
+      setInput(ev.adds && input.value.trim() ? `${input.value.trimEnd()}\n\n${ev.text}` : ev.text);
       return input.focus();
   }
 }

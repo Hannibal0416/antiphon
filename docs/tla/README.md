@@ -81,5 +81,7 @@ java -cp /path/to/tla2tools.jar tlc2.TLC -workers auto -config Shared.cfg MCShar
 It doesn't cover:
 
 - That a list of a folder isn't made in one moment. `test/unit/holds.test.ts` tries that with real programs. It showed that a list can miss a file that is replaced meanwhile, so the code keeps the last 20 numbers.
-- A window that stands still for more than two minutes and then goes on, as when a program is stopped by hand. Others take it for closed, so for a few seconds there can be two. It looks every 5 seconds, and then gives way (`Chat.checkHold`).
+- A window that stands still for more than two minutes and then goes on, as when a program is stopped by hand. Others take it for closed, so for a few seconds there can be two. It looks every 5 seconds, and then gives way (`Keeper.check`).
+- What happens inside a window: two chats or a run in the background that want the same conversation, a chat that goes to another one, and agents that take long to start. `keeper.ts` sees to that, and `togetherOne.test.ts` and `togetherSlow.test.ts` in `test/unit` check it with slow agents.
+- A window that asks to join one that is just closing. It asks again until that one is gone (`Chat.open`).
 - What an agent has saved of a turn when its program is killed.

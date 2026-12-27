@@ -9,7 +9,7 @@ import { Door } from './door';
 import type { ElsewhereChat } from './following';
 import { Holds } from './holds';
 import type { Line } from './line';
-import type { FromRunner, FromWatcher } from './messages';
+import type { FromRunner, FromWatcher, Refusal } from './messages';
 
 export interface TogetherOptions {
   window: string;
@@ -17,7 +17,7 @@ export interface TogetherOptions {
   /** Not there until the window is ready. */
   registry(): LiveRegistry | undefined;
   /** Another window wants to show the chat with this id, or the one with this conversation. Gives back why it can't. */
-  letWatch(chat: { id: string } | { session: string }, line: Line<FromRunner, FromWatcher>, app: string): string | undefined;
+  letWatch(chat: { id: string } | { session: string }, line: Line<FromRunner, FromWatcher>, app: string): Refusal | undefined;
   /** The chats of other windows that this one shows. */
   shown(): ElsewhereChat[];
   problem(text: string): void;
@@ -27,7 +27,7 @@ const BY_SESSION = 'session:';
 
 /** One chat in two windows of this Mac: one of them runs it, and the others show it and pass on what the user does. */
 export class Together {
-  readonly holds: Holds;
+  private readonly holds: Holds;
   private readonly door: Door | undefined;
 
   constructor(private readonly o: TogetherOptions) {
@@ -68,6 +68,20 @@ export class Together {
     }
   }
 
+  free(session: string): void {
+    try {
+      this.holds.free(session);
+    } catch (err) {
+      this.o.problem(`Other windows don't know that a conversation is free again: ${errMessage(err)}`);
+    }
+  }
+
+  /** The app of another window with an open chat that has this conversation. */
+  openIn(session: string): string | undefined {
+    const w = this.o.registry()?.others().find((x) => x.chats.some((c) => c.session === session)); // prettier-ignore
+    return w && appOf(w);
+  }
+
   /** Whether this window still has a conversation that it took. If it stood still for minutes, another one can have it now. */
   keeps(session: string): boolean {
     const holder = this.holds.holder(session);
@@ -92,8 +106,8 @@ export class Together {
             .find((x) => x.id === id);
     if (!w) return undefined;
     const chat = w.chats.find((c) => c.session === session);
-    // It says so only every few seconds, so it can hold one that it hasn't listed yet.
-    return chat ? asChat(w, chat) : { window: w.id, chat: BY_SESSION + session, title: '', agent: '', state: '', app: appOf(w), session, door: w.door };
+    // Asked for by its conversation: what the window said last can be a few seconds old, so the chat can be in another one now.
+    return { title: '', agent: '', state: '', app: appOf(w), session, door: w.door, ...(chat && asChat(w, chat)), window: w.id, chat: BY_SESSION + session };
   }
 
   /** The chats of this project that other windows run, and that this one doesn't show yet. */

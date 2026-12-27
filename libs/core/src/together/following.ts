@@ -1,5 +1,6 @@
 import type { PanelCommand, PanelEvent } from '@antiphon/shared/panel/messages';
 import { host } from '../host';
+import type { SessionMeta } from '@antiphon/shared/types';
 import type { ChatPage } from '../panel/page';
 import type { EditReviewer } from '../agents/common/askQueue';
 import { AnsweringHere } from './asking';
@@ -21,6 +22,16 @@ export interface ElsewhereChat {
   door?: string;
 }
 
+/** The chat can't be shown now. `soon`: it is just closing, so it can be opened in a moment. */
+export class NotNow extends Error {
+  constructor(
+    why: string,
+    readonly soon: boolean,
+  ) {
+    super(why);
+  }
+}
+
 export interface Follower {
   readonly page: ChatPage;
   readonly review: EditReviewer;
@@ -30,8 +41,6 @@ export interface Follower {
   asks(): void;
   /** The other window is gone, or closed the chat. */
   ended(): void;
-  /** It can't be shown here. */
-  refused(why: string): void;
 }
 
 /** What belongs to a window: this one has its own, or can't have it for a chat of another one. */
@@ -50,17 +59,49 @@ export class Following {
   private edit: (AskedEdit & { here: number }) | undefined;
   private isTitled = false;
   private isDone = false;
+  private o!: Follower;
+  /** What came before anybody looks. */
+  private early: FromRunner[] | undefined = [];
+  /** The number of the question that the page shows. */
+  private asked: number | undefined;
+  /** Mode, model and effort of the chat. */
+  meta: SessionMeta | undefined;
+  /** Files that the user added for the next message. */
+  files = 0;
+  /** Once the other window has let this one in. Fails with `NotNow`. */
+  readonly accepted: Promise<void>;
 
   constructor(
     readonly target: ElsewhereChat,
     private readonly line: Line<FromWatcher, FromRunner>,
     app: string,
-    private readonly o: Follower,
   ) {
     this.answering = new AnsweringHere(host, (message) => line.send(message));
-    line.onMessage((message) => this.heard(message));
+    this.accepted = new Promise((resolve, reject) => {
+      line.onMessage((message) => {
+        if (message.type === 'no') {
+          this.isDone = true;
+          reject(new NotNow(message.why, !!message.soon));
+          return line.end();
+        }
+        resolve();
+        if (this.early) this.early.push(message);
+        else this.heard(message);
+      });
+      line.onEnd(() => reject(new NotNow('it was just closed', true)));
+    });
+    // Whoever made this looks at it a moment later.
+    this.accepted.catch(() => {});
     line.send({ type: 'watch', version: DOOR_VERSION, app, chat: target.chat });
-    line.onEnd(() => {
+  }
+
+  /** Shows it from here on, with all that came so far. */
+  begin(o: Follower): void {
+    this.o = o;
+    const { early = [] } = this;
+    this.early = undefined;
+    for (const message of early) this.heard(message);
+    this.line.onEnd(() => {
       this.answering.over();
       this.finishEdit();
       if (!this.isDone) o.ended();
@@ -72,7 +113,14 @@ export class Following {
     return [...this.onTheWay.values()].flatMap((c) => (c.type === 'send' ? [c.text] : []));
   }
 
+  /** From the buttons above a diff. The number can be that of an edit of another chat. */
+  answerEdit(id: number, answer: 'yes' | 'no'): void {
+    if (id === this.edit?.here) this.do({ type: 'answerPermission', id, answer });
+  }
+
   do(command: PanelCommand): void {
+    // Each program counts its questions from 1, so an answer to anything else could allow what nobody saw.
+    if (command.type === 'answerPermission' && command.id !== this.asked) return;
     const n = ++this.lastSent;
     this.onTheWay.set(n, command);
     if (command.type !== 'answerPermission' || command.id !== this.edit?.here) return this.line.send({ type: 'do', n, command });
@@ -114,10 +162,6 @@ export class Following {
       }
       case 'took':
         return void this.onTheWay.delete(message.n);
-      case 'no':
-        this.isDone = true;
-        this.o.refused(message.why);
-        return this.line.end();
       case 'event':
         return this.show(message.event);
       default:
@@ -128,6 +172,8 @@ export class Following {
   private show(event: PanelEvent): void {
     const { page } = this.o;
     if (NOT_HERE.has(event.type)) return;
+    if (event.type === 'meta') this.meta = event.meta;
+    if (event.type === 'attachments') this.files = event.items.length;
     const title = (text: string) => {
       if (this.isTitled) return;
       this.isTitled = true;
@@ -136,10 +182,10 @@ export class Following {
     switch (event.type) {
       case 'state': {
         const { state } = event;
-        this.isWorking = state === 'transcribing' || state === 'thinking';
+        this.isWorking = state === 'transcribing' || state === 'thinking' || state === 'speaking';
         // It listens and talks only there.
         const quiet = !this.isWorking && state !== 'waiting';
-        page.post({ ...event, state: quiet ? 'off' : state, muted: false, active: false, replyMode: 'text' });
+        page.post({ ...event, state: quiet ? 'off' : state === 'speaking' ? 'thinking' : state, muted: false, active: false, replyMode: 'text' });
         break;
       }
       case 'ask': {
@@ -147,6 +193,7 @@ export class Following {
         if (ask && !this.isAsking) this.o.asks();
         this.isAsking = !!ask;
         if (this.edit && ask?.id !== this.edit.id) this.finishEdit();
+        this.asked = ask && (ask.kind === 'permission' && this.edit ? this.edit.here : ask.id);
         page.post(ask?.kind === 'permission' ? { type: 'ask', ask: { ...ask, id: this.edit?.here ?? ask.id, diff: !!this.edit } } : event);
         break;
       }

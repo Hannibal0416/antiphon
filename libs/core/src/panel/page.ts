@@ -57,7 +57,9 @@ export abstract class ChatPage {
   /** Another one for each page, for as long as Antiphon runs. */
   readonly number = ++numbers;
   /** What to open once a page is there. */
-  private toOpen: PanelEvent | undefined;
+  private toOpen: PanelEvent[] = [];
+  /** Said only to the user of this window. */
+  private readonly onlyHere = new WeakSet<PanelEvent>();
   private isSilent = false;
 
   constructor(protected readonly on: PageEvents) {}
@@ -108,11 +110,10 @@ export abstract class ChatPage {
   }
 
   private catchUp(view: PageView): void {
-    for (const event of this.log) view.post(event);
+    for (const event of this.log) if (!view.isAway || !this.onlyHere.has(event)) view.post(event);
     for (const event of this.latest.values()) view.post(event);
     if (!view.isAway) {
-      if (this.toOpen) view.post(this.toOpen);
-      this.toOpen = undefined;
+      for (const event of this.toOpen.splice(0)) view.post(event);
     }
     this.views.set(view, true);
   }
@@ -129,6 +130,7 @@ export abstract class ChatPage {
   /** Only for where the user asked for it: that view, or all of this window. */
   postTo(asker: PageView | undefined, event: PanelEvent): void {
     if (asker) return asker.post(event);
+    this.onlyHere.add(event);
     const kept = this.keep(event);
     for (const [view, ready] of this.views) if (!view.isAway && (ready || !kept)) view.post(event);
   }
@@ -152,9 +154,9 @@ export abstract class ChatPage {
 
   /** Whether a page that opens later gets it too. */
   private keep(event: PanelEvent): boolean {
-    if (event.type === 'openMap') {
-      if ([...this.views.values()].includes(true)) return false;
-      this.toOpen = event;
+    if (event.type === 'openMap' || (event.type === 'setInput' && event.adds)) {
+      if ([...this.views].some(([view, ready]) => ready && !view.isAway)) return false;
+      this.toOpen.push(event);
     } else if (CURRENT.has(event.type)) {
       this.latest.set(event.type, event);
     } else if (event.type === 'clear') {

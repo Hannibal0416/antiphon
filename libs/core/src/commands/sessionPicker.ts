@@ -20,7 +20,7 @@ export interface OtherChats {
   /** The app of another window that has it. */
   where(session: string): string | undefined;
   /** Shows the chat that has it open. False if none has. */
-  goTo(session: string): Promise<boolean>;
+  goTo(session: string, folder: string): Promise<boolean>;
 }
 
 /**
@@ -71,9 +71,9 @@ export async function pickSession(c: Conversation, autoPickLatest: boolean, else
     return '';
   }
 
-  if (await elsewhere?.goTo(picked.id)) return undefined;
-
   const cwd = picked.folder || here;
+  if (await elsewhere?.goTo(picked.id, cwd)) return undefined;
+
   await c.attachSession(picked.id, cwd);
   await showHistory(c);
   const where = cwd === here ? '' : ` (working in ${tilde(cwd)})`;

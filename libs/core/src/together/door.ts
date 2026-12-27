@@ -3,7 +3,7 @@ import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { Line } from './line';
-import { DOOR_VERSION, type FromRunner, type FromWatcher } from './messages';
+import { DOOR_VERSION, type FromRunner, type FromWatcher, type Refusal } from './messages';
 
 /** macOS allows 104 letters for the address of a socket, with one that ends it. */
 const LONGEST = 103;
@@ -20,7 +20,7 @@ export class Door {
     dir: string,
     window: string,
     /** Lets the other window in, or says why not. */
-    private readonly letIn: (line: Line<FromRunner, FromWatcher>, chat: string, app: string) => string | undefined,
+    private readonly letIn: (line: Line<FromRunner, FromWatcher>, chat: string, app: string) => Refusal | undefined,
     problem: (text: string) => void,
   ) {
     const usual = path.join(dir, window);
@@ -43,9 +43,10 @@ export class Door {
     line.onMessage((message) => {
       if (!isFirst) return;
       isFirst = false;
-      const why = message.type !== 'watch' || message.version !== DOOR_VERSION ? 'it has another version of Antiphon. Restart both apps after an update' : this.letIn(line, message.chat, message.app);
-      if (why === undefined) return;
-      line.send({ type: 'no', why });
+      const isOther = message.type !== 'watch' || message.version !== DOOR_VERSION;
+      const refusal = isOther ? { why: 'it has another version of Antiphon. Restart both apps after an update' } : this.letIn(line, String(message.chat), String(message.app));
+      if (!refusal) return;
+      line.send({ type: 'no', ...refusal });
       line.end();
     });
   }

@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { test } from 'node:test';
 import type { EditReviewer } from '@antiphon/core/agents/common/askQueue';
 import type { ListedRun } from '@antiphon/shared/runs/api';
-import { infosOf, last, textOf, tool, twoWindows } from '../helpers/together';
+import { infosOf, last, textOf, tool, twoPrograms, twoWindows } from '../helpers/together';
 import { steps, until } from '../helpers/window';
 
 // One chat in two windows of a Mac: one runs it, and the other one shows it and passes on what the user does there.
@@ -34,11 +34,11 @@ test('together: a chat of one window is shown in another one, with all that was 
 });
 
 test('together: whoever joins in the middle of an answer misses no word, and gets none twice', async (t) => {
-  const words = Array.from({ length: 60 }, (_, i) => `w${i} `);
+  const words = Array.from({ length: 150 }, (_, i) => `w${i} `);
   const w = await twoWindows(t, steps(...words.flatMap((say) => [{ say }, { sleep: 10 }])));
   await until(() => textOf(w.here.got).includes('w9 '), 'it is in the middle');
   const there = await w.follow();
-  assert.ok(!textOf(there.got).includes('w59 '), 'it still goes on');
+  assert.ok(!there.of('assistantText').some((e) => e.text.includes('w149 ')), 'it still goes on');
   await until(() => there.of('assistantEnd').length, 'the end');
   assert.equal(
     there
@@ -204,10 +204,7 @@ test('together: the door lets in only who speaks the same language, and only for
   const w = await twoWindows(t);
   const [there] = w.others;
   await assert.rejects(w.two.follow({ ...there, door: '/none/door' }), /doesn't answer \(.*ENOENT/);
-  await w.two.follow({ ...there, chat: 'gone' });
-  const page = w.pages.at(-1)!.look();
-  await until(() => infosOf(page.got), 'the reason');
-  assert.match(infosOf(page.got), /can't be shown here: it was just closed/);
+  await assert.rejects(w.two.follow({ ...there, chat: 'gone' }), /it was just closed/);
   assert.equal(fs.statSync(there.door!).mode & 0o777, 0o600);
   assert.equal(fs.statSync(path.dirname(there.door!)).mode & 0o777, 0o700);
 
@@ -267,4 +264,54 @@ test('together: what a workflow of another app works on is on the Runs page, and
     [['r1', 'waiting', 'elsewhere', 'VS Code', ['Look', 'Fix'], 1, ['coder']]],
   );
   await assert.rejects(hub.ask('runs.end', { id: 'r1', how: 'aborted' }), /it runs in VS Code. Go there/);
+});
+
+test('together: a chat is as it was after the other window is gone', async (t) => {
+  const { here, there, window } = await twoPrograms(t);
+  here.say({ type: 'model', value: 'big-sonnet', label: 'BIG' });
+  here.say({ type: 'pasteImage', mediaType: 'image/png', data: 'AAAA' });
+  await until(() => last(here, 'meta')?.meta.model === 'big-sonnet' && last(here, 'attachments')?.items.length, 'both');
+  await there.crash();
+  await until(() => infosOf(here.got).includes('It goes on here'), 'it goes on');
+  const c = window.chats.all.at(-1)!.conversation;
+  assert.deepEqual([last(here, 'meta')?.meta.model, c.meta.model], ['big-sonnet', 'big-sonnet']);
+  assert.deepEqual([last(here, 'attachments')?.items, last(here, 'changes')?.count], [[], 0]);
+  assert.match(infosOf(here.got), /files that you had added .* are gone/);
+});
+
+test('together: the notice about the next permission is where the agent runs, whoever answered the last one', async (t) => {
+  const { here, there, app } = await twoPrograms(t);
+  const other = { ...tool, toolCallId: 't2', title: 'echo two' };
+  there.say({ type: 'send', text: steps({ tool, later: 10 }, { tool: other, later: 50 }, { sleep: 4000 }) });
+  await until(() => last(here, 'ask')?.ask && there.asked() === 1, 'the first');
+  const { id } = last(here, 'ask')!.ask!;
+  await new Promise((r) => setTimeout(r, 200));
+  here.say({ type: 'answerPermission', id, answer: 'yes' });
+  await until(() => (last(here, 'ask')?.ask?.id ?? id) !== id && there.asked() === 2, 'the second');
+  assert.deepEqual(app.shown(), []);
+});
+
+test('together: pressed twice, a chat opens once, and one that speaks can be stopped', async (t) => {
+  const w = await twoWindows(t);
+  const { length } = w.pages;
+  await Promise.all([w.two.follow(w.others[0]), w.two.follow(w.others[0])]);
+  assert.equal(w.pages.length, length + 1);
+  const there = w.pages.at(-1)!.look();
+  w.mine.post({ type: 'state', state: 'speaking', muted: false, active: true, replyMode: 'voice' });
+  await until(() => last(there, 'state')?.state === 'thinking', 'it works');
+});
+
+test('together: what can’t be understood ends the connection, and nothing else', async (t) => {
+  const w = await twoWindows(t);
+  const [{ door, chat }] = w.others;
+  for (const bad of ['null', '7', '{"type":"attach"}', '{"type":"do","n":1,"command":{"type":"agent","value":"constructor"}}']) {
+    const socket = net.connect(door!);
+    socket.on('error', () => {}).on('data', () => {});
+    socket.write(`${JSON.stringify({ type: 'watch', version: 1, chat, app: 'x' })}\n${bad}\n`);
+    await new Promise((r) => setTimeout(r, 100));
+    socket.end();
+  }
+  assert.equal(w.window.chats.all.at(-1)!.agent.id, 'copilot');
+  w.here.say({ type: 'send', text: steps({ say: 'Still well' }) });
+  await until(() => textOf(w.here.got).includes('Still well'), 'it goes on');
 });

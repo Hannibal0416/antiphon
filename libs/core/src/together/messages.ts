@@ -27,6 +27,12 @@ export interface FileToAdd {
   label?: string;
 }
 
+/** `soon`: the chat is just closing, so another window can open its conversation in a moment. */
+export interface Refusal {
+  why: string;
+  soon?: boolean;
+}
+
 /** From the window that runs a chat to one that also shows it. */
 export type FromRunner =
   | ({ type: 'chat' } & ChatNow)
@@ -40,7 +46,7 @@ export type FromRunner =
   /** The work that call was about is done. */
   | { type: 'done'; id: number }
   /** It can't be shown there. */
-  | { type: 'no'; why: string };
+  | ({ type: 'no' } & Refusal);
 
 /** From the window that also shows a chat to the one that runs it. */
 export type FromWatcher =

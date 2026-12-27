@@ -85,16 +85,37 @@ test('together: when the program of the other window dies in the middle of somet
   assert.equal(here.of('user').filter((e) => e.text.includes('echo hi')).length, 1, 'the message from before isn’t sent again');
 });
 
-test('together: a message that nobody took is back in the box, and isn’t sent by itself', async (t) => {
+test('together: messages that nobody took are back in the box, and aren’t sent by themselves', async (t) => {
   const { here, there } = await twoPrograms(t);
   there.freeze();
   here.say({ type: 'send', text: 'Into the void' });
+  here.say({ type: 'send', text: 'And another one' });
   await there.crash();
   await until(() => here.of('setInput').length, 'the box');
-  assert.equal(last(here, 'setInput')?.text, 'Into the void');
-  assert.match(infosOf(here.got), /may not have arrived/);
+  assert.deepEqual(last(here, 'setInput'), { type: 'setInput', text: 'Into the void\n\nAnd another one', adds: true });
+  assert.match(infosOf(here.got), /last 2 messages may not have arrived/);
   await new Promise((r) => setTimeout(r, 300));
   assert.ok(!textOf(here.got).includes('Into the void'));
+});
+
+test('together: of three windows, each gets back what its own user wrote', async (t) => {
+  const { here, there, open, others } = await twoPrograms(t);
+  const third = open('Third App');
+  await until(() => third.others.length, 'the third one lists it');
+  await third.window.follow(others.find((o) => o.app === 'VS Code') ?? third.others[0]);
+  const pages = [here, third.pages().look()];
+  await until(() => pages.every((p) => textOf(p.got).includes('From there')), 'all show it');
+  there.freeze();
+  pages.forEach((p, i) => p.say({ type: 'send', text: `From ${i}` }));
+  await there.crash();
+  await until(() => pages.every((p) => p.of('setInput').length), 'both boxes');
+  assert.deepEqual(
+    pages.map((p) => last(p, 'setInput')?.text),
+    ['From 0', 'From 1'],
+  );
+  await until(() => pages.filter((p) => last(p, 'shared')?.runsIn).length === 1, 'one runs it, and the other shows it');
+  // Nobody reads of what the other one wrote.
+  for (const p of pages) assert.equal(infosOf(p.got.slice(p.got.map((e) => e.type).lastIndexOf('clear') + 1)).split('may not have arrived').length, 2);
 });
 
 test('together: a list to choose from is shown where the user is', async (t) => {
@@ -115,18 +136,14 @@ test('together: a window that stood still for minutes doesn’t go on with a con
   const w = await twoWindows(t);
   await until(() => w.here.of('assistantEnd').length, 'the answer');
   const chat = w.window.chats.all.at(-1)!;
-  const asked: string[] = [];
-  await chat.checkHold((session) => (asked.push(session), true));
-  assert.deepEqual(asked, [w.session()]);
-  assert.ok(!chat.follows);
   // Another window took it, as it can if nothing is heard for minutes.
   const live = path.join(process.env.HOME!, '.antiphon/live');
   const [dir] = fs.readdirSync(path.join(live, 'chats'));
   const two = w.two.chats.all.at(-1)!;
   fs.writeFileSync(path.join(live, 'chats', dir, '2.json'), JSON.stringify({ n: 2, window: path.basename(w.doorOf('Other App')), pid: process.pid }));
   await two.conversation.attachSession(w.session(), w.project);
-  await chat.checkHold(() => false);
-  await until(() => /Other App went on with the conversation/.test(infosOf(w.here.got)), 'it says so');
+  // It looks every few seconds.
+  await until(() => /another one went on with the conversation/.test(infosOf(w.here.got)), 'it says so');
   assert.equal((chat.follows as ElsewhereChat | undefined)?.app, 'Other App');
   assert.equal(last(w.here, 'shared')?.runsIn, 'Other App');
 });

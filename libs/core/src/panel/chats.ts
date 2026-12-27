@@ -20,7 +20,8 @@ export class Chats {
   private list: Chat[] = [];
   private last: Chat;
   private readonly host: ChatHost;
-  private readonly stopping = new Set<Promise<void>>();
+  /** Chats of other windows that are just being opened. */
+  private readonly coming = new Map<string, Promise<Chat>>();
   private ending = false;
 
   constructor(
@@ -88,7 +89,15 @@ export class Chats {
   }
 
   /** Shows a chat of another window, in the chat that shows it already or in one of its own. */
-  async follow(there: ElsewhereChat): Promise<Chat> {
+  follow(there: ElsewhereChat): Promise<Chat> {
+    const key = `${there.window} ${there.chat}`;
+    // Pressed twice.
+    const coming = this.coming.get(key) ?? this.showOther(there).finally(() => this.coming.delete(key));
+    this.coming.set(key, coming);
+    return coming;
+  }
+
+  private async showOther(there: ElsewhereChat): Promise<Chat> {
     const shown = this.list.find((c) => c.follows?.window === there.window && c.follows?.chat === there.chat);
     if (shown) return (shown.page.show(), shown);
     const chat = this.newTab();
@@ -139,8 +148,6 @@ export class Chats {
     const session = c?.currentSessionId;
     const left = c?.busy && session && !chat.isWatched ? { agent: c.agent, session, cwd: c.workingDir } : undefined;
     chat.dispose();
-    this.stopping.add(chat.stopped);
-    void chat.stopped.then(() => this.stopping.delete(chat.stopped));
     this.host.sharing(chat);
     this.host.changed(this.last);
     if (left) void this.offerAgain(left);
@@ -161,13 +168,7 @@ export class Chats {
     this.ending = true;
     for (const c of this.list) {
       c.dispose();
-      this.stopping.add(c.stopped);
       c.page.close();
     }
-  }
-
-  /** All agents of chats that were closed have stopped. */
-  async stopped(): Promise<void> {
-    await Promise.all(this.stopping);
   }
 }

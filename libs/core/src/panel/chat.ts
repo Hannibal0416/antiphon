@@ -18,7 +18,7 @@ import { askingAt, host as app } from '../host';
 import type { TabId } from '@antiphon/shared/hub/messages';
 import { makerOf } from '../library/chat';
 import type { Places } from '../library/store';
-import type { EffortSetting, MicMode, PermissionSetting } from '@antiphon/shared/types';
+import type { EffortSetting, MicMode, PermissionSetting, SessionMeta } from '@antiphon/shared/types';
 import { errMessage, tilde, workspaceDir } from '../util';
 import { WorkflowByText } from '../workflows/byText';
 import { WorkflowHelper } from '../workflows/helper';
@@ -26,10 +26,11 @@ import { listReady } from '../workflows/ready';
 import { TeamChoice } from '../workflows/teamChoice';
 import type { KeptChat, PanelCommand, PanelEvent } from '@antiphon/shared/panel/messages';
 import type { ElsewhereChat } from '../together/following';
-import { Following } from '../together/following';
+import { Following, NotNow } from '../together/following';
+import { TakenError } from '../together/keeper';
 import { knock } from '../together/door';
 import type { Line } from '../together/line';
-import type { AskedEdit, ChatNow, FileToAdd, FromRunner, FromWatcher } from '../together/messages';
+import type { AskedEdit, ChatNow, FileToAdd, FromRunner, FromWatcher, Refusal } from '../together/messages';
 import { Watcher, type Watched } from '../together/watcher';
 import type { ChatPage, NewPage } from './page';
 import { askThere, showConversation, type Log } from './showConversation';
@@ -63,10 +64,6 @@ export interface ChatHost {
   replied(chat: Chat): void;
   workflowSaved(): void;
   newTab(): void;
-  /** So that only one window has a conversation open. False if another one has it. */
-  take(session: string): boolean;
-  /** It isn't open here any more. */
-  free(session: string): void;
   /** The chat of another window that has this conversation open. */
   elsewhere(session: string): ElsewhereChat | undefined;
   /** The user picks a saved conversation, which opens in a chat of its own. */
@@ -81,10 +78,11 @@ export interface ChatHost {
   closed(chat: Chat): void;
 }
 
-/** So long another window has a conversation while it closes. */
-const SAME_MS = 2000;
-/** After so long it isn't closing but stuck. */
-const TAKE_OVER_MS = 20_000;
+/** So long another window can need to close a chat. After that it is stuck. */
+const CLOSES_MS = 20_000;
+const AGAIN_MS = 200;
+/** What the user can do on the page while its conversation is still opened. */
+const ANYTIME = new Set<PanelCommand['type']>(['ready', 'focus', 'newTab', 'openHub', 'openSettings', 'copy', 'dismissEditor', 'shareEditor', 'loadAgents', 'loadTeams']);
 
 /** One conversation with its page: the one that is always there, or one that the user can close, such as a tab. */
 export class Chat implements Watched {
@@ -104,12 +102,12 @@ export class Chat implements Watched {
   private asked: AskedEdit | undefined;
   /** How the user of another window changed the edit that is asked about. */
   private changedThere: Record<string, unknown> | undefined;
-  /** The conversation that this window holds for this chat. */
-  private held: string | undefined;
+  /** While its conversation is found and opened, here or from another window. */
+  private opening: Promise<void> | undefined;
+  /** It should have a conversation, from before a restart. Without one, the app must not forget that. */
+  private isLost = false;
   private titled = false;
   private isClosed = false;
-  /** Once its agent has stopped after the end. */
-  stopped: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly host: ChatHost,
@@ -152,11 +150,6 @@ export class Chat implements Watched {
   /** The chat of another window that this one shows. */
   get follows(): ElsewhereChat | undefined {
     return this.following?.target;
-  }
-
-  /** Whether this chat holds this conversation for the window. */
-  holds(session: string): boolean {
-    return this.held === session;
   }
 
   get isWatched(): boolean {
@@ -204,10 +197,6 @@ export class Chat implements Watched {
         return input ? { input } : here;
       },
     };
-    c.mayOpen = (session) => {
-      if (host.take(session)) return;
-      throw new Error(`it is open in ${host.elsewhere(session)?.app ?? 'another window'}`);
-    };
     let said = '';
     const title = (text: string) => {
       if (this.titled) return;
@@ -226,8 +215,9 @@ export class Chat implements Watched {
       this.titled = false;
       page.setTitle('');
     });
-    c.on('state', () => host.changed(this));
-    for (const event of ['state', 'meta', 'sent', 'assistantEnd', 'newConversation']) c.on(event, () => this.keep());
+    for (const event of ['state', 'session']) c.on(event, () => host.changed(this));
+    c.on('lost', () => void this.lost());
+    for (const event of ['state', 'meta', 'sent', 'assistantEnd', 'newConversation', 'session']) c.on(event, () => this.keep());
     showConversation(c, this, host.output, (label) => host.sharing(this, label));
     c.on('assistantEnd', () => host.replied(this));
     return c;
@@ -305,12 +295,12 @@ export class Chat implements Watched {
     return pickSession(this.conversation, latest, {
       has: (id) => this.host.isOpenHere(id, this) || !!this.host.elsewhere(id),
       where: (id) => this.host.elsewhere(id)?.app,
-      goTo: async (id) => {
+      goTo: async (id, cwd) => {
         if (this.host.goTo(id, this)) return true;
         const there = this.host.elsewhere(id);
         if (!there) return false;
         this.page.show();
-        await this.follow(there);
+        await this.open(id, () => this.load(this.agent.id as AgentId, id, cwd));
         return true;
       },
     });
@@ -326,9 +316,11 @@ export class Chat implements Watched {
 
   /** Lets the app remember what this tab shows. */
   private keep(): void {
-    this.hold();
+    for (const w of this.watchers) w.changed();
     const { title } = this;
     const { session, agent, cwd, team } = this.now();
+    if (session) this.isLost = false;
+    if (this.isLost) return;
     if (title === undefined || !agent || (!this.c && !this.following)) return;
     const chat: KeptChat = { agent, ...(session && { session, cwd, title }), team };
     const now = JSON.stringify(chat);
@@ -349,12 +341,39 @@ export class Chat implements Watched {
     if (this.host.isOpenHere(session, this)) {
       return this.page.post({ type: 'info', text: `“${title}” is open in another chat now, so this is a new one.` });
     }
+    this.isLost = true;
     if (title) this.page.setTitle(title);
-    const there = this.host.elsewhere(session);
-    if (there) return this.follow(there);
-    await this.load(agent as AgentId, session, cwd);
-    if (title) this.page.setTitle(title);
+    // The window from before a reload can still be closing.
+    await this.open(session, () => this.load(agent as AgentId, session, cwd));
+    if (title) {
+      this.page.setTitle(title);
+      this.titled = true;
+    }
     this.keep();
+  }
+
+  /** Opens a conversation here, or from the window that runs it. Waits for one that is just closing. */
+  private async open(session: string, here: () => Promise<void>): Promise<void> {
+    const find = async () => {
+      for (const end = Date.now() + CLOSES_MS; ;) {
+        const there = this.host.elsewhere(session);
+        try {
+          return await (there ? this.follow(there) : here());
+        } catch (err) {
+          const isSoon = err instanceof TakenError || (err instanceof NotNow && err.soon);
+          if (!isSoon || this.isClosed || Date.now() > end) throw err;
+        }
+        await new Promise((r) => setTimeout(r, AGAIN_MS));
+      }
+    };
+    const found = find();
+    const opening = found.then(
+      () => {},
+      () => {},
+    );
+    this.opening = opening;
+    void opening.then(() => this.opening === opening && (this.opening = undefined));
+    return found;
   }
 
   /** Opens a conversation from before. */
@@ -407,7 +426,7 @@ export class Chat implements Watched {
 
   /** The buttons above a diff. */
   answerEdit(id: number, answer: 'yes' | 'no'): void {
-    if (this.following) this.following.do({ type: 'answerPermission', id, answer });
+    if (this.following) this.following.answerEdit(id, answer);
     else this.c?.answerPermission(id, answer);
   }
 
@@ -462,16 +481,12 @@ export class Chat implements Watched {
 
   /** Those who watch are told last, when the agent has stopped: one of them can go on with the conversation then. */
   private end(): void {
-    const { c, held } = this;
+    const { c } = this;
     const watchers = [...this.watchers];
     for (const w of watchers) w.closing();
-    this.c = this.held = undefined;
-    const over = () => {
-      if (held) this.host.free(held);
-      for (const w of watchers) w.end();
-    };
+    this.c = undefined;
     c?.dispose();
-    this.stopped = (c?.stopped ?? Promise.resolve()).then(over, over);
+    void (c?.stopped ?? Promise.resolve()).finally(() => watchers.forEach((w) => w.end()));
   }
 
   // ------------------------------------------------ one chat in two windows
@@ -497,8 +512,9 @@ export class Chat implements Watched {
   }
 
   /** Another window wants to show this chat. Gives back why it can't. */
-  letWatch(line: Line<FromRunner, FromWatcher>, by: string): string | undefined {
-    if (this.following) return `it runs in ${this.following.target.app}`;
+  letWatch(line: Line<FromRunner, FromWatcher>, by: string): Refusal | undefined {
+    if (this.isClosed) return { why: 'it was just closed', soon: true };
+    if (this.following) return { why: `it runs in ${this.following.target.app}` };
     this.watchers.add(new Watcher(this, line, by));
     this.showShared();
     return undefined;
@@ -535,43 +551,35 @@ export class Chat implements Watched {
     return !!this.following;
   }
 
-  /** This window has the conversation of this chat, so that no other one opens it. */
-  private hold(): void {
-    if (this.following || this.isClosed) return;
-    const now = this.c?.currentSessionId;
-    if (now !== this.held) {
-      if (this.held) this.host.free(this.held);
-      this.held = now && this.host.take(now) ? now : undefined;
-    }
-    for (const w of this.watchers) w.changed();
-  }
-
   /** This window stood still for so long that another one went on with the conversation. Two agents must not write to it. */
-  async checkHold(keeps: (session: string) => boolean): Promise<void> {
-    const { held, page } = this;
-    if (!held || this.isClosed || keeps(held)) return;
-    const there = this.host.elsewhere(held);
+  private async lost(): Promise<void> {
+    const { page, session } = this;
+    if (this.isClosed || !session) return;
+    const now = this.now();
     this.end();
     this.host.changed(this);
     try {
-      if (!there) throw new Error('it is not known where');
-      await this.follow(there);
-      page.post({ type: 'info', text: `This window stood still for a while, and ${there.app} went on with the conversation.` });
+      await this.open(session, () => this.goInto(now));
+      page.post({ type: 'info', text: 'This window stood still for a while, and another one went on with the conversation.' });
     } catch (err) {
       page.post({ type: 'error', text: `Another window went on with this conversation while this one stood still, and it can't be shown here: ${errMessage(err)}.` });
     }
   }
 
-  /** Shows a chat that runs in another window. */
+  /** Shows a chat that runs in another window. This one stays as it is until that lets it in. */
   async follow(there: ElsewhereChat): Promise<void> {
     if (!there.door) throw new Error(`the Antiphon in ${there.app} is older than this one. Update it there, and this chat can be open in both`);
     const line = await knock(there.door).catch((err: Error) => {
-      throw new Error(`${there.app} doesn't answer (${err.message}). Close the chat there, or reload its window`);
+      throw new NotNow(`${there.app} doesn't answer (${err.message}). Close the chat there, or reload its window`, true);
     });
-    if (this.isClosed) return line.end();
+    const following = new Following(there, line, app().app.name);
+    await following.accepted;
+    if (this.isClosed) return following.leave();
     this.end();
     this.page.post({ type: 'clear' });
-    const following = new Following(there, line, app().app.name, {
+    this.following = following;
+    this.showShared();
+    following.begin({
       page: this.page,
       review: this.host.review,
       changed: () => {
@@ -580,69 +588,63 @@ export class Chat implements Watched {
       },
       asks: () => void askThere(this),
       ended: () => void this.goOn(following),
-      refused: (why) => {
-        if (this.following !== following) return;
-        this.following = undefined;
-        this.showShared();
-        this.page.post({ type: 'error', text: `This chat can't be shown here: ${why}.` });
-      },
     });
-    this.following = following;
-    this.showShared();
+  }
+
+  /** Opens the conversation that the page shows already. */
+  private goInto({ session, cwd, agent }: ChatNow, meta?: SessionMeta): Promise<void> {
+    return this.page.whileOpening(async () => {
+      if (Object.hasOwn(agents, agent) && this.conversation.agent.id !== agent) this.useAgent(agent as AgentId, false);
+      if (session) await this.conversation.attachSession(session, cwd);
+      // As it was, above all what the agent may do without asking.
+      if (meta) this.conversation.useSettings(meta);
+    });
   }
 
   /** The window that ran the chat is gone, or closed it. This one goes on, or whichever other one is faster. */
   private async goOn(was: Following): Promise<void> {
     const { page, host } = this;
-    const { target } = was;
-    const isMine = () => this.following === was && !this.isClosed;
+    if (this.isClosed || this.following !== was) return;
+    const { target, works, meta, files } = was;
+    const { session, team } = was.now;
+    const { title } = page;
     page.post({ type: 'ask' });
     page.post({ type: 'state', state: 'off', muted: false, active: false, replyMode: 'text' });
-    const { session, cwd, agent, team } = was.now;
-    const began = Date.now();
-    while (session && !host.take(session)) {
-      const other = host.elsewhere(session);
-      // The same window still has it for a moment, while it closes.
-      const isOther = other?.door && (other.window !== target.window || Date.now() - began > SAME_MS);
-      if (isOther && (await this.follow(other).then(() => true, () => false))) return; // prettier-ignore
-      if (Date.now() - began > TAKE_OVER_MS) {
-        if (!isMine()) return;
-        this.stopFollowing();
-        return page.post({ type: 'error', text: `${target.app} still has this conversation open, but doesn't answer. Close it there, and open it again from your conversations.` });
-      }
-      await new Promise((r) => setTimeout(r, 200));
-      if (!isMine()) return;
+    this.following = undefined;
+    const here = () => this.goInto(was.now, meta);
+    try {
+      await (session ? this.open(session, here) : here());
+    } catch (err) {
+      this.showShared();
+      page.post({ type: 'error', text: `The chat was closed in ${target.app}, and can't go on here: ${errMessage(err)}. Open it again from your conversations.` });
+      return this.giveBack(was.unsent);
     }
-    if (!isMine()) return session ? host.free(session) : undefined;
-    this.stopFollowing();
-    const { title } = page;
-    await page.whileOpening(async () => {
-      if (Object.hasOwn(agents, agent) && this.conversation.agent.id !== agent) this.useAgent(agent as AgentId, false);
-      if (session) await this.conversation.attachSession(session, cwd);
-    });
+    // Another window was faster, and this one shows it from there.
+    if (this.following) return this.giveBack(was.unsent);
+    if (this.isClosed) return;
+    this.showShared();
     if (team) this.teams.choose(team);
     if (title) page.setTitle(title);
     this.titled = !!session;
     this.keep();
     host.opened(this);
     this.showTeams();
-    const name = this.agent.name;
-    if (was.works)
-      page.post({
-        type: 'info',
-        text: `The chat was closed in ${target.app} while ${name} worked, so that stopped. Write “go on” and it goes on here. If it doesn't know your last message, send that again.`,
-      });
-    else page.post({ type: 'info', text: `The chat was closed in ${target.app}. It goes on here.` });
-    // Never sent by itself: nobody knows whether it arrived just before the end.
-    const [text] = was.unsent;
-    if (text === undefined) return;
-    page.post({ type: 'info', text: 'Your last message may not have arrived. It is in the box again.' });
-    page.postTo(undefined, { type: 'setInput', text });
+    page.post({ type: 'changes', count: 0 });
+    page.post({ type: 'attachments', items: [] });
+    const { name } = this.agent;
+    const goes = works ? `while ${name} worked, so that stopped. Write “go on” and it goes on here. If it doesn't know your last message, send that again.` : 'It goes on here.';
+    page.post({ type: 'info', text: `The chat was closed in ${target.app}${works ? ' ' : '. '}${goes}` });
+    if (files) page.post({ type: 'info', text: 'The files that you had added for your next message are gone. Add them again.' });
+    this.giveBack(was.unsent);
   }
 
-  private stopFollowing(): void {
-    this.following = undefined;
-    this.showShared();
+  /** What the user wrote and nobody took. It is never sent by itself: nobody knows whether it arrived just before the end. */
+  private giveBack(texts: string[]): void {
+    if (!texts.length) return;
+    const text = texts.length > 1 ? `Your last ${texts.length} messages may not have arrived. They are in the box again.` : 'Your last message may not have arrived. It is in the box again.';
+    // Only for whoever wrote it.
+    this.page.postTo(undefined, { type: 'info', text });
+    this.page.postTo(undefined, { type: 'setInput', text: texts.join('\n\n'), adds: true });
   }
 
   /** What the user does on the page of a chat that runs in another window. */
@@ -670,9 +672,11 @@ export class Chat implements Watched {
 
   /** What the user does on the page, here or at another window. */
   receive(cmd: PanelCommand, from?: Watcher): void {
+    // It would go to another conversation, or to none.
+    if (this.opening && !ANYTIME.has(cmd.type)) return void this.opening.then(() => !this.isClosed && this.receive(cmd, from));
     this.asker = from;
-    // A message goes to the agent, and what that asks later is for all windows.
-    if (cmd.type === 'send') this.run(cmd);
+    // What the agent does after a message or an answer is for all windows, also what it asks next.
+    if (cmd.type === 'send' || cmd.type === 'answerPermission' || cmd.type === 'answerQuestion') this.run(cmd);
     else this.atAsker(() => this.run(cmd));
   }
 
@@ -716,7 +720,7 @@ export class Chat implements Watched {
       case 'team':
         return this.chooseTeam(cmd.file);
       case 'agent':
-        if (cmd.value in agents) this.useAgent(cmd.value as AgentId);
+        if (Object.hasOwn(agents, cmd.value)) this.useAgent(cmd.value as AgentId);
         return;
       case 'mic':
         return this.attempt("Couldn't use the microphone", this.microphone());

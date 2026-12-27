@@ -201,12 +201,12 @@ test('engine: the chats from before the restart are back, with their titles, and
   await until(() => e.text(id).includes('load'), 'the conversation is loaded');
   // Each has the singer from before. The chat that is always there isn't on Home.
   e.say('hub', { type: 'ready' });
-  const singers = (all: { title: string; singer: number }[]) => all.map((c) => `${c.title.startsWith('[') ? 'cart' : c.title} ${c.singer}`).sort();
+  const singers = (all: { title: string; singer: number }[]) => all.map((c) => `${c.title} ${c.singer}`).sort();
   assert.deepEqual(
     [singers(e.chats()), singers(await e.home())],
     [
-      ['cart 5', 'x 4'],
-      ['cart 5', 'x 4'],
+      ['Fix the cart 5', 'x 4'],
+      ['Fix the cart 5', 'x 4'],
     ],
   );
   assert.deepEqual(

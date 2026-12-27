@@ -406,7 +406,9 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
   private handle(msg: SDKMessage): void {
     if ('session_id' in msg && msg.session_id) {
       if (this.opts.helper && this.sessionId !== msg.session_id) rememberHelper(msg.session_id);
+      const isOther = this.sessionId !== msg.session_id;
       this.sessionId = msg.session_id;
+      if (isOther) this.emit('named');
     }
     this.taskList.handle(msg);
     switch (msg.type) {

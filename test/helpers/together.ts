@@ -69,5 +69,52 @@ export async function twoPrograms(t: TestContext) {
   const page = w.pages.at(-1)!;
   const here = page.look();
   await until(() => textOf(here.got).includes('From there'), 'what was said');
-  return { ...w, window, there, page, here };
+  /** One more window of this program. */
+  const open = (name: string) => {
+    const list: ElsewhereChat[] = [];
+    const more = w.start(name, name, list);
+    t.after(async () => {
+      await more.leave();
+      more.dispose();
+    });
+    return { window: more, others: list, pages: () => w.pages.at(-1)! };
+  };
+  return { ...w, window, there, page, here, open, others };
+}
+
+/** The agent takes so long to start and to stop, in seconds. Gives back its programs that are there now. */
+export function slowAgent(dir: string, o: { start?: number; stop?: number }): () => string[] {
+  const run = path.join(dir, 'running');
+  fs.mkdirSync(run, { recursive: true });
+  const agent = `"${process.execPath}" "${path.resolve('test/helpers/fakeAgent.mjs')}" "$@"`;
+  const script = ['#!/bin/sh', `case "$*" in *--version*) exec ${agent};; esac`, `touch "${run}/$$"`, `sleep ${o.start ?? 0}`, agent, `sleep ${o.stop ?? 0}`, `rm "${run}/$$"`];
+  fs.writeFileSync(path.join(dir, 'copilot'), `${script.join('\n')}\n`, { mode: 0o755 });
+  return () => fs.readdirSync(run);
+}
+
+/** A window with a chat in which something was said, and another one. */
+export async function slowTwo(t: TestContext, o: { start?: number; stop?: number }) {
+  const w = startWindow(t);
+  const running = slowAgent(w.dir, o);
+  const others: ElsewhereChat[] = [];
+  const two = w.start('two', 'Other App', others);
+  t.after(async () => {
+    await two.leave();
+    two.dispose();
+  });
+  w.window.commands.newChat();
+  const page = w.pages.at(-1)!;
+  const chat = w.window.chats.all.at(-1)!;
+  const here = page.look();
+  here.say({ type: 'send', text: 'Hello' });
+  await until(() => here.of('assistantEnd').length, 'the answer');
+  await until(() => others[0]?.session, 'the other window lists it');
+  /** The other window opens it as a tab that was open there before a restart. */
+  const openThere = async (session: string) => {
+    two.commands.newChat();
+    const it = two.chats.all.at(-1)!;
+    await it.restore({ agent: 'copilot', session, cwd: w.project, title: 'Hello' });
+    return it;
+  };
+  return { ...w, running, two, others, page, chat, here, session: others[0].session!, openThere };
 }

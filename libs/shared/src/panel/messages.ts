@@ -40,7 +40,7 @@ export type PanelEvent =
   | { type: 'user'; text: string; id: string }
   | { type: 'sent'; id: string }
   | { type: 'clear' }
-  | { type: 'setInput'; text: string }
+  | { type: 'setInput'; text: string; /** After what is in the box already. */ adds?: true }
   | { type: 'history'; role: 'user' | 'assistant'; text: string; id: string }
   | { type: 'assistantText'; text: string }
   | { type: 'assistantEnd'; error?: string }

@@ -61,6 +61,7 @@ import type { Memory, WindowApp } from './app';
 import { makeProject, PROJECTS_FOLDER, projectsFolder } from '../projects';
 import { sharedDir } from '../live/files';
 import type { ElsewhereChat } from '../together/following';
+import { Keeper } from '../together/keeper';
 import { Together } from '../together/together';
 import { Here } from '../live/here';
 import { BotOwners } from '../live/lease';
@@ -214,9 +215,6 @@ export function openWindow(app: WindowApp): AntiphonWindow {
       },
       openHub,
       openSettings: () => app.openSettings(),
-      take: (session) => together.take(session),
-      // Another chat of this window can have opened it meanwhile.
-      free: (session) => void (all.all.some((c) => c.holds(session)) || together.holds.free(session)),
       elsewhere: (session) => together.elsewhere(session),
       openInClaudeCode: app.openInClaudeCode && ((session) => app.openInClaudeCode!(session)),
     },
@@ -231,11 +229,15 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     registry: () => here?.registry,
     letWatch: (which, line, by) => {
       const chat = 'id' in which ? all.all.find((c) => !c.follows && here?.desk.idOf(c) === which.id) : all.withSession(which.session);
-      return chat ? chat.letWatch(line, by) : 'it was just closed';
+      if (chat) return chat.letWatch(line, by);
+      const isWork = 'session' in which && keeper.isUsed(which.session) && !leaving;
+      return isWork ? { why: 'a workflow works on it there. See it on the Runs page' } : { why: 'it was just closed', soon: true };
     },
-    shown: () => all.all.flatMap((c) => c.follows ?? []),
+    shown: () => all.all.flatMap((c) => (c.follows ? [{ ...c.follows, session: c.session }] : [])),
     problem: (text) => log.appendLine(text),
   });
+  const keeper = new Keeper(together);
+  let leaving = false;
   /** The other windows hear at once when a chat works or waits, but not of each of many changes. */
   let beating: NodeJS.Timeout | undefined;
   function beatSoon(): void {
@@ -254,7 +256,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   };
   let toldRuns = '[]';
   const checking = setInterval(() => {
-    for (const c of all.all) void c.checkHold((session) => together.keeps(session));
+    keeper.check();
     const runs = JSON.stringify(together.runs());
     if (runs !== toldRuns) hub.changed('runs');
     toldRuns = runs;
@@ -931,6 +933,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     // Without an open folder there is no project, so no board either.
     c.boardFolder = () => host().folder();
     askOutside.follow(c);
+    c.keeper = keeper;
     return c;
   }
 
@@ -1005,7 +1008,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     if (!changed('antiphon.configDir') && !followsPanel) return;
     const dir = voiceConfigDir(readConfig().configDir);
     for (const chat of all.all) {
-      if (chat.agent.id !== 'claude') continue;
+      if (chat.follows || chat.agent.id !== 'claude') continue;
       chat.opened?.accountChanged('claude');
       chat.page.post({ type: 'info', text: `Now using the Claude account in ${tilde(dir)}. Click the microphone to talk.` });
     }
@@ -1026,6 +1029,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   };
   /** The runs are read before the chats stop them. */
   const leave = async () => {
+    leaving = true;
     const notifier = closing;
     closing = undefined;
     here?.leave();
@@ -1036,8 +1040,9 @@ export function openWindow(app: WindowApp): AntiphonWindow {
         removeImages();
       }
     });
+    background?.dispose();
     // Another window can go on with a conversation once its agent has stopped here.
-    await Promise.race([all.stopped(), new Promise((r) => setTimeout(r, STOP_MS).unref())]);
+    await keeper.allFree(STOP_MS);
   };
   return { chats: all, follow, hub, commands, settingsChanged, dispose, leave };
 }
