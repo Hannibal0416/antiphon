@@ -10,7 +10,8 @@ export interface Process {
   line: string;
 }
 
-const LINE = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+\s+\S+\s+\S+\s+\S+\s+\d{4})\s(.*)$/;
+/** macOS pads the start with spaces, which don't belong to the line after it. */
+const LINE = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+\s+\S+\s+\S+\s+\S+\s+\d{4})\s+(.*)$/;
 
 /** All that run now, the oldest first. */
 export async function processes(): Promise<Process[]> {
