@@ -26,7 +26,7 @@ import { HELPER_TOOLS, helperServer, othersPrompt } from './helperServer';
 import { rememberHelper } from '../common/helperSessions';
 import { BOARD_TOOLS, boardServer } from './boardServer';
 import { suggestWorkflows } from '../../workflows/helper';
-import { KIND_OF_ERROR } from './failures';
+import { KIND_OF_ERROR, limitFailure, Limits } from './failures';
 import { installedClaude } from './program';
 import { loadSdk } from './sdk';
 import { VOICE_PROMPT } from './prompts';
@@ -74,8 +74,6 @@ const NOT_SIGNED_IN = 'you are not signed in to Claude, or the sign-in or API ke
 
 /** A subagent that waits this long before it tries again waits for a usage limit to reset. Shorter waits are no news. */
 const LONG_WAIT_MS = 5 * 60_000;
-/** A limit that was reported this long ago is no longer the reason why a subagent stops now. */
-const JUST_NOW_MS = 10 * 60_000;
 
 /**
  * A workflow's limit, for this one session only. It goes on the command line, so no settings file of the user's changes,
@@ -123,14 +121,15 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
   private apiError: SDKAssistantMessageError | undefined;
   /** The last usage report. Only a rejected one, with a reset time still ahead, gives a time. */
   private rateLimit: SDKRateLimitInfo | undefined;
-  /** The last rejected one. Another request may go through right after it, so that a subagent's failure can come later than the next report. */
-  private rejected: { info: SDKRateLimitInfo; at: number } | undefined;
+  private readonly limits = new Limits();
+  /** Until when subagents wait, by agent and attempt: a wait is reported again and again while it goes on, and told once. */
+  private readonly waits = new Map<string, number>();
   /** Tool calls of the main agent, which have a place in the transcript. */
   private readonly shownTools = new Set<string>();
   private readonly steering: { text: string; delivered: () => void }[] = [];
   private readonly taskList = new TaskList(
     (tasks) => this.emit('tasks', tasks),
-    () => limitFailure(this.rejected && Date.now() - this.rejected.at < JUST_NOW_MS ? this.rejected.info : undefined),
+    (model) => this.limits.failure(model),
   );
   private readonly commands = new RunningCommands(
     (taskId) => this.commandOutput(taskId),
@@ -483,19 +482,25 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
         if (msg.subtype === 'success' && msg.modelUsage) this.emit('usage', usageOf(msg.modelUsage));
         this.authFailed = false;
         this.apiError = undefined;
+        // What is known of the agents counts for how the work of this turn is seen.
+        this.taskList.flush();
         this.emit('turnEnd', end);
         return;
       }
       case 'rate_limit_event': {
         this.rateLimit = msg.rate_limit_info;
-        if (msg.rate_limit_info.status === 'rejected') this.rejected = { info: msg.rate_limit_info, at: Date.now() };
+        this.limits.reported(msg.rate_limit_info);
         return;
       }
       case 'tool_progress': {
         // A subagent that the lead waits for tries again. The lead has nothing else to do, so the turn waits too.
         const { subagent_retry: retry } = msg;
         if (retry?.error_category !== 'rate_limit' || retry.retry_delay_ms < LONG_WAIT_MS) return;
-        this.emit('limitWait', limitFailure(this.rejected?.info).resetsAt ?? Date.now() + retry.retry_delay_ms);
+        const wait = `${retry.agent_id ?? msg.parent_tool_use_id} ${retry.attempt}`;
+        if (Date.now() < (this.waits.get(wait) ?? 0)) return;
+        const until = Date.now() + retry.retry_delay_ms;
+        this.waits.set(wait, until);
+        this.emit('limitWait', this.limits.failure().resetsAt ?? until);
         return;
       }
       case 'system': {
@@ -669,12 +674,6 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
       ...(answer === 'always' && always && { updatedPermissions: options.suggestions }),
     };
   };
-}
-
-/** Only a Claude plan says when a limit resets, and only a reset time still ahead counts. */
-function limitFailure(info: SDKRateLimitInfo | undefined): Failure {
-  const resetsAt = info?.status === 'rejected' && info.resetsAt ? info.resetsAt * 1000 : 0;
-  return resetsAt > Date.now() ? { kind: 'limit', resetsAt } : { kind: 'limit' };
 }
 
 /**

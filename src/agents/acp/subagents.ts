@@ -108,7 +108,7 @@ export class Subagents {
     if (state === 'idle') {
       const status = !stopReason || stopReason === 'end_turn' ? 'completed' : stopReason === 'cancelled' ? 'stopped' : 'failed';
       const runs = task.status === 'running';
-      this.end(task, status, [this.work.get(u.sessionId)?.text, problem].filter(Boolean).join('\n\n'));
+      this.end(task, status, [this.work.get(u.sessionId)?.text, problem].filter(Boolean).join('\n\n'), problem);
       // The protocol has no place for the reason, so most say none. That it failed must not be lost with it.
       if (runs && status === 'failed' && /^(?:error|failed)$/.test(stopReason!)) task.failure ??= { kind: 'other' };
     }
@@ -149,7 +149,8 @@ export class Subagents {
         if (this.rules.relay) task.writes = 'lead';
       } else {
         this.checkLink(task, result);
-        this.end(task, failed ? 'failed' : 'completed', result);
+        // The result of a call that failed is the program's error, unless it is what the subagent wrote.
+        this.end(task, failed ? 'failed' : 'completed', result, result.trim() === this.work.get(task.agent ?? '')?.text.trim() ? undefined : result);
       }
       return this.changed();
     }
@@ -252,13 +253,14 @@ export class Subagents {
     return w;
   }
 
-  private end(t: Task, status: TaskInfo['status'], report?: string): void {
+  /** `error`: what the program says about a failure. What the subagent itself wrote may name limits that it only read about. */
+  private end(t: Task, status: TaskInfo['status'], report?: string, error?: string): void {
     if (t.status !== 'running') return;
     t.status = status;
     t.endedAt = Date.now();
     if (t.notes) t.notes = missed(t.notes);
     if (report) t.report = cut(report, 20_000);
-    const kind = status === 'failed' && report ? kindIn(report) : undefined;
+    const kind = status === 'failed' && error ? kindIn(error) : undefined;
     if (kind) t.failure = { kind };
   }
 

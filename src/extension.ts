@@ -50,7 +50,7 @@ import type { VoiceState } from './types';
 import type { Run, Where } from './runs/api';
 import { AskOutside, isAboutRun, isRunAnswer } from './runs/askOutside';
 import { FailureNotices } from './runs/failureNotice';
-import { lostAgents, lostText } from './runs/lost';
+import { newsOf } from './runs/lost';
 import { matchModel } from './runs/models';
 import { modelsOf } from './accounts/models';
 import { runsHandlers } from './runs/handlers';
@@ -406,11 +406,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
           return c;
         },
         news: async (run) => {
-          const lost = run.state === 'done' ? lostAgents(run) : [];
-          const what =
-            run.state === 'done' ? `is done${lost.length ? `, but ${lostText(lost)}` : ''}` : run.state === 'failed' ? `failed${run.problem ? `: ${run.problem}` : ''}` : 'is waiting for you';
           const open = 'Open Runs';
-          if ((await vscode.window.showInformationMessage(`${run.workflow} ${what}: ${run.title}`, open)) === open) hub.open('runs');
+          if ((await vscode.window.showInformationMessage(`${run.workflow} ${newsOf(run)}: ${run.title}`, open)) === open) hub.open('runs');
         },
       })
     : undefined;
@@ -570,6 +567,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
       },
       otherAgents: (run) => signedIn.ids.filter((id) => id !== run.agent),
       tell: (text) => void vscode.window.showInformationMessage(text),
+      // A run that a message in its workflow's channel started is answered there.
+      answered: (run) => !!inbox?.channelOf(run.request),
       alert: async (text) => {
         const open = 'Open Runs';
         if ((await vscode.window.showWarningMessage(text, open)) === open) hub.open('runs');

@@ -80,7 +80,7 @@ export function runModel(r: ListedRun, words: Words): StepsModel {
           else agents.push({ key: `${i}.${n}`, name: shortName(name), about: 'Not started', state: 'next' });
         });
       }
-      const about = empty ? 'No result' : over ? 'Done' : i === r.at ? words.now : s.agents.length ? 'Next' : 'Next, by you';
+      const about = empty ? 'No result' : over ? (lost.some((a) => a.step === i) ? 'Part of it is missing' : 'Done') : i === r.at ? words.now : s.agents.length ? 'Next' : 'Next, by you';
       return { node: { key: `step.${i}`, name: `${i + 1}. ${s.title}`, about, state }, agents };
     }),
   };

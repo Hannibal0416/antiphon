@@ -3,7 +3,7 @@ import type { Failure } from '../../runs/api';
 import type { TaskInfo } from '../../types';
 import { isOnlyNotice, missed } from '../common/notes';
 import { summarizeTool } from '../common/toolText';
-import { errorIn, KIND_OF_ERROR } from './failures';
+import { errorIn, KIND_OF_ERROR, modelIn } from './failures';
 
 const MAX_TASKS = 60;
 const MAX_STEPS = 100;
@@ -15,6 +15,8 @@ interface Task extends TaskInfo {
   listed: boolean;
   /** The API error of its last message. It can still go on after one, so it only counts when it fails. */
   apiError?: SDKAssistantMessageError;
+  /** The model that wrote its last message. */
+  wroteWith?: string;
 }
 
 /** Keeps track of subagents and background tasks, for the agent map. */
@@ -26,8 +28,8 @@ export class TaskList {
 
   constructor(
     private readonly report: (tasks: TaskInfo[]) => void,
-    /** A usage limit, with its reset time if that is known. */
-    private readonly limit: () => Failure = () => ({ kind: 'limit' }),
+    /** A usage limit, with its reset time if that is known. `model`: the one that the subagent works with, if that is known. */
+    private readonly limit: (model?: string) => Failure = () => ({ kind: 'limit' }),
   ) {}
 
   handle(msg: SDKMessage): void {
@@ -127,7 +129,10 @@ export class TaskList {
 
   private toolsUsed(msg: Extract<SDKMessage, { type: 'assistant' }>): void {
     const agent = msg.parent_tool_use_id && [...this.tasks.values()].find((t) => t.toolId === msg.parent_tool_use_id);
-    if (agent) agent.apiError = msg.error;
+    if (agent) {
+      agent.apiError = msg.error;
+      if (msg.message.model?.startsWith('claude')) agent.wroteWith = msg.message.model;
+    }
     for (const block of msg.message.content) {
       if (block.type !== 'tool_use') continue;
       const summary = summarizeTool(block.name, block.input as Record<string, unknown>);
@@ -147,7 +152,7 @@ export class TaskList {
   /** `why`: what Claude Code says about a failure. */
   private end(t: Task, status: TaskInfo['status'], why?: string): void {
     // The news about its end comes twice, and an older version gives the reason only the second time.
-    if (t.kind === 'agent' && status === 'failed' && (t.status === 'running' || t.status === 'failed')) t.failure ??= this.failureOf(t.apiError ?? errorIn(why));
+    if (t.kind === 'agent' && status === 'failed' && (t.status === 'running' || t.status === 'failed')) t.failure ??= this.failureOf(t.apiError ?? errorIn(why), modelIn(why) ?? t.wroteWith);
     if (t.status !== 'running') return;
     t.status = status;
     t.endedAt = Date.now();
@@ -158,9 +163,9 @@ export class TaskList {
   }
 
   /** Undefined for anything that isn't about the account or the service, such as too many turns. */
-  private failureOf(error: SDKAssistantMessageError | undefined): Failure | undefined {
+  private failureOf(error: SDKAssistantMessageError | undefined, model: string | undefined): Failure | undefined {
     const kind = error && KIND_OF_ERROR[error];
-    return kind === 'limit' ? this.limit() : kind && { kind };
+    return kind === 'limit' ? this.limit(model) : kind && { kind };
   }
 
   private dropOldest(): void {
@@ -175,9 +180,14 @@ export class TaskList {
     this.timer ??= setTimeout(() => this.send(), 300);
   }
 
+  /** Says at once what would be said in a moment. */
+  flush(): void {
+    if (this.timer) this.send();
+  }
+
   private send(): void {
     clearTimeout(this.timer);
     this.timer = undefined;
-    this.report([...this.tasks.values()].filter((t) => t.listed).map(({ runId: _run, listed: _listed, apiError: _error, ...info }) => info));
+    this.report([...this.tasks.values()].filter((t) => t.listed).map(({ runId: _run, listed: _listed, apiError: _error, wroteWith: _model, ...info }) => info));
   }
 }

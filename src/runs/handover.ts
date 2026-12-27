@@ -62,7 +62,10 @@ export function handoverNote(run: Run, diff: string): string {
   const why = run.problem ? ` It stopped: ${run.problem}` : run.state === 'suspended' ? ' The user suspended it.' : '';
   const lost = lostAgents(run);
   const steps = run.steps
-    .map((s, i) => `${i + 1}. ${s.title}${i < run.at && hasNoResult(run, i, lost) ? ' (NOT done: its agents were stopped)' : i < run.at ? ' (done)' : i === run.at ? ' (it stopped here)' : ''}`)
+    .map((s, i) => {
+      const past = hasNoResult(run, i, lost) ? 'NOT done: its agents were stopped' : lost.some((a) => a.step === i) ? 'done, but part of it is missing' : 'done';
+      return `${i + 1}. ${s.title}${i < run.at ? ` (${past})` : i === run.at ? ' (it stopped here)' : ''}`;
+    })
     .join('\n');
   const reports = run.agents.filter((a) => a.report).map((a) => `- ${a.name}${a.title ? `, ${a.title}` : ''}: ${a.report!.length > MAX_REPORT ? `${a.report!.slice(0, MAX_REPORT)}…` : a.report}`);
   const files = (run.files ?? []).map((f) => `- ${f.path}${f.made ? ' (new)' : f.gone ? ' (deleted)' : ''}`);

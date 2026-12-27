@@ -64,7 +64,7 @@ export function toolsNote(tools: AgentTool[], ask: string, server: string | unde
         : [
             'Antiphon, which shows this conversation to the user, has tools for you. You call one by writing this block into your reply, as normal text. The user does not see it:',
             `${START_FENCE}\n{"tool": "<name>", "input": {}}\n\`\`\``,
-            'Then end your turn: you get the answer as the next message. Only after `board_start_card` and `board_finish_card` go on right away, because nothing comes back unless something is wrong. The tools, with what goes into `input`:',
+            'Then end your turn: you get the answer as the next message. Only after `board_start_card` and `board_finish_card` go on right away, because nothing comes back unless something is wrong or missing. The tools, with what goes into `input`:',
             shown.map((t) => `- \`${t.name}\`: ${t.description} Input: ${inputOf(t)}`).join('\n'),
           ].join('\n\n'),
     );
@@ -104,7 +104,7 @@ interface CallHost {
   changed(): void;
 }
 
-/** Nothing comes back from these, so that the agent doesn't have to stop for them. */
+/** Nothing comes back from these unless the agent has to know it, so that it doesn't have to stop for them. */
 const SILENT = new Set(['board_start_card', 'board_finish_card']);
 
 /** Calls that an agent writes into its reply, because it can't be given tools. */
@@ -133,7 +133,8 @@ export class TextCalls {
       if (signal.aborted) return '';
       try {
         const text = await this.run(name, input ?? {}, signal);
-        return SILENT.has(name) ? '' : `${name} answers:\n\n${text}`;
+        const isQuiet = SILENT.has(name) && !this.host.tools().some((t) => t.name === name && t.needsReading?.(text));
+        return isQuiet ? '' : `${name} answers:\n\n${text}`;
       } catch (err) {
         return `${name} did not work: ${errMessage(err)}`;
       }

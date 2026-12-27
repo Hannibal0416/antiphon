@@ -93,7 +93,7 @@ export interface Failure {
   kind: 'limit' | 'signIn' | 'billing' | 'server' | 'other';
   /** When the limit resets, in ms; only for 'limit'. */
   resetsAt?: number;
-  /** So many agents of a run failed with it. The lead's own turn went through, but the step they worked on has no result. */
+  /** So many agents of a run failed with it. The lead's own turn went through, but no agent of the step they worked on has finished since. */
   agents?: number;
 }
 
@@ -164,6 +164,10 @@ export interface Run {
   agents: RunAgent[];
   /** Agents of no step, such as those that its agents started: only the ones that failed for a known reason, while nobody made up for them. */
   others?: RunAgent[];
+  /** While it works: it fails at this time (ms), as the agents of its step were stopped, unless its lead goes on by then. */
+  failsAt?: number;
+  /** The lead says that what stopped agents left was done in another way. */
+  nothingMissing?: true;
   started: number;
   updated: number;
   /** When it was done or given up. Missing in runs from before this was noted. */

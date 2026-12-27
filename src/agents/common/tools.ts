@@ -7,6 +7,8 @@ export interface AgentTool<T extends z.ZodObject = z.ZodObject> {
   description: string;
   input: T;
   run(input: z.infer<T>): Promise<string>;
+  /** For one whose answer an agent normally doesn't have to stop for: whether it has to read this one. */
+  needsReading?(answer: string): boolean;
 }
 
 /** In the form of MCP. */

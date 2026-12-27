@@ -12,7 +12,7 @@ import { HELPER_AGENTS } from '../agents/common/abilities';
 import { CONFIRMS, DENIES } from './spokenAnswer';
 import { continueWith } from './models';
 import type { LiveAsk } from '../live/registry';
-import { failureOfLost, lostAgents, lostText, WHY } from './lost';
+import { failureOfLost, hasNoResult, lostAgents, lostText, NOT_DONE_SINCE, WHY } from './lost';
 import { labelOf, shortId } from './status';
 
 const MINUTE_MS = 60_000;
@@ -23,8 +23,12 @@ const RETRY_MS = 30_000;
 const FAST_LOOK_MS = 10 * MINUTE_MS;
 /** After that the replies are read at most this often, so that the messenger is not asked on each tick. */
 const SLOW_LOOK_MS = 29_000;
-/** Agents that are stopped in this time after the first ones are part of the same message. */
+/** While a run goes on, agents that are stopped in this time after the first ones are part of the same message. */
 const HOUR_MS = 60 * MINUTE_MS;
+/** Several agents that wait for the same limit each give a slightly different time. */
+const SAME_WAIT_MS = 5 * MINUTE_MS;
+/** A run that is about to fail has failed at the latest this long after the time it was to. */
+const LATE_MS = 10_000;
 /** An owner file that cannot be read is kept this long, as another window may still be writing it. */
 const WRITING_MS = 10_000;
 
@@ -85,6 +89,10 @@ export interface Notice {
   waited?: number;
   /** When it was last told that agents were stopped while the run went on, and until when that covers more of them. */
   lost?: Partial<Record<Failure['kind'], { at: number; until: number }>>;
+  /** The end of the run (`run.ended`) that was told with work missing. */
+  done?: number;
+  /** What was shown in VS Code last. The post in the channel may still be tried again then, also after a reload. */
+  alerted?: string;
 }
 
 interface Owner {
@@ -112,8 +120,6 @@ export class FailureNotices {
   private readonly reported = new Set<string>();
   /** The questions this window has put to VS Code, by run and failure. A restart asks again, so this is not kept in the notice. */
   private readonly asking = new Set<string>();
-  /** What was shown in VS Code already, while the post in the channel is still tried again. */
-  private readonly alerted = new Set<string>();
   /** Ticks and answers run one after the other, so an answer never acts on a notice that a tick is changing. */
   private chain: Promise<void> = Promise.resolve();
   /** Answers that are not finished. Their notice is held until they are, as another window would take it and act again. */
@@ -137,6 +143,8 @@ export class FailureNotices {
       tell(text: string): void;
       /** News about a run that the user should look at, in VS Code. */
       alert?(text: string): void;
+      /** Whether the result of the run goes to the chat it was started from anyway, with what is missing. */
+      answered?(run: Run): boolean;
       problem(text: string): void;
       now?(): number;
     },
@@ -248,7 +256,7 @@ export class FailureNotices {
     }
     if (notice.asked !== undefined && !notice.over && notice.ended !== undefined) return true;
     if (this.untold(run, notice).length) return true;
-    return run.live === 'here' && run.limitUntil !== undefined && run.limitUntil > this.now() && run.limitUntil > (notice.waited ?? 0);
+    return run.live === 'here' && run.limitUntil !== undefined && run.limitUntil > this.now() && isNewWait(run.limitUntil, notice);
   }
 
   /**
@@ -262,21 +270,22 @@ export class FailureNotices {
     if (seen.ended === ended && seen.told) return this.question(run, failure, ended);
     const freeAt = this.host.isInChat(id) ? 0 : run.background ? MINUTE_MS : 2 * MINUTE_MS;
     if (now - ended < freeAt || !this.take(id)) return;
-    const notice = this.read(id);
-    if (notice.ended === ended && notice.told) return this.question(run, failure, ended);
-    // A wait that was posted before keeps its reset time, whatever failed since.
-    // This message is about its agents too, so they are not told again once the run goes on.
-    const base: Notice = { ...(notice.ended === ended ? notice : { waited: notice.waited }), ...this.toldNow(lostAgents(run), notice) };
-    const place = this.host.place(run.workflow, run.request);
+    if (this.read(id).ended === ended && this.read(id).told) return this.question(run, failure, ended);
     // The chat only has the lead's words, as its turn went through. In the background, every failure is shown anyway.
-    if (failure.agents && !run.background && now - ended < DAY_MS) this.alertOnce(`${id} ${ended}`, `${run.workflow} stopped, as ${failure.agents} of its agents ${WHY[failure.kind]}: ${run.title}`);
+    if (failure.agents && !run.background && now - ended < DAY_MS)
+      this.alertOnce(id, `failed ${ended}`, `${run.workflow} stopped, as ${failure.agents} of its agents ${WHY[failure.kind]}: ${run.title}`);
+    const notice = this.read(id);
+    // A wait that was posted before keeps its reset time, whatever failed since.
+    // This message is about its agents too, so they are not told again once the run goes on. Those that are stopped then are news.
+    const base: Notice = { ...(notice.ended === ended ? notice : { waited: notice.waited, alerted: notice.alerted }), ...this.toldNow(lostAgents(run), notice, 0) };
+    const place = this.host.place(run.workflow, run.request);
     // Nothing is posted here, so the question can go on at once.
     if (!place || now - ended >= DAY_MS) {
       this.write(id, { ...base, ended, told: true });
       return this.question(run, failure, ended);
     }
     if (now - ended < MINUTE_MS || (this.retryAt.get(id) ?? 0) > now) return;
-    const sent = await this.send(run, place, failureText(run, failure, this.other(run)));
+    const sent = await this.send(run, place, failureText(run, failure, now, this.other(run)));
     if (sent) this.write(id, { ...base, ended, place, told: true, thread: sent.ts });
   }
 
@@ -479,12 +488,20 @@ export class FailureNotices {
   }
 
   /**
-   * The agents that were stopped while the run goes on, or was called done without them, and that the user hasn't heard
-   * about. One message is for all that a limit stops at about the same time: until it resets, or else for an hour.
+   * The agents that were stopped while the run goes on, and that the user hasn't heard about: one message is for all
+   * within an hour. And all whose work is missing in a run that is done, once more, as it won't be done any more.
    */
   private untold(run: ListedRun, notice: Notice): RunAgent[] {
-    if (this.now() - run.updated > DAY_MS || run.live === 'elsewhere' || !(run.state === 'done' || (run.live === 'here' && (run.state === 'working' || run.state === 'waiting')))) return [];
     const now = this.now();
+    if (run.live === 'elsewhere') return [];
+    if (run.state === 'done') {
+      const { ended } = run;
+      // The lead may still say that nothing is missing.
+      return ended === undefined || ended === notice.done || now - ended < MINUTE_MS || now - ended >= DAY_MS ? [] : lostAgents(run);
+    }
+    if (run.live !== 'here' || !(run.state === 'working' || run.state === 'waiting') || now - run.updated >= DAY_MS) return [];
+    // It may fail in a moment, and then that is the news.
+    if (run.failsAt !== undefined && now < run.failsAt + LATE_MS) return [];
     const list = lostAgents(run).filter((a) => {
       const told = notice.lost?.[a.failure!.kind];
       return a.ended !== undefined && now - a.ended < DAY_MS && !(told && a.ended <= Math.max(told.at, told.until));
@@ -493,10 +510,11 @@ export class FailureNotices {
     return list.some((a) => now - a.ended! >= MINUTE_MS) ? list : [];
   }
 
-  private toldNow(lost: RunAgent[], notice: Notice): Pick<Notice, 'lost'> {
+  /** `covers`: more agents that are stopped within this time are no news. */
+  private toldNow(lost: RunAgent[], notice: Notice, covers: number): Pick<Notice, 'lost'> {
     const at = this.now();
     const told = { ...notice.lost };
-    for (const { failure } of lost) told[failure!.kind] = { at, until: Math.max(failure!.resetsAt ?? at + HOUR_MS, told[failure!.kind]?.until ?? 0) };
+    for (const { failure } of lost) told[failure!.kind] = { at, until: at + covers };
     return Object.keys(told).length ? { lost: told } : {};
   }
 
@@ -505,25 +523,29 @@ export class FailureNotices {
     const { id } = listed;
     if (!this.untold(listed, this.read(id)).length || !this.take(id)) return;
     const run = this.fresh(id, () => true);
-    const notice = this.read(id);
-    const lost = run ? this.untold(run, notice) : [];
+    const lost = run ? this.untold(run, this.read(id)) : [];
     if (!run || !lost.length) return;
-    this.alertOnce(
-      [id, ...new Set(lost.map((a) => a.failure!.kind)), Math.max(...lost.map((a) => a.ended!))].join(' '),
-      `${run.workflow}: ${lostText(lost)}. ${run.state === 'done' ? 'The run is called done without their work' : 'The run goes on without them'}: ${run.title}`,
-    );
-    const place = this.host.place(run.workflow, run.request);
+    const isDone = run.state === 'done';
+    // In the background, the end of a run is shown anyway, with what is missing.
+    if (!isDone || !run.background)
+      this.alertOnce(
+        id,
+        isDone ? `done ${run.ended}` : ['lost', ...new Set(lost.map((a) => a.failure!.kind)), Math.max(...lost.map((a) => a.ended!))].join(' '),
+        `${run.workflow}: ${lostText(lost)}. ${isDone ? 'The run is marked as done without their work' : 'The run goes on without them'}: ${run.title}`,
+      );
+    const place = isDone && this.host.answered?.(run) ? undefined : this.host.place(run.workflow, run.request);
     if (place) {
-      if ((this.retryAt.get(id) ?? 0) > this.now() || !(await this.send(run, place, lostNews(run, lost)))) return;
+      if ((this.retryAt.get(id) ?? 0) > this.now() || !(await this.send(run, place, lostNews(run, lost, this.now())))) return;
     }
     // Read again, as the post took a while.
     const current = this.read(id);
-    this.write(id, { ...current, ...this.toldNow(lost, current) });
+    this.write(id, { ...current, ...(isDone && { done: run.ended }), ...this.toldNow(lost, current, HOUR_MS) });
   }
 
-  private alertOnce(key: string, text: string): void {
-    if (this.alerted.has(key)) return;
-    this.alerted.add(key);
+  private alertOnce(id: string, key: string, text: string): void {
+    const notice = this.read(id);
+    if (notice.alerted === key) return;
+    this.write(id, { ...notice, alerted: key });
     this.host.alert?.(text);
   }
 
@@ -531,12 +553,12 @@ export class FailureNotices {
   private async waiting(run: ListedRun, until: number): Promise<void> {
     const { id } = run;
     const now = this.now();
-    if (until <= now || until <= (this.read(id).waited ?? 0) || (this.retryAt.get(id) ?? 0) > now) return;
+    if (until <= now || !isNewWait(until, this.read(id)) || (this.retryAt.get(id) ?? 0) > now) return;
     const place = this.host.place(run.workflow, run.request);
     if (!place || !this.take(id)) return;
     if (!this.fresh(id, (r) => r.live === 'here' && r.limitUntil === until)) return;
     const notice = this.read(id);
-    if (until <= (notice.waited ?? 0)) return;
+    if (!isNewWait(until, notice)) return;
     if (await this.send(run, place, waitText(run, until))) this.write(id, { ...notice, waited: until });
   }
 
@@ -707,6 +729,8 @@ function samePlace(a: AskPlace, b: AskPlace): boolean {
   return a.on === b.on && a.channel === b.channel && a.person === b.person;
 }
 
+const isNewWait = (until: number, notice: Notice): boolean => until > (notice.waited ?? 0) + (notice.waited ? SAME_WAIT_MS : 0);
+
 function titleOf(run: Run): string {
   return `${run.workflow}${run.title ? `: ${run.title}` : ''}`;
 }
@@ -721,37 +745,41 @@ function when(ms: number): string {
 /** What a failed run says. If its agents were stopped, it says so, as the lead itself had no error. */
 function reasonOf(run: Run, failure: Failure): string {
   if (!failure.agents) return REASONS[failure.kind];
-  return `It failed: ${ofIts(failure.agents)} ${WHY[failure.kind]}, and the step they worked on has no result.`;
+  return `It failed: ${ofIts(failure.agents)} ${WHY[failure.kind]}, and ${hasNoResult(run, run.at) ? 'the step they worked on has no result' : 'part of the step they worked on is missing'}.`;
 }
 
 const ofIts = (n: number) => `${n} of its agents`;
 const MAX_NAMED = 3;
 const MAX_NAME = 60;
 
-function lostNews(run: ListedRun, lost: RunAgent[]): string {
+function lostNews(run: ListedRun, lost: RunAgent[], now: number): string {
   const names = lost.slice(0, MAX_NAMED).map((a) => `“${a.title.length > MAX_NAME ? `${a.title.slice(0, MAX_NAME)}…` : a.title}”`);
   const more = lost.length - names.length;
   const { resetsAt } = failureOfLost(lost);
+  const resets = resetsAt && resetsAt > now ? `The limit resets on ${when(resetsAt)}. ` : '';
   const goes =
     run.state === 'done'
-      ? 'The lead says that the run is done, so check what they were to do before you rely on it.'
+      ? 'The run is marked as done, so check what they were to do before you rely on it.'
       : `The run ${run.state === 'waiting' ? 'waits for you now' : 'goes on'}. If it has to stop because of this, I tell you here how to continue it.`;
-  return `${labelOf(run.workflow, run)}\n\n${lostText(lost, ofIts)}, and nobody has done their work since: ${names.join(', ')}${more ? ` and ${more} more` : ''}.\n\n${resetsAt ? `The limit resets on ${when(resetsAt)}. ` : ''}${goes}`;
+  return `${labelOf(run.workflow, run)}\n\n${lostText(lost, ofIts)}, and ${NOT_DONE_SINCE}: ${names.join(', ')}${more ? ` and ${more} more` : ''}.\n\n${resets}${goes}`;
 }
 
 /** Only agents of another program were stopped, so another model of the lead changes nothing for them. */
-const byOthers = (run: Run, failure: Failure): boolean =>
-  !!failure.agents &&
-  lostAgents(run)
-    .filter((a) => a.step === run.at)
-    .every((a) => a.by && a.by !== HELPER_AGENTS[run.agent]);
+function byOthers(run: Run, failure: Failure): boolean {
+  const here = failure.agents ? lostAgents(run).filter((a) => a.step === run.at) : [];
+  return here.length > 0 && here.every((a) => a.by && a.by !== HELPER_AGENTS[run.agent]);
+}
 
-function failureText(run: Run, failure: Failure, other?: string): string {
-  const ending =
-    failure.kind === 'limit' && failure.resetsAt ? `It resets on ${when(failure.resetsAt)}. I will ask you then whether to continue.` : 'Open Runs in VS Code to read more and to resume it.';
+function failureText(run: Run, failure: Failure, now: number, other?: string): string {
+  const resetsAt = failure.kind === 'limit' ? failure.resetsAt : undefined;
+  const ending = !resetsAt
+    ? 'Open Runs in VS Code to read more and to resume it.'
+    : resetsAt > now
+      ? `It resets on ${when(resetsAt)}. I will ask you then whether to continue.`
+      : 'It should have reset by now, so I will ask you whether to continue.';
   // Most limits are of one model, so another one of the same agent can go on with the same conversation at once.
-  const now = failure.kind === 'limit' && !byOthers(run, failure) ? `\n\n${withAnother(run, other)}` : '';
-  return `${labelOf(run.workflow, run)}\n\n${reasonOf(run, failure)}\n\n${ending}${now}`;
+  const atOnce = failure.kind === 'limit' && !byOthers(run, failure) ? `\n\n${withAnother(run, other)}` : '';
+  return `${labelOf(run.workflow, run)}\n\n${reasonOf(run, failure)}\n\n${ending}${atOnce}`;
 }
 
 function waitText(run: Run, until: number): string {

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Run, Where } from '../runs/api';
-import { lostAgents, lostText } from '../runs/lost';
+import { doneText, lostAgents } from '../runs/lost';
 import { errMessage } from '../util';
 import type { Answer } from '../assistants/api';
 import { MaybePosted, type MessengerId } from '../messengers/api';
@@ -325,15 +325,14 @@ export class Inbox {
       const run = messengerOf(e.kind) && e.state === 'started' && !e.app && !e.reply ? this.runOf(e) : undefined;
       if (run?.state !== 'done' || (!run.summary && !isWork(e)) || this.now - run.updated > DAY) continue;
       if (isWork(e)) {
+        // Its lead may still say that nothing is missing after all.
+        if (lostAgents(run).length && this.now - (run.ended ?? 0) < MINUTE) continue;
         // The user waits for it there, and only they started it.
-        const lost = lostAgents(run);
-        await this.reply(e.id, `${run.workflow} is done${lost.length ? `, but ${lostText(lost)}, and nobody has done their work since` : ''}.\n\n${(run.summary ?? '').slice(0, MAX_RESULT)}`).catch(
-          (err) => {
-            if (err instanceof MaybePosted) news++;
-            // The Mac may be offline for a moment, so it is tried again at the next check.
-            else this.changeEvent(e.id, (now) => delete now.reply);
-          },
-        );
+        await this.reply(e.id, `${run.workflow} ${doneText(run)}.\n\n${(run.summary ?? '').slice(0, MAX_RESULT)}`).catch((err) => {
+          if (err instanceof MaybePosted) news++;
+          // The Mac may be offline for a moment, so it is tried again at the next check.
+          else this.changeEvent(e.id, (now) => delete now.reply);
+        });
         continue;
       }
       try {

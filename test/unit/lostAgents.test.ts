@@ -4,6 +4,9 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { kindIn } from '../../src/agents/acp/failures';
+import { Limits } from '../../src/agents/claude/failures';
+import { ourTools, TextCalls } from '../../src/agents/common/ourTools';
 import { ClaudeSession } from '../../src/agents/claude/claudeSession';
 import { Subagents } from '../../src/agents/acp/subagents';
 import { codexSubagents } from '../../src/agents/codex/subagents';
@@ -14,7 +17,7 @@ import { WorkTracker, type TrackedTeam } from '../../src/board/workTracker';
 import type { Failure, ListedRun, Run, RunAgent } from '../../src/runs/api';
 import { FailureNotices } from '../../src/runs/failureNotice';
 import { handoverNote } from '../../src/runs/handover';
-import { hasNoResult, lostAgents, lostText } from '../../src/runs/lost';
+import { doneText, failureOfLost, hasNoResult, lostAgents, lostText, newsOf, notMadeUpFor } from '../../src/runs/lost';
 import { statusOf } from '../../src/runs/status';
 import { RunStore } from '../../src/runs/store';
 import type { TaskInfo } from '../../src/types';
@@ -253,7 +256,7 @@ test('agents lost: some of a step are lost, and the run goes on and is done, but
   show();
   add('completed', 'dev');
   show();
-  assert.match(tracker.finishCard('Done.'), /But 1 agent reached the token limit \(429\), and no later agent did their work: "Part 0"\. Tell the user what is missing/);
+  assert.match(tracker.finishCard('Done.'), /But 1 agent reached the token limit \(429\), and no other agent has done their work: "Part 0"\. If you know[^]*Otherwise tell the user what is missing\./);
   tracker.turnEnded(false);
   assert.deepEqual([run().state, lostAgents(run()).map((a) => a.title)], ['done', ['Part 0']]);
 });
@@ -292,9 +295,6 @@ test('agents lost: an agent of another role makes up for nothing', () => {
   assert.equal(lostAgents({ agents }).length, 1);
   assert.equal(hasNoResult({ agents }, 0), false, 'the step has the result of the other one');
   assert.equal(lostAgents({ agents: [...agents, at('again', 'tester', 'completed', 9)] }).length, 0);
-  // The first round went well. Nobody finished in the second one.
-  const rounds = [at('a', 'dev', 'completed', 1), at('b', 'dev', 'failed', 5)];
-  assert.equal(hasNoResult({ agents: rounds }, 0), true);
 });
 
 test('agents lost: after the user lets it go on, what stopped agents before does not fail it again', async () => {
@@ -374,11 +374,13 @@ function mac(t: TestContext) {
     said: undefined as string | undefined,
     resumed: [] as (string | undefined)[],
     others: [] as string[],
+    answered: false,
+    live: 'here' as ListedRun['live'],
   };
   const open = () => {
     const w = new FailureNotices({
       dir: path.join(dir, 'notices'),
-      runs: () => store.list('/projects/app', () => true),
+      runs: () => store.list('/projects/app', () => true).map((r) => ({ ...r, live: world.live })),
       isInChat: () => true,
       chatBusy: () => false,
       place: () => world.place,
@@ -395,6 +397,7 @@ function mac(t: TestContext) {
       otherAgents: () => world.others,
       tell: () => {},
       alert: (text) => world.alerts.push(text),
+      answered: () => world.answered,
       problem: () => {},
       now: () => world.now,
     });
@@ -429,10 +432,10 @@ test('agents lost: ten at once are one message, a minute later, and the run is n
   world.now += MIN;
   for (let i = 0; i < 3; i++) await Promise.all([a.tick(), b.tick()]);
   assert.deepEqual(world.posts, [
-    `${LABEL}\n\n10 of its agents reached the token limit (429), and nobody has done their work since: “Step 1: part 1”, “Step 1: part 2”, “Step 1: part 3” and 7 more.\n\nThe run goes on. If it has to stop because of this, I tell you here how to continue it.`,
+    `${LABEL}\n\n10 of its agents reached the token limit (429), and no other agent has done their work since: “Step 1: part 1”, “Step 1: part 2”, “Step 1: part 3” and 7 more.\n\nThe run goes on. If it has to stop because of this, I tell you here how to continue it.`,
   ]);
   assert.deepEqual(world.alerts, ['/build: 10 agents reached the token limit (429). The run goes on without them: Add a login']);
-  // More of the same are no news for an hour.
+  // More of the same are no news for an hour, however far away the reset is.
   world.now += 10 * MIN;
   save({ agents: [...many(10), agent(11, { ended: world.now - 2 * MIN })], updated: world.now });
   await a.tick();
@@ -444,19 +447,24 @@ test('agents lost: ten at once are one message, a minute later, and the run is n
   assert.match(world.posts[1], /1 of its agents reached[^“]*“Step 1: part 12”\./);
 });
 
-test('agents lost: with a reset time, it is said, and until then more of them are no news', async (t) => {
+test('agents lost: a reset time is said while it is ahead, and more agents that stop are told again after an hour', async (t) => {
   const { world, open, save } = mac(t);
   const w = open();
-  const resetsAt = new Date(2026, 11, 26, 14, 0).getTime();
+  const resetsAt = new Date(2026, 11, 25, 14, 0).getTime();
   const failure = { kind: 'limit' as const, resetsAt };
   save({ state: 'waiting', agents: many(1, { failure }) });
   world.now += MIN;
   await w.tick();
-  assert.match(world.posts[0], /The limit resets on Sat 26 Dec at 14:00\. The run waits for you now\./);
-  world.now += 5 * 60 * MIN;
+  assert.match(world.posts[0], /The limit resets on Fri 25 Dec at 14:00\. The run waits for you now\./);
+  world.now += 30 * MIN;
   save({ state: 'waiting', agents: [...many(1, { failure }), agent(2, { failure, ended: world.now - 2 * MIN })], updated: world.now });
   await w.tick();
   assert.equal(world.posts.length, 1);
+  world.now += 6 * 60 * MIN;
+  save({ state: 'waiting', agents: [...many(1, { failure }), agent(3, { failure, ended: world.now - 2 * MIN })], updated: world.now });
+  await w.tick();
+  assert.equal(world.posts.length, 2);
+  assert.doesNotMatch(world.posts[1], /resets on/, 'that is over');
 });
 
 test('agents lost: made up for within the minute, it is no news at all', async (t) => {
@@ -474,8 +482,8 @@ test('agents lost: a run that is called done without them says so', async (t) =>
   save({ state: 'done', ended: START, agents: many(2) });
   world.now += MIN;
   await w.tick();
-  assert.match(world.posts[0], /2 of its agents reached the token limit[^]*The lead says that the run is done, so check what they were to do before you rely on it\.$/);
-  assert.deepEqual(world.alerts, ['/build: 2 agents reached the token limit (429). The run is called done without their work: Add a login']);
+  assert.match(world.posts[0], /2 of its agents reached the token limit[^]*The run is marked as done, so check what they were to do before you rely on it\.$/);
+  assert.deepEqual(world.alerts, ['/build: 2 agents reached the token limit (429). The run is marked as done without their work: Add a login']);
 });
 
 test('agents lost: a run that failed over them can go on with another model from the message, and they are not told twice', async (t) => {
@@ -549,10 +557,10 @@ test('agents lost: whoever goes on with the run learns whose work is missing', (
   run.agents = [agent(1), agent(2, { by: 'Codex' })];
   assert.match(
     resumeNote(run),
-    /2 agents reached the token limit \(429\), so their work is still missing: "Step 1: part 1", "Step 1: part 2"\. Give it to new agents\. The user chose the model sonnet/,
+    /2 agents reached the token limit \(429\), and no other agent has done their work since: "Step 1: part 1", "Step 1: part 2"\. Look whether[^]*give what is missing to new agents, under the same descriptions\. The user chose the model sonnet/,
   );
   assert.doesNotMatch(resumeNote({ ...run, agents: [agent(2, { by: 'Codex' })] }), /chose the model/);
-  assert.doesNotMatch(resumeNote({ ...run, agents: [] }), /missing:|chose the model/);
+  assert.doesNotMatch(resumeNote({ ...run, agents: [] }), /no other agent|chose the model/);
   assert.match(handoverNote(run, ''), /1\. Search \(NOT done: its agents were stopped\)\n2\. Write \(it stopped here\)[^]*Work that is missing, as 2 agents reached/);
   assert.match(statusOf([{ ...run, thisProject: true }]), /Work that is missing: 2 agents reached the token limit \(429\)/);
   assert.equal(lostText([agent(1), agent(2, { failure: { kind: 'billing' } })]), '1 agent reached the token limit (429), and 1 agent stopped over a problem with the billing of the account');
@@ -599,7 +607,7 @@ test('agents lost: the Runs page shows such a run as completed with work missing
   );
   p.$('[data-key="open.bad"]').click();
   await p.settle(10);
-  assert.equal(p.text('.runDetails .note.error'), '1 agent reached the token limit (429), and nobody has done their work since: Step 1: part 1');
+  assert.equal(p.text('.runDetails .note.error'), '1 agent reached the token limit (429), and no other agent has done their work since: Step 1: part 1');
   assert.ok(p.all('.reportTiles > div').some((x) => x.textContent === 'Agents stopped, work missing1'));
   p.$('[data-key="runs.part.steps.bad"]').click();
   await p.settle(10);
@@ -607,4 +615,527 @@ test('agents lost: the Runs page shows such a run as completed with work missing
   p.$('[data-key="runs.part.agents.bad"]').click();
   await p.settle(10);
   assert.match(p.text('.runAgents'), /Failed, token limit \(429\)/);
+});
+
+// ---- found in the review of PR #15
+
+/** An agent of a run, in the order of `begun`. */
+const at = (id: string, status: RunAgent['status'], begun: number, more: Partial<RunAgent> = {}): RunAgent => ({
+  id: `${id} ${begun}`,
+  name: 'dev',
+  title: id,
+  status,
+  started: begun,
+  ended: begun + 1,
+  step: 0,
+  ...(status === 'failed' && { failure: LIMIT }),
+  ...more,
+});
+const titles = (agents: RunAgent[]) => lostAgents({ agents }).map((a) => a.title);
+
+test('agents lost: parts that fail, are tried again and fail again count once, and one that finishes clears all its tries', () => {
+  const parts = ['A', 'B', 'C'];
+  const twice = [...parts.map((x) => at(x, 'failed', 1)), ...parts.map((x) => at(x, 'failed', 5))];
+  assert.deepEqual(
+    lostAgents({ agents: twice }).map((a) => [a.title, a.started]),
+    [
+      ['A', 5],
+      ['B', 5],
+      ['C', 5],
+    ],
+    'the last try counts, for the time of the reset',
+  );
+  assert.deepEqual(titles([...twice, ...parts.map((x) => at(x, 'completed', 9))]), []);
+  assert.deepEqual(titles([...twice, at('B', 'completed', 9)]), ['A', 'C']);
+  // Those that worked at the same time are not tries of each other, whatever they are called.
+  assert.equal(titles([1, 1, 2].map((begun, i) => at('Explore', 'failed', begun, { id: `x${i}` }))).length, 3);
+});
+
+test('agents lost: who makes up for whom', () => {
+  const lost = [at('A', 'failed', 1), at('B', 'failed', 1)];
+  assert.deepEqual(titles([...lost, at('b', 'completed', 5, { name: 'reviewer' })]), ['A'], 'the same title counts for any role');
+  assert.deepEqual(titles([...lost, at('Both', 'completed', 5)]), ['B'], 'another title of the same role counts for one');
+  assert.deepEqual(titles([...lost, at('Both', 'running', 5), at('A', 'running', 6)]), [], 'whoever clearly does the same work is not used up for something else');
+  assert.deepEqual(titles([...lost, at('A', 'completed', 5, { step: 1 })]), ['A', 'B'], 'the agents of another step do their own work');
+  // One that is resumed keeps its ID, but may be called something else then.
+  assert.deepEqual(titles([at('A', 'failed', 1, { id: 'one' }), at('Go on', 'completed', 5, { id: 'one', name: 'other' })]), []);
+  assert.deepEqual(titles([at('A', 'failed', 5), at('A', 'completed', 1)]), ['A'], 'one from before makes up for nothing');
+  assert.deepEqual(notMadeUpFor([at('A', 'failed', 1, { failure: undefined }), at('B', 'stopped', 1)]), [], 'what failed for no known reason is for the lead');
+});
+
+test('agents lost: a limit counts first, with the last reset', () => {
+  const lost = [
+    at('A', 'failed', 1, { failure: { kind: 'billing' } }),
+    at('B', 'failed', 1, { failure: { kind: 'limit', resetsAt: 7 } }),
+    at('C', 'failed', 1, { failure: { kind: 'limit', resetsAt: 9 } }),
+  ];
+  assert.deepEqual(failureOfLost(lost), { kind: 'limit', resetsAt: 9, agents: 2 });
+  assert.deepEqual(failureOfLost(lost.slice(0, 1)), { kind: 'billing', agents: 1 });
+});
+
+test('agents lost: a step has no result only if none of its agents finished', async () => {
+  const { tracker, add, show, run } = lead();
+  tracker.requested('Go', TEAM);
+  for (let i = 0; i < 4; i++) add('completed', 'Explore', { startedAt: 1 + i, endedAt: 2 + i });
+  add('failed', 'Explore', { failure: LIMIT });
+  show();
+  tracker.turnEnded(false);
+  await pause(80);
+  assert.deepEqual([run().state, run().problem], ['failed', '1 agent reached the token limit (429), so part of step 1 is missing']);
+  assert.equal(hasNoResult(run(), 0), false);
+  assert.match(handoverNote({ ...run(), at: 1 }, ''), /1\. Search \(done, but part of it is missing\)/);
+});
+
+test('agents lost: only the lead can say that the last step is done after its agents were stopped, not a question of the user', async () => {
+  const { tracker, add, show, run } = lead();
+  tracker.requested('Go', TEAM);
+  add('completed', 'Explore');
+  add('failed', 'dev', { failure: LIMIT });
+  show();
+  tracker.turnEnded(false);
+  await pause(80);
+  assert.equal(run().state, 'failed');
+  tracker.requested('What happened?', TEAM);
+  tracker.text('A limit stopped the last agent.');
+  tracker.turnEnded(false);
+  assert.equal(run().state, 'waiting');
+  tracker.resume({ ...run(), state: 'suspended' });
+  tracker.turnEnded(false);
+  assert.equal(run().state, 'waiting');
+  tracker.requested('Then finish it without that', TEAM);
+  tracker.finishCard('Done without it.');
+  tracker.turnEnded(false);
+  assert.equal(run().state, 'done');
+});
+
+test('agents lost: a lead that did the work itself waits for the user, and is not failed and started over', async () => {
+  const { tracker, add, show, run, info } = lead();
+  tracker.requested('Go', TEAM);
+  tracker.edited('/p/before.ts', null);
+  await pause(3);
+  add('failed', 'Explore', { failure: LIMIT });
+  show();
+  await pause(3);
+  tracker.edited('/p/a.ts', null);
+  tracker.turnEnded(false);
+  assert.deepEqual([run().state, run().failure], ['waiting', undefined]);
+  assert.deepEqual(info, ['/build waits for you: 1 agent reached the token limit (429), so step 1 has no result. Files were changed after that, so look whether that work is done.']);
+});
+
+test('agents lost: the lead can say that nothing is missing, but only once it was told what is', async () => {
+  const { tracker, add, show, run } = lead();
+  tracker.requested('Go', TEAM);
+  add('failed', 'Explore', { failure: LIMIT });
+  add('completed', 'dev');
+  show();
+  const tool = ourTools({ board: tracker } as never, 'copilot').find((x) => x.name === 'board_finish_card')!;
+  const calls = new TextCalls({ tools: () => [tool], shown: () => () => {}, ask: async () => ({ answer: 'yes' }), readOnly: () => false, changed: () => {} });
+  const finish = async (more: object) => (calls.call({ tool: 'board_finish_card', input: { summary: 'Done.', ...more } }), calls.answers());
+  // An agent that writes its calls as text normally hears nothing back from this one.
+  assert.match((await finish({ nothing_missing: true }))!, /But 1 agent reached the token limit \(429\), and no other agent has done their work: "Part 0"[^]*`nothing_missing`/);
+  assert.deepEqual([run().nothingMissing, lostAgents(run()).length], [undefined, 1]);
+  assert.equal(await finish({ nothing_missing: true }), undefined);
+  assert.deepEqual([run().state, run().nothingMissing, lostAgents(run())], ['done', true, []]);
+  assert.match((await finish({}))!, /But 1 agent/, 'it may take that back');
+});
+
+test('agents lost: one of Codex or Grok that goes on under the same ID and finishes is not failed any more', async () => {
+  let tasks: TaskInfo[] = [];
+  const { tracker, run } = lead();
+  const s = new Subagents(codexSubagents, (t) => tracker.tasks((tasks = t)));
+  const child = (state: object, title?: string) => s.child({ sessionId: 'c', title, state } as never, undefined);
+  tracker.requested('Go', { ...TEAM, steps: [{ title: 'Search', agents: [] }] });
+  child({ state: 'running' }, 'Step 1: Explore');
+  child({ state: 'idle', stopReason: 'error', problem: 'rate_limit_exceeded' });
+  await pause(320);
+  assert.deepEqual([run().agents.map((a) => [a.status, a.failure]), lostAgents(run()).length], [[['failed', LIMIT]], 1]);
+  child({ state: 'running' });
+  await pause(320);
+  assert.deepEqual([tasks[0].failure, run().agents[0].status, lostAgents(run())], [undefined, 'running', []]);
+  child({ state: 'idle', stopReason: 'end_turn' });
+  await pause(320);
+  assert.deepEqual([run().agents.length, run().agents[0].status, run().agents[0].failure], [1, 'completed', undefined]);
+});
+
+test('agents lost: a reason that comes after the news of the failure still counts', async () => {
+  const { tracker, add, show, run } = lead();
+  tracker.requested('Go', TEAM);
+  const a = add('failed', 'Explore');
+  show();
+  assert.deepEqual(lostAgents(run()), []);
+  a.failure = LIMIT;
+  show();
+  assert.equal(lostAgents(run()).length, 1);
+  tracker.end('suspended');
+  Object.assign(a, { status: 'running' });
+  show();
+  assert.equal(run().agents[0].status, 'failed', 'one that is suspended stays as it is');
+});
+
+test('agents lost: what an agent of an agent left counts only until that one has finished, or was replaced', async () => {
+  const start = () => {
+    const l = lead();
+    l.tracker.requested('Go', TEAM);
+    const outer = l.add('running', 'Explore', { title: 'Outer' });
+    const inner = l.add('failed', 'helper', { failure: LIMIT, parent: outer.id });
+    l.show();
+    assert.equal(lostAgents(l.run()).length, 1);
+    return { ...l, outer, inner };
+  };
+  const a = start();
+  Object.assign(a.outer, { status: 'completed', endedAt: Date.now() });
+  a.show();
+  assert.deepEqual(lostAgents(a.run()), []);
+  // It failed too: its own failure says it all.
+  const b = start();
+  Object.assign(b.outer, { status: 'failed', endedAt: Date.now(), failure: LIMIT });
+  b.show();
+  assert.deepEqual(
+    lostAgents(b.run()).map((x) => x.title),
+    ['Outer'],
+  );
+  // It failed for a reason that isn't known, and then another one did its work.
+  const c = start();
+  Object.assign(c.outer, { status: 'failed', endedAt: Date.now() });
+  c.show();
+  assert.equal(lostAgents(c.run()).length, 1);
+  await pause(3);
+  c.add('completed', 'Explore', { title: 'Outer' });
+  c.show();
+  assert.deepEqual(lostAgents(c.run()), []);
+});
+
+test('agents lost: agents of no step from earlier work of the conversation, or from after the run was done, are not of this run', async () => {
+  const { tracker, add, show, run } = lead();
+  add('failed', 'helper', { failure: LIMIT });
+  await pause(3);
+  tracker.requested('Go', TEAM);
+  add('running', 'Explore');
+  show();
+  assert.equal(run().others, undefined);
+  const own = add('failed', 'helper', { failure: LIMIT });
+  show();
+  assert.equal(run().others?.length, 1);
+  // The user lets it go on, and knows of it.
+  tracker.end('suspended');
+  tracker.resume(run());
+  assert.equal(run().others, undefined);
+  own.startedAt = 1;
+  add('completed', 'dev');
+  show();
+  tracker.finishCard('Done.');
+  add('failed', 'helper', { failure: LIMIT });
+  show();
+  assert.equal(run().others, undefined);
+});
+
+test('agents lost: a run that is about to fail says so, and fails at once if the conversation is left', async () => {
+  const { tracker, add, show, run } = lead();
+  tracker.requested('Go', TEAM);
+  add('failed', 'Explore', { failure: LIMIT });
+  show();
+  tracker.turnEnded(false);
+  assert.deepEqual([run().state, run().failsAt! > Date.now()], ['working', true]);
+  tracker.turnStarted();
+  assert.equal(run().failsAt, undefined);
+  tracker.turnEnded(false);
+  const last = tracker.run!;
+  assert.ok(last.failsAt);
+  let saved: Run | undefined;
+  (tracker as any).host.save = (r: Run) => (saved = r);
+  tracker.left();
+  assert.deepEqual([saved!.state, saved!.failure, saved!.failsAt], ['failed', { kind: 'limit', agents: 1 }, undefined]);
+  // The user's own suspend is one.
+  const b = lead();
+  b.tracker.requested('Go', TEAM);
+  b.add('failed', 'Explore', { failure: LIMIT });
+  b.show();
+  b.tracker.turnEnded(false);
+  b.tracker.end('suspended');
+  assert.deepEqual([b.run().state, b.run().failsAt], ['suspended', undefined]);
+});
+
+test('agents lost: Claude’s agents are told before the end of the turn, so that a refusal at once doesn’t make a second run', () => {
+  const s = new ClaudeSession({ cwd: '/p', permissionMode: 'ask', claudePath: '', askPermission: async () => ({ answer: 'no' }), askQuestions: async () => undefined }) as any;
+  const { tracker, saved } = lead();
+  tracker.requested('Go', { ...TEAM, steps: [{ title: 'Search', agents: ['general-purpose'] }] });
+  tracker.startCard('Go');
+  const seen: string[] = [];
+  s.on('tasks', (x: TaskInfo[]) => (seen.push(`tasks ${x[0].status}`), tracker.tasks(x)));
+  s.on('turnEnd', () => (seen.push('turnEnd'), tracker.turnEnded(false)));
+  for (const m of [started('a', 't1'), ...failed('a', ERROR('rate_limit', 429)), { type: 'result', subtype: 'success', is_error: false, result: 'x' }]) s.handle(m);
+  assert.deepEqual(seen, ['tasks failed', 'turnEnd']);
+  assert.equal(new Set(saved.map((r) => r.id)).size, 1);
+  tracker.left();
+});
+
+// ---- limits of Claude
+
+test('agents lost: the reset time is that of a limit that counts for the agent, and only while it is reached', () => {
+  let now = 1_000_000;
+  const l = new Limits(() => now);
+  const say = (status: string, rateLimitType?: string, inSeconds = 0) =>
+    l.reported({ status, ...(rateLimitType && { rateLimitType }), ...(inSeconds && { resetsAt: now / 1000 + inSeconds }) } as never);
+  say('rejected', 'seven_day_opus', 9000);
+  assert.deepEqual(l.failure('claude-sonnet-4-5'), LIMIT, 'a limit of Opus stops no Sonnet');
+  assert.deepEqual(l.failure(), LIMIT, 'nobody knows which model that was');
+  assert.deepEqual(l.failure('claude-opus-5'), { kind: 'limit', resetsAt: now + 9_000_000 });
+  say('rejected', 'five_hour', 3600);
+  assert.deepEqual(l.failure('claude-sonnet-4-5'), { kind: 'limit', resetsAt: now + 3_600_000 });
+  assert.deepEqual(l.failure('claude-opus-5'), { kind: 'limit', resetsAt: now + 9_000_000 }, 'the last of both');
+  say('allowed');
+  assert.ok(l.failure('claude-sonnet-4-5').resetsAt, 'that may have been another model');
+  say('allowed', 'five_hour');
+  assert.deepEqual(l.failure('claude-sonnet-4-5'), LIMIT);
+  assert.ok(l.failure('claude-opus-5').resetsAt);
+  now += 11 * MIN;
+  assert.deepEqual(l.failure('claude-opus-5'), LIMIT, 'that was too long ago');
+});
+
+test('agents lost: the model of Claude’s subagent is known from its error or its last message', async () => {
+  const { seen, say } = claude();
+  const resetsAt = Math.floor(Date.now() / 1000) + 3600;
+  const wrote = (toolId: string, model: string) => ({ type: 'assistant', parent_tool_use_id: toolId, message: { model, usage: {}, content: [] } });
+  say({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'seven_day_sonnet', resetsAt } });
+  say(started('a', 't1'), ...failed('a', ERROR('rate_limit', 429)));
+  say(started('b', 't2'), wrote('t2', 'claude-opus-5'), errorMessage('t2', 'rate_limit'), ...failed('b', 'It broke'));
+  say(started('c', 't3'), wrote('t3', 'claude-sonnet-4-5'), errorMessage('t3', 'rate_limit'), ...failed('c', 'It broke'));
+  await pause(320);
+  const known = { kind: 'limit', resetsAt: resetsAt * 1000 };
+  assert.deepEqual(
+    seen.tasks.map((t) => t.failure),
+    [known, LIMIT, known],
+  );
+});
+
+test('agents lost: a 429 of Claude is known without its type, and from the second news about the end', async () => {
+  const { seen, say } = claude();
+  say(started('a', 't1'), ...failed('a', 'Agent terminated early due to an API error: API Error: 429 Slow down'));
+  const end = (summary: string) => ({ type: 'system', subtype: 'task_notification', task_id: 'b', status: 'failed', output_file: '', summary });
+  say(started('b', 't2'), { type: 'system', subtype: 'task_updated', task_id: 'b', patch: { status: 'failed', end_time: 1 } }, end(ERROR('rate_limit', 429)));
+  await pause(320);
+  assert.deepEqual(
+    seen.tasks.map((t) => t.failure),
+    [LIMIT, LIMIT],
+  );
+});
+
+test('agents lost: the wait of a subagent is told once for each attempt', () => {
+  const { seen, say } = claude();
+  const retry = (agent_id: string, attempt: number) => ({
+    type: 'tool_progress',
+    parent_tool_use_id: 't1',
+    subagent_retry: { agent_id, attempt, max_retries: 10, retry_delay_ms: 3600_000, error_status: 429, error_category: 'rate_limit' },
+  });
+  say(retry('a', 1), retry('a', 1), retry('a', 1));
+  assert.equal(seen.waits.length, 1);
+  say(retry('b', 1), retry('a', 2));
+  assert.equal(seen.waits.length, 3);
+});
+
+// ---- the words of the other programs
+
+test('agents lost: a limit is read from the error of a program, not from something that is only named after one', () => {
+  for (const x of [
+    'API error (status 429): slow down',
+    'HTTP/1.1 429 Too Many Requests',
+    'rate_limit_exceeded',
+    'Error code: rate_limit_error',
+    'RateLimitError: Rate limit reached for gpt-6',
+    'usage_limit_reached',
+    'You have hit your rate limit',
+    "You've hit your usage limit. Upgrade or try again later.",
+    'Usage limit reached. It resets at 5 PM',
+    'You exceeded your current quota, please check your plan and billing details.',
+    'insufficient_quota',
+    'Individual quota reached',
+    '8 RESOURCE_EXHAUSTED: Quota exceeded for this model',
+    'You have exceeded your premium request allowance.',
+    'You have reached your weekly limit',
+  ])
+    assert.equal(kindIn(x), 'limit', x);
+  for (const x of ['401 Unauthorized', 'Unauthorized (401)']) assert.equal(kindIn(x), 'signIn', x);
+  for (const x of [
+    'Could not read src/rate-limit.ts',
+    'rate-limit.ts:429 has a syntax error',
+    'I added a rate limit of 100 requests a minute',
+    'The rate limiter test failed',
+    'It broke after 4290 ms',
+    'Unauthorized access to the folder',
+    'disk quota settings not found',
+  ])
+    assert.equal(kindIn(x), undefined, x);
+});
+
+test('agents lost: what a failed subagent itself wrote is not taken for the reason', async () => {
+  let tasks: TaskInfo[] = [];
+  const s = new Subagents(copilotSubagents, (t) => (tasks = t));
+  const text = (t: string) => [{ type: 'content', content: { type: 'text', text: t } }];
+  const call = (id: string, more: object = {}) => ({ toolCallId: id, rawInput: { agent_type: 'explore', prompt: 'Look', ...more } }) as any;
+  // In the background: its last words come with a call that reads them.
+  s.called(call('x', { mode: 'background' }), undefined);
+  s.finished({ ...call('x'), status: 'completed', content: text('Agent started in background with agent_id: x1. You can go on.') } as any);
+  const isBackground = tasks.length === 0 || tasks[0].status === 'running';
+  s.finished({
+    toolCallId: 'r',
+    rawInput: { agent_id: 'x1' },
+    status: 'completed',
+    content: text('Agent x1, status: failed\n[Turn 1]\nYou have hit your rate limit, says the API that I tested'),
+  } as any);
+  s.allEnded('stopped');
+  assert.ok(isBackground);
+  assert.deepEqual([tasks[0].status, tasks[0].failure], ['failed', undefined]);
+  // A session of its own.
+  const c = new Subagents(codexSubagents, (t) => (tasks = t));
+  c.child({ sessionId: 'c', title: 'dev', state: { state: 'running' } } as never, undefined);
+  c.said('c', 'The API answered 429 Too Many Requests in my test');
+  c.child({ sessionId: 'c', state: { state: 'idle', stopReason: 'error' } } as never, undefined);
+  c.allEnded('stopped');
+  assert.deepEqual(tasks[0].failure, { kind: 'other' });
+  assert.match(tasks[0].report!, /429/);
+});
+
+// ---- when the user hears it
+
+test('agents lost: the end of a run with work missing is always told, with all of it, also after an earlier message', async (t) => {
+  const { world, open, save } = mac(t);
+  const w = open();
+  const failure = { kind: 'limit' as const, resetsAt: START + 5 * 24 * 60 * MIN };
+  save({ agents: many(1, { failure }) });
+  world.now += MIN;
+  await w.tick();
+  assert.equal(world.posts.length, 1);
+  world.now += 10 * MIN;
+  save({ state: 'done', ended: world.now, agents: many(4, { failure }), updated: world.now });
+  await w.tick();
+  assert.equal(world.posts.length, 1, 'the lead may still say that nothing is missing');
+  world.now += MIN;
+  for (let i = 0; i < 3; i++) await w.tick();
+  assert.equal(world.posts.length, 2);
+  assert.match(world.posts[1], /4 of its agents reached[^]* and 1 more\.[^]*The run is marked as done/);
+  assert.equal(world.alerts.length, 2);
+});
+
+test('agents lost: what stops them after the user let it go on is news again', async (t) => {
+  const { world, open, save } = mac(t);
+  const w = open();
+  save({ state: 'failed', ended: START, agents: many(1), failure: { ...LIMIT, agents: 1 } });
+  world.now += MIN;
+  await w.tick();
+  assert.equal(world.posts.length, 1);
+  world.now += 10 * MIN;
+  save({ agents: [...many(1), agent(2, { ended: world.now - 2 * MIN })], updated: world.now });
+  await w.tick();
+  assert.match(world.posts[1] ?? '', /1 of its agents[^]*part 2[^]*The run goes on/);
+});
+
+test('agents lost: “the run goes on” is held back while the run is about to fail', async (t) => {
+  const { world, open, save } = mac(t);
+  const w = open();
+  world.now += 2 * MIN;
+  save({ agents: many(2), failsAt: world.now + 30_000, updated: world.now });
+  await w.tick();
+  world.now += 31_000;
+  await w.tick();
+  assert.deepEqual([world.posts, world.alerts], [[], []]);
+  world.now += MIN;
+  await w.tick();
+  assert.equal(world.posts.length, 1, 'something went wrong with that, so it is told after all');
+});
+
+test('agents lost: a run in the background is not shown twice, and one from a workflow’s channel is answered there', async (t) => {
+  const { world, open, save } = mac(t);
+  const w = open();
+  save({ state: 'done', ended: START, agents: many(2), background: 'copy' });
+  world.now += MIN;
+  await w.tick();
+  assert.deepEqual([world.posts.length, world.alerts], [1, []]);
+  save({ id: '2b2b3c4d-1', state: 'failed', ended: START, agents: many(2), failure: { ...LIMIT, agents: 2 }, background: 'copy' });
+  world.now += MIN;
+  await w.tick();
+  assert.deepEqual([world.posts.length, world.alerts], [2, []]);
+  world.answered = true;
+  save({ id: '3b2b3c4d-1', state: 'done', ended: START, agents: many(2) });
+  await w.tick();
+  assert.deepEqual([world.posts.length, world.alerts.length], [2, 1]);
+});
+
+test('agents lost: the notification in VS Code doesn’t come again after a reload while the chat app can’t be reached', async (t) => {
+  const { world, open, save } = mac(t);
+  world.offline = true;
+  save({ state: 'done', ended: START, agents: many(2) });
+  save({ id: '2b2b3c4d-1', state: 'failed', ended: START, agents: many(2), failure: { ...LIMIT, agents: 2 } });
+  world.now += MIN;
+  const a = open();
+  await a.tick();
+  assert.equal(world.alerts.length, 2);
+  a.dispose();
+  world.now += MIN;
+  world.offline = false;
+  await open().tick();
+  assert.deepEqual([world.alerts.length, world.posts.length], [2, 2]);
+});
+
+test('agents lost: a late message about a failure doesn’t promise a reset that is over', async (t) => {
+  const { world, open, save } = mac(t);
+  const w = open();
+  world.now += 60 * MIN;
+  save({ state: 'failed', ended: START, agents: many(1), failure: { kind: 'limit', resetsAt: START + 30 * MIN, agents: 1 } });
+  await w.tick();
+  assert.match(world.posts[0], /It should have reset by now, so I will ask you whether to continue\./);
+});
+
+test('agents lost: several agents that wait for the same limit are one message', async (t) => {
+  const { world, open, save } = mac(t);
+  const w = open();
+  const until = START + 120 * MIN;
+  for (const late of [0, 1, 4]) {
+    save({ limitUntil: until + late * MIN });
+    await w.tick();
+  }
+  assert.equal(world.posts.length, 1);
+  save({ limitUntil: until + 60 * MIN });
+  await w.tick();
+  assert.equal(world.posts.length, 2);
+});
+
+test('agents lost: only the window with the run tells about it, and not a day later', async (t) => {
+  const { world, open, save } = mac(t);
+  const w = open();
+  save({ agents: many(1) });
+  world.now += MIN;
+  for (const live of ['elsewhere', undefined] as const) {
+    world.live = live;
+    await w.tick();
+  }
+  save({ state: 'done', ended: START, agents: many(1) });
+  world.live = 'elsewhere';
+  await w.tick();
+  assert.deepEqual(world.posts, []);
+  world.live = undefined;
+  world.now += 24 * 60 * MIN;
+  await w.tick();
+  assert.deepEqual([world.posts, world.alerts], [[], []]);
+  world.now -= 23 * 60 * MIN;
+  await w.tick();
+  assert.equal(world.posts.length, 1, 'the run is done, so any window may tell it');
+  // One that still works, with an agent that was stopped more than a day ago.
+  world.live = 'here';
+  save({ id: '2b2b3c4d-1', agents: many(1, { ended: world.now - 25 * 60 * MIN }), updated: world.now });
+  await w.tick();
+  assert.equal(world.posts.length, 1);
+});
+
+test('agents lost: the news about a run and its answer in a channel say what is missing', () => {
+  const run = { state: 'done' as const, agents: [agent(1)] };
+  assert.equal(newsOf(run), 'is done, but 1 agent reached the token limit (429), and no other agent has done their work since');
+  assert.equal(doneText({ agents: [] }), 'is done');
+  assert.equal(newsOf({ ...run, state: 'failed', problem: 'x' }), 'failed: x');
+  assert.equal(newsOf({ ...run, state: 'failed' }), 'failed');
+  assert.equal(newsOf({ ...run, state: 'waiting' }), 'is waiting for you');
+});
+
+test('agents lost: the resume note says how many it doesn’t name', () => {
+  const run = { id: 'r', workflow: '/build', steps: TEAM.steps, at: 1, state: 'failed', title: 'x', request: 'x', agent: 'claude', folder: '/p', started: 1, updated: 1, agents: many(23) } as Run;
+  assert.match(resumeNote(run), /"Step 1: part 20" and 3 more, which you can tell from your plan\. Look/);
 });

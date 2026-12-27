@@ -4,7 +4,7 @@ import type { AgentId } from '../agents/common/abilities';
 import { MAX_FILES, type Failure, type ProjectCopy, type Run, type RunAgent, type RunFile, type RunReport, type RunState, type RunStep, type Since, type UsageByModel } from '../runs/api';
 import { plus, since } from '../runs/usage';
 import { mergeFiles } from '../runs/changes';
-import { failureOfLost, hasNoResult, lostAgents, lostText, notMadeUpFor } from '../runs/lost';
+import { cameToAHalt, failureOfLost, hasNoResult, lostAgents, lostText, notMadeUpFor } from '../runs/lost';
 import type { TaskInfo } from '../types';
 import type { Work } from './api';
 import type { LocalBoard, Stage } from './localBoard';
@@ -21,7 +21,8 @@ export interface TrackedTeam {
 /** What the team lead can do with the board itself. The answers are for Claude. */
 export interface BoardTools {
   startCard(title: string, plan?: string): string;
-  finishCard(summary: string, report?: RunReport): string;
+  /** `nothingMissing`: what stopped agents left was done in another way. It only counts once the lead was told what is missing. */
+  finishCard(summary: string, report?: RunReport, nothingMissing?: boolean): string;
   taskCard(card: { id?: string; title?: string; stage: Stage }): string;
 }
 
@@ -88,6 +89,10 @@ export class WorkTracker implements BoardTools {
   private cameAt = 0;
   /** When the user last let the work go on. What stopped agents before that is known to them. */
   private wentOn = 0;
+  /** When the lead or one of its agents last changed a file. */
+  private editedAt = 0;
+  /** The run whose lead was told that work of its agents is missing. */
+  private toldMissing: string | undefined;
   private running: TaskInfo[] = [];
   private busy = false;
   /** When the turn that goes on now began. */
@@ -193,6 +198,8 @@ export class WorkTracker implements BoardTools {
     this.busy = true;
     this.trouble = undefined;
     this.forget();
+    // The lead goes on, so what its agents left may be done after all.
+    if (this.job?.run.failsAt !== undefined) this.put({ failsAt: undefined });
   }
 
   tasks(list: TaskInfo[]): void {
@@ -236,6 +243,7 @@ export class WorkTracker implements BoardTools {
   edited(file: string, original: string | null): void {
     const run = this.job?.run;
     if (!run || !(run.state === 'working' || (this.busy && run.state === 'done'))) return;
+    this.editedAt = Date.now();
     const inside = path.relative(run.cwd ?? run.folder, file);
     const name = inside.startsWith('..') ? file : inside;
     const files = run.files ?? [];
@@ -367,12 +375,14 @@ export class WorkTracker implements BoardTools {
     return this.answer('The card is on the board, and moves by itself from here.');
   }
 
-  finishCard(summary: string, report?: RunReport): string {
-    this.put({ state: 'done', summary: cut(summary), report });
+  finishCard(summary: string, report?: RunReport, nothingMissing = false): string {
+    const id = this.job?.run.id;
+    this.put({ state: 'done', summary: cut(summary), report, nothingMissing: (nothingMissing && this.toldMissing === id) || undefined });
     const lost = this.job ? lostAgents(this.job.run) : [];
+    if (!lost.length) return this.answer('The card is done.');
     // The lead may not have noticed, or may have gone on without a word about it.
-    const missing = lost.length ? ` But ${lostText(lost)}, and no later agent did their work: ${titlesOf(lost)}. Tell the user what is missing because of that.` : '';
-    return this.answer('The card is done.') + missing;
+    this.toldMissing = id;
+    return `${this.answer('The card is done.')} But ${lostText(lost)}, and ${STILL_MISSING}: ${titlesOf(lost)}. If you know that all of it was done in another way, finish the card once more with the same report and \`nothing_missing\`. Otherwise tell the user what is missing.`;
   }
 
   private answer(text: string): string {
@@ -420,20 +430,31 @@ export class WorkTracker implements BoardTools {
   private agentsChanged(tasks: TaskInfo[]): void {
     const run = this.job?.run;
     if (!run) return;
+    const active = run.state === 'working' || run.state === 'waiting' || run.state === 'done';
     const agents = run.agents.map((a) => {
-      const t = a.status === 'running' && tasks.find((x) => x.id === a.id && x.startedAt === a.started);
-      return t && t.status !== 'running' ? { ...agentOf(t), step: a.step } : a;
+      const t = tasks.find((x) => x.id === a.id && x.startedAt === a.started);
+      if (!t) return a;
+      // One that had failed can go on under the same ID, and why it failed can be known a little later.
+      const isNews = t.status === 'running' ? active && a.status === 'failed' : a.status === 'running' || (a.status === 'failed' && (t.status !== 'failed' || (!!t.failure && !a.failure)));
+      return isNews ? { ...agentOf(t), step: a.step } : a;
     });
     if (agents.some((a, i) => a !== run.agents[i])) this.put({ agents });
   }
 
-  /** The agents of no step are only kept while one of them failed for a known reason and nobody made up for it. */
+  /**
+   * The agents of no step are only kept while one of them failed for a known reason and nobody made up for it. Those of
+   * another agent count only until that one has finished, or was made up for itself.
+   */
   private othersChanged(list: TaskInfo[]): void {
     const run = this.job?.run;
-    if (!run || !(run.state === 'working' || run.state === 'waiting')) return;
+    if (!run || !(run.state === 'working' || run.state === 'waiting' || run.state === 'done')) return;
+    const all = list.filter((t) => t.kind === 'agent' && t.startedAt >= this.cameAt);
     const known = new Set(run.agents.map((a) => `${a.id} ${a.started}`));
-    const mine = list.filter((t) => t.kind === 'agent' && t.startedAt >= this.cameAt && !known.has(`${t.id} ${t.startedAt}`));
-    const lost = [...new Set(mine.map((t) => t.parent))].flatMap((parent) => notMadeUpFor(mine.filter((t) => t.parent === parent).map(agentOf)));
+    const mine = all.filter((t) => !known.has(`${t.id} ${t.startedAt}`));
+    const parents = [...new Set(mine.map((t) => t.parent))].filter((parent) => !isSettled(parent, all));
+    let lost = parents.flatMap((parent) => notMadeUpFor(mine.filter((t) => t.parent === parent).map(agentOf)));
+    // Once it is done, the lead may use agents for something else.
+    if (run.state === 'done') lost = lost.filter((a) => run.others?.some((o) => o.id === a.id && o.started === a.started));
     if (JSON.stringify(lost) !== JSON.stringify(run.others ?? [])) this.put({ others: lost.length ? lost : undefined });
   }
 
@@ -498,40 +519,54 @@ export class WorkTracker implements BoardTools {
     const run = this.job?.run;
     if (this.busy || this.running.length || run?.state !== 'working') return;
     const { at, steps } = run;
-    const noResult = this.trouble || stopped ? undefined : this.withoutResult(run);
-    if (noResult && !waited) {
+    const halt = this.trouble || stopped ? undefined : this.halted(run);
+    if (halt?.failure && !waited) {
       // The news about its agents may still be on the way to the lead, which can start them again. A run in the
       // background is closed once it has failed, and at a limit an answer can take long to begin.
       clearTimeout(this.timer);
-      this.timer = setTimeout(() => this.settle(false, true), 10 * this.pause);
+      const ms = 10 * this.pause;
+      this.timer = setTimeout(() => this.settle(false, true), ms);
+      this.put({ failsAt: Date.now() + ms });
       return;
     }
-    const trouble = this.trouble ?? noResult;
-    const state = trouble ? 'failed' : stopped ? 'suspended' : steps.length && at === steps.length - 1 ? 'done' : 'waiting';
+    const problem = halt?.failure ? halt.problem : this.trouble?.problem;
+    const failure = halt?.failure ?? this.trouble?.failure;
+    const isLast = steps.length > 0 && at === steps.length - 1;
     this.put({
-      state,
-      ...(trouble?.problem && { problem: trouble.problem }),
-      ...(trouble && { failure: trouble.failure }),
+      // Only the lead can say that a step is done whose agents were stopped.
+      state: failure ? 'failed' : stopped ? 'suspended' : isLast && !halt ? 'done' : 'waiting',
+      ...(problem && { problem }),
+      ...(failure && { failure }),
       ...(this.said.trim() && !stopped && { summary: cut(this.said) }),
     });
-    // Its own error is in the chat already. What stopped its agents is not, and the lead's words may not say it.
-    if (trouble && trouble !== this.trouble) this.host.info(`${run.workflow} stopped: ${trouble.problem}. You can resume it under Runs.`);
+    // The lead's own error is in the chat already. What stopped its agents is not, and its words may not say it.
+    if (halt?.failure) this.host.info(`${run.workflow} stopped: ${halt.problem}. You can resume it under Runs.`);
+    else if (halt?.edited) this.host.info(`${run.workflow} waits for you: ${halt.problem}. Files were changed after that, so look whether that work is done.`);
   }
 
   /**
-   * The lead ended its turn, but all agents of the step it is at were stopped by a usage limit or the like. Nothing came
-   * out of the step then, whatever the lead made of it, so the run can't be done, and the user can resume it later.
+   * The lead ended its turn, but the agents of the step it is at were stopped by a usage limit or the like, and none has
+   * finished since. The run can't be done then, whatever the lead made of it. It fails, so that the user can resume it
+   * later. But it waits for the user if they have let it go on after that, as they know of it, or if files were changed
+   * after that (`edited`), as the lead may have done the work itself.
    */
-  private withoutResult(run: Run): WorkTracker['trouble'] {
-    const lost = lostAgents(run).filter((a) => a.step === run.at && (a.ended ?? Infinity) >= this.wentOn);
-    if (!hasNoResult(run, run.at, lost)) return undefined;
-    return { problem: `${lostText(lost)}, so step ${run.at + 1} has no result`, failure: failureOfLost(lost) };
+  private halted(run: Run): { problem: string; failure?: Failure; edited?: boolean } | undefined {
+    const lost = lostAgents(run);
+    if (!cameToAHalt(run, run.at, lost)) return undefined;
+    const here = lost.filter((a) => a.step === run.at);
+    const since = here.filter((a) => (a.ended ?? Infinity) >= this.wentOn);
+    const problem = `${lostText(since.length ? since : here)}, so ${hasNoResult(run, run.at, here) ? `step ${run.at + 1} has no result` : `part of step ${run.at + 1} is missing`}`;
+    if (!cameToAHalt(run, run.at, since)) return { problem };
+    if (since.every((a) => a.ended !== undefined && a.ended < this.editedAt)) return { problem, edited: true };
+    return { problem, failure: failureOfLost(since) };
   }
 
   /** Something else takes its place in the conversation. */
   private suspend(): void {
-    const run = this.job?.run;
-    if (run?.state !== 'working' && run?.state !== 'waiting') return;
+    // It would have failed in a moment, and then the user hears why.
+    if (this.job?.run.failsAt !== undefined) this.settle(false, true);
+    const state = this.job?.run.state;
+    if (state !== 'working' && state !== 'waiting') return;
     this.stopAs('suspended');
   }
 
@@ -557,6 +592,8 @@ export class WorkTracker implements BoardTools {
       // A failure and a wait for a limit mean something only in their own states.
       failure: state === 'failed' ? (change.failure ?? before.failure) : undefined,
       limitUntil: state === 'working' || state === 'waiting' ? (change.limitUntil ?? before.limitUntil) : undefined,
+      failsAt: state !== 'working' ? undefined : 'failsAt' in change ? change.failsAt : before.failsAt,
+      nothingMissing: state === 'done' ? ('nothingMissing' in change ? change.nothingMissing : before.nothingMissing) : undefined,
     };
     Object.assign(run, pauses(before, run, now));
     job.run = run;
@@ -642,6 +679,21 @@ const agentOf = (t: TaskInfo): RunAgent => ({
   ...(t.tokens !== undefined && { tokens: t.tokens }),
   ...(t.status === 'failed' && t.failure && { failure: t.failure }),
 });
+
+/** In the answer to a lead that finishes the card while work is missing. */
+export const STILL_MISSING = 'no other agent has done their work';
+
+/** Whether what the agents of this one left no longer counts: it has finished, its own failure says it all, or another one did its work. */
+function isSettled(id: string | undefined, all: TaskInfo[]): boolean {
+  const t = all.filter((x) => x.id === id).at(-1);
+  if (!t) return false;
+  if (t.status === 'completed' || t.failure) return true;
+  if (t.status !== 'running') {
+    const beside = all.filter((x) => x.parent === t.parent).map((x) => (x === t ? { ...agentOf(x), status: 'failed' as const, failure: { kind: 'other' as const } } : agentOf(x)));
+    if (!notMadeUpFor(beside).some((a) => a.id === t.id)) return true;
+  }
+  return isSettled(t.parent, all);
+}
 
 const MAX_TITLES = 5;
 const titlesOf = (agents: RunAgent[]) =>

@@ -1,5 +1,5 @@
 import type { ProjectCopy, Run } from '../runs/api';
-import { lostAgents, lostText } from '../runs/lost';
+import { lostAgents, lostText, NOT_DONE_SINCE } from '../runs/lost';
 import type { TrackedTeam } from '../board/workTracker';
 import { listAgents } from '../library/store';
 import { AUTO, type ReadyWorkflow, type TeamItem, type Workflow } from './api';
@@ -56,13 +56,17 @@ export function compactedNote(brief: string): string {
 
 export const reportNote = (reports: string): string => tagged(`These agents have finished. Go on with the work from here.\n\n${reports}`);
 
+/** So many titles are named in the note, to keep it short. */
+const MAX_NAMED = 20;
+
 /** Agents that the lead started itself. Those of another program keep the model they were given. */
 function lostNote(run: Run): string {
   const lost = lostAgents(run);
   if (!lost.length) return '';
-  const named = lost.map((a) => JSON.stringify(a.title.length > 100 ? `${a.title.slice(0, 100)}…` : a.title)).slice(0, 20);
+  const named = lost.slice(0, MAX_NAMED).map((a) => JSON.stringify(a.title.length > 100 ? `${a.title.slice(0, 100)}…` : a.title));
+  const more = lost.length > named.length ? ` and ${lost.length - named.length} more, which you can tell from your plan` : '';
   const own = run.model && lost.some((a) => a.failure!.kind === 'limit' && !a.by);
-  return ` ${lostText(lost)}, so their work is still missing: ${named.join(', ')}. Give it to new agents.${own ? ` The user chose the model ${run.model} to go on with because of the limit, so start those agents with it too, also if their files name another one.` : ''}`;
+  return ` ${lostText(lost)}, and ${NOT_DONE_SINCE}: ${named.join(', ')}${more}. Look whether that work was done in another way, and give what is missing to new agents, under the same descriptions.${own ? ` The user chose the model ${run.model} to go on with because of the limit, so start those agents with it too, also if their files name another one.` : ''}`;
 }
 
 export function resumeNote(run: Run): string {

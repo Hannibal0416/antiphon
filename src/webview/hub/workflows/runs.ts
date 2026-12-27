@@ -8,7 +8,7 @@ import { HELPER_AGENTS, type AgentId } from '../../../agents/common/abilities';
 import { select, textArea } from './parts';
 import { agentKey, runModel } from '../steps/model';
 import { StepsPicture } from '../steps/picture';
-import { lostAgents, lostText, WHY } from '../../../runs/lost';
+import { lostAgents, lostText, NOT_DONE_SINCE, WHY } from '../../../runs/lost';
 import { span } from '../../../runs/status';
 import { reportView, words } from './report';
 
@@ -136,7 +136,7 @@ export class Runs {
     const lost = lostAgents(r);
     if (lost.length) {
       const names = lost.map((a) => a.title).join('; ');
-      el.append(make('p', 'note error', `${lostText(lost)}, and nobody has done their work since: ${names}`));
+      el.append(make('p', 'note error', `${lostText(lost)}, and ${NOT_DONE_SINCE}: ${names}`));
     }
     if (r.copy) el.append(...this.copy(r));
     const parts = this.parts(r);

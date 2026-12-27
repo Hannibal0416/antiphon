@@ -15,8 +15,9 @@ const LIMIT: Answer = { status: 429, type: 'rate_limit_error', message: 'This re
 const TRACK = { name: '/look', steps: [{ title: 'Search', agents: ['general-purpose'] }], offBoard: true };
 
 /** A workflow that the real Claude Code leads, with a stand-in for Anthropic's API, and a chat app that only remembers. */
-async function work(t: TestContext, count: number, answer: (agent: number, time: number) => Answer, o: { waits?: boolean; plan?: boolean } = {}) {
+async function work(t: TestContext, count: number, answer: (agent: number, time: number) => Answer, o: { waits?: boolean; plan?: boolean; rounds?: number } = {}) {
   const api = await standInClaude(count, answer);
+  api.lead.rounds = o.rounds ?? 1;
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'antiphon-limit-')));
   // Nothing of the account that runs the tests may get to it.
   for (const name of Object.keys(process.env)) if (/^(?:CLAUDE|ANTHROPIC)/.test(name)) delete process.env[name];
@@ -62,15 +63,24 @@ async function work(t: TestContext, count: number, answer: (agent: number, time:
   });
   await c.sendText('/look Find dogs');
   const run = () => store.list(dir, () => true)[0];
-  await until(
-    () => run() && !['working', 'queued'].includes(run().state),
-    () => `the run ${JSON.stringify([run(), errors])}`,
-    20_000,
-  );
-  assert.deepEqual(errors, []);
-  world.later = 2 * 60_000;
-  for (let i = 0; i < 3; i++) await notices.tick();
-  return { run: run(), ...world };
+  const ended = async () => {
+    await until(
+      () => run() && !['working', 'queued'].includes(run().state),
+      () => `the run ${JSON.stringify([run(), errors])}`,
+      20_000,
+    );
+    assert.deepEqual(errors, []);
+    world.later += 2 * 60_000;
+    for (let i = 0; i < 3; i++) await notices.tick();
+    return { run: run(), ...world };
+  };
+  /** The user resumes the run, and the lead starts its agents `rounds` times in all. */
+  const resume = async (rounds: number) => {
+    api.lead.rounds = rounds;
+    await c.resumeRun(run());
+    return ended();
+  };
+  return { ...(await ended()), resume };
 }
 
 const only = { skip: !claudeIsInstalled() && 'Claude Code is not installed' };
@@ -105,13 +115,22 @@ test('claude: two of five subagents hit a 429: the run is done, but not without 
     ['done', undefined, ['Step 1: part 4', 'Step 1: part 5']],
   );
   assert.equal(posts.length, 1);
-  assert.match(posts[0], /2 of its agents reached the token limit \(429\), and nobody has done their work since: “Step 1: part [45]”, “Step 1: part [45]”\./);
+  assert.match(posts[0], /2 of its agents reached the token limit \(429\), and no other agent has done their work since: “Step 1: part [45]”, “Step 1: part [45]”\./);
   assert.equal(alerts.length, 1);
 });
 
 test('claude: a 429 that Claude Code tries again, and that then works, is no news', only, async (t) => {
   const { run, posts, alerts } = await work(t, 3, (_agent, time) => (time === 1 ? ({ ...(LIMIT as object), again: true } as Answer) : 'report'));
   assert.deepEqual([run.state, lostAgents(run), posts, alerts], ['done', [], [], []]);
+});
+
+test('claude: subagents that hit a 429, are started again and hit it again count once, and a resume that finishes them leaves nothing missing', only, async (t) => {
+  const first = await work(t, 3, (_agent, time) => (time < 3 ? LIMIT : 'report'), { waits: true, rounds: 2 });
+  assert.deepEqual([first.run.state, first.run.agents.length, first.run.failure], ['failed', 6, { kind: 'limit', agents: 3 }]);
+  assert.match(first.posts[0], /It failed: 3 of its agents/);
+  const { run, posts, alerts } = await first.resume(3);
+  assert.deepEqual([run.state, run.agents.length, lostAgents(run)], ['done', 9, []]);
+  assert.deepEqual([posts.length, alerts.length], [1, 1]);
 });
 
 for (const [status, type, message, kind] of [

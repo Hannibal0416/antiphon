@@ -16,12 +16,14 @@ const textOf = (c: unknown): string => (typeof c === 'string' ? c : Array.isArra
 
 /**
  * Stands in for Anthropic's API, so that the real Claude Code can be tried without an account. The lead starts all its
- * agents at once, and says `last` when it has heard of them. Each agent gets what `answer` says, by its number (from 1)
+ * agents at once, and says `last` when it has heard of them. While `rounds` is higher than how often it did that, it
+ * starts them all again instead. Each agent gets what `answer` says, by its number (from 1)
  * and how often it has asked.
  */
 export async function standInClaude(agents: number, answer: (agent: number, time: number) => Answer, last = 'All done.') {
   const asked = new Map<number, number>();
   let id = 0;
+  const lead = { rounds: 1 };
   const server = http.createServer((req, res) => {
     let text = '';
     req.on('data', (d) => (text += d));
@@ -49,7 +51,8 @@ export async function standInClaude(agents: number, answer: (agent: number, time
       }
       const all = body.messages.map((m: { content: unknown }) => textOf(m.content)).join('\n');
       if (!body.tools?.length) return say(res, body.model, [{ text: 'A title' }]);
-      if (/RESULT/.test(all)) return say(res, body.model, [{ text: last }]);
+      const begun = body.messages.filter((m: { role: string; content: unknown }) => m.role === 'assistant' && JSON.stringify(m.content).includes('"tool_use"')).length;
+      if (/RESULT/.test(all) && begun >= lead.rounds) return say(res, body.model, [{ text: last }]);
       say(
         res,
         body.model,
@@ -75,6 +78,7 @@ export async function standInClaude(agents: number, answer: (agent: number, time
 
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   return {
+    lead,
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     close: () => {
       server.closeAllConnections();
