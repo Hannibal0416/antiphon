@@ -137,7 +137,7 @@ test('going back asks for the message and for what', async (t) => {
   const app = otherApp(t);
   const { c, inside, did } = talk([]);
   const inputs: string[] = [];
-  const page = { filesChanged() {}, setInput: (text: string) => void inputs.push(text) };
+  const page = { filesChanged() {}, setInput: (text: string) => void inputs.push(text), opening: <T>(work: () => Promise<T>) => work() };
   await pickRewind(c, page);
   assert.deepEqual(app.shown(), ['tell info: There are no messages to go back to yet.']);
   inside.currentSessionId = 's0';

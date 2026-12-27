@@ -119,6 +119,7 @@ const methods = {
   'session/load': (p) => {
     if (process.env.FAKE_WINDOW) {
       mine = p.sessionId;
+      p.mcpServers?.forEach(askForTools);
       ready();
     }
     update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'old news' } });

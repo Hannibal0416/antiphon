@@ -7,6 +7,8 @@ export interface RewindPage {
   filesChanged(): void;
   /** Puts a message back into the input box, so it can be changed and sent again. */
   setInput(text: string): void;
+  /** What the user writes meanwhile waits until this is done. */
+  opening<T>(work: () => Promise<T>): Promise<T>;
 }
 
 /** Continues in a copy of the conversation. Resolves with the text of the message it ends before, if one was given. */
@@ -50,6 +52,6 @@ export async function pickRewind(c: Conversation, page: RewindPage, id?: string)
   if (!how) return;
   if (how.code && !(await rewindCode(c, id, page.filesChanged))) return;
   if (how.talk) {
-    page.setInput(await fork(c, id));
+    page.setInput(await page.opening(() => fork(c, id)));
   }
 }

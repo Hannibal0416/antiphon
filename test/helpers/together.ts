@@ -13,6 +13,8 @@ export const tool = { toolCallId: 't1', title: 'echo hi', kind: 'execute', rawIn
 export const textOf = (events: PanelEvent[]) => events.flatMap((e) => (e.type === 'assistantText' || e.type === 'user' ? [e.text] : [])).join('|');
 export const infosOf = (events: PanelEvent[]) => events.flatMap((e) => (e.type === 'info' || e.type === 'error' ? [e.text] : [])).join('\n');
 export type Looks = ReturnType<TestPage['look']>;
+/** By the agent, and not by the user. */
+export const said = (page: Looks, text: string) => page.of('assistantText').some((e) => e.text.includes(text));
 export const last = <T extends PanelEvent['type']>(page: Looks, type: T) => page.of(type).at(-1);
 
 /** Two windows with the same project. The first one has a chat, in which this was said. */

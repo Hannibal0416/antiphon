@@ -377,24 +377,28 @@ export class Chat implements Watched {
   /** What the user does while a conversation opens waits for it: it would go to another one, or to none. */
   private async holdBack<T>(work: () => Promise<T>): Promise<T> {
     this.openings++;
-    const slow = setTimeout(() => this.page.post({ type: 'info', text: 'This conversation is still open somewhere else. Waiting for that to end…' }), SLOW_MS);
+    const slow = setTimeout(() => this.page.post({ type: 'info', text: 'Still opening this conversation…' }), SLOW_MS);
+    let isOpen = false;
     try {
       const done = await work();
-      // Whoever opened it does first what is left to do for that.
-      this.isJustOpen = true;
-      setImmediate(() => {
-        if (this.openings) return;
-        this.isJustOpen = false;
-        for (const { cmd, from } of this.waiting.splice(0)) if (!this.isClosed) this.receive(cmd, from);
-      });
+      isOpen = true;
       return done;
-    } catch (err) {
-      if (this.openings === 1) this.notOpened(this.waiting.splice(0));
-      throw err;
     } finally {
       clearTimeout(slow);
-      this.openings--;
+      // The last one decides: two can overlap, as a command of the app doesn't wait here.
+      if (!--this.openings) this.doneOpening(isOpen);
     }
+  }
+
+  private doneOpening(isOpen: boolean): void {
+    this.isJustOpen = isOpen;
+    if (!isOpen) return this.notOpened(this.waiting.splice(0));
+    // Whoever opened it does first what is left to do for that.
+    setImmediate(() => {
+      if (this.openings || !this.isJustOpen) return;
+      this.isJustOpen = false;
+      for (const { cmd, from } of this.waiting.splice(0)) if (!this.isClosed) this.receive(cmd, from);
+    });
   }
 
   /** What was written for a conversation that can't be opened must not begin another one. */
@@ -423,6 +427,7 @@ export class Chat implements Watched {
     const page = {
       filesChanged: () => this.page.post({ type: 'changes', count: this.changes.count }),
       setInput: (text: string) => this.page.postTo(asker?.view, { type: 'setInput', text }),
+      opening: <T>(work: () => Promise<T>) => this.holdBack(work),
     };
     this.attempt(
       "Couldn't rewind",
