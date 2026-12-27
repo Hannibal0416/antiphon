@@ -9,6 +9,10 @@ export interface HubHtmlOptions {
   nonce: string;
   /** The menu shows only signs. */
   folded?: boolean;
+  /** The app has the menu in its own window. */
+  menuElsewhere?: boolean;
+  /** Colors for an app that gives its pages none. */
+  theme?: string;
 }
 
 /** The settings page. libs/ui/src/hub fills it. */
@@ -19,10 +23,10 @@ export function hubHtml(o: HubHtmlOptions): string {
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${o.cspSource}; img-src https://avatars.githubusercontent.com; script-src 'nonce-${o.nonce}';">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-${o.css.map((c) => `<link rel="stylesheet" href="${c}">`).join('\n')}
+${[...(o.theme ? [o.theme] : []), ...o.css].map((c) => `<link rel="stylesheet" href="${c}">`).join('\n')}
 <title>Antiphon</title>
 </head>
-<body${o.folded ? ' class="menuFolded"' : ''}>
+<body${o.menuElsewhere ? ' class="menuElsewhere"' : o.folded ? ' class="menuFolded"' : ''}>
 <nav id="menu" aria-label="Pages"></nav>
 <main>
 <header id="heading"></header>

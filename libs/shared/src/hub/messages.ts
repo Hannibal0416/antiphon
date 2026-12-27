@@ -38,7 +38,11 @@ export type Handlers<A> = {
 };
 
 /** From the page to the extension. */
-export type HubRequest = { type: 'ready' } | { type: 'call'; id: number; name: keyof Api; args: unknown[] };
+export type HubRequest =
+  | { type: 'ready' }
+  /** The user went to this page. Only said where the menu is outside of it. */
+  | { type: 'at'; tab: TabId }
+  | { type: 'call'; id: number; name: keyof Api; args: unknown[] };
 
 /** From the extension to the page. */
 export type HubEvent = { type: 'result'; id: number; value?: unknown; error?: string } | { type: 'show'; tab: TabId } | { type: 'changed'; topic: Topic };

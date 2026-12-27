@@ -159,7 +159,11 @@ export function openWindow(app: WindowApp): AntiphonWindow {
       create: (chat) =>
         Object.assign(
           equip(
-            new Conversation(workspaceDir(), (message, detail, always) => askPermission(chat.title === undefined ? message : `In “${chat.title}”: ${message}`, detail, always), agents),
+            new Conversation(
+              workspaceDir(),
+              async (message, detail, always) => (host().app.showsWaiting ? undefined : askPermission(chat.title === undefined ? message : `In “${chat.title}”: ${message}`, detail, always)),
+              agents,
+            ),
             () => chat.teams,
           ),
           { assistants: chatAssistants },
@@ -812,7 +816,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   async function askPermission(message: string, detail: string, always?: string) {
     const choice = await host().tell(
       'warning',
-      [message, detail, always && `“Don't Ask Again” will also ${always}.`].filter(Boolean).join('\n'),
+      { text: [message, detail, always && `“Don't Ask Again” will also ${always}.`].filter(Boolean).join('\n'), waits: true },
       'Allow',
       ...(always ? ["Don't Ask Again"] : []),
       'Deny',

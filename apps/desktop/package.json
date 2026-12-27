@@ -1,0 +1,18 @@
+{
+  "name": "antiphon-desktop",
+  "productName": "Antiphon",
+  "description": "Antiphon as an app of its own. Talk to your coding agents, alone or as a team.",
+  "version": "0.0.1",
+  "private": true,
+  "license": "MIT",
+  "main": "./dist/main.js",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@antiphon/core": "*",
+    "@antiphon/shared": "*",
+    "@antiphon/ui": "*",
+    "electron": "45.8.2"
+  }
+}

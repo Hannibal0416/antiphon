@@ -13,7 +13,7 @@ import { inboxPage, waiting } from './inboxPage';
 import { clearProblem, setOpener, type Page } from './page';
 import { menuIcon } from './menuIcons';
 import { preferencesPage } from './preferencesPage';
-import { call, listen } from './rpc';
+import { call, listen, tellTab } from './rpc';
 import { runsPage } from './runsPage';
 import { lookMayHaveChanged } from './steps/picture';
 import { schedulesPage } from './schedulesPage';
@@ -32,6 +32,8 @@ const PAGES = MENU.flatMap(([, pages]) => pages);
 const opened = new Map<TabId, HTMLElement>();
 const items = new Map<TabId, HTMLElement>();
 let current: Page | undefined;
+/** In the window around this page, where it has to follow. */
+const menuIsElsewhere = document.body.classList.contains('menuElsewhere');
 
 const menu = document.getElementById('menu')!;
 const pages = document.getElementById('pages')!;
@@ -103,6 +105,7 @@ function show(id: TabId, key?: string): void {
     else item.removeAttribute('aria-current');
   }
   if (page !== current) drawHeading(page);
+  if (menuIsElsewhere) tellTab(id);
   current = page;
   unfold(false);
   if (key !== undefined) page.select?.(key);

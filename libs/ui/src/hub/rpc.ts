@@ -1,4 +1,4 @@
-import type { Api, HubEvent, HubRequest } from '@antiphon/shared/hub/messages';
+import type { Api, HubEvent, HubRequest, TabId } from '@antiphon/shared/hub/messages';
 import { connect } from '../app';
 
 const app = connect<HubRequest>();
@@ -13,6 +13,9 @@ export function call<K extends keyof Api>(name: K, ...args: Parameters<Api[K]>):
     app.send({ type: 'call', id, name, args });
   });
 }
+
+/** Says which page is shown now. */
+export const tellTab = (tab: TabId): void => app.send({ type: 'at', tab });
 
 /** Calls `show` for everything that isn't an answer. */
 export function listen(show: (event: Exclude<HubEvent, { type: 'result' }>) => void): void {

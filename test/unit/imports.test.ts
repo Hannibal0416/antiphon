@@ -38,13 +38,16 @@ const USES_VSCODE = ['accounts/terminal.ts', 'editor/diffReview.ts', 'editor/edi
   (f) => `apps/vscode/src/${f}`,
 );
 
+/** The same for the desktop app and `electron`. Its engines run without a window, and what the window decides is in desk.ts. */
+const USES_ELECTRON = ['main/main.ts', 'main/menu.ts', 'preload.ts'].map((f) => `apps/desktop/src/${f}`);
+
 const read = (file: string) => fs.readFileSync(path.resolve(file), 'utf8');
 /** What is really there. macOS leaves a .DS_Store in libs/, and after a change of branches the folder of a lib can stay without its files. */
 const libs = fs.readdirSync(path.resolve('libs')).filter((lib) => fs.existsSync(path.resolve('libs', lib, 'package.json')));
 const srcOf = (lib: string) => `libs/${lib}/src/`;
-const [SRC, UI] = ['apps/vscode/src/', srcOf('ui')];
+const [SRC, DESKTOP, UI] = ['apps/vscode/src/', 'apps/desktop/src/', srcOf('ui')];
 const files = new Set(
-  [SRC, ...libs.map(srcOf)].flatMap((part) =>
+  [SRC, DESKTOP, ...libs.map(srcOf)].flatMap((part) =>
     fs
       .readdirSync(path.resolve(part), { recursive: true, encoding: 'utf8' })
       .map((f) => part + f.split(path.sep).join('/'))
@@ -123,6 +126,16 @@ test('only the files that are about VS Code use it, also through another file', 
   for (const file of USES_VSCODE) assert.ok(imports.get(file)?.includes('vscode'), `${file} doesn't use VS Code any more, so take it out of the list in this test`);
 });
 
+test('only the files of the window use Electron, and an engine gets to none of them', () => {
+  for (const [file, all] of imports) assert.equal(all.includes('electron'), USES_ELECTRON.includes(file), file);
+  assert.ok(!reached([`${DESKTOP}engine/main.ts`]).has('electron'));
+  assert.ok(reached([`${DESKTOP}main/main.ts`]).has(`${DESKTOP}main/desk.ts`));
+});
+
+test('the two apps use nothing of each other', () => {
+  for (const [file, all] of imports) for (const to of all) for (const app of [SRC, DESKTOP]) assert.ok(!to.startsWith(app) || file.startsWith(app), `${file} → ${to}`);
+});
+
 test('the extension has only what is about VS Code', () => {
   // Another app can't use what is there.
   const other = inPart(SRC).filter((f) => !USES_VSCODE.includes(f));
@@ -147,19 +160,21 @@ test('esbuild finds no way to VS Code from the other files either, and no packag
     uses('vscode').filter((file) => !USES_VSCODE.includes(file)),
     [],
   );
-  for (const name of Object.values(LIBS).flatMap((lib) => lib.types)) assert.deepEqual(uses(name), [], `${name} would be built into the extension: use "import type"`);
+  for (const name of Object.values(LIBS).flatMap((lib) => lib.types)) assert.deepEqual(uses(name), [], `${name} would be built into an app: use "import type"`);
 });
 
 test('no other file uses a type that VS Code makes known everywhere', () => {
   for (const file of files) if (!USES_VSCODE.includes(file)) assert.doesNotMatch(read(file), /\bThenable\b/, `${file}: PromiseLike is the same`);
 });
 
-test('the extension uses no npm package that it does not name', () => {
+test('an app uses no npm package that it does not name', () => {
   // It would work all the same, as npm puts everything into one folder, but possibly with another version.
-  const named = Object.keys(JSON.parse(read('apps/vscode/package.json')).devDependencies);
-  for (const file of inPart(SRC))
-    for (const to of imports.get(file)!)
-      assert.ok(files.has(to) || to.startsWith('node:') || to === 'vscode' || named.some((n) => to === n || to.startsWith(`${n}/`)), `${file} → ${to}: name it in apps/vscode/package.json`);
+  for (const app of ['apps/vscode', 'apps/desktop']) {
+    const named = Object.keys(JSON.parse(read(`${app}/package.json`)).devDependencies);
+    for (const file of inPart(`${app}/src/`))
+      for (const to of imports.get(file)!)
+        assert.ok(files.has(to) || to.startsWith('node:') || to === 'vscode' || named.some((n) => to === n || to.startsWith(`${n}/`)), `${file} → ${to}: name it in ${app}/package.json`);
+  }
 });
 
 test('a page reaches the app only through app.ts', () => {
@@ -232,19 +247,23 @@ test('every lib is where esbuild, Nx and the type check look for it', () => {
   }
 });
 
-test('the extension is where Nx and the type check look for it', () => {
+test('each app is where Nx and the type check look for it', () => {
   const { devDependencies, scripts } = JSON.parse(read('package.json'));
-  const own = JSON.parse(read('apps/vscode/package.json'));
-  assert.ok(scripts.typecheck.split(' && ').includes('tsc --noEmit -p apps/vscode'), 'the type check of the root reads only the files that a test uses');
-  assert.equal(own.scripts?.typecheck, 'tsc --noEmit');
-  // Under devDependencies, because all of them are built in. VS Code would look for the others.
-  assert.equal(own.dependencies, undefined);
-  assert.deepEqual(own.devDependencies, Object.fromEntries([...libs.map((lib) => `@antiphon/${lib}`), '@types/vscode'].map((name) => [name, devDependencies[name]])));
-  // The tests are in the root. Without this, Nx would take their old results after a change in the extension.
-  if (fs.existsSync(path.resolve('project.json'))) assert.deepEqual(JSON.parse(read('project.json')).implicitDependencies, [own.name]);
+  const names = ['vscode', 'desktop'].map((app) => {
+    const own = JSON.parse(read(`apps/${app}/package.json`));
+    assert.ok(scripts.typecheck.split(' && ').includes(`tsc --noEmit -p apps/${app}`), 'the type check of the root reads only the files that a test uses');
+    assert.equal(own.scripts?.typecheck, 'tsc --noEmit');
+    // Under devDependencies, because all of them are built in. VS Code would look for the others.
+    assert.equal(own.dependencies, undefined);
+    const uses = app === 'vscode' ? '@types/vscode' : 'electron';
+    assert.deepEqual(own.devDependencies, Object.fromEntries([...libs.map((lib) => `@antiphon/${lib}`), uses].map((name) => [name, devDependencies[name]])));
+    return own.name;
+  });
+  // The tests are in the root. Without this, Nx would take their old results after a change in an app.
+  if (fs.existsSync(path.resolve('project.json'))) assert.deepEqual(JSON.parse(read('project.json')).implicitDependencies, names);
 });
 
 test('only the host knows where the files are that ship with Antiphon', () => {
   const knows = [...files].filter((f) => /\b(?:__dirname|__filename)\b|\bimport\.meta\b/.test(read(f)));
-  assert.deepEqual(knows, [`${SRC}vscodeHost.ts`], 'use shipped() from libs/core/src/host.ts');
+  assert.deepEqual(knows, [`${SRC}vscodeHost.ts`, `${DESKTOP}main/main.ts`], 'use shipped() from libs/core/src/host.ts');
 });

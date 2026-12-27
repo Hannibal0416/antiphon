@@ -29,6 +29,8 @@ export interface Message {
   text: string;
   /** Smaller, below it. */
   detail?: string;
+  /** Something stands still until the user answers. */
+  waits?: boolean;
 }
 
 /** Something small to press in a list. */
@@ -125,6 +127,8 @@ export interface AppFacts {
   /** Said when a project was opened but Antiphon doesn't run in it yet: why, and what to do at the Mac. `projects` is the folder with all of them. */
   notTrusted(projects: string): [why: string, ...todo: string[]];
   readonly has: AppHas;
+  /** It always shows which chat waits for the user, so a chat that asks something needs no message besides. */
+  readonly showsWaiting?: boolean;
   /** The process that has its windows. macOS knows them by it. */
   windowsPid(): number;
 }

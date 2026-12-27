@@ -40,7 +40,7 @@ test('window: a message goes to the agent, and a permission can be given on the 
   await until(() => page.of('ask').some((e) => e.ask), 'the question on the page');
   assert.equal(shown.voice, 'loading~spin Thinking $(comment)', 'with the sign that it answers in writing');
   const asked = app.asked.find((a) => a.kind === 'tell' && a.actions.includes('Allow'));
-  assert.ok(asked && 'text' in asked && /echo hi/.test(asked.text), 'the notification has the command');
+  assert.ok(asked && 'text' in asked && /echo hi/.test(asked.text) && 'waits' in asked && asked.waits, 'the notification has the command, and says that the agent waits');
   const { ask } = page
     .of('ask')
     .filter((e) => e.ask)

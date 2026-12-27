@@ -82,7 +82,7 @@ export function showConversation(c: Conversation, chat: Chat, output: Log, shari
 /** Brings the question up. A tab could cover what the user is typing in, so there they are asked first. */
 async function askThere(chat: Chat): Promise<void> {
   if (chat.title === undefined) return chat.page.show();
-  if (chat.page.visible) return;
+  if (chat.page.visible || host().app.showsWaiting) return;
   const open = 'Open';
   if ((await host().tell('info', `${chat.agent.name} has a question for you in “${chat.title}”.`, open)) === open) chat.page.show();
 }
