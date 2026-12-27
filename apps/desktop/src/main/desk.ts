@@ -1,7 +1,7 @@
 import * as path from 'node:path';
 import { makeProject, projectsFolder } from '@antiphon/core/projects';
 import { errMessage, tilde } from '@antiphon/core/util';
-import type { DeskCommand, DeskEvent, DeskProject, EngineCalls, EngineCommand, EngineEvent, EngineStart, ForDesk, ForEngine, Front, Layout, MenuCommand } from '@antiphon/shared/desk/messages';
+import type { DeskCommand, DeskEvent, DeskProject, EngineCalls, EngineCommand, EngineEvent, EngineStart, ForDesk, ForEngine, Front, Layout, MenuCommand, Tone } from '@antiphon/shared/desk/messages';
 import type { KeptChat } from '@antiphon/shared/panel/messages';
 import { isObject, texts, type JsonFile } from './files';
 import { brings, isEmpty, namesOf, realFolder, recentOf } from './projects';
@@ -54,6 +54,8 @@ export interface DeskHost {
   /** For the page in the window. */
   send(event: DeskEvent): void;
   closeWindow(): void;
+  /** Ends this one, if the user agrees, and starts the new one. */
+  restart(): Promise<void>;
   chooseFolder(): Promise<string | undefined>;
   settingsChanged(changed: string[]): void;
   /** `waiting` = how many chats and workflows wait for the user. `now` = one that has just begun to, and `go` shows it. */
@@ -97,7 +99,7 @@ const FOR_ENGINE = new Set<string>([
   'voice',
 ] satisfies ForEngine['type'][]);
 /** These need no project, so they also work while the app starts. */
-const ANYTIME = new Set<string>(['ready', 'closeWindow', 'loadSettings', 'setting', 'openLink'] satisfies DeskCommand['type'][]);
+const ANYTIME = new Set<string>(['ready', 'closeWindow', 'loadSettings', 'setting', 'openLink', 'update'] satisfies DeskCommand['type'][]);
 /** What these show is in front, wherever the user pressed for it. */
 const SHOWS = new Set<string>(['openTab', 'newChat', 'follow', 'savedChats', 'status'] satisfies ForEngine['type'][]);
 
@@ -121,6 +123,8 @@ export class Desk {
   private nearby: { folder: string; app: string }[] = [];
   /** Whether there is a window that hears what is said. */
   private listens = false;
+  private update: string | undefined;
+  private readonly unsaid: DeskEvent[] = [];
   /** Chosen in the menu bar while there was none. */
   private chosen: MenuCommand | undefined;
 
@@ -144,7 +148,7 @@ export class Desk {
     try {
       await this.act(command);
     } catch (err) {
-      this.host.send({ type: 'said', tone: 'error', text: sentence(errMessage(err)) });
+      this.say('error', sentence(errMessage(err)));
     }
   }
 
@@ -165,8 +169,11 @@ export class Desk {
       case 'ready':
         this.listens = true;
         this.sendState();
+        for (const said of this.unsaid.splice(0)) this.host.send(said);
         for (const p of this.projects) for (const event of p.asks.values()) this.host.send({ project: p.id, ...event });
         return;
+      case 'update':
+        return this.update ? this.host.restart() : undefined;
       case 'openProject': {
         const folder = command.folder ?? (await this.host.chooseFolder());
         return folder === undefined ? undefined : this.open(folder);
@@ -217,6 +224,18 @@ export class Desk {
     });
     if (JSON.stringify(nearby) === JSON.stringify(this.nearby)) return;
     this.nearby = nearby;
+    this.changed();
+  }
+
+  /** Without a window, it is said once there is one. */
+  say(tone: Tone, text: string): void {
+    const said = { type: 'said', tone, text } as const;
+    if (this.listens) this.host.send(said);
+    else this.unsaid.push(said);
+  }
+
+  updated(version: string): void {
+    this.update = version;
     this.changed();
   }
 
@@ -520,6 +539,7 @@ export class Desk {
         nearby: recentOf(nearby.map((n) => n.folder)).map((r, i) => ({ ...r, app: nearby[i].app })),
         layout: host.settings.all.layout as Layout,
         style: host.settings.style,
+        ...(this.update && { update: this.update }),
         ...(front && { front }),
         ...(trust && { trust: { folder: trust.folder, name: path.basename(trust.folder), path: tilde(trust.folder), brings: brings(trust.folder) } }),
         projectsFolder: tildeOf(host.settings.all.projectsFolder),

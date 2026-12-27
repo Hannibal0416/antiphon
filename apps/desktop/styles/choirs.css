@@ -50,7 +50,7 @@
 [data-style="choirs"] .dot.done { color: var(--vscode-testing-iconPassed); }
 
 [data-style="choirs"] .top { height: 48px; border: 0; }
-[data-style="choirs"] .top button:not(.voice, .sharing) { flex: none; }
+[data-style="choirs"] .top button:not(.voice, .sharing, .update) { flex: none; }
 [data-style="choirs"] .top button { white-space: nowrap; }
 [data-style="choirs"] .pill { border: 2px solid var(--line); font-family: var(--c-font); font-weight: 800; }
 [data-style="choirs"] .pill.some { --vscode-charts-orange: var(--c-ink); border-color: var(--c-call); color: var(--c-ink); background: var(--c-call); }

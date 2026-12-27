@@ -25,7 +25,7 @@ Anthropic's Agent SDK is only in `node_modules`, for F5 and the tests. The packa
 npm run desktop
 ```
 
-This builds the app into `dist/desktop/` and opens it. The first time, Electron is downloaded, about 120 MB. It isn't released yet: it has no updates of its own, and it is only for the Mac you build it on.
+This builds the app into `dist/desktop/` and opens it. The first time, Electron is downloaded, about 120 MB. That one is only for the Mac you build it on, and doesn't update itself. The one for others is under [Release the desktop app](#release-the-desktop-app).
 
 It has one window for all your projects. Each open project has a program of its own (`apps/desktop/src/engine/`), which does what a VS Code window with the extension does, so one that fails doesn't take the others with it. The window (`libs/ui/src/desk/`) shows the same two pages as the extension, each in a frame. Its settings and the list of projects are in `~/Library/Application Support/Antiphon`, its tokens in a file there that the Mac's keychain protects. What belongs to a project, such as its schedules, is shared with VS Code through `~/.antiphon`, and both can be open at the same time.
 
@@ -38,6 +38,38 @@ Its style is *Two choirs*: the chats are singers on the night side, and you stan
 You talk and share your screen there as in VS Code. The menu **Voice** has the keys, and while the microphone is on or an agent sees your screen, the top of the window says so in every layout. Only one chat listens, whatever project it is in, and none once the window is closed. The microphone is used by a program that the engine of the project starts, but macOS counts it as the app that you started: if you use `npm run desktop`, that is your terminal, so allow the microphone and screen recording for that one. `/screenshot` in the remote chat works while the window shows that project alone, so not on the wall, and not while another project asks something. The names of your other projects and chats can still be in it, in the list at the side.
 
 To try it without touching your own settings, give it another folder: `ANTIPHON_DATA=/tmp/try npm run desktop`.
+
+### Release the desktop app
+
+```sh
+npm run package:desktop   # makes dist/Antiphon-darwin-arm64/Antiphon.app and a zip of it, without a certificate
+```
+
+You can try that app on your own Mac. Another Mac refuses it until it is signed with a certificate from Apple, and only a signed app updates itself. `.github/workflows/desktop.yml` does the signing. It needs these once:
+
+1. Join the [Apple Developer Program](https://developer.apple.com/programs/), which costs 99 USD a year.
+2. Make a certificate of the kind **Developer ID Application**: in Xcode under **Settings > Accounts > Manage Certificates**, or with the Certificate Assistant of Keychain Access. Only the Account Holder can make this kind. Then export it in Keychain Access from **My Certificates**, so that its private key is in it too, as a `.p12` file with a password.
+3. In App Store Connect, under **Users and Access > Integrations**, make a team key with the role **Developer**. The first time, access has to be requested there. It gives a `.p8` file, which you can download only once, a key ID and an issuer ID.
+4. On GitHub, under **Settings > Environments**, make the environment `desktop`. Add yourself as a required reviewer, and allow only the tags `desktop-v*`. Give it these secrets:
+
+| Secret | What it is |
+| --- | --- |
+| `MAC_CERTIFICATE` | the `.p12` file as text: `base64 -i certificate.p12 \| pbcopy` |
+| `MAC_CERTIFICATE_PASSWORD` | its password |
+| `APPLE_API_KEY` | what is in the `.p8` file |
+| `APPLE_API_KEY_ID` | the key ID |
+| `APPLE_API_ISSUER` | the issuer ID |
+
+Then, for each version:
+
+1. Change the version in `apps/desktop/package.json`, and run `npm install`, which writes it into `package-lock.json`. Merge that.
+2. Push a tag with the same version, such as `desktop-v0.1.0`. The workflow tests and packages the app.
+3. Approve the job **release** on GitHub. It signs the app, has Apple check it, and makes a draft of the release. Apple refuses the check while an agreement waits for you in your developer account.
+4. Download the app from the draft and try it. Then publish the draft on GitHub, without **Set as the latest release**, so that the extension's stays the latest one.
+
+A draft can't show that updating works. So before you tell anyone about the app, publish two versions one after the other, and see the first one update itself to the second.
+
+From then on, the app of others finds it. It asks GitHub 30 seconds after its start and every six hours (`apps/desktop/src/main/updates.ts`), loads the new version, and shows **Restart to update** at the top of the window. Quitting is enough too. **Check for Updates…** in the menu *Antiphon* does it at once, and the setting `updates` turns off that it looks by itself. The Mac's own updater puts the new app in place, and takes only one with the same certificate. So keep that certificate: with another one, everybody has to download the app again by hand.
 
 ## If you used it as Claude Voice
 
@@ -61,6 +93,7 @@ apps/desktop/        the desktop app, built by its esbuild.mjs into dist/desktop
   src/engine/        what runs for one project, in a program of its own
   src/preload.ts     the only thing the page can reach of the app
   styles/            its look
+  package.mjs        makes an app of it for others, and sign.mjs signs that
 libs/shared/src/     what the extension shares with its pages, and later with other apps: types, messages
                      and small rules, in folders named like those in libs/core/src/. It uses nothing else, not even Node
 libs/ui/src/         the panel's page: transcript, tool output, menus, input bar, agent map

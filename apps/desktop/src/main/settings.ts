@@ -43,6 +43,11 @@ const OWN: Record<string, Declared> = {
     enum: Object.keys(EDITORS),
     enumDescriptions: Object.values(EDITORS).map((e) => e.label),
   },
+  updates: {
+    type: 'boolean',
+    default: true,
+    description: 'Look for a new version of Antiphon at GitHub every few hours, and load it. It is used once you restart Antiphon. “Check for Updates…” in the menu Antiphon does it now.',
+  },
   layout: {
     type: 'string',
     default: 'side',

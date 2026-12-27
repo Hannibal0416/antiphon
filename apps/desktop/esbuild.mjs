@@ -3,9 +3,10 @@ import * as fs from 'node:fs';
 import { buildApp, copied, forNode, HELPERS, pages } from '../../scripts/appBuild.mjs';
 
 const APP = 'apps/desktop';
-const OUT = 'dist/desktop';
-// Pull request 9 of the plan makes a package for others. Until then it is only for whoever builds it.
-const isPublic = false;
+// For others: package.mjs makes an app of it. Then Claude needs a key, and the Agent SDK is loaded when it is used.
+const isPublic = process.argv.includes('--public');
+// Next to the other one, which may be open.
+const OUT = isPublic ? 'dist/desktop-public' : 'dist/desktop';
 
 /** The settings of the extension, which the app has too. Its own page shows them, as VS Code's does. */
 const settings = {
@@ -28,7 +29,7 @@ const settings = {
 await buildApp({
   out: OUT,
   watch: process.argv.includes('--watch'),
-  isPackage: false,
+  isPackage: isPublic,
   parts: [
     copied(OUT, APP, ['package.json']),
     copied(OUT, 'apps/vscode', ['media/logo.png']),

@@ -75,7 +75,7 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
 
   await step('what is heard and seen fits at the top of a narrow window, in every layout', async () => {
     // The signs as main.ts makes them. A real one needs a microphone.
-    const signs = `const before = $('.top .pill'); for (const [name, text] of [['voice', 'Listening in my-shop-website'], ['sharing', 'Antigravity can see your screen for customer-blog']]) {
+    const signs = `const before = $('.top .pill'); for (const [name, text] of [['voice', 'Listening in my-shop-website'], ['sharing', 'Antigravity can see your screen for customer-blog'], ['update', 'Restart to update']]) {
       const b = document.createElement('button'); b.className = 'pill test ' + name; b.innerHTML = '<svg class="menuIcon" viewBox="0 0 16 16"></svg><span></span>'; b.lastChild.textContent = text; before.before(b); }`;
     for (const width of [720, 900, 1000, 1100]) {
       // Not the window itself: the Mac keeps it as narrow as its screen, which is 1024 at GitHub.
@@ -248,8 +248,10 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
 
   await step('it closes by itself, and what was open is back', async () => {
     assert.equal(await app.quit(), 0);
-    app = await openDesktop(home);
+    // As after an update that didn't work.
+    app = await openDesktop(home, ['--not-updated']);
     await app.until('both chats', `all('.chat').length === 2`);
+    assert.match(await app.run<string>(`return $('.toast').textContent`), /could not be put in place/);
     assert.equal(await app.run(`return $('.top .title').textContent`), 'Plant a tree');
     assert.equal(await app.run(`return $('dialog')`), null, 'a folder is asked about once');
   });

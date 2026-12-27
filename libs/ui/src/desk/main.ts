@@ -311,6 +311,13 @@ function drawTop(): void {
       b.setAttribute('aria-label', name === 'voice' ? `${says}. Go to the chat` : `${says}. Stop sharing`);
       parts.push(named(b, `${name} ${p.id}`));
     }
+  if (state.update) {
+    const b = button('', 'pill update', () => app.send({ type: 'update' }));
+    b.append(icon('update')!, make('span', '', 'Restart to update'));
+    b.title = `Restart to update to Antiphon ${state.update}. Your chats come back.`;
+    b.setAttribute('aria-label', b.title);
+    parts.push(named(b, 'update'));
+  }
   const waiting = chatsOf(state).filter((p) => p.chat.state === 'you').length + state.projects.reduce((n, p) => n + p.asks, 0);
   if (state.projects.length) {
     const pill = button('', `pill${waiting ? ' some' : ''}`, goToWaiting);
@@ -381,11 +388,13 @@ function layoutButton(): HTMLElement {
 const signOf = (p: DeskProject, name: DeskStatus['name'], text: string) => (state.projects.length > 1 ? `${text} ${name === 'voice' ? 'in' : 'for'} ${p.name}` : text);
 
 /** For a screen reader, and only when the microphone or sharing goes on or off: what is heard changes all the time. */
-const heard = make('div', 'onlyHeard');
-heard.setAttribute('role', 'status');
+const [heard, heardUpdate] = [make('div', 'onlyHeard'), make('div', 'onlyHeard')];
+for (const e of [heard, heardUpdate]) e.setAttribute('role', 'status');
 let wasOn = '';
 function announce(): void {
-  if (!heard.isConnected) document.body.append(heard);
+  if (!heard.isConnected) document.body.append(heard, heardUpdate);
+  const update = state.update ? `Antiphon ${state.update} is ready. Restart to update.` : '';
+  if (heardUpdate.textContent !== update) heardUpdate.textContent = update;
   const on = state.projects.flatMap((p) =>
     p.status.flatMap(({ name }) => (name === 'voice' ? [`The microphone is on for ${p.name}.`] : name === 'sharing' ? [`An agent can see your screen for ${p.name}.`] : [])),
   );
