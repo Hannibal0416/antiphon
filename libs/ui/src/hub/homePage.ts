@@ -26,6 +26,8 @@ export const homePage: Page = {
     root.append(picture, next);
     picture.append(make('p', 'dim', 'Loading…'));
     window.addEventListener('focus', () => !root.hidden && void load());
+    // The style of the desktop app has singers of its own.
+    new MutationObserver(() => !root.hidden && void load()).observe(document.documentElement, { attributeFilter: ['data-style'] });
     void load();
   },
   shown: () => void load(),

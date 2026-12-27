@@ -46,6 +46,8 @@ export interface Choir {
 export interface Scene {
   /** The choir of the look "Two choirs", over its drawing. It takes the colors that the host has when it is drawn. */
   choirs(host: HTMLElement, first: Choir, open: (chat: number) => void): Shown<Choir>;
+  /** The same for "Choir walk". */
+  road(host: HTMLElement, first: Choir, open: (chat: number) => void): Shown<Choir>;
   show(host: HTMLElement, picture: Picture, open: (id: string) => void): Shown<Picture>;
 }
 declare global {

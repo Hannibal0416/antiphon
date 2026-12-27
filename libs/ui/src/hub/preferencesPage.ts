@@ -2,7 +2,7 @@ import { HELPER_AGENTS, type AgentId } from '@antiphon/shared/agents/common/abil
 import type { Preferences } from '@antiphon/shared/preferences/api';
 import { appName, has } from '../app';
 import { button, make } from '../elements';
-import { LOOKS, lookOf } from './looks';
+import { lookOf, looks } from './looks';
 import { fillModels, loadSignedIn, signedInAgents } from './otherAgents';
 import { attempt, goTo, type Page } from './page';
 import { call } from './rpc';
@@ -48,7 +48,7 @@ async function set(changed: Partial<Preferences>): Promise<void> {
 function draw(p: Preferences): void {
   keepFocus(root, () =>
     root.replaceChildren(
-      section('Look', 'How Home shows what goes on, and workflows their steps.', looks(p)),
+      section('Look', 'How Home shows what goes on, and workflows their steps.', lookChoices(p)),
       section(
         'Agent',
         '',
@@ -160,12 +160,12 @@ function section(title: string, about: string, ...content: HTMLElement[]): HTMLE
   return el;
 }
 
-function looks(p: Preferences): HTMLElement {
+function lookChoices(p: Preferences): HTMLElement {
   const el = make('div', 'looks');
   el.setAttribute('role', 'group');
   el.setAttribute('aria-label', 'Look');
   const chosen = lookOf(p.look);
-  for (const l of LOOKS) {
+  for (const l of looks()) {
     const b = keyed(
       button('', 'lookChoice', () => void set({ look: l.id })),
       `look.${l.id}`,

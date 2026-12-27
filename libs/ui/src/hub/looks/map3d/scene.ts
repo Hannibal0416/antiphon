@@ -19,7 +19,9 @@ import {
 import { button, make } from '../../../elements';
 import { watchRoom } from '../../../room';
 import { nothingMoves } from '../../../motion';
-import { choirs, colorsOf } from './choirs';
+import { choirs } from './choirs';
+import { colorsOf } from './people';
+import { road, type Way } from './road';
 import type { Item, Picture } from './look';
 import { stage, type View } from './stage';
 
@@ -38,6 +40,14 @@ interface Block {
 }
 
 window.antiphonMap3d = {
+  road(host, first, open) {
+    const make = ({ chats }: typeof first) => {
+      const own = getComputedStyle(host);
+      return (from?: Way) => road(chats, colorsOf(host), own.getPropertyValue('--hand').trim() || own.fontFamily || 'sans-serif', from);
+    };
+    const { next, close } = stage(host, make(first), open);
+    return { update: (now) => next(make(now)), close };
+  },
   choirs(host, first, open) {
     const make =
       ({ chats, isDark }: typeof first) =>

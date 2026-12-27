@@ -1,0 +1,130 @@
+/* The style "Choir walk": everything is written and drawn by hand with one ink, and only the singers have color. The road itself is in
+   libs/ui/src/road/road.css. Errors and the sign of the microphone keep their red. */
+@import url("road.css");
+@font-face { font-family: Hand; font-weight: 400; font-display: swap; size-adjust: 113%; src: url(fonts/patrick-hand-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: Hand; font-weight: 700; font-display: swap; size-adjust: 106%; src: url(fonts/caveat-brush-latin-400-normal.woff2) format("woff2"); }
+:root[data-style="walk"] {
+  --inkc: 62, 34, 172; --ink: rgb(var(--inkc)); --onInk: #fcfaf8; --paper: #f8f4f1; --sheet: #fcfaf8; --fg: #221b3d; --dim: #5b5474;
+  --fine: repeating-linear-gradient(-45deg, rgba(var(--inkc), 0.17) 0, rgba(var(--inkc), 0.17) 1px, transparent 1px, transparent 5px);
+  --dense: repeating-linear-gradient(-45deg, rgba(var(--inkc), 0.75) 0, rgba(var(--inkc), 0.75) 1px, transparent 1px, transparent 4px);
+  --round: 11px 7px 12px 8px / 8px 12px 7px 11px; --small: 9px 5px 10px 6px / 6px 10px 5px 9px;
+  --vscode-foreground: var(--fg); --vscode-descriptionForeground: var(--dim); --vscode-disabledForeground: var(--dim); --vscode-errorForeground: #b3261e; --vscode-focusBorder: var(--ink);
+  --vscode-panel-border: rgba(var(--inkc), 0.32); --vscode-widget-border: rgba(var(--inkc), 0.32); --vscode-textBlockQuote-border: var(--ink);
+  --vscode-editor-background: var(--paper); --vscode-sideBar-background: #f3eeec; --vscode-editorWidget-background: var(--sheet); --vscode-editorWidget-border: var(--ink);
+  --vscode-list-hoverBackground: rgba(var(--inkc), 0.09); --vscode-toolbar-hoverBackground: rgba(var(--inkc), 0.12); --vscode-list-activeSelectionBackground: rgba(var(--inkc), 0.13); --vscode-list-activeSelectionForeground: var(--fg);
+  --vscode-textCodeBlock-background: rgba(var(--inkc), 0.08); --vscode-textLink-foreground: var(--ink); --vscode-textLink-activeForeground: var(--ink);
+  --vscode-button-background: var(--ink); --vscode-button-foreground: var(--onInk); --vscode-button-hoverBackground: #2a1580;
+  --vscode-button-secondaryBackground: transparent; --vscode-button-secondaryForeground: var(--ink); --vscode-button-secondaryHoverBackground: rgba(var(--inkc), 0.1);
+  --vscode-input-background: var(--sheet); --vscode-input-foreground: var(--fg); --vscode-input-border: rgba(var(--inkc), 0.6); --vscode-input-placeholderForeground: #6a6382;
+  --vscode-dropdown-background: var(--sheet); --vscode-dropdown-foreground: var(--fg); --vscode-badge-background: var(--ink); --vscode-badge-foreground: var(--onInk); --vscode-progressBar-background: var(--ink);
+  --vscode-menu-background: var(--sheet); --vscode-menu-foreground: var(--fg); --vscode-menu-border: var(--ink); --vscode-menu-selectionBackground: var(--ink); --vscode-menu-selectionForeground: var(--onInk);
+  --vscode-widget-shadow: rgba(var(--inkc), 0.22);
+  --vscode-editorWarning-foreground: var(--ink); --vscode-inputValidation-warningBorder: var(--ink); --vscode-inputValidation-errorBorder: #b3261e; --vscode-inputValidation-errorBackground: #f7e2df;
+  --vscode-testing-iconPassed: var(--ink); --vscode-charts-orange: var(--ink); --vscode-charts-blue: var(--ink); --vscode-charts-green: var(--ink); --vscode-charts-yellow: var(--ink); --vscode-charts-purple: var(--ink); --vscode-charts-red: #b3261e;
+  --vscode-gitDecoration-addedResourceForeground: var(--ink); --vscode-gitDecoration-deletedResourceForeground: var(--dim);
+  --vscode-diffEditor-insertedLineBackground: rgba(var(--inkc), 0.13); --vscode-diffEditor-removedLineBackground: transparent;
+  --vscode-debugTokenExpression-name: var(--ink); --vscode-debugTokenExpression-number: var(--ink); --vscode-debugTokenExpression-string: var(--fg);
+  --vscode-symbolIcon-classForeground: var(--ink); --vscode-symbolIcon-functionForeground: var(--ink); --vscode-terminal-ansiBrightMagenta: var(--ink); --vscode-terminal-ansiCyan: var(--ink);
+}
+/* The calm view is for long reading, with the font of the Mac. */
+:root[data-style="walk"]:not([data-calm]) { --hand: Hand, "HanziPen TC", "PingFang TC", -apple-system, sans-serif; --vscode-font-family: var(--hand); --vscode-font-size: 14px; }
+@media (prefers-color-scheme: dark) {
+  :root[data-style="walk"] {
+    --inkc: 203, 194, 255; --onInk: #161039; --paper: #161039; --sheet: #1d1646; --fg: #ebe8fb; --dim: #aea7d2;
+    --vscode-sideBar-background: #120c30; --vscode-button-hoverBackground: #e6e0ff; --vscode-input-placeholderForeground: #a39cc9; --vscode-widget-shadow: #00000080;
+    --vscode-errorForeground: #ff9a8a; --vscode-charts-red: #ff9a8a; --vscode-inputValidation-errorBorder: #ff9a8a; --vscode-inputValidation-errorBackground: #45203f;
+  }
+}
+
+/* ------------------------------------------- the window: edges that a pen drew */
+[data-style="walk"] :is(h1, h2, .top .title, .part h3, .pagesOf, .tile header strong, .md h1, .md h2, .md h3, .md h4, .askTitle, .toolTitle, #who) { font-family: var(--hand, inherit); font-weight: 700; }
+[data-style="walk"] h1 { font-size: 28px; }
+[data-style="walk"] h2 { font-size: 18px; }
+[data-style="walk"] :is(.top .title, .changes header h2) { font-size: 18px; line-height: 1.2; }
+[data-style="walk"] :is(body > .side, .rail) { padding-right: 14px; border-right: 1.5px solid var(--ink); background: var(--dense) 100% 0 / 6px 100% no-repeat, var(--vscode-sideBar-background); }
+[data-style="walk"] :is(.top, .strip, .changes header, .tile header) { border-bottom: 1.5px solid var(--ink); }
+[data-style="walk"] .projectHead { min-height: 36px; margin-bottom: 3px; border: 1.5px solid var(--ink); border-radius: var(--small); background: var(--sheet); }
+[data-style="walk"] .projectHead h2 { font-size: 16px; }
+[data-style="walk"] :is(.part h3, .pagesOf, .part > .row[aria-expanded]) { font-size: 14px; color: var(--ink); }
+[data-style="walk"] body > nav .row { border: 1.5px solid transparent; border-radius: var(--small); }
+[data-style="walk"] body > nav .row:hover { background: var(--fine); }
+[data-style="walk"] body > nav .row[aria-current] { border-color: var(--ink); background: var(--fine); }
+[data-style="walk"] .strip .tab .row { border-bottom: 0; border-radius: 11px 8px 0 0 / 9px 12px 0 0; }
+[data-style="walk"] .strip .tab .row[aria-current] { background: var(--paper); box-shadow: 0 2px 0 var(--paper); }
+
+/* The dots are little drawings: solid, hatched, and a tick */
+[data-style="walk"] .dot svg { display: none; }
+[data-style="walk"] .dot { border: 1.3px solid var(--ink); background: transparent; animation: none; }
+[data-style="walk"] .dot.you { width: 10px; height: 10px; background: var(--ink); }
+[data-style="walk"] .dot.live { width: 11px; height: 11px; background: repeating-linear-gradient(-45deg, var(--ink) 0, var(--ink) 1px, transparent 1px, transparent 3px); }
+[data-style="walk"] .dot.done { width: 6px; height: 11px; margin: -4px 3px 0 1px; border: solid var(--ink); border-width: 0 2px 2px 0; border-radius: 0 0 2px; transform: rotate(42deg); }
+
+[data-style="walk"] .top { height: 48px; }
+[data-style="walk"] .pill { border: 1.5px solid var(--line); border-radius: 16px 13px 17px 12px / 13px 17px 12px 16px; }
+[data-style="walk"] .pill.some { border-color: var(--ink); color: var(--onInk); background: var(--ink); }
+[data-style="walk"] .pill.some:hover:enabled { background: var(--vscode-button-hoverBackground); }
+[data-style="walk"] .pill.some .dot { background: var(--onInk); }
+[data-style="walk"] .band { border-bottom: 1.5px solid var(--ink); background: var(--paper); }
+
+/* Buttons, fields, menus and dialogs, in the window and in its pages */
+[data-style="walk"] :is(button:where(:not(.link, .icon, .tool, .entry, .on, .row, .rewind, .item, .part, .pill, .lookChoice, .menuItem, .agent, .option, .box, .chip *, .efforts *, .moreList *, .codeHead *, #menu *, #toEnd)), .more > summary) { padding: 5px 13px; border: 1.5px solid var(--ink); border-radius: var(--small); font-weight: 700; }
+[data-style="walk"] button.secondary:hover { background: var(--fine); }
+[data-style="walk"] button.tool:hover { background: var(--fine); }
+[data-style="walk"] button.link { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+[data-style="walk"] :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, .page textarea) { border: 1.3px solid var(--vscode-input-border); border-radius: 8px 5px 9px 6px / 6px 9px 5px 8px; }
+[data-style="walk"] input:is([type="checkbox"], [type="radio"]) { accent-color: var(--ink); }
+[data-style="walk"] :is(button, summary, input, select, textarea, [tabindex]):focus-visible { outline: 2px dashed var(--ink); outline-offset: 2px; }
+[data-style="walk"] .menu { padding: 7px; border-width: 1.7px; border-radius: var(--round); }
+[data-style="walk"] dialog { padding: 22px; border: 1.7px solid var(--ink); border-radius: 14px 9px 15px 10px / 10px 15px 9px 14px; background: var(--sheet); }
+[data-style="walk"] dialog::backdrop { background: rgba(28, 18, 72, 0.45); }
+[data-style="walk"] .toast { border: 1.7px solid var(--ink); border-left-width: 7px; border-radius: var(--round); background: var(--sheet); }
+[data-style="walk"] .toast.error { border-color: var(--vscode-charts-red); }
+
+/* The wall, the changes, and what is there without a project */
+[data-style="walk"] .wall .tile { border: 1.5px solid var(--ink); border-radius: 14px 9px 15px 10px / 10px 15px 9px 14px; }
+[data-style="walk"] .wall .tile.front { box-shadow: 0 0 0 1.5px var(--ink); }
+[data-style="walk"] .wall .tile.you header { --dim: var(--onInk); --vscode-foreground: var(--onInk); color: var(--onInk); background: var(--ink); }
+[data-style="walk"] .wall .tile.you header .dot { background: var(--onInk); }
+[data-style="walk"] .tile header { background: var(--paper); }
+[data-style="walk"] .changes { border-left: 1.5px solid var(--ink); }
+[data-style="walk"] .diffLines .added { box-shadow: inset 4px 0 0 var(--ink); }
+[data-style="walk"] .diffLines .gone { color: var(--dim); background: var(--fine); }
+[data-style="walk"] .diffLines .gone .code { text-decoration: line-through; }
+[data-style="walk"] .startLeft { border-right: 1.5px solid var(--ink); }
+[data-style="walk"] .startRight .entry { padding: 11px 16px; border: 1.5px solid var(--ink); border-radius: var(--round); background: var(--sheet); }
+[data-style="walk"] .startRight .entry:hover { background: var(--fine); }
+
+/* ------------------------------------------- the page of a chat */
+[data-style="walk"] .tab .msg.user { padding: 8px 15px 9px; border: 1.5px solid var(--ink); border-radius: 19px 15px 4px 17px / 15px 19px 5px 16px; background: var(--sheet); }
+[data-style="walk"] .tab .msg.assistant { line-height: 1.55; }
+[data-style="walk"] :is(.output, .code, .askDetail) { border: 1.2px solid var(--ink); border-left-width: 4px; border-radius: 3px 9px 7px 3px; }
+[data-style="walk"] body.tab #form { border: 1.7px solid var(--ink); border-radius: 17px 11px 15px 12px / 12px 17px 11px 15px; background: var(--sheet); }
+[data-style="walk"] body.tab #form:focus-within { box-shadow: 0 0 0 2px rgba(var(--inkc), 0.25); }
+[data-style="walk"] #form #menu { border-width: 1.7px; border-radius: var(--round); }
+[data-style="walk"] #form #send { border-radius: 50% 46% 52% 48% / 48% 52% 46% 50%; }
+[data-style="walk"] :is(#changes, #form .chip) { border: 1.3px solid var(--ink); border-radius: var(--small); }
+/* What the agent asks is one solid block of ink. */
+[data-style="walk"] body.tab #ask {
+  --vscode-foreground: var(--onInk); --vscode-descriptionForeground: var(--onInk); --vscode-textLink-foreground: var(--onInk); --vscode-focusBorder: var(--onInk);
+  --vscode-button-background: var(--sheet); --vscode-button-foreground: var(--ink); --vscode-button-hoverBackground: var(--paper);
+  --vscode-button-secondaryForeground: var(--onInk); --vscode-button-secondaryHoverBackground: rgba(var(--inkc), 0);
+  padding: 13px 17px 14px; border: 0; border-radius: 15px 9px 17px 10px / 10px 16px 9px 15px; color: var(--onInk); background: var(--ink);
+}
+[data-style="walk"] .askTitle { font-size: 17px; }
+[data-style="walk"] #ask .askDetail { --vscode-foreground: var(--fg); color: var(--fg); background: var(--paper); }
+[data-style="walk"] #ask .actions button { border-color: var(--onInk); }
+[data-style="walk"] #ask .actions button:hover { text-decoration: underline; text-underline-offset: 3px; }
+[data-style="walk"] #ask .option { border: 1.5px solid var(--onInk); border-radius: var(--small); background: none; }
+[data-style="walk"] #ask .option:hover { background: rgba(255, 255, 255, 0.14); }
+[data-style="walk"] #ask :is(button, input, textarea, [tabindex]):focus-visible { outline-color: var(--onInk); }
+[data-style="walk"] #ask :is(input, textarea) { color: var(--fg); }
+
+/* ------------------------------------------- the pages of a project */
+[data-style="walk"] .split > .side { border-right: 1.5px solid var(--ink); }
+[data-style="walk"] .page :is(.entry, .lookChoice) { border-radius: var(--small); }
+[data-style="walk"] .page .entry[aria-current] { background: var(--fine); }
+[data-style="walk"] .page .lookChoice[aria-pressed="true"] { border-color: var(--ink); box-shadow: 0 0 0 1.5px var(--ink); }
+[data-style="walk"] .page .box { border: 1.3px solid var(--ink); border-radius: var(--round); background: var(--sheet); }
+[data-style="walk"] .homeNext { gap: 10px; }
+[data-style="walk"] .homeNext > div { padding: 13px 17px; border: 1.3px solid var(--ink); border-radius: var(--round); background: var(--sheet); }
+[data-style="walk"] .homeNext > div strong { font-size: 21px; }

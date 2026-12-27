@@ -1,7 +1,7 @@
 // How the desktop app looks. Its main process writes it into each page that it serves, and the window tells the open ones when it changes.
 
 export interface Style {
-  style: 'choirs' | 'plain';
+  style: 'choirs' | 'walk' | 'plain';
   /** One of COLORS. */
   colors: string;
   /** No singers, and nothing that moves by itself. */

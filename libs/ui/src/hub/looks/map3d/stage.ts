@@ -19,8 +19,8 @@ export interface View {
   held: Side;
 }
 
-/** A scene that the user can turn, and whose parts open something. */
-export interface Play {
+/** A scene that the user can turn or move along, and whose parts open something. */
+export interface Play<V = View> {
   scene: Scene;
   camera: PerspectiveCamera;
   /** What a press can hit. userData.i is the number that opens. */
@@ -29,13 +29,13 @@ export interface Play {
   /** How far the pointer went since the press. `done`: it was let go. */
   drag(dx: number, dy: number, done: boolean): void;
   /** From where it is seen. The next one goes on there. */
-  view: View;
+  view: V;
   /** At a time in seconds, or as it rests. Gives back whether something still moves. */
   update(seconds: number, moving: boolean): boolean;
 }
 
 /** Shows a scene over what the host holds. It is drawn only while something moves, and rests after a while. */
-export function stage(host: HTMLElement, make: (from?: View) => Play, open: (i: number) => void, renderer = new WebGLRenderer({ antialias: true })) {
+export function stage<V = View>(host: HTMLElement, make: (from?: V) => Play<V>, open: (i: number) => void, renderer = new WebGLRenderer({ antialias: true })) {
   let play = make();
   const canvas = renderer.domElement;
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
@@ -135,7 +135,7 @@ export function stage(host: HTMLElement, make: (from?: View) => Play, open: (i: 
   read();
   return {
     /** Another scene in place of this one, seen from the same side. It doesn't wake what rests. */
-    next(make: (from?: View) => Play) {
+    next(make: (from?: V) => Play<V>) {
       if (ended) return;
       const { scene, view } = play;
       play = make(view);

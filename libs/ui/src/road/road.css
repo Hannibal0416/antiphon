@@ -1,0 +1,45 @@
+/* The road of "Choir walk": one ink on paper, and only the singers have color. The desktop app has this file too, for the strip above the chat. */
+.road {
+  --inkc: 62, 34, 172; --ink: rgb(var(--inkc)); --paper: #f8f4f1; --written: #1a1333; --written2: #5b5474;
+  --c-pen: var(--ink); --c-sheet: var(--paper);
+  --c-line: #3e22ac; --c-ink: #1c1640; --c-ink2: #2a1580; --c-coat: #3e22ac; --c-white: #fffdf7; --c-paper: #ffffff; --c-eye: #ffffff; --c-cream: #ffe9cf; --c-cream2: #e9d8bf; --c-sun: #ffcb2e; --c-acc: #ffcb2e;
+  --c-pink: #ff7fa8; --c-pink2: #f0648f; --c-mint: #6fe0bd; --c-mint2: #45c9a3; --c-lilac: #b8a0f7; --c-lilac2: #9a7ee8; --c-coral: #ff7350; --c-coral2: #ef5e3a; --c-sky: #9bd4f2; --c-sky2: #6fb9e0; --c-rose: #ffb9c8; --c-deep: #17687c; --c-deep2: #2f8791;
+}
+.vscode-dark .road, .vscode-high-contrast:not(.vscode-high-contrast-light) .road { --inkc: 203, 194, 255; --paper: #161039; --written: #ffffff; --written2: #aea7d2; --c-line: #0e0927; --c-coat: #cbc2ff; --c-ink2: #8f7fe6; }
+/* The window of the desktop app doesn't have the classes of VS Code. */
+@media (prefers-color-scheme: dark) {
+  [data-style] body:not([class*="vscode-"]) .road { --inkc: 203, 194, 255; --paper: #161039; --written: #ffffff; --written2: #aea7d2; --c-line: #0e0927; --c-coat: #cbc2ff; --c-ink2: #8f7fe6; }
+}
+.road .ik-paper { fill: var(--paper); stroke: none; }
+.road .ik-back { fill: var(--paper); stroke: var(--paper); stroke-width: 7; stroke-linejoin: round; }
+.road .ik-ink0 { fill: var(--ink); stroke: none; }
+.road .ik-ink { fill: var(--ink); stroke: var(--ink); stroke-width: 1.1; stroke-linejoin: round; }
+.road .ik-solid { fill: var(--ink); stroke: var(--paper); stroke-width: 1.2; stroke-linejoin: round; }
+.road .ik-shape { fill: var(--paper); stroke: var(--ink); stroke-width: 1.5; stroke-linejoin: round; }
+.road .ik-dash { stroke-dasharray: 4 4; }
+.road :is(.ik-l, .ik-l1, .ik-l2, .ik-l3, .ik-h) { fill: none; stroke: var(--ink); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+.road .ik-l1 { stroke-width: 0.7; }
+.road .ik-l2 { stroke-width: 2; }
+.road .ik-l3 { stroke-width: 3; }
+.road .ik-h { stroke-width: 1; }
+.road .ik-lp1 { fill: none; stroke: var(--paper); stroke-width: 1.2; stroke-linecap: round; }
+.road .ik-t { fill: var(--written); font-weight: 700; font-family: var(--hand, inherit); }
+.road .ik-w { fill: var(--written2); font-family: var(--hand, inherit); }
+.road .ik-tp { fill: var(--paper); }
+.road .ik-hit { fill: transparent; stroke: none; }
+.road .ik-far { opacity: 0.5; }
+.road .c-singer { cursor: pointer; }
+.road .c-singer:hover .ik-t { text-decoration: underline; }
+.road .c-singer:focus-visible { outline: 3px dashed var(--ink); outline-offset: -3px; }
+.road :is(.ik-walker, .c-me) { pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-calm]) .road .walks .ik-bob { animation: ikBob 0.26s ease-in-out infinite alternate; }
+  :root:not([data-calm]) .road .walks .c-legA { animation: ikLeg 0.26s linear infinite alternate; }
+  :root:not([data-calm]) .road .walks .c-legB { animation: ikLeg 0.26s linear infinite alternate-reverse; }
+  :root:not([data-calm]) .road .c-walk .c-legA { animation: ikLeg 0.24s linear var(--at) var(--n) alternate; }
+  :root:not([data-calm]) .road .c-walk .c-legB { animation: ikLeg 0.24s linear var(--at) var(--n) alternate-reverse; }
+}
+.road .c-legA { transform-origin: -7px -16px; }
+.road .c-legB { transform-origin: 7px -16px; }
+@keyframes ikBob { from { transform: none; } to { transform: translateY(-2px); } }
+@keyframes ikLeg { from { transform: rotate(-24deg); } to { transform: rotate(24deg); } }
