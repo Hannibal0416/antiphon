@@ -67,10 +67,26 @@ export async function windowPicture(project: string, app: string, twin = false, 
   if (look === 'locked') return { text: `The Mac is locked, so there is no screenshot. ${LEFT}` };
   if (look === 'denied')
     return { text: `macOS doesn’t let ${app} record the screen. At the Mac, turn it on in System Settings, Privacy & Security, Screen & System Audio Recording, then quit and reopen ${app}. ${LEFT}` };
+  const { isInFront } = host().app;
+  if (isInFront) return pictureOfOnly(look.windows, project, app, isInFront, o.take);
   const window = twin ? undefined : windowOf(look.windows, project);
   if (!window) return { text: `I can’t tell for sure which ${app} window is the one ${project ? `of ${project}` : 'without a folder'}, so there is no screenshot. ${LEFT}` };
   if (!window.onscreen) return { text: `The ${app} window of ${project} is minimized, hidden or on another desktop, so there is no screenshot. ${LEFT}` };
-  return { file: await o.take(window.id), text: `The ${app} window of ${project}, ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` };
+  return { file: await o.take(window.id), text: taken(app, project) };
+}
+
+const taken = (app: string, project: string) => `The ${app} window of ${project}, ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+
+/** Of an app that has all projects in one window. The user can go to another project while the picture is taken. */
+async function pictureOfOnly(windows: AppWindow[], project: string, app: string, isInFront: () => Promise<boolean>, take: (id: number) => Promise<string>): Promise<Picture> {
+  const other = { text: `${app} doesn’t show ${project} alone now, so there is no screenshot: another project could be in it. Go to ${project} there first, and answer what others ask. ${LEFT}` };
+  const [window, ...more] = windows.filter((w) => w.onscreen);
+  if (!window) return { text: `The ${app} window is closed, minimized or on another desktop, so there is no screenshot. ${LEFT}` };
+  if (more.length || !(await isInFront())) return other;
+  const file = await take(window.id);
+  if (await isInFront()) return { file, text: taken(app, project) };
+  fs.rmSync(path.dirname(file), { recursive: true, force: true });
+  return other;
 }
 
 async function lookNow(): Promise<Look> {

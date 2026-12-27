@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { DeskCommand, DeskEvent, EngineEvent } from '@antiphon/shared/desk/messages';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, protocol, safeStorage, session, shell, utilityProcess } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, protocol, safeStorage, session, shell, systemPreferences, utilityProcess } from 'electron';
 import { sharedDir } from '@antiphon/core/live/files';
 import { appOf, LiveRegistry } from '@antiphon/core/live/registry';
 import { checkKept, Desk, type EngineProgram } from './desk';
@@ -213,6 +213,8 @@ function main(): void {
         trash: (file) => shell.trashItem(file),
         openOutside,
         copy: (text) => clipboard.writeText(text),
+        // What records is a program of its own, but macOS counts it as this app.
+        mayListen: async () => process.platform !== 'darwin' || systemPreferences.askForMediaAccess('microphone'),
       },
       send,
       closeWindow: () => window?.close(),
@@ -253,7 +255,7 @@ function main(): void {
         ),
       ),
     );
-    // A button may copy something. Nothing here needs the camera, the place of the Mac or the like. The microphone comes with pull request 8, and not through a page.
+    // A button may copy something. Nothing here needs the camera, the place of the Mac or the like. The microphone is used by a program that the engine starts, and never through a page.
     session.defaultSession.setPermissionRequestHandler((_, what, answer) => answer(what === 'clipboard-sanitized-write'));
     for (const folder of early) void it.receive({ type: 'openProject', folder });
     openWindow();

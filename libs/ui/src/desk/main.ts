@@ -1,4 +1,4 @@
-import { HUB, type DeskChanges, type DeskEvent, type DeskProject, type DeskState, type Layout, type MenuCommand } from '@antiphon/shared/desk/messages';
+import { HUB, type DeskChanges, type DeskEvent, type DeskProject, type DeskState, type DeskStatus, type Layout, type MenuCommand } from '@antiphon/shared/desk/messages';
 import { deskApp, followColors, wear } from '../app';
 import { band, roomIn } from '../choirs/band';
 import { onStage, type OnStage } from '../choirs/home';
@@ -201,6 +201,7 @@ function draw(): void {
     return top;
   });
   drawBand();
+  announce();
   if (over) {
     // It stays open while something changes in it, and closes once the user went somewhere.
     if (key === drawn && state.layout !== 'side' && state.projects.length) {
@@ -299,6 +300,17 @@ function drawTop(): void {
     parts.push(el);
   }
   parts.push(make('span', 'grow'));
+  // Seen in every layout: what the agent hears and sees now.
+  for (const p of state.projects)
+    for (const { name, text, tooltip } of p.status) {
+      if (name !== 'voice' && name !== 'sharing') continue;
+      const b = button('', `pill ${name}`, () => app.send({ type: 'status', project: p.id, name }));
+      const says = signOf(p, name, text);
+      b.append(icon(name === 'voice' ? 'mic' : 'eye')!, make('span', '', says));
+      b.title = `${says}. ${tooltip}`;
+      b.setAttribute('aria-label', name === 'voice' ? `${says}. Go to the chat` : `${says}. Stop sharing`);
+      parts.push(named(b, `${name} ${p.id}`));
+    }
   const waiting = chatsOf(state).filter((p) => p.chat.state === 'you').length + state.projects.reduce((n, p) => n + p.asks, 0);
   if (state.projects.length) {
     const pill = button('', `pill${waiting ? ' some' : ''}`, goToWaiting);
@@ -363,6 +375,24 @@ function layoutButton(): HTMLElement {
   b.setAttribute('aria-label', `Layout and style: ${LAYOUTS[state.layout].name}`);
   b.setAttribute('aria-haspopup', 'menu');
   return named(b, 'layout');
+}
+
+/** With several projects, also which one it is. */
+const signOf = (p: DeskProject, name: DeskStatus['name'], text: string) => (state.projects.length > 1 ? `${text} ${name === 'voice' ? 'in' : 'for'} ${p.name}` : text);
+
+/** For a screen reader, and only when the microphone or sharing goes on or off: what is heard changes all the time. */
+const heard = make('div', 'onlyHeard');
+heard.setAttribute('role', 'status');
+let wasOn = '';
+function announce(): void {
+  if (!heard.isConnected) document.body.append(heard);
+  const on = state.projects.flatMap((p) =>
+    p.status.flatMap(({ name }) => (name === 'voice' ? [`The microphone is on for ${p.name}.`] : name === 'sharing' ? [`An agent can see your screen for ${p.name}.`] : [])),
+  );
+  const now = on.join(' ');
+  if (now === wasOn) return;
+  heard.textContent = now || 'The microphone and screen sharing are off.';
+  wasOn = now;
 }
 
 function goToWaiting(): void {
@@ -491,6 +521,8 @@ function hear(event: DeskEvent): void {
   }
 }
 
+const withStatus = (name: DeskStatus['name']) => state.projects.find((p) => p.status.some((s) => s.name === name));
+
 function menu(does: MenuCommand): void {
   const project = projectOf(state);
   const here = chatOf(state);
@@ -508,6 +540,20 @@ function menu(does: MenuCommand): void {
       return openSettings((command) => app.send(command));
     case 'waiting':
       return goToWaiting();
+    case 'talk': {
+      const now = withStatus('voice');
+      if (now) return app.send({ type: 'voice', project: now.id, does: 'stop' });
+      return here ? app.send({ type: 'voice', project: here.project.id, does: 'start' }) : void toast('info', 'Open a chat first.');
+    }
+    case 'toggleMute':
+    case 'stopSharing': {
+      const now = withStatus(does === 'toggleMute' ? 'voice' : 'sharing');
+      if (now) return app.send({ type: 'voice', project: now.id, does });
+      return void toast('info', does === 'toggleMute' ? 'The microphone is off.' : 'Nothing is shared.');
+    }
+    case 'shareScreen':
+    case 'screenshot':
+      return here ? app.send({ type: 'voice', project: here.project.id, does }) : void toast('info', 'Open a chat first.');
     case 'nextChat':
     case 'previousChat': {
       const next = stepped(state, does === 'nextChat' ? 1 : -1);

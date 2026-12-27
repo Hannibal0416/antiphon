@@ -2,8 +2,9 @@ import { execFile, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { readConfig, toolEnv } from '../config';
-import { host } from '../host';
+import { appName, host } from '../host';
 
+const MICROPHONE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone';
 const MODEL_URL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin';
 
 function hasCommand(cmd: string, args: string[]): Promise<boolean> {
@@ -39,10 +40,19 @@ export async function checkPrerequisites(): Promise<boolean> {
   const model = readConfig().whisperModel;
   if (!fs.existsSync(model)) {
     const pick = await host().tell('warning', `The Whisper speech model isn't downloaded yet (${model}, about 142 MB).`, 'Download');
-    if (pick !== 'Download') return false;
-    return downloadModel(model);
+    if (pick !== 'Download' || !(await downloadModel(model))) return false;
   }
-  return true;
+  return mayListen();
+}
+
+/** Without it, a recording has no sound in it, and nothing says why. */
+async function mayListen(): Promise<boolean> {
+  const { app } = host();
+  if (!app.mayListen || (await app.mayListen())) return true;
+  const settings = 'Open System Settings';
+  const text = `macOS doesn't let ${appName()} use the microphone. Turn it on under Privacy & Security, Microphone, and start again.`;
+  if ((await host().tell('error', text, settings)) === settings) void host().openOutside(MICROPHONE);
+  return false;
 }
 
 function downloadModel(dest: string): PromiseLike<boolean> {

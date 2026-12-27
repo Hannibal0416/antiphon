@@ -263,6 +263,23 @@ test('one that waits for the user makes room, and goes on after the answer', asy
   assert.deepEqual(await answers, { 'Which?': 'A' });
 });
 
+test('one that is resumed takes a place at once, so no other one starts with it', async (t) => {
+  const { b, sessions, states, get } = start(t, 1);
+  b.start('look', 'one', 'project');
+  await tick(30);
+  await b.end(get('one').id, 'suspended');
+  b.start('look', 'two', 'project');
+  await tick(30);
+  const plain = ({ live: _l, thisProject: _t, ...r }: ListedRun): Run => r;
+  b.resume(plain(get('one')));
+  b.start('look', 'three', 'project');
+  await tick(30);
+  assert.deepEqual(states(), ['one queued', 'three queued', 'two working']);
+  sessions.at(-1).end();
+  await tick(60);
+  assert.deepEqual(states(), ['one working', 'three queued', 'two waiting']);
+});
+
 test('suspend, resume, abort, an error, and closing the window', async (t) => {
   const { b, make, store, dir, sessions, states, get } = start(t, 5);
   b.start('look', 'one', 'project');

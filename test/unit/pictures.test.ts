@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import type { LiveRun, LiveWindow } from '@antiphon/core/live/registry';
 import { drawStatus, makePicture, runsNow, statusLine, statusNow, type Shape } from '@antiphon/core/remote/statusPicture';
 import { windowOf, windowPicture, type Look } from '@antiphon/core/screen/windowPicture';
+import { otherApp } from '../helpers/app';
 
 const NOW = Date.parse('2026-01-01T12:00:00Z');
 const run = (id: string, state: string, more: Partial<LiveRun> = {}): LiveRun => ({
@@ -129,4 +131,33 @@ test('/screenshot takes the window of the project, or says why there is none', a
     assert.equal(no.file, undefined);
   }
   assert.deepEqual(taken, [3]);
+});
+
+test('an app with all projects in one window sends a picture only while it shows this one alone', async (t) => {
+  const front: boolean[] = [];
+  const app = otherApp(t);
+  Object.assign(app.host.app, { isInFront: async () => front.shift()! });
+  const dir = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'antiphon-window-')), 'x.jpg');
+  const files: string[] = [];
+  const shot = (windows: { onscreen: boolean }[], ...is: boolean[]) => {
+    front.splice(0, 9, ...is);
+    const look: Look = { windows: windows.map((w, i) => ({ id: i, title: 'Antiphon', ...w })) };
+    const take = async () => {
+      files.push(dir());
+      fs.writeFileSync(files.at(-1)!, 'x');
+      return files.at(-1)!;
+    };
+    return windowPicture('antiphon', 'Antiphon', true, { look: async () => look, take });
+  };
+  const seen = { onscreen: true };
+  const good = await shot([seen], true, true);
+  assert.deepEqual([good.file, good.text.slice(0, 32)], [files[0], 'The Antiphon window of antiphon,']);
+  assert.match((await shot([seen], false)).text, /doesn’t show antiphon alone now.*Go to antiphon there first, and answer/);
+  assert.equal((await shot([seen, seen], true, true)).file, undefined);
+  assert.match((await shot([{ onscreen: false }], true, true)).text, /is closed, minimized/);
+  assert.equal(files.length, 1);
+  // The user went to another project meanwhile.
+  assert.equal((await shot([seen], true, false)).file, undefined);
+  assert.deepEqual([files.length, fs.existsSync(files[1])], [2, false]);
+  fs.rmSync(path.dirname(files[0]), { recursive: true });
 });

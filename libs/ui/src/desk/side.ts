@@ -233,7 +233,7 @@ function group(s: DeskState, p: DeskProject, host: SideHost): HTMLElement {
   }
   for (const { name, text, tooltip } of p.status) {
     const b = named(
-      row(text, pageIcon(name === 'watching' ? 'connectors' : 'runs'), () => host.send({ type: 'status', project: p.id, name })),
+      row(text, name === 'voice' ? icon('mic')! : name === 'sharing' ? icon('eye')! : pageIcon(name === 'watching' ? 'connectors' : 'runs'), () => host.send({ type: 'status', project: p.id, name })),
       `${name} ${p.id}`,
     );
     b.classList.add('dim');

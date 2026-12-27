@@ -61,12 +61,20 @@ input::placeholder { color: var(--vscode-input-placeholderForeground); }
 
 /* What is in front */
 main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.top { display: flex; flex: none; align-items: center; gap: 10px; height: 44px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
+.top { container: top / inline-size; display: flex; flex: none; align-items: center; gap: 10px; height: 44px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
 .top .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .top .dim { flex: none; }
 .pill { display: flex; flex: none; align-items: center; white-space: nowrap; gap: 6px; padding: 3px 11px; border-radius: 14px; border-color: var(--line); color: var(--dim); background: none; }
 .pill:hover:enabled { background: var(--vscode-list-hoverBackground); }
 .pill.some { border-color: var(--vscode-charts-orange); font-weight: 600; color: var(--vscode-charts-orange); }
+/* The microphone is on, or an agent sees the screen. */
+.pill:is(.voice, .sharing) { flex: 0 1 auto; min-width: 38px; max-width: 260px; border-color: var(--vscode-charts-red); color: var(--vscode-foreground); }
+.pill:is(.voice, .sharing) span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Narrow: the signs stay, and what the list or a hint says too goes */
+@container top (max-width: 860px) { .pill:is(.voice, .sharing) span { display: none; } }
+@container top (max-width: 560px) { .top:has(.pill:is(.voice, .sharing)) > .title + .dim { display: none; } }
+.onlyHeard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.pill:is(.voice, .sharing) .menuIcon { flex: none; color: var(--vscode-charts-red); }
 .middle { display: flex; flex: 1; min-height: 0; }
 .frames { flex: 1; min-width: 0; min-height: 0; }
 .frames iframe { display: block; flex: 1; width: 100%; min-height: 0; border: 0; }

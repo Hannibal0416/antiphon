@@ -25,7 +25,7 @@ Anthropic's Agent SDK is only in `node_modules`, for F5 and the tests. The packa
 npm run desktop
 ```
 
-This builds the app into `dist/desktop/` and opens it. The first time, Electron is downloaded, about 120 MB. It isn't released yet: it has no voice, no screen sharing and no updates of its own, and it is only for the Mac you build it on.
+This builds the app into `dist/desktop/` and opens it. The first time, Electron is downloaded, about 120 MB. It isn't released yet: it has no updates of its own, and it is only for the Mac you build it on.
 
 It has one window for all your projects. Each open project has a program of its own (`apps/desktop/src/engine/`), which does what a VS Code window with the extension does, so one that fails doesn't take the others with it. The window (`libs/ui/src/desk/`) shows the same two pages as the extension, each in a frame. Its settings and the list of projects are in `~/Library/Application Support/Antiphon`, its tokens in a file there that the Mac's keychain protects. What belongs to a project, such as its schedules, is shared with VS Code through `~/.antiphon`, and both can be open at the same time.
 
@@ -34,6 +34,8 @@ The list also has the chats and projects that windows of VS Code have open. A ch
 The button at the top right chooses one of four layouts: a side bar, tabs, a wall of up to four chats, or one chat with nothing around it. Whatever is added to the window has to work in all four; `test/unit/desk.test.ts` goes through them.
 
 Its style is *Two choirs*: the chats are singers on the night side, and you stand on the day side. **Style and colors…** in the same menu has eight pairs of colors, *Black and paper* first, and a plain style. The eye next to it takes the singers away, and all that moves. The colors are made by `node scripts/colorPairs.mjs`, which refuses a text that is hard to read on its ground, so change them there and not in the files it writes. The shapes are in `apps/desktop/styles/choirs.css`, the singers in `libs/ui/src/choirs/`. The choir on Home is a look like the others (`libs/ui/src/hub/looks/choirs/`), which VS Code offers too. In 3D it is only there while the Mac has power from the wall, unless you choose otherwise; without 3D the drawing under it stays.
+
+You talk and share your screen there as in VS Code. The menu **Voice** has the keys, and while the microphone is on or an agent sees your screen, the top of the window says so in every layout. Only one chat listens, whatever project it is in, and none once the window is closed. The microphone is used by a program that the engine of the project starts, but macOS counts it as the app that you started: if you use `npm run desktop`, that is your terminal, so allow the microphone and screen recording for that one. `/screenshot` in the remote chat works while the window shows that project alone, so not on the wall, and not while another project asks something. The names of your other projects and chats can still be in it, in the list at the side.
 
 To try it without touching your own settings, give it another folder: `ANTIPHON_DATA=/tmp/try npm run desktop`.
 

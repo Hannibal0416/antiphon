@@ -38,7 +38,8 @@ export interface DeskOther {
 
 /** A line below the chats of a project, for what works in the background. VS Code has it in its status bar. */
 export interface DeskStatus {
-  name: 'sharing' | 'runs' | 'watching';
+  /** `voice` is there only while the microphone is on. */
+  name: 'voice' | 'sharing' | 'runs' | 'watching';
   text: string;
   tooltip: string;
 }
@@ -222,7 +223,11 @@ export type ForEngine =
   | { type: 'stopWork'; id: number }
   | { type: 'status'; name: DeskStatus['name'] }
   | { type: 'review'; proposal: number; yes: boolean }
-  | { type: 'openFile'; file: string };
+  | { type: 'openFile'; file: string }
+  /** From the menu bar, for the chat in front. */
+  | { type: 'voice'; does: VoiceCommand };
+
+export type VoiceCommand = 'start' | 'stop' | 'toggleMute' | 'shareScreen' | 'stopSharing' | 'screenshot';
 
 // ----------------------------------------------------- the desk and the app
 
@@ -235,7 +240,7 @@ export type DeskEvent =
   /** From the menu bar of the Mac. */
   | { type: 'menu'; does: MenuCommand };
 
-export type MenuCommand = 'newProject' | 'newChat' | 'closeChat' | 'savedChats' | 'settings' | 'nextChat' | 'previousChat' | 'waiting';
+export type MenuCommand = 'newProject' | 'newChat' | 'closeChat' | 'savedChats' | 'settings' | 'nextChat' | 'previousChat' | 'waiting' | 'talk' | Exclude<VoiceCommand, 'start' | 'stop'>;
 
 export type DeskCommand =
   | ({ project: string } & ForEngine)
@@ -287,6 +292,10 @@ export interface EngineCalls {
   copy(text: string): void;
   openFolder(folder: string): void;
   openSettings(): void;
+  /** Whether macOS lets Antiphon use the microphone. It asks the user the first time. */
+  mayListen(): boolean;
+  /** Whether the window shows this project now, and no other. */
+  isInFront(): boolean;
 }
 
 /** From an engine to the main process. */
@@ -317,4 +326,6 @@ export type EngineCommand =
   | { type: 'settings'; settings: Record<string, unknown>; changed: string[] }
   /** The engine of another project remembers this for all. */
   | { type: 'memory'; key: string; value: unknown }
+  /** Nobody can see any more what is heard and shown. */
+  | { type: 'quiet' }
   | { type: 'leave' };

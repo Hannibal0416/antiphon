@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { DeskChat, DeskState, Question, DeskOther } from '@antiphon/shared/desk/messages';
+import type { DeskChat, DeskState, DeskStatus, Question, DeskOther } from '@antiphon/shared/desk/messages';
 import { EMPTY } from '@antiphon/ui/desk/state';
 import { onWall } from '@antiphon/ui/desk/wall';
 import { openDesk, projectOf } from '../helpers/desk';
@@ -168,6 +168,34 @@ test('desk: the menu bar of the Mac works for what is in front', () => {
     { type: 'newChat', project: 'shop' },
     { type: 'savedChats', project: 'shop' },
   ]);
+});
+
+test('desk: what is heard and seen shows in every layout, and the menu bar stops it wherever it is', () => {
+  const d = openDesk();
+  const menu = (does: string) => (d.hear({ type: 'menu', does } as never), d.said());
+  const status = (name: DeskStatus['name'], text: string) => ({ name, text, tooltip: text });
+  const at = (layout: string, on: DeskStatus[], page = 'c1') =>
+    d.state({ layout, projects: [projectOf('shop', { chats: [chat('c1')] }), projectOf('blog', { chats: [chat('c2')], status: on })], front: { project: 'shop', page } } as never);
+  at('side', []);
+  d.said();
+  assert.deepEqual(['talk', 'shareScreen', 'screenshot'].flatMap(menu), [
+    { type: 'voice', project: 'shop', does: 'start' },
+    { type: 'voice', project: 'shop', does: 'shareScreen' },
+    { type: 'voice', project: 'shop', does: 'screenshot' },
+  ]);
+  assert.deepEqual([menu('toggleMute'), menu('stopSharing')], [[], []]);
+  for (const layout of ['side', 'tabs', 'wall', 'read']) {
+    at(layout, [status('voice', 'Listening'), status('sharing', 'Copilot can see your screen')]);
+    assert.deepEqual([d.$('.top .pill.voice')?.textContent, d.$('.top .pill.sharing')?.textContent], ['Listening in blog', 'Copilot can see your screen for blog'], layout);
+  }
+  d.said();
+  assert.deepEqual(['talk', 'toggleMute', 'stopSharing'].flatMap(menu), [
+    { type: 'voice', project: 'blog', does: 'stop' },
+    { type: 'voice', project: 'blog', does: 'toggleMute' },
+    { type: 'voice', project: 'blog', does: 'stopSharing' },
+  ]);
+  d.$('.top .pill.voice')!.click();
+  assert.deepEqual(d.said(), [{ type: 'status', project: 'blog', name: 'voice' }]);
 });
 
 function asking() {
