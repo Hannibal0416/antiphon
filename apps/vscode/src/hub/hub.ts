@@ -1,31 +1,26 @@
 import * as crypto from 'node:crypto';
 import * as vscode from 'vscode';
-import type { HubContext } from '@antiphon/core/hub/context';
 import { hubHtml } from '@antiphon/core/hub/html';
-import { HUB_STYLES, HubPage, type HubView } from '@antiphon/core/hub/hubPage';
-import type { HubRequest, TabId, Topic } from '@antiphon/shared/hub/messages';
+import { HUB_STYLES, type HubPage, type HubView } from '@antiphon/core/hub/hubPage';
+import type { HubRequest } from '@antiphon/shared/hub/messages';
 
-/** The settings as a tab in the editor area. */
-export class Hub implements vscode.Disposable {
+/** The settings page as a tab in the editor area. */
+export class HubTab implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
-  readonly page: HubPage;
 
   constructor(
     private readonly extensionUri: vscode.Uri,
-    private readonly context: Omit<HubContext, 'changed'>,
-  ) {
-    this.page = new HubPage(context);
+    private readonly menuIsFolded: () => boolean,
+  ) {}
+
+  /** Brings it to the front. False if it isn't open. */
+  reveal(): boolean {
+    this.panel?.reveal();
+    return !!this.panel;
   }
 
-  /** On the page where the user left it. */
-  reveal(): void {
-    if (this.panel) this.panel.reveal();
-    else this.open('home');
-  }
-
-  open(tab: TabId): void {
-    this.page.go(tab);
-    if (this.panel) return this.panel.reveal();
+  show(page: HubPage): void {
+    if (this.reveal()) return;
     const folders = ['media', 'dist'].map((d) => vscode.Uri.joinPath(this.extensionUri, d));
     const panel = vscode.window.createWebviewPanel('antiphon.hub', 'Antiphon', vscode.ViewColumn.Active, {
       enableScripts: true,
@@ -35,19 +30,14 @@ export class Hub implements vscode.Disposable {
     this.panel = panel;
     const { webview } = panel; // can't be read any more once it is closed
     const view: HubView = { post: (event) => void webview.postMessage(event) };
-    const receive = this.page.opened(view);
+    const receive = page.opened(view);
     panel.iconPath = vscode.Uri.joinPath(this.extensionUri, 'media', 'logo.png');
     panel.onDidDispose(() => {
-      this.page.closed(view);
+      page.closed(view);
       this.panel = undefined;
     });
     webview.onDidReceiveMessage((m: HubRequest) => receive(m));
     webview.html = this.html(webview);
-  }
-
-  /** Something was changed outside the page. */
-  changed(topic: Topic): void {
-    this.page.changed(topic);
   }
 
   dispose(): void {
@@ -62,7 +52,7 @@ export class Hub implements vscode.Disposable {
       script: file('dist', 'hub.js'),
       cspSource: webview.cspSource,
       nonce: crypto.randomBytes(16).toString('base64'),
-      folded: this.context.menuIsFolded(),
+      folded: this.menuIsFolded(),
     });
   }
 }

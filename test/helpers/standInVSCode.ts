@@ -28,12 +28,25 @@ export function standInVSCode(manifest: any, settings: Record<string, unknown>, 
     inspect: () => undefined,
     update: async () => {},
   });
+  /** What it was told, for looking at it. */
+  const told = { bars: [] as { priority: number; command: any; text: string; shown: boolean }[], ran: [] as unknown[][], settings: (_: { affectsConfiguration(name: string): boolean }): void => {} };
+  const createStatusBarItem = (_: number, priority: number) => {
+    const bar = { priority, command: undefined, text: '', shown: false, show: () => (bar.shown = true), hide: () => (bar.shown = false), dispose() {} };
+    told.bars.push(bar);
+    return bar;
+  };
   const tabGroups = anything({ all: [], activeTabGroup: { tabs: [] } });
   // A plain object: the built extension copies what is in it.
   const vscode = {
-    workspace: anything({ workspaceFolders: [{ uri: file(folder) }], isTrusted: true, textDocuments: [], getConfiguration }),
-    window: anything({ tabGroups, visibleTextEditors: [], activeTextEditor: undefined, state: { focused: true } }),
-    commands: anything({ registerCommand: (name: string, run: () => unknown) => (commands.set(name, run), gone), executeCommand: async () => undefined }),
+    workspace: anything({
+      workspaceFolders: [{ uri: file(folder) }],
+      isTrusted: true,
+      textDocuments: [],
+      getConfiguration,
+      onDidChangeConfiguration: (f: typeof told.settings) => ((told.settings = f), gone),
+    }),
+    window: anything({ tabGroups, createStatusBarItem, visibleTextEditors: [], activeTextEditor: undefined, state: { focused: true } }),
+    commands: anything({ registerCommand: (name: string, run: () => unknown) => (commands.set(name, run), gone), executeCommand: async (...args: unknown[]) => void told.ran.push(args) }),
     env: anything({ appName: 'VS Code', language: 'en', uriScheme: 'vscode' }),
     Uri: { file, parse: file, joinPath: (from: { fsPath: string }, ...parts: string[]) => file(path.join(from.fsPath, ...parts)) },
     StatusBarAlignment: { Left: 1, Right: 2 },
@@ -42,5 +55,5 @@ export function standInVSCode(manifest: any, settings: Record<string, unknown>, 
       ['EventEmitter', 'ThemeColor', 'ThemeIcon', 'TreeItem', 'RelativePattern', 'TabInputCustom', 'TabInputNotebook', 'TabInputWebview', 'TabInputTextDiff'].map((name) => [name, anything()]),
     ),
   };
-  return { vscode, commands, file };
+  return { vscode, commands, file, told };
 }

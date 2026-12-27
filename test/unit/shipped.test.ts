@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import { test } from 'node:test';
-import { Hub } from '../../apps/vscode/src/hub/hub';
+import { HubTab } from '../../apps/vscode/src/hub/hub';
 import { VoicePanel } from '../../apps/vscode/src/panel/panel';
 import { BUILT } from '../helpers/built';
 
@@ -28,7 +28,7 @@ test('the package has the files of both pages, in the only folders from which th
   const webview = { asWebviewUri: (file: string) => file, cspSource: 'x' };
   const panel = new VoicePanel(BUILT as never, { receive() {}, front() {}, closed() {} }) as any;
   assert.deepEqual(panel.options.localResourceRoots, [`${BUILT}/media`, `${BUILT}/dist`]);
-  const hub = (Hub.prototype as any).html.call({ extensionUri: BUILT, context: { menuIsFolded: () => false } }, webview);
+  const hub = (new HubTab(BUILT as never, () => false) as any).html(webview);
   for (const html of [panel.html(webview), hub]) {
     const files = [...html.matchAll(/(?:href|src)="([^"]+)"/g)].map((m) => m[1] as string);
     assert.ok(files.length > 1);

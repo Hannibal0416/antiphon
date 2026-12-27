@@ -21,7 +21,7 @@ test('the built extension starts and stops, and has every command of package.jso
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
   const manifest = JSON.parse(fs.readFileSync(path.join(BUILT, 'package.json'), 'utf8'));
   const none = Object.fromEntries(['claude', 'copilot', 'codex', 'antigravity', 'grok'].map((id) => [`antiphon.${id}Path`, `/none/${id}`]));
-  const { vscode, commands, file } = standInVSCode(manifest, none, project);
+  const { vscode, commands, file, told } = standInVSCode(manifest, none, project);
   const load = (Module as any)._load;
   (Module as any)._load = (name: string, ...rest: unknown[]) => (name === 'vscode' ? vscode : load(name, ...rest));
   t.after(() => {
@@ -33,7 +33,7 @@ test('the built extension starts and stops, and has every command of package.jso
 
   const memory = () => {
     const kept = new Map<string, unknown>();
-    return { get: (key: string, usual?: unknown) => kept.get(key) ?? usual, update: async (key: string, value: unknown) => void kept.set(key, value) };
+    return { kept, get: (key: string, usual?: unknown) => kept.get(key) ?? usual, update: async (key: string, value: unknown) => void kept.set(key, value) };
   };
   const asked: string[] = [];
   const context = {
@@ -47,11 +47,37 @@ test('the built extension starts and stops, and has every command of package.jso
   };
   const built = path.join(BUILT, 'dist/extension.js');
   const extension = Module.createRequire(built)(built);
-  const { chats } = await extension.activate(context);
+  const { chats, hub } = await extension.activate(context);
   assert.equal(chats.all.length, 1, 'the chat in the side bar');
   assert.ok(asked.includes('antiphon.claudeKey'), 'the secrets are those of VS Code');
   const missing = manifest.contributes.commands.map((c: { command: string }) => c.command).filter((name: string) => !commands.has(name));
   assert.deepEqual(missing, []);
+
+  // From the left: sharing the screen, the chat, and then the runs and the connectors.
+  assert.deepEqual(
+    told.bars.map((b) => [b.priority, b.command.command ?? b.command]),
+    [
+      [100, 'antiphon.showPanel'],
+      [101, 'antiphon.stopSharing'],
+      [99, 'antiphon.runs'],
+      [99, 'antiphon.watching'],
+    ],
+  );
+  assert.deepEqual([told.bars[0].text, told.bars.map((b) => b.shown)], ['$(mic) Antiphon', [true, false, false, false]]);
+  // A keyboard shortcut of package.json asks for it.
+  assert.deepEqual(
+    told.ran.filter(([name]) => name === 'setContext'),
+    [['setContext', 'antiphon.active', false]],
+  );
+  // The menu is folded in all projects, a draft belongs to one.
+  hub.handlers['hub.foldMenu']({ folded: true });
+  hub.handlers['workflows.keepDrafts']({ drafts: [] });
+  assert.ok(context.globalState.kept.has('hub.menuFolded') && !context.workspaceState.kept.has('hub.menuFolded'));
+  assert.ok(context.workspaceState.kept.has('workflows.drafts') && !context.globalState.kept.has('workflows.drafts'));
+  const heard: unknown[] = [];
+  hub.opened({ post: (e: unknown) => heard.push(e) })({ type: 'ready' });
+  told.settings({ affectsConfiguration: (name) => name === 'antiphon' });
+  assert.deepEqual(heard.at(-1), { type: 'changed', topic: 'preferences' });
   for (const s of context.subscriptions) s.dispose();
   await extension.deactivate();
   assert.equal(fs.existsSync(path.join(project, '.claude')), false, 'nothing is put into the project');

@@ -109,7 +109,8 @@ test('the imports are found, however they are written', () => {
   assert.deepEqual(importsIn(text), ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen']);
   for (const [file, all] of imports) for (const to of all) assert.ok(!to.endsWith('(not TypeScript)') || to.includes('.css '), `${file} → ${to}`);
   const extension = imports.get(`${SRC}extension.ts`)!;
-  for (const to of ['libs/core/src/host.ts', 'libs/shared/src/types.ts', 'vscode']) assert.ok(extension.includes(to), to);
+  for (const to of ['libs/core/src/host.ts', 'libs/core/src/window/window.ts', `${SRC}vscodeHost.ts`, 'vscode']) assert.ok(extension.includes(to), to);
+  assert.ok(imports.get('libs/core/src/window/window.ts')!.includes('libs/shared/src/types.ts'));
 });
 
 test('only the files that are about VS Code use it, also through another file', () => {

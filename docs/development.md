@@ -32,7 +32,7 @@ apps/vscode/         the extension: its package.json, with its version, and what
   esbuild.mjs        puts the package together in dist/vscode/
   media/             icons
   src/               in folders named like those in libs/core/src/
-    extension.ts     entry point: commands, status bar, buttons in the panel
+    extension.ts     entry point: gives a window what VS Code has for it, such as the status bar and the commands
     vscodeHost.ts    the settings, secrets and folder of VS Code, for host.ts below
     editor/          open file and selection, diffs
     panel/, hub/     show the two pages in VS Code
@@ -44,6 +44,7 @@ libs/ui/styles/      the styles of both pages, which the build copies into the p
 libs/core/src/       the engine: everything that needs Node but no VS Code
   host.ts            what the code needs of the app it runs in: settings, secrets, the open folder, questions, files
   commands/          pickers and dialogs: conversations, models, voices, files, setup
+  window/            one window: ties its chats, runs, inbox, schedules and remote chat together
   conversation.ts    the listen → transcribe → Claude → speak loop
   voice/             microphone, speech-to-text, spoken phrases, text-to-speech
   agents/            the coding agents, one folder each, and the list of them in index.ts

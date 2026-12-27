@@ -15,7 +15,7 @@ export const runningHere = (runs: ListedRun[]): ListedRun[] => runs.filter((r) =
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** For the status bar: undefined when nothing runs, so the item is hidden then. Runs in line are counted apart, as they haven't begun. */
-export function runningStatus(runs: ListedRun[]): { text: string; tooltip: string } | undefined {
+export function runningStatus(runs: ListedRun[]): { text: string; icon: string; tooltip: string } | undefined {
   const live = runningHere(runs);
   if (!live.length) return undefined;
   const queued = live.filter((r) => r.state === 'queued').length;
@@ -26,10 +26,10 @@ export function runningStatus(runs: ListedRun[]): { text: string; tooltip: strin
     waiting && `${waiting} ${waiting === 1 ? 'waits' : 'wait'} for you`,
     queued && (going ? `${queued} in line` : `${plural(queued, 'workflow', 'workflows')} in line`),
   ].filter(Boolean);
-  const text = `${waiting ? '$(bell)' : going ? '$(sync~spin)' : '$(clock)'} ${parts.join(', ')}`;
+  const icon = waiting ? 'bell' : going ? 'sync~spin' : 'clock';
   const lines = live.slice(0, 10).map((r) => `${labelOf(r.workflow, r)} ${r.state === 'waiting' ? 'waits for you' : r.state === 'queued' ? 'is in line' : 'is working'}`);
   const more = live.length > 10 ? [`and ${live.length - 10} more`] : [];
-  return { text, tooltip: [...lines, ...more, '', 'Closing or reloading this window suspends them. Click to open Runs.'].join('\n') };
+  return { text: parts.join(', '), icon, tooltip: [...lines, ...more, '', 'Closing or reloading this window suspends them. Click to open Runs.'].join('\n') };
 }
 
 export interface CloseNotice {
