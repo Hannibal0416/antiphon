@@ -62,7 +62,11 @@ export const pagesOf = (project: string): string => `antiphon://${project}`;
 /** What a page in a frame says to the window around it, besides what is for its engine. */
 export type ForWindow = { openLink: string };
 /** What the window says to a page in a frame, besides what comes from its engine. */
-export type FromWindow = { type: 'write' };
+export type FromWindow =
+  /** The user goes to this chat to write. */
+  | { type: 'write' }
+  /** It has little room, next to other chats. */
+  | { type: 'small'; small: boolean };
 
 /** What is in front. No page: the project has just opened, or its last chat was closed. */
 export interface Front {
@@ -70,10 +74,14 @@ export interface Front {
   page?: string;
 }
 
+/** side: a list of all chats next to one. tabs: the chats in a row above it. wall: up to four next to each other. read: only one. */
+export type Layout = 'side' | 'tabs' | 'wall' | 'read';
+
 /** All that the desk draws around the pages. It comes whole each time, so the desk can't get out of step. */
 export interface DeskState {
   projects: DeskProject[];
   recent: RecentProject[];
+  layout: Layout;
   front?: Front;
   /** Where the user is asked before a folder is opened for the first time. */
   trust?: { folder: string; name: string; path: string; /** What in it could run by itself, such as "2 hooks". */ brings: string[] };

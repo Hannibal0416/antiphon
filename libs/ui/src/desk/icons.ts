@@ -20,6 +20,8 @@ const SHAPES: Record<string, string> = {
   play: 'M5 3l8 5-8 5z',
   check: 'M3 8.5l3.2 3.2L13 5',
   back: 'M13 8H3M7 4L3 8l4 4',
+  list: 'M2 4h12M2 8h12M2 12h12',
+  large: 'M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9',
   file: 'M4 1.8h5.2L12 4.6v9.6H4zM9 1.8v3h3',
 };
 

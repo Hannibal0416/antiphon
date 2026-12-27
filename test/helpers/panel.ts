@@ -7,7 +7,8 @@ import { VoicePanel } from '../../apps/vscode/src/panel/panel';
 import { BUILT } from './built';
 
 /** The real page of the panel, with its built scripts, in a simulated browser. */
-export function openPanel() {
+/** `inTab`: as a tab of the editor. `inDesktop`: in the window of the desktop app, which has no VS Code to talk to. */
+export function openPanel(o: { inTab?: boolean; inDesktop?: boolean } = {}) {
   const html: string = (new VoicePanel('' as never, { receive() {}, front() {}, closed() {} }) as any).html({ asWebviewUri: (u: string) => u, cspSource: 'x' });
   const scripts = [...html.matchAll(/<script nonce="[^"]*" src="([^"]+)">/g)].map((m) => path.join(BUILT, m[1]));
   const errors: string[] = [];
@@ -15,9 +16,11 @@ export function openPanel() {
   virtualConsole.on('jsdomError', (e: Error) => errors.push(e.message));
   const dom = new JSDOM(html.replace(/<script nonce[\s\S]*<\/script>/, ''), { runScripts: 'outside-only', virtualConsole });
   const { window } = dom;
+  window.document.body.classList.toggle('tab', o.inTab ?? false);
+  window.matchMedia = () => ({ matches: false, addEventListener() {} });
   const sent: PanelCommand[] = [];
   const kept: unknown[] = [];
-  window.acquireVsCodeApi = () => ({ postMessage: (m: PanelCommand) => sent.push(structuredClone(m)), setState: (s: unknown) => kept.push(structuredClone(s)) });
+  if (!o.inDesktop) window.acquireVsCodeApi = () => ({ postMessage: (m: PanelCommand) => sent.push(structuredClone(m)), setState: (s: unknown) => kept.push(structuredClone(s)) });
   // Missing from the simulated browser.
   window.CSS = { escape: (s: string) => s };
   window.HTMLElement.prototype.scrollIntoView = () => {};

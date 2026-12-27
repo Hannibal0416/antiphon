@@ -594,3 +594,13 @@ test('the page lets VS Code keep what a chat shows', (t) => {
   p.post({ type: 'keep', chat });
   assert.deepEqual([p.kept, p.errors], [[chat], []]);
 });
+
+test('the cursor is in a chat that opens as a tab, but in the desktop app the window puts it there', (t) => {
+  const cursor = (o: Parameters<typeof openPanel>[0]) => {
+    const p = openPanel(o);
+    t.after(() => p.close());
+    assert.deepEqual(p.errors, []);
+    return p.document.activeElement.id;
+  };
+  assert.deepEqual([cursor({ inTab: true }), cursor({}), cursor({ inTab: true, inDesktop: true })], ['input', '', '']);
+});

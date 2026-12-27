@@ -70,7 +70,7 @@ export async function openDesktop(home: string) {
   const evaluate = async <T>(code: string, sessionId?: string): Promise<T> => {
     const helpers = `const $ = (q, d = document) => d.querySelector(q);
       const all = (q, d = document) => [...d.querySelectorAll(q)];
-      const byText = (text) => all('button').find((b) => b.textContent.trim().startsWith(text) && b.offsetParent);`;
+      const byText = (text) => all('button').find((b) => (b.textContent.trim().startsWith(text) || b.ariaLabel?.startsWith(text)) && b.offsetParent);`;
     const { result, exceptionDetails } = await ask('Runtime.evaluate', { expression: `(async () => { ${helpers}\n${code} })()`, awaitPromise: true, returnByValue: true }, sessionId);
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
     return result.value as T;
@@ -95,7 +95,7 @@ export async function openDesktop(home: string) {
   };
   const top = place(async () => undefined);
   const shown = place(async () => {
-    const src = await evaluate<string | undefined>(`return $('.frames iframe:not([hidden])')?.src`);
+    const src = await evaluate<string | undefined>(`return ($('.tile.front iframe') ?? $('.tile:not([hidden]) iframe'))?.src`);
     for (const { session } of frames.values()) {
       const at = await evaluate<string>('return location.href', session).catch(() => '');
       if (src && at === src) return session;

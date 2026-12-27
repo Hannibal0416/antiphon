@@ -3,7 +3,7 @@
 [hidden] { display: none !important; }
 body {
   --line: var(--vscode-panel-border); --dim: var(--vscode-descriptionForeground);
-  display: grid; grid-template-columns: 236px minmax(0, 1fr); height: 100vh; overflow: hidden;
+  display: grid; grid-template: minmax(0, 1fr) / 236px minmax(0, 1fr); height: 100vh; overflow: hidden;
   color: var(--vscode-foreground); background: var(--vscode-editor-background);
   font: var(--vscode-font-size)/1.4 var(--vscode-font-family); -webkit-user-select: none; user-select: none; cursor: default;
 }
@@ -69,16 +69,50 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .pill.some { border-color: var(--vscode-charts-orange); font-weight: 600; color: var(--vscode-charts-orange); }
 .middle { display: flex; flex: 1; min-height: 0; }
 .frames { flex: 1; min-width: 0; min-height: 0; }
-.frames iframe { display: block; width: 100%; height: 100%; border: 0; }
+.frames iframe { display: block; flex: 1; width: 100%; min-height: 0; border: 0; }
+.tile { display: flex; flex-direction: column; min-width: 0; min-height: 0; width: 100%; height: 100%; }
 .start ~ .frames, .nothing ~ .frames { display: none; }
 /* Only if it takes a while */
 .starting { animation: appear 0.2s 0.8s both; }
 @keyframes appear { from { opacity: 0; } }
 .nothing { display: grid; flex: 1; place-content: center; justify-items: center; gap: 12px; }
 
+/* The layouts Tabs, Wall and Reading */
+.none { display: none; }
+body.l-tabs { grid-template: 44px minmax(0, 1fr) / minmax(0, 1fr); }
+body.l-wall { grid-template-columns: 78px minmax(0, 1fr); }
+body.l-read { grid-template-columns: minmax(0, 1fr); }
+/* Room for the three buttons of the Mac */
+.lights { flex: none; width: 68px; align-self: stretch; }
+button.tool > .menuIcon + span { margin-left: 6px; }
+.strip { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 0 10px 0 8px; border-bottom: 1px solid var(--line); background: var(--vscode-sideBar-background); -webkit-app-region: drag; }
+.tabs { display: flex; align-self: end; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.tab { flex: 0 1 190px; min-width: 84px; }
+.tab.first { margin-left: 9px; }
+.tab .row { min-height: 34px; padding: 0 10px; border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; color: var(--dim); }
+.tab .row[aria-current] { border-color: var(--line); color: var(--vscode-foreground); background: var(--vscode-editor-background); }
+.tab .row:focus-visible { outline-offset: -2px; }
+.tab .close { top: 5px; right: 5px; }
+.rail { display: flex; flex-direction: column; gap: 1px; min-height: 0; padding: 0 10px 10px; overflow: auto; border-right: 1px solid var(--line); background: var(--vscode-sideBar-background); }
+.rail .row { flex: none; justify-content: center; min-height: 32px; }
+.rail hr { width: 100%; margin: 5px 0; border: 0; border-top: 1px solid var(--line); }
+.side.over { position: fixed; z-index: 4; inset: 0 auto 0 0; width: 262px; box-shadow: 12px 0 40px var(--vscode-widget-shadow); }
+.side.over .grab { display: flex; align-items: center; justify-content: flex-end; }
+.frames.wall { reading-flow: grid-rows; display: grid; grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr)); gap: 12px; padding: 12px; }
+.frames.wall[data-count="1"] { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.frames.wall[data-count="2"] { grid-template-rows: minmax(0, 1fr); }
+.wall .tile { border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+.wall .tile.front { border-color: var(--vscode-focusBorder); }
+.wall .tile.you { border-color: var(--vscode-charts-orange); box-shadow: inset 0 0 0 1px var(--vscode-charts-orange); }
+.tile header { display: flex; flex: none; align-items: center; gap: 8px; min-height: 32px; padding: 3px 5px 3px 12px; border-bottom: 1px solid var(--line); background: var(--vscode-sideBar-background); }
+.tile header strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile header .dim { flex: none; }
+.layoutPicture { flex: none; width: 30px; height: 21px; fill: currentColor; opacity: 0.75; }
+button.layout { gap: 5px; }
+
 /* Without a project */
-body.empty { grid-template-columns: minmax(0, 1fr); }
-body.empty > .side { display: none; }
+body.empty { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+body.empty > nav { display: none; }
 body.empty .top { position: absolute; z-index: 1; width: 100%; border: 0; }
 .start { display: grid; flex: 1; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); min-height: 0; }
 .startLeft { display: grid; place-content: center; justify-items: center; gap: 10px; border-right: 1px solid var(--line); background: var(--vscode-sideBar-background); }
@@ -116,6 +150,10 @@ body.empty .top { position: absolute; z-index: 1; width: 100%; border: 0; }
 
 /* Menus, dialogs and messages */
 .menu { position: fixed; z-index: 5; display: grid; gap: 1px; min-width: 240px; max-width: 340px; padding: 5px; border: 1px solid var(--vscode-menu-border); border-radius: 8px; background: var(--vscode-menu-background); box-shadow: 0 6px 22px var(--vscode-widget-shadow); }
+.menu .withPicture { grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; }
+.withPicture .layoutPicture { grid-row: 1 / 3; align-self: center; width: 46px; height: 32px; }
+.menu .entry[aria-checked="true"] { color: var(--vscode-list-activeSelectionForeground); background: var(--vscode-list-activeSelectionBackground); }
+.menu .entry[aria-checked="true"] .dim { color: inherit; }
 .menuTitle { padding: 5px 10px; font-size: 12px; }
 .menu hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
 dialog { width: 460px; max-width: calc(100vw - 40px); max-height: calc(100vh - 60px); padding: 20px; border: 1px solid var(--vscode-menu-border); border-radius: 10px; color: inherit; background: var(--vscode-editorWidget-background); box-shadow: 0 14px 44px #0006; }

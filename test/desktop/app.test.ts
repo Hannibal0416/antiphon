@@ -138,12 +138,58 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.until('garden again', `$('.top').textContent.includes('Plant a tree')`);
   });
 
+  await step('on the wall both chats are seen, and no page loads again', async () => {
+    await app.page.run(`window.stays = true`);
+    await app.press('Layout');
+    await app.press('Wall');
+    await app.until('both', `all('.tile:not([hidden])').length === 2 && $('.tile.front header').textContent.includes('Plant a tree')`);
+    await app.page.until('it is small', `document.body.classList.contains('small') && !$('#top').offsetParent && $('#send').offsetParent && window.stays`);
+    await app.press('Open Plant a tree large');
+    await app.until('only this one', `all('.tile:not([hidden])').length === 1`);
+    await app.page.until('it is large', `!document.body.classList.contains('small') && $('#top').offsetParent && window.stays`);
+    await app.press('Layout');
+    await app.press('Side bar');
+    await app.until('the side bar', `$('.side') && !$('.frames.wall')`);
+  });
+
   await step('it closes by itself, and what was open is back', async () => {
     assert.equal(await app.quit(), 0);
     app = await openDesktop(home);
     await app.until('both chats', `all('.chat').length === 2`);
     assert.equal(await app.run(`return $('.top .title').textContent`), 'Plant a tree');
     assert.equal(await app.run(`return $('dialog')`), null, 'a folder is asked about once');
+  });
+
+  await step('the chats that the wall loads leave the cursor where the user is, and each answers', async () => {
+    const front = `$('.tile.front iframe')?.src`;
+    await app.press('Layout');
+    await app.press('Wall');
+    await app.until('all of them', `all('.tile:not([hidden]) iframe').length === 2`);
+    const [here, other] = await app.run<string[]>(`const here = ${front}; return [here, all('.tile iframe').map((f) => f.src).find((src) => src !== here)]`);
+    // The others load now, and each could take the cursor.
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.deepEqual(await app.run(`return [${front}, document.activeElement.src]`), [here, here]);
+    await app.page.until('the cursor', `document.activeElement.id === 'input'`);
+    await app.write(steps({ say: 'I am the first' }));
+    await app.page.until('its answer', `document.body.textContent.includes('I am the first')`);
+    await app.run(`all('.tile iframe').find((f) => f.src === '${other}').focus()`);
+    await app.until('the other one', `${front} === '${other}'`);
+    await app.write(steps({ say: 'I am the second' }));
+    await app.page.until('its answer', `document.body.textContent.includes('I am the second') && !document.body.textContent.includes('the first')`);
+    // Fast from one to the next, while the page of the one in between is busy and says late that it had the cursor.
+    const go = (src: string) => app.run(`const [project, page] = '${src}'.replace('antiphon://', '').split('/'); antiphonApp.send({ type: 'front', project, page })`);
+    await app.page.run(`setTimeout(() => { const end = Date.now() + 600; while (Date.now() < end); }, 200)`);
+    await go(here);
+    await new Promise((r) => setTimeout(r, 220));
+    await go(other);
+    await new Promise((r) => setTimeout(r, 40));
+    await go(here);
+    await new Promise((r) => setTimeout(r, 1200));
+    assert.deepEqual(await app.run(`return [${front}, document.activeElement.src]`), [here, here]);
+    assert.equal(await app.run(`return getComputedStyle($('.frames.wall')).readingFlow`), 'grid-rows', 'the keyboard goes through the tiles as they are seen');
+    await app.press('Layout');
+    await app.press('Side bar');
+    await app.until('the side bar', `$('.side') && !$('.frames.wall')`);
   });
 
   await step('an error in an engine is written down, and the chats go on', async () => {

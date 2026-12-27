@@ -429,6 +429,17 @@ test('the environment is that of the user’s terminal, whatever it says while i
   assert.deepEqual(withoutOthers({ A: '1', NODE_OPTIONS: 'x', TERM_PROGRAM: 'vscode', CLAUDECODE: '1' }), { A: '1' });
 });
 
+test('desktop: the layout counts for the whole window, and is there after a restart', async (t) => {
+  const a = app(t);
+  await a.send({ type: 'ready' });
+  assert.equal(a.state.layout, 'side');
+  await a.send({ type: 'setting', name: 'layout', value: 'wall' }, { type: 'setting', name: 'layout', value: 'round' });
+  assert.equal(a.state.layout, 'wall');
+  const b = app(t, a.dir);
+  await tick();
+  assert.equal(b.state.layout, 'wall');
+});
+
 test('desktop: a yes counts only for the folder that was shown, and the next one is asked about after it', async (t) => {
   const a = app(t);
   const [one, two, three] = ['one', 'two', 'three'].map(a.project);

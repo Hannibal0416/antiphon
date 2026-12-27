@@ -1,8 +1,15 @@
-import type { MenuCommand } from '@antiphon/shared/desk/messages';
+import type { Layout, MenuCommand } from '@antiphon/shared/desk/messages';
 import type { MenuItemConstructorOptions } from 'electron';
 
+const LAYOUTS: [Layout, string][] = [
+  ['side', 'Side Bar'],
+  ['tabs', 'Tabs'],
+  ['wall', 'Wall'],
+  ['read', 'Reading'],
+];
+
 /** The menu bar of the Mac. `open` asks for a folder. */
-export function menuBar(does: (command: MenuCommand) => void, open: () => void, openUrl: (url: string) => void): MenuItemConstructorOptions[] {
+export function menuBar(does: (command: MenuCommand) => void, open: () => void, openUrl: (url: string) => void, show: (layout: Layout) => void): MenuItemConstructorOptions[] {
   const item = (label: string, command: MenuCommand, accelerator?: string): MenuItemConstructorOptions => ({ label, accelerator, click: () => does(command) });
   const line: MenuItemConstructorOptions = { type: 'separator' };
   return [
@@ -37,7 +44,16 @@ export function menuBar(does: (command: MenuCommand) => void, open: () => void, 
     { role: 'editMenu' },
     {
       label: 'View',
-      submenu: [{ role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, line, { role: 'togglefullscreen' }, { role: 'toggleDevTools' }],
+      submenu: [
+        ...LAYOUTS.map(([layout, label], i): MenuItemConstructorOptions => ({ label, accelerator: `Cmd+Alt+${i + 1}`, click: () => show(layout) })),
+        line,
+        { role: 'resetZoom' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+        line,
+        { role: 'togglefullscreen' },
+        { role: 'toggleDevTools' },
+      ],
     },
     {
       label: 'Chat',

@@ -39,6 +39,13 @@ const OWN: Record<string, Declared> = {
     enum: Object.keys(EDITORS),
     enumDescriptions: Object.values(EDITORS).map((e) => e.label),
   },
+  layout: {
+    type: 'string',
+    default: 'side',
+    description: 'How the window shows your chats. The button at the top right changes it too.',
+    enum: ['side', 'tabs', 'wall', 'read'],
+    enumDescriptions: ['Side bar: a list of all chats and pages', 'Tabs: the chats in a row at the top', 'Wall: up to four chats at once', 'Reading: one chat, and nothing around it'],
+  },
   appearance: { type: 'string', default: 'system', description: 'The colors of the app.', enum: ['system', 'light', 'dark'], enumDescriptions: ['As the Mac', 'Light', 'Dark'] },
 };
 

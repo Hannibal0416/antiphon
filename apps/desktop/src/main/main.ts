@@ -244,6 +244,7 @@ function main(): void {
           },
           () => void it.receive({ type: 'openProject' }),
           (url) => void openOutside(url),
+          (layout) => void it.receive({ type: 'setting', name: 'layout', value: layout }),
         ),
       ),
     );
