@@ -902,7 +902,14 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   const dispose = () => {
     if (ended) return;
     ended = true;
-    for (const part of ending) part.dispose();
+    for (const part of ending) {
+      try {
+        part.dispose();
+      } catch (err) {
+        // The others still have to end, such as the agents in the background.
+        log.appendLine(`A part of the window did not close: ${errMessage(err)}`);
+      }
+    }
   };
   /** The runs are read before the chats stop them. */
   const leave = async () => {

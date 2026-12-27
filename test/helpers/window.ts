@@ -5,7 +5,7 @@ import type { TestContext } from 'node:test';
 import type { HubPage } from '@antiphon/core/hub/hubPage';
 import { ChatPage, type NewPage, type PageEvents, type PageView } from '@antiphon/core/panel/page';
 import type { Memory, StatusItem } from '@antiphon/core/window/app';
-import { openWindow } from '@antiphon/core/window/window';
+import { openWindow, type AntiphonWindow } from '@antiphon/core/window/window';
 import type { HubEvent, TabId } from '@antiphon/shared/hub/messages';
 import type { PanelCommand, PanelEvent } from '@antiphon/shared/panel/messages';
 import { otherApp } from './app';
@@ -76,6 +76,15 @@ export function startWindow(t: TestContext, o: { folder?: false; settings?: Reco
   process.env.FAKE_WINDOW = '1';
   const program = path.join(dir, 'copilot');
   fs.writeFileSync(program, `#!/bin/sh\nexec "${process.execPath}" "${path.resolve('test/helpers/fakeAgent.mjs')}" "$@"\n`, { mode: 0o755 });
+  // Before that of the app, because the window still needs it while it closes.
+  let window: AntiphonWindow | undefined;
+  t.after(async () => {
+    await window?.leave();
+    window?.dispose();
+    for (const name of Object.keys(process.env)) if (!(name in env)) delete process.env[name];
+    Object.assign(process.env, env);
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  });
   const none = Object.fromEntries(['claude', 'codex', 'antigravity', 'grok'].map((id) => [`${id}Path`, `/none/${id}`]));
   const antiphon: Record<string, unknown> = { ...none, copilotPath: program, agent: 'copilot', replyMode: 'text', ...o.settings };
   const app = otherApp(t, { antiphon });
@@ -113,19 +122,12 @@ export function startWindow(t: TestContext, o: { folder?: false; settings?: Reco
       listening: (now) => void listened.push(now),
       usedAt: () => 1,
     });
-  const window = start();
-  t.after(async () => {
-    await window.leave();
-    window.dispose();
-    for (const name of Object.keys(process.env)) if (!(name in env)) delete process.env[name];
-    Object.assign(process.env, env);
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-  });
+  const mine = (window = start());
   /** Asks the settings page's side for something, as the page does. */
   const hubView = () => {
     const got: HubEvent[] = [];
     let id = 0;
-    const say = window.hub.opened({ post: (e) => void got.push(e) });
+    const say = mine.hub.opened({ post: (e) => void got.push(e) });
     say({ type: 'ready' });
     return {
       got,
@@ -139,5 +141,5 @@ export function startWindow(t: TestContext, o: { folder?: false; settings?: Reco
       },
     };
   };
-  return { app, dir, project, window, pages, shown, kept, listened, opened, hubs, lines, start, hubView, settings: antiphon };
+  return { app, dir, project, window: mine, pages, shown, kept, listened, opened, hubs, lines, start, hubView, settings: antiphon };
 }

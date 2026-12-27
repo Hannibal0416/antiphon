@@ -12,6 +12,7 @@ let imageDir: string | undefined;
 
 export function removeImages(): void {
   if (imageDir) fs.rmSync(imageDir, { recursive: true, force: true });
+  imageDir = undefined;
 }
 
 interface FileItem extends Choice {

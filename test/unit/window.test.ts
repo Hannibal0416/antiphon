@@ -3,6 +3,12 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { test } from 'node:test';
+import { pasteImage } from '@antiphon/core/commands/addFiles';
+import { Inbox } from '@antiphon/core/inbox/inbox';
+import { Here } from '@antiphon/core/live/here';
+import { FailureNotices } from '@antiphon/core/runs/failureNotice';
+import { Scheduler } from '@antiphon/core/schedules/scheduler';
+import { ASK_PROJECT } from '@antiphon/core/workflows/askPlaces';
 import type { ListedRun } from '@antiphon/shared/runs/api';
 import { TEMPLATES } from '../helpers/templates';
 import { press } from '../helpers/app';
@@ -163,4 +169,96 @@ test('window: a run in a copy of the project leaves the project alone', async (t
   for (let i = 0; i < 400 && !at.copy; i++) at = (await new Promise((r) => setTimeout(r, 20)), await run());
   await until(() => fs.existsSync(path.join(at.cwd!, 'a.txt')), 'the file in the copy');
   assert.equal(fs.existsSync(path.join(project, 'a.txt')), false);
+});
+
+test('window: each command opens its page, and the others hear that the window is there', (t) => {
+  const { window, hubs, project, opened, pages } = startWindow(t);
+  for (const name of ['home', 'runs', 'preferences', 'agents', 'skills', 'commands', 'hooks', 'workflows', 'connectors', 'assistants', 'inbox', 'board', 'accounts', 'schedules']) {
+    window.commands[name]();
+    assert.equal(hubs.at(-1)!.tab, name);
+  }
+  void window.commands.watching();
+  assert.equal(hubs.at(-1)!.tab, 'connectors', 'nothing is watched yet');
+  const live = path.join(process.env.HOME!, '.antiphon/live');
+  const files = () => fs.readdirSync(live).filter((f) => f.endsWith('.json'));
+  assert.equal(files().length, 1);
+  const me = JSON.parse(fs.readFileSync(path.join(live, files()[0]), 'utf8'));
+  assert.deepEqual([me.app, me.folder, me.pid], ['Test App', project, process.pid]);
+  window.dispose();
+  assert.deepEqual(files(), []);
+  pages[0].look().say({ type: 'openSettings' });
+  assert.deepEqual(opened, ['settings']);
+});
+
+test('window: who is signed in is found out when a page opens, and remembered', async (t) => {
+  const { pages, kept, hubView } = startWindow(t);
+  const hub = hubView();
+  const page = pages[0].look();
+  await until(() => kept.everywhere.kept.has('signedIn'), 'the check');
+  assert.deepEqual(kept.everywhere.kept.get('signedIn'), ['copilot']);
+  assert.deepEqual(page.of('agents').at(-1)!.items, [{ id: 'copilot', name: 'Copilot' }]);
+  assert.ok(hub.got.some((e) => e.type === 'changed' && e.topic === 'signedIn'));
+});
+
+test('window: the inbox, the schedules and the notices are looked at now and then, and no more once it is closed', async (t) => {
+  const count = { inbox: 0, schedules: 0, notices: 0 };
+  t.mock.method(Inbox.prototype, 'tick', async () => void count.inbox++);
+  t.mock.method(Scheduler.prototype, 'tick', async () => void count.schedules++);
+  t.mock.method(FailureNotices.prototype, 'tick', async () => void count.notices++);
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { window } = startWindow(t);
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(count, { inbox: 1, schedules: 1, notices: 6 });
+  window.dispose();
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(count, { inbox: 1, schedules: 1, notices: 6 });
+});
+
+test('window: when it closes, the chat app of the project hears which runs are suspended', async (t) => {
+  const { window, app, kept, hubView, shown } = startWindow(t);
+  const posts: { url: string; body: string }[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string | URL, init?: RequestInit) => {
+    posts.push({ url: String(url), body: String(init?.body) });
+    return Response.json({ ok: true, ts: '1.2', channel: 'C1' });
+  });
+  app.kept.set('antiphon.slack', JSON.stringify({ token: 'xoxb-1', team: 'Acme' }));
+  kept.project.remember(ASK_PROJECT, { on: 'slack', channel: 'C1', name: 'dev', person: 'U1', personName: 'Kim' });
+  const hub = hubView();
+  await hub.ask('workflows.save', { source: 'project', workflow: flow('look') });
+  await hub.ask('runs.start', { workflow: 'look', request: steps({ say: 'Looking' }, { sleep: 8000 }), where: 'project' });
+  await until(() => /running/.test(shown.runs ?? ''), 'the run');
+  posts.length = 0;
+  await window.leave();
+  const said = posts.filter((p) => p.url.endsWith('chat.postMessage')).map((p) => p.body);
+  assert.equal(said.length, 1);
+  assert.match(decodeURIComponent(said[0]).replace(/\+/g, ' '), /look/);
+});
+
+test('window: a part that fails to close doesn’t keep the others from it', async (t) => {
+  const { window, hubView, shown, lines } = startWindow(t);
+  const hub = hubView();
+  await hub.ask('workflows.save', { source: 'project', workflow: flow('look') });
+  await hub.ask('runs.start', { workflow: 'look', request: steps({ say: 'Looking' }, { sleep: 8000 }), where: 'project' });
+  await until(() => /running/.test(shown.runs ?? ''), 'the run');
+  t.mock.method(Here.prototype, 'dispose', () => {
+    throw new Error('no space left');
+  });
+  window.dispose();
+  assert.match(lines.join('\n'), /did not close: no space left/);
+  const [run] = await window.hub.handlers['runs.list']();
+  assert.equal(run.state, 'suspended');
+});
+
+test('window: pictures can be pasted again in a window that is opened after another one', async (t) => {
+  const { window, start } = startWindow(t);
+  const paste = async (w: typeof window) => {
+    const c = w.chats.all[0].conversation;
+    await pasteImage(c, 'image/png', Buffer.from('x').toString('base64'));
+  };
+  await paste(window);
+  await window.leave();
+  const next = start();
+  await paste(next);
+  await next.leave();
+  next.dispose();
 });

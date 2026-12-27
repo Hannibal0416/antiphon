@@ -1,5 +1,7 @@
 // A pretend agent for test/unit/acp.test.ts. Each message is a list of steps, as JSON.
 import * as fs from 'node:fs';
+import { spawn } from 'node:child_process';
+import net from 'node:net';
 import { createInterface } from 'node:readline';
 
 const send = (m) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...m })}\n`);
@@ -75,9 +77,25 @@ async function run(prompt) {
   return { stopReason: cancelled ? 'cancelled' : 'end_turn' };
 }
 
+/** As a real one does it right away. Antiphon waits a few seconds for that. */
+function askForTools({ command, args, env }) {
+  const { stdin } = spawn(command, args, { env: { ...process.env, ...Object.fromEntries(env.map((e) => [e.name, e.value])) }, stdio: ['pipe', 'ignore', 'ignore'] });
+  stdin.on('error', () => {});
+  stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })}\n`);
+}
+
 const methods = {
   initialize: () => ({ protocolVersion: 1 }),
-  'session/new': ({ _meta }) => {
+  'session/new': ({ _meta, mcpServers }) => {
+    if (process.env.FAKE_WINDOW) {
+      mcpServers?.forEach(askForTools);
+      // What helpers/copilot says, for which Antiphon waits a few seconds too.
+      if (process.env.ANTIPHON_COPILOT)
+        net
+          .connect(process.env.ANTIPHON_COPILOT)
+          .on('error', () => {})
+          .write('{"ready":true}\n');
+    }
     if (_meta) log.push(['new', _meta]);
     if (process.env.FAKE_SIGNED_OUT) throw { code: -32000, message: 'Authentication required' };
     return { sessionId: 's1', configOptions: config };
