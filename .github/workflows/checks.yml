@@ -13,10 +13,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # One after the other on one Mac, because GitHub often has only a few of them free.
   checks:
     # Apple silicon, for the voice helper.
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -27,42 +28,24 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
+        if: ${{ !cancelled() }}
       - run: npm test
-
-  vscode:
-    runs-on: macos-15
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
+        if: ${{ !cancelled() }}
       - run: brew install --cask visual-studio-code
-      - run: npm ci
+        if: ${{ !cancelled() }}
       # A window that opens and closes by itself.
       - run: npm run test:vscode
+        if: ${{ !cancelled() }}
       # VS Code twice, to see that the chats come back.
       - run: node test/run.mjs restart
-
-  desktop:
-    runs-on: macos-15
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - run: npm ci
+        if: ${{ !cancelled() }}
       # Downloads Electron, then opens the app and uses it with a pretend agent.
       - run: npm run test:desktop
+        if: ${{ !cancelled() }}
         env:
           PICTURES: ${{ runner.temp }}/pictures
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: ${{ failure() }}
         with:
           name: desktop-pictures
           path: ${{ runner.temp }}/pictures
