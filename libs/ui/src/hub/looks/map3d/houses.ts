@@ -3,7 +3,7 @@ import { BoxGeometry, type BufferGeometry, CircleGeometry, ConeGeometry, Cylinde
 // The same houses as in the drawing (libs/ui/src/road/houses.ts), from simple solids. The foot of each is at 0 0 0.
 
 type Three = [x: number, y: number, z: number];
-/** How a side is drawn: 0 paper, 1 hatched where there is shade, 3 ink, 4 hatched line by line while somebody works. Some have two, side by side. */
+/** How a side is drawn: 0 paper, 1 hatched where there is shade, 2 ink with some light on it, 3 ink, 4 hatched line by line while somebody works. Some have two, side by side. */
 export type Ink = number | ((triangle: number) => number);
 /** `outline` = how wide the line around it is, 0 = none. `edges` = from which angle on an edge gets a line, 0 = none. */
 export type Add = (geometry: BufferGeometry, at: Three, turn?: Three, ink?: Ink, outline?: number, edges?: number) => void;
@@ -23,6 +23,18 @@ function roof(add: Add, w: number, h: number, d: number, y: number, ink: Ink, x 
   s.lineTo(0, h);
   add(new ExtrudeGeometry(s, { depth: d, bevelEnabled: false }), [x, y, -d / 2], undefined, ink);
 }
+
+/** For each house: how high something can stand on it, and where a voice comes out of it. */
+const POINTS: [top: number, voice: [x: number, y: number]][] = [
+  [2.65, [0.4, 2.2]],
+  [3.75, [0.25, 3.15]],
+  [2.8, [0.2, 1.1]],
+  [3.95, [-0.5, 2.2]],
+  [2.95, [0.3, 2.4]],
+  [2.5, [0.25, 1.4]],
+  [1.7, [0.9, 2.4]],
+  [3.3, [0.5, 2.4]],
+];
 
 /** `mass` = the ink of the walls. */
 const HOUSES: ((add: Add, mass: number) => void)[] = [
@@ -122,4 +134,8 @@ const HOUSES: ((add: Add, mass: number) => void)[] = [
   },
 ];
 
-export const buildHouse = (i: number, add: Add, mass: number): void => HOUSES[i % HOUSES.length](add, mass);
+export function buildHouse(i: number, add: Add, mass: number): { top: number; voice: [x: number, y: number] } {
+  HOUSES[i % HOUSES.length](add, mass);
+  const [top, voice] = POINTS[i % POINTS.length];
+  return { top, voice };
+}

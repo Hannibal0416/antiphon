@@ -2,6 +2,7 @@ import './look.css';
 import type { HomeChat } from '@antiphon/shared/hub/messages';
 import { MOST, type OnStage, onStage } from '../../../choirs/home';
 import { make } from '../../../elements';
+import type { Road } from '../../../road/stops';
 import { nothingMoves } from '../../../motion';
 import { watchRoom } from '../../../room';
 import { call } from '../../rpc';
@@ -25,7 +26,9 @@ export const sceneLook = (
   own: Pick<Look, 'id' | 'title' | 'about' | 'picture'> & {
     /** The class of the element with the colors. */
     kind: string;
-    scene: 'choirs' | 'road';
+    scene: 'choirs' | Road;
+    /** What it says while there are no chats. */
+    nobody?: string;
     draw(chats: OnStage[], isDark: boolean, open: (chat: number) => void): SVGElement;
   },
 ): Look => ({
@@ -100,7 +103,7 @@ export const sceneLook = (
           drawing.replaceChildren(
             picture,
             ...(left ? [make('p', 'more', `and ${left} more`)] : []),
-            ...(shown.length ? [] : [make('p', 'nobody', 'Nobody sings yet. Your chats stand here once you say something in one.')]),
+            ...(shown.length ? [] : [make('p', 'nobody', own.nobody ?? 'Nobody sings yet. Your chats stand here once you say something in one.')]),
           );
         });
       }

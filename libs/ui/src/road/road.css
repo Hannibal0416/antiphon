@@ -1,4 +1,4 @@
-/* The road of "Choir walk": one ink on paper, and only the singers have color. The desktop app has this file too, for the strip above the chat. */
+/* The road of "Choir walk" and "Ink walk": one ink on paper, and only the singers have color. The desktop app has this file too, for the strip above the chat. */
 .road {
   --inkc: 62, 34, 172; --ink: rgb(var(--inkc)); --paper: #f8f4f1; --written: #1a1333; --written2: #5b5474;
   --c-pen: var(--ink); --c-sheet: var(--paper);
@@ -19,8 +19,14 @@
 .road .ik-l3 { stroke-width: 3; }
 .road .ik-h { stroke-width: 1; }
 .road .ik-lp1 { fill: none; stroke: var(--paper); stroke-width: 1.2; stroke-linecap: round; }
-.road .ik-t { fill: var(--written); font-weight: 700; font-family: var(--hand, inherit); }
+.road .ik-t { fill: var(--written); font-weight: 700; font-family: var(--display, inherit); }
 .road .ik-w { fill: var(--written2); font-family: var(--hand, inherit); }
+.road .ik-under { fill: var(--ink); stroke: var(--ink); stroke-width: 4; stroke-linejoin: round; }
+.road .ik-sign { fill: var(--ink); stroke: var(--paper); stroke-width: 2; }
+.road :is(.ik-leg, .ik-arm) { fill: none; stroke: var(--ink); stroke-width: 3.6; stroke-linecap: round; stroke-linejoin: round; }
+.road .ik-arm { stroke-width: 3; }
+.road :is(.ik-lp, .ik-lp2, .ik-hp) { fill: none; stroke: var(--paper); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+.road .ik-lp2 { stroke-width: 2.4; }
 .road .ik-tp { fill: var(--paper); }
 .road .ik-hit { fill: transparent; stroke: none; }
 .road .ik-far { opacity: 0.5; }
@@ -30,6 +36,7 @@
 .road :is(.ik-walker, .c-me) { pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-calm]) .road .walks .ik-bob { animation: ikBob 0.26s ease-in-out infinite alternate; }
+  :root:not([data-calm]) .road .ik-hand { animation: ikHand 0.7s ease-in-out 12 alternate; }
   :root:not([data-calm]) .road .walks .c-legA { animation: ikLeg 0.26s linear infinite alternate; }
   :root:not([data-calm]) .road .walks .c-legB { animation: ikLeg 0.26s linear infinite alternate-reverse; }
   :root:not([data-calm]) .road .c-walk .c-legA { animation: ikLeg 0.24s linear var(--at) var(--n) alternate; }
@@ -37,5 +44,9 @@
 }
 .road .c-legA { transform-origin: -7px -16px; }
 .road .c-legB { transform-origin: 7px -16px; }
+.road.inky .c-legA { transform-origin: -2px -12px; }
+.road.inky .c-legB { transform-origin: 2px -12px; }
+.road .ik-hand { transform-origin: 4px -17px; }
 @keyframes ikBob { from { transform: none; } to { transform: translateY(-2px); } }
+@keyframes ikHand { from { transform: rotate(-14deg); } to { transform: rotate(16deg); } }
 @keyframes ikLeg { from { transform: rotate(-24deg); } to { transform: rotate(24deg); } }

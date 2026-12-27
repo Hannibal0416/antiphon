@@ -5,9 +5,11 @@ import {
   Color,
   DoubleSide,
   EdgesGeometry,
+  ExtrudeGeometry,
   Euler,
   Float32BufferAttribute,
   Group,
+  LatheGeometry,
   LineSegments,
   Matrix3,
   Matrix4,
@@ -28,12 +30,13 @@ import {
   Vector3,
 } from 'three';
 import { cast, lines } from '../../../choirs/cast';
+import type { Road } from '../../../road/stops';
 import { type OnStage, SAYS } from '../../../choirs/home';
 import { type Add, ball, buildHouse, cone, cube, type Ink, tube } from './houses';
 import { bodyOf, type Colors, flat, HEAD, headOf, Kit, NECK, plate, TURN, turned, v } from './people';
 import type { Play } from './stage';
 
-// The road of "Choir walk" with depth. The land and the houses are one ink on paper: shaders hatch them where there is shade, and the same solids
+// The road of "Choir walk" and "Ink walk" with depth. The land and the houses are one ink on paper: shaders hatch them where there is shade, and the same solids
 // once more, a little larger and seen from behind, are the line around them. The singers have their colors, with the same line.
 
 /** From one singer to the next. Every second one stands at the far side of the road. */
@@ -44,6 +47,8 @@ const FIELD = 30;
 const DOWN = 0.31;
 /** How large the houses are. */
 const BIG = 1.12;
+/** How large a singer is. */
+const SIZE = 1.95;
 /** The board with the title. */
 const [BOARD_WIDE, BOARD_HIGH] = [2.95, 1.42];
 
@@ -58,6 +63,7 @@ export interface Way {
 }
 
 type Three = [x: number, y: number, z: number];
+const [PAPER, INK] = [0, 3];
 
 // --------------------------------------------------------------- the inks
 
@@ -91,6 +97,7 @@ function inks(colors: Colors) {
         float w = .10 * sin(dot(vO, vec3(3.1, 4.7, 0.))), v = dot(vO, vec3(.80, .60, 0.)) * 10.5 + w, aa = vD * uPx * 16., v2 = dot(vO, vec3(-.55, .83, 0.)) * 9.5 - w, a = 0.;
         if (vP.x > 3.5) { float on = step(floor(v), vP.y + uGo * (vP.z + 1.)); a = max(ln(v, .20 + .46 * shade, aa) * on, shade > .60 ? ln(v2, .12 + .35 * shade, aa) * on : 0.); }
         else if (vP.x > 2.5) a = 1.;
+        else if (vP.x > 1.5) a = 1. - ln(v, clamp(.46 - shade, 0., .4), aa) * step(shade, .42);
         else if (vP.x > .5) a = max(ln(v, .62 * shade, aa) * step(.34, shade), shade > .74 ? ln(v2, .4 * shade, aa) : 0.);
         gl_FragColor = vec4(mix(uPaper, uInk, a), 1.);
       }`,
@@ -106,12 +113,12 @@ function inks(colors: Colors) {
       void main() { if (vW < 0. && mod(gl_FragCoord.x + gl_FragCoord.y, 11.) < 5.) discard; gl_FragColor = vec4(uInk, 1.); }`,
       { side: BackSide },
     ),
-    /** The edges of a solid. aC: 1 on ink, so in the color of the paper. */
+    /** The edges of a solid. aC: 1 on ink, so in the color of the paper, minus = dashed. */
     edge: material(
       `attribute float aC; varying float vC;
       void main() { vC = aC; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.); p.z -= .0009 * p.w; gl_Position = p; }`,
       `varying float vC;
-      void main() { gl_FragColor = vec4(mix(uInk, uPaper, vC), 1.); }`,
+      void main() { if (vC < 0. && mod(gl_FragCoord.x + gl_FragCoord.y, 11.) < 5.) discard; gl_FragColor = vec4(mix(uInk, uPaper, max(vC, 0.)), 1.); }`,
     ),
     /** Flat strokes. aS: which way the stroke goes, and half of how wide it is on this side. aM: how far it swings, and in which phase. */
     stroke: material(
@@ -243,7 +250,7 @@ class Workshop {
       const all = lines.attributes.position;
       for (let i = 0; i < all.count; i++) {
         this.edges.push(...point(all, i).applyMatrix4(full).toArray());
-        this.edgeColors.push(ink === 3 ? 1 : 0);
+        this.edgeColors.push(ink === INK ? 1 : outline < 0 ? -1 : 0);
       }
       lines.dispose();
     }
@@ -406,8 +413,82 @@ function walkerOf(kit: () => Kit, solid: (k: Kit) => Group) {
   return { all, legs };
 }
 
-/** The scene of the look "Choir walk". It is moved along with the mouse, and the walker comes with it. */
-export function road(chats: OnStage[], colors: Colors, font: string, from?: Way): Play<Way> {
+/** What a house says without a singer: a sign or a flag stands on it, and somebody waves. `flat` and `waver`: their feet. */
+function saysItself(shop: Workshop, state: OnStage['state'], top: number, flat: Matrix4, waver: Matrix4): void {
+  const on = (g: BufferGeometry, at: Three, turn?: Three, ink: Ink = INK, outline = 0) => shop.add(g, at, turn, ink, outline, flat, 0);
+  if (state === 'done') {
+    on(tube(0.03, 0.03, 1, 6), [0, top + 0.4, 0]);
+    shop.add(cube(0.85, 0.52, 0.03), [0.45, top + 0.64, 0], [0, -0.15, 0], PAPER, 1.5, flat);
+    on(cube(0.2, 0.07, 0.05), [0.32, top + 0.57, 0.03], [0, -0.15, -0.8]);
+    on(cube(0.38, 0.07, 0.05), [0.5, top + 0.64, 0.03], [0, -0.15, 0.85]);
+  }
+  if (state !== 'you') return;
+  on(tube(0.035, 0.035, 0.8, 6), [0, top + 0.3, 0]);
+  on(tube(0.44, 0.44, 0.1, 24), [0, top + 1.05, 0], [Math.PI / 2, 0, 0], INK, 1.6);
+  on(cube(0.1, 0.34, 0.05), [0, top + 1.13, 0.06], undefined, PAPER);
+  on(cube(0.11, 0.11, 0.05), [0, top + 0.82, 0.06], undefined, PAPER);
+  const beside = waver.clone().scale(v(1.15, 1.15, 1.15));
+  const wave = (g: BufferGeometry, at: Three, turn?: Three, ink: Ink = INK, outline = 0) => shop.add(g, at, turn, ink, outline, beside, 0);
+  wave(cone(0.3, 0.85, 10), [0, 0.42, 0], undefined, INK, 1);
+  wave(ball(0.23, 12, 9), [0, 0.98, 0], undefined, PAPER, 1.7);
+  wave(ball(0.245, 12, 5, true), [0, 1.02, -0.02], [-0.15, 0, 0]);
+  wave(ball(0.035, 6, 5), [0.04, 1, 0.21]);
+  wave(ball(0.045, 6, 5), [0.12, 0.87, 0.21]);
+  wave(cube(0.09, 0.5, 0.09), [0.36, 0.9, 0], [0, 0, -0.65]);
+}
+
+/** The one who walks in "Ink walk": in ink, with a quill on the cap and a scarf of five lines. */
+function inkWalkerOf(all: Inks) {
+  const shop = new Workshop();
+  const add = (g: BufferGeometry, at: Three, turn?: Three, ink: Ink = INK, outline = 0) => shop.add(g, at, turn, ink, outline, undefined, 0);
+  const coat = [[0.44, 0], [0.42, 0.1], [0.34, 0.42], [0.2, 0.68], [0.1, 0.72]].map(([x, y]) => new Vector2(x, y)); // prettier-ignore
+  add(new LatheGeometry(coat, 14), [0, 0.26, 0], undefined, INK, 1);
+  add(ball(0.31, 16, 12), [0.03, 1.22, 0], undefined, PAPER, 1.7);
+  add(ball(0.33, 16, 7, true), [0.02, 1.27, 0], [0, 0, 0.1], INK, 0.8);
+  add(tube(0.3, 0.3, 0.05, 14), [0.17, 1.3, 0.03], [0, 0, 0.06], INK, 0.8);
+  for (const z of [0.12, 0.26]) add(ball(0.042, 7, 6), [0.03 + Math.sqrt(0.096 - z * z) * 0.98, 1.21, z]);
+  add(ball(0.06, 8, 7), [0.265, 1.05, 0.16]);
+  for (const y of [0.42, 0.62]) add(ball(0.045, 7, 6), [0.17 + (0.62 - y) * 0.3, y, 0.36 - (y - 0.42) * 0.5], undefined, PAPER);
+  const quill = new Shape();
+  quill.moveTo(0, 0);
+  quill.bezierCurveTo(-0.12, 0.42, -0.5, 0.7, -1.02, 0.68);
+  quill.bezierCurveTo(-0.95, 0.24, -0.5, -0.08, 0, 0);
+  add(new ExtrudeGeometry(quill, { depth: 0.03, bevelEnabled: false, curveSegments: 8 }), [-0.08, 1.5, 0], [0, 0.2, 0], PAPER, 1.8);
+  add(cube(1.1, 0.035, 0.02), [-0.53, 1.81, 0.14], [0, 0.2, 2.553]);
+  for (const [x, y, r] of [[-0.42, 1.87, 1.7], [-0.63, 2, 1.8], [-0.58, 1.74, 3.1], [-0.36, 1.62, 3.1]]) add(cube(0.24, 0.025, 0.02), [x, y, 0.13], [0, 0.2, r]); // prettier-ignore
+  add(tube(0.055, 0.055, 0.42, 6), [0.42, 0.88, 0.1], [0, 0, -1.05], INK, 0.5);
+  const scarf = new Strokes();
+  for (let k = 0; k < 5; k++) {
+    const points = Array.from({ length: 14 }, (_, q): Three => [-0.12 - (q / 13) * 0.95, 0.94 - k * 0.035 + (2 - k) * 0.075 * (q / 13), 0.16]);
+    scarf.add(points, 1.3, (t) => [0.11 * t, t * -5 + k * 0.15]);
+  }
+  const turnedToUs = new Group();
+  shop.into(turnedToUs, all);
+  turnedToUs.add(scarf.mesh(all));
+  const legs = [-0.12, 0.14].map((z) => {
+    const [hip, leg, own] = [new Group(), new Group(), new Workshop()];
+    own.add(tube(0.06, 0.06, 0.32, 6), [0, -0.14, 0], undefined, INK, 0.5, undefined, 0);
+    own.add(cube(0.22, 0.09, 0.14), [0.05, -0.28, 0], undefined, INK, 0.5, undefined, 0);
+    // They look along x, and the legs of both walkers turn on their own x.
+    const foot = new Group();
+    own.into(foot, all);
+    foot.rotation.y = -Math.PI / 2;
+    leg.add(foot);
+    hip.add(leg);
+    hip.rotation.y = Math.PI / 2;
+    hip.position.set(0, 0.33, z);
+    turnedToUs.add(hip);
+    return leg;
+  });
+  const whole = new Group();
+  whole.add(turnedToUs);
+  whole.scale.setScalar(1.12);
+  return { all: whole, legs };
+}
+
+/** The scene of the looks "Choir walk" and "Ink walk". It is moved along with the mouse, and the walker comes with it. */
+export function road(chats: OnStage[], colors: Colors, font: string, kind: Road, from?: Way): Play<Way> {
+  const isInk = kind === 'ink';
   const all = inks(colors);
   const { uniforms } = all;
   const scene = new Scene();
@@ -442,38 +523,50 @@ export function road(chats: OnStage[], colors: Colors, font: string, from?: Way)
 
   const hits: Mesh[] = [];
   const singing: { head: Group; y: number; i: number }[] = [];
-  stops.forEach(({ chat, x, z }, i) => {
-    const { state } = chat;
-    const waits = state === 'you';
-    const outline = state ? 1.7 : -1;
-    const on = new Matrix4().makeRotationY(i % 2 ? -0.3 : 0.3).scale(v(BIG, BIG, BIG)).setPosition(x - 0.95, 0, z); // prettier-ignore
-    const add: Add = (g, at, turn, ink = 0, wide = outline, edges = 28) => shop.add(g, at, turn, ink, wide, on, edges);
-    buildHouse(chat.who, add, state === 'live' ? 4 : 0);
-
-    const role = cast(chat.who);
-    const size = state === 'done' ? 2.05 : 1.95;
-    const [body, head, all] = [solid(bodyOf(kit(), role, state)), solid(headOf(kit(), role, state)), new Group()];
+  const sing = ({ who, state }: OnStage, x: number, z: number, i: number) => {
+    const role = cast(who);
+    const [body, head, singer] = [solid(bodyOf(kit(), role, state)), solid(headOf(kit(), role, state)), new Group()];
     head.position.y = state === 'done' ? 0.58 : NECK[role[0]] + HEAD;
     if (state === 'live') {
       head.rotation.set(-0.14, 0.3, -0.08);
       singing.push({ head, y: head.position.y, i });
-      // Five lines come out of the mouth.
-      const mouth = (NECK[role[0]] + 0.1) * size;
+    }
+    singer.add(body, head);
+    singer.scale.setScalar(state === 'done' ? 2.05 : SIZE);
+    singer.position.set(x + 0.3, 0, z + 1.15);
+    singer.rotation.y = 0.1;
+    scene.add(singer);
+  };
+  stops.forEach(({ chat, x, z }, i) => {
+    const { state } = chat;
+    const waits = state === 'you';
+    const outline = state ? 1.7 : -1;
+    const left = x - (isInk ? 0.45 : 0.95);
+    const on = new Matrix4().makeRotationY(i % 2 ? -0.3 : 0.3).scale(v(BIG, BIG, BIG)).setPosition(left, 0, z); // prettier-ignore
+    const isSolid = isInk && waits;
+    const add: Add = (g, at, turn, ink = PAPER, wide = isSolid ? 2.1 : outline, edges = 28) => {
+      // In a house of ink, what else is ink is paper.
+      const isTurned = isSolid && ink === INK;
+      shop.add(g, at, turn, isTurned ? PAPER : ink, isTurned ? 1.2 : wide, on, edges);
+    };
+    const house = buildHouse(chat.who, add, state === 'live' ? 4 : isSolid ? 2 : PAPER);
+    const board = new Matrix4().makeRotationY(-0.06).setPosition(x + (isInk ? 2.6 : 2.95), 0, z + 0.35);
+    // Somebody waves beside the board, and beside a far house, because the near ones stand in front of its board.
+    const waver = new Matrix4().setPosition(i % 2 ? left - 2.5 : x + 4.6, 0, z + 0.35);
+    if (isInk) saysItself(shop, state, house.top * BIG, new Matrix4().setPosition(left, 0, z), waver);
+    else sing(chat, x, z, i);
+    if (state === 'live') {
+      // Five lines come out of the mouth, or of the house.
+      const mouth = (NECK[cast(chat.who)[0]] + 0.1) * SIZE;
+      const [vx, vy] = house.voice.map((n) => n * BIG);
+      const way = (t: number, apart: number): Three =>
+        isInk ? [left + vx + t * 2.9, vy + t * 1.05 + apart * 0.14, z + 0.4] : [x + 0.6 + t * 3.1, mouth + 1.35 * Math.sin(Math.min(1, t * 2.2) * 1.57) + t * 0.75 + apart * 0.15, z + 1.5];
       for (let k = 0; k < 5; k++) {
-        const points = Array.from({ length: 34 }, (_, q): Three => {
-          const t = q / 33;
-          return [x + 0.6 + t * 3.1, mouth + 1.35 * Math.sin(Math.min(1, t * 2.2) * 1.57) + t * 0.75 + (k - 2) * 0.15 * (0.12 + t), z + 1.5];
-        });
+        const points = Array.from({ length: 34 }, (_, q) => way(q / 33, (k - 2) * (0.12 + q / 33)));
         strokes.add(points, 1.8, (t) => [0.05 + 0.24 * t, t * 9.5 + k * 0.1]);
       }
     }
-    all.add(body, head);
-    all.scale.setScalar(size);
-    all.position.set(x + 0.3, 0, z + 1.15);
-    all.rotation.y = 0.1;
-    scene.add(all);
 
-    const board = new Matrix4().makeRotationY(-0.06).setPosition(x + 2.95, 0, z + 0.35);
     for (const leg of [-0.95, 0.95]) shop.add(cube(0.09, 0.7, 0.09), [leg, 0.2, -0.05], undefined, 3, 0, board, 0);
     shop.add(cube(BOARD_WIDE, BOARD_HIGH, 0.1), [0, 1.1, 0], undefined, waits ? 3 : 0, state ? 1.9 : -1, board, 0);
     const words = plate(BOARD_WIDE - 0.06, BOARD_HIGH - 0.06, (g) => {
@@ -493,8 +586,10 @@ export function road(chats: OnStage[], colors: Colors, font: string, from?: Way)
       scene.add(words);
     }
 
-    const hit = new Mesh(new BoxGeometry(5, 3.4, 1.8));
-    hit.position.set(x + 1.2, 1.7, z);
+    // With the sign on the house
+    const [wide, high] = isInk ? [6.2, 5.4] : [5, 3.4];
+    const hit = new Mesh(new BoxGeometry(wide, high, 1.8));
+    hit.position.set(x + 3.7 - wide / 2, high / 2, z);
     hit.visible = false;
     hit.userData.i = i;
     hits.push(hit);
@@ -509,6 +604,7 @@ export function road(chats: OnStage[], colors: Colors, font: string, from?: Way)
     shop.add(ball(0.42 * k, 9, 8).scale(1, 2.7, 1), [at, 1.3 * k, z], undefined, 1, 1.2, undefined, 0);
     shop.add(tube(0.05, 0.05, 0.4, 5), [at, 0.1, z], undefined, 3, 0, undefined, 0);
   }
+  const isLoud = chats.some((c) => c.state === 'live');
   const loud = (x: number) => stops.reduce((sum, stop) => sum + (stop.chat.state === 'live' ? Math.max(0, 1 - Math.abs(x - stop.x - 2.4) / 3.4) * 0.16 : 0), 0);
   wires(shop, strokes, end, loud, chance);
   // Grass, where nothing else is, and large leaves close to the eye
@@ -518,7 +614,8 @@ export function road(chats: OnStage[], colors: Colors, font: string, from?: Way)
     if (Math.abs(roadZ(x) - z) < 1.3 || stops.some((s) => Math.abs(s.x + 1 - x) < 3.2 && Math.abs(s.z - z) < 1.6)) continue;
     for (const lean of [-0.55, 0, 0.5]) strokes.add([[x, 0, z], [x + lean * 0.16, 0.16, z], [x + lean * 0.5, 0.36 - Math.abs(lean) * 0.16, z]], 1.5); // prettier-ignore
   }
-  for (let x = -5; x < last + 9; x += 9.5 + chance() * 4) [2.7, 3.2, 2.2].forEach((long, i) => leaf(leaves, x + i * 0.5, 9.4 + chance() * 0.4, long + chance() * 0.4, 0.35 - i * 0.42));
+  // The leaves are between two of the near houses, where they cover least.
+  for (let x = -4.2; x < last + 9; x += 2 * STEP) [2.7, 3.2, 2.2].forEach((long, i) => leaf(leaves, x + i * 0.5, 9.4 + chance() * 0.4, long + chance() * 0.4, 0.35 - i * 0.42));
   shop.into(scene, all);
   const front = new Group();
   leaves.into(front, all);
@@ -527,7 +624,7 @@ export function road(chats: OnStage[], colors: Colors, font: string, from?: Way)
   const sun = new Mesh(new PlaneGeometry(6.4, 6.4), all.sun);
   sun.position.set(0, 6.5, -44);
   scene.add(sun);
-  const { all: walker, legs } = walkerOf(kit, solid);
+  const { all: walker, legs } = isInk ? inkWalkerOf(all) : walkerOf(kit, solid);
   scene.add(walker);
 
   // Moving along
@@ -544,7 +641,7 @@ export function road(chats: OnStage[], colors: Colors, font: string, from?: Way)
   let was: number | undefined;
   const beside = () => {
     const i = Math.max(0, Math.min(chats.length - 1, Math.round((view.at - 1.1) / STEP)));
-    return i * STEP - (i % 2 ? 1.5 : 1.45);
+    return i * STEP - (i % 2 ? 1.5 : isInk ? 2.45 : 1.45);
   };
   const aim = () => {
     camera.position.set(view.at, 3.7 + Math.sin(DOWN) * away, -1.6 + Math.cos(DOWN) * away);
@@ -566,7 +663,7 @@ export function road(chats: OnStage[], colors: Colors, font: string, from?: Way)
       away = Math.max(12.6 / (2 * half * (w / h)), 12.4 / (2 * half));
       pixel = (2 * half * away) / h;
       // The large leaves are at the lower edge of whatever is seen.
-      front.position.y = 3.7 + Math.sin(DOWN) * away - (Math.cos(DOWN) * away - 11) * Math.tan(DOWN + (FIELD * Math.PI) / 360) - 2.2;
+      front.position.y = 3.7 + Math.sin(DOWN) * away - (Math.cos(DOWN) * away - 11) * Math.tan(DOWN + (FIELD * Math.PI) / 360) - 1.8;
       uniforms.uRes.value.set(w, h);
       uniforms.uPx.value = (2 * half) / h;
       aim();
@@ -604,13 +701,13 @@ export function road(chats: OnStage[], colors: Colors, font: string, from?: Way)
         head.position.y = y + beat * 0.012;
         head.rotation.z = -0.08 + beat * 0.05;
       }
-      if (singing.length) {
+      if (isLoud) {
         uniforms.uT.value = t;
         // It is hatched again and again, line by line.
-        uniforms.uGo.value = Math.min(1, ((t + 3.4) % 7) / 3.4);
+        uniforms.uGo.value = Math.min(1, 0.35 + ((t + 3.4) % 7) / 5);
       }
       aim();
-      return singing.length > 0 || walks || view.at !== view.want;
+      return isLoud || walks || view.at !== view.want;
     },
   };
 }

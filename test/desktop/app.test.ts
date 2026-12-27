@@ -355,6 +355,8 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.page.press('Allow');
     await app.page.until('it went on', `document.body.textContent.includes('[allow_once]')`);
     assert.equal(code.of('ask').at(-1)?.ask, undefined);
+    // While it still works, the other words are said.
+    await app.until('it is done', `!$('.dot.live')`);
     await code.crash();
     await app.page.until('it says so', `document.body.textContent.includes('It goes on here') && $('#shared').hidden`);
     await app.write(steps({ say: 'On my own now' }));
