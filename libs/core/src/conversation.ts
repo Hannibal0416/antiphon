@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { host } from './host';
 import type { AgentCommand, AgentModel, AgentSession, CodingAgent, RewindResult, SavedConversations, SessionOptions } from './agents/common/agent';
 import { AskQueue, type EditReviewer, type PermissionUi } from './agents/common/askQueue';
 import { normalize, type Answers, type AskView, type PermissionAnswer, type Question } from '@antiphon/shared/agents/common/asks';
@@ -403,7 +404,8 @@ export class Conversation extends EventEmitter {
       this.attached = [];
       this.emit('attachments', this.attached);
     }
-    if (this.notifiedMode !== this.replyMode) {
+    // Both notes are about someone who speaks.
+    if (host().app.has.voice && this.notifiedMode !== this.replyMode) {
       message = `${MODE_NOTES[this.replyMode]}\n\n${message}`;
       this.notifiedMode = this.replyMode;
     }

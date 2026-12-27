@@ -76,7 +76,8 @@ export async function pickSession(c: Conversation, autoPickLatest: boolean, else
   await showHistory(c);
   const where = cwd === here ? '' : ` (working in ${tilde(cwd)})`;
   c.emit('info', `Talking in: ${picked.title}${where}`);
-  if (c.agent.can.claudePanel) void host().tell('info', 'If this conversation is open in a Claude Code tab, close that tab while you talk. Use "Open in Claude Code" to switch back.');
+  if (c.agent.can.claudePanel && host().app.has.claudePanel)
+    void host().tell('info', 'If this conversation is open in a Claude Code tab, close that tab while you talk. Use "Open in Claude Code" to switch back.');
   return picked.id;
 }
 
@@ -89,9 +90,15 @@ async function chooseSession(c: Conversation, here: string, configDir: string, a
     const folder = s.folder ? path.basename(s.folder) : '';
     return {
       label: s.title,
-      icon: isCurrent ? 'mic-filled' : 'comment-discussion',
+      icon: isCurrent ? (host().app.has.voice ? 'mic-filled' : 'arrow-right') : 'comment-discussion',
       description: [showFolder && folder ? `$(folder) ${folder}` : '', timeAgo(s.lastModified), s.branch].filter(Boolean).join(' · '),
-      detail: isCurrent ? 'Current voice conversation' : activeJustNow(s) ? '$(warning) Active just now. If it is still running in a Claude Code tab or terminal, stop it there first.' : undefined,
+      detail: isCurrent
+        ? host().app.has.voice
+          ? 'Current voice conversation'
+          : 'Open in this chat'
+        : activeJustNow(s)
+          ? '$(warning) Active just now. If it is still running in a Claude Code tab or terminal, stop it there first.'
+          : undefined,
       session: s,
       buttons: [
         ...(c.saved.rename ? [sessionButton('edit', 'Rename', 'rename')] : []),

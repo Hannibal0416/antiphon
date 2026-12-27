@@ -1,5 +1,6 @@
 import { channelName, MESSENGERS, type Channel, type MessengerId, type Person } from '@antiphon/shared/messengers/api';
 import type { AskChoice, AskPlace } from '@antiphon/shared/workflows/api';
+import { appName } from '../../app';
 import { button, make } from '../../elements';
 import { aloudSelect, choicesOf, IDS, inviteButton, WORDS, withChosen, type Connected } from '../messengers';
 import { attempt, goTo } from '../page';
@@ -27,9 +28,9 @@ export function askError(ask: AskChoice): string | undefined {
   return ask.person ? undefined : `Choose who answers on ${MESSENGERS[ask.on]}.`;
 }
 
-/** Nothing if the workflows of this project only ask in VS Code. */
+/** Nothing if the workflows of this project only ask in the app. */
 export function askText(ask: AskChoice, project: AskPlace | undefined): string | undefined {
-  if (ask === 'off') return project && 'Asks only in VS Code, unlike other workflows of this project.';
+  if (ask === 'off') return project && `Asks only in ${appName}, unlike other workflows of this project.`;
   const place = ask ?? project;
   return (
     place &&
@@ -37,7 +38,7 @@ export function askText(ask: AskChoice, project: AskPlace | undefined): string |
   );
 }
 
-const ABOUT = 'If you don’t answer a question or an approval here within a minute, you are asked in a channel, and the work goes on with your reply. Works while VS Code is open.';
+const ABOUT = `If you don’t answer a question or an approval here within a minute, you are asked in a channel, and the work goes on with your reply. Works while ${appName} is open.`;
 
 /** One was connected or disconnected. */
 export function forgetMessengers(): void {
@@ -65,11 +66,11 @@ export function askFields(h: AskHost<AskChoice> & { project: AskPlace | undefine
   const { ask, project } = h;
   const el = make('div', 'askOutside');
   const choices: [string, string][] = [
-    ['', project ? `As in the whole project: ${project.personName} in ${channelName(project.on, project.name)} on ${MESSENGERS[project.on]}` : 'Only in VS Code'],
+    ['', project ? `As in the whole project: ${project.personName} in ${channelName(project.on, project.name)} on ${MESSENGERS[project.on]}` : `Only in ${appName}`],
     ['own', project ? 'In another channel' : 'Also in a channel'],
   ];
   // Without a place for the project, there is nothing to stay out of.
-  if (project || ask === 'off') choices.push(['off', project ? 'Only in VS Code' : 'Only in VS Code, also once the project has a channel']);
+  if (project || ask === 'off') choices.push(['off', project ? `Only in ${appName}` : `Only in ${appName}, also once the project has a channel`]);
   const pick = select('ask', choices, ask === 'off' ? ask : ask ? 'own' : '', (to) => h.change(to === 'own' ? begun(h) : to === 'off' ? to : undefined));
   el.append(field('Where to ask me', pick, ABOUT));
   if (ask && ask !== 'off') el.append(...placeFields({ ...h, ask }));
@@ -81,7 +82,7 @@ export function askProjectFields(h: AskHost<AskPlace | undefined>): HTMLElement 
   const { ask } = h;
   const el = make('div', 'askOutside');
   el.append(
-    toggle('ask.project', 'Ask me in a channel for all workflows of this project', `${ABOUT} A workflow can choose another channel, or only VS Code, under Edit.`, !!ask, (yes) =>
+    toggle('ask.project', 'Ask me in a channel for all workflows of this project', `${ABOUT} A workflow can choose another channel, or only ${appName}, under Edit.`, !!ask, (yes) =>
       h.change(yes ? begun(h) : undefined),
     ),
   );
@@ -176,7 +177,7 @@ function placeFields(h: { ask: AskPlace; connected: Connected; change(ask: AskPl
     make(
       'p',
       'hint',
-      `${WHO[on].readers} Whether a command may run or a file may change is only decided in VS Code. This is kept for you and this project, and doesn’t go along when you share a workflow.`,
+      `${WHO[on].readers} Whether a command may run or a file may change is only decided in ${appName}. This is kept for you and this project, and doesn’t go along when you share a workflow.`,
     ),
   ];
 }

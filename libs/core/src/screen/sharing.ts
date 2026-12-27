@@ -1,5 +1,6 @@
+import { appName } from '../host';
 import { errMessage } from '../util';
-import { currentScreen, ScreenShare, shareTargets, vscodeWindow, type Look, type ShareTarget } from './screenShare';
+import { currentScreen, ScreenShare, shareTargets, ownWindow, type Look, type ShareTarget } from './screenShare';
 
 export interface SharingHost {
   /** What Claude can see now, or nothing. */
@@ -41,7 +42,7 @@ export class Sharing {
     this.host.info('Stopped sharing your screen.');
   }
 
-  /** "Share my screen": the display VS Code is on. "Share this window": the VS Code window. */
+  /** "Share my screen": the display the app is on. "Share this window": its window. */
   async startByVoice(what: 'screen' | 'window'): Promise<void> {
     try {
       const targets = await shareTargets();
@@ -49,10 +50,10 @@ export class Sharing {
         this.host.denied();
         return this.host.say('macOS needs your permission first. See the message on screen.');
       }
-      const target = what === 'screen' ? currentScreen(targets) : vscodeWindow(targets);
+      const target = what === 'screen' ? currentScreen(targets) : ownWindow(targets);
       if (!target) return this.host.say("Sorry, I couldn't find that window.");
       this.start(target);
-      this.host.say(what === 'screen' ? 'Okay, I can see your whole screen now.' : 'Okay, I can see this VS Code window now.');
+      this.host.say(what === 'screen' ? 'Okay, I can see your whole screen now.' : `Okay, I can see this ${appName()} window now.`);
     } catch (err) {
       this.host.error(`Couldn't share the screen: ${errMessage(err)}`);
     }

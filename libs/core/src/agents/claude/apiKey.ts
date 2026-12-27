@@ -1,5 +1,5 @@
 import { claudeEnv } from '../../config';
-import { host, type Secrets } from '../../host';
+import { appName, host, type Secrets } from '../../host';
 
 /** Set by esbuild.mjs. */
 declare const ANTIPHON_PUBLIC: boolean | undefined;
@@ -20,7 +20,7 @@ let secrets: Secrets | undefined;
 let key: string | undefined;
 let loaded: Promise<void> = Promise.resolve();
 
-/** The user's key, which VS Code keeps in the Keychain. No page of the extension ever gets it. */
+/** The user's key, which the app keeps in the Keychain. No page of the extension ever gets it. */
 export function loadKey(from: Secrets): Promise<void> {
   secrets = from;
   return (loaded = Promise.resolve(from.get(SECRET)).then(
@@ -32,7 +32,7 @@ export function loadKey(from: Secrets): Promise<void> {
 export async function askForKey(): Promise<void> {
   const typed = await host().askSecret({
     title: 'Claude API key',
-    prompt: 'From platform.claude.com, under API keys. You pay Anthropic for what you use. VS Code keeps the key in the macOS Keychain.',
+    prompt: `From platform.claude.com, under API keys. You pay Anthropic for what you use. ${appName()} keeps the key in the macOS Keychain.`,
     placeHolder: 'sk-ant-…',
     problem: (text) => (!text.trim() || isKey(text) ? undefined : 'An API key begins with sk-ant-api'),
   });
@@ -42,7 +42,7 @@ export async function askForKey(): Promise<void> {
 const isKey = (text: string) => /^sk-ant-api[\w-]+$/.test(text.trim());
 
 export async function saveKey(now: string | undefined): Promise<void> {
-  if (!secrets) throw new Error('VS Code has not opened its storage yet. Try again');
+  if (!secrets) throw new Error(`${appName()} has not opened its storage yet. Try again`);
   try {
     await (now ? secrets.store(SECRET, now) : secrets.delete(SECRET));
   } catch (err) {
@@ -58,7 +58,7 @@ export const keyEnd = (): string | undefined => key?.slice(-4);
 /** What outranks a key, or sends it somewhere else than to Anthropic. */
 const RIVALS = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY'];
 
-/** The environment for a Claude that answers, with the user's key if there is one. Undefined = VS Code's own. */
+/** The environment for a Claude that answers, with the user's key if there is one. Undefined = the app's own. */
 export async function signedInEnv(configDir: string): Promise<NodeJS.ProcessEnv | undefined> {
   let timer: NodeJS.Timeout | undefined;
   await Promise.race([loaded, new Promise((r) => (timer = setTimeout(r, WAIT_MS)))]);

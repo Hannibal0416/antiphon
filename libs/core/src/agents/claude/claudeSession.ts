@@ -29,7 +29,7 @@ import { suggestWorkflows } from '../../workflows/helper';
 import { KIND_OF_ERROR, limitFailure, Limits } from './failures';
 import { installedClaude } from './program';
 import { loadSdk } from './sdk';
-import { VOICE_PROMPT } from './prompts';
+import { voicePrompt } from './prompts';
 import { RunningCommands, type CommandText } from './runningCommands';
 import { TaskList } from './taskList';
 import { WORKFLOW_TOOLS, workflowServer } from './workflowServer';
@@ -162,7 +162,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
       systemPrompt: {
         type: 'preset',
         preset: 'claude_code',
-        append: [!this.opts.helper && VOICE_PROMPT, !this.opts.helper && WRITTEN_TO, this.opts.workflows && SUGGEST, this.opts.helpers && othersPrompt(this.opts.helpers.others())]
+        append: [!this.opts.helper && voicePrompt(), !this.opts.helper && WRITTEN_TO, this.opts.workflows && SUGGEST, this.opts.helpers && othersPrompt(this.opts.helpers.others())]
           .filter(Boolean)
           .join('\n\n'),
       },

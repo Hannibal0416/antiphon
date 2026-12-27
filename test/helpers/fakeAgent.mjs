@@ -48,11 +48,13 @@ async function run(prompt) {
   } catch {
     // In a whole window, Antiphon adds notes of its own. The user's text is one line among them.
     const line = process.env.FAKE_WINDOW && prompt.flatMap((p) => p.text?.split('\n') ?? []).find((l) => l.startsWith('[{"'));
-    if (process.env.FAKE_WINDOW) steps = line ? JSON.parse(line) : [{ say: 'Done.' }];
+    if (process.env.FAKE_WINDOW) steps = line ? JSON.parse(line) : [{ say: process.env.FAKE_SAY ?? 'Done.' }];
     else steps = [{ say: JSON.stringify(prompt) }];
   }
   for (const s of steps) {
     if (cancelled) break;
+    // What Antiphon really sent, with its notes.
+    if (s.prompt) update({ sessionUpdate: 'agent_message_chunk', messageId: 'm', content: { type: 'text', text: JSON.stringify(prompt) } });
     if (s.say) update({ sessionUpdate: 'agent_message_chunk', messageId: 'm', content: { type: 'text', text: s.say } });
     // `later` = after the turn, as a subagent can do.
     if (s.update) s.later ? setTimeout(update, s.later, s.update, s.of) : update(s.update, s.of);

@@ -59,6 +59,43 @@ export function createWhole(file: string, value: unknown): boolean {
   }
 }
 
+/** Longer than any change of a file takes, so a lock this old was left by a program that crashed or slept. */
+const LOCK_MS = 1000;
+
+/**
+ * Reads, changes and writes a file that several apps share, without another one doing that at the same time. The work must
+ * not wait for anything.
+ */
+export function withLock<T>(file: string, work: () => T): T {
+  const lock = `${file}.lock`;
+  const breaking = `${lock}.old`;
+  for (const end = Date.now() + 2 * LOCK_MS; !createOnce(lock, process.pid);) {
+    if (Date.now() > end) throw new Error(`${file} is in use. Try again`);
+    // Only one may take the old lock away, or a second one would take away the new lock of the first.
+    if (isLeft(lock) && createOnce(breaking, process.pid)) {
+      if (isLeft(lock)) fs.rmSync(lock, { force: true });
+      fs.rmSync(breaking, { force: true });
+    } else if (isLeft(breaking)) fs.rmSync(breaking, { force: true });
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2);
+  }
+  try {
+    return work();
+  } finally {
+    fs.rmSync(lock, { force: true });
+  }
+}
+
+/** Its program is gone, or it is too old. The clock of the Mac can have been set back too. */
+function isLeft(lock: string): boolean {
+  try {
+    if (Math.abs(Date.now() - fs.statSync(lock).mtimeMs) > LOCK_MS) return true;
+  } catch {
+    return false; // it was just given free
+  }
+  const pid = readJson<number>(lock);
+  return pid !== undefined && !isAlive(pid);
+}
+
 /** Only asks whether the process is there. After a restart of the Mac a number may belong to another program, which the callers allow for with a heartbeat. */
 export function isAlive(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false;

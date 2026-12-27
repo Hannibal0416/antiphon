@@ -6,6 +6,7 @@ import type { HubPage } from '@antiphon/core/hub/hubPage';
 import { ChatPage, type NewPage, type PageEvents, type PageView } from '@antiphon/core/panel/page';
 import type { Memory, StatusItem } from '@antiphon/core/window/app';
 import { openWindow, type AntiphonWindow } from '@antiphon/core/window/window';
+import type { AppHas } from '@antiphon/shared/app';
 import type { HubEvent, TabId } from '@antiphon/shared/hub/messages';
 import type { PanelCommand, PanelEvent } from '@antiphon/shared/panel/messages';
 import { otherApp } from './app';
@@ -63,7 +64,7 @@ const memory = (kept = new Map<string, unknown>()): Memory & { kept: Map<string,
 });
 
 /** A whole window of an app that isn't VS Code, whose only agent is test/helpers/fakeAgent.mjs in place of Copilot. */
-export function startWindow(t: TestContext, o: { folder?: false; settings?: Record<string, unknown> } = {}) {
+export function startWindow(t: TestContext, o: { folder?: false; settings?: Record<string, unknown>; has?: Partial<AppHas> } = {}) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'window-')));
   const project = path.join(dir, 'project');
   fs.mkdirSync(project);
@@ -87,7 +88,7 @@ export function startWindow(t: TestContext, o: { folder?: false; settings?: Reco
   });
   const none = Object.fromEntries(['claude', 'codex', 'antigravity', 'grok'].map((id) => [`${id}Path`, `/none/${id}`]));
   const antiphon: Record<string, unknown> = { ...none, copilotPath: program, agent: 'copilot', replyMode: 'text', ...o.settings };
-  const app = otherApp(t, { antiphon });
+  const app = otherApp(t, { antiphon }, o.has);
   Object.assign(app.host, { root: process.cwd() });
   if (o.folder !== false) app.folder = project;
 
@@ -107,11 +108,12 @@ export function startWindow(t: TestContext, o: { folder?: false; settings?: Reco
   const hubs: { page: HubPage; tab: TabId }[] = [];
   const lines: string[] = [];
   const log = { append: (text: string) => void lines.push(text), appendLine: (text: string) => void lines.push(text) };
-  const start = () =>
+  /** Another name for its storage makes it another app. */
+  const start = (storage = 'storage') =>
     openWindow({
       name: 'Test App',
       log,
-      storage: path.join(dir, 'storage'),
+      storage: path.join(dir, storage),
       memory: kept,
       status: { voice: item('voice'), sharing: item('sharing'), runs: item('runs'), watching: item('watching') },
       pages: { side: page(), tab: page('New chat') },
@@ -124,10 +126,10 @@ export function startWindow(t: TestContext, o: { folder?: false; settings?: Reco
     });
   const mine = (window = start());
   /** Asks the settings page's side for something, as the page does. */
-  const hubView = () => {
+  const hubView = (of = mine) => {
     const got: HubEvent[] = [];
     let id = 0;
-    const say = mine.hub.opened({ post: (e) => void got.push(e) });
+    const say = of.hub.opened({ post: (e) => void got.push(e) });
     say({ type: 'ready' });
     return {
       got,

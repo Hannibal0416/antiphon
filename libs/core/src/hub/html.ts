@@ -1,3 +1,5 @@
+import { aboutApp } from '../page';
+
 export interface HubHtmlOptions {
   css: unknown[];
   script: unknown;
@@ -12,7 +14,7 @@ export interface HubHtmlOptions {
 /** The settings page. libs/ui/src/hub fills it. */
 export function hubHtml(o: HubHtmlOptions): string {
   return `<!doctype html>
-<html lang="en">
+<html lang="en" ${aboutApp()}>
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${o.cspSource}; img-src https://avatars.githubusercontent.com; script-src 'nonce-${o.nonce}';">

@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict';
+import { execFile, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
+import { createRequire } from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { promisify } from 'node:util';
 import { Claims } from '@antiphon/core/live/claims';
-import { MAX_ANSWER, Scheduler, type SchedulerHost } from '@antiphon/core/schedules/scheduler';
+import { withLock } from '@antiphon/core/live/files';
+import { MAX_ANSWER, SCHEDULES, Scheduler, type SchedulerHost } from '@antiphon/core/schedules/scheduler';
 import { checkWhen, dayOf, describe, dueNow, nextTime, summaryOf, timesBetween } from '@antiphon/shared/schedules/times';
+
+const { build } = createRequire(path.resolve('package.json'))('esbuild') as typeof import('esbuild');
 
 /** In the Mac's own time, as the schedules are. */
 const at = (y: number, mo: number, d: number, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime();
@@ -272,4 +278,165 @@ test('scheduler: a deleted schedule leaves nothing behind, also if it still ran,
   host.ask = async () => (s.delete(b.id), 'late');
   await s.runNow(b.id);
   assert.deepEqual(s.ran(b.id), {});
+});
+
+test('scheduler: VS Code and the app share the schedules of a project, and what VS Code had before is brought over once', async (t) => {
+  const { host, w } = scheduler(t);
+  const memory = (kept: Record<string, unknown>) => ({ recall: <T>(k: string) => kept[k] as T, remember: (k: string, v: unknown) => void (kept[k] = v) });
+  const old = (id: string, name: string) => ({
+    id,
+    name,
+    when: { kind: 'daily', at: '08:00' },
+    what: { kind: 'workflow', workflow: 'look', request: name },
+    toRemote: false,
+    cap: 3,
+    on: true,
+    created: w.now - HOUR,
+  });
+  const code = { [SCHEDULES]: [old('a', 'Report'), { id: 'broken' }] } as Record<string, unknown>;
+  const insiders = { [SCHEDULES]: [old('b', 'report')] } as Record<string, unknown>;
+  const open = (kept: Record<string, unknown>, folder = host.folder) => new Scheduler({ ...host, folder, memory: memory(kept) });
+  const names = (s: Scheduler) => s.list().map((x) => x.name);
+  const [one, app] = [open(code), open({})];
+  assert.deepEqual([names(one), names(app)], [['Report'], ['Report']]);
+  assert.deepEqual(names(open(insiders)), ['Report', 'report 2'], 'two installs of VS Code each had their own');
+  assert.deepEqual(names(open({}, '/p/other')), []);
+
+  // What one changes, the other one has.
+  app.save({ ...app.list()[0], name: 'Morning' });
+  assert.deepEqual(names(one), ['Morning', 'report 2']);
+  w.now = at(2026, 12, 26, 8, 1);
+  await Promise.all([one.tick(), app.tick()]);
+  assert.deepEqual(w.started.sort(), ['/look Report', '/look report']);
+
+  // One that is deleted stays deleted, and an older version still finds its own.
+  app.delete('a');
+  assert.deepEqual(names(open(code)), ['report 2']);
+  assert.equal((code[SCHEDULES] as unknown[]).length, 2);
+});
+
+test('scheduler: a damaged or newer file of the schedules stops nothing and loses nothing', async (t) => {
+  const { s, make, host, w } = scheduler(t);
+  const task = { when: { kind: 'daily', at: '08:00' }, what: { kind: 'workflow', workflow: 'look', request: 'x' } } as const;
+  const { id } = s.save({ name: 'A', ...task });
+  const file = path.join(host.dir, 'lists', fs.readdirSync(path.join(host.dir, 'lists'))[0]);
+  const problems: string[] = [];
+  host.problem = (text) => void problems.push(text);
+
+  // One of a kind that only the other app knows stays in the file.
+  const newer = { id: 'n', name: 'Newer', when: { kind: 'daily', at: '09:00' }, what: { kind: 'music' } };
+  fs.writeFileSync(file, JSON.stringify([...JSON.parse(fs.readFileSync(file, 'utf8')), newer, null]));
+  assert.deepEqual(
+    s.list().map((x) => x.name),
+    ['A'],
+  );
+  s.save({ ...s.list()[0], name: 'B' });
+  s.delete(id);
+  s.save({ name: 'C', ...task });
+  assert.deepEqual(
+    JSON.parse(fs.readFileSync(file, 'utf8')).map((x: { name: string } | null) => x?.name),
+    ['Newer', undefined, 'C'],
+  );
+
+  fs.writeFileSync(file, '[{"id"');
+  for (const wrong of [() => s.list(), () => s.save({ name: 'D', ...task }), () => s.delete('x')]) assert.throws(wrong, /is damaged\. Repair or delete it/);
+  assert.deepEqual([s.live(), fs.readFileSync(file, 'utf8')], [[], '[{"id"']);
+  assert.match(s.wrong()!, /is damaged/);
+  host.memory.remember('schedules.moved', undefined);
+  host.memory.remember(SCHEDULES, [{ id: 'old', name: 'Old', created: w.now, ...task }]);
+  make();
+  assert.match(problems[0], /could not be brought over: the file .* is damaged/);
+  fs.rmSync(file);
+  assert.deepEqual(
+    make()
+      .list()
+      .map((x) => x.name),
+    ['Old'],
+    'the next start tries again',
+  );
+});
+
+test('scheduler: what was off in one install doesn’t start at once in another that is on', async (t) => {
+  const { s, make, host, w } = scheduler(t, { enabled: false });
+  host.memory.remember('schedules.moved', undefined);
+  host.memory.remember(SCHEDULES, [
+    { id: 'old', name: 'Old', created: w.now - 48 * HOUR, on: true, cap: 3, toRemote: false, when: { kind: 'daily', at: '08:00' }, what: { kind: 'workflow', workflow: 'look', request: 'x' } },
+  ]);
+  w.now = at(2026, 12, 26, 9);
+  make();
+  const on = new Scheduler({ ...host, enabled: () => true, memory: { recall: (k: string) => (k === 'schedules.switch' ? { on: true, since: 0 } : true) as never, remember: () => {} } });
+  await on.tick();
+  assert.deepEqual([s.list().length, w.started], [1, []]);
+  w.now = at(2026, 12, 27, 8, 1);
+  await on.tick();
+  assert.equal(w.started.length, 1);
+});
+
+test('scheduler: programs that change the list at the same moment lose nothing, also after one crashed', async (t) => {
+  const { host, s } = scheduler(t);
+  s.save({ name: 'first', when: { kind: 'daily', at: '08:00' }, what: { kind: 'assistant', name: 'a', question: 'x' } });
+  const lists = path.join(host.dir, 'lists');
+  const file = path.join(lists, fs.readdirSync(lists)[0]);
+  fs.writeFileSync(`${file}.lock`, '1');
+  fs.utimesSync(`${file}.lock`, 1, 1);
+  const program = path.join(host.dir, 'program.cjs');
+  await build({
+    stdin: {
+      contents: `import { withLock, writeJson, readJson } from '@antiphon/core/live/files';
+        const [,, file, who] = process.argv;
+        for (let i = 0; i < 40; i++) withLock(file, () => writeJson(file, [...readJson(file), { id: who + i }]));`,
+      resolveDir: process.cwd(),
+    },
+    bundle: true,
+    platform: 'node',
+    outfile: program,
+    tsconfig: 'tsconfig.json',
+    logLevel: 'error',
+  });
+  await Promise.all(['a', 'b', 'c'].map((who) => promisify(execFile)(process.execPath, [program, file, who])));
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).length, 121);
+  assert.deepEqual(fs.readdirSync(lists), [path.basename(file)]);
+});
+
+test('withLock: a lock of a program that is gone, or from a clock that was set back, holds nobody up', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lock-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const file = path.join(dir, 'list.json');
+  const taken = (pid: number, seconds = 0) => {
+    fs.writeFileSync(`${file}.lock`, String(pid));
+    fs.utimesSync(`${file}.lock`, Date.now() / 1000 + seconds, Date.now() / 1000 + seconds);
+    const from = Date.now();
+    assert.equal(
+      withLock(file, () => 1),
+      1,
+    );
+    return Date.now() - from;
+  };
+  const gone = spawnSync(process.execPath, ['-e', '']).pid;
+  for (const ms of [taken(gone), taken(process.pid, 3600), taken(process.pid, -3600)]) assert.ok(ms < 500, `${ms} ms`);
+  // The one that would take the old lock away can crash too.
+  fs.writeFileSync(`${file}.lock.old`, String(gone));
+  assert.ok(taken(gone) < 500);
+  assert.throws(() =>
+    withLock(file, () => {
+      throw new Error('no');
+    }),
+  );
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+test('scheduler: an answer that took minutes is told, also if the list was damaged meanwhile', async (t) => {
+  const { host, make } = scheduler(t);
+  const lists = path.join(host.dir, 'lists');
+  const told: string[] = [];
+  host.tell = (text) => void told.push(text);
+  host.problem = () => {};
+  host.ask = async () => {
+    fs.writeFileSync(path.join(lists, fs.readdirSync(lists)[0]), '[');
+    return 'All is well';
+  };
+  const s = make();
+  const { id } = s.save({ name: 'Look', when: { kind: 'daily', at: '08:00' }, what: { kind: 'assistant', name: 'a', question: 'x' } });
+  assert.match(await s.runNow(id), /All is well/);
+  assert.equal(told.length, 1);
 });

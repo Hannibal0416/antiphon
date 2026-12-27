@@ -197,7 +197,7 @@ test('the page can not touch a run of another window, and never deletes a live o
       resume: async (r: Run) => void did.push(`resume ${r.id}`),
     },
   } as unknown as HubContext);
-  await assert.rejects(async () => h['runs.end']({ id: 'there', how: 'aborted' }), /another VS Code window/);
+  await assert.rejects(async () => h['runs.end']({ id: 'there', how: 'aborted' }), /in another window/);
   await assert.rejects(async () => h['runs.resume']({ id: 'here' }), /still running/);
   await h['runs.resume']({ id: 'old' });
   await h['runs.end']({ id: 'here', how: 'suspended' });

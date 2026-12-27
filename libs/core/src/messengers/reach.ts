@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { appName } from '../host';
 import { run } from '../board/gh';
 import { toolEnv } from '../config';
 
@@ -29,7 +30,7 @@ export function reachFetch(
         return await Promise.race([(o.fetch ?? fetch)(url, init), late]);
       } catch (err) {
         const { message, cause } = err as Error;
-        log(`VS Code can not reach ${name} (${message}${cause ? `, ${(cause as Error).message}` : ''}); trying curl`);
+        log(`${appName()} can not reach ${name} (${message}${cause ? `, ${(cause as Error).message}` : ''}); trying curl`);
       } finally {
         clearTimeout(timer);
       }

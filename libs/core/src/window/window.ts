@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { addFiles, removeImages } from '../commands/addFiles';
@@ -18,7 +19,7 @@ import type { ChatAssistants } from '../assistants/inChat';
 import { statusOf } from '@antiphon/shared/runs/status';
 import { AssistantStore } from '../assistants/store';
 import type { HubContext } from '../hub/context';
-import { host } from '../host';
+import { appName, host } from '../host';
 import { HubPage } from '../hub/hubPage';
 import { runGh, runGit } from '../board/gh';
 import { repoOf } from '../board/github';
@@ -256,7 +257,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   const voices = clips(readConfig);
   const slack = new SlackSignIn(host().secrets, logOf('slack'), { get: reachFetch(MESSENGERS.slack, isSlackPost, logOf('slack')), clips: voices });
   const discord = new DiscordSignIn(host().secrets, logOf('discord'), { get: reachFetch(MESSENGERS.discord, isDiscordPost, logOf('discord')), clips: voices });
-  /** This window, among all windows of all VS Code installs on the Mac. */
+  /** This window, among all windows of all apps on the Mac. */
   const windowId = `${process.pid}-${randomUUID().slice(0, 8)}`;
   // Telegram answers one reader per bot, so one window on the Mac reads it for all of them, by a lease in ~/.antiphon.
   const botOwners = new BotOwners(sharedDir('telegram'), windowId, {
@@ -302,7 +303,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     const id = usable();
     return readBackground() ?? { agent: id, config: readConfig(id), model: '' };
   };
-  /** `manage`: false when it is asked from outside VS Code, where runs are changed only with /resume. */
+  /** `manage`: false when it is asked from a chat app, where runs are changed only with /resume. */
   const askNamed = async (folder: string, name: string, question: Question, signal?: AbortSignal, manage = true) => {
     const a = new AssistantStore(folder).get(name);
     const { agent, config } = a.agent ? { agent: a.agent, config: readConfig(a.agent) } : forBackground();
@@ -367,6 +368,8 @@ export function openWindow(app: WindowApp): AntiphonWindow {
         return r ? `${r.owner}/${r.name}` : '';
       },
       claim: (job) => here?.claims.claimIn(folder, job, windowId) ?? true,
+      take: (work) => (here ? here.started.take(folder, work, app.storage) : 'new'),
+      giveBack: (work) => here?.started.giveBack(folder, work, app.storage),
       takenBy: (on, channel) => here?.workElsewhere(on, channel),
       isRemote: (on, channel) => !!here?.isRemote(on, channel),
       changed: () => {
@@ -609,8 +612,19 @@ export function openWindow(app: WindowApp): AntiphonWindow {
             .then((picked) => picked === open && openHub('schedules'));
         },
         changed: () => hub.changed('schedules'),
+        problem: (text) => log.appendLine(`Schedules: ${text}`),
       })
     : undefined;
+  if (openFolder) {
+    // VS Code and the app share the schedules of a project, so a change in one shows in the other.
+    const lists = sharedDir('schedules', 'lists');
+    try {
+      fs.mkdirSync(lists, { recursive: true });
+      ending.push(host().watch(lists, '*.json', () => hub.changed('schedules')));
+    } catch (err) {
+      log.appendLine(`Schedules: ${errMessage(err)}`);
+    }
+  }
   const scheduling = setInterval(() => void scheduler?.tick().catch((err: unknown) => log.appendLine(`Schedules: ${errMessage(err)}`)), 60_000);
   ending.push({ dispose: () => clearInterval(scheduling) });
 
@@ -670,7 +684,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     const { 'runs.resume': resume } = runsHandlers({ ...hubContext, changed: (topic) => hub.changed(topic) });
     await resume({ id, ...(model && { model }), ...(agent && { agent }) });
     const how = agent ? ` with ${agents[agent].name}, from a handover note` : model ? ` with ${model}` : '';
-    return `Resumed ${labelOf(run.workflow, run)}${how}. It goes on in VS Code.`;
+    return `Resumed ${labelOf(run.workflow, run)}${how}. It goes on in ${appName()}.`;
   };
   here = new Here({
     id: windowId,
@@ -707,6 +721,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
       return assistantNames.names;
     },
     schedules: () => scheduler?.live() ?? [],
+    schedulesWrong: () => scheduler?.wrong(),
     work: () =>
       inbox
         ?.starters()

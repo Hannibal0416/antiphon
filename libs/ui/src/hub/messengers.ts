@@ -1,4 +1,5 @@
 import { MESSENGERS, type Channel, type MessengerId } from '@antiphon/shared/messengers/api';
+import { appName } from '../app';
 import { button } from '../elements';
 import { attempt } from './page';
 import { call } from './rpc';
@@ -43,7 +44,7 @@ export const WORDS: Record<MessengerId, Words> = {
     which: 'Only chats with the bot in which something happened in the last 24 hours. Press Start there, or add it to a group.',
     invite: 'Open the bot',
     team: 'the person of the chat, and everybody in a private group',
-    reads: 'In a group, make the bot an administrator, or it only gets replies to it. Telegram keeps messages for 24 hours, so open VS Code once a day.',
+    reads: `In a group, make the bot an administrator, or it only gets replies to it. Telegram keeps messages for 24 hours, so open ${appName} once a day.`,
   },
 };
 

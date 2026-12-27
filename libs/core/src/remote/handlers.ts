@@ -1,3 +1,4 @@
+import { appName } from '../host';
 import type { HubContext } from '../hub/context';
 import type { Handlers } from '@antiphon/shared/hub/messages';
 import { MaybePosted } from '@antiphon/shared/messengers/api';
@@ -9,7 +10,7 @@ import { commandsFor } from './commands';
 export function remoteHandlers(ctx: HubContext, askAccess = askScreenAccess): Handlers<RemoteApi> {
   const remote = () => {
     const r = ctx.remote();
-    if (!r) throw new Error('VS Code is still starting. Try again in a moment');
+    if (!r) throw new Error('Antiphon is still starting. Try again in a moment');
     return r;
   };
   return {
@@ -21,7 +22,7 @@ export function remoteHandlers(ctx: HubContext, askAccess = askScreenAccess): Ha
     'remote.start': async ({ place, off }) => {
       const clean = cleanPlace(place);
       if (!clean) throw new Error('choose your chat first');
-      const text = 'Hi! Write to me here as you write in the panel. Your agent answers while VS Code is open.\n/status shows what your workflows do, and /help the rest.';
+      const text = `Hi! Write to me here as you write in the panel. Your agent answers while ${appName()} is open.\n/status shows what your workflows do, and /help the rest.`;
       const api = await ctx.messengers[clean.on].api();
       await api.post(clean.channel, commandsFor(clean.on, text)).catch((err: unknown) => {
         if (!(err instanceof MaybePosted)) throw err;

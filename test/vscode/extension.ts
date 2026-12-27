@@ -9,7 +9,7 @@ import { agentsHandlers } from '@antiphon/core/library/handlers';
 import type { HubPage } from '@antiphon/core/hub/hubPage';
 import type { HubContext } from '@antiphon/core/hub/context';
 import { preferencesHandlers } from '@antiphon/core/preferences/handlers';
-import { antiphon, sleep, workspace, type Check } from '.';
+import { antiphon, type Check, settled, sleep, workspace } from '.';
 
 export async function extensionTests(check: Check): Promise<void> {
   const extension = antiphon();
@@ -29,7 +29,7 @@ export async function extensionTests(check: Check): Promise<void> {
   check(declared.length > 10 && !missing.length, 'extension: every command in package.json exists', missing.join());
 
   await vscode.commands.executeCommand('antiphon.menu.focus');
-  await sleep(1000);
+  await settled(() => vscode.window.tabGroups.activeTabGroup.activeTab?.label === 'Antiphon');
   const shown = vscode.window.tabGroups.activeTabGroup.activeTab?.label;
   check(shown === 'Antiphon', 'extension: the logo in the activity bar opens the settings page', shown);
   await chatTabs(check);
@@ -39,6 +39,7 @@ export async function extensionTests(check: Check): Promise<void> {
   for (const command of ['home', 'runs', 'preferences', 'agents', 'skills', 'commands', 'hooks', 'workflows', 'connectors', 'inbox', 'board', 'schedules', 'accounts'])
     await vscode.commands.executeCommand(`antiphon.${command}`);
   await sleep(1000);
+  await settled(() => vscode.window.tabGroups.all.flatMap((g) => g.tabs).some((t) => t.label === 'Antiphon'));
   const pages = vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.label === 'Antiphon');
   check(pages.length === 1, 'extension: Home, the runs and the preferences share one page', `${pages.length} tabs`);
   await vscode.window.tabGroups.close(pages);
@@ -83,7 +84,7 @@ async function chatTabs(check: Check): Promise<void> {
   check(one.opened && two.opened && one.opened !== two.opened && one.opened !== side.opened, 'chats: the page of each has loaded, with a conversation of its own');
 
   one.conversation.emit('user', 'Fix the   login page, which is broken since last week', 'u1');
-  await sleep(500);
+  await settled(() => tabs().some((t) => t.label.startsWith('Fix')));
   const labels = tabs()
     .map((t) => t.label)
     .sort();
@@ -120,7 +121,7 @@ async function chatTabs(check: Check): Promise<void> {
   one.conversation.stop();
 
   await vscode.window.tabGroups.close(tabs());
-  await sleep(500);
+  await settled(() => chats.all.length === 1);
   check(chats.all.length === 1 && chats.current === side, 'chats: closing the tabs leaves the one in the side bar');
   const late = await one.conversation.loadMeta().then(
     () => 'started',

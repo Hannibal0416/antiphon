@@ -136,6 +136,8 @@ form:focus-within { border-color: var(--vscode-focusBorder); }
 #input::placeholder { white-space: nowrap; color: var(--vscode-input-placeholderForeground); }
 
 [hidden] { display: none !important; }
+/* What the app around the page doesn't have, see aboutApp() in libs/core/src/page.ts. */
+html[data-without~="voice"] .needsVoice, html[data-without~="screen"] .needsScreen { display: none; }
 .dim { color: var(--vscode-descriptionForeground); }
 .bar > .grow { flex: 1 0 0; }
 .bar { display: flex; align-items: center; gap: 2px; }

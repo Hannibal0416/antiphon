@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import { parseReply, type AskView } from '@antiphon/shared/agents/common/asks';
+import { appName, host } from '../host';
 import type { Conversation } from '../conversation';
 import { heardText, judge, setHeard } from '../runs/spokenAnswer';
 import { MESSENGERS, type Messenger, type MessengerId } from '@antiphon/shared/messengers/api';
@@ -13,7 +14,7 @@ import { postWith, quoted } from './router';
 
 /** A chat that was used from the remote chat asks its questions there for this long after the last message. */
 const DRIVEN_MS = 60 * 60_000;
-/** Long answers read badly on a phone; the rest is in VS Code. */
+/** Long answers read badly on a phone; the rest is in the app. */
 const MAX_REPLY = 3500;
 
 /** A chat of this window, as the desk sees it. */
@@ -50,7 +51,7 @@ export interface DeskHost {
   messenger(on: MessengerId): Promise<Pick<Messenger, 'post' | 'postPicture'>>;
   /** The folder of a project for /newcode, made if it isn't there. Throws in words for the user if it can't be. */
   makeProject(name: string): { folder: string; isNew: boolean };
-  /** In a VS Code window of its own. */
+  /** In a window of its own. */
   openProject(folder: string): Promise<void>;
   /** The window that has this folder open and runs Antiphon, also if it is this one. */
   windowWith(folder: string): string | undefined;
@@ -87,7 +88,7 @@ interface Driven {
   title: string;
   /** When the last message was typed in, to notice a turn that ended without its event. */
   sentAt: number;
-  /** So many messages from outside go in just now, so a message that the chat reports is not from VS Code. */
+  /** So many messages from outside go in just now, so a message that the chat reports is not from the Mac. */
   sending?: number;
   /** Tells the chat that it isn't used from outside any more. */
   over(): void;
@@ -103,7 +104,7 @@ const SETTLE_MS = 10_000;
 
 /**
  * The window's side of the remote chat: takes the letters in the ledger that are for this window, types it into the chat it
- * is for, and posts the agent's answer when the turn ends. Permissions are never given from there: they wait in VS Code.
+ * is for, and posts the agent's answer when the turn ends. Permissions are never given from there: they wait at the Mac.
  */
 export class RemoteDesk {
   private readonly ids = new WeakMap<object, string>();
@@ -235,7 +236,7 @@ export class RemoteDesk {
 
   /**
    * Opens a project, and passes the letter on to its window, which opens the chat. What the user writes meanwhile waits
-   * for that. VS Code starts Antiphon only in a folder that the user trusts, and only they can say that, at the Mac: no
+   * for that. An app starts Antiphon only in a folder that the user trusts, and only they can say that, at the Mac: no
    * window can tell another one that it waits for this, so one that says nothing for a while is taken to do so.
    * Meanwhile the user may stop the remote chat or choose another one, and then the old one hears nothing more.
    */
@@ -256,24 +257,15 @@ export class RemoteDesk {
       if (!isWanted()) return endLetters(this.host.ledger, [id]);
       const { pick, with: assistant } = this.host.ledger.read();
       const isNext = isOpening(pick) && pick.opening === id && !assistant;
-      await this.answer(from, [], `${what} in a new VS Code window.${isNext ? ' What you write next goes there once it is ready.' : ''}`);
+      await this.answer(from, [], `${what} in ${host().app.newWindow}.${isNext ? ' What you write next goes there once it is ready.' : ''}`);
       while (!(window = this.host.windowWith(folder)) && !this.closing && Date.now() < until && isWanted()) await sleep(every);
     }
     // When this window closes, the next router says so.
     if (this.closing) return;
     if (!isWanted()) return endLetters(this.host.ledger, [id]);
     if (window) return passOn(this.host.ledger, id, this.host.window, { window, letter: { kind: 'new', from, asked: true } });
-    const projects = shown.slice(0, shown.lastIndexOf('/')) || '/';
-    await this.answer(
-      from,
-      [id],
-      [
-        `${shown} is there, but Antiphon doesn’t run in its window yet. VS Code most likely doesn’t trust the folder, and only you can change that, at the Mac, once for all projects in ${projects}. In the new window:`,
-        '- If VS Code asks whether you trust the authors, tick the box for the parent folder and say yes.',
-        `- If it doesn’t ask, click Restricted Mode at the bottom left. Under Trusted Folders & Workspaces, press Add Folder and choose ${projects}.`,
-        `Then write /newcode ${name} again.`,
-      ].join('\n\n'),
-    );
+    const [why, ...todo] = host().app.notTrusted(shown.slice(0, shown.lastIndexOf('/')) || '/');
+    await this.answer(from, [id], [`${shown} is there, but Antiphon doesn’t run in its window yet. ${why}`, ...todo, `Then write /newcode ${name} again.`].join('\n\n'));
   }
 
   private listed(c: DeskChat): Listed {
@@ -298,7 +290,7 @@ export class RemoteDesk {
     if (c.busy || c.waitingForAnswer || d.replying) {
       d.queue.push({ id, text });
       // Never from here: what it wants to do could hold anything.
-      if (ask) await this.answer(from, [], `[${this.host.project || 'no folder'} · ${chat.title}] waits for a permission, which only VS Code can give. Your message goes in after that.`);
+      if (ask) await this.answer(from, [], `[${this.host.project || 'no folder'} · ${chat.title}] waits for a permission, which you can only give at the Mac. Your message goes in after that.`);
       return;
     }
     await this.send(c, d, id, text);
@@ -321,7 +313,7 @@ export class RemoteDesk {
     setHeard(c, ask, undefined);
     d.ids.push(id);
     if (!d.replying) {
-      // The turn was begun in VS Code. From now on the user is here.
+      // The turn was begun at the Mac. From now on the user is here.
       d.said = '';
       d.replying = true;
       d.sentAt = Date.now();
@@ -356,7 +348,7 @@ export class RemoteDesk {
   private follow(c: Conversation): void {
     if (this.followed.has(c)) return;
     this.followed.add(c);
-    // Typed or said in VS Code: the user is back, and has the menu of workflows there.
+    // Typed or said at the Mac: the user is back, and has the menu of workflows there.
     c.on('user', () => {
       const d = this.driven.get(c);
       if (d && !d.sending) d.over();
@@ -375,7 +367,7 @@ export class RemoteDesk {
       // When the whole window closes, the next router says so.
       if (!d || this.closing) return;
       const ids = [...d.ids, ...d.queue.map((q) => q.id)];
-      if (ids.length) void this.answer(d.from, ids, `[${this.host.project || 'no folder'} · ${d.title}] was closed in VS Code before it answered.`);
+      if (ids.length) void this.answer(d.from, ids, `[${this.host.project || 'no folder'} · ${d.title}] was closed on the Mac before it answered.`);
     });
   }
 
@@ -405,7 +397,7 @@ export class RemoteDesk {
   }
 
   /**
-   * Posts an answer, and only then ends the messages it is for. If this window can't post, as a VS Code that isn't
+   * Posts an answer, and only then ends the messages it is for. If this window can't post, as an app that isn't
    * connected to the messenger, one that can does it.
    */
   private async answer(from: From, ids: string[], text: string, picture?: string, by?: Conversation): Promise<void> {
@@ -443,5 +435,5 @@ function openedText(o: NonNullable<ReturnType<typeof openedChat>>): string {
 }
 
 function cut(text: string): string {
-  return text.length > MAX_REPLY ? `${text.slice(0, MAX_REPLY)}…\n\nThe rest is in VS Code.` : text;
+  return text.length > MAX_REPLY ? `${text.slice(0, MAX_REPLY)}…\n\nThe rest is in ${appName()}.` : text;
 }

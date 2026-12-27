@@ -73,7 +73,7 @@ export function readConfig(chosen?: AgentId): VoiceConfig {
     grokPath: expandHome(c.get('grokPath', '')),
     configDir: expandHome(c.get('configDir', '').trim()),
     sessionOnStart: c.get<SessionOnStart>('sessionOnStart', 'ask'),
-    replyMode: c.get<ReplyMode>('replyMode', 'voice'),
+    replyMode: host().app.has.voice ? c.get<ReplyMode>('replyMode', 'voice') : 'text',
   };
 }
 

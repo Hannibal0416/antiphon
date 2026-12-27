@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Run, Where } from '@antiphon/shared/runs/api';
 import { doneText, lostAgents } from '@antiphon/shared/runs/lost';
+import type { Taken } from '../live/claims';
 import { errMessage } from '../util';
 import type { Answer } from '@antiphon/shared/assistants/api';
 import { MaybePosted, type MessengerId } from '@antiphon/shared/messengers/api';
@@ -47,6 +48,10 @@ export interface InboxHost {
   post(item: Item, text: string, aloud: boolean): Promise<void>;
   /** The first window that asks may do it: two of them can have this project open. */
   claim?(job: string): boolean;
+  /** Undefined if another app that has this project open too starts this work, or did in the last months. */
+  take?(work: string): Taken | undefined;
+  /** It was taken, but could not be started. */
+  giveBack?(work: string): void;
   /** Another project that is open and has a workflow started by this channel. */
   takenBy?(on: MessengerId, channel: string): string | undefined;
   /** The remote chat, where each message is for the user's agent. */
@@ -450,8 +455,10 @@ export class Inbox {
       return false;
     }
     // The user may have it tried again here.
-    if (!this.wanted.has(id) && this.host.claim && !this.host.claim(`work-${kind}-${key}-${workflow}`)) {
-      this.changeNew(id, (now) => Object.assign(now, { state: 'ignored', reason: 'Another window with this project started it.' }));
+    const job = `work-${kind}-${key}-${workflow}`;
+    // The first is also seen by a window that still runs an older version. The second is remembered for months, for an app that was closed.
+    if (!this.wanted.has(id) && ((this.host.claim && !this.host.claim(job)) || (this.host.take && !this.host.take(job)))) {
+      this.changeNew(id, (now) => Object.assign(now, { state: 'ignored', reason: ELSEWHERE }));
       return true;
     }
     this.changeNew(id, (now) => Object.assign(now, { state: 'started', workflow, request, problem: undefined }));
@@ -492,6 +499,9 @@ export class Inbox {
   private async startByItself(id: string): Promise<boolean> {
     const canCopy = await this.host.canCopy().catch(() => false);
     let event: InboxEvent | undefined;
+    let elsewhere = false;
+    let work = '';
+    let taken: Taken | undefined = 'new';
     // Marked as started first: whatever goes wrong then, it is never started twice.
     this.change(({ connectors, events, paused }) => {
       const e = events.find((x) => x.id === id && x.state === 'ready');
@@ -501,10 +511,20 @@ export class Inbox {
       const recent = (c.starts ?? []).filter((at) => this.now - at < DAY);
       e.held = whyNot(e, c.auto, recent.length, canCopy);
       if (e.held) return;
+      // VS Code and the app can both have this project open, each with an inbox of its own. The workflow isn't in the name, as they may have chosen different ones.
+      // Two connectors of one app may start different ones for the same issue, so what they read is in it.
+      work = `${readsOf(c)} ${e.key}`;
+      try {
+        if (this.host.take) taken = this.host.take(work);
+      } catch (err) {
+        return void (e.held = `It could not start: ${errMessage(err)}`);
+      }
+      if (!taken) return void (elsewhere = !!Object.assign(e, { state: 'ignored', reason: ELSEWHERE }));
       c.starts = [...recent, this.now];
       Object.assign(e, { state: 'started', auto: true, request: requestOf(e, true) });
       event = e;
     });
+    if (elsewhere) return true;
     if (!event) return false;
     try {
       await this.host.start(event.workflow!, event.request!, 'copy', true);
@@ -513,6 +533,7 @@ export class Inbox {
         const e = events.find((x) => x.id === id);
         if (e) Object.assign(e, { state: 'ready', auto: undefined, request: undefined, held: `It could not start: ${errMessage(err)}` });
       });
+      if (taken === 'new') this.host.giveBack?.(work);
       return false;
     }
     this.host.started(event);
@@ -571,5 +592,6 @@ function whyNot(e: InboxEvent, auto: AutoStart, recent: number, canCopy: boolean
   return canCopy ? undefined : 'No copy of the project can be made. That needs a git repository with a commit.';
 }
 
+const ELSEWHERE = 'Another window with this project took it.';
 const GONE = 'it is no longer in the inbox';
 const NO_ANSWER = 'only messages from Slack, Discord or Telegram can be answered here';

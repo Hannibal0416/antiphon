@@ -18,7 +18,7 @@ export function runsHandlers(ctx: HubContext): Handlers<RunsApi> {
   const find = (id: string): ListedRun => {
     const run = list().find((r) => r.id === id);
     if (!run) throw new Error('it is no longer in the list');
-    if (run.live === 'elsewhere') throw new Error('it runs in another VS Code window. Go there to change it');
+    if (run.live === 'elsewhere') throw new Error('it runs in another window. Go there to change it');
     return run;
   };
   const plain = ({ live: _live, thisProject: _here, talk: _talk, inMap: _map, ...run }: ListedRun): Run => run;

@@ -8,7 +8,7 @@ import type { ConnectorSettings, InboxView, Item } from '@antiphon/shared/inbox/
 import { ChannelSource } from '@antiphon/core/inbox/channel';
 import { GitHubSource } from '@antiphon/core/inbox/github';
 import { checkSettings } from '@antiphon/core/inbox/settings';
-import { Claims } from '@antiphon/core/live/claims';
+import { Claims, StartedWork, type Taken } from '@antiphon/core/live/claims';
 import { Inbox } from '@antiphon/core/inbox/inbox';
 import { watchText } from '@antiphon/core/inbox/watch';
 import { InboxStore } from '@antiphon/core/inbox/store';
@@ -31,7 +31,7 @@ const item = (n: number, more: Partial<Item> = {}): Item => ({
   ...more,
 });
 
-function start(t: TestContext) {
+function start(t: TestContext, work?: StartedWork, app = 'code') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inbox-'));
   t.after(() => fs.rmSync(dir, { recursive: true }));
   const s = {
@@ -80,6 +80,7 @@ function start(t: TestContext) {
     changed: () => {},
     news: (n) => s.news.push(n),
     now: () => s.now,
+    ...(work && { take: (what) => work.take('/p', what, app), giveBack: (what) => work.giveBack('/p', what, app) }),
   });
   return { dir, s, inbox, states: async () => (await inbox.list()).events.map((e) => `${e.what.split('#')[1]} ${e.state}`).sort() };
 }
@@ -373,6 +374,87 @@ test('a connector starts only what it may, and says why it did not', async (t) =
   assert.equal(s.started.length, 2);
 });
 
+test('VS Code and the app both read a repository, and only one starts what came in, also weeks later', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claims-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const work = new StartedWork(dir);
+  const [a, b] = [start(t, work, 'code'), start(t, work, 'app')];
+  // They needn't choose the same workflow.
+  a.s.flows = b.s.flows = [...FLOWS, { name: 'research', description: '', steps: [] }];
+  b.s.answer = async () => ({ decision: 'start', workflow: 'research', reason: '' });
+  const auto = { workflows: ['fix-bug', 'research'], from: 'team' as const, limit: 1 };
+  for (const w of [a, b]) w.s.items = [item(1, { trusted: true })];
+  a.inbox.save({ settings: { ...SETTINGS, auto } });
+  await tick(30);
+  // The next work that comes in clears old ones away, but not this one.
+  const aged = (days: number) => {
+    for (const file of fs.readdirSync(dir)) fs.utimesSync(path.join(dir, file), new Date(), Date.now() / 1000 - days * 86_400);
+    work.take('/p', `other ${days}`, 'code');
+    return fs.readdirSync(dir).length;
+  };
+  assert.equal(aged(80), 2);
+  b.inbox.save({ settings: { ...SETTINGS, auto } });
+  await tick(30);
+  assert.deepEqual([await a.states(), a.s.started.length, await b.states(), b.s.started.length], [['1 started'], 1, ['1 ignored'], 0]);
+  const [there] = (await b.inbox.list()).events;
+  assert.deepEqual([there.reason, there.auto, b.s.news], ['Another window with this project took it.', undefined, []]);
+  // That one didn't count, so the limit of one a day is still free here.
+  b.s.items = [item(1, { trusted: true }), item(2, { trusted: true })];
+  b.s.now += 5 * 60_000;
+  await b.inbox.tick();
+  assert.deepEqual([await b.states(), b.s.started.map(([w]) => w)], [['1 ignored', '2 started'], ['research']]);
+  // The user can start it all the same.
+  await b.inbox.start(there.id, 'fix-bug', 'copy');
+  assert.equal(b.s.started.length, 2);
+  assert.equal(aged(91), 1, 'after three months nobody needs to know');
+});
+
+test('two connectors of one app each start their own work for an issue, and what could not start is free for the other app', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claims-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const work = new StartedWork(dir);
+  const { s, inbox, states } = start(t, work);
+  const auto = { workflows: ['fix-bug'], from: 'team' as const, limit: 5 };
+  s.items = [item(1, { trusted: true })];
+  inbox.save({ settings: { ...SETTINGS, label: 'triage', auto } });
+  await tick(20);
+  inbox.save({ settings: { ...SETTINGS, label: 'ready', auto } });
+  await tick(20);
+  assert.deepEqual([await states(), s.started.length], [['1 started', '1 started'], 2]);
+  // Made again, it reads the same once more. This app took that work itself.
+  inbox.remove((await inbox.list()).connectors.find((c) => c.kind === 'github' && c.label === 'ready')!.id);
+  inbox.save({ settings: { ...SETTINGS, label: 'ready', auto } });
+  await tick(20);
+  assert.equal(s.started.length, 3);
+
+  const other = start(t, work, 'app');
+  s.items = other.s.items = [item(2, { trusted: true })];
+  s.startFails = 'no sign-in';
+  await inbox.checkAll();
+  other.inbox.save({ settings: { ...SETTINGS, label: 'ready', auto } });
+  await tick(20);
+  assert.deepEqual([(await inbox.list()).events.find((e) => e.title === 'Issue 2')!.held, await other.states()], ['It could not start: no sign-in', ['2 started']]);
+
+  // What this app started before stays its own, also if it can't start a second time.
+  s.startFails = '';
+  s.items = other.s.items = [item(3, { trusted: true })];
+  await inbox.checkAll();
+  s.startFails = 'no sign-in';
+  inbox.remove((await inbox.list()).connectors.find((c) => c.kind === 'github' && c.label === 'ready')!.id);
+  inbox.save({ settings: { ...SETTINGS, label: 'ready', auto } });
+  await tick(20);
+  await other.inbox.checkAll();
+  await tick(20);
+  assert.ok((await other.states()).includes('3 ignored'), String(await other.states()));
+  // Without the right to write there, it says so.
+  work.take = () => {
+    throw new Error('EACCES');
+  };
+  s.items = [item(4, { trusted: true })];
+  await inbox.checkAll();
+  assert.equal((await inbox.list()).events.find((e) => e.title === 'Issue 4')!.held, 'It could not start: EACCES');
+});
+
 test('switched off while triage thinks, nothing starts', async (t) => {
   const { s, inbox, states } = start(t);
   s.items = [item(1, { trusted: true })];
@@ -450,7 +532,7 @@ test('the status bar says what is watched', async (t) => {
 });
 
 /** An inbox with a channel whose messages start a workflow. */
-function channelInbox(t: TestContext, claim?: (job: string) => boolean, takenBy?: () => string | undefined) {
+function channelInbox(t: TestContext, claim?: (job: string) => boolean, takenBy?: () => string | undefined, take?: (work: string) => Taken | undefined) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inbox-'));
   t.after(() => fs.rmSync(dir, { recursive: true }));
   const s = {
@@ -498,6 +580,7 @@ function channelInbox(t: TestContext, claim?: (job: string) => boolean, takenBy?
     news: (n) => (s.news += n),
     now: () => s.now,
     claim,
+    take,
     takenBy,
     isRemote: (_on, channel) => channel === s.remote,
   });
@@ -606,6 +689,28 @@ test('two windows read the channel of a workflow, and only one starts it', async
   assert.equal(a.s.started.length + b.s.started.length, 1);
   assert.equal(a.s.posted.length + b.s.posted.length, 1);
   assert.deepEqual([...(await a.events()), ...(await b.events())].sort(), ['The button is dead ignored', 'The button is dead started']);
+});
+
+test('an app that was closed for days doesn’t start what a chat started in the other app', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claims-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const work = new StartedWork(dir);
+  // The claims of the windows are gone after a day.
+  const [a, b] = ['code', 'app'].map((app) =>
+    channelInbox(
+      t,
+      () => true,
+      undefined,
+      (what) => work.take('/p', what, app),
+    ),
+  );
+  for (const w of [a, b]) {
+    w.inbox.save({ settings: STARTS });
+    w.say('The button is dead');
+  }
+  await a.next();
+  await b.next();
+  assert.deepEqual([a.s.started.length, b.s.started.length, await b.events()], [1, 0, ['The button is dead ignored']]);
 });
 
 test('a chat has one job, also among projects: what is written to the agent never starts a workflow', async (t) => {

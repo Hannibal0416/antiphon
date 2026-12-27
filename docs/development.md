@@ -15,7 +15,7 @@ npm run build
 
 To install it permanently: `npm run package`, or `ANTIPHON_OWN=1 npm run package` for one that also takes your Claude plan and is only for you, then **Extensions → … → Install from VSIX** and pick the file. A version started with F5 takes a plan too.
 
-The build puts the whole extension, as it is in the package, into `dist/vscode/`: `apps/vscode/esbuild.mjs` says what is in it. F5, the tests and `npm run package` all take it from there.
+The build puts the whole extension, as it is in the package, into `dist/vscode/`: `apps/vscode/esbuild.mjs` says what is in it, and `scripts/appBuild.mjs` has the parts that another app needs too. F5, the tests and `npm run package` all take it from there.
 
 Anthropic's Agent SDK is only in `node_modules`, for F5 and the tests. The package doesn't contain it; `libs/core/src/agents/claude/sdk.ts` gets it from npm. After an update of the SDK, change the version and check sum there; a test compares them with `package-lock.json`.
 

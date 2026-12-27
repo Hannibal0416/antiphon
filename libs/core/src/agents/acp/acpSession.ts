@@ -97,7 +97,7 @@ export interface Profile {
   /** Slash commands that would change what it may do behind our back, or that can't work here. They are refused when typed. */
   hidden: string[];
   /** Told once, with the first message of a new conversation. */
-  instructions: string;
+  instructions(): string;
   /** Messages from the program itself that nobody needs to see. */
   noise: RegExp;
   /** IDs of messages that only repeat a question which is asked as a form. */
@@ -481,7 +481,7 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     this.lastSaid = text;
     // A slash command must stay as it was typed.
     const command = text.startsWith('/');
-    const notes = [this.instructed || command ? '' : this.profile.instructions, command ? '' : this.modeNote(), context].filter(Boolean).join('\n');
+    const notes = [this.instructed || command ? '' : this.profile.instructions(), command ? '' : this.modeNote(), context].filter(Boolean).join('\n');
     if (!command) this.instructed = true;
     // What the user said comes first, because it becomes the title.
     const prompt: Content[] = [{ type: 'text', text }];

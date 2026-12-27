@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import * as fs from 'node:fs';
 import { toolEnv } from '../config';
+import { appName, host } from '../host';
 
 /**
  * Prints the ID of the front window of a process, 'none', or 'denied'. Asking
@@ -28,14 +29,14 @@ function run(argv) {
 const MAX_SIDE = '2000';
 
 /**
- * Saves a picture of the VS Code window you are using (only that window, not
+ * Saves a picture of the window you are using (only that window, not
  * the rest of the screen). Resolves with false if macOS doesn't allow it yet.
  */
 export async function captureWindow(dest: string): Promise<boolean> {
-  const pid = process.env.VSCODE_PID || String(process.ppid);
+  const pid = String(host().app.windowsPid());
   const id = (await run('osascript', ['-l', 'JavaScript', '-e', FIND_WINDOW, pid])).trim();
   if (id === 'denied') return false;
-  if (!/^\d+$/.test(id)) throw new Error('No VS Code window found on screen.');
+  if (!/^\d+$/.test(id)) throw new Error(`No ${appName()} window found on screen.`);
   await run('screencapture', ['-x', '-o', '-t', 'png', `-l${id}`, dest]);
   if (!fs.existsSync(dest)) throw new Error('macOS returned no picture.');
   await run('sips', ['-Z', MAX_SIDE, dest]);

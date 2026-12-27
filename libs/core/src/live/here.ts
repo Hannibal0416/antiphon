@@ -10,7 +10,7 @@ import { statusNow } from '../remote/statusPicture';
 import type { AskPlace } from '@antiphon/shared/workflows/api';
 import { readJson, sharedDir } from './files';
 import { BotOwners, OwnerLease } from './lease';
-import { Claims } from './claims';
+import { Claims, StartedWork } from './claims';
 import { BEAT_MS, LiveRegistry, projectName, REMOTE_VERSION, type LiveAsk, type LiveRun, type LiveSchedule } from './registry';
 
 /** How often a window looks for what is for it, and the router at the remote chat. */
@@ -41,6 +41,7 @@ export interface HereOptions {
   runs(): LiveRun[];
   assistants(): string[];
   schedules(): LiveSchedule[];
+  schedulesWrong?(): string | undefined;
   /** The channels whose messages start its workflows. */
   work?(): { on: MessengerId; channel: string }[];
   ask: DeskHost['ask'];
@@ -62,6 +63,7 @@ export interface HereOptions {
 export class Here {
   readonly registry: LiveRegistry;
   readonly claims = new Claims(sharedDir('live', 'claims'));
+  readonly started = new StartedWork(sharedDir('live', 'started'));
   readonly remote = new RemotePlace(sharedDir('remote', 'chat.json'), sharedDir('remote', 'place.json'));
   readonly desk: RemoteDesk;
   private readonly router: RemoteRouter;
@@ -84,6 +86,7 @@ export class Here {
       asks: safe(() => o.waiting(), []),
       assistants: safe(() => o.assistants(), []),
       schedules: safe(() => o.schedules(), []),
+      schedulesWrong: safe(() => o.schedulesWrong?.(), undefined),
       used: o.used(),
       work: safe(() => o.work?.() ?? [], []),
     }));

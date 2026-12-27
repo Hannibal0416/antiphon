@@ -1,5 +1,6 @@
 import { HELPER_AGENTS, type AgentId } from '@antiphon/shared/agents/common/abilities';
 import type { Preferences } from '@antiphon/shared/preferences/api';
+import { appName, has } from '../app';
 import { button, make } from '../elements';
 import { LOOKS, lookOf } from './looks';
 import { fillModels, loadSignedIn, signedInAgents } from './otherAgents';
@@ -64,7 +65,7 @@ function draw(p: Preferences): void {
           ['latest', 'Goes on with the latest one'],
           ['new', 'Starts a new one'],
         ]),
-        onOff(p, 'shareEditor', 'Tell the agent what I have open', 'The file, and the lines I have selected, go along with each message.'),
+        ...(has('editor') ? [onOff(p, 'shareEditor', 'Tell the agent what I have open', 'The file, and the lines I have selected, go along with each message.')] : []),
         onOff(
           p,
           'askAssistants',
@@ -86,8 +87,8 @@ function draw(p: Preferences): void {
       ),
       section(
         'Scheduler',
-        'Starts workflows or asks assistants at set times, while VS Code is open and the Mac is awake.',
-        onOff(p, 'schedules', 'Run schedules', 'Each run uses your limits. While this is off, your schedules are kept but nothing starts.'),
+        `Starts workflows or asks assistants at set times, while ${appName} is open and the Mac is awake.`,
+        onOff(p, 'schedules', 'Run schedules', `Each run uses your limits. While this is off, your schedules are kept, but ${appName} starts none.`),
         buttons(
           keyed(
             button('Set up schedules', 'secondary', () => goTo('schedules')),
@@ -96,52 +97,60 @@ function draw(p: Preferences): void {
         ),
       ),
       section(
-        'New projects from your phone',
-        'In the chat app you talk to your agent from, “/newcode shop” makes the folder “shop” in here and opens it in a new VS Code window.',
+        has('trustPage') ? 'New projects from your phone' : 'New projects',
+        `In the chat app you talk to your agent from, “/newcode shop” makes the folder “shop” in here and opens it in ${has('trustPage') ? `a new ${appName} window` : appName}.`,
         projects(p),
-        make(
-          'p',
-          'hint',
-          'Trust this folder once in VS Code, or each new project waits for you at the Mac. On the page that opens, press Add Folder under Trusted Folders & Workspaces. That counts for all that is in it, also for tasks and other extensions.',
-        ),
-        buttons(
-          keyed(
-            button('Trust it in VS Code…', 'secondary', () => void attempt('Could not open the page', () => call('preferences.trustProjects'))),
-            'trustProjects',
-          ),
-        ),
+        ...(has('trustPage') ? trustProjects() : []),
       ),
-      section(
-        'Voice',
-        '',
-        choice(p, 'replyMode', 'Answers', [
-          ['voice', 'Are read aloud'],
-          ['text', 'Are only shown'],
-        ]),
-        choice(p, 'micMode', 'Microphone', [
-          ['handsFree', 'Hands-free, listens all the time'],
-          ['tapToTalk', 'Tap to talk'],
-        ]),
-        number(p, 'speechRate', 'Speaking speed', [150, 170, 190, 210, 240, 280], (n) => `${n} words a minute`),
-        number(p, 'silenceSeconds', 'A pause ends what I say after', [1, 1.5, 2, 3, 4], (n) => `${n} seconds`),
-        language(p),
-        onOff(p, 'bargeIn', 'Stop talking when I speak', 'You can interrupt at any time in hands-free mode.'),
-        buttons(
-          keyed(
-            button(`Choose the voice… (${p.voice || 'system voice'})`, 'secondary', () => void attempt('Could not list the voices', () => call('preferences.chooseVoice'))),
-            'voice',
-          ),
-        ),
-      ),
+      ...(has('voice') ? [voice(p)] : []),
       buttons(
         keyed(
-          button('All settings in VS Code', 'link', () => void attempt('Could not open the settings', () => call('preferences.openAll'))),
+          button(`All settings in ${appName}`, 'link', () => void attempt('Could not open the settings', () => call('preferences.openAll'))),
           'all',
         ),
       ),
     ),
   );
 }
+
+const voice = (p: Preferences): HTMLElement =>
+  section(
+    'Voice',
+    '',
+    choice(p, 'replyMode', 'Answers', [
+      ['voice', 'Are read aloud'],
+      ['text', 'Are only shown'],
+    ]),
+    choice(p, 'micMode', 'Microphone', [
+      ['handsFree', 'Hands-free, listens all the time'],
+      ['tapToTalk', 'Tap to talk'],
+    ]),
+    number(p, 'speechRate', 'Speaking speed', [150, 170, 190, 210, 240, 280], (n) => `${n} words a minute`),
+    number(p, 'silenceSeconds', 'A pause ends what I say after', [1, 1.5, 2, 3, 4], (n) => `${n} seconds`),
+    language(p),
+    onOff(p, 'bargeIn', 'Stop talking when I speak', 'You can interrupt at any time in hands-free mode.'),
+    buttons(
+      keyed(
+        button(`Choose the voice… (${p.voice || 'system voice'})`, 'secondary', () => void attempt('Could not list the voices', () => call('preferences.chooseVoice'))),
+        'voice',
+      ),
+    ),
+  );
+
+/** VS Code has a page of its own for that, which counts for everything in it. */
+const trustProjects = (): HTMLElement[] => [
+  make(
+    'p',
+    'hint',
+    `Trust this folder once in ${appName}, or each new project waits for you at the Mac. On the page that opens, press Add Folder under Trusted Folders & Workspaces. That counts for all that is in it, also for tasks and other extensions.`,
+  ),
+  buttons(
+    keyed(
+      button(`Trust it in ${appName}…`, 'secondary', () => void attempt('Could not open the page', () => call('preferences.trustProjects'))),
+      'trustProjects',
+    ),
+  ),
+];
 
 function section(title: string, about: string, ...content: HTMLElement[]): HTMLElement {
   const el = make('section', 'prefs');

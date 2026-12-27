@@ -2,6 +2,7 @@ import type { ListedRun } from '@antiphon/shared/runs/api';
 import type { AskPlace } from '@antiphon/shared/workflows/api';
 import type { Messenger, MessengerId } from '@antiphon/shared/messengers/api';
 import { labelOf } from '@antiphon/shared/runs/status';
+import { appName } from '../host';
 
 /** VS Code gives an extension's deactivate only a few seconds, and more must happen in it. */
 export const CLOSE_POST_MS = 2_000;
@@ -61,10 +62,10 @@ function closeText(runs: ListedRun[]): string {
   const waited = runs.some((r) => r.state === 'waiting');
   return [
     // Each window posts its own, so it says which project it was.
-    `Antiphon stopped in ${project ? `the VS Code window of ${project}` : 'a VS Code window'}, as it was closed or reloaded. ${one ? 'This run is' : 'These runs are'} suspended:`,
+    `Antiphon stopped in ${project ? `the ${appName()} window of ${project}` : `a window of ${appName()}`}, as it was closed or reloaded. ${one ? 'This run is' : 'These runs are'} suspended:`,
     ...lines,
     '',
-    `${waited ? 'Answers here no longer reach them. ' : ''}Open the project in VS Code again and press Resume on the Runs page to go on.`,
+    `${waited ? 'Answers here no longer reach them. ' : ''}Open the project in ${appName()} again and press Resume on the Runs page to go on.`,
   ].join('\n');
 }
 

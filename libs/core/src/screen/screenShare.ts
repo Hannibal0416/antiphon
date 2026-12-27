@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { toolEnv } from '../config';
+import { host } from '../host';
 
 /** Something the user can share: one window, or a whole display. */
 export interface ShareTarget {
@@ -111,16 +112,16 @@ function windowLabel(w: { app: string; title: string }): string {
   return w.title && w.title !== w.app ? `${w.app}: ${w.title}` : w.app || 'Window';
 }
 
-/** The frontmost VS Code window. All VS Code windows belong to one process. */
-export function vscodeWindow(targets: ShareTarget[]): ShareTarget | undefined {
-  const pid = Number(process.env.VSCODE_PID || process.ppid);
+/** The frontmost window of the app. All of them belong to one process. */
+export function ownWindow(targets: ShareTarget[]): ShareTarget | undefined {
+  const pid = host().app.windowsPid();
   return targets.find((t) => t.kind === 'window' && t.pid === pid && t.bounds.width >= 300);
 }
 
-/** The display showing most of the VS Code window, or the main one. */
+/** The display showing most of the app's window, or the main one. */
 export function currentScreen(targets: ShareTarget[]): ShareTarget | undefined {
   const screens = targets.filter((t) => t.kind === 'screen');
-  const w = vscodeWindow(targets)?.bounds;
+  const w = ownWindow(targets)?.bounds;
   if (!w) return screens[0];
   const x = w.x + w.width / 2;
   const y = w.y + w.height / 2;

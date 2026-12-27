@@ -373,7 +373,7 @@ export class Runs {
   private actions(r: ListedRun): HTMLElement {
     const bar = make('div', 'toolbar');
     if (r.live === 'elsewhere') {
-      bar.append(make('span', 'dim', 'It runs in another VS Code window.'));
+      bar.append(make('span', 'dim', 'It runs in another window.'));
       return bar;
     }
     const add = (label: string, cls: string, run: () => void) => bar.append(this.button(label, cls, `${label}.${r.id}`, run));

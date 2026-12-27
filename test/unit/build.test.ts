@@ -20,7 +20,7 @@ function smallProject(t: TestContext) {
     fs.mkdirSync(path.dirname(at(file)), { recursive: true });
     fs.writeFileSync(at(file), text);
   };
-  write(BUILD, fs.readFileSync(BUILD, 'utf8'));
+  for (const file of [BUILD, 'scripts/appBuild.mjs']) write(file, fs.readFileSync(file, 'utf8'));
   write('apps/vscode/src/extension.ts', "console.log('is public:', ANTIPHON_PUBLIC);");
   for (const page of ['main.ts', 'hub/main.ts']) write(`libs/ui/src/${page}`, 'console.log(1);');
   for (const file of [
@@ -165,4 +165,15 @@ test('a new voice helper is a new file, and the same one is left alone', { skip:
   const second = shipped();
   assert.equal(second.text, 'second');
   assert.notEqual(second.ino, first.ino, 'the old one may be running');
+});
+
+test('a build has to say whether it is for others, or it could allow Claude plans by mistake', async () => {
+  const cwd = process.cwd();
+  const { forNode } = await import(path.resolve('scripts/appBuild.mjs'));
+  assert.equal(process.cwd(), cwd);
+  assert.throws(() => forNode({ entryPoints: ['x.ts'] }), /for others/);
+  assert.deepEqual(
+    [true, false].map((isPublic) => forNode({ isPublic }).define),
+    [{ ANTIPHON_PUBLIC: 'true' }, { ANTIPHON_PUBLIC: 'false' }],
+  );
 });

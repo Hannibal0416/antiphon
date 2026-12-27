@@ -1,7 +1,7 @@
 import { MESSENGERS, type MessengerId } from '@antiphon/shared/messengers/api';
 import { connectedIds, pickChat, type Connectable } from '../messengers/pickChat';
 import type { RemotePlace } from '../remote/place';
-import { host, pickOne } from '../host';
+import { appName, host, pickOne } from '../host';
 import { errMessage } from '../util';
 import { ASK_PROJECT, projectPlace } from './askPlaces';
 import { keepAsked, shouldAskMain } from './mainChat';
@@ -12,7 +12,7 @@ interface Memory {
 }
 
 const NOT_NOW = 'Not now';
-const ONLY_HERE = 'Only in VS Code';
+const onlyHere = () => `Only in ${appName()}`;
 
 /**
  * Asks once, when more than one chat app is connected and the project has no channel yet.
@@ -37,7 +37,7 @@ async function offer(m: Memory, messengers: Connectable, remote: RemotePlace | u
     'info',
     {
       text: `${names.join(' and ')} are connected. Which one should Antiphon use to talk to you about this project?`,
-      detail: 'Questions of workflows, notices about failed runs, and runs suspended when VS Code closes go there. A workflow can still choose another channel under Edit.',
+      detail: `Questions of workflows, notices about failed runs, and runs suspended when ${appName()} closes go there. A workflow can still choose another channel under Edit.`,
     },
     ...names,
     NOT_NOW,
@@ -46,7 +46,7 @@ async function offer(m: Memory, messengers: Connectable, remote: RemotePlace | u
   return id ? chooseFor(m, messengers, remote, id) : false;
 }
 
-/** The command: also to change the main chat app, or to keep the project only in VS Code. True if it changed. */
+/** The command: also to change the main chat app, or to keep the project only in the app. True if it changed. */
 export async function chooseMainChat(m: Memory, messengers: Connectable, remote: RemotePlace | undefined): Promise<boolean> {
   const connected = await connectedIds(messengers);
   if (!connected.length) {
@@ -58,14 +58,14 @@ export async function chooseMainChat(m: Memory, messengers: Connectable, remote:
   const on = await pickOne(
     [
       ...connected.map((id) => ({ label: MESSENGERS[id], id: id as string, description: now?.on === id ? `Now: ${now.name}` : undefined })),
-      ...(now ? [{ label: ONLY_HERE, id: 'off', description: 'Nothing about this project is posted outside VS Code' }] : []),
+      ...(now ? [{ label: onlyHere(), id: 'off', description: `Nothing about this project is posted outside ${appName()}` }] : []),
     ],
     { title: 'The main chat app of this project', placeHolder: 'Where Antiphon asks you and tells you about runs' },
   );
   if (!on) return false;
   if (on.id === 'off') {
     m.remember(ASK_PROJECT, undefined);
-    void host().tell('info', 'This project now asks only in VS Code. Workflows with a channel of their own still use it.');
+    void host().tell('info', `This project now asks only in ${appName()}. Workflows with a channel of their own still use it.`);
     return true;
   }
   return chooseFor(m, messengers, remote, on.id as MessengerId);
