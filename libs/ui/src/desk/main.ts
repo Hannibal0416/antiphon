@@ -1,6 +1,7 @@
 import { HUB, type DeskChanges, type DeskEvent, type DeskProject, type DeskState, type DeskStatus, type Layout, type MenuCommand } from '@antiphon/shared/desk/messages';
 import { deskApp, followColors, wear } from '../app';
 import { band, roomIn } from '../choirs/band';
+import { roadBand, roomOnRoad } from '../road/band';
 import { onStage, type OnStage } from '../choirs/home';
 import { button, make } from '../elements';
 import { keepFocus } from '../hub/split';
@@ -324,7 +325,7 @@ function drawTop(): void {
     pill.append(...(waiting ? [mark('you')!] : []), waiting ? `${waiting} ${waiting > 1 ? 'wait' : 'waits'} for you` : 'Nothing waits');
     pill.disabled = !waiting;
     parts.push(named(pill, 'waits'));
-    if (state.style.style === 'choirs') {
+    if (state.style.style !== 'plain') {
       const { calm } = state.style;
       const eye = iconButton(calm ? 'eyeOff' : 'eye', 'Show the singers', () => app.send({ type: 'setting', name: 'calm', value: !calm }));
       eye.title = calm ? 'Show the singers' : 'Hide the singers, and all that moves';
@@ -341,22 +342,23 @@ function drawBand(): void {
   const { style, calm } = state.style;
   const here = chatOf(state);
   const all = chatsOf(state);
-  stage.hidden = style !== 'choirs' || calm || state.layout === 'read' || !all.length || !(here || isWall());
+  stage.hidden = style === 'plain' || calm || state.layout === 'read' || !all.length || !(here || isWall());
   const width = stage.clientWidth;
   if (stage.hidden || !width) return;
   const places = all.map((p) => ({ ...p, state: p.chat.state }));
   const shown = onStage(
     places,
-    roomIn(width),
+    style === 'walk' ? roomOnRoad(width) : roomIn(width),
     places.find((p) => p.chat === here?.chat),
   );
   const cast: OnStage[] = shown.map(({ chat }) => ({ title: chat.title, state: chat.state, who: chat.singer }));
   const front = shown.findIndex((p) => p.chat === here?.chat);
-  const what = JSON.stringify([cast, shown.map((p) => keyOf(p)), front, width]);
+  const what = JSON.stringify([style, cast, shown.map((p) => keyOf(p)), front, width]);
   if (what === bandDrawn) return;
   bandDrawn = what;
   keepFocus(stage, () => {
-    const picture = band(cast, front < 0 ? undefined : front, (i) => host.goTo(shown[i].project.id, shown[i].chat.id), width);
+    stage.classList.toggle('road', style === 'walk');
+    const picture = (style === 'walk' ? roadBand : band)(cast, front < 0 ? undefined : front, (i) => host.goTo(shown[i].project.id, shown[i].chat.id), width);
     picture.querySelectorAll<SVGElement>('.c-singer').forEach((e, i) => (e.dataset.key = keyOf(shown[i])));
     stage.replaceChildren(picture);
   });

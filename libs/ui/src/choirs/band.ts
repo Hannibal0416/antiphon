@@ -1,13 +1,11 @@
-import { nothingMoves } from '../motion';
 import { draw } from '../svg';
 import { box, cast, disc, fill, g, num, path, pen, rings, ROBES, s, singer, star, you } from './cast';
+import { walkTo } from './trip';
 import { pressable, SAYS, type OnStage } from './home';
 
 const BAND_HEIGHT = 72;
 /** The top of the wall that the singers look over. */
 const WALL = 60;
-/** The way that the user goes now, or went last. `width` is that of the strip then. */
-const trip = { width: 0, from: 0, to: 0, began: 0, ms: 1 };
 
 /** Where everything is in a strip of this width. */
 function places(width: number, count: number) {
@@ -34,36 +32,17 @@ function edged(el: SVGElement): SVGElement[] {
   return [back, el];
 }
 
-/** How far the walk is after a part of its time, from 0 to 1. The same curve as cGo in choirs.css: cubic-bezier(0.35, 0, 0.35, 1). */
-export function walked(part: number): number {
-  let [low, high] = [0, 1];
-  for (let i = 0; i < 20; i++) {
-    const t = (low + high) / 2;
-    if (1.05 * (1 - t) * t + t ** 3 < part) low = t;
-    else high = t;
-  }
-  return 3 * (1 - low) * low ** 2 + low ** 3;
-}
-
-/** The user, on the way to x. A picture that is drawn again on the way goes on where the last one was. */
+/** The user, on the way to x. */
 function walker(x: number, y: number, size: number, width: number, home: number): SVGElement {
-  const now = performance.now();
-  if (trip.width !== width) Object.assign(trip, { width, from: x, to: x, began: now, ms: 1 });
-  else if (Math.abs(x - trip.to) > 1) {
-    const gone = Math.min(1, (now - trip.began) / trip.ms);
-    trip.from += (trip.to - trip.from) * walked(gone);
-    trip.to = x;
-    trip.began = now;
-    trip.ms = nothingMoves() ? 1 : Math.max(480, Math.min(2400, 300 + Math.abs(x - trip.from) * 2.3));
-  }
-  const goes = now - trip.began < trip.ms && trip.ms > 1;
-  const away = trip.from - x;
+  const { away, style } = walkTo(x, width);
   // On the day side they look at the choir, and beside a singer at the singer.
   const face = x === home ? 1 : -1;
-  const style = `--from:${num(away)}px;--ms:${Math.round(trip.ms)}ms;--at:-${Math.round(now - trip.began)}ms;--n:${Math.round(trip.ms / 240)};--face:${(away > 0 ? 1 : -1) * face}`;
   return g(
     { transform: `translate(${num(x)} ${num(y)})`, class: 'c-me' },
-    g(goes ? { class: 'c-walk', style } : {}, g({ class: 'c-turn' }, g({ transform: `scale(${face * size} ${size})` }, g({ class: 'c-step' }, edged(you(true)))))),
+    g(
+      style ? { class: 'c-walk', style: `${style};--face:${(away > 0 ? 1 : -1) * face}` } : {},
+      g({ class: 'c-turn' }, g({ transform: `scale(${face * size} ${size})` }, g({ class: 'c-step' }, edged(you(true))))),
+    ),
   );
 }
 

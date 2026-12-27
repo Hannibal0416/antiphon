@@ -208,6 +208,12 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
         return [before, during]`),
       ['1', '0'],
     );
+    // The other look with singers has its own font, pen and scene.
+    await app.run(`antiphonApp.send({ type: 'setting', name: 'style', value: 'walk' })`);
+    await app.page.until('the road', `$('.road canvas')?.width > 300 && !$('.choirs')`);
+    assert.equal(await app.page.run(`await document.fonts.load('16px Hand'); return [...document.fonts].some((f) => f.family === 'Hand' && f.status === 'loaded')`), true);
+    await app.run(`antiphonApp.send({ type: 'setting', name: 'style', value: 'choirs' })`);
+    await app.page.until('the choir again', `$('.choirs .c-singer') && !$('.road')`);
     await app.page.run(`$('.choirs .c-singer').dispatchEvent(new Event('click'))`);
     await app.until('its chat', `$('.band [aria-current]') && $('.chat [aria-current]')`);
     const ground = () => app.page.run<string>(`return getComputedStyle(document.getElementById('form')).backgroundColor`);

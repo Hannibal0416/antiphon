@@ -49,7 +49,10 @@ function stayHere(): void {
   window.addEventListener('message', (e: MessageEvent<FromWindow>) => {
     if (e.data.type === 'write') document.getElementById('input')?.focus();
     if (e.data.type === 'small') document.body.classList.toggle('small', e.data.small);
-    if (e.data.type === 'style') wear(e.data.style);
+    if (e.data.type === 'style') {
+      wear(e.data.style);
+      if (e.data.singer !== undefined) document.documentElement.dataset.singer = String(e.data.singer);
+    }
   });
 }
 
@@ -57,6 +60,8 @@ function stayHere(): void {
 export function wear(style: Style): void {
   const { dataset } = document.documentElement;
   for (const [name, value] of Object.entries(attributesOf(style))) {
+    // Whoever watches an attribute hears of it also when it stays the same.
+    if (dataset[name] === value) continue;
     if (value === undefined) delete dataset[name];
     else dataset[name] = value;
   }

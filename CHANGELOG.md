@@ -4,7 +4,7 @@
 
 - **Schedules belong to the project, not to one VS Code:** they are now kept in `~/.antiphon`, so VS Code, VS Code Insiders and later the desktop app show the same ones, and each still runs only once. Those you have are brought over.
 - **Work from GitHub starts once:** if two apps have the same project open, each with a connector that may start workflows by itself, only one of them starts it.
-- **A choir on Home:** a new look under **Preferences** shows your open chats as singers. One that waits for you holds up a sign, and a click opens it. It can be turned in 3D while your Mac has power from the wall, and is a drawing otherwise.
+- **A choir on Home:** two new looks under **Preferences**, **Two choirs** and **Choir walk**, show your open chats as singers. One that waits for you holds up a sign, and a click opens it. It is in 3D while your Mac has power from the wall, and you can move it then. Otherwise it is a drawing.
 - **Where 3D doesn't work,** Home and the steps of a workflow now show the flat picture instead of only a message.
 - **One chat in two windows:** open a chat of another VS Code window here too, with **Antiphon: Open a Chat of Another Window…** or from **Conversations…**. Both show it live, you can write and answer in either, and if the one that runs it closes, the other goes on. The desktop app will do the same with your chats in VS Code. No two windows open the same conversation apart from each other any more.
 - **Runs of the other app** that work or wait are on the **Runs** page too, and say where to go.

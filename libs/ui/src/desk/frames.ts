@@ -1,5 +1,4 @@
 import { HUB, pagesOf, type DeskCommand, type DeskState, type ForWindow, type FromWindow } from '@antiphon/shared/desk/messages';
-import type { Style } from '@antiphon/shared/desk/style';
 import type { HubRequest, TabId } from '@antiphon/shared/hub/messages';
 import type { PanelCommand } from '@antiphon/shared/panel/messages';
 import { make } from '../elements';
@@ -44,9 +43,9 @@ export class Frames {
   /** Which page of the settings each project shows. */
   readonly tabs = new Map<string, TabId>();
   private shown: Shown = { keys: [], wall: false };
-  /** A page has it from its first moment on, and is told when it changes. */
-  private style: Style | undefined;
-  private told = '';
+  private state?: DeskState;
+  /** The style and the singer that each page was told last. It asks once it is there. */
+  private readonly told = new Map<string, string>();
 
   constructor(private readonly host: FramesHost) {
     window.addEventListener('message', (e: MessageEvent<PanelCommand | HubRequest | ForWindow>) => {
@@ -59,7 +58,7 @@ export class Frames {
           this.tabs.set(project, command.tab);
           host.tabChanged();
         }
-        if (command.type === 'ready' || command.type === 'at') this.tellStyle(key, this.style);
+        if (command.type === 'ready' || command.type === 'at') this.tellStyle(key, true);
         if (command.type === 'ready') {
           this.tellSize(key);
           // The cursor was put in it before it was there.
@@ -95,6 +94,7 @@ export class Frames {
       if (project?.state === 'open' && (page === HUB || project.chats.some((c) => c.id === page))) continue;
       tile.remove();
       this.all.delete(key);
+      this.told.delete(key);
       if (page === HUB) this.tabs.delete(id);
     }
     this.place.classList.toggle('wall', wall);
@@ -112,10 +112,8 @@ export class Frames {
     }
     if (wall) this.drawHeads(s);
     if (wall !== before.wall) for (const key of this.all.keys()) this.tellSize(key);
-    const style = JSON.stringify(s.style);
-    if (style !== this.told) for (const key of this.all.keys()) this.tellStyle(key, s.style);
-    this.told = style;
-    this.style = s.style;
+    this.state = s;
+    for (const key of this.told.keys()) this.tellStyle(key);
   }
 
   private make(s: DeskState, key: string): void {
@@ -166,9 +164,16 @@ export class Frames {
     }
   }
 
-  private tellStyle(key: string, style: Style | undefined): void {
+  /** Tells a page how it looks, and who stands for its chat, if that is new or if it asks. */
+  private tellStyle(key: string, asks = false): void {
     const [project, page] = key.split('/');
-    if (style) this.deliver(project, page, { type: 'style', style } satisfies FromWindow);
+    if (!this.state) return;
+    const { style, projects } = this.state;
+    const singer = projects.find((p) => p.id === project)?.chats.find((c) => c.id === page)?.singer;
+    const told = JSON.stringify([style, singer]);
+    if (!asks && this.told.get(key) === told) return;
+    this.told.set(key, told);
+    this.deliver(project, page, { type: 'style', style, singer } satisfies FromWindow);
   }
 
   private tellSize(key: string): void {

@@ -19,8 +19,8 @@ export interface View {
   held: Side;
 }
 
-/** A scene that the user can turn, and whose parts open something. */
-export interface Play {
+/** A scene that the user can turn or move along, and whose parts open something. */
+export interface Play<V = View> {
   scene: Scene;
   camera: PerspectiveCamera;
   /** What a press can hit. userData.i is the number that opens. */
@@ -28,14 +28,16 @@ export interface Play {
   size(width: number, height: number): void;
   /** How far the pointer went since the press. `done`: it was let go. */
   drag(dx: number, dy: number, done: boolean): void;
+  /** Two fingers went sideways. Without this, that does nothing. */
+  scroll?(dx: number): void;
   /** From where it is seen. The next one goes on there. */
-  view: View;
+  view: V;
   /** At a time in seconds, or as it rests. Gives back whether something still moves. */
   update(seconds: number, moving: boolean): boolean;
 }
 
 /** Shows a scene over what the host holds. It is drawn only while something moves, and rests after a while. */
-export function stage(host: HTMLElement, make: (from?: View) => Play, open: (i: number) => void, renderer = new WebGLRenderer({ antialias: true })) {
+export function stage<V = View>(host: HTMLElement, make: (from?: V) => Play<V>, open: (i: number) => void, renderer = new WebGLRenderer({ antialias: true })) {
   let play = make();
   const canvas = renderer.domElement;
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
@@ -46,6 +48,8 @@ export function stage(host: HTMLElement, make: (from?: View) => Play, open: (i: 
   let last = 0;
   const began = performance.now();
   let woke = began;
+  /** The scene before this one. It goes after the first picture of the new one, which uses the same programs on the graphics chip. */
+  let before: Scene | undefined;
   let pressed: { x: number; y: number } | undefined;
 
   const paint = (now: number) => {
@@ -56,6 +60,7 @@ export function stage(host: HTMLElement, make: (from?: View) => Play, open: (i: 
     last = now;
     const more = play.update((now - began) / 1000, may);
     renderer.render(play.scene, play.camera);
+    freeBefore();
     if (may && more) frame = requestAnimationFrame(paint);
   };
   const draw = () => (frame ||= requestAnimationFrame(paint));
@@ -91,12 +96,18 @@ export function stage(host: HTMLElement, make: (from?: View) => Play, open: (i: 
       }
     });
 
+  const freeBefore = () => {
+    if (before) free(before);
+    before = undefined;
+  };
+
   const end = () => {
     if (ended) return;
     ended = true;
     cancelAnimationFrame(frame);
     leave();
     document.removeEventListener('visibilitychange', seen);
+    freeBefore();
     free(play.scene);
     renderer.dispose();
     renderer.forceContextLoss();
@@ -126,6 +137,13 @@ export function stage(host: HTMLElement, make: (from?: View) => Play, open: (i: 
     const hit = ray.intersectObjects(play.hits, true)[0];
     if (hit) open(hit.object.userData.i as number);
   });
+  canvas.addEventListener('wheel', (e) => {
+    // Up and down moves the page.
+    if (!play.scroll || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    play.scroll(e.deltaX);
+    wake();
+  });
   // The drawing below shows again.
   canvas.addEventListener('webglcontextlost', end);
   document.addEventListener('visibilitychange', seen);
@@ -135,11 +153,12 @@ export function stage(host: HTMLElement, make: (from?: View) => Play, open: (i: 
   read();
   return {
     /** Another scene in place of this one, seen from the same side. It doesn't wake what rests. */
-    next(make: (from?: View) => Play) {
+    next(make: (from?: V) => Play<V>) {
       if (ended) return;
       const { scene, view } = play;
+      freeBefore();
+      before = scene;
       play = make(view);
-      free(scene);
       fit();
       draw();
       read();

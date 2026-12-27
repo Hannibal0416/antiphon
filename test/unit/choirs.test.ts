@@ -1,18 +1,19 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { test } from 'node:test';
 import type { DeskChat } from '@antiphon/shared/desk/messages';
 import { attributesOf, COLORS } from '@antiphon/shared/desk/style';
-import { walked } from '@antiphon/ui/choirs/band';
+import { walked } from '@antiphon/ui/choirs/trip';
 import { lines, widthOf } from '@antiphon/ui/choirs/cast';
 import { onStage } from '@antiphon/ui/choirs/home';
-import { choirs, colorsOf } from '@antiphon/ui/hub/looks/map3d/choirs';
+import { choirs } from '@antiphon/ui/hub/looks/map3d/choirs';
+import { colorsOf } from '@antiphon/ui/hub/looks/map3d/people';
 import { type Play, stage, type View } from '@antiphon/ui/hub/looks/map3d/stage';
-import { JSDOM, VirtualConsole } from 'jsdom';
-import type { Mesh, Object3D } from 'three';
+import type { Mesh } from 'three';
 import { openDesk, projectOf, STYLE } from '../helpers/desk';
-import { openHub } from '../helpers/hub';
+import { HOME_CHATS, openHome } from '../helpers/home';
+import { openStage, shapesOf } from '../helpers/stage';
 
 // The style "Two choirs": its colors, the singers above a chat, and the look of Home.
 
@@ -179,36 +180,6 @@ test('desk: a style is chosen from the menu of the layouts, and a pair by what i
   assert.deepEqual(d.errors, []);
 });
 
-const HOME_CHATS = [
-  { id: 1, title: 'Fix the total', agent: 'claude', state: '', singer: 0 },
-  { id: 4, title: '', agent: 'codex', state: 'you', singer: 2 },
-];
-
-/** Home in the look "Two choirs", with these chats. */
-async function openHome(t: TestContext, chats: object[], look = 'choirs') {
-  const empty = { workflows: [], agents: [], projectDir: '', userDir: '' };
-  const now = { chats, look };
-  const p = await openHub('home', {
-    'preferences.read': () => ({ look: now.look }) as any,
-    'inbox.list': () => ({ connectors: [], events: [], workflows: [], assistants: [], repo: '' }) as any,
-    'runs.list': () => [],
-    'workflows.list': () => empty as any,
-    'agents.list': () => empty as any,
-    'assistants.list': () => [],
-    'accounts.signedIn': () => ['claude'] as any,
-    'chats.list': () => now.chats as any,
-    'chats.show': () => {},
-  });
-  t.after(() => p.close());
-  await p.settle(30);
-  const changed = async (topic: 'chats' | 'preferences', next: Partial<typeof now>) => {
-    Object.assign(now, next);
-    p.post({ type: 'changed', topic });
-    await p.settle(20);
-  };
-  return { p, changed, singers: () => p.all('.choirs .c-singer').map((e) => e.getAttribute('aria-label')) };
-}
-
 test('Home: the open chats sing, a press opens one, and only they are loaded again when one works', async (t) => {
   const { p, changed, singers } = await openHome(t, HOME_CHATS);
   assert.deepEqual(singers(), ['Fix the total', 'New chat, waits for you']);
@@ -315,75 +286,9 @@ test('Home in 3D: one scene that follows the chats, the colors, the setting, the
   assert.deepEqual([await wear(power(false)), await wear(() => (dataset.colors = 'sky')), p.errors], [[], [], []]);
 });
 
-/** How many shapes a scene is made of. */
-function count({ scene }: Play): number {
-  let n = 0;
-  scene.traverse((part) => void ((part as Mesh).geometry && n++));
-  return n;
-}
-
 test('Home in 3D: it rests after a while, and a change is drawn from the side that the user turned it to, without waking it', async (t) => {
-  const { window } = new JSDOM('<div id="host"></div>', { virtualConsole: new VirtualConsole(), pretendToBeVisual: true });
-  const { document } = window;
-  const host = document.getElementById('host');
-  Object.defineProperties(host, { clientWidth: { value: 600 }, clientHeight: { value: 700 } });
-  const whenRead: (() => void)[] = [];
-  let now = 0;
-  let next: ((now: number) => void) | undefined;
-  let sized!: () => void;
-  let seen!: (all: object[]) => void;
-  const fake: Record<string, unknown> = {
-    window: { matchMedia: () => ({ matches: false }) },
-    document: Object.assign(document, {
-      fonts: {
-        status: 'loaded',
-        get ready() {
-          return new Promise<void>((r) => whenRead.push(r));
-        },
-      },
-    }),
-    getComputedStyle: () => ({ getPropertyValue: () => '#336699' }),
-    devicePixelRatio: 2,
-    requestAnimationFrame: (f: typeof next) => ((next = f), 1),
-    cancelAnimationFrame: () => (next = undefined),
-    ResizeObserver: class {
-      constructor(f: () => void) {
-        sized = f;
-      }
-      observe() {}
-      disconnect() {}
-    },
-    IntersectionObserver: class {
-      constructor(f: typeof seen) {
-        seen = f;
-      }
-      observe() {}
-      disconnect() {}
-    },
-  };
-  for (const [name, value] of Object.entries(fake)) {
-    const before = Object.getOwnPropertyDescriptor(globalThis, name);
-    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
-    t.after(() => (before ? Object.defineProperty(globalThis, name, before) : delete (globalThis as any)[name]));
-  }
-  t.mock.method(performance, 'now', () => now);
-  const did: string[] = [];
-  let seenFrom = 0;
-  const canvas = Object.assign(document.createElement('canvas'), { setPointerCapture() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 600, height: 700 }) as DOMRect });
-  const renderer = {
-    domElement: canvas,
-    setPixelRatio() {},
-    setSize() {},
-    render(scene: Object3D, camera: Object3D) {
-      // As the real one does.
-      scene.updateMatrixWorld();
-      camera.updateMatrixWorld();
-      did.push('picture');
-      seenFrom = camera.position.x;
-    },
-    dispose: () => did.push('gone'),
-    forceContextLoss() {},
-  };
+  const w = openStage(t);
+  const { window, document, host, canvas, renderer, pictures } = w;
   const opened: number[] = [];
   const plays: Play[] = [];
   let freed = 0;
@@ -399,45 +304,35 @@ test('Home in 3D: it rests after a while, and a change is drawn from the side th
     plays.push(play);
     return play;
   };
-  const scene = stage(host, of('live'), (i) => opened.push(i), renderer as never);
-  sized();
-  /** Lets the time go on, and says how many pictures were drawn. */
-  const pictures = (ms: number) => {
-    did.length = 0;
-    for (const end = now + ms; now < end; now += 16) {
-      const f = next;
-      next = undefined;
-      f?.(now);
-    }
-    return did.length;
-  };
+  const scene = stage(host, of('live'), (i) => opened.push(i), renderer);
+  w.sized();
   assert.ok(pictures(2000) > 30, 'it moves while somebody sings');
   pictures(8000);
   assert.equal(pictures(5000), 0, 'and rests after nine seconds');
-  const straight = seenFrom;
+  const straight = w.seenFrom;
   const point = (type: string, x: number) => canvas.dispatchEvent(Object.assign(new window.Event(type), { clientX: x, clientY: 0, pointerId: 1 }));
   point('pointerdown', 0);
   point('pointermove', -100);
   point('pointerup', -100);
   assert.ok(pictures(2000) > 30, 'the user wakes it');
-  const turned = seenFrom;
+  const turned = w.seenFrom;
   assert.ok(turned > straight + 2);
   // A chat changes while the user holds it turned.
   point('pointerdown', 0);
   point('pointermove', 60);
   pictures(1000);
-  const held = seenFrom;
+  const held = w.seenFrom;
   scene.next(of('live'));
   pictures(100);
-  assert.ok(Math.abs(seenFrom - held) < 0.1 && Math.abs(held - turned) > 1, `${seenFrom} ${held} ${turned}`);
+  assert.ok(Math.abs(w.seenFrom - held) < 0.1 && Math.abs(held - turned) > 1, `${w.seenFrom} ${held} ${turned}`);
   point('pointerup', 60);
   pictures(12_000);
-  assert.equal(freed, count(plays[0]), 'the first scene leaves nothing behind');
+  assert.equal(freed, shapesOf(plays[0].scene), 'the first scene leaves nothing behind');
   scene.next(of(''));
   assert.equal(pictures(2000), 1);
-  assert.ok(Math.abs(seenFrom - held) < 0.1, `${seenFrom} ${held}`);
+  assert.ok(Math.abs(w.seenFrom - held) < 0.1, `${w.seenFrom} ${held}`);
   assert.ok(Math.abs(plays.at(-1)!.camera.aspect - 6 / 7) < 0.001);
-  whenRead.at(-1)!();
+  w.whenRead.at(-1)!();
   await Promise.resolve();
   assert.equal(pictures(2000), 1, 'its words, when their font is there');
 
@@ -457,9 +352,9 @@ test('Home in 3D: it rests after a while, and a change is drawn from the side th
   const goes = [
     // Its size is the same as before, so only this says so.
     () => {
-      seen([{ isIntersecting: false }]);
+      w.seen([{ isIntersecting: false }]);
       assert.equal(pictures(1000), 0);
-      seen([{ isIntersecting: true }]);
+      w.seen([{ isIntersecting: true }]);
     },
     () => document.dispatchEvent(new window.Event('visibilitychange')),
   ];

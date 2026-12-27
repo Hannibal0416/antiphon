@@ -1,6 +1,7 @@
 import { $, button, make, post } from './dom';
 import { ui } from './state';
 import { render } from './markdown';
+import { headOf } from './road/people';
 import { watchRoom } from './room';
 
 const log = $('log');
@@ -73,10 +74,23 @@ export function userMessage(text: string, id: string): HTMLElement {
   return el;
 }
 
+/** The face of the singer that stands for this chat, drawn once. */
+let head: { who: string; svg: SVGElement } | undefined;
+
 export function assistantMessage(text: string): HTMLElement {
   const body = make('span', 'body md');
   body.innerHTML = render(text);
-  return message('assistant', ui.meta.agent.name, body);
+  const el = message('assistant', ui.meta.agent.name, body);
+  // In the desktop app, the singer that stands for this chat. Only "Choir walk" shows it.
+  const { singer } = document.documentElement.dataset;
+  if (singer) {
+    const face = make('span', 'road face');
+    face.setAttribute('aria-hidden', 'true');
+    if (head?.who !== singer) head = { who: singer, svg: headOf(Number(singer)) };
+    face.append(head.svg.cloneNode(true));
+    el.prepend(face);
+  }
+  return el;
 }
 
 /** The name isn't shown, but screen readers say it. */
