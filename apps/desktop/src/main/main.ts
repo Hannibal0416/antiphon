@@ -5,6 +5,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import type { DeskCommand, DeskEvent, EngineEvent } from '@antiphon/shared/desk/messages';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, protocol, safeStorage, session, shell, utilityProcess } from 'electron';
+import { sharedDir } from '@antiphon/core/live/files';
+import { appOf, LiveRegistry } from '@antiphon/core/live/registry';
 import { checkKept, Desk, type EngineProgram } from './desk';
 import { isObject, JsonFile, shownAsPage } from './files';
 import { menuBar } from './menu';
@@ -29,6 +31,9 @@ let desk: Desk | undefined;
 let settings: Settings;
 /** Folders that were dropped on the Dock before the app was ready. */
 const early: string[] = [];
+
+/** How often it looks which projects other apps have open. */
+const LOOK_AROUND_MS = 3000;
 
 const data = (name: string) => path.join(app.getPath('userData'), name);
 const send = (event: DeskEvent) => window?.webContents.send('desk', event);
@@ -256,6 +261,17 @@ function main(): void {
     // A shell can take seconds to start, and the window needn't wait for it.
     env = await shellEnv();
     it.begin();
+    // The windows of VS Code say in a file what they have open.
+    const windows = new LiveRegistry(sharedDir('live'), { id: '', app: 'Antiphon' }, () => { throw new Error('this one has none'); }); // prettier-ignore
+    const lookAround = () =>
+      it.setNearby(
+        windows
+          .list()
+          .filter((w) => w.folder && w.app !== 'Antiphon')
+          .map((w) => ({ folder: w.folder, app: appOf(w) })),
+      );
+    lookAround();
+    setInterval(lookAround, LOOK_AROUND_MS);
   });
 }
 

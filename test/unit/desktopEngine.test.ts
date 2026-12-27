@@ -13,6 +13,7 @@ import { Review } from '../../apps/desktop/src/engine/review';
 import { runInTerminal, typeInTerminal } from '../../apps/desktop/src/engine/terminal';
 import { fits, watchFolder } from '../../apps/desktop/src/engine/watch';
 import { otherApp } from '../helpers/app';
+import { otherWindow } from '../helpers/otherWindow';
 import { steps, until } from '../helpers/window';
 
 // The engine of a project in the desktop app: a whole window without a page, that only says and hears messages.
@@ -200,12 +201,12 @@ test('engine: the chats from before the restart are back, with their titles, and
   await until(() => e.text(id).includes('load'), 'the conversation is loaded');
   // Each has the singer from before. The chat that is always there isn't on Home.
   e.say('hub', { type: 'ready' });
-  const singers = (all: { title: string; singer: number }[]) => all.map((c) => `${c.title.startsWith('[') ? 'cart' : c.title} ${c.singer}`).sort();
+  const singers = (all: { title: string; singer: number }[]) => all.map((c) => `${c.title} ${c.singer}`).sort();
   assert.deepEqual(
     [singers(e.chats()), singers(await e.home())],
     [
-      ['cart 5', 'x 4'],
-      ['cart 5', 'x 4'],
+      ['Fix the cart 5', 'x 4'],
+      ['Fix the cart 5', 'x 4'],
     ],
   );
   assert.deepEqual(
@@ -469,4 +470,35 @@ test('terminal: a program runs in the project with its own environment, and its 
   await assert.rejects(runInTerminal('x', program, { folder: dir, open: async () => Promise.reject(new Error('no terminal')) }), /no terminal/);
   await typeInTerminal('brew install sox', { folder: dir, open: async (file) => void (script = fs.readFileSync(file, 'utf8')) });
   assert.match(script, /\nbrew install sox\nexec "\$SHELL" -l\n/);
+});
+
+test('engine: a chat of VS Code is offered, shown here too, and comes back after a restart', async (t) => {
+  const e = start(t);
+  const there = otherWindow(t, process.env.HOME!, e.project);
+  await there.ready();
+  there.say({ type: 'send', text: steps({ say: 'From VS Code' }) });
+  const others = () => e.of('others').at(-1)?.others ?? [];
+  await until(() => others().length && there.of('assistantEnd').length && there.of('keep').at(-1)?.chat.session, 'it is offered', 12_000);
+  const [{ window, chat, app, agent }] = others();
+  const { session } = there.of('keep').at(-1)!.chat;
+  assert.deepEqual([app, agent], ['VS Code', 'copilot']);
+  e.send({ type: 'follow', window, chat });
+  await until(() => e.chats()[0]?.runsIn === 'VS Code', 'it is in the list');
+  const { id } = e.chats()[0];
+  assert.equal(e.of('show').at(-1)?.page, id);
+  e.say(id, { type: 'ready' });
+  await until(() => e.text(id).includes('From VS Code'), 'what was said');
+  await until(() => !others().length, 'it is not offered any more');
+  assert.equal(e.of('chats').at(-1)?.kept[0].session, session, 'it is opened again after a restart');
+  // A question of it is one of this app too.
+  there.say({ type: 'send', text: steps({ tool: question }) });
+  await until(() => e.chats()[0].state === 'you', 'it waits');
+  const { ask } = e.page(id).filter((x) => x.type === 'ask' && x.ask).at(-1); // prettier-ignore
+  e.say(id, { type: 'answerPermission', id: ask.id, answer: 'yes' });
+  await until(() => there.of('assistantText').some((x) => x.text.includes('allow_once')), 'the answer arrived there');
+  // The desk still has one that was just closed.
+  e.send({ type: 'follow', window: 'gone', chat: 'c' });
+  await until(() => e.of('question').some((q) => /just closed/.test((q.question as { text: string }).text)), 'it says so');
+  await there.leave();
+  await until(() => e.chats()[0].runsIn === undefined, 'it runs here now');
 });

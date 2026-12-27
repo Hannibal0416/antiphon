@@ -27,6 +27,7 @@ test('an agent that is still starting ends with its chat', async () => {
     Object.assign(new EventEmitter(), {
       start: () => (started++, new Promise<void>((r) => (ready = r))),
       close: () => closed++,
+      closeAndWait: async () => void closed++,
     });
   const c = new Conversation('/tmp', async () => undefined, { ...agents, claude: Object.assign(Object.create(agents.claude), { session }) });
   const sending = c.sendText('hello');
@@ -35,4 +36,28 @@ test('an agent that is still starting ends with its chat', async () => {
   ready();
   await sending;
   assert.deepEqual([started, closed], [1, 1]);
+});
+
+test('after /clear the agent is in another conversation, and the old one is free', async () => {
+  const session = Object.assign(new EventEmitter(), {
+    sessionId: 'old',
+    used: true,
+    start: async () => {},
+    send() {},
+    closeAndWait: async () => {},
+    contextUsage: async () => undefined,
+    supportedModels: async () => [],
+  });
+  const c = new Conversation('/tmp', async () => undefined, { ...agents, claude: Object.assign(Object.create(agents.claude), { session: () => session }) });
+  const log: string[] = [];
+  c.keeper = { take: async (s) => void log.push(`take ${s}`), free: (s) => void log.push(`free ${s}`), isUsed: () => false };
+  await c.attachSession('old', '/tmp');
+  await c.sendText('hello');
+  session.sessionId = 'new';
+  session.emit('named');
+  await tick();
+  assert.deepEqual([...new Set(log)], ['take old', 'take new', 'free old']);
+  c.dispose();
+  await c.stopped;
+  assert.equal(log.at(-1), 'free new');
 });

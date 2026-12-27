@@ -205,6 +205,8 @@ export interface ListedRun extends Run {
   talk?: Talk;
   /** It works or waits now: in this window, or in another one. */
   live?: 'here' | 'elsewhere';
+  /** The other app that has it, such as "VS Code". Each app keeps its own runs, so little is known of this one. */
+  app?: string;
   /** It belongs to the folder that is open. */
   thisProject: boolean;
   /** The agent map of a chat has it. */

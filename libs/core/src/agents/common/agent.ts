@@ -115,6 +115,8 @@ export type QuestionAsker = (questions: Question[], signal: AbortSignal) => Prom
 export interface SessionEvents {
   /** Reply text of the main agent; `speak` is false for output of slash commands. */
   text: [delta: string, speak: boolean];
+  /** Its conversation has an id now, or another one. */
+  named: [];
   /** The model that is actually running. */
   model: [id: string];
   /** The agent changed the permission mode itself. */

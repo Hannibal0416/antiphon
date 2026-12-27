@@ -97,7 +97,7 @@ export class Runs {
           key: r.id,
           name: r.title,
           badge: this.badge(r),
-          about: [r.workflow, this.everywhere && !r.thisProject ? r.folder.split('/').at(-1)! : '', whenText(r)].filter(Boolean).join(' · '),
+          about: [r.workflow, r.app && `in ${r.app}`, this.everywhere && !r.thisProject ? r.folder.split('/').at(-1)! : '', whenText(r)].filter(Boolean).join(' · '),
         })),
       },
     ]);
@@ -127,7 +127,9 @@ export class Runs {
 
   private details(r: ListedRun): HTMLElement[] {
     const el = make('div', 'runDetails');
-    const about = [r.workflow, r.background && 'in the background', r.auto && 'started by a connector', r.model && `with ${r.model}`, stepText(r), whenText(r)].filter(Boolean).join(' · ');
+    const about = [r.workflow, r.app && `in ${r.app}`, r.background && 'in the background', r.auto && 'started by a connector', r.model && `with ${r.model}`, stepText(r), whenText(r)]
+      .filter(Boolean)
+      .join(' · ');
     const top = head(r.title, about, [this.badge(r)]);
     el.append(this.actions(r));
     // What needs the user is above the parts, so that none of them hides it.
@@ -373,7 +375,7 @@ export class Runs {
   private actions(r: ListedRun): HTMLElement {
     const bar = make('div', 'toolbar');
     if (r.live === 'elsewhere') {
-      bar.append(make('span', 'dim', 'It runs in another window.'));
+      bar.append(make('span', 'dim', `It runs in ${r.app ?? 'another window'}. ${r.state === 'waiting' ? 'Answer it there.' : 'Go there to change it.'}`));
       return bar;
     }
     const add = (label: string, cls: string, run: () => void) => bar.append(this.button(label, cls, `${label}.${r.id}`, run));

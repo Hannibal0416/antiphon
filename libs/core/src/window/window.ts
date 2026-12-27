@@ -2,8 +2,7 @@ import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { addFiles, removeImages } from '../commands/addFiles';
-import { chooseModel } from '../commands/modelPicker';
+import { removeImages } from '../commands/addFiles';
 import { chooseVoice } from '../commands/voicePicker';
 import { readBackground, readConfig, voiceConfigDir, agentIsChosen, setUsualAgent } from '../config';
 import { loadKey } from '../agents/claude/apiKey';
@@ -19,7 +18,7 @@ import type { ChatAssistants } from '../assistants/inChat';
 import { statusOf } from '@antiphon/shared/runs/status';
 import { AssistantStore } from '../assistants/store';
 import type { HubContext } from '../hub/context';
-import { appName, host } from '../host';
+import { appName, host, pickOne } from '../host';
 import { HubPage } from '../hub/hubPage';
 import { runGh, runGit } from '../board/gh';
 import { repoOf } from '../board/github';
@@ -61,9 +60,12 @@ import { errMessage, tilde, workspaceDir } from '../util';
 import type { Memory, WindowApp } from './app';
 import { makeProject, PROJECTS_FOLDER, projectsFolder } from '../projects';
 import { sharedDir } from '../live/files';
+import type { ElsewhereChat } from '../together/following';
+import { Keeper } from '../together/keeper';
+import { Together } from '../together/together';
 import { Here } from '../live/here';
 import { BotOwners } from '../live/lease';
-import type { LiveRun } from '../live/registry';
+import { BEAT_MS, type LiveRun } from '../live/registry';
 import type { DeskChat } from '../remote/desk';
 import { windowPicture } from '../screen/windowPicture';
 import { chooseRemoteChat } from '../remote/choose';
@@ -89,6 +91,8 @@ const STATUS: Record<VoiceState, { icon: string; text: string }> = {
 /** What the app can do with a window of Antiphon. */
 export interface AntiphonWindow {
   readonly chats: Chats;
+  /** Shows a chat of another window here too. */
+  follow(there: ElsewhereChat): Promise<void>;
   readonly hub: HubPage;
   /** What the user can do, by the names that VS Code has for them after "antiphon.". */
   readonly commands: Record<string, (...args: unknown[]) => unknown>;
@@ -99,6 +103,13 @@ export interface AntiphonWindow {
   /** Tells the chat apps that the runs here are suspended, and then stops the chats. It takes a few seconds at most. */
   leave(): Promise<void>;
 }
+
+/** Many changes of a chat are told to other windows once. */
+const BEAT_SOON_MS = 300;
+/** So long a window waits for its agents while it closes. */
+const STOP_MS = 3000;
+/** How often it looks for chats of other windows, where the app lists them. */
+const LOOK_AROUND_MS = 1500;
 
 /** Starts one window: its chats, runs, inbox, schedules and remote chat, for the project that is open. No page has to be open. */
 export function openWindow(app: WindowApp): AntiphonWindow {
@@ -181,6 +192,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
         renderStatus();
         // A moment later, when its page knows it too.
         setImmediate(tellChats);
+        beatSoon();
       },
       sharing: (chat, label) => {
         if (label) {
@@ -203,11 +215,77 @@ export function openWindow(app: WindowApp): AntiphonWindow {
       },
       openHub,
       openSettings: () => app.openSettings(),
+      elsewhere: (session) => together.elsewhere(session),
       openInClaudeCode: app.openInClaudeCode && ((session) => app.openInClaudeCode!(session)),
     },
     app.pages,
     { recall: () => memory.project.recall('team'), remember: (file) => memory.project.remember('team', file) },
   );
+  /** This window, among all windows of all apps on the Mac. */
+  const windowId = `${process.pid}-${randomUUID().slice(0, 8)}`;
+  const together = new Together({
+    window: windowId,
+    folder: host().folder() ?? '',
+    registry: () => here?.registry,
+    letWatch: (which, line, by) => {
+      const chat = 'id' in which ? all.all.find((c) => !c.follows && here?.desk.idOf(c) === which.id) : all.withSession(which.session);
+      if (chat) return chat.letWatch(line, by);
+      const isWork = 'session' in which && keeper.isUsed(which.session) && !leaving;
+      return isWork ? { why: 'a workflow works on it there. See it on the Runs page' } : { why: 'it was just closed', soon: true };
+    },
+    shown: () => all.all.flatMap((c) => (c.follows ? [{ ...c.follows, session: c.session }] : [])),
+    problem: (text) => log.appendLine(text),
+  });
+  const keeper = new Keeper(together);
+  let leaving = false;
+  /** The other windows hear at once when a chat works or waits, but not of each of many changes. */
+  let beating: NodeJS.Timeout | undefined;
+  function beatSoon(): void {
+    beating ??= setTimeout(() => {
+      beating = undefined;
+      here?.registry.beat();
+    }, BEAT_SOON_MS);
+    beating.unref?.();
+  }
+  let toldOthers = '';
+  const tellOthers = () => {
+    const others = together.others();
+    const now = JSON.stringify(others);
+    if (now !== toldOthers) app.others?.show(others);
+    toldOthers = now;
+  };
+  let toldRuns = '[]';
+  const checking = setInterval(() => {
+    keeper.check();
+    const runs = JSON.stringify(together.runs());
+    if (runs !== toldRuns) hub.changed('runs');
+    toldRuns = runs;
+  }, BEAT_MS);
+  checking.unref?.();
+  const lookingAround = app.others && setInterval(tellOthers, app.others.every ?? LOOK_AROUND_MS);
+  /** Shows a chat of another window here too. */
+  async function follow(there: ElsewhereChat): Promise<void> {
+    const chat = await all.follow(there);
+    chat.page.show();
+    tellOthers();
+  }
+  /** The user picks one of the chats that other windows have open. */
+  async function pickOther(): Promise<void> {
+    const others = together.others();
+    if (!others.length) return void host().tell('info', 'No other window has a chat of this project open. Chats show up here once something was said in them.');
+    const picked = await pickOne(
+      others.map((c) => ({
+        icon: 'link',
+        label: c.title,
+        description: `${agentsName(c.agent)} in ${c.app}${c.state === 'you' ? ' · waits for you' : c.state === 'live' ? ' · works' : ''}`,
+        detail: c.door ? undefined : `$(warning) Update Antiphon in ${c.app} to open it here too.`,
+        chat: c,
+      })),
+      { title: 'Antiphon: chats of other windows', placeHolder: 'It stays open there, and you can use it in both' },
+    );
+    if (picked) await follow(picked.chat).catch((err: unknown) => void host().tell('error', `The chat could not be opened: ${errMessage(err)}`));
+  }
+  const agentsName = (id: string) => (Object.hasOwn(agents, id) ? agents[id as AgentId].name : 'An agent');
   function openHub(tab: TabId): void {
     hub.go(tab);
     app.showHub(hub, tab);
@@ -252,7 +330,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
       if (!background) throw new Error('open a folder first');
       return background.start(workflow, request, where, auto);
     }
-    const { page, conversation: c } = all.current;
+    const { page, conversation: c } = all.mine;
     if (c.waitingForAnswer) throw new Error(`${c.agent.name} is waiting for your answer in the chat. Answer that first`);
     if (c.busy || c.run?.state === 'working') throw new Error(`${c.agent.name} is working on something else in the chat. Stop that first, or wait until it has finished`);
     page.show();
@@ -263,8 +341,6 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   const voices = clips(readConfig);
   const slack = new SlackSignIn(host().secrets, logOf('slack'), { get: reachFetch(MESSENGERS.slack, isSlackPost, logOf('slack')), clips: voices });
   const discord = new DiscordSignIn(host().secrets, logOf('discord'), { get: reachFetch(MESSENGERS.discord, isDiscordPost, logOf('discord')), clips: voices });
-  /** This window, among all windows of all apps on the Mac. */
-  const windowId = `${process.pid}-${randomUUID().slice(0, 8)}`;
   // Telegram answers one reader per bot, so one window on the Mac reads it for all of them, by a lease in ~/.antiphon.
   const botOwners = new BotOwners(sharedDir('telegram'), windowId, {
     changed: (bot, owner) => logOf('telegram')(`${owner ? 'this window reads' : 'another window reads'} bot ${bot} for the windows on this Mac`),
@@ -445,7 +521,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     cwd: workspaceDir,
     configDir: () => voiceConfigDir(readConfig().configDir),
     send: async (text, note) => {
-      const { page, conversation: c } = all.current;
+      const { page, conversation: c } = all.mine;
       page.show();
       if (c.waitingForAnswer) throw new Error(`${c.agent.name} is waiting for your answer in the chat. Answer that first`);
       await c.sendText(text, note);
@@ -476,6 +552,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
       copies,
       background: () => background,
       start: startWork,
+      elsewhere: () => together.runs(),
       inChat: (id) => !!all.withRun(id),
       end: async (id, how) => all.withRun(id)?.opened?.endRun(how),
       open: async (run) => void (await openRun(run)),
@@ -709,13 +786,14 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   here = new Here({
     id: windowId,
     app: app.name,
+    door: together.doorAt,
     folder: openFolder ?? '',
     owners: botOwners,
-    chats: () => all.all.map(deskChatOf),
+    chats: () => all.all.filter((c) => !c.follows).map(deskChatOf),
     newChat: () => deskChatOf(all.newTab()),
     reopen: async ({ agent, session, cwd, title }) => {
       const open = all.withSession(session);
-      if (open) return deskChatOf(open);
+      if (open && !open.follows) return deskChatOf(open);
       if (!Object.hasOwn(agents, agent)) throw new Error('its agent is not known here');
       const tab = all.newTab();
       try {
@@ -768,7 +846,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     problem: logOf('remote'),
   });
   here.start();
-  ending.push({ dispose: () => here?.dispose() });
+  ending.push({ dispose: () => (clearInterval(lookingAround), clearInterval(checking), clearTimeout(beating)) }, together, { dispose: () => here?.dispose() });
 
   share?.refresh();
   ending.push(all, runs.watch(runsChanged), { dispose: () => (clearInterval(ticking), clearTimeout(firstTick)) }, { dispose: () => background?.dispose() }, askOutside);
@@ -814,7 +892,9 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     return { type: 'background', runs: b.shown().map((r) => ({ ...r, agent: agents[r.agent].name })) };
   }
 
-  function renderPage({ page, opened: c }: Chat): void {
+  function renderPage({ page, opened: c, follows }: Chat): void {
+    // The window that runs it says so.
+    if (follows) return;
     page.post({ type: 'state', state: c?.state ?? 'off', muted: c?.isMuted ?? false, active: c?.isActive ?? false, replyMode: c?.mode ?? readConfig().replyMode });
   }
 
@@ -853,13 +933,14 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     // Without an open folder there is no project, so no board either.
     c.boardFolder = () => host().folder();
     askOutside.follow(c);
+    c.keeper = keeper;
     return c;
   }
 
   /** The buttons above a diff. */
   function answerEdit(answer: 'yes' | 'no'): void {
     const id = review.activeId();
-    if (id !== undefined) for (const chat of all.all) chat.opened?.answerPermission(id, answer);
+    if (id !== undefined) for (const chat of all.all) chat.answerEdit(id, answer);
   }
 
   const commands: AntiphonWindow['commands'] = {
@@ -883,12 +964,12 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     },
     stopSharing: () => sharer?.opened?.stopSharing(),
     addFiles: async () => {
-      const { page, conversation } = all.current;
-      page.show();
-      await addFiles(conversation, 'project');
+      all.current.page.show();
+      await all.current.addFiles('project');
     },
     start: () => all.current.start(),
     useSession: () => all.current.useSession(),
+    otherChats: () => pickOther(),
     openInClaudeCode: () => all.current.openInClaudeCode(),
     stop: () => all.talking?.opened?.stop(),
     toggleMute: () => all.talking?.opened?.pressMic(),
@@ -908,9 +989,9 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     board: () => openHub('board'),
     accounts: () => openHub('accounts'),
     showPanel: (which?: unknown) => (which === 'last' ? (all.talking ?? all.current) : all.side).page.show(),
-    newSession: () => all.current.conversation.newSession(),
+    newSession: () => all.current.newSession(),
     chooseVoice: () => chooseVoice(() => all.all.forEach((chat) => chat.opened?.reloadVoice())),
-    chooseModel: () => chooseModel(all.current.conversation),
+    chooseModel: () => all.current.chooseModel(),
     remoteChat: () => here && chooseRemoteChat(here.remote, messengers),
     mainChat: async () => {
       if (!openFolder) return void host().tell('info', 'Open a folder first: the main chat app belongs to a project.');
@@ -927,7 +1008,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     if (!changed('antiphon.configDir') && !followsPanel) return;
     const dir = voiceConfigDir(readConfig().configDir);
     for (const chat of all.all) {
-      if (chat.agent.id !== 'claude') continue;
+      if (chat.follows || chat.agent.id !== 'claude') continue;
       chat.opened?.accountChanged('claude');
       chat.page.post({ type: 'info', text: `Now using the Claude account in ${tilde(dir)}. Click the microphone to talk.` });
     }
@@ -948,6 +1029,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   };
   /** The runs are read before the chats stop them. */
   const leave = async () => {
+    leaving = true;
     const notifier = closing;
     closing = undefined;
     here?.leave();
@@ -958,8 +1040,11 @@ export function openWindow(app: WindowApp): AntiphonWindow {
         removeImages();
       }
     });
+    background?.dispose();
+    // Another window can go on with a conversation once its agent has stopped here.
+    await keeper.allFree(STOP_MS);
   };
-  return { chats: all, hub, commands, settingsChanged, dispose, leave };
+  return { chats: all, follow, hub, commands, settingsChanged, dispose, leave };
 }
 
 const MENU_FOLDED = 'hub.menuFolded';

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { DeskChat, DeskState, Question } from '@antiphon/shared/desk/messages';
+import type { DeskChat, DeskState, Question, DeskOther } from '@antiphon/shared/desk/messages';
 import { EMPTY } from '@antiphon/ui/desk/state';
 import { onWall } from '@antiphon/ui/desk/wall';
 import { openDesk, projectOf } from '../helpers/desk';
@@ -798,4 +798,53 @@ test('wall: a tile stays where it is, and only what waits or is in front takes t
   assert.equal(ids(onWall(s(['', 'you', 'you', 'you', 'you']), all)), '1234', 'nothing that waits is taken away for another');
   assert.equal(ids(onWall(s(['you', 'you', 'you', 'you', ''], 'c5'), all)), '5234', 'but the user is where they go');
   assert.equal(ids(onWall(s(['', '']), all)), '12');
+});
+
+test('desk: chats and projects of VS Code are in the list, and a chat that runs there can be closed here at any time', () => {
+  const d = openDesk();
+  const other = (id: string, more: object = {}): DeskOther => ({ window: 'w1', chat: id, title: `Other ${id}`, agent: 'codex', state: '', app: 'VS Code', ...more });
+  const shop = projectOf('shop', { chats: [{ ...chat('c1', 'live'), runsIn: 'VS Code' }], others: [other('o1', { state: 'you' }), other('o2', { isOld: true })] });
+  const nearby = [{ folder: '/work/blog', name: 'blog', path: '~/work/blog', app: 'VS Code' }];
+  for (const layout of ['side', 'tabs'] as const) {
+    d.state({ projects: [shop], front: { project: 'shop', page: 'c1' }, agents: AGENTS, nearby, layout });
+    d.said();
+    if (layout === 'side') {
+      assert.deepEqual(
+        d.all('.row.other').map((r) => [r.querySelector('.rowText').textContent, r.querySelector('.where').textContent, r.querySelector('.dot')?.getAttribute('aria-label') ?? '']),
+        [
+          ['Other o1', 'VS Code', 'Waits for you'],
+          ['Other o2', 'VS Code', ''],
+        ],
+      );
+      assert.match(d.all('.row.other')[1].title, /Update Antiphon there/);
+      d.press('Other o1');
+      assert.equal(d.text('.nearby h2'), 'Open in VS Code');
+      d.press('blog');
+      assert.deepEqual(d.said(), [
+        { type: 'follow', project: 'shop', window: 'w1', chat: 'o1' },
+        { type: 'openProject', folder: '/work/blog' },
+      ]);
+      assert.match(d.$('.chat .close').title, /It goes on in VS Code/);
+    }
+    // In each layout, from the menu for a new job too.
+    d.press(layout === 'side' ? 'New job in shop' : 'New job');
+    d.press('Other o1');
+    // It works, but not here, so closing it stops nothing.
+    d.press('Close Chat c1');
+    assert.deepEqual(d.said(), [
+      { type: 'follow', project: 'shop', window: 'w1', chat: 'o1' },
+      { type: 'closeChat', project: 'shop', page: 'c1' },
+    ]);
+  }
+  // Nothing of it waits in the pill, as VS Code says so itself.
+  assert.match(d.text('.pill'), /Nothing waits/);
+  // Without a project, those of VS Code come first.
+  d.state({ nearby });
+  assert.deepEqual(
+    d.all('.startRight h2').map((h) => h.textContent),
+    ['Open in VS Code'],
+  );
+  d.press('blog');
+  assert.deepEqual(d.said(), [{ type: 'openProject', folder: '/work/blog' }]);
+  assert.deepEqual(d.errors, []);
 });

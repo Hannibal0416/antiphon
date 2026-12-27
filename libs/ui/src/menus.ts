@@ -41,12 +41,13 @@ let selected = 0;
 /** What each menu contains. False: there is nothing to show. */
 const MENUS: Record<MenuName, () => boolean | void> = {
   add() {
-    if (has('editor') && !ui.shareEditor) {
+    // What is open in the editor goes along by itself only where the chat runs.
+    if (has('editor') && (!ui.shareEditor || ui.runsIn)) {
       row({ label: 'Current file or selection', description: 'From the editor you used last' }, () => post({ type: 'addFile', from: 'editor' }));
     }
     row({ label: 'Project files…', description: 'Search this folder' }, () => post({ type: 'addFile', from: 'project' }));
     row({ label: 'From computer…', description: 'Any file, image or PDF' }, () => post({ type: 'addFile', from: 'computer' }));
-    if (!has('editor')) return;
+    if (!has('editor') || ui.runsIn) return;
     heading('Editor');
     row({ label: 'Share open file and selection', description: `Tells ${ui.meta.agent.name} what you are looking at`, checked: ui.shareEditor }, () =>
       post({ type: 'shareEditor', value: !ui.shareEditor }),
@@ -79,7 +80,8 @@ const MENUS: Record<MenuName, () => boolean | void> = {
     row({ label: 'Conversations…', description: agent.id === 'claude' ? 'Switch, rename, archive or delete' : `Switch to an earlier one with ${agent.name}` }, () => post({ type: 'useSession' }));
     row({ label: 'Agent map', description: 'Subagents of all agents you talk to, and what they are doing' }, openMap);
     row({ label: 'Context and plan usage', description: 'How full the conversation is, and your limits' }, openUsage);
-    if (agent.can.claudePanel && has('claudePanel')) row({ label: 'Open in Claude Code', description: 'Pause voice and continue in the Claude Code panel' }, () => post({ type: 'openInClaudeCode' }));
+    if (agent.can.claudePanel && has('claudePanel') && !ui.runsIn)
+      row({ label: 'Open in Claude Code', description: 'Pause voice and continue in the Claude Code panel' }, () => post({ type: 'openInClaudeCode' }));
   },
   who() {
     const { agent } = ui.meta;

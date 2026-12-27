@@ -122,6 +122,7 @@ test('swap: Resume with another agent hands a background run to it, and a run of
     runs: {
       store,
       background: () => ({ has: () => false, shown: () => [], resume: (r: Run) => void resumed.push(r) }),
+      elsewhere: () => [],
       inChat: () => false,
       resume: async (r: Run, m?: string) => void same.push(`${r.id} ${m}`),
       handOver: async (r: Run) => void handed.push(r),
@@ -156,6 +157,7 @@ test('review: a swap that fails changes nothing, and trying again doesn’t add 
           throw new Error('it is still running');
         },
       }),
+      elsewhere: () => [],
       inChat: () => false,
       handOver: async () => {
         throw new Error('the chat is busy');

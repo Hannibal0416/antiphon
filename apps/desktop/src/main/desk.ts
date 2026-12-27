@@ -81,11 +81,11 @@ interface Project {
 const MAX_RECENT = 20;
 const LEAVE_MS = 8000;
 /** Those that an engine answers. */
-const FOR_ENGINE = new Set<string>(['page', 'openTab', 'newChat', 'closeChat', 'savedChats', 'answer', 'at', 'stopWork', 'status', 'review', 'openFile'] satisfies ForEngine['type'][]);
+const FOR_ENGINE = new Set<string>(['page', 'openTab', 'newChat', 'closeChat', 'follow', 'savedChats', 'answer', 'at', 'stopWork', 'status', 'review', 'openFile'] satisfies ForEngine['type'][]);
 /** These need no project, so they also work while the app starts. */
 const ANYTIME = new Set<string>(['ready', 'closeWindow', 'loadSettings', 'setting', 'openLink'] satisfies DeskCommand['type'][]);
 /** What these show is in front, wherever the user pressed for it. */
-const SHOWS = new Set<string>(['openTab', 'newChat', 'savedChats', 'status'] satisfies ForEngine['type'][]);
+const SHOWS = new Set<string>(['openTab', 'newChat', 'follow', 'savedChats', 'status'] satisfies ForEngine['type'][]);
 
 /** The app without its window: which projects are open, what is in front, and who hears what. */
 export class Desk {
@@ -99,6 +99,7 @@ export class Desk {
   private begun = false;
   /** What was asked for before the app was ready. */
   private early: DeskCommand[] = [];
+  private nearby: { folder: string; app: string }[] = [];
   /** Whether there is a window that hears what is said. */
   private listens = false;
   /** Chosen in the menu bar while there was none. */
@@ -186,6 +187,20 @@ export class Desk {
     this.chosen = does;
   }
 
+  /** Which projects windows of other apps have open. */
+  setNearby(windows: { folder: string; app: string }[]): void {
+    const seen = new Set<string>();
+    const nearby = windows.flatMap(({ folder, app }) => {
+      const real = realFolder(folder);
+      if (!real || seen.has(real)) return [];
+      seen.add(real);
+      return [{ folder: real, app }];
+    });
+    if (JSON.stringify(nearby) === JSON.stringify(this.nearby)) return;
+    this.nearby = nearby;
+    this.changed();
+  }
+
   windowClosed(): void {
     this.listens = false;
   }
@@ -232,7 +247,7 @@ export class Desk {
   }
 
   private add(folder: string, chats: KeptChat[]): Project {
-    const project: Project = { id: `p${++this.lastId}`, folder, chats, agents: [], asks: new Map(), shown: { state: 'opening', chats: [], status: [], work: [] } };
+    const project: Project = { id: `p${++this.lastId}`, folder, chats, agents: [], asks: new Map(), shown: { state: 'opening', chats: [], others: [], status: [], work: [] } };
     this.projects.push(project);
     this.start(project);
     return project;
@@ -241,7 +256,7 @@ export class Desk {
   private start(project: Project): void {
     const { folder } = project;
     const { host } = this;
-    project.shown = { state: 'opening', chats: [], status: [], work: [] };
+    project.shown = { state: 'opening', chats: [], others: [], status: [], work: [] };
     const engine = host.start(
       folder,
       (event) => project.engine === engine && this.heard(project, event),
@@ -270,7 +285,7 @@ export class Desk {
     // Nobody hears the answer any more, and the next engine counts its questions from 1 again.
     for (const event of project.asks.values()) if (event.type === 'question') this.host.send({ project: project.id, type: 'questionGone', id: event.id });
     project.asks.clear();
-    project.shown = { state: 'ended', problem: why, chats: [], status: [], work: [] };
+    project.shown = { state: 'ended', problem: why, chats: [], others: [], status: [], work: [] };
     this.changed();
     this.tellWaiting();
   }
@@ -315,7 +330,7 @@ export class Desk {
   get working(): string[] {
     const names = namesOf(this.projects.map((p) => p.folder));
     return this.projects.flatMap((p, i) => [
-      ...p.shown.chats.filter((c) => c.state === 'live' || c.state === 'you').map((c) => `${names[i]}: ${c.title}`),
+      ...p.shown.chats.filter((c) => !c.runsIn && (c.state === 'live' || c.state === 'you')).map((c) => `${names[i]}: ${c.title}`),
       ...p.shown.status.filter((s) => s.name === 'runs').map((s) => `${names[i]}: ${s.text}`),
     ]);
   }
@@ -358,6 +373,9 @@ export class Desk {
         this.tellWaiting(now && this.waitsIn(project, now.title, now.id));
         return;
       }
+      case 'others':
+        shown.others = event.others;
+        return this.changed();
       case 'show':
         // A project in the back, such as one that is told something in a chat app, must not take the user away from where they write.
         if (this.front && this.front.project !== project.id) return void (project.page = event.page);
@@ -464,12 +482,14 @@ export class Desk {
     const trust = this.trust[0];
     const names = namesOf(projects.map((p) => p.folder));
     const open = new Set(projects.map((p) => p.folder));
+    const nearby = this.nearby.filter((n) => !open.has(n.folder));
     const agents = new Map(projects.flatMap((p) => p.agents).map((a) => [a.id, a]));
     host.send({
       type: 'state',
       state: {
         projects: projects.map((p, i) => ({ id: p.id, name: names[i], path: tilde(p.folder), ...p.shown, asks: asksOf(p) })),
         recent: recentOf(host.kept.now.recent.filter((f) => !open.has(f))),
+        nearby: recentOf(nearby.map((n) => n.folder)).map((r, i) => ({ ...r, app: nearby[i].app })),
         layout: host.settings.all.layout as Layout,
         style: host.settings.style,
         ...(front && { front }),

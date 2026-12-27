@@ -18,6 +18,22 @@ export interface DeskChat {
   state: ChatState;
   /** Who stands for it, from 0. */
   singer: number;
+  /** It runs in a window of this other app, and is only shown here too. */
+  runsIn?: string;
+}
+
+/** A chat that a window of another app runs, such as VS Code, and that can be opened here too. */
+export interface DeskOther {
+  /** Both only for as long as that window is open. */
+  window: string;
+  chat: string;
+  title: string;
+  agent: string;
+  state: ChatState;
+  /** Such as "Visual Studio Code". */
+  app: string;
+  /** That window has an Antiphon from before chats could be shared. */
+  isOld?: boolean;
 }
 
 /** A line below the chats of a project, for what works in the background. VS Code has it in its status bar. */
@@ -44,6 +60,7 @@ export interface DeskProject {
   state: 'opening' | 'open' | 'ended';
   problem?: string;
   chats: DeskChat[];
+  others: DeskOther[];
   status: DeskStatus[];
   work: DeskWork[];
   /** How many questions wait that belong to no chat, such as one of a workflow. */
@@ -85,6 +102,8 @@ export type Layout = 'side' | 'tabs' | 'wall' | 'read';
 export interface DeskState {
   projects: DeskProject[];
   recent: RecentProject[];
+  /** Projects that are open in another app, but not here. */
+  nearby: (RecentProject & { app: string })[];
   layout: Layout;
   style: Style;
   front?: Front;
@@ -193,6 +212,8 @@ export type ForEngine =
   | { type: 'openTab'; tab: TabId }
   | { type: 'newChat'; agent?: string }
   | { type: 'closeChat'; page: string }
+  /** Shows one of `DeskProject.others` here too. */
+  | { type: 'follow'; window: string; chat: string }
   /** Without an agent, those of the one the user talks to. */
   | { type: 'savedChats'; agent?: string }
   | { type: 'answer'; id: number; answer?: Answer }
@@ -275,6 +296,7 @@ export type EngineEvent =
   | { type: 'open'; pages: { chat: string; hub: string } }
   /** `kept` = what it takes to open them again after a restart. */
   | { type: 'chats'; chats: DeskChat[]; kept: KeptChat[] }
+  | { type: 'others'; others: DeskOther[] }
   /** It wants this page in front. */
   | { type: 'show'; page: string }
   | { type: 'statuses'; status: DeskStatus[] }

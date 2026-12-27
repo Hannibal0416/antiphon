@@ -1,6 +1,7 @@
 import type { PanelEvent } from '@antiphon/shared/panel/messages';
 import type { VoiceState } from '@antiphon/shared/types';
 import { AUTO } from '@antiphon/shared/workflows/api';
+import { has } from './app';
 import { $, button, form, input, make, post } from './dom';
 import { closeMenu, EFFORTS, inputTyped, menuKey, MODES } from './menus';
 import { busy, ui } from './state';
@@ -168,6 +169,20 @@ export function renderEditor(item: Event<'editor'>['item']): void {
   const el = chip(item.label, `Shared with your next message: ${item.title}`, () => post({ type: 'dismissEditor' }));
   el.classList.add(item.selection ? 'selection' : 'file');
   $('editorChip').replaceChildren(el);
+}
+
+/** One chat in two windows of this Mac. */
+export function renderShared({ runsIn, alsoIn }: Event<'shared'>): void {
+  ui.runsIn = runsIn;
+  // The microphone, the screen and the editor are those of the window that runs it.
+  document.body.classList.toggle('runsElsewhere', !!runsIn);
+  input.placeholder = `${has('voice') && !runsIn ? 'Talk or type' : 'Type'}, / for commands`;
+  const el = $('shared');
+  const text = runsIn ? `Runs in ${runsIn}` : alsoIn.length ? `Also open in ${alsoIn.join(' and ')}` : '';
+  el.hidden = !text;
+  el.textContent = text;
+  el.title = runsIn ? `You can write and answer here too. If you close the chat in ${runsIn}, it goes on here.` : 'You can write and answer in both. If you close it here, it goes on there.';
+  closeMenu();
 }
 
 export function renderSharing(label: string | undefined): void {

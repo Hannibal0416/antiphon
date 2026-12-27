@@ -28,7 +28,7 @@ export function showConversation(c: Conversation, chat: Chat, output: Log, shari
     panel.post({ type: 'changes', count: 0 });
   });
   c.on('sent', (id: string) => panel.post({ type: 'sent', id }));
-  c.on('openSessions', () => chat.attempt("Couldn't open the conversation", chat.useSession()));
+  c.on('openSessions', () => chat.attempt("Couldn't open the conversation", chat.pickHere()));
   c.on('openRewind', () => chat.rewind());
   c.on('forkAll', () => chat.fork());
   c.on('user', (text: string, id: string) => {
@@ -62,7 +62,7 @@ export function showConversation(c: Conversation, chat: Chat, output: Log, shari
     if (ask?.kind === 'question') void askThere(chat); // permissions also have a notification
     panel.post({ type: 'ask', ask });
   });
-  c.on('openMenu', (menu: 'model') => panel.post({ type: 'openMenu', menu }));
+  c.on('openMenu', (menu: 'model') => chat.tellAsker({ type: 'openMenu', menu }));
   c.on('history', (line: HistoryLine) => panel.post({ type: 'history', role: line.role, text: line.text, id: line.id }));
   // Remember choices for next time (also when switched by voice).
   c.on('setting', (key: string, value: string) => {
@@ -79,8 +79,8 @@ export function showConversation(c: Conversation, chat: Chat, output: Log, shari
   });
 }
 
-/** Brings the question up. A tab could cover what the user is typing in, so there they are asked first. */
-async function askThere(chat: Chat): Promise<void> {
+/** Brings a question up. A tab could cover what the user is typing in, so there they are asked first. */
+export async function askThere(chat: Chat): Promise<void> {
   if (chat.title === undefined) return chat.page.show();
   if (chat.page.visible || host().app.showsWaiting) return;
   const open = 'Open';

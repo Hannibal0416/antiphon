@@ -72,9 +72,9 @@ const newProject = () => void newProjectDialog(state, (name, agent) => app.send(
 function closeChat(project: DeskProject, id: string): void {
   const chat = project.chats.find((c) => c.id === id);
   if (!chat) return;
-  // It would stop what the agent does.
-  if (chat.state === 'you') return void toast('info', 'This chat waits for you, so it stays. Answer it first.');
-  if (chat.state === 'live') return void toast('info', 'The agent still works in this chat, so it stays. Stop it first, or wait until it is done.');
+  // It would stop what the agent does, unless that runs in another app.
+  if (chat.state === 'you' && !chat.runsIn) return void toast('info', 'This chat waits for you, so it stays. Answer it first.');
+  if (chat.state === 'live' && !chat.runsIn) return void toast('info', 'The agent still works in this chat, so it stays. Stop it first, or wait until it is done.');
   app.send({ type: 'closeChat', project: project.id, page: id });
 }
 
@@ -94,7 +94,7 @@ function savedChats(project: DeskProject, by: HTMLElement): void {
 }
 
 function closeProject(project: DeskProject): void {
-  const busy = project.chats.find((c) => c.state === 'you' || c.state === 'live');
+  const busy = project.chats.find((c) => !c.runsIn && (c.state === 'you' || c.state === 'live'));
   if (busy) return void toast('info', `“${busy.title}” ${busy.state === 'you' ? 'waits for you' : 'is still at work'}, so the project stays open.`);
   const close = () => app.send({ type: 'closeProject', project: project.id });
   const runs = project.status.find((s) => s.name === 'runs');

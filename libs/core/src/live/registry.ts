@@ -91,11 +91,13 @@ export interface LiveWindow {
   remote?: number;
   /** It can make and open a project for /newcode. One that was not reloaded after the update that brought this can't. */
   opens?: boolean;
+  /** Where another window can show its chats, see `together/`. Missing: it has an Antiphon from before that. */
+  door?: string;
   /** When it wrote this, in ms. */
   beat: number;
 }
 
-export type Snapshot = Omit<LiveWindow, 'id' | 'pid' | 'app' | 'beat' | 'remote' | 'opens'>;
+export type Snapshot = Omit<LiveWindow, 'id' | 'pid' | 'app' | 'beat' | 'remote' | 'opens' | 'door'>;
 
 /**
  * A window that was not reloaded after an update still runs the old version. One before 2 looks for messages in another
@@ -114,7 +116,7 @@ export class LiveRegistry {
 
   constructor(
     private readonly dir: string,
-    readonly me: { id: string; app: string },
+    readonly me: { id: string; app: string; door?: string },
     private readonly snapshot: () => Snapshot,
     private readonly o: { now?: () => number; every?: number; staleMs?: number } = {},
   ) {}
@@ -130,7 +132,7 @@ export class LiveRegistry {
   beat(): void {
     if (this.gone) return;
     try {
-      const w: LiveWindow = { ...this.snapshot(), id: this.me.id, pid: process.pid, app: this.me.app, remote: REMOTE_VERSION, opens: true, beat: this.now() };
+      const w: LiveWindow = { ...this.snapshot(), id: this.me.id, pid: process.pid, app: this.me.app, door: this.me.door, remote: REMOTE_VERSION, opens: true, beat: this.now() };
       writeJson(this.file(this.me.id), w);
     } catch {
       // The next beat tries again; a window that can't write is only missing from the list for a while.
@@ -185,6 +187,9 @@ export class LiveRegistry {
 export function asksIn(windows: LiveWindow[], on: MessengerId, channel: string): (LiveAsk & { window: string })[] {
   return windows.flatMap((w) => w.asks.filter((a) => a.on === on && a.channel === channel).map((a) => ({ ...a, window: w.id })));
 }
+
+/** The app of a window, as the user calls it. */
+export const appOf = ({ app }: Pick<LiveWindow, 'app'>): string => app.replace(/^Visual Studio Code/, 'VS Code');
 
 /** The short name of a project's folder, as lists show it. */
 export const projectName = (folder: string): string => folder.split(/[\\/]/).filter(Boolean).at(-1) ?? '';

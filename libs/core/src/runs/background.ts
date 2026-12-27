@@ -258,6 +258,8 @@ export class Background {
     // Its state is set before the turn is over.
     c.on('assistantEnd', () => setTimeout(() => this.settle(job)));
     c.on('state', () => this.settle(job));
+    // Another window works in its conversation now.
+    c.on('lost', () => isWanted() && void this.end(id, 'suspended'));
   }
 
   /** Makes room once it has ended; one that waits for the user stays, but takes no place. */

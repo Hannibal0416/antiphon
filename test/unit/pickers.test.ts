@@ -96,12 +96,14 @@ test('saved conversations: a new one, one from the list, or the latest', async (
   assert.equal(await pickSession(c, true), 's0', 'the latest, without asking');
   did.length = 0;
   // Two chats must not write to one conversation.
-  const elsewhere = { has: (id: string) => id === 's0', goTo: (id: string) => id === 's0' };
+  let opened = 0;
+  const elsewhere = { opening: (work: () => Promise<void>) => (opened++, work()), has: (id: string) => id === 's0', where: () => undefined, goTo: async (id: string) => id === 's0' };
   assert.equal(await pickSession(c, true, elsewhere), 's1');
   did.length = 0;
   app.answers = [press('Login')];
   assert.equal(await pickSession(c, false, elsewhere), undefined);
   assert.deepEqual(did, [], 'it goes to the chat that has it');
+  assert.equal(opened, 1, 'the chat knew of the one that it opened');
 });
 
 test('saved conversations: rename, archive and delete come back to the list', async (t) => {
@@ -135,7 +137,7 @@ test('going back asks for the message and for what', async (t) => {
   const app = otherApp(t);
   const { c, inside, did } = talk([]);
   const inputs: string[] = [];
-  const page = { filesChanged() {}, setInput: (text: string) => void inputs.push(text) };
+  const page = { filesChanged() {}, setInput: (text: string) => void inputs.push(text), opening: <T>(work: () => Promise<T>) => work() };
   await pickRewind(c, page);
   assert.deepEqual(app.shown(), ['tell info: There are no messages to go back to yet.']);
   inside.currentSessionId = 's0';
@@ -159,12 +161,13 @@ test('going back asks for the message and for what', async (t) => {
 test('files are added from the project, the Mac or the editor', async (t) => {
   const app = otherApp(t);
   const { c, did } = talk([]);
+  const add = (files: { path: string }[]) => c.attach(files);
   app.files = [
     { file: '/p/src/z.ts', shown: 'src/z.ts' },
     { file: '/p/a.md', shown: 'a.md' },
   ];
   app.answers = [press('z.ts'), () => ['/x/1.png', '/x/2.png']];
-  await addFiles(c, 'project');
+  await addFiles(add, 'project');
   assert.deepEqual(
     (app.asked[0] as any).items.map((i: any) => [i.label, i.description]),
     [
@@ -172,17 +175,17 @@ test('files are added from the project, the Mac or the editor', async (t) => {
       ['z.ts', 'src'],
     ],
   );
-  await addFiles(c, 'computer');
-  await addFiles(c, 'project');
-  await addFiles(c, 'computer');
+  await addFiles(add, 'computer');
+  await addFiles(add, 'project');
+  await addFiles(add, 'computer');
   assert.deepEqual(did.splice(0), [
     ['attach', [{ path: '/p/src/z.ts' }]],
     ['attach', [{ path: '/x/1.png' }, { path: '/x/2.png' }]],
   ]);
-  await addFiles(c, 'editor');
+  await addFiles(add, 'editor');
   assert.match(app.shown().at(-1)!, /Open a file in the editor first/);
   const editor = { current: undefined, dismiss() {}, refresh() {}, file: async () => ({ path: '/p/a.md', lines: [2, 3] as [number, number] }) };
-  await addFiles(c, 'editor', editor);
+  await addFiles(add, 'editor', editor);
   assert.deepEqual(did.splice(0), [['attach', [{ path: '/p/a.md', lines: [2, 3] }]]]);
 
   await assert.rejects(pasteImage(c, 'image/svg+xml', ''), /isn't supported/);

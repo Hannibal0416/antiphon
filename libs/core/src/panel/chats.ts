@@ -1,10 +1,12 @@
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import { host as app } from '../host';
+import type { ElsewhereChat } from '../together/following';
+import { errMessage } from '../util';
 import { Chat, type ChatHost } from './chat';
 import type { PanelEvent } from '@antiphon/shared/panel/messages';
 import type { NewPage } from './page';
 
-type SharedHost = Omit<ChatHost, 'front' | 'silenceOthers' | 'newTab' | 'goTo' | 'isOpenElsewhere' | 'closed'>;
+type SharedHost = Omit<ChatHost, 'front' | 'silenceOthers' | 'newTab' | 'goTo' | 'isOpenHere' | 'openSaved' | 'closed'>;
 
 /** How an app shows chats: the one that is always there, and those the user opens and closes. */
 export interface Pages {
@@ -18,6 +20,8 @@ export class Chats {
   private list: Chat[] = [];
   private last: Chat;
   private readonly host: ChatHost;
+  /** Chats of other windows that are just being opened. */
+  private readonly coming = new Map<string, Promise<Chat>>();
   private ending = false;
 
   constructor(
@@ -36,7 +40,8 @@ export class Chats {
         for (const other of this.list) if (other !== chat) other.opened?.stop();
       },
       newTab: () => void this.newTab(),
-      isOpenElsewhere: (session, from) => !!this.withSession(session, from),
+      isOpenHere: (session, from) => !!this.withSession(session, from),
+      openSaved: () => void this.openSaved(),
       goTo: (session, from) => {
         const chat = this.withSession(session, from);
         chat?.page.show();
@@ -71,6 +76,40 @@ export class Chats {
     return chat;
   }
 
+  /** A saved conversation in a chat of its own. */
+  private async openSaved(): Promise<void> {
+    const chat = this.newTab();
+    await chat.useSession().catch((err: unknown) => chat.page.post({ type: 'error', text: `Couldn't open the conversation: ${errMessage(err)}` }));
+    if (!chat.session && !chat.opened?.hasSession) this.closeTab(chat);
+  }
+
+  /** Where this window can give an agent something to do: the chat in front, or a new one if that one runs in another window. */
+  get mine(): Chat {
+    return this.current.follows ? this.newTab() : this.current;
+  }
+
+  /** Shows a chat of another window, in the chat that shows it already or in one of its own. */
+  follow(there: ElsewhereChat): Promise<Chat> {
+    const key = `${there.window} ${there.chat}`;
+    // Pressed twice.
+    const coming = this.coming.get(key) ?? this.showOther(there).finally(() => this.coming.delete(key));
+    this.coming.set(key, coming);
+    return coming;
+  }
+
+  private async showOther(there: ElsewhereChat): Promise<Chat> {
+    const shown = this.list.find((c) => c.follows?.window === there.window && c.follows?.chat === there.chat);
+    if (shown) return (shown.page.show(), shown);
+    const chat = this.newTab();
+    try {
+      await chat.follow(there);
+    } catch (err) {
+      this.closeTab(chat);
+      throw err;
+    }
+    return chat;
+  }
+
   /** Closes a tab that was opened for something that failed. */
   closeTab(chat: Chat): void {
     chat.page.close();
@@ -84,7 +123,8 @@ export class Chats {
   }
 
   post(event: PanelEvent): void {
-    for (const c of this.list) c.page.post(event);
+    // A chat of another window gets these from there.
+    for (const c of this.list) if (!c.follows) c.page.post(event);
   }
 
   /** Agents, commands or workflows changed. */
@@ -97,7 +137,7 @@ export class Chats {
   }
 
   withSession(session: string | undefined, besides?: Chat): Chat | undefined {
-    return session ? this.list.find((c) => c !== besides && c.opened?.currentSessionId === session) : undefined;
+    return session ? this.list.find((c) => c !== besides && c.session === session) : undefined;
   }
 
   private closed(chat: Chat): void {
@@ -106,7 +146,7 @@ export class Chats {
     if (this.last === chat) this.last = this.side;
     const c = chat.opened;
     const session = c?.currentSessionId;
-    const left = c?.busy && session ? { agent: c.agent, session, cwd: c.workingDir } : undefined;
+    const left = c?.busy && session && !chat.isWatched ? { agent: c.agent, session, cwd: c.workingDir } : undefined;
     chat.dispose();
     this.host.sharing(chat);
     this.host.changed(this.last);

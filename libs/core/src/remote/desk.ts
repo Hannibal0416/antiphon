@@ -418,7 +418,7 @@ export class RemoteDesk {
     this.closing = true;
   }
 
-  private idOf(key: object): string {
+  idOf(key: object): string {
     let id = this.ids.get(key);
     if (!id) {
       id = randomUUID().slice(0, 8);

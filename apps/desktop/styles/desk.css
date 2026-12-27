@@ -110,6 +110,13 @@ button.tool > .menuIcon + span { margin-left: 6px; }
 .layoutPicture { flex: none; width: 30px; height: 21px; fill: currentColor; opacity: 0.75; }
 button.layout { gap: 5px; }
 
+/* What other apps have open */
+.row .where { flex: none; max-width: 45%; margin-left: auto; overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; opacity: 0.8; }
+.row.other { border: 1px dashed transparent; }
+.row.other:is(:hover, :focus-visible) { border-color: var(--line); }
+.nearby { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; margin-bottom: 10px; }
+.nearby h2 { padding: 4px 8px 2px; font-size: 12px; font-weight: 500; }
+
 /* Without a project */
 body.empty { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 body.empty > nav { display: none; }
@@ -119,6 +126,7 @@ body.empty .top { position: absolute; z-index: 1; width: 100%; border: 0; }
 .startLeft img { width: 112px; height: 112px; }
 .startRight { display: flex; flex-direction: column; gap: 4px; padding: 48px 40px; overflow: auto; }
 .startRight h2 { margin-bottom: 6px; }
+.startRight .recent + h2 { margin-top: 22px; }
 .startRight > p { padding: 8px 10px; }
 .recent { display: flex; align-items: center; }
 .recent .close { opacity: 0; }

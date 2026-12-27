@@ -11,17 +11,20 @@ export function runsHandlers(ctx: HubContext): Handlers<RunsApi> {
   const list = () => {
     const b = background();
     const inMap = new Set(b?.shown().map((r) => r.id));
-    return store
+    const mine = store
       .list(ctx.cwd(), (id) => inChat(id) || !!b?.has(id))
       .map((r): ListedRun => ({ ...r, ...(b?.has(r.id) && { talk: b.talk(r.id) }), ...((inMap.has(r.id) || inChat(r.id)) && { inMap: true }) }));
+    // A window of the same app reads the same runs.
+    const others = ctx.runs.elsewhere().filter((r) => !mine.some((m) => m.id === r.id));
+    return others.length ? [...others, ...mine].sort((a, b) => b.started - a.started) : mine;
   };
   const find = (id: string): ListedRun => {
     const run = list().find((r) => r.id === id);
     if (!run) throw new Error('it is no longer in the list');
-    if (run.live === 'elsewhere') throw new Error('it runs in another window. Go there to change it');
+    if (run.live === 'elsewhere') throw new Error(`it runs in ${run.app ?? 'another window'}. Go there to change it`);
     return run;
   };
-  const plain = ({ live: _live, thisProject: _here, talk: _talk, inMap: _map, ...run }: ListedRun): Run => run;
+  const plain = ({ live: _live, thisProject: _here, app: _app, talk: _talk, inMap: _map, ...run }: ListedRun): Run => run;
   const behind = () => {
     const b = background();
     if (!b) throw new Error('open a folder first');

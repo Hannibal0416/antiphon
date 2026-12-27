@@ -571,3 +571,47 @@ test('files: only pages and pictures are opened by the Mac itself, whatever a li
     [at('a.HTML'), at('b.png'), at('b.png'), ...Array(6).fill(undefined)],
   );
 });
+
+test('desktop: projects that are open in VS Code are offered until they are open here', async (t) => {
+  const it = app(t);
+  const [shop, blog] = [it.project('shop'), it.project('blog')];
+  fs.symlinkSync(shop, path.join(it.dir, 'link'));
+  it.desk.setNearby([
+    { folder: shop, app: 'VS Code' },
+    { folder: path.join(it.dir, 'link'), app: 'VS Code' },
+    { folder: blog, app: 'Cursor' },
+    { folder: '/none', app: 'VS Code' },
+  ]);
+  await tick();
+  assert.deepEqual(
+    it.state.nearby.map((n) => [n.folder, n.name, n.app]),
+    [
+      [shop, 'shop', 'VS Code'],
+      [blog, 'blog', 'Cursor'],
+    ],
+  );
+  const { length } = it.sent;
+  it.desk.setNearby([
+    { folder: shop, app: 'VS Code' },
+    { folder: blog, app: 'Cursor' },
+  ]);
+  await tick();
+  assert.equal(it.sent.length, length, 'nothing new is not sent');
+  // The same question as for any other folder.
+  await it.send({ type: 'openProject', folder: shop });
+  assert.equal(it.state.trust?.folder, shop);
+  await it.send(it.answer(true));
+  assert.deepEqual(
+    it.state.nearby.map((n) => n.name),
+    ['blog'],
+  );
+  // What works there doesn't stop when the app is closed.
+  const others = [{ window: 'w', chat: 'c', title: 'There', agent: 'claude', state: 'you' as const, app: 'VS Code' }];
+  it.programs[0].say({ type: 'others', others });
+  it.programs[0].say({ type: 'chats', chats: [{ ...chat('c1', 'live'), runsIn: 'VS Code' }, chat('c2', 'live')], kept: [] });
+  await tick();
+  assert.deepEqual([it.state.projects[0].others, it.desk.working], [others, ['shop: Chat c2']]);
+  const [{ id }] = it.state.projects;
+  await it.send({ type: 'follow', project: id, window: 'w', chat: 'c' });
+  assert.deepEqual(it.programs[0].got.at(-1), { type: 'follow', window: 'w', chat: 'c' });
+});

@@ -2,6 +2,7 @@ import type { EditorShare } from '../editor/share';
 import type { HubPage } from '../hub/hubPage';
 import type { ProposedEdits } from '../panel/chat';
 import type { NewPage } from '../panel/page';
+import type { ElsewhereChat } from '../together/following';
 import type { Log } from '../panel/showConversation';
 import type { TabId } from '@antiphon/shared/hub/messages';
 import type { EditorContext } from '../editor/editorNote';
@@ -58,6 +59,12 @@ export interface WindowApp {
   showHub(page: HubPage, tab: TabId): void;
   /** Opens a project in a window of its own. */
   openFolder(folder: string): PromiseLike<void>;
+  /** Which chats of this project other windows run, for an app that lists them. */
+  others?: {
+    show(chats: ElsewhereChat[]): void;
+    /** How often it looks, in ms. */
+    every?: number;
+  };
   /** All settings of Antiphon. */
   openSettings(): void;
   /** Opens a conversation in the panel of Claude Code. False if that isn't there. Undefined if this app never has it. */
