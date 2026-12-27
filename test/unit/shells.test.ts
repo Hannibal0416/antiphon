@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { processes, runs as isOf, startedBy } from '@antiphon/core/agents/acp/processes';
-import { runs, shells, tick, until } from '../helpers/shells';
+import { agentThatRuns, runs, shells, tick, until } from '../helpers/shells';
 
 test('background: an agent without a way of its own is told not to wait, and the process is stopped', async (t) => {
   const { s, seen, told, call } = shells();
@@ -22,11 +22,10 @@ test('background: an agent without a way of its own is told not to wait, and the
 });
 
 test('background: a command that outlives its turn is kept, and its end is reported once', async (t) => {
-  const { s, seen, call } = shells();
+  const { s, seen, call } = shells(undefined, await agentThatRuns(t, 'sleep 32'));
   t.after(() => s.closed());
   s.started(call('1', 'sleep 32'));
   s.started(call('2', 'sleep 33'));
-  await runs(t, 'sleep 32');
   await s.turnEnded();
   assert.deepEqual(
     seen.map((o) => [o.id, o.background]),
