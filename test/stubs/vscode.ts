@@ -18,6 +18,12 @@ export class RelativePattern {
     readonly pattern: string,
   ) {}
 }
+export class Range {
+  constructor(
+    readonly line: number,
+    readonly character: number,
+  ) {}
+}
 export const QuickPickItemKind = { Separator: -1 };
 export const env = { language: 'en' };
 export class TabInputCustom {}

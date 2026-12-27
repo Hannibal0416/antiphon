@@ -201,13 +201,10 @@ test('in VS Code, questions, lists and files are what VS Code has for them', asy
   assert.deepEqual(calls.splice(0), [[{ location: code.ProgressLocation.Notification, title: 'Downloading…', cancellable: true }], [{ location: code.ProgressLocation.Window, title: 'Loading…' }]]);
 
   code.commands.executeCommand = say('run');
-  code.Range = class {
-    constructor(readonly line: number) {}
-  };
   await h.openFile('/p/a', 3);
   await h.openFile('/p/a');
   assert.deepEqual(calls.splice(0), [
-    ['run', 'vscode.open', { fsPath: '/p/a' }, { selection: new code.Range(2), preview: true }],
+    ['run', 'vscode.open', { fsPath: '/p/a' }, { selection: new code.Range(2, 0), preview: true }],
     ['run', 'vscode.open', { fsPath: '/p/a' }, { selection: undefined, preview: true }],
   ]);
   await h.run('trustFolders');
