@@ -204,6 +204,35 @@ test('each look can be chosen and shows Home; one that is gone becomes the first
   assert.deepEqual(p.errors, []);
 });
 
+test('where 3D does not work, or stops working, the flat map is there', async (t) => {
+  const with3d = async () => {
+    const { p } = await page('home', { 'preferences.read': () => ({ ...PREFERENCES, look: '3d' }) });
+    t.after(() => p.close());
+    assert.match(p.text('.homePicture'), /Loading the 3D map/);
+    return { p, script: p.$('script[src$="map3d.js"]') };
+  };
+  const none = await with3d();
+  none.script.dispatchEvent(new none.p.window.Event('error'));
+  await none.p.settle(10);
+  assert.match(none.p.text('.look3dNote'), /flat, because 3D doesn't work here: its script could not be loaded\.$/);
+  assert.ok(none.p.$('.lookMap .node'));
+
+  const lost = await with3d();
+  const did: string[] = [];
+  lost.p.window.antiphonMap3d = {
+    show(host: HTMLElement) {
+      host.append(lost.p.document.createElement('canvas'));
+      return { update: () => did.push('update'), close: () => did.push('close') };
+    },
+  };
+  lost.script.dispatchEvent(new lost.p.window.Event('load'));
+  await lost.p.settle(10);
+  assert.equal(lost.p.$('.look3dNote'), null);
+  lost.p.$('canvas').dispatchEvent(new lost.p.window.Event('webglcontextlost'));
+  assert.deepEqual([did, !!lost.p.$('.lookMap .node'), lost.p.$('canvas')], [['close'], true, null]);
+  assert.deepEqual([none.p.errors, lost.p.errors], [[], []]);
+});
+
 test('what is on Home leads to its page', async (t) => {
   const { p } = await page('home');
   t.after(() => p.close());

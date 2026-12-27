@@ -3,7 +3,9 @@ import type { OnStage } from '../../../choirs/home';
 import { make } from '../../../elements';
 import type { Graph } from '../../home/graph';
 import { place } from '../../home/place';
+import { showFlat } from '../../steps/flat';
 import type { Look, Shown } from '../look';
+import { map } from '../map/look';
 import { stepsPicture } from './steps';
 
 export interface Item {
@@ -64,10 +66,11 @@ export function scenes(): Promise<Scene> {
   }));
 }
 
-/** Shows it as soon as the 3D library is there. */
-function showScene<T>(host: HTMLElement, first: T, toPicture: (now: T) => Picture, open: (id: string, now: T) => void): Shown<T> {
+/** Shows it as soon as the 3D library is there. Where 3D doesn't work, or stops working, the flat picture is there instead. */
+function showScene<T>(host: HTMLElement, first: T, toPicture: (now: T) => Picture, open: (id: string, now: T) => void, flat: (host: HTMLElement) => Shown<T>): Shown<T> {
   let now = first;
   let shown: Shown<Picture> | undefined;
+  let instead: Shown<T> | undefined;
   let closed = false;
   /** Without what the scene doesn't show. */
   const seen = (now: T) => {
@@ -75,26 +78,41 @@ function showScene<T>(host: HTMLElement, first: T, toPicture: (now: T) => Pictur
     return JSON.stringify([nodes, edges]);
   };
   let drawn = seen(first);
+  const el = make('div', '');
   const note = make('p', 'look3dNote', 'Loading the 3D map…');
-  host.append(note);
+  el.append(note);
+  host.append(el);
+  const goFlat = (why: string) => {
+    if (closed || instead) return;
+    shown?.close();
+    shown = undefined;
+    note.textContent = `This is flat, because 3D doesn't work here: ${why}.`;
+    el.replaceChildren(note);
+    instead = flat(el);
+    instead.update(now);
+  };
+  // It doesn't bubble.
+  el.addEventListener('webglcontextlost', () => goFlat('the graphics of this Mac stopped it'), { capture: true });
   scenes()
     .then((s) => {
       if (closed) return;
-      shown = s.show(host, toPicture(now), (id) => open(id, now));
+      shown = s.show(el, toPicture(now), (id) => open(id, now));
       note.remove();
     })
-    .catch((err: Error) => (note.textContent = `The 3D map can't be shown here: ${err.message}. You can choose another look under Preferences.`));
+    .catch((err: Error) => goFlat(err.message.replace(/\.$/, '')));
   return {
     update(next) {
       now = next;
       const what = seen(next);
       if (what !== drawn) shown?.update(toPicture(next));
       drawn = what;
+      instead?.update(next);
     },
     close() {
       closed = true;
       shown?.close();
-      note.remove();
+      instead?.close();
+      el.remove();
     },
   };
 }
@@ -115,6 +133,13 @@ export const map3d: Look = {
   about: 'Can be turned, needs more power',
   picture:
     '<path d="M32 40 88 26" stroke="#fff" stroke-width="2"/><path d="m14 36 18-8 18 8-18 8zM70 20l18-8 18 8-18 8z" fill="#fff"/><path d="m14 36 18 8v12l-18-8zM70 20l18 8v12l-18-8z" fill="#8ea6ff"/><path d="m50 36-18 8v12l18-8zM106 20l-18 8v12l18-8z" fill="#c5d1ff"/>',
-  show: (host, first, open) => showScene(host, first, homePicture, (id, graph) => open(graph.nodes.find((n) => n.id === id)!)),
-  steps: (host, first, open) => showScene(host, first, stepsPicture, open),
+  show: (host, first, open) =>
+    showScene(
+      host,
+      first,
+      homePicture,
+      (id, graph) => open(graph.nodes.find((n) => n.id === id)!),
+      (el) => map.show(el, first, open),
+    ),
+  steps: (host, first, open) => showScene(host, first, stepsPicture, open, (el) => showFlat(el, first, open)),
 };
