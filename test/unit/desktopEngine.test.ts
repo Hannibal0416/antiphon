@@ -67,7 +67,7 @@ function start(t: TestContext, kept: { chats?: object[]; settings?: object; firs
   };
   e.send = engine((event) => {
     said.push(structuredClone(event));
-    if (event.type === 'call') setTimeout(() => e.send({ type: 'result', id: event.id, value: e.answers[event.name] }));
+    if (event.type === 'call') setTimeout(async () => e.send({ type: 'result', id: event.id, value: await e.answers[event.name] }));
   });
   t.after(async () => {
     e.send({ type: 'leave' });
@@ -526,7 +526,7 @@ function ears(t: TestContext, sentence: string): { settings: object; log(): stri
     env.PATH = before;
   });
   // Without `bargeIn`, the helper for that stays out of it: it would use the real microphone.
-  return { settings: { whisperModel: model, bargeIn: false, sessionOnStart: 'new' }, log: () => fs.readFileSync(log, 'utf8') };
+  return { settings: { whisperModel: model, bargeIn: false }, log: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '') };
 }
 
 test('engine: the user talks with an agent in the app, once macOS allows the microphone', async (t) => {
@@ -569,4 +569,74 @@ test('engine: the user talks with an agent in the app, once macOS allows the mic
   await until(() => !status().includes('voice'), 'the microphone is off');
   const states = e.page(id).filter((x) => x.type === 'state');
   assert.equal(states.at(-1).state, 'off');
+});
+
+/** A chat in front, in an engine that may listen. Nobody says a word. */
+async function readyToTalk(t: TestContext) {
+  const { settings, log } = ears(t, '');
+  const e = start(t, { settings });
+  e.answers.mayListen = true;
+  e.send({ type: 'newChat' });
+  await until(() => e.of('show').length, 'a chat is in front');
+  const id = e.of('show').at(-1)!.page;
+  e.send({ type: 'front', page: id });
+  e.say(id, { type: 'ready' });
+  const isOn = () =>
+    !!e
+      .of('statuses')
+      .at(-1)
+      ?.status.some((s) => s.name === 'voice');
+  const recordings = () => log().match(/^rec .*utt-/gm)?.length ?? 0;
+  return {
+    e,
+    id,
+    isOn,
+    recordings,
+    page: () =>
+      e
+        .page(id)
+        .filter((x) => x.type === 'state')
+        .at(-1),
+  };
+}
+
+test('engine: the microphone always has a sign, also while the agent works', async (t) => {
+  const { e, id, isOn, page } = await readyToTalk(t);
+  e.say(id, { type: 'send', text: steps({ sleep: 2500 }, { say: 'Done working' }) });
+  await until(() => page()?.state === 'thinking', 'it works');
+  e.send({ type: 'voice', does: 'start' });
+  await until(() => isOn() && page().active, 'the sign');
+  e.send({ type: 'voice', does: 'stop' });
+  assert.deepEqual([isOn(), page().active, page().state], [false, false, 'thinking'], 'gone at once');
+});
+
+test('engine: only the microphone turns the microphone on, and nothing that is closed keeps it', async (t) => {
+  const { e, id, isOn, recordings } = await readyToTalk(t);
+  // The window is closed while macOS asks.
+  let allow = () => {};
+  e.answers.mayListen = new Promise((r) => (allow = () => r(true)));
+  e.say(id, { type: 'mic' });
+  await until(() => e.of('call').some((c) => c.name === 'mayListen'), 'macOS asks');
+  e.send({ type: 'quiet' });
+  allow();
+  await new Promise((r) => setTimeout(r, 300));
+  assert.deepEqual([isOn(), recordings()], [false, 0]);
+  // The chat that is always there is closed while it listens.
+  e.answers.mayListen = true;
+  e.say(id, { type: 'mic' });
+  await until(() => isOn() && recordings(), 'it listens');
+  assert.equal(e.of('question').length, 0, 'and asks nothing first');
+  e.send({ type: 'closeChat', page: id });
+  assert.ok(!isOn());
+  // Going on with a saved chat is no wish to talk.
+  const asked = e.of('call').filter((c) => c.name === 'mayListen').length;
+  e.say(id, { type: 'send', text: 'Something to go back to' });
+  await until(() => e.text(id).includes('Done.'), 'an answer');
+  e.send({ type: 'savedChats' });
+  await until(() => e.of('question').length, 'the list');
+  const { id: list, question: q } = e.of('question').at(-1)!;
+  assert.equal(q.kind, 'pick');
+  e.send({ type: 'answer', id: list, answer: { line: 0 } as never });
+  await new Promise((r) => setTimeout(r, 400));
+  assert.deepEqual([isOn(), e.of('call').filter((c) => c.name === 'mayListen').length], [false, asked]);
 });

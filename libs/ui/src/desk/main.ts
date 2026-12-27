@@ -15,7 +15,7 @@ import { listButton, rail, tabBar, type BarHost } from './bars';
 import { iconButton, jobsOfAll, mark, sideBar, tabName } from './side';
 import { startPage } from './start';
 import { settingsChanged, openSettings } from './settings';
-import { chatOf, chatsOf, EMPTY, nextWaiting, projectOf, stepped, titleOf, type Place } from './state';
+import { chatOf, chatsOf, EMPTY, nextWaiting, projectOf, stepped, type Place } from './state';
 import { keyOf, onWall } from './wall';
 
 // The page in the window of the desktop app. It draws the list of chats and the dialogs, and has the pages of the chats in frames.
@@ -201,7 +201,7 @@ function draw(): void {
     return top;
   });
   drawBand();
-  document.title = titleOf(state);
+  announce();
   if (over) {
     // It stays open while something changes in it, and closes once the user went somewhere.
     if (key === drawn && state.layout !== 'side' && state.projects.length) {
@@ -305,8 +305,10 @@ function drawTop(): void {
     for (const { name, text, tooltip } of p.status) {
       if (name !== 'voice' && name !== 'sharing') continue;
       const b = button('', `pill ${name}`, () => app.send({ type: 'status', project: p.id, name }));
-      b.append(icon(name === 'voice' ? 'mic' : 'eye')!, text);
-      b.title = tooltip;
+      const says = signOf(p, name, text);
+      b.append(icon(name === 'voice' ? 'mic' : 'eye')!, make('span', '', says));
+      b.title = `${says}. ${tooltip}`;
+      b.setAttribute('aria-label', name === 'voice' ? `${says}. Go to the chat` : `${says}. Stop sharing`);
       parts.push(named(b, `${name} ${p.id}`));
     }
   const waiting = chatsOf(state).filter((p) => p.chat.state === 'you').length + state.projects.reduce((n, p) => n + p.asks, 0);
@@ -373,6 +375,24 @@ function layoutButton(): HTMLElement {
   b.setAttribute('aria-label', `Layout and style: ${LAYOUTS[state.layout].name}`);
   b.setAttribute('aria-haspopup', 'menu');
   return named(b, 'layout');
+}
+
+/** With several projects, also which one it is. */
+const signOf = (p: DeskProject, name: DeskStatus['name'], text: string) => (state.projects.length > 1 ? `${text} ${name === 'voice' ? 'in' : 'for'} ${p.name}` : text);
+
+/** For a screen reader, and only when the microphone or sharing goes on or off: what is heard changes all the time. */
+const heard = make('div', 'onlyHeard');
+heard.setAttribute('role', 'status');
+let wasOn = '';
+function announce(): void {
+  if (!heard.isConnected) document.body.append(heard);
+  const on = state.projects.flatMap((p) =>
+    p.status.flatMap(({ name }) => (name === 'voice' ? [`The microphone is on for ${p.name}.`] : name === 'sharing' ? [`An agent can see your screen for ${p.name}.`] : [])),
+  );
+  const now = on.join(' ');
+  if (now === wasOn) return;
+  heard.textContent = now || 'The microphone and screen sharing are off.';
+  wasOn = now;
 }
 
 function goToWaiting(): void {

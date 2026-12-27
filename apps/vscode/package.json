@@ -627,8 +627,8 @@
             "text"
           ],
           "enumDescriptions": [
-            "Claude answers out loud (and in the panel).",
-            "Claude answers in the panel only; nothing is read aloud. You still talk."
+            "Claude answers out loud, and in writing.",
+            "Claude answers only in writing; nothing is read aloud. You still talk."
           ],
           "default": "voice",
           "description": "How Claude replies while you talk to it."

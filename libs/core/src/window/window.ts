@@ -96,6 +96,8 @@ export interface AntiphonWindow {
   readonly hub: HubPage;
   /** What the user can do, by the names that VS Code has for them after "antiphon.". */
   readonly commands: Record<string, (...args: unknown[]) => unknown>;
+  /** No chat listens or shows the screen from here on, also none that was about to. */
+  quiet(): void;
   /** The user changed settings. `changed` says whether one of them is this one or in this group, such as `antiphon.look`. */
   settingsChanged(changed: (name: string) => boolean): void;
   /** Closes everything. An app waits for `leave()` first, if it can. */
@@ -1044,7 +1046,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     // Another window can go on with a conversation once its agent has stopped here.
     await keeper.allFree(STOP_MS);
   };
-  return { chats: all, follow, hub, commands, settingsChanged, dispose, leave };
+  return { chats: all, follow, hub, commands, quiet: () => all.all.forEach((c) => c.quiet()), settingsChanged, dispose, leave };
 }
 
 const MENU_FOLDED = 'hub.menuFolded';

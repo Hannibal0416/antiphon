@@ -132,6 +132,13 @@ export interface AppFacts {
   readonly showsWaiting?: boolean;
   /** The process that has its windows. macOS knows them by it. */
   windowsPid(): number;
+  /**
+   * Whether its first chat is a place to go on in, as the one in VS Code's side bar: its microphone asks for a conversation
+   * first, and choosing one begins to listen. Otherwise only the microphone does.
+   */
+  readonly picksToTalk?: boolean;
+  /** Only if one window has all projects: whether it shows this one now, and no other. */
+  isInFront?(): Promise<boolean>;
   /** Whether macOS lets it use the microphone. Missing: nothing asks before the recording does. */
   mayListen?(): Promise<boolean>;
 }

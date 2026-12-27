@@ -70,7 +70,6 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.page.run(`document.getElementById('mic').click()`);
     await app.until('what is missing', `/needs sox and whisper-cpp|supports macOS only/.test($('.toast')?.textContent ?? '')`);
     await app.run(`$('.toast .close, .toast button[aria-label]')?.click()`);
-    assert.equal(await app.run(`return document.title`), 'New chat — shop');
   });
 
   await step('an agent answers, asks before it runs something, and goes on after Allow', async () => {

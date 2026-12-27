@@ -354,6 +354,7 @@ test('settings: those of the extension, but for what the app hasn’t got, with 
   assert.deepEqual([s.all.agent, s.all.maxBackgroundRuns, s.all.schedules, s.all.voice, 'shareEditor' in s.all, s.all.openFilesIn], ['', 3, true, 'Zoe', false, '']);
   // Nothing on the page may speak of an app that this isn't, or of what it lacks.
   for (const { name, about } of s.items) assert.doesNotMatch(about, /VS Code|editor area|panel/, name);
+  for (const { name, choices = [] } of s.items) for (const c of choices) assert.doesNotMatch(c.label, /editor area|panel|workspace/, name);
   assert.equal(s.set('maxBackgroundRuns', 4), true);
   assert.equal(s.set('maxBackgroundRuns', 4), false);
   assert.throws(() => s.set('maxBackgroundRuns', NaN), /can't be/);
@@ -486,6 +487,7 @@ test('desktop: what the user presses for a project in the back brings it to the 
 
 test('desktop: only one project listens, and none without a window', async (t) => {
   const { a: d, one: a, other: b } = await two(t);
+  await d.send({ type: 'ready' });
   const told = (p: Program) => p.got.filter((c) => c.type === 'voice');
   const on = (name: 'voice' | 'sharing'): EngineEvent => ({ type: 'statuses', status: [{ name, text: 'Listening', tooltip: '' }] });
   a.say(on('sharing'));
@@ -497,7 +499,33 @@ test('desktop: only one project listens, and none without a window', async (t) =
   assert.deepEqual([told(a), told(b)], [[{ type: 'voice', does: 'stop' }], []]);
   a.say({ type: 'statuses', status: [] });
   d.desk.windowClosed();
-  assert.deepEqual([told(a).length, told(b)], [1, [{ type: 'voice', does: 'stop' }]]);
+  const quiet = (p: Program) => p.got.filter((c) => c.type === 'quiet').length;
+  assert.deepEqual([quiet(a), quiet(b)], [1, 1], 'also one that only waits for macOS');
+  // It came on all the same, or an agent sees the screen.
+  a.say(on('voice'));
+  b.say(on('sharing'));
+  assert.deepEqual([quiet(a), quiet(b)], [2, 2]);
+});
+
+test('desktop: a picture of the window is only for a project that is in it alone', async (t) => {
+  const { a, shop, blog, one, other } = await two(t);
+  await a.send({ type: 'ready' });
+  let id = 0;
+  const isInFront = async (p: Program) => {
+    p.say({ type: 'call', id: ++id, name: 'isInFront', args: [] });
+    await tick();
+    return p.got.flatMap((c) => (c.type === 'result' && c.id === id ? [c.value] : []))[0];
+  };
+  await a.send({ type: 'front', project: shop });
+  assert.deepEqual([await isInFront(one), await isInFront(other)], [true, false]);
+  await a.send({ type: 'front', project: blog });
+  assert.deepEqual([await isInFront(one), await isInFront(other)], [false, true]);
+  await a.send({ type: 'setting', name: 'layout', value: 'wall' });
+  assert.deepEqual([await isInFront(one), await isInFront(other)], [false, false]);
+  await a.send({ type: 'setting', name: 'layout', value: 'tabs' });
+  assert.equal(await isInFront(other), true);
+  a.desk.windowClosed();
+  assert.equal(await isInFront(other), false);
 });
 
 test('desktop: what is chosen before the window or the app is ready is done afterwards', async (t) => {

@@ -91,7 +91,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
       openFolder: (folder) => calls.call('openFolder', folder),
       openSettings: () => void calls.call('openSettings'),
       // Said each time something changes, after the text above.
-      listening: (isOn) => setStatus('voice', isOn ? { name: 'voice', text: voice, tooltip: 'The microphone is on. Click to go to the chat.' } : undefined),
+      listening: (isOn) => setStatus('voice', isOn ? { name: 'voice', text: voice, tooltip: 'Click to go to the chat that you talk in.' } : undefined),
       usedAt: () => usedAt,
       others: {
         show(chats) {
@@ -143,6 +143,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
     if (!page) return;
     const { side } = window.chats;
     if (side.page !== page) return page.close();
+    side.quiet();
     side.opened?.newSession();
     page.empty();
   }
@@ -205,6 +206,8 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
         return questions.at(command.id, command);
       case 'stopWork':
         return questions.stopWork(command.id);
+      case 'quiet':
+        return window.quiet();
       case 'voice':
         return VOICE.has(command.does) ? void window.commands[command.does]() : undefined;
       case 'status': {

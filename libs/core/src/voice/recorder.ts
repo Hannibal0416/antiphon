@@ -135,6 +135,7 @@ export class Recorder {
       let stderr = '';
       const proc = spawn('rec', args, { env: toolEnv() });
       this.proc = proc;
+      endWithUs(proc);
       (proc as ChildProcess & { cancel?: () => void }).cancel = () => {
         cancelled = true;
       };
@@ -226,4 +227,13 @@ export function safeUnlink(file: string): void {
   } catch {
     // ignore
   }
+}
+
+/** The microphone must not stay on without a window. If this program is killed, another one sees the end of its input and stops the recording. */
+function endWithUs(recording: ChildProcess): void {
+  if (!recording.pid) return;
+  const guard = spawn('/bin/sh', ['-c', `read -r _; kill ${recording.pid}`], { stdio: ['pipe', 'ignore', 'ignore'] });
+  guard.on('error', () => {});
+  guard.stdin!.on('error', () => {});
+  recording.once('exit', () => guard.kill('SIGKILL'));
 }

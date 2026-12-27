@@ -294,6 +294,8 @@ export interface EngineCalls {
   openSettings(): void;
   /** Whether macOS lets Antiphon use the microphone. It asks the user the first time. */
   mayListen(): boolean;
+  /** Whether the window shows this project now, and no other. */
+  isInFront(): boolean;
 }
 
 /** From an engine to the main process. */
@@ -324,4 +326,6 @@ export type EngineCommand =
   | { type: 'settings'; settings: Record<string, unknown>; changed: string[] }
   /** The engine of another project remembers this for all. */
   | { type: 'memory'; key: string; value: unknown }
+  /** Nobody can see any more what is heard and shown. */
+  | { type: 'quiet' }
   | { type: 'leave' };

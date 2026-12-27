@@ -11,8 +11,8 @@ export interface Declared {
   enumDescriptions?: string[];
 }
 
-/** What VS Code has and this app hasn't: an editor. */
-export const LEFT_OUT = ['shareEditor'];
+/** For what VS Code has and this app hasn't: an editor, and a chat in the side bar that asks what to go on with. */
+export const LEFT_OUT = ['shareEditor', 'sessionOnStart'];
 
 const ABOUT: Record<string, string> = {
   agent: 'Who you talk to in a new conversation.',

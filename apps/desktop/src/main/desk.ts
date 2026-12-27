@@ -48,7 +48,7 @@ export interface DeskHost {
   /** What each engine is told besides its project. */
   common: Pick<EngineStart, 'root' | 'storage' | 'language' | 'windowsPid'>;
   /** What an engine can ask for, besides what this file does itself. */
-  calls: Omit<Calls, 'saveSetting' | 'openFolder' | 'openSettings'>;
+  calls: Omit<Calls, 'saveSetting' | 'openFolder' | 'openSettings' | 'isInFront'>;
   /** Opens an address of the web in the browser. */
   openLink(url: string): Promise<void>;
   /** For the page in the window. */
@@ -219,8 +219,8 @@ export class Desk {
 
   windowClosed(): void {
     this.listens = false;
-    // Nobody would see that the microphone is on.
-    this.silence();
+    // Nobody would see that the microphone is on. One that only waits for macOS must not come on later.
+    for (const p of this.projects) p.engine?.send({ type: 'quiet' });
   }
 
   /** The page of a chat, or the settings page of a project. The window asks for it by its address. */
@@ -366,10 +366,6 @@ export class Desk {
     this.changed();
   }
 
-  private silence(which: (project: Project) => boolean = () => true): void {
-    for (const p of this.projects) if (isListening(p) && which(p)) p.engine?.send({ type: 'voice', does: 'stop' });
-  }
-
   // ----------------------------------------------------- what the engines say
 
   private heard(project: Project, event: EngineEvent): void {
@@ -406,7 +402,8 @@ export class Desk {
         const listened = isListening(project);
         shown.status = event.status;
         // Only one chat can listen and talk, whatever project it is in.
-        if (!listened && isListening(project)) this.silence((p) => p !== project);
+        if (!listened && isListening(project)) for (const p of this.projects) if (p !== project && isListening(p)) p.engine?.send({ type: 'voice', does: 'stop' });
+        if (!this.listens && event.status.some((s) => s.name === 'voice' || s.name === 'sharing')) project.engine?.send({ type: 'quiet' });
         return this.changed();
       }
       case 'work':
@@ -450,6 +447,7 @@ export class Desk {
       saveSetting: (setting, value) => this.set(setting, value),
       openFolder: (folder) => this.open(folder),
       openSettings: () => this.menu('settings'),
+      isInFront: () => this.listens && this.front?.project === project.id && this.host.settings.all.layout !== 'wall',
     };
     let result: { value?: unknown; error?: string };
     try {

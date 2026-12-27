@@ -152,7 +152,8 @@ export class Conversation extends EventEmitter {
   private chunker = new SpeechChunker();
   private config: VoiceConfig = readConfig();
   private interrupted = false;
-  private lastState: VoiceState = 'off';
+  /** With whether it listens: that can change while the state stays, as when the agent works. */
+  private lastState = '';
   /** How Claude's replies are delivered: read aloud, or text in the panel only. */
   private replyMode: ReplyMode = 'voice';
   /** The reply mode Claude was last told about in this session. */
@@ -346,7 +347,7 @@ export class Conversation extends EventEmitter {
   }
 
   async start(): Promise<void> {
-    if (this.active) return;
+    if (this.active || this.disposed) return;
     const { model, effort, permissionMode } = this.config;
     // A running session keeps what it is actually using.
     // Another chat may have changed the usual agent meanwhile.
@@ -1570,8 +1571,9 @@ export class Conversation extends EventEmitter {
     this.listener.wake();
     this.noteSession();
     const s = this.state;
-    if (s !== this.lastState) {
-      this.lastState = s;
+    const now = `${s} ${this.active} ${this.isMuted}`;
+    if (now !== this.lastState) {
+      this.lastState = now;
       this.emit('state', s);
     }
   }

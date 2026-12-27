@@ -34,6 +34,7 @@ export function desktopHost({ start, settings, calls, questions, review, run }: 
       has: { voice: true, screen: true, editor: false, claudePanel: false, trustPage: false },
       showsWaiting: true,
       windowsPid: () => windowsPid,
+      isInFront: () => calls.call('isInFront'),
       mayListen: () => calls.call('mayListen'),
     },
     root,
