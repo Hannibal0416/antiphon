@@ -11,6 +11,9 @@ export function post(command: PanelCommand): void {
 /** VS Code gives it back when it opens the tab again. */
 export const keep = (chat: KeptChat): void => app.keep(chat);
 
+/** Whether the window around the page puts the cursor in it. */
+export const placesCursor = app.placesCursor === true;
+
 /** An element of the page, which is in libs/core/src/panel/html.ts. */
 export function $<T extends HTMLElement = HTMLElement>(id: string): T {
   return document.getElementById(id) as T;

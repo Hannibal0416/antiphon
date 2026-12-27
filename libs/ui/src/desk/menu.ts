@@ -1,4 +1,5 @@
 import { button, make } from '../elements';
+import { nowOf } from './again';
 
 export interface Item {
   label: string;
@@ -10,16 +11,18 @@ export interface Item {
 }
 
 let open: { menu: HTMLElement; by: HTMLElement } | undefined;
+/** Where the last menu was opened. A button can be gone when a second menu follows the first. */
+let lastAt: DOMRect | undefined;
 
 export function closeMenu(): void {
   open?.menu.remove();
-  open?.by.setAttribute('aria-expanded', 'false');
+  if (open) nowOf(open.by)?.setAttribute('aria-expanded', 'false');
   open = undefined;
 }
 
 /** A menu next to the button that was pressed. Pressing it again closes it. `null` is a line. */
 export function openMenu(by: HTMLElement, title: string, items: (Item | null)[]): void {
-  const again = open?.by === by;
+  const again = !!open && nowOf(open.by) === by;
   closeMenu();
   if (again) return;
   const menu = make('div', 'menu');
@@ -33,6 +36,8 @@ export function openMenu(by: HTMLElement, title: string, items: (Item | null)[])
     }
     const b = button('', 'entry', () => {
       closeMenu();
+      // The cursor is back where it was, unless the choice puts it elsewhere.
+      nowOf(by)?.focus();
       item.run();
     });
     b.setAttribute('role', item.chosen === undefined ? 'menuitem' : 'menuitemradio');
@@ -46,7 +51,8 @@ export function openMenu(by: HTMLElement, title: string, items: (Item | null)[])
     menu.append(b);
   }
   document.body.append(menu);
-  const at = by.getBoundingClientRect();
+  const at = nowOf(by)?.getBoundingClientRect() ?? lastAt ?? by.getBoundingClientRect();
+  lastAt = at;
   menu.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - menu.offsetWidth - 8))}px`;
   const below = at.bottom + 4;
   menu.style.top = `${below + menu.offsetHeight > window.innerHeight ? Math.max(8, at.top - menu.offsetHeight - 4) : below}px`;
@@ -60,12 +66,12 @@ export function openMenu(by: HTMLElement, title: string, items: (Item | null)[])
     else if (e.key === 'ArrowUp') entries[(i - 1 + entries.length) % entries.length]?.focus();
     else if (e.key === 'Escape') {
       closeMenu();
-      by.focus();
+      nowOf(by)?.focus();
     } else return;
     e.preventDefault();
   });
 }
 
-window.addEventListener('mousedown', (e) => open && !open.menu.contains(e.target as Node) && !open.by.contains(e.target as Node) && closeMenu());
+window.addEventListener('mousedown', (e) => open && !open.menu.contains(e.target as Node) && !nowOf(open.by)?.contains(e.target as Node) && closeMenu());
 // A click in a frame isn't heard here.
 window.addEventListener('blur', closeMenu);

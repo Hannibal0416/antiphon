@@ -76,6 +76,21 @@ test('desk: the chats sing above the one that is open, and the user walks to it'
   assert.deepEqual(d.errors, []);
 });
 
+test('desk: a page is told its style when it is there, and each time it changes', () => {
+  const d = openDesk();
+  const show = (style = STYLE) => d.state({ projects: [projectOf('p1', { chats: [chat(1)] })], front: { project: 'p1', page: 'chat1' }, style });
+  show();
+  const frame = d.$('iframe');
+  const told: string[] = [];
+  frame.contentWindow.postMessage = (m: any) => m.type === 'style' && told.push(`${m.style.style} ${m.style.colors}`);
+  // It can have been made before the last change, and only listen now.
+  d.window.dispatchEvent(new d.window.MessageEvent('message', { data: { type: 'ready' }, source: frame.contentWindow }));
+  show();
+  show({ ...STYLE, colors: 'sky' });
+  show({ ...STYLE, colors: 'sky' });
+  assert.deepEqual(told, ['choirs paper', 'choirs sky']);
+});
+
 test('desk: with more chats than room, the one in front is always there', () => {
   const d = openDesk({ width: 484 });
   d.state({ projects: [projectOf('p1', { chats: Array.from({ length: 20 }, (_, i) => chat(i + 1, i === 3 ? 'you' : '')) })], front: { project: 'p1', page: 'chat20' } });

@@ -415,6 +415,14 @@ test('desk: every layout has all chats, all pages and what waits, and a switch l
     at(layout, 'hub');
     assert.equal(d.$('.side.over'), null, layout);
     assert.equal(d.all('.tile:not([hidden])').length, 1, layout);
+    // Also from one page to the next, and to what is in front already.
+    const opener = layout === 'side' ? undefined : layout === 'tabs' ? 'Pages' : 'Chats and pages';
+    if (!opener) continue;
+    for (const choose of ['[data-tab="inbox"]', '.chat .row']) {
+      d.press(opener);
+      d.$(`.side.over ${choose}`).click();
+      assert.equal(d.$('.side.over'), null, `${layout}: ${choose}`);
+    }
   }
   assert.deepEqual(d.errors, []);
 });
@@ -463,7 +471,7 @@ test('desk: tabs go to a chat, close it, and start a new one in any project', ()
   ]);
 });
 
-test('desk: on the wall four chats are seen, each says when the user is in it, and one can be large', () => {
+test('desk: on the wall four chats are seen, each says when the user is in it, and one can be large', async () => {
   const d = openDesk();
   const chats = ['c1', 'c2', 'c3', 'c4', 'c5'].map((id) => chat(id));
   const at = (page: string, of = chats) => d.state({ projects: [projectOf('shop', { chats: of })], front: front('shop', page), agents: AGENTS, layout: 'wall' });
@@ -472,7 +480,12 @@ test('desk: on the wall four chats are seen, each says when the user is in it, a
   const tiles = () => d.all('.tile:not([hidden])').map((t) => t.getAttribute('aria-label'));
   assert.deepEqual([tiles(), d.$('.tile.front').getAttribute('aria-label')], [['Chat c1', 'Chat c2', 'Chat c3', 'Chat c4'], 'Chat c1']);
   const say = (i: number, data: object) => d.window.dispatchEvent(new d.window.MessageEvent('message', { data, source: d.all('iframe')[i].contentWindow }));
-  say(1, { type: 'focus' });
+  /** The user clicks in a page, which says so. */
+  const click = (i: number) => {
+    d.all('iframe')[i].focus();
+    say(i, { type: 'focus' });
+  };
+  click(1);
   assert.deepEqual(d.said(), [
     { type: 'front', project: 'shop', page: 'c2' },
     { type: 'page', project: 'shop', page: 'c2', command: { type: 'focus' } },
@@ -482,15 +495,24 @@ test('desk: on the wall four chats are seen, each says when the user is in it, a
   // In front already, so nobody is told again.
   for (let i = 0; i < 2; i++) say(1, { type: 'focus' });
   assert.equal(d.said().length, 2);
-  // The window put the cursor there itself, and the user is elsewhere by the time the page says so.
+  // The window put the cursor there itself, and the user is elsewhere by the time the page says so, however busy it was.
   at('c3');
   at('c4');
   d.said();
+  await new Promise((r) => setTimeout(r, 350));
+  say(2, { type: 'focus' });
+  await new Promise((r) => setTimeout(r, 350));
   say(3, { type: 'focus' });
   assert.deepEqual(
     d.said().map((c) => c.type),
-    ['page'],
+    ['page', 'page'],
   );
+  assert.deepEqual([d.$('.tile[aria-current]').getAttribute('aria-label'), d.all('.tile[aria-current]').length], ['Chat c4', 1]);
+  // The window can hear of a click a moment after the message.
+  say(0, { type: 'focus' });
+  d.all('iframe')[0].focus();
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual(d.said()[1], { type: 'front', project: 'shop', page: 'c1' });
   d.press('1 more');
   d.press('Chat c5');
   assert.deepEqual(d.said(), [{ type: 'front', project: 'shop', page: 'c5' }]);
@@ -522,9 +544,241 @@ test('desk: on the wall four chats are seen, each says when the user is in it, a
     d.said().map((c) => c.type),
     ['page'],
   );
+  await new Promise((r) => setTimeout(r, 350));
   at('c1', []);
   assert.deepEqual([tiles(), d.text('.nothing p')], [[], '']);
   assert.deepEqual(d.errors, []);
+});
+
+test('desk: the open list stays as it is while something happens, and Escape goes back to its button', () => {
+  const d = openDesk();
+  const at = (layout: DeskState['layout'], page: string) => d.state({ projects: [projectOf('shop', { chats: [chat('c1')] })], front: front('shop', page), layout, agents: AGENTS });
+  for (const [layout, opener] of [
+    ['tabs', 'Pages'],
+    ['wall', 'Chats and pages'],
+    ['read', 'Chats and pages'],
+  ] as const) {
+    at(layout, 'hub');
+    // Something that happens leaves it as it is, and Escape goes back to the button.
+    d.press(opener);
+    d.$('.side.over').scrollTop = 40;
+    d.$('.side.over [data-tab="inbox"]').focus();
+    at(layout, 'hub');
+    assert.deepEqual([d.$('.side.over').scrollTop, d.document.activeElement.dataset.tab], [40, 'inbox'], layout);
+    d.$('.side.over .projectHead .tool').click();
+    d.key('.menu .entry', 'Escape');
+    assert.ok(d.$('.side.over') && !d.$('.menu'), `${layout}: Escape in a menu closes only that`);
+    d.key('.side.over .row', 'Escape');
+    assert.deepEqual([d.$('.side.over'), d.document.activeElement.dataset.name], [null, 'list'], layout);
+    d.press(opener);
+    d.window.dispatchEvent(new d.window.Event('blur'));
+    assert.equal(d.$('.side.over'), null, layout);
+  }
+  assert.deepEqual(d.errors, []);
+});
+
+test('desk: a page that is there gets its size, and the cursor only if the user is in it', () => {
+  const d = openDesk();
+  const chats = ['c1', 'c2'].map((id) => chat(id));
+  const at = (page: string, layout: DeskState['layout']) => d.state({ projects: [projectOf('shop', { chats })], front: front('shop', page), layout });
+  at('c2', 'wall');
+  const told: unknown[] = [];
+  d.all('iframe').forEach((f, i) => (f.contentWindow.postMessage = (m: { type: string }) => m.type !== 'style' && told.push([i, structuredClone(m)])));
+  const ready = (i: number) => d.window.dispatchEvent(new d.window.MessageEvent('message', { data: { type: 'ready' }, source: d.all('iframe')[i].contentWindow }));
+  ready(0);
+  ready(1);
+  assert.deepEqual(told.splice(0), [
+    [0, { type: 'small', small: true }],
+    [1, { type: 'small', small: true }],
+    [1, { type: 'write' }],
+  ]);
+  // A layout that is chosen changes the size, and the user goes on in the same chat.
+  d.button('Layout and style: Wall').click();
+  d.press('Reading');
+  at('c2', 'read');
+  assert.deepEqual(told.splice(0), [
+    [0, { type: 'small', small: false }],
+    [1, { type: 'small', small: false }],
+    [1, { type: 'write' }],
+  ]);
+  assert.equal(d.document.activeElement, d.all('iframe')[1]);
+  // One that waits can be in front already, and the cursor somewhere else.
+  d.state({ projects: [projectOf('shop', { chats: [chats[0], chat('c2', 'you')] })], front: front('shop', 'c2'), layout: 'read' });
+  d.button('Layout and style: Reading').focus();
+  d.press('1 waits for you');
+  assert.deepEqual(told.splice(0), [[1, { type: 'write' }]]);
+  assert.equal(d.document.activeElement, d.all('iframe')[1]);
+  // A chat that was large is one of several again after another layout.
+  at('c2', 'wall');
+  d.press('Open Chat c2 large');
+  assert.equal(d.all('.tile:not([hidden])').length, 1);
+  at('c2', 'side');
+  at('c2', 'wall');
+  assert.equal(d.all('.tile:not([hidden])').length, 2);
+  assert.deepEqual(d.errors, []);
+});
+
+test('desk: the wall stays whole when a project has no chat, and says so', () => {
+  const d = openDesk();
+  const shop = projectOf('shop', { chats: [chat('c1'), chat('c2')] });
+  const show = (more: object) => d.state({ projects: [shop, projectOf('blog', more)], front: { project: 'blog' }, layout: 'wall' });
+  for (const [more, says] of [
+    [{ state: 'opening' }, 'blog opens…'],
+    [{}, 'No chat is open in blog'],
+    [{ state: 'ended', problem: 'Its program ended' }, 'blog has stopped'],
+  ] as const) {
+    show(more);
+    assert.deepEqual([d.$('.nothing'), d.all('.tile:not([hidden])').length, d.text('.top .note')], [null, 2, says]);
+  }
+  d.said();
+  d.press('Open again');
+  d.press('Chats');
+  assert.deepEqual(d.said(), [
+    { type: 'front', project: 'blog' },
+    { type: 'front', project: 'shop', page: 'c1' },
+  ]);
+  assert.deepEqual(d.errors, []);
+});
+
+test('desk: what is drawn again keeps the cursor, the place of the tabs, and the menu its button', () => {
+  const d = openDesk();
+  const chats = (state: DeskChat['state']) => ['c1', 'c2', 'c3'].map((id) => chat(id, id === 'c3' ? state : ''));
+  const at = (layout: DeskState['layout'], page = 'c1', state: DeskChat['state'] = '') =>
+    d.state({ projects: [projectOf('shop', { chats: chats(state) }), projectOf('blog', { chats: [chat('c1')] })], front: front('shop', page), layout, agents: AGENTS });
+  const active = () => d.document.activeElement.getAttribute('aria-label') ?? d.document.activeElement.textContent;
+  at('wall');
+  for (const label of ['New job', 'Layout', 'Open Chat c2 large']) {
+    d.button(label.startsWith('Layout') ? 'Layout and style: Wall' : label).focus();
+    const before = active();
+    at('wall', 'c1', active().length % 2 ? 'live' : 'you');
+    assert.equal(active(), before);
+  }
+  // The first menu was opened from a button that is another one now, and the second stands in the same place.
+  const place = d.window.HTMLElement.prototype.getBoundingClientRect;
+  d.window.HTMLElement.prototype.getBoundingClientRect = function () {
+    return this.isConnected && this.textContent === 'New job' ? { left: 150, bottom: 30, top: 6 } : place.call(this);
+  };
+  d.press('New job');
+  at('wall', 'c1', 'done');
+  assert.equal(d.button('New job').getAttribute('aria-expanded'), null);
+  d.press('In blog…');
+  assert.deepEqual([d.$('.menu').style.left, d.$('.menu').style.top], ['150px', '34px']);
+  // The same button closes it, though it was drawn again, and so does a press elsewhere.
+  at('wall', 'c1', 'live');
+  d.press('New job');
+  assert.equal(d.$('.menu'), null);
+  d.press('New job');
+  d.$('.top').dispatchEvent(new d.window.MouseEvent('mousedown', { bubbles: true }));
+  assert.equal(d.$('.menu'), null);
+  d.press('New job');
+  d.key('.menu .entry', 'Escape');
+  assert.equal(d.document.activeElement, d.button('New job'));
+  at('tabs');
+  const seen: string[] = [];
+  d.window.HTMLElement.prototype.scrollIntoView = function () {
+    seen.push(this.textContent);
+  };
+  d.$('.tabs').scrollLeft = 70;
+  at('tabs', 'c1', 'live');
+  assert.deepEqual([d.$('.tabs').scrollLeft, seen], [70, []]);
+  at('tabs', 'c3');
+  at('wall', 'c3');
+  at('tabs', 'c3');
+  assert.deepEqual(seen, ['Chat c3', 'Chat c3'], 'also after another layout');
+  // Which page of the settings it is, is known a moment after it is in front.
+  at('tabs', 'hub');
+  const hub = d.all('iframe').find((f) => f.src.endsWith('/hub'));
+  for (const tab of ['home', 'runs']) d.window.dispatchEvent(new d.window.MessageEvent('message', { data: { type: 'at', tab }, source: hub.contentWindow }));
+  assert.deepEqual(seen.slice(2), ['Home', 'Runs']);
+  assert.deepEqual(d.errors, []);
+});
+
+test('desk: what the user types never goes to the agent behind a dialog', () => {
+  const d = openDesk();
+  const at = (layout: DeskState['layout'], page: string) => d.state({ projects: [projectOf('shop', { chats: [chat('c1'), chat('c2')] })], front: front('shop', page), layout, agents: AGENTS });
+  at('side', 'c1');
+  d.hear({ type: 'menu', does: 'settings' });
+  assert.ok(d.$('dialog'));
+  d.$('dialog button').focus();
+  at('tabs', 'c1');
+  at('tabs', 'c2');
+  assert.equal(d.document.activeElement, d.$('dialog button'));
+});
+
+test('desk: whatever is pressed, the cursor is in the chat afterwards or on its button', () => {
+  const d = openDesk();
+  const chats = [chat('c1'), chat('c2')];
+  const show = (layout: DeskState['layout'], page?: string, more: object = {}) =>
+    d.state({ projects: [projectOf('shop', { chats, ...more })], front: page ? front('shop', page) : { project: 'shop' }, layout, agents: AGENTS });
+  const cursor = () => {
+    const a = d.document.activeElement;
+    return a.tagName === 'IFRAME' ? a.src.split('/').at(-1) : (a.dataset.name ?? a.textContent);
+  };
+  const pressed = (label: string) => {
+    d.button(label).focus();
+    d.press(label);
+    return cursor();
+  };
+  show('wall', 'c1');
+  assert.equal(pressed('Open Chat c1 large'), 'c1');
+  assert.equal(pressed('All chats'), 'c1');
+  pressed('Layout and style: Wall');
+  assert.equal(pressed('Wall'), 'layout', 'the one that is there already');
+  show('read', 'hub');
+  pressed('Layout and style: Reading');
+  d.press('Tabs');
+  show('tabs', 'hub');
+  assert.equal(cursor(), 'layout');
+  // The one in front, out of the list.
+  show('read', 'c1');
+  d.press('Chats and pages');
+  d.said();
+  d.$('.side.over .row[aria-current]').click();
+  assert.deepEqual([cursor(), d.said(), d.$('.side.over')], ['c1', [], null]);
+  d.press('Chats and pages');
+  d.$('.side.over [data-tab="runs"]').click();
+  assert.equal(cursor(), 'list');
+  // The list stays while a project is closed, and goes with a new one or a saved chat.
+  d.press('Chats and pages');
+  d.$('.side.over .projectHead .tool').click();
+  d.press('Close project');
+  assert.ok(d.$('.side.over'));
+  d.$('.side.over .saved').click();
+  d.press('Codex');
+  assert.equal(d.$('.side.over'), null);
+  d.press('Chats and pages');
+  d.press('New project…');
+  assert.ok(!d.$('.side.over') && d.$('dialog'));
+  d.press('Cancel');
+  // What is in the middle is drawn again with everything else.
+  show('side');
+  d.all('.nothing button').at(-1).focus();
+  show('side', undefined, { status: [{ name: 'runs', text: '1 run', tooltip: '' }] });
+  assert.deepEqual([cursor(), d.document.activeElement.closest('.nothing') !== null], ['saved here', true]);
+  assert.deepEqual(d.errors, []);
+});
+
+test('desk: a button that is gone never hands the cursor to one that stops or closes something else', () => {
+  const d = openDesk();
+  const works = (...ids: number[]) => projectOf('shop', { chats: [chat('c1'), chat('c2')], work: ids.map((id) => ({ id, title: `Work ${id}`, canStop: true })) });
+  const ended = (id: string) => projectOf(id, { state: 'ended', problem: 'It ended' });
+  const show = (...projects: DeskState['projects']) => d.state({ projects, front: front('shop', 'c1') });
+  const cursor = () => d.document.activeElement.dataset.name;
+  show(works(1, 2), ended('a'), ended('b'));
+  d.$('[data-name="stop shop/2"]').focus();
+  show(works(2), ended('a'), ended('b'));
+  assert.equal(cursor(), 'stop shop/2');
+  show(works(3), ended('a'), ended('b'));
+  assert.equal(d.document.activeElement, d.document.body);
+  d.$('[data-name="close a"]').focus();
+  show(works(3), ended('b'));
+  assert.equal(d.document.activeElement, d.document.body);
+  // In the list of chats, the next line is where the user goes on.
+  d.$('[data-name="close shop/c1"]').focus();
+  show({ ...works(3), chats: [chat('c2', '', 'Another name')] }, ended('b'));
+  assert.equal(cursor(), 'chat shop/c2');
+  show({ ...works(3), chats: [chat('c2', '', 'And one more')] }, ended('b'));
+  assert.equal(cursor(), 'chat shop/c2');
 });
 
 test('wall: a tile stays where it is, and only what waits or is in front takes the place of a quiet one', () => {
