@@ -3,7 +3,7 @@ import { deskApp, followColors } from '../app';
 import { button, make } from '../elements';
 import { changesPane } from './changes';
 import { ask, newProjectDialog, toast, trustDialog, type Asked } from './dialogs';
-import { keepingFocus } from './again';
+import { keepingFocus, named } from './again';
 import { Frames } from './frames';
 import { icon } from './icons';
 import { closeMenu, openMenu } from './menu';
@@ -37,8 +37,9 @@ const frames = new Frames({
     if (state.layout !== 'wall') return;
     isLarge = true;
     // The app answers with it in front.
-    if (state.front?.project !== project || state.front.page !== chat) app.send({ type: 'front', project, page: chat });
-    else draw();
+    if (state.front?.project !== project || state.front.page !== chat) return app.send({ type: 'front', project, page: chat });
+    draw();
+    frames.focus(state);
   },
 });
 /** On the wall, one chat has all of the room for now. */
@@ -75,7 +76,7 @@ function closeChat(project: DeskProject, id: string): void {
 function savedChats(project: DeskProject, by: HTMLElement): void {
   const { agents } = state;
   const show = (agent?: string) => {
-    closeList();
+    leaveList();
     app.send({ type: 'savedChats', project: project.id, ...(agent && { agent }) });
   };
   if (agents.length < 2) return show();
@@ -107,7 +108,11 @@ const isWall = () => state.layout === 'wall' && !isLarge && state.front?.page !=
 const host: BarHost = {
   send: (command) => app.send(command),
   tab: (project) => frames.tabs.get(project),
-  goTo: (project, page) => app.send({ type: 'front', project, page }),
+  goTo(project, page) {
+    // In front already, so only the cursor goes there.
+    if (state.front?.project === project && state.front.page === page) frames.focus(state);
+    else app.send({ type: 'front', project, page });
+  },
   newProject,
   close: closeChat,
   closeProject,
@@ -135,13 +140,15 @@ function toWall(): void {
   const last = chatsOf(state).find((p) => wall.includes(keyOf(p)) && p.project === projectOf(state)) ?? chatsOf(state)[0];
   if (!chatOf(state) && last) goTo(last);
   draw();
+  if (isWall()) frames.focus(state);
 }
 
 /** For the list that lies over the window. It goes away with whatever the user chose in it, also when they are there already. */
 const listHost: BarHost = {
   ...host,
   send(command) {
-    if (command.type !== 'closeProject') closeList();
+    // A page is reached from the button again, and a chat takes the cursor itself.
+    if (command.type !== 'closeProject') leaveList();
     host.send(command);
   },
   goTo(project, page) {
@@ -168,7 +175,7 @@ function closeList(): void {
   over = undefined;
 }
 
-/** Without a choice, so the user is back at the button that opened it. */
+/** The user is back at the button that opened it. */
 function leaveList(): void {
   if (!over) return;
   closeList();
@@ -196,17 +203,23 @@ function draw(): void {
     } else closeList();
   }
   frames.draw(state, isWall() ? { keys: wall, wall: true } : { keys: key ? [key] : [], wall: false });
-  drawMiddle();
+  keepingFocus(middle, () => {
+    drawMiddle();
+    return middle;
+  });
   drawPane(key);
   // One that waits doesn't move the tabs while the user looks for another.
-  if (key !== drawn || state.layout !== drawnLayout) side.querySelector('.tabs [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  const tab = `${state.layout} ${key} ${state.front?.page === HUB ? frames.tabs.get(state.front.project) : ''}`;
+  if (tab !== drawnTab) side.querySelector('.tabs [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   if (key !== drawn) closeMenu();
   // After another layout was chosen, the user goes on where they were.
   if ((key !== drawn || (drawnLayout && state.layout !== drawnLayout)) && state.front?.page && state.front.page !== HUB) frames.focus(state);
   drawn = key;
+  drawnTab = tab;
   drawnLayout = state.layout;
 }
 let drawnLayout: Layout | undefined;
+let drawnTab = '';
 
 /** Puts a list in the place of an older one, scrolled as far, and with the cursor on the same button. */
 function replaced(old: HTMLElement, fresh: HTMLElement): void {
@@ -242,8 +255,7 @@ function drawTop(): void {
         ),
       );
       b.setAttribute('aria-haspopup', 'menu');
-      b.dataset.name = 'more';
-      parts.push(b);
+      parts.push(named(b, 'more'));
     }
     // One without a chat has no tile.
     if (project && !here) {
@@ -251,7 +263,13 @@ function drawTop(): void {
       const note = make('span', 'dim note', says);
       note.title = project.problem ?? '';
       parts.push(note);
-      if (project.state === 'ended') parts.push(button('Open again', 'link', () => app.send({ type: 'front', project: project.id })));
+      if (project.state === 'ended')
+        parts.push(
+          named(
+            button('Open again', 'link', () => app.send({ type: 'front', project: project.id })),
+            `again ${project.id}`,
+          ),
+        );
     }
   } else if (state.layout === 'wall' && isLarge && here) parts.push(button('All chats', 'secondary', toWall));
   if (!isWall() && project && (here || state.front?.page === HUB)) {
@@ -266,7 +284,10 @@ function drawTop(): void {
     if (w.canStop)
       el.append(
         ' ',
-        button('Stop', 'link', () => app.send({ type: 'stopWork', project: w.project, id: w.id })),
+        named(
+          button('Stop', 'link', () => app.send({ type: 'stopWork', project: w.project, id: w.id })),
+          `stop ${w.project}/${w.id}`,
+        ),
       );
     parts.push(el);
   }
@@ -276,8 +297,7 @@ function drawTop(): void {
     const pill = button('', `pill${waiting ? ' some' : ''}`, goToWaiting);
     pill.append(...(waiting ? [mark('you')!] : []), waiting ? `${waiting} ${waiting > 1 ? 'wait' : 'waits'} for you` : 'Nothing waits');
     pill.disabled = !waiting;
-    pill.dataset.name = 'waits';
-    parts.push(pill, layoutButton());
+    parts.push(named(pill, 'waits'), layoutButton());
   }
   top.replaceChildren(...parts);
 }
@@ -298,10 +318,9 @@ function layoutButton(): HTMLElement {
   );
   b.append(layoutPicture(state.layout), icon('down')!);
   b.title = 'Layout';
-  b.dataset.name = 'layout';
   b.setAttribute('aria-label', `Layout: ${LAYOUTS[state.layout].name}`);
   b.setAttribute('aria-haspopup', 'menu');
-  return b;
+  return named(b, 'layout');
 }
 
 function goToWaiting(): void {
@@ -325,7 +344,10 @@ function drawMiddle(): void {
   if (!project) start = startPage(state, { send: (command) => app.send(command), newProject });
   else if (project.state === 'open' && !state.front?.page) {
     start = make('div', 'nothing');
-    const saved = button('Saved chats…', 'secondary', () => savedChats(project, saved));
+    const saved = named(
+      button('Saved chats…', 'secondary', () => savedChats(project, saved)),
+      'saved here',
+    );
     start.append(
       make('p', '', `No chat is open in ${project.name}.`),
       button('New chat', '', () => app.send({ type: 'newChat', project: project.id })),

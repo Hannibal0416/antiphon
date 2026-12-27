@@ -1,6 +1,7 @@
 import { HUB, type DeskCommand, type DeskProject, type DeskState } from '@antiphon/shared/desk/messages';
 import type { TabId } from '@antiphon/shared/hub/messages';
 import { button, make } from '../elements';
+import { named } from './again';
 import { icon, pageIcon } from './icons';
 import { openMenu } from './menu';
 import { projectOf } from './state';
@@ -147,7 +148,10 @@ function group(s: DeskState, p: DeskProject, host: SideHost): HTMLElement {
   name.title = p.path;
   head.append(icon('folder')!, name);
   if (p.state === 'open') {
-    const add = iconButton('plus', `New job in ${p.name}`, () => jobsMenu(s, p, host, add));
+    const add = named(
+      iconButton('plus', `New job in ${p.name}`, () => jobsMenu(s, p, host, add)),
+      `new ${p.id}`,
+    );
     add.setAttribute('aria-haspopup', 'menu');
     head.append(add);
   }
@@ -155,20 +159,32 @@ function group(s: DeskState, p: DeskProject, host: SideHost): HTMLElement {
   if (p.state === 'opening') el.append(make('p', 'dim note', 'Opens…'));
   if (p.state === 'ended') {
     el.append(make('p', 'note problem', p.problem));
-    const again = button('Open again', 'link', () => host.send({ type: 'front', project: p.id }));
-    const close = button('Close', 'link', () => host.send({ type: 'closeProject', project: p.id }));
+    const again = named(
+      button('Open again', 'link', () => host.send({ type: 'front', project: p.id })),
+      `again ${p.id}`,
+    );
+    const close = named(
+      button('Close', 'link', () => host.send({ type: 'closeProject', project: p.id })),
+      `close ${p.id}`,
+    );
     const both = make('p', 'note');
     both.append(again, ' ', close);
     el.append(both);
   }
   for (const c of p.chats) {
     const line = make('div', 'chat');
-    const b = row(c.title, icon(c.agent), () => host.goTo(p.id, c.id));
+    const b = named(
+      row(c.title, icon(c.agent), () => host.goTo(p.id, c.id)),
+      `chat ${p.id}/${c.id}`,
+    );
     b.title = c.title;
     if (s.front?.project === p.id && s.front.page === c.id) b.setAttribute('aria-current', 'page');
     const sign = mark(c.state);
     if (sign) b.append(sign);
-    const close = button('', 'tool close', () => host.close(p, c.id));
+    const close = named(
+      button('', 'tool close', () => host.close(p, c.id)),
+      `close ${p.id}/${c.id}`,
+    );
     close.append(icon('close')!);
     close.setAttribute('aria-label', `Close ${c.title}`);
     close.title = 'Close. The chat is kept.';
@@ -176,7 +192,10 @@ function group(s: DeskState, p: DeskProject, host: SideHost): HTMLElement {
     el.append(line);
   }
   for (const { name, text, tooltip } of p.status) {
-    const b = row(text, pageIcon(name === 'watching' ? 'connectors' : 'runs'), () => host.send({ type: 'status', project: p.id, name }));
+    const b = named(
+      row(text, pageIcon(name === 'watching' ? 'connectors' : 'runs'), () => host.send({ type: 'status', project: p.id, name })),
+      `${name} ${p.id}`,
+    );
     b.classList.add('dim');
     b.title = tooltip;
     el.append(b);

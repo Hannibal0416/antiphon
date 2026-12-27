@@ -2,14 +2,14 @@ import { HUB, pagesOf, type DeskCommand, type DeskState, type ForWindow, type Fr
 import type { HubRequest, TabId } from '@antiphon/shared/hub/messages';
 import type { PanelCommand } from '@antiphon/shared/panel/messages';
 import { make } from '../elements';
-import { keepingFocus } from './again';
+import { keepingFocus, named } from './again';
 import { icon } from './icons';
 import { iconButton, mark, WORDS } from './side';
 import { chatsOf } from './state';
 import { keyOf } from './wall';
 
-/** How long after the window put the cursor in a page that page may take to say so. */
-const SAYS_IT_MS = 300;
+/** When to look whether a page that says so has the cursor: the window can hear of a click in it a moment later than of its message. */
+const LOOKS_MS = [0, 20, 80, 200];
 
 interface Page {
   tile: HTMLElement;
@@ -43,8 +43,6 @@ export class Frames {
   /** Which page of the settings each project shows. */
   readonly tabs = new Map<string, TabId>();
   private shown: Shown = { keys: [], wall: false };
-  /** The pages that the window put the cursor in, and when, until they say that they have it. */
-  private readonly sentTo = new Map<string, number>();
 
   constructor(private readonly host: FramesHost) {
     window.addEventListener('message', (e: MessageEvent<PanelCommand | HubRequest | ForWindow>) => {
@@ -63,16 +61,22 @@ export class Frames {
           if (document.activeElement === frame) this.deliver(project, page, { type: 'write' } satisfies FromWindow);
         }
         if (command.type === 'focus') {
-          // Said a moment after the window went there itself, when the user can be somewhere else already. One that never says it doesn't take the next click for that.
-          const isOwn = performance.now() - (this.sentTo.get(key) ?? -Infinity) < SAYS_IT_MS;
-          this.sentTo.delete(key);
-          if (!isOwn && this.shown.wall) host.wentTo(project, page);
+          void this.wentTo(frame, project, page);
         }
         // There is no room for these in a tile.
         if (command.type === 'showChanges' || command.type === 'showEdit') host.enlarge(project, page);
         host.send({ type: 'page', project, page, command });
       }
     });
+  }
+
+  /** A page says that it has the cursor. A busy one says so late, when the user or the window can have gone elsewhere, so it only counts if it is true. */
+  private async wentTo(frame: HTMLIFrameElement, project: string, page: string): Promise<void> {
+    for (const ms of LOOKS_MS) {
+      if (ms) await new Promise((r) => setTimeout(r, ms));
+      if (!this.shown.wall) return;
+      if (document.activeElement === frame) return this.host.wentTo(project, page);
+    }
   }
 
   /** Shows these pages, and takes away those that are gone. */
@@ -133,7 +137,10 @@ export class Frames {
       title.title = chat.title;
       const sign = icon(chat.agent);
       const dot = mark(chat.state);
-      const larger = iconButton('large', `Open ${chat.title} large`, () => this.host.enlarge(project.id, chat.id));
+      const larger = named(
+        iconButton('large', `Open ${chat.title} large`, () => this.host.enlarge(project.id, chat.id)),
+        'large',
+      );
       larger.title = 'Open large';
       keepingFocus(page.head, () => {
         page.head.replaceChildren(
@@ -161,13 +168,11 @@ export class Frames {
 
   /** Puts the cursor where the user writes. */
   focus(s: DeskState): void {
-    if (!s.front?.page) return;
+    // What is typed into a dialog must not go to the agent behind it.
+    if (!s.front?.page || document.querySelector('dialog[open]')) return;
     const key = `${s.front.project}/${s.front.page}`;
     const frame = this.all.get(key)?.frame;
-    if (frame && document.activeElement !== frame) {
-      this.sentTo.set(key, performance.now());
-      frame.focus();
-    }
+    if (frame && document.activeElement !== frame) frame.focus();
     this.deliver(s.front.project, s.front.page, { type: 'write' } satisfies FromWindow);
   }
 }

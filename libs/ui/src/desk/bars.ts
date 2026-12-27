@@ -1,5 +1,6 @@
 import { HUB, type DeskState } from '@antiphon/shared/desk/messages';
 import { button, make } from '../elements';
+import { named } from './again';
 import { icon, pageIcon } from './icons';
 import { iconButton, jobsOfAll, mark, PAGES, row, tabName, type SideHost } from './side';
 import { chatOf, chatsOf, projectOf } from './state';
@@ -14,8 +15,7 @@ export function listButton(host: BarHost, label = 'Chats and pages'): HTMLElemen
   const b = button('', 'tool', host.openList);
   b.append(icon('list')!, make('span', '', label));
   b.setAttribute('aria-haspopup', 'dialog');
-  b.dataset.name = 'list';
-  return b;
+  return named(b, 'list');
 }
 
 function newJob(s: DeskState, host: BarHost): HTMLElement {
@@ -36,12 +36,18 @@ export function tabBar(s: DeskState, host: BarHost): HTMLElement {
     const tab = make('div', 'tab chat');
     if (last !== undefined && last !== project.id) tab.classList.add('first');
     last = project.id;
-    const b = row(chat.title, icon(chat.agent), () => host.goTo(project.id, chat.id));
+    const b = named(
+      row(chat.title, icon(chat.agent), () => host.goTo(project.id, chat.id)),
+      `chat ${project.id}/${chat.id}`,
+    );
     b.title = `${chat.title}, in ${project.name}`;
     if (chat === here?.chat) b.setAttribute('aria-current', 'page');
     const sign = mark(chat.state);
     if (sign) b.append(sign);
-    const close = iconButton('close', `Close ${chat.title}`, () => host.close(project, chat.id));
+    const close = named(
+      iconButton('close', `Close ${chat.title}`, () => host.close(project, chat.id)),
+      `close ${project.id}/${chat.id}`,
+    );
     close.classList.add('close');
     close.title = 'Close. The chat is kept.';
     tab.append(b, close);
@@ -75,9 +81,7 @@ export function rail(s: DeskState, host: BarHost, toWall: () => void): HTMLEleme
   };
   const chats = sign('Chats', icon('bubble')!, toWall);
   if (s.front?.page !== HUB) chats.setAttribute('aria-current', 'page');
-  const list = sign('Chats and pages', icon('list')!, host.openList);
-  list.dataset.name = 'list';
-  bar.append(list, chats);
+  bar.append(named(sign('Chats and pages', icon('list')!, host.openList), 'list'), chats);
   const project = projectOf(s);
   if (project?.state !== 'open') return bar;
   const current = s.front?.page === HUB ? host.tab(project.id) : undefined;

@@ -36,6 +36,8 @@ export function openMenu(by: HTMLElement, title: string, items: (Item | null)[])
     }
     const b = button('', 'entry', () => {
       closeMenu();
+      // The cursor is back where it was, unless the choice puts it elsewhere.
+      nowOf(by)?.focus();
       item.run();
     });
     b.setAttribute('role', item.chosen === undefined ? 'menuitem' : 'menuitemradio');

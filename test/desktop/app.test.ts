@@ -176,6 +176,17 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.until('the other one', `${front} === '${other}'`);
     await app.write(steps({ say: 'I am the second' }));
     await app.page.until('its answer', `document.body.textContent.includes('I am the second') && !document.body.textContent.includes('the first')`);
+    // Fast from one to the next, while the page of the one in between is busy and says late that it had the cursor.
+    const go = (src: string) => app.run(`const [project, page] = '${src}'.replace('antiphon://', '').split('/'); antiphonApp.send({ type: 'front', project, page })`);
+    await app.page.run(`setTimeout(() => { const end = Date.now() + 600; while (Date.now() < end); }, 200)`);
+    await go(here);
+    await new Promise((r) => setTimeout(r, 220));
+    await go(other);
+    await new Promise((r) => setTimeout(r, 40));
+    await go(here);
+    await new Promise((r) => setTimeout(r, 1200));
+    assert.deepEqual(await app.run(`return [${front}, document.activeElement.src]`), [here, here]);
+    assert.equal(await app.run(`return getComputedStyle($('.frames.wall')).readingFlow`), 'grid-rows', 'the keyboard goes through the tiles as they are seen');
     await app.press('Layout');
     await app.press('Side bar');
     await app.until('the side bar', `$('.side') && !$('.frames.wall')`);
