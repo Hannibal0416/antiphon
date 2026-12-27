@@ -8,6 +8,10 @@ import { rewindTests } from './rewind';
 
 export type Check = (ok: unknown, name: string, detail?: string) => void;
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Waits until it is so, because a busy Mac can take longer than any time that is written here. The check after it says if it never was. */
+export async function settled(isSo: () => boolean): Promise<void> {
+  for (let i = 0; i < 100 && !isSo(); i++) await sleep(100);
+}
 /** Whoever publishes it. */
 export const antiphon = () => vscode.extensions.all.find((e) => e.id.endsWith('.antiphon'))!;
 export const noSecrets = { get: async () => undefined, store: async () => {}, delete: async () => {} };
