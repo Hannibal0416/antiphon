@@ -543,9 +543,10 @@ test('desktop: what is said without a window is said in the next one, once', asy
   a.desk.say('info', 'Still nothing.');
   a.desk.windowClosed();
   a.desk.say('error', 'It failed.');
+  a.desk.say('info', 'It works again.');
   assert.deepEqual(said(), ['Nothing is new.', 'Still nothing.']);
   await a.send({ type: 'ready' });
-  assert.deepEqual(said(), ['Nothing is new.', 'Still nothing.', 'It failed.']);
+  assert.deepEqual(said(), ['Nothing is new.', 'Still nothing.', 'It failed.', 'It works again.']);
 });
 
 test('desktop: a new version waits for the user, and only then the app starts again', async (t) => {

@@ -137,7 +137,7 @@ function openWindow(): void {
     desk?.windowClosed();
   });
   // It begins again, and hears nothing until then.
-  w.webContents.on('did-start-navigation', (e) => e.isMainFrame && desk?.windowClosed());
+  w.webContents.on('did-start-navigation', (e) => e.isMainFrame && !e.isSameDocument && e.url === `${APP}/` && desk?.windowClosed());
   void w.loadURL(`${APP}/`);
 }
 
@@ -209,7 +209,10 @@ async function moveFirst(): Promise<boolean> {
   if (!isSigned() || process.env.ANTIPHON_DATA || app.isInApplicationsFolder()) return false;
   // This is an old download then. It must not take the place of the newer one.
   const there = versionOf('/Applications/Antiphon.app/Contents/Resources/app');
-  if (there && !isNewer(app.getVersion(), there)) return false;
+  if (there && !isNewer(app.getVersion(), there)) {
+    toSay = 'Antiphon is in your Applications folder already. Open that one: this copy doesn’t update itself.';
+    return false;
+  }
   const asked = new JsonFile(data('moved.json'), (x) => ({ version: x.version }));
   if (asked.now.version === app.getVersion()) return false;
   const { response } = await dialog.showMessageBox({
@@ -317,7 +320,7 @@ function main(): void {
       version: app.getVersion(),
       cannot: () => {
         if (!isSigned()) return 'This Antiphon wasn’t loaded from its releases at GitHub, so it doesn’t update itself.';
-        return app.isInApplicationsFolder() ? undefined : 'Antiphon can only update itself in the folder Applications. Move it there first.';
+        return app.isInApplicationsFolder() ? undefined : 'Antiphon can only update itself in the folder Applications. Open the one there, or move this one to it.';
       },
       isOn: () => settings.all.updates === true,
       say: (tone, text) => it.say(tone, text),
