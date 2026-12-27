@@ -37,10 +37,15 @@ export interface Picture {
   };
 }
 
+export interface Choir {
+  chats: OnStage[];
+  isDark: boolean;
+}
+
 /** What scene.ts gives the page. It is a file of its own, because the 3D library is larger than all pages together. */
 export interface Scene {
-  /** The choir of the look "Two choirs", over its drawing. Gives back what ends it. */
-  choirs(host: HTMLElement, chats: OnStage[], o: { isDark: boolean; open(chat: number): void }): () => void;
+  /** The choir of the look "Two choirs", over its drawing. It takes the colors that the host has when it is drawn. */
+  choirs(host: HTMLElement, first: Choir, open: (chat: number) => void): Shown<Choir>;
   show(host: HTMLElement, picture: Picture, open: (id: string) => void): Shown<Picture>;
 }
 declare global {

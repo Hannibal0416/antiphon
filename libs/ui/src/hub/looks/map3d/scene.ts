@@ -20,7 +20,7 @@ import { button, make } from '../../../elements';
 import { nothingMoves } from '../../../motion';
 import { choirs, colorsOf } from './choirs';
 import type { Item, Picture } from './look';
-import { stage } from './stage';
+import { stage, type View } from './stage';
 
 /** Pixels of the flat map for one unit here. */
 const SCALE = 90;
@@ -37,7 +37,14 @@ interface Block {
 }
 
 window.antiphonMap3d = {
-  choirs: (host, chats, { isDark, open }) => stage(host, choirs(chats, colorsOf(host), isDark, getComputedStyle(host).getPropertyValue('--c-font') || 'sans-serif'), open),
+  choirs(host, first, open) {
+    const make =
+      ({ chats, isDark }: typeof first) =>
+      (from?: View) =>
+        choirs(chats, colorsOf(host), isDark, getComputedStyle(host).getPropertyValue('--c-font') || 'sans-serif', from);
+    const { next, close } = stage(host, make(first), open);
+    return { update: (now) => next(make(now)), close };
+  },
   show(host, first, open) {
     const el = make('div', 'look3d');
     const renderer = new WebGLRenderer({ antialias: true, alpha: true });

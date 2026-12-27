@@ -6,6 +6,11 @@ const REST_AFTER = 9000;
 /** Two pictures are at least so many milliseconds apart. */
 const APART = 30;
 
+export interface View {
+  yaw: number;
+  tip: number;
+}
+
 /** A scene that the user can turn, and whose parts open something. */
 export interface Play {
   scene: Scene;
@@ -15,13 +20,15 @@ export interface Play {
   size(width: number, height: number): void;
   /** How far the pointer went since the press. `done`: it was let go. */
   drag(dx: number, dy: number, done: boolean): void;
+  /** Where the user turned it to. The next one begins there. */
+  view: View;
   /** At a time in seconds, or as it rests. Gives back whether something still moves. */
   update(seconds: number, moving: boolean): boolean;
 }
 
-/** Shows a scene over what the host holds. It is drawn only while something moves, and rests after a while. Gives back what ends it. */
-export function stage(host: HTMLElement, play: Play, open: (i: number) => void): () => void {
-  const renderer = new WebGLRenderer({ antialias: true });
+/** Shows a scene over what the host holds. It is drawn only while something moves, and rests after a while. */
+export function stage(host: HTMLElement, make: (from?: View) => Play, open: (i: number) => void, renderer = new WebGLRenderer({ antialias: true })) {
+  let play = make();
   const canvas = renderer.domElement;
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   // The drawing below says the same, and its singers can be reached with the keyboard.
@@ -52,20 +59,20 @@ export function stage(host: HTMLElement, play: Play, open: (i: number) => void):
     const { clientWidth: w, clientHeight: h } = host;
     if (!w || !h) return;
     renderer.setSize(w, h, false);
+    fit();
+    draw();
+  });
+  const fit = () => {
+    const { clientWidth: w, clientHeight: h } = host;
+    if (!w || !h) return;
     play.camera.aspect = w / h;
     play.size(w, h);
     play.camera.updateProjectionMatrix();
-    draw();
-  });
+  };
   const seen = () => document.hidden || wake();
 
-  const end = () => {
-    if (ended) return;
-    ended = true;
-    cancelAnimationFrame(frame);
-    sizes.disconnect();
-    document.removeEventListener('visibilitychange', seen);
-    play.scene.traverse((part) => {
+  const free = (scene: Scene) =>
+    scene.traverse((part) => {
       const { geometry, material } = part as Partial<Mesh>;
       geometry?.dispose();
       for (const m of [material ?? []].flat() as (Material & { map?: Texture | null })[]) {
@@ -73,6 +80,14 @@ export function stage(host: HTMLElement, play: Play, open: (i: number) => void):
         m.dispose();
       }
     });
+
+  const end = () => {
+    if (ended) return;
+    ended = true;
+    cancelAnimationFrame(frame);
+    sizes.disconnect();
+    document.removeEventListener('visibilitychange', seen);
+    free(play.scene);
     renderer.dispose();
     renderer.forceContextLoss();
     canvas.remove();
@@ -106,5 +121,16 @@ export function stage(host: HTMLElement, play: Play, open: (i: number) => void):
   document.addEventListener('visibilitychange', seen);
   host.append(canvas);
   sizes.observe(host);
-  return end;
+  return {
+    /** Another scene in place of this one, seen from the same side. It doesn't wake what rests. */
+    next(make: (from?: View) => Play) {
+      if (ended) return;
+      const { scene, view } = play;
+      play = make(view);
+      free(scene);
+      fit();
+      draw();
+    },
+    close: end,
+  };
 }

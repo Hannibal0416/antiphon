@@ -120,8 +120,20 @@ test('engine: a chat says when it works, waits and is done, and only one that no
   e.say('chat1', { type: 'answerPermission', id: ask.id, answer: 'yes' });
   await until(() => e.states()[0] === 'Fix the cart: done', 'it is done');
   assert.match(e.text('chat1'), /\[allow_once\]/);
+  // Home has the same.
+  e.say('hub', { type: 'ready' });
+  const home = async (id: number) => {
+    e.say('hub', { type: 'call', id, name: 'chats.list', args: [] });
+    await until(() => e.page('hub').some((x) => x.id === id), 'the chats of Home');
+    return e.page('hub').find((x) => x.id === id).value;
+  };
+  const [{ id: _, ...singer }, ...others] = await home(1);
+  assert.deepEqual([singer, others], [{ title: 'Fix the cart', agent: 'copilot', state: 'done', singer: 0 }, []]);
+  e.said.length = 0;
   e.send({ type: 'front', page: 'chat1' });
   assert.deepEqual(e.states(), ['Fix the cart: ']);
+  await until(() => e.page('hub').some((x) => x.topic === 'chats'), 'Home is told');
+  assert.equal((await home(2))[0].state, '');
   assert.equal(e.of('chats').at(-1)!.kept[0].agent, 'copilot');
 });
 
@@ -165,7 +177,7 @@ test('engine: a page that loads again gets everything once more, and only once',
 test('engine: the chats from before the restart are back, with their titles, and none takes the front', async (t) => {
   const e = start(t, {
     chats: [
-      { agent: 'copilot', session: 's1', title: 'Fix the cart' },
+      { agent: 'copilot', session: 's1', title: 'Fix the cart', singer: 1 },
       { agent: 'nobody', session: 's2', title: 'x' },
     ],
   });
@@ -181,6 +193,22 @@ test('engine: the chats from before the restart are back, with their titles, and
   // It goes on in the conversation that is kept there, and not in a new one.
   e.say(id, { type: 'send', text: steps({ log: true }) });
   await until(() => e.text(id).includes('load'), 'the conversation is loaded');
+  // Each has the singer from before, and a new one gets the first that is free. The chat that is always there isn't on Home.
+  e.send({ type: 'newChat' });
+  e.say('hub', { type: 'ready' });
+  e.say('hub', { type: 'call', id: 1, name: 'chats.list', args: [] });
+  await until(() => e.page('hub').some((x) => x.id === 1), 'the chats of Home');
+  const singers = (all: { title: string; singer: number }[]) => all.map((c) => `${c.title.startsWith('[') ? 'cart' : c.title} ${c.singer}`).sort();
+  const all = ['New chat 2', 'cart 1', 'x 0'];
+  assert.deepEqual([singers(e.chats()), singers(e.page('hub').find((x) => x.id === 1).value)], [all, all]);
+  assert.deepEqual(
+    e
+      .of('chats')
+      .at(-1)!
+      .kept.slice(0, 2)
+      .map((k) => k.singer),
+    [1, 0],
+  );
 });
 
 test('engine: the pages of the project, and settings that change while it runs', async (t) => {

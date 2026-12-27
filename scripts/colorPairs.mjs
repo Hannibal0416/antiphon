@@ -50,6 +50,8 @@ function hueOf(hex) {
   const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
   return ((Math.atan2(0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s) * 180) / Math.PI + 360) % 360;
 }
+/** A ground with a color over it that lets it through, such as "#ff735238". */
+const under = (ground, above) => mix(ground, above.slice(0, 7), parseInt(above.slice(7), 16) / 255);
 const mix = (a, b, part) => hexOf(rgb(a).map((v, i) => v + (rgb(b)[i] - v) * part));
 const light = (hex) => {
   const [r, g, b] = rgb(hex).map(linear);
@@ -84,7 +86,7 @@ function forLight({ night: [nl, nc, nh], day, waits, works, hill, ink: inkHue, a
     input: WHITE, inputLine: ink, ph: readable(0.52, 0.04, inkHue, WHITE, 5, -0.01), focus: plain ? '#c2391b' : color(0.5, 0.2, inkHue), badge: waits, badgeFg: ink,
     code: color(0.92, soft * 1.5, nh), link: readable(0.45, 0.16, plain ? 32 : inkHue, box, 6, -0.01), menu: WHITE, menuLine: ink,
     ok: '#0b6b52', blue: readable(0.47, 0.1, hueOf(works), box, 5.5, -0.01), orange: waiting, red: '#b3261e', purple: readable(0.45, 0.16, inkHue, box, 6, -0.01), warn: '#7a5600',
-    add: `${works}55`, del: `${waits}4d`, plus: '#0b6b46', minus: waiting,
+    add: `${works}55`, del: `${waits}4d`, plus: '#0b6b46', minus: readable(0.5, 0.17, hueOf(waits), under(box, `${waits}4d`), 4.6, -0.01),
     'c-night': night(-0.03), 'c-step1': night(0.095, 1.1), 'c-step2': night(0.05, 1.05), 'c-step3': night(0), 'c-lip': night(0.27, 1.35), 'c-scallop': night(0.095, 1.1),
     'c-star': plain ? '#cdc4b1' : color(0.84, 0.07, nh), 'c-moon': mix(day, '#fffaf0', 0.72), 'c-seam': mix(day, '#fffdf6', 0.8), 'c-spot': night(0.2, 1.3), 'c-deep': night(0.2, 1.3), 'c-deep2': night(0.27, 1.35),
     'c-day': day, 'c-day1': mix(day, WHITE, 0.2), 'c-day2': mix(day, WHITE, 0.42), 'c-sunface': mix(day, WHITE, 0.8), 'c-dayfloor': mix(day, ink, 0.06), 'c-hill': waits, 'c-hill2': hill, 'c-daysound': ink,
@@ -107,7 +109,7 @@ function forDark(pair) {
     fg, dim: readable(0.76, 0.03, nh, box, 5.5, 0.01), bg: dark(0.25), side: dark(0.2), box, line: dark(0.38), hover: dark(0.355), btn: accent, btnFg: ink, btnHover: mix(accent, WHITE, 0.25),
     sec: dark(0.25), secFg: fg, secHover: dark(0.355), input: dark(0.215), inputLine: line, ph: readable(0.74, 0.03, nh, box, 5, 0.01), focus: day, code: dark(0.36), link: color(0.87, 0.08, hueOf(works)),
     menu: dark(0.29), menuLine: line, ok: '#7be3c1', blue: color(0.84, 0.09, hueOf(works)), orange: waiting, red: '#ff9a8a', purple: color(0.82, 0.09, inkHue), warn: day,
-    add: `${works}30`, del: `${waits}38`, plus: '#7ee6c4', minus: waiting,
+    add: `${works}30`, del: `${waits}38`, plus: readable(0.85, 0.11, 165, under(box, `${works}30`), 4.6, 0.01), minus: readable(0.83, 0.11, hueOf(waits), under(box, `${waits}38`), 4.6, 0.01),
     'c-night': dark(0.21, 0.9), 'c-step1': dark(0.322, 1), 'c-step2': dark(0.28, 1), 'c-step3': dark(0.245, 0.95), 'c-lip': dark(0.49, 1.2), 'c-scallop': dark(0.322, 1), 'c-star': plain ? '#b3ab9a' : color(0.73, 0.07, nh),
     'c-seam': day, 'c-spot': dark(0.42, 1.2), 'c-deep': dark(0.42, 1.2), 'c-day': evening(0.31, 0.085), 'c-day1': evening(0.385, 0.1), 'c-day2': evening(0.47, 0.115), 'c-sunface': day, 'c-dayfloor': evening(0.27, 0.075),
     'c-hill': mix(waits, '#000000', 0.16), 'c-hill2': evening(0.52, 0.13), 'c-daysound': day, 'c-ask': color(0.32, 0.08, hueOf(waits)), 'c-askHover': color(0.4, 0.1, hueOf(waits)), 'c-askText': color(0.94, 0.03, hueOf(waits)),
@@ -133,6 +135,13 @@ function checked(name, colors) {
     const found = contrast(colors[text] ?? CAST[text.slice(2)], colors[ground]);
     if (found < need) throw new Error(`${name}: ${text} on ${ground} has a contrast of ${found.toFixed(2)}, and needs ${need}`);
   }
+  // The numbers and signs of a diff, on a color that lets the ground through.
+  for (const [text, above] of [['plus', 'add'], ['minus', 'del']]) {
+    for (const ground of ['bg', 'box']) {
+      const found = contrast(colors[text], under(colors[ground], colors[above]));
+      if (found < 4.5) throw new Error(`${name}: ${text} on ${above} over ${ground} has a contrast of ${found.toFixed(2)}, and needs 4.5`);
+    }
+  } // prettier-ignore
   return colors;
 }
 
@@ -178,7 +187,7 @@ export function files() {
     [FOR_APP]: `${NOTE}\n${rule(':root', cast)}\n${all.map(({ id, day }) => rule(inPair(id), forPages(day))).join('\n')}\n@media (prefers-color-scheme: dark) {\n${all
       .map(({ id, dark }) => `  ${rule(inPair(id), forPages(dark))}`)
       .join('\n')}\n}\n`,
-    [FOR_LOOK]: `${NOTE}\n${rule(':root:not([data-colors]) .choirs', { ...cast, ...onlyDrawn(paper.day) })}\n${rule(':root:not([data-colors]) .vscode-dark .choirs', onlyDrawn(paper.night))}\n`,
+    [FOR_LOOK]: `${NOTE}\n${rule(':root:not([data-colors]) .choirs', { ...cast, ...onlyDrawn(paper.day) })}\n${rule(':root:not([data-colors]) :is(.vscode-dark, .vscode-high-contrast:not(.vscode-high-contrast-light)) .choirs', onlyDrawn(paper.night))}\n`,
   };
 }
 

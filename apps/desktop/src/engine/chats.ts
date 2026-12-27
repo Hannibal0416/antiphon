@@ -69,6 +69,14 @@ export class ChatPages {
     }
   }
 
+  /** The first singer that stands for no other chat of this project. */
+  freeSinger(): number {
+    const taken = new Set([...this.all.values()].map((p) => p.sings));
+    let n = 0;
+    while (taken.has(n)) n++;
+    return n;
+  }
+
   get(id: string | undefined): DeskPage | undefined {
     return id === undefined ? undefined : this.all.get(id);
   }
@@ -100,7 +108,7 @@ export class ChatPages {
   changed(): void {
     if (this.restoring) return;
     const listed = [...this.all.values()].filter((p) => p.listed);
-    const event: EngineEvent = { type: 'chats', chats: listed.map((p) => p.row), kept: listed.flatMap((p) => p.kept ?? []) };
+    const event: EngineEvent = { type: 'chats', chats: listed.map((p) => p.row), kept: listed.flatMap((p) => (p.kept ? { ...p.kept, singer: p.singer } : [])) };
     const now = JSON.stringify(event);
     if (now === this.told) return;
     this.told = now;
@@ -116,6 +124,8 @@ export class DeskPage extends ChatPage {
   private heard: ((command: PanelCommand) => void) | undefined;
   /** What it takes to open this chat again. */
   kept: KeptChat | undefined;
+  /** Set once it is known who sings for it. */
+  sings: number | undefined;
   /** Its conversation is still loading, and has no title of its own yet. */
   private loads = false;
 
@@ -137,11 +147,24 @@ export class DeskPage extends ChatPage {
   }
 
   get row(): DeskChat {
-    return { id: this.id, title: this.name, agent: this.agent ?? this.kept?.agent ?? this.all.host.agent(), state: this.state };
+    return { id: this.id, title: this.name, agent: this.agent ?? this.kept?.agent ?? this.all.host.agent(), state: this.state, singer: this.singer };
+  }
+
+  override get isOpen(): boolean {
+    return this.isListed;
+  }
+
+  override get doing(): ChatState {
+    return this.state;
+  }
+
+  override get singer(): number {
+    return (this.sings ??= this.all.freeSinger());
   }
 
   restore(kept: KeptChat): void {
     this.kept = kept;
+    if (Number.isInteger(kept.singer) && kept.singer! >= 0) this.sings = kept.singer;
     this.setTitle(kept.title ?? '');
     this.loads = !!kept.session;
   }
@@ -184,7 +207,7 @@ export class DeskPage extends ChatPage {
         return;
     }
     const was = this.state;
-    this.state = this.doing || ((was === 'live' || was === 'you') && !this.all.isFront(this.id) ? 'done' : was === 'done' ? 'done' : '');
+    this.state = super.doing || ((was === 'live' || was === 'you') && !this.all.isFront(this.id) ? 'done' : was === 'done' ? 'done' : '');
     this.all.changed();
   }
 
@@ -192,6 +215,7 @@ export class DeskPage extends ChatPage {
     this.on.front();
     if (this.state !== 'done') return;
     this.state = '';
+    this.on.changed();
     this.all.changed();
   }
 
@@ -219,6 +243,7 @@ export class DeskPage extends ChatPage {
   empty(): void {
     this.name = NEW_CHAT;
     this.kept = undefined;
+    this.sings = undefined;
     this.state = '';
     this.listed = false;
   }

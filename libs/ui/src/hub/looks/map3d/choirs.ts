@@ -25,9 +25,9 @@ import {
   TorusGeometry,
   Vector3,
 } from 'three';
-import { cast, type Doing, type Role } from '../../../choirs/cast';
+import { cast, type Doing, lines, type Role } from '../../../choirs/cast';
 import { type OnStage, SAYS } from '../../../choirs/home';
-import type { Play } from './stage';
+import type { Play, View } from './stage';
 
 // Two choirs in 3D: the same stairs, singers and seam as in the drawing, from simple solids in flat colors with one hard step of shade.
 // The measures are those of the drawing, 100 to 1.
@@ -357,26 +357,6 @@ function plate(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void
   return new Mesh(new PlaneGeometry(w, h), new MeshBasicMaterial({ map, transparent: true, depthWrite: false }));
 }
 
-/** The words on so many lines of a width. The last one says if there was more. */
-function fold(g: CanvasRenderingContext2D, text: string, width: number, most: number): string[] {
-  const all = [''];
-  for (const word of text.split(/\s+/)) {
-    const last = all.length - 1;
-    const longer = all[last] ? `${all[last]} ${word}` : word;
-    if (!all[last] || g.measureText(longer).width <= width) all[last] = longer;
-    else all.push(word);
-  }
-  const isCut = all.length > most;
-  const kept = all.slice(0, most);
-  return kept.map((line, i) => {
-    const more = isCut && i === most - 1 ? '…' : '';
-    if (g.measureText(line + more).width <= width) return line + more;
-    let short = line;
-    while (short && g.measureText(`${short}…`).width > width) short = short.slice(0, -1);
-    return `${short}…`;
-  });
-}
-
 const SIGNS = {
   you: 'M3 6.5V4.6M5.7 6.5V2M8.4 6.5V1.8M11.1 6.5V3.4',
   live: 'M1.4 7a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0M8.4 3.6a5 5 0 0 1 0 6.8M11 1.4a8 8 0 0 1 0 11.2',
@@ -471,8 +451,8 @@ interface Person {
 
 const between = (x: number, low: number, high: number) => Math.max(low, Math.min(high, x));
 
-/** The scene of the look "Two choirs". */
-export function choirs(chats: OnStage[], colors: Colors, isDark: boolean, font: string): Play {
+/** The scene of the look "Two choirs". Without `from`, it begins a little to the side, and comes to the middle. */
+export function choirs(chats: OnStage[], colors: Colors, isDark: boolean, font: string, from?: View): Play {
   const scene = new Scene();
   const camera = new PerspectiveCamera(24, 0.77, 1, 90);
   const material = flat();
@@ -516,7 +496,7 @@ export function choirs(chats: OnStage[], colors: Colors, isDark: boolean, font: 
     const said = plate(room, tall, (g) => {
       const big = two ? 14 : s.n > 4 ? 16 : 19;
       letters(g, big);
-      const all = fold(g, chat.title, room * 100 - (two ? 20 : 2), two ? 2 : 3);
+      const all = lines(chat.title, (line) => g.measureText(line).width <= room * 100 - (two ? 20 : 2), two ? 2 : 3);
       g.fillStyle = colors.css('white');
       let ty = two ? 15 : (tall * 100 - all.length * big * 1.14 - 24) / 2 + big * 0.9;
       if (two) sign(g, state, 0, ty - 12, 1, colors);
@@ -583,11 +563,11 @@ export function choirs(chats: OnStage[], colors: Colors, isDark: boolean, font: 
     rings.instanceMatrix.needsUpdate = tint.needsUpdate = true;
   };
 
-  // The camera swings around the seam. It begins a little to the side, and comes to the middle.
+  // The camera swings around the seam.
   const middle = v(-1.24, 2.95, -s.deep * (s.rows - 1) * 0.35);
-  const now = { yaw: 0.24, tip: 0.13 };
-  const want = { yaw: 0.03, tip: 0.13 };
-  const held = { yaw: 0.03, tip: 0.13 };
+  const held = { ...(from ?? { yaw: 0.03, tip: 0.13 }) };
+  const want = { ...held };
+  const now = from ? { ...held } : { yaw: 0.24, tip: 0.13 };
   let away = 18;
   const aim = () => {
     const { yaw, tip } = now;
@@ -598,6 +578,7 @@ export function choirs(chats: OnStage[], colors: Colors, isDark: boolean, font: 
     scene,
     camera,
     hits,
+    view: held,
     size(w, h) {
       const half = Math.tan(((camera.fov / 2) * Math.PI) / 180);
       away = Math.max(7.75 / 2 / half, 5.8 / 2 / half / (w / h));

@@ -1,5 +1,5 @@
 import { press } from '../svg';
-import { box, CAST, cast, disc, type Doing, fill, g, lines, num, path, pen, rings, ROBES, s, sigil, singer, star, words, you } from './cast';
+import { box, CAST, cast, disc, type Doing, fill, g, lines, num, path, pen, rings, ROBES, s, sigil, singer, star, widthOf, words, you } from './cast';
 
 /** A chat in a scene. */
 export interface OnStage {
@@ -10,7 +10,7 @@ export interface OnStage {
 }
 
 /** Each chat keeps its singer, on Home and in the strip above it. Projects are numbered p1, p2 and so on, and begin with another one each. */
-export const costume = (project: string, chat: number): number => Math.max(0, (/^p\d+$/.test(project) ? (Number(project.slice(1)) - 1) * 3 : 0) + chat - 1);
+export const costume = (project: string, singer: number): number => (/^p\d+$/.test(project) ? (Number(project.slice(1)) - 1) * 3 : 0) + singer;
 
 /** Those that wait or work come first where there isn't room for all. `front` is always there. */
 export function onStage<T extends { state: Doing }>(chats: T[], most: number, front?: T): T[] {
@@ -99,7 +99,7 @@ export function homeScene(chats: OnStage[], isDark: boolean, open: (chat: number
     const mouth = y + (ROBES[cast(chat.who)[0]].head + 10) * size;
     const room = two ? wide - 40 : x - 46 * size - left;
     const letters = two ? 13 : n > 4 ? 15 : 17;
-    const said = lines(chat.title, Math.max(8, Math.floor(room / (letters * 0.53))), two ? 2 : 3);
+    const said = lines(chat.title, (line) => widthOf(line) * letters <= room, two ? 2 : 3);
     const lineHeight = letters * 1.12;
     const one = g({ class: `c-singer ${chat.state || 'quiet'}` }, s('rect', { x: num(x0), y: num(y - height + under + 7), width: num(wide), height: num(height - 7), style: 'fill:transparent' }));
     if (chat.state === 'live') v.append(rings(x + 8 * size, mouth, last ? seam(mouth) : x + 72, { from: 34 * Math.max(size, 0.7), step: 12, over: last, n: two ? 1 : row > rows - 2 ? 2 : 4 }));

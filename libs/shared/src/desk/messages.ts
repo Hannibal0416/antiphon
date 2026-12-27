@@ -16,6 +16,8 @@ export interface DeskChat {
   /** Such as "claude". */
   agent: string;
   state: ChatState;
+  /** Who stands for it, from 0. */
+  singer: number;
 }
 
 /** A line below the chats of a project, for what works in the background. VS Code has it in its status bar. */

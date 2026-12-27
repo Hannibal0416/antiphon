@@ -209,20 +209,37 @@ export function rings(x: number, y: number, seamX: number, o: { from?: number; s
   if (o.over !== false) for (let j = 0, r = d + 22; j < (o.n || 3); j++, r += step + 6) out.append(arc(r, Math.min(0.36, 48 / r), 'daysound', (o.w || 5) + 2, k++));
   return out;
 }
-/** Breaks a title into lines of about `max` letters. */
-export function lines(t: string, max: number, most: number): string[] {
+/** Chinese, Japanese and Korean letters are about twice as wide as the others. */
+const WIDE = /[\u1100-\u11ff\u2e80-\ud7ff\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\u{1f000}-\u{3ffff}]/u;
+/** About how wide a text is, for each pixel of its size. */
+export const widthOf = (t: string): number => [...t].reduce((n, c) => n + (WIDE.test(c) ? 1 : 0.53), 0);
+
+/** What a line can be broken after: a word, or a Chinese or Japanese letter with the marks that belong to it, because these are written without spaces. */
+const PARTS = /[\u2e80-\u9fff\uf900-\ufaff\uff00-\uff60][\u3001\u3002\u300d\u300f\u3011\uff01\uff09\uff0c\uff1a\uff1b\uff1f]*|[^\s\u2e80-\u9fff\uf900-\ufaff\uff00-\uff60]+|\s+/g;
+
+/** Breaks a title into at most so many lines, each of which `fits`. The last one says if there was more. */
+export function lines(t: string, fits: (line: string) => boolean, most: number): string[] {
   const out = [''];
-  for (const w of t.split(/\s+/)) {
-    const l = out[out.length - 1];
-    if (!l) out[out.length - 1] = w;
-    else if ((l + ' ' + w).length <= max) out[out.length - 1] += ' ' + w;
-    else out.push(w);
+  for (const part of t.trim().match(PARTS) ?? []) {
+    const longer = out[out.length - 1] + part.replace(/\s+/, ' ');
+    if (fits(longer.trimEnd())) {
+      out[out.length - 1] = longer;
+      continue;
+    }
+    if (out[out.length - 1]) out.push('');
+    // A word that is too long for a line, such as the path of a file.
+    for (const c of part.trim()) {
+      if (out[out.length - 1] && !fits(out[out.length - 1] + c)) out.push('');
+      out[out.length - 1] += c;
+    }
   }
+  const kept = out.slice(0, most).map((l) => l.trimEnd());
   if (out.length > most) {
-    out.length = most;
-    out[most - 1] = out[most - 1].slice(0, max - 1) + '…';
+    let last = [...kept[most - 1]];
+    while (last.length && !fits(`${last.join('')}…`)) last = last.slice(0, -1);
+    kept[most - 1] = `${last.join('')}…`;
   }
-  return out.map((l) => (l.length > max + 2 ? l.slice(0, max) + '…' : l));
+  return kept;
 }
 export const star = (x: number, y: number, r: number, c = 'star'): SVGElement =>
   path(

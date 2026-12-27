@@ -7,7 +7,7 @@ import { openDesk, projectOf } from '../helpers/desk';
 
 // The page in the window of the desktop app, with its real script: the list, the dialogs and the changes.
 
-const chat = (id: string, state: DeskChat['state'] = '', title = `Chat ${id}`): DeskChat => ({ id, title, agent: 'claude', state });
+const chat = (id: string, state: DeskChat['state'] = '', title = `Chat ${id}`): DeskChat => ({ id, title, agent: 'claude', state, singer: 0 });
 const AGENTS = [
   { id: 'claude', name: 'Claude' },
   { id: 'codex', name: 'Codex' },

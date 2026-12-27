@@ -331,7 +331,7 @@ function drawBand(): void {
     roomIn(width),
     places.find((p) => p.chat === here?.chat),
   );
-  const cast: OnStage[] = shown.map(({ project, chat }) => ({ title: chat.title, state: chat.state, who: costume(project.id, Number(/\d+$/.exec(chat.id)?.[0] ?? 1)) }));
+  const cast: OnStage[] = shown.map(({ project, chat }) => ({ title: chat.title, state: chat.state, who: costume(project.id, chat.singer) }));
   const front = shown.findIndex((p) => p.chat === here?.chat);
   const what = JSON.stringify([cast, shown.map((p) => keyOf(p)), front, width]);
   if (what === bandDrawn) return;

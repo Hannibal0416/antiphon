@@ -1,16 +1,21 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import type { DeskChat } from '@antiphon/shared/desk/messages';
 import { attributesOf, COLORS } from '@antiphon/shared/desk/style';
+import { walked } from '@antiphon/ui/choirs/band';
+import { lines, widthOf } from '@antiphon/ui/choirs/cast';
 import { onStage } from '@antiphon/ui/choirs/home';
+import { choirs, colorsOf } from '@antiphon/ui/hub/looks/map3d/choirs';
+import { stage, type View } from '@antiphon/ui/hub/looks/map3d/stage';
+import { JSDOM, VirtualConsole } from 'jsdom';
 import { openDesk, projectOf, STYLE } from '../helpers/desk';
 import { openHub } from '../helpers/hub';
 
 // The style "Two choirs": its colors, the singers above a chat, and the look of Home.
 
-const chat = (n: number, state: DeskChat['state'] = ''): DeskChat => ({ id: `chat${n}`, title: `Chat ${n}`, agent: 'claude', state });
+const chat = (n: number, state: DeskChat['state'] = ''): DeskChat => ({ id: `chat${n}`, title: `Chat ${n}`, agent: 'claude', state, singer: n - 1 });
 
 test('colors: the files are those that the script makes, and every text can be read on its ground', async () => {
   // It throws if a contrast is too low.
@@ -33,6 +38,18 @@ test('choir: where there is no room for all, those that wait or work are there, 
   const all = ['', 'done', '', 'live', 'you', ''].map((state, i) => ({ i, state: state as DeskChat['state'] }));
   const on = (most: number, front?: number) => onStage(all, most, front === undefined ? undefined : all[front]).map((c) => c.i);
   assert.deepEqual([on(6), on(3), on(2, 5), on(1)], [[0, 1, 2, 3, 4, 5], [1, 3, 4], [4, 5], [4]]);
+});
+
+test('titles: each line fits, also without spaces, and the last one says if there was more', () => {
+  const fold = (t: string, most = 3, width = 6) => lines(t, (line) => widthOf(line) <= width, most);
+  assert.deepEqual(fold('Fix the total of the cart'), ['Fix the', 'total of', 'the cart']);
+  assert.deepEqual(fold('  修正購物車的總金額。 '), ['修正購物車的', '總金額。']);
+  assert.deepEqual(fold('修好 cart 的總金額'), ['修好 cart', '的總金額']);
+  // A mark doesn't begin a line.
+  assert.deepEqual(fold('一二三四五六。七'), ['一二三四五', '六。七']);
+  assert.deepEqual(fold('src/hub/looks/look.ts', 9), ['src/hub/loo', 'ks/look.ts']);
+  assert.deepEqual(fold('修正購物車的總金額和其他很多事情', 2), ['修正購物車的', '總金額和其…']);
+  assert.deepEqual([fold(''), fold('Hello')], [[''], ['Hello']]);
 });
 
 test('desk: the chats sing above the one that is open, and the user walks to it', () => {
@@ -73,6 +90,36 @@ test('desk: the chats sing above the one that is open, and the user walks to it'
     [hidden(), d.document.documentElement.dataset.style, d.document.documentElement.dataset.colors, d.all('.top [aria-label="Show the singers"]').length],
     [true, 'plain', undefined, 0],
   );
+  assert.deepEqual(d.errors, []);
+});
+
+test('desk: the user walks to the singer of the chat that is opened, and another press on the way goes on from there', async () => {
+  const d = openDesk({ width: 1000, moves: true });
+  const chats = [chat(1), chat(2), chat(3, 'live')];
+  const show = (page: string) => d.state({ projects: [projectOf('p1', { chats })], front: { project: 'p1', page } });
+  const x = () => Number(/translate\(([\d.]+)/.exec(d.$('.c-me').getAttribute('transform'))![1]);
+  const from = () => Number.parseFloat(/--from: ?(-?[\d.]+)px/.exec(d.$('.c-walk').getAttribute('style'))![1]);
+  show('chat1');
+  const first = x();
+  assert.equal(d.$('.c-walk'), null);
+  show('chat3');
+  const third = x();
+  assert.ok(third > first + 100);
+  assert.ok(Math.abs(third + from() - first) < 0.2, 'from where they stood');
+  await new Promise((r) => setTimeout(r, 200));
+  // Something else changes meanwhile: the same walk goes on.
+  chats[1] = chat(2, 'you');
+  show('chat3');
+  assert.ok(Math.abs(third + from() - first) < 0.2);
+  show('chat2');
+  const begins = x() + from();
+  // Slow at first: after a quarter of the time they are not a quarter of the way.
+  assert.ok(begins > first && begins < first + (third - first) * 0.4, String(begins));
+  assert.deepEqual(
+    [walked(0), walked(1)].map((n) => Math.round(n * 1000)),
+    [0, 1000],
+  );
+  assert.ok(Math.abs(walked(0.3875) - 0.5) < 0.001 && walked(0.2) < 0.15);
   assert.deepEqual(d.errors, []);
 });
 
@@ -130,38 +177,221 @@ test('desk: a style is chosen from the menu of the layouts, and a pair by what i
   assert.deepEqual(d.errors, []);
 });
 
-test('Home: the open chats sing, a press opens one, and only they are loaded again when one works', async (t) => {
-  let chats = [
-    { id: 1, title: 'Fix the total', agent: 'claude', state: '' },
-    { id: 4, title: '', agent: 'codex', state: 'you' },
-  ];
+const HOME_CHATS = [
+  { id: 1, title: 'Fix the total', agent: 'claude', state: '', singer: 0 },
+  { id: 4, title: '', agent: 'codex', state: 'you', singer: 2 },
+];
+
+/** Home in the look "Two choirs", with these chats. */
+async function openHome(t: TestContext, chats: object[], look = 'choirs') {
   const empty = { workflows: [], agents: [], projectDir: '', userDir: '' };
+  const now = { chats, look };
   const p = await openHub('home', {
-    'preferences.read': () => ({ look: 'choirs' }) as any,
+    'preferences.read': () => ({ look: now.look }) as any,
     'inbox.list': () => ({ connectors: [], events: [], workflows: [], assistants: [], repo: '' }) as any,
     'runs.list': () => [],
     'workflows.list': () => empty as any,
     'agents.list': () => empty as any,
     'assistants.list': () => [],
     'accounts.signedIn': () => ['claude'] as any,
-    'chats.list': () => chats as any,
+    'chats.list': () => now.chats as any,
     'chats.show': () => {},
   });
   t.after(() => p.close());
   await p.settle(30);
-  const singers = () => p.all('.choirs .c-singer').map((e) => e.getAttribute('aria-label'));
+  const changed = async (topic: 'chats' | 'preferences', next: Partial<typeof now>) => {
+    Object.assign(now, next);
+    p.post({ type: 'changed', topic });
+    await p.settle(20);
+  };
+  return { p, changed, singers: () => p.all('.choirs .c-singer').map((e) => e.getAttribute('aria-label')) };
+}
+
+test('Home: the open chats sing, a press opens one, and only they are loaded again when one works', async (t) => {
+  const { p, changed, singers } = await openHome(t, HOME_CHATS);
   assert.deepEqual(singers(), ['Fix the total', 'New chat, waits for you']);
   p.all('.choirs .c-singer')[1].dispatchEvent(new p.window.Event('click'));
   await p.settle(10);
   assert.deepEqual(p.calls.at(-1), { name: 'chats.show', args: [{ id: 4 }] });
   p.calls.length = 0;
-  chats = [{ ...chats[0], state: 'live' }];
-  p.post({ type: 'changed', topic: 'chats' });
-  await p.settle(20);
+  await changed('chats', { chats: [{ ...HOME_CHATS[0], state: 'live' }] });
   assert.deepEqual([singers(), p.calls.map((c) => c.name)], [['Fix the total, works'], ['chats.list']]);
-  chats = [];
-  p.post({ type: 'changed', topic: 'chats' });
-  await p.settle(20);
+  await changed('chats', { chats: [{ ...HOME_CHATS[0], state: 'done' }] });
+  assert.deepEqual([singers(), p.$('.choirs .more')], [['Fix the total, done'], null]);
+  await changed('chats', { chats: Array.from({ length: 20 }, (_, i) => ({ ...HOME_CHATS[0], id: i + 1, singer: i })) });
+  assert.deepEqual([singers().length, p.text('.choirs .more')], [12, 'and 8 more']);
+  await changed('chats', { chats: [] });
   assert.match(p.text('.choirs'), /Nobody sings yet/);
   assert.deepEqual(p.errors, []);
+});
+
+test('Home in 3D: one scene that follows the chats, the colors, the setting, the eye and the power, and ends with the page', async (t) => {
+  const { p, changed } = await openHome(t, HOME_CHATS, 'map');
+  const { window, document } = p;
+  const did: string[] = [];
+  const said = () => did.splice(0);
+  let width = 800;
+  let sized!: () => void;
+  Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', { get: () => width });
+  window.ResizeObserver = class {
+    constructor(f: () => void) {
+      sized = f;
+    }
+    observe() {}
+    disconnect() {
+      did.push('no more sizes');
+    }
+  };
+  window.matchMedia = () => ({ matches: false });
+  const battery = Object.assign(new window.EventTarget(), { charging: true });
+  window.navigator.getBattery = async () => battery;
+  const { dataset } = document.documentElement;
+  const states = (o: { chats: { state: string }[]; isDark: boolean }) => o.chats.map((c) => c.state || '-').join() + (o.isDark ? ' dark' : '');
+  const scene = {
+    choirs(host: HTMLElement, first: any, open: (i: number) => void) {
+      did.push(`begins ${states(first)}`);
+      host.append(document.createElement('canvas'));
+      host.addEventListener('test', () => open(1));
+      return {
+        update: (now: any) => did.push(`now ${states(now)}`),
+        close() {
+          did.push('ends');
+          host.querySelector('canvas')!.remove();
+        },
+      };
+    },
+  };
+  await changed('preferences', { look: 'choirs' });
+  assert.deepEqual(said(), []);
+  // A chat begins and stops while the library loads.
+  await changed('chats', { chats: [{ ...HOME_CHATS[0], state: 'live' }, HOME_CHATS[1]] });
+  await changed('chats', { chats: HOME_CHATS });
+  await changed('chats', { chats: [{ ...HOME_CHATS[0], state: 'live' }, HOME_CHATS[1]] });
+  window.antiphonMap3d = scene;
+  p.$('script[src$="map3d.js"]').dispatchEvent(new window.Event('load'));
+  await p.settle(10);
+  const begun = said();
+  assert.deepEqual([begun[0], begun.filter((x) => x.startsWith('begins')).length, p.all('canvas').length], ['begins live,you', 1, 1]);
+  p.$('.choirs').dispatchEvent(new window.Event('test'));
+  await p.settle(10);
+  assert.deepEqual(p.calls.at(-1), { name: 'chats.show', args: [{ id: 4 }] });
+
+  const wear = async (change: () => void) => {
+    change();
+    await p.settle(5);
+    return said();
+  };
+  await changed('chats', { chats: HOME_CHATS });
+  assert.deepEqual(said(), ['now -,you'], 'the same scene goes on');
+  assert.deepEqual(await wear(() => (dataset.colors = 'lime')), ['now -,you']);
+  assert.deepEqual(await wear(() => document.body.classList.add('vscode-dark')), ['now -,you dark']);
+  // Nobody sees it while a chat is in front.
+  width = 0;
+  await changed('chats', { chats: [HOME_CHATS[1]] });
+  assert.deepEqual(said(), []);
+  width = 800;
+  assert.deepEqual(await wear(() => sized()), ['now you dark']);
+  assert.deepEqual(await wear(() => sized()), []);
+  // What ends it, and brings it back.
+  const power = (charging: boolean) => () => {
+    battery.charging = charging;
+    battery.dispatchEvent(new window.Event('chargingchange'));
+  };
+  assert.deepEqual(await wear(power(false)), ['ends']);
+  assert.deepEqual(await wear(() => (dataset.scene = '3d')), ['begins you dark']);
+  assert.deepEqual(await wear(() => (dataset.scene = 'still')), ['ends']);
+  await wear(power(true));
+  assert.deepEqual(await wear(() => (dataset.scene = 'auto')), ['begins you dark']);
+  assert.deepEqual(await wear(() => (dataset.calm = '')), ['ends']);
+  assert.deepEqual(await wear(() => delete dataset.calm), ['begins you dark']);
+  await changed('preferences', { look: 'map' });
+  assert.deepEqual([said().sort(), p.all('canvas').length], [['ends', 'no more sizes'], 0]);
+  assert.deepEqual([await wear(power(false)), await wear(() => (dataset.colors = 'sky')), p.errors], [[], [], []]);
+});
+
+test('Home in 3D: it rests after a while, and a change is drawn from the side that the user turned it to, without waking it', (t) => {
+  const { window } = new JSDOM('<div id="host"></div>', { virtualConsole: new VirtualConsole(), pretendToBeVisual: true });
+  const { document } = window;
+  const host = document.getElementById('host');
+  Object.defineProperties(host, { clientWidth: { value: 600 }, clientHeight: { value: 700 } });
+  let now = 0;
+  let next: ((now: number) => void) | undefined;
+  let sized!: () => void;
+  const fake: Record<string, unknown> = {
+    window: { matchMedia: () => ({ matches: false }) },
+    document: Object.assign(document, { fonts: { status: 'loaded' } }),
+    getComputedStyle: () => ({ getPropertyValue: () => '#336699' }),
+    devicePixelRatio: 2,
+    requestAnimationFrame: (f: typeof next) => ((next = f), 1),
+    cancelAnimationFrame: () => (next = undefined),
+    ResizeObserver: class {
+      constructor(f: () => void) {
+        sized = f;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  };
+  for (const [name, value] of Object.entries(fake)) {
+    const before = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+    t.after(() => (before ? Object.defineProperty(globalThis, name, before) : delete (globalThis as any)[name]));
+  }
+  t.mock.method(performance, 'now', () => now);
+  const did: string[] = [];
+  let seenFrom = 0;
+  const canvas = Object.assign(document.createElement('canvas'), { setPointerCapture() {} });
+  const renderer = {
+    domElement: canvas,
+    setPixelRatio() {},
+    setSize() {},
+    render: (_: unknown, camera: { position: { x: number } }) => (did.push('picture'), (seenFrom = camera.position.x)),
+    dispose: () => did.push('gone'),
+    forceContextLoss() {},
+  };
+  const opened: number[] = [];
+  const of = (state: '' | 'live') => (from?: View) => choirs([{ title: 'Fix the total', state, who: 0 }], colorsOf(host), false, 'x', from);
+  const scene = stage(host, of('live'), (i) => opened.push(i), renderer as never);
+  sized();
+  /** Lets the time go on, and says how many pictures were drawn. */
+  const pictures = (ms: number) => {
+    did.length = 0;
+    for (const end = now + ms; now < end; now += 16) {
+      const f = next;
+      next = undefined;
+      f?.(now);
+    }
+    return did.length;
+  };
+  assert.ok(pictures(2000) > 30, 'it moves while somebody sings');
+  pictures(8000);
+  assert.equal(pictures(5000), 0, 'and rests after nine seconds');
+  const straight = seenFrom;
+  const point = (type: string, x: number) => canvas.dispatchEvent(Object.assign(new window.Event(type), { clientX: x, clientY: 0, pointerId: 1 }));
+  point('pointerdown', 0);
+  point('pointermove', -100);
+  point('pointerup', -100);
+  assert.ok(pictures(2000) > 30, 'the user wakes it');
+  const turned = seenFrom;
+  assert.ok(turned > straight + 2);
+  pictures(9000);
+  scene.next(of(''));
+  assert.equal(pictures(2000), 1);
+  assert.ok(Math.abs(seenFrom - turned) < 0.1, `${seenFrom} ${turned}`);
+  scene.close();
+  scene.next(of('live'));
+  assert.deepEqual([pictures(1000), opened, host.querySelector('canvas')], [0, [], null]);
+});
+
+test('Home: in VS Code, the drawing has the colors of the theme, also in high contrast', async (t) => {
+  const { p } = await openHome(t, HOME_CHATS);
+  // Three of the stars are only on the dark side of the day.
+  const stars = () => p.all('.choirs svg path').length;
+  const light = stars();
+  const wears = async (classes: string) => {
+    p.document.body.className = classes;
+    await p.settle(5);
+    return stars() > light;
+  };
+  assert.deepEqual([await wears('vscode-dark'), await wears('vscode-high-contrast vscode-high-contrast-light'), await wears('vscode-high-contrast')], [true, false, true]);
 });

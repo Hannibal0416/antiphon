@@ -34,13 +34,24 @@ function edged(el: SVGElement): SVGElement[] {
   return [back, el];
 }
 
+/** How far the walk is after a part of its time, from 0 to 1. The same curve as cGo in choirs.css: cubic-bezier(0.35, 0, 0.35, 1). */
+export function walked(part: number): number {
+  let [low, high] = [0, 1];
+  for (let i = 0; i < 20; i++) {
+    const t = (low + high) / 2;
+    if (1.05 * (1 - t) * t + t ** 3 < part) low = t;
+    else high = t;
+  }
+  return 3 * (1 - low) * low ** 2 + low ** 3;
+}
+
 /** The user, on the way to x. A picture that is drawn again on the way goes on where the last one was. */
 function walker(x: number, y: number, size: number, width: number, home: number): SVGElement {
   const now = performance.now();
   if (trip.width !== width) Object.assign(trip, { width, from: x, to: x, began: now, ms: 1 });
   else if (Math.abs(x - trip.to) > 1) {
     const gone = Math.min(1, (now - trip.began) / trip.ms);
-    trip.from += (trip.to - trip.from) * gone;
+    trip.from += (trip.to - trip.from) * walked(gone);
     trip.to = x;
     trip.began = now;
     trip.ms = nothingMoves() ? 1 : Math.max(480, Math.min(2400, 300 + Math.abs(x - trip.from) * 2.3));

@@ -106,7 +106,7 @@ export class Chat {
     });
     this.byText = new WorkflowByText({ places: () => host.places(), helper: this.helper, signedIn: () => host.signedIn.ids });
     this.changes = new ChangedFiles();
-    this.page = newPage({ receive: (cmd) => this.receive(cmd), front: () => host.front(this), closed: () => host.closed(this) });
+    this.page = newPage({ receive: (cmd) => this.receive(cmd), front: () => host.front(this), changed: () => host.changed(this), closed: () => host.closed(this) });
   }
 
   /** If anything was done with it yet. */

@@ -13,7 +13,7 @@ export const projectOf = (id: string, more: Partial<DeskProject> = {}): DeskProj
 export const STYLE: Style = { style: 'choirs', colors: 'paper', calm: false, scene: 'auto' };
 
 /** The page of the window of the desktop app, with its built script, in a simulated browser. The pages in its frames stay empty. */
-export function openDesk(o: { width?: number } = {}) {
+export function openDesk(o: { width?: number; moves?: boolean } = {}) {
   const errors: string[] = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', (e: Error) => !/Not implemented|resource/.test(e.message) && errors.push(e.message));
@@ -23,7 +23,7 @@ export function openDesk(o: { width?: number } = {}) {
   let heard!: (event: DeskEvent) => void;
   window.antiphonApp = { send: (c: DeskCommand) => sent.push(structuredClone(c)), listen: (f: typeof heard) => (heard = f), pathOf: (file: { path: string }) => file.path };
   // Missing from the simulated browser.
-  window.matchMedia = () => ({ matches: true, addEventListener() {} });
+  window.matchMedia = (query: string) => ({ matches: !(o.moves && /reduced-motion/.test(query)), addEventListener() {} });
   window.HTMLElement.prototype.scrollIntoView = () => {};
   window.CSS = { escape: (s: string) => s.replace(/["\\]/g, '\\$&') };
   window.ResizeObserver = class {

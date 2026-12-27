@@ -8,6 +8,9 @@ import { newHome, openDesktop, type Desktop } from '../helpers/desktop';
 
 const steps = (...all: object[]) => JSON.stringify(all);
 
+/** The Mac of a test may have no graphics chip, and may be set to less movement. */
+const SEEN = ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--force-prefers-no-reduced-motion'];
+
 test('the desktop app: projects, chats, a permission, changes, pages, a restart, and an engine that falls over', async (t) => {
   const home = newHome();
   let app!: Desktop;
@@ -38,7 +41,7 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
   fs.writeFileSync(path.join(home, 'data/projects.json'), JSON.stringify({ recent: [shop] }));
 
   await step('it opens, and asks before it opens a folder that it doesn’t know', async () => {
-    app = await openDesktop(home);
+    app = await openDesktop(home, SEEN);
     await app.press('shop');
     await app.until('the question', `$('dialog h2')?.textContent.includes('trust the project “shop”') && $('dialog').textContent.includes('1 command')`);
     assert.equal(await app.run(`return document.activeElement.textContent`), 'Don’t open');
@@ -160,6 +163,20 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
       await app.page.run(`await document.fonts.load('800 16px "Bricolage Grotesque"'); return [...document.fonts].some((f) => f.family.includes('Bricolage') && f.status === 'loaded')`),
       true,
     );
+    // In 3D, over the drawing. The drawing shows again for the singer that has the cursor.
+    await app.page.until('the scene', `$('.choirs canvas')?.width > 300`);
+    assert.deepEqual(
+      await app.page.run(`
+        const canvas = $('.choirs canvas');
+        const see = () => getComputedStyle(canvas).opacity;
+        const before = see();
+        $('.choirs .c-singer').focus({ focusVisible: true });
+        const during = see();
+        document.activeElement.blur();
+        canvas.dataset.first = 'yes';
+        return [before, during]`),
+      ['1', '0'],
+    );
     await app.page.run(`$('.choirs .c-singer').dispatchEvent(new Event('click'))`);
     await app.until('its chat', `$('.band [aria-current]') && $('.chat [aria-current]')`);
     const ground = () => app.page.run<string>(`return getComputedStyle(document.getElementById('form')).backgroundColor`);
@@ -173,10 +190,25 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.run(`const style = $('select[data-setting=style]'); style.value = 'plain'; style.dispatchEvent(new Event('change'))`);
     await app.page.until('the plain one', `document.documentElement.dataset.style === 'plain'`);
     assert.equal(await app.run(`return $('.band').hidden`), true);
+    // Without the eye, nothing moves by itself, also not the dot of an agent that works.
+    const moving = () =>
+      app.page.run<number>(`
+        const work = Object.assign(document.createElement('div'), { className: 'toolCall running', innerHTML: '<span class="toolDot">x</span>' });
+        document.body.append(work);
+        const n = document.getAnimations().length;
+        work.remove();
+        return n`);
+    assert.ok((await moving()) > 0);
+    await app.run(`antiphonApp.send({ type: 'setting', name: 'calm', value: true })`);
+    await app.page.until('the page knows it', `'calm' in document.documentElement.dataset`);
+    assert.equal(await moving(), 0);
+    await app.run(`antiphonApp.send({ type: 'setting', name: 'calm', value: false })`);
     await app.run(
       `const style = $('select[data-setting=style]'); style.value = 'choirs'; style.dispatchEvent(new Event('change')); all('dialog button').find((b) => b.textContent === 'Close').click()`,
     );
     await app.until('the singers', `!$('.band').hidden && !$('dialog')`);
+    await app.press('Home');
+    await app.page.until('the same scene, or none', `$('.choirs canvas')`);
   });
 
   await step('it closes by itself, and what was open is back', async () => {

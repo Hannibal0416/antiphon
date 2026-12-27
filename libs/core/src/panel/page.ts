@@ -15,6 +15,8 @@ export interface PageView {
 export interface PageEvents {
   receive(command: PanelCommand): void;
   front(): void;
+  /** An app sees `doing` differently now. */
+  changed(): void;
   closed(): void;
 }
 
@@ -50,8 +52,18 @@ export abstract class ChatPage {
   /** Not for the chat that is always there. */
   close(): void {}
 
-  /** Whether it waits for the user, or works. */
-  get doing(): 'you' | 'live' | '' {
+  /** Whether it is one of the open chats for the user. The one that is always there is, once something was said in it. */
+  get isOpen(): boolean {
+    return this.title !== undefined || !!this.doing;
+  }
+
+  /** Who stands for it where chats are singers, from 0. */
+  get singer(): number {
+    return this.number - 1;
+  }
+
+  /** Whether it waits for the user, or works. An app can also say that it is done. */
+  get doing(): 'you' | 'live' | 'done' | '' {
     const ask = this.latest.get('ask');
     const state = this.latest.get('state');
     if (ask?.type === 'ask' && ask.ask) return 'you';

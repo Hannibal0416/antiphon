@@ -431,10 +431,9 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   };
   const ticking = setInterval(tick, 60_000);
   const firstTick = setTimeout(tick, 5000);
-  /** One that is always there, such as in a side bar, counts once something was said in it. */
   const homeChats = (): HomeChat[] =>
     all.all.flatMap(({ page, agent, opened }): HomeChat[] =>
-      page.title === undefined && !opened?.hasSession && !page.doing ? [] : [{ id: page.number, title: page.title ?? '', agent: agent.id, state: page.doing }],
+      page.isOpen || opened?.hasSession ? [{ id: page.number, title: page.title ?? '', agent: agent.id, state: page.doing, singer: page.singer }] : [],
     );
   let toldChats = '';
   function tellChats(): void {

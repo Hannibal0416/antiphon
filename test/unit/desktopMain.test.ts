@@ -19,7 +19,7 @@ import { STYLE } from '../helpers/desk';
 const manifest = JSON.parse(fs.readFileSync('apps/vscode/package.json', 'utf8'));
 /** Also on a busy computer, where the time can be up before anything else had its turn. */
 const tick = () => new Promise((r) => setTimeout(() => setImmediate(() => setImmediate(r)), 5));
-const chat = (id: string, state: DeskChat['state'] = ''): DeskChat => ({ id, title: `Chat ${id}`, agent: 'claude', state });
+const chat = (id: string, state: DeskChat['state'] = ''): DeskChat => ({ id, title: `Chat ${id}`, agent: 'claude', state, singer: 0 });
 
 function folder(t: TestContext): string {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'main-')));

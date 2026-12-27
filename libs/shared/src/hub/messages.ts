@@ -19,8 +19,10 @@ export interface HomeChat {
   title: string;
   /** Such as "claude". */
   agent: string;
-  /** you: it waits for the user. live: it works. */
-  state: 'you' | 'live' | '';
+  /** you: it waits for the user. live: it works. done: it was, and the user hasn't looked since. */
+  state: 'you' | 'live' | 'done' | '';
+  /** Who stands for it, from 0. */
+  singer: number;
 }
 
 interface CommonApi {
