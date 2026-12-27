@@ -45,8 +45,8 @@ const [NEAR, FAR] = [1.3, -5.3];
 /** How the camera looks: in degrees across, and how far down. */
 const FIELD = 30;
 const DOWN = 0.31;
-/** How large the houses are, and those without a singer in front of them. */
-const BIG = { walk: 1.12, ink: 1.28 };
+/** How large the houses are. */
+const BIG = 1.12;
 /** How large a singer is. */
 const SIZE = 1.95;
 /** The board with the title. */
@@ -113,12 +113,12 @@ function inks(colors: Colors) {
       void main() { if (vW < 0. && mod(gl_FragCoord.x + gl_FragCoord.y, 11.) < 5.) discard; gl_FragColor = vec4(uInk, 1.); }`,
       { side: BackSide },
     ),
-    /** The edges of a solid. aC: 1 on ink, so in the color of the paper. */
+    /** The edges of a solid. aC: 1 on ink, so in the color of the paper, minus = dashed. */
     edge: material(
       `attribute float aC; varying float vC;
       void main() { vC = aC; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.); p.z -= .0009 * p.w; gl_Position = p; }`,
       `varying float vC;
-      void main() { gl_FragColor = vec4(mix(uInk, uPaper, vC), 1.); }`,
+      void main() { if (vC < 0. && mod(gl_FragCoord.x + gl_FragCoord.y, 11.) < 5.) discard; gl_FragColor = vec4(mix(uInk, uPaper, max(vC, 0.)), 1.); }`,
     ),
     /** Flat strokes. aS: which way the stroke goes, and half of how wide it is on this side. aM: how far it swings, and in which phase. */
     stroke: material(
@@ -250,7 +250,7 @@ class Workshop {
       const all = lines.attributes.position;
       for (let i = 0; i < all.count; i++) {
         this.edges.push(...point(all, i).applyMatrix4(full).toArray());
-        this.edgeColors.push(ink === 3 ? 1 : 0);
+        this.edgeColors.push(ink === INK ? 1 : outline < 0 ? -1 : 0);
       }
       lines.dispose();
     }
@@ -413,8 +413,8 @@ function walkerOf(kit: () => Kit, solid: (k: Kit) => Group) {
   return { all, legs };
 }
 
-/** What a house says without a singer: a sign or a flag stands on it, and somebody waves beside its board. `flat` = its foot. */
-function saysItself(shop: Workshop, state: OnStage['state'], top: number, flat: Matrix4, board: Matrix4): void {
+/** What a house says without a singer: a sign or a flag stands on it, and somebody waves. `flat` and `waver`: their feet. */
+function saysItself(shop: Workshop, state: OnStage['state'], top: number, flat: Matrix4, waver: Matrix4): void {
   const on = (g: BufferGeometry, at: Three, turn?: Three, ink: Ink = INK, outline = 0) => shop.add(g, at, turn, ink, outline, flat, 0);
   if (state === 'done') {
     on(tube(0.03, 0.03, 1, 6), [0, top + 0.4, 0]);
@@ -427,7 +427,7 @@ function saysItself(shop: Workshop, state: OnStage['state'], top: number, flat: 
   on(tube(0.44, 0.44, 0.1, 24), [0, top + 1.05, 0], [Math.PI / 2, 0, 0], INK, 1.6);
   on(cube(0.1, 0.34, 0.05), [0, top + 1.13, 0.06], undefined, PAPER);
   on(cube(0.11, 0.11, 0.05), [0, top + 0.82, 0.06], undefined, PAPER);
-  const beside = board.clone().multiply(new Matrix4().makeTranslation(BOARD_WIDE / 2 + 0.5, 0, 0)).scale(v(1.15, 1.15, 1.15)); // prettier-ignore
+  const beside = waver.clone().scale(v(1.15, 1.15, 1.15));
   const wave = (g: BufferGeometry, at: Three, turn?: Three, ink: Ink = INK, outline = 0) => shop.add(g, at, turn, ink, outline, beside, 0);
   wave(cone(0.3, 0.85, 10), [0, 0.42, 0], undefined, INK, 1);
   wave(ball(0.23, 12, 9), [0, 0.98, 0], undefined, PAPER, 1.7);
@@ -541,9 +541,8 @@ export function road(chats: OnStage[], colors: Colors, font: string, kind: Road,
     const { state } = chat;
     const waits = state === 'you';
     const outline = state ? 1.7 : -1;
-    const big = BIG[kind];
     const left = x - (isInk ? 0.45 : 0.95);
-    const on = new Matrix4().makeRotationY(i % 2 ? -0.3 : 0.3).scale(v(big, big, big)).setPosition(left, 0, z); // prettier-ignore
+    const on = new Matrix4().makeRotationY(i % 2 ? -0.3 : 0.3).scale(v(BIG, BIG, BIG)).setPosition(left, 0, z); // prettier-ignore
     const isSolid = isInk && waits;
     const add: Add = (g, at, turn, ink = PAPER, wide = isSolid ? 2.1 : outline, edges = 28) => {
       // In a house of ink, what else is ink is paper.
@@ -552,12 +551,14 @@ export function road(chats: OnStage[], colors: Colors, font: string, kind: Road,
     };
     const house = buildHouse(chat.who, add, state === 'live' ? 4 : isSolid ? 2 : PAPER);
     const board = new Matrix4().makeRotationY(-0.06).setPosition(x + (isInk ? 2.6 : 2.95), 0, z + 0.35);
-    if (isInk) saysItself(shop, state, house.top * big, new Matrix4().setPosition(left, 0, z), board);
+    // Somebody waves beside the board, and beside a far house, because the near ones stand in front of its board.
+    const waver = new Matrix4().setPosition(i % 2 ? left - 2.5 : x + 4.6, 0, z + 0.35);
+    if (isInk) saysItself(shop, state, house.top * BIG, new Matrix4().setPosition(left, 0, z), waver);
     else sing(chat, x, z, i);
     if (state === 'live') {
       // Five lines come out of the mouth, or of the house.
       const mouth = (NECK[cast(chat.who)[0]] + 0.1) * SIZE;
-      const [vx, vy] = house.voice.map((n) => n * big);
+      const [vx, vy] = house.voice.map((n) => n * BIG);
       const way = (t: number, apart: number): Three =>
         isInk ? [left + vx + t * 2.9, vy + t * 1.05 + apart * 0.14, z + 0.4] : [x + 0.6 + t * 3.1, mouth + 1.35 * Math.sin(Math.min(1, t * 2.2) * 1.57) + t * 0.75 + apart * 0.15, z + 1.5];
       for (let k = 0; k < 5; k++) {
@@ -585,8 +586,10 @@ export function road(chats: OnStage[], colors: Colors, font: string, kind: Road,
       scene.add(words);
     }
 
-    const hit = new Mesh(new BoxGeometry(5, 3.4, 1.8));
-    hit.position.set(x + 1.2, 1.7, z);
+    // With the sign on the house
+    const [wide, high] = isInk ? [6.2, 5.4] : [5, 3.4];
+    const hit = new Mesh(new BoxGeometry(wide, high, 1.8));
+    hit.position.set(x + 3.7 - wide / 2, high / 2, z);
     hit.visible = false;
     hit.userData.i = i;
     hits.push(hit);
@@ -611,7 +614,8 @@ export function road(chats: OnStage[], colors: Colors, font: string, kind: Road,
     if (Math.abs(roadZ(x) - z) < 1.3 || stops.some((s) => Math.abs(s.x + 1 - x) < 3.2 && Math.abs(s.z - z) < 1.6)) continue;
     for (const lean of [-0.55, 0, 0.5]) strokes.add([[x, 0, z], [x + lean * 0.16, 0.16, z], [x + lean * 0.5, 0.36 - Math.abs(lean) * 0.16, z]], 1.5); // prettier-ignore
   }
-  for (let x = -5; x < last + 9; x += 9.5 + chance() * 4) [2.7, 3.2, 2.2].forEach((long, i) => leaf(leaves, x + i * 0.5, 9.4 + chance() * 0.4, long + chance() * 0.4, 0.35 - i * 0.42));
+  // The leaves are between two of the near houses, where they cover least.
+  for (let x = -4.2; x < last + 9; x += 2 * STEP) [2.7, 3.2, 2.2].forEach((long, i) => leaf(leaves, x + i * 0.5, 9.4 + chance() * 0.4, long + chance() * 0.4, 0.35 - i * 0.42));
   shop.into(scene, all);
   const front = new Group();
   leaves.into(front, all);
@@ -659,7 +663,7 @@ export function road(chats: OnStage[], colors: Colors, font: string, kind: Road,
       away = Math.max(12.6 / (2 * half * (w / h)), 12.4 / (2 * half));
       pixel = (2 * half * away) / h;
       // The large leaves are at the lower edge of whatever is seen.
-      front.position.y = 3.7 + Math.sin(DOWN) * away - (Math.cos(DOWN) * away - 11) * Math.tan(DOWN + (FIELD * Math.PI) / 360) - 1.5;
+      front.position.y = 3.7 + Math.sin(DOWN) * away - (Math.cos(DOWN) * away - 11) * Math.tan(DOWN + (FIELD * Math.PI) / 360) - 1.8;
       uniforms.uRes.value.set(w, h);
       uniforms.uPx.value = (2 * half) / h;
       aim();
@@ -700,7 +704,7 @@ export function road(chats: OnStage[], colors: Colors, font: string, kind: Road,
       if (isLoud) {
         uniforms.uT.value = t;
         // It is hatched again and again, line by line.
-        uniforms.uGo.value = Math.min(1, ((t + 3.4) % 7) / 3.4);
+        uniforms.uGo.value = Math.min(1, 0.35 + ((t + 3.4) % 7) / 5);
       }
       aim();
       return isLoud || walks || view.at !== view.want;

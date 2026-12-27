@@ -91,7 +91,7 @@ function umbel(x: number, y: number, long: number, k: number): SVGElement {
 }
 
 /** Where the walker is on the road, also when it is drawn again. */
-let stands: number | undefined;
+let stands: { at: number; to: number; road: string } | undefined;
 
 /** Home as a road over the hills: each chat is a singer in front of a house, or only a house, and the user walks to the one that they point at. */
 export function roadScene(chats: OnStage[], open: (chat: number) => void, road: Road): SVGElement {
@@ -206,6 +206,8 @@ export function roadScene(chats: OnStage[], open: (chat: number) => void, road: 
     const x = two ? (right ? 366 : 58) : right ? 462 : 118;
     return { chat, i, k, right, size, x, y: wave(k, x) - wide(y) / 2 - 3 };
   });
+  /** Where the houses and the boards of the next stretch have their feet. */
+  const footAbove = (k: number, x: number) => (stops.some((s) => s.k === k) ? wave(k, x) - wide(rowY(k)) / 2 - 4 : Number.NEGATIVE_INFINITY);
   const at: number[] = [];
   /** Where the walker stands between two of a stretch. The boards on the left end before it. */
   const between = 318;
@@ -224,27 +226,34 @@ export function roadScene(chats: OnStage[], open: (chat: number) => void, road: 
     const edge = isInk
       ? home.w * big + (two ? 6 : chat.state === 'you' ? 47 : 12)
       : Math.abs(px - x) + person * Math.max({ you: 72, live: 34, done: 84, '': 32 }[chat.state], isUnderSign ? 72 : 0) + 4;
-    const room = Math.min(two ? 150 : 210, two ? (right ? WIDE - 34 : between - 36) - x - edge : right ? x - edge - 8 : WIDE - 8 - x - edge);
+    // The singer of the stretch before, and what they hold up, is in front of the end of this board.
+    const before = stops[i - 1];
+    const reach = isInk || !before ? 8 : 150 + (15 + { you: 67, done: 94, live: 34, '': 32 }[before.chat.state]) * before.size * 0.9;
+    const room = Math.min(two ? 150 : 210, two ? (right ? WIDE - 34 : between - 36) - x - edge : right ? x - edge - reach : WIDE - reach - x - edge);
     const sign = board(chat, Math.max(64, room), two ? 14 : 17, two ? 5 : 9, tight ? 1 : 2);
     const bx = two || !right ? x + edge : x - edge - sign.w;
     const by = wave(k, bx + sign.w / 2) - wide(rowY(k)) / 2 - 4;
     const mouth: Point = isInk ? [x + (two ? -home.voice[0] * 0.6 : home.voice[0]) * big * dir, y + home.voice[1] * big] : [px + 9 * person * dir, py - mouthOf(chat.who) * person];
+    const signs = tight ? 0.5 : two ? 0.62 : Math.max(0.78, big * 0.95);
+    // It must not stand on the house above this one.
+    const top = Math.max(home.top[1] * big, footAbove(two ? k + 1 : k + 2, x) + 44 * signs - y);
     const el = group(
       { class: `c-singer ${chat.state || 'quiet'}` },
       oval(x, y + 1, home.w * big * 1.1, 4.5 * big, 'ik-paper'),
       path(strokes(hatch(arc(x + 7 * size, y + 2 * size, home.w * big * 1.08, 5.5 * size), 8, 2.3)), 'ik-l1'),
-      group(
-        { transform: `translate(${num(x)} ${num(y)})` },
-        home.el,
-        isInk && group({ transform: `translate(${num(home.top[0] * big * dir)} ${num(home.top[1] * big)})` }, signOf(chat.state, tight ? 0.5 : two ? 0.62 : Math.max(0.78, big * 0.95))),
-      ),
+      group({ transform: `translate(${num(x)} ${num(y)})` }, home.el, isInk && group({ transform: `translate(${num(home.top[0] * big * dir)} ${num(top)})` }, signOf(chat.state, signs))),
       group({ transform: `translate(${num(bx)} ${num(by)})`, class: 'c-title' }, sign.el),
     );
     if (chat.state === 'live') {
-      const up = Math.min(mouth[1], by - sign.h - (two ? 5 : 9)) - 8;
-      const q = two ? (right ? 0.5 : 0.56) : 0.62 + size * 0.4;
-      const to = (dx: number, y: number): Point => [mouth[0] + dx * q * dir, y];
-      el.append(voice([mouth, to(16, Math.min(mouth[1] - 10 * q, up + 5)), to(50, up - 9 * q), to(100, up - 3 * q), to(160, up - 22 * q)], 0.9, 5.2 * q, [[0.42, 3], [0.62, 1], [0.84, 3]])); // prettier-ignore
+      // The lines go between the board of this one and the board above it.
+      const low = by - sign.h - (two ? 5 : 9) - 3;
+      const high = footAbove(k + 1, bx + sign.w / 2) + 3;
+      const q = Math.max(0.12, Math.min(two ? (right ? 0.5 : 0.56) : 0.62 + size * 0.4, (low - high) / 38));
+      const up = Math.max(Math.min(mouth[1] - 8, low - 5), high + 33 * q);
+      const to = (dx: number, y: number): Point => [mouth[0] + dx * dir, y];
+      const notes: [number, number][] = q < 0.45 ? [] : [[0.42, 3], [0.62, 1], [0.84, 3]]; // prettier-ignore
+      const long = Math.max(q, 0.4);
+      el.append(voice([mouth, to(16 * long, Math.min(mouth[1] - 10 * q, up + 5)), to(50 * long, up - 9 * q), to(100 * long, up - 3 * q), to(160 * long, up - 22 * q)], 0.9, 5.2 * q, notes));
     }
     if (!isInk) el.append(path(strokes(hatch(arc(px + 5 * person, py + 1.5, 32 * person, 4 * person), 8, 2)), 'ik-l1'), singerAt(px, py, person, chat.who, chat.state, dir));
     else if (chat.state === 'you' && !two) el.append(waver(num(x + (home.w * big + 15) * dir), num(y + 3), size, dir));
@@ -253,7 +262,7 @@ export function roadScene(chats: OnStage[], open: (chat: number) => void, road: 
     const sy = wave(k, sx);
     const away = (p: Point) => Math.hypot(p[0] - sx, p[1] - sy);
     at[i] = middle.reduce((best, p, q) => (away(p) < away(middle[best]) ? q : best), 0);
-    for (const kind of ['pointerenter', 'focus']) el.addEventListener(kind, () => stroll(at[i]));
+    for (const kind of ['pointerenter', 'focus']) el.addEventListener(kind, () => stroll(i));
     // They stand in another order than the chats.
     el.dataset.chat = String(i);
     return pressable(el, chat, () => open(i));
@@ -278,11 +287,18 @@ export function roadScene(chats: OnStage[], open: (chat: number) => void, road: 
     }
 
   const me = group({ class: 'ik-walker' });
-  const waits = at[chats.findIndex((c) => c.state === 'you')] ?? at[0] ?? middle.length >> 2;
-  let now = Math.min(stands ?? waits, middle.length - 1);
+  /** Where to stand for a chat. */
+  const beside = (chat: number) => at[chat] ?? at[0] ?? middle.length >> 2;
+  // With more chats, the road is another one.
+  const own = `${road} ${rows} ${two}`;
+  const kept = stands?.road === own ? stands : undefined;
+  const begins = stands?.to ?? Math.max(0, chats.findIndex((c) => c.state === 'you')); // prettier-ignore
+  let now = kept?.at ?? beside(begins);
+  let goes = begins;
   let turned: string | undefined;
   const put = (q: number) => {
-    now = stands = q;
+    now = q;
+    stands = { at: q, to: goes, road: own };
     const i = Math.round(q);
     const p = middle[i];
     const next = middle[Math.min(middle.length - 1, i + 1)];
@@ -293,7 +309,10 @@ export function roadScene(chats: OnStage[], open: (chat: number) => void, road: 
     turned = way;
   };
   let run = 0;
-  const stroll = (to: number) => {
+  const stroll = (chat: number) => {
+    goes = chat;
+    const to = beside(chat);
+    if (to === now) return;
     cancelAnimationFrame(run);
     if (nothingMoves()) return put(to);
     const [from, began] = [now, performance.now()];
@@ -309,6 +328,8 @@ export function roadScene(chats: OnStage[], open: (chat: number) => void, road: 
     run = requestAnimationFrame(step);
   };
   put(now);
+  // The picture was drawn again on the way, or the boards are others now.
+  stroll(begins);
   v.append(me);
   return v;
 }

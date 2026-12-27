@@ -4,8 +4,9 @@
 @import url("road.css");
 @font-face { font-family: Hand; font-weight: 400; font-display: swap; size-adjust: 113%; src: url(fonts/patrick-hand-latin-400-normal.woff2) format("woff2"); }
 @font-face { font-family: Hand; font-weight: 700; font-display: swap; size-adjust: 106%; src: url(fonts/caveat-brush-latin-400-normal.woff2) format("woff2"); }
-@font-face { font-family: Averia; font-weight: 400; font-display: swap; src: url(fonts/averia-serif-libre-latin-400-normal.woff2) format("woff2"); }
-@font-face { font-family: Averia; font-weight: 700; font-display: swap; src: url(fonts/averia-serif-libre-latin-700-normal.woff2) format("woff2"); }
+/* The files as their maker published them: a changed one would need another name. */
+@font-face { font-family: Averia; font-weight: 400; font-display: swap; src: url(fonts/AveriaSerifLibre-Regular.ttf) format("truetype"); }
+@font-face { font-family: Averia; font-weight: 700; font-display: swap; src: url(fonts/AveriaSerifLibre-Bold.ttf) format("truetype"); }
 :root[data-pen] {
   --inkc: 62, 34, 172; --ink: rgb(var(--inkc)); --onInk: #fcfaf8; --paper: #f8f4f1; --sheet: #fcfaf8; --fg: #221b3d; --dim: #5b5474;
   --fine: repeating-linear-gradient(-45deg, rgba(var(--inkc), 0.17) 0, rgba(var(--inkc), 0.17) 1px, transparent 1px, transparent 5px);

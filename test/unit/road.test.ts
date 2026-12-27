@@ -92,7 +92,7 @@ test('desk: in "Ink walk" the chats are houses at the road, and how a house is d
   // Dashed, solid, hatched, and with a tick
   const has = (kind: string) => d.all('.band .c-singer').map((e) => e.querySelectorAll(kind).length > 0);
   assert.deepEqual([has('.ik-dash'), has('.ik-solid'), has('.ik-h')], [[true, false, false, false], [false, true, false, false], [false, false, true, false]]); // prettier-ignore
-  assert.deepEqual(has('.ik-raised'), [false, true, false, false]);
+  assert.deepEqual([has('.ik-raised'), has('.ik-flag')], [[false, true, false, false], [false, false, false, true]]); // prettier-ignore
   assert.equal(d.$('.c-walk'), null);
   show('chat3');
   assert.ok(d.$('.c-walk .c-legA'), 'the walker goes there');
@@ -196,6 +196,12 @@ for (const kind of ROADS) {
           const [, big] = /scale\((-?[\d.]+)/.exec(e.getAttribute('transform'))?.map(Number) ?? [0, 1];
           [cx, cy, r] = [dx + cx * big, dy + cy * Math.abs(big), r * Math.abs(big)];
         }
+        // Where the lines of those that work are
+        const voices = p.all('.road .ik-voice').map((e) => {
+          const all = numbersIn(e.querySelector('path')!, 'd');
+          return all.flatMap((px, k) => (k % 2 ? [] : [[px, all[k + 1]]]));
+        });
+        assert.equal(voices.length, n - 1);
         const boards = p.all('.road .c-title');
         assert.equal(boards.length, n);
         for (const e of boards) {
@@ -209,10 +215,27 @@ for (const kind of ROADS) {
           for (const words of e.querySelectorAll('text')) {
             const line = foot + Number(words.getAttribute('y'));
             const end = left + 15 + widthOf(words.textContent!) * Number.parseFloat((words as SVGElement).style.fontSize);
+            assert.ok(!voices.flat().some(([vx, vy]) => vx > left + 15 && vx < end && vy > line - 10 && vy < line), `lines are on it: ${what}`);
             assert.ok(signRight <= left + 15 || signLeft >= end || cy + r <= line - 10 || cy - r >= line, `the sign is on it: ${what}`);
           }
         }
       }
+  });
+
+  test(`Home (${kind}): the walker stays with a chat when others come`, async (t) => {
+    const { p, changed } = await openHome(t, [], kind);
+    p.document.documentElement.dataset.calm = '';
+    const chats = (n: number) => ({ chats: some(n).map((c, id) => ({ id, title: c.title, agent: 'claude', state: c.state, singer: c.who })) });
+    const place = () => p.$('.ik-walker').getAttribute('transform');
+    const point = () => p.$('.road .c-singer[data-chat="2"]').dispatchEvent(new p.window.Event('pointerenter'));
+    await changed('chats', chats(4));
+    point();
+    const first = place();
+    // Another number of chats makes another road.
+    await changed('chats', chats(9));
+    const now = place();
+    point();
+    assert.deepEqual([now, now === first], [place(), false]);
   });
 
   test(`Home in 3D (${kind}): the user goes along the road, the next scene goes on there, and nothing is left behind`, async (t) => {
@@ -271,6 +294,14 @@ for (const kind of ROADS) {
     send('pointerdown', press);
     send('pointerup', press);
     assert.deepEqual(opened, [8]);
+    if (kind === 'ink') {
+      // Also a press on the sign over a house
+      const sign = hits[8].position.clone().setY(4.8).project(camera);
+      const over = { clientX: ((sign.x + 1) / 2) * 600, clientY: ((1 - sign.y) / 2) * 700 };
+      send('pointerdown', over);
+      send('pointerup', over);
+      assert.deepEqual(opened, [8, 8]);
+    }
 
     scene.next(of(some(9)));
     pictures(100);
@@ -287,6 +318,7 @@ for (const kind of ROADS) {
 
 test('Home in 3D: every house and every singer can be drawn, in every state', (t) => {
   const { host } = openStage(t);
+  const sizes = new Map<string, number>();
   for (const [kind, state] of ROADS.flatMap((k) => STATES.map((s) => [k, s] as const))) {
     const { scene } = road(
       some(16).map((c) => ({ ...c, state })),
@@ -303,5 +335,9 @@ test('Home in 3D: every house and every singer can be drawn, in every state', (t
       }
     });
     assert.ok(points > 100_000, String(points));
+    sizes.set(`${kind} ${state}`, points);
   }
+  // Without singers, a sign and somebody who waves, or a flag, stand at a house.
+  const [quiet, done, waits] = ['ink ', 'ink done', 'ink you'].map((k) => sizes.get(k)!);
+  assert.ok(quiet < done && done < waits, `${quiet} ${done} ${waits}`);
 });

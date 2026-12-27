@@ -11,7 +11,12 @@ export const signOf = (state: Doing, size: number): SVGElement | false =>
   (state === 'you' &&
     group({ class: 'ik-raised', transform: `scale(${size})` }, path('M0 4V-17', 'ik-l2'), circle(0, -27, 13.5, 'ik-sign'), path('M0 -34.5V-26', 'ik-lp2'), circle(0, -20.6, 1.7, 'ik-paper'))) ||
   (state === 'done' &&
-    group({ transform: `scale(${size})` }, path('M0 4V-31', 'ik-l2'), path('M0 -30Q9 -34 16 -30T31 -31L28 -22L31 -13Q23 -10 16 -12.5T0 -12Z', 'ik-shape'), path('M8.5 -21.5l4.5 5L21 -26', 'ik-l2')));
+    group(
+      { class: 'ik-flag', transform: `scale(${size})` },
+      path('M0 4V-31', 'ik-l2'),
+      path('M0 -30Q9 -34 16 -30T31 -31L28 -22L31 -13Q23 -10 16 -12.5T0 -12Z', 'ik-shape'),
+      path('M8.5 -21.5l4.5 5L21 -26', 'ik-l2'),
+    ));
 
 /** Somebody beside the house who waves at you. */
 export const waver = (x: number, y: number, size: number, dir: number): SVGElement =>
