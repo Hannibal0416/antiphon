@@ -1,6 +1,7 @@
 import { $, button, make, post } from './dom';
 import { ui } from './state';
 import { render } from './markdown';
+import { watchRoom } from './room';
 
 const log = $('log');
 const toEnd = $<HTMLButtonElement>('toEnd');
@@ -9,6 +10,8 @@ const toEnd = $<HTMLButtonElement>('toEnd');
 let atEnd = true;
 /** Where the end was when it was last shown. */
 let endTop = 0;
+/** It should be at its end, and can't scroll while another page is in front. */
+let owed = false;
 /** Something came that you haven't scrolled to. */
 let news = false;
 
@@ -21,6 +24,7 @@ function drawToEnd(): void {
 }
 
 function look(): void {
+  if (owed && log.clientHeight) return goToEnd();
   atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
   drawToEnd();
 }
@@ -28,6 +32,7 @@ function look(): void {
 function showEnd(): void {
   log.scrollTop = log.scrollHeight;
   endTop = log.scrollTop;
+  owed = !log.clientHeight;
 }
 
 function goToEnd(): void {
@@ -40,7 +45,7 @@ log.addEventListener('scroll', look);
 // Something in it was opened to read it, or closed.
 log.addEventListener('toggle', look, true);
 toEnd.addEventListener('click', goToEnd);
-new ResizeObserver(() => (atEnd ? goToEnd() : look())).observe(log);
+watchRoom(log, () => (atEnd ? goToEnd() : look()));
 
 /** Runs something that changes the transcript, and stays at the end if you were there. */
 export function keepEnd(change: () => void): void {

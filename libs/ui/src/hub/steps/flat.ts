@@ -1,4 +1,5 @@
 import './flat.css';
+import { watchRoom } from '../../room';
 import { cut, draw, press } from '../../svg';
 import type { Shown } from '../looks/look';
 import { lineTo, type StepNode, type StepsModel } from './model';
@@ -81,15 +82,14 @@ export function showFlat(host: HTMLElement, first: StepsModel, open: (key: strin
   }
 
   paint();
-  const sizes = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => host.clientWidth && host.clientWidth !== width && requestAnimationFrame(() => svg.isConnected && paint()));
-  sizes?.observe(host);
+  const leave = watchRoom(host, () => host.clientWidth && host.clientWidth !== width && requestAnimationFrame(() => svg.isConnected && paint()));
   return {
     update(now) {
       model = now;
       paint();
     },
     close() {
-      sizes?.disconnect();
+      leave();
       svg.remove();
     },
   };

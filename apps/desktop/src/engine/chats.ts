@@ -9,6 +9,7 @@ export interface ChatsHost {
   send(event: EngineEvent): void;
   /** A chat asks whether an edit may be made. */
   asked(proposal: number, page: string): void;
+  firstSinger: number;
   /** The agent for a chat in which nothing was said yet. */
   agent(): string;
 }
@@ -69,10 +70,10 @@ export class ChatPages {
     }
   }
 
-  /** The first singer that stands for no other chat of this project. */
+  /** The first singer that stands for no other chat of this project. Each project begins with another one. */
   freeSinger(): number {
     const taken = new Set([...this.all.values()].map((p) => p.sings));
-    let n = 0;
+    let n = this.host.firstSinger;
     while (taken.has(n)) n++;
     return n;
   }
@@ -142,8 +143,10 @@ export class DeskPage extends ChatPage {
     return this.isListed;
   }
   set listed(now: boolean) {
+    const isOther = now !== this.isListed;
     this.isListed = now;
     this.all.changed();
+    if (isOther) this.on.changed();
   }
 
   get row(): DeskChat {

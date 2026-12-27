@@ -17,6 +17,7 @@ import {
   WebGLRenderer,
 } from 'three';
 import { button, make } from '../../../elements';
+import { watchRoom } from '../../../room';
 import { nothingMoves } from '../../../motion';
 import { choirs, colorsOf } from './choirs';
 import type { Item, Picture } from './look';
@@ -195,8 +196,7 @@ window.antiphonMap3d = {
     });
     for (const end of ['pointerup', 'pointercancel']) canvas.addEventListener(end, () => (from = undefined));
 
-    const sizes = new ResizeObserver(() => requestAnimationFrame(resize));
-    sizes.observe(host);
+    const leave = watchRoom(host, () => requestAnimationFrame(resize));
     resize();
     return {
       update(now: Picture) {
@@ -207,7 +207,7 @@ window.antiphonMap3d = {
       },
       close() {
         closed = true;
-        sizes.disconnect();
+        leave();
         cancelAnimationFrame(frame);
         free();
         floor.geometry.dispose();

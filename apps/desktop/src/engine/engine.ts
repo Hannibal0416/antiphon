@@ -39,6 +39,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
       send,
       asked: (id, page) => review.asked(id, page),
       agent: () => window?.chats.side.agent.id ?? 'claude',
+      firstSinger: o.firstSinger,
     });
     const current = () => {
       const { page } = window.chats.current;

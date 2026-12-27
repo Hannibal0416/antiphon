@@ -23,7 +23,7 @@ function folder(t: TestContext): string {
   return dir;
 }
 
-function start(t: TestContext, kept: { chats?: object[]; settings?: object } = {}) {
+function start(t: TestContext, kept: { chats?: object[]; settings?: object; firstSinger?: number } = {}) {
   const dir = folder(t);
   const env = { ...process.env };
   for (const name of ['CLAUDE_CONFIG_DIR', 'COPILOT_HOME', 'CODEX_HOME', 'GROK_HOME']) process.env[name] = path.join(dir, name);
@@ -36,6 +36,7 @@ function start(t: TestContext, kept: { chats?: object[]; settings?: object } = {
   // Gives the host of the other tests back.
   otherApp(t);
   const said: EngineEvent[] = [];
+  let calls = 0;
   const e = {
     dir,
     project,
@@ -52,6 +53,13 @@ function start(t: TestContext, kept: { chats?: object[]; settings?: object } = {
         .filter((x) => x.type === 'assistantText' || x.type === 'history')
         .map((x) => x.text)
         .join(''),
+    /** The chats that Home shows. */
+    home: async (): Promise<any[]> => {
+      const id = ++calls;
+      e.send({ type: 'page', page: 'hub', command: { type: 'call', id, name: 'chats.list', args: [] } } as EngineCommand);
+      await until(() => e.page('hub').some((x) => x.id === id), 'the chats of Home');
+      return e.page('hub').find((x) => x.id === id).value;
+    },
     say: (page: string, command: object) => e.send({ type: 'page', page, command } as EngineCommand),
   };
   e.send = engine((event) => {
@@ -76,6 +84,7 @@ function start(t: TestContext, kept: { chats?: object[]; settings?: object } = {
       settings: { ...none, copilotPath: program, agent: 'copilot', ...kept.settings },
       memory: { everywhere: {}, project: {} },
       chats: (kept.chats ?? []) as never,
+      firstSinger: kept.firstSinger ?? 0,
     },
   });
   return e;
@@ -122,18 +131,13 @@ test('engine: a chat says when it works, waits and is done, and only one that no
   assert.match(e.text('chat1'), /\[allow_once\]/);
   // Home has the same.
   e.say('hub', { type: 'ready' });
-  const home = async (id: number) => {
-    e.say('hub', { type: 'call', id, name: 'chats.list', args: [] });
-    await until(() => e.page('hub').some((x) => x.id === id), 'the chats of Home');
-    return e.page('hub').find((x) => x.id === id).value;
-  };
-  const [{ id: _, ...singer }, ...others] = await home(1);
+  const [{ id: _, ...singer }, ...others] = await e.home();
   assert.deepEqual([singer, others], [{ title: 'Fix the cart', agent: 'copilot', state: 'done', singer: 0 }, []]);
   e.said.length = 0;
   e.send({ type: 'front', page: 'chat1' });
   assert.deepEqual(e.states(), ['Fix the cart: ']);
   await until(() => e.page('hub').some((x) => x.topic === 'chats'), 'Home is told');
-  assert.equal((await home(2))[0].state, '');
+  assert.equal((await e.home())[0].state, '');
   assert.equal(e.of('chats').at(-1)!.kept[0].agent, 'copilot');
 });
 
@@ -177,9 +181,10 @@ test('engine: a page that loads again gets everything once more, and only once',
 test('engine: the chats from before the restart are back, with their titles, and none takes the front', async (t) => {
   const e = start(t, {
     chats: [
-      { agent: 'copilot', session: 's1', title: 'Fix the cart', singer: 1 },
+      { agent: 'copilot', session: 's1', title: 'Fix the cart', singer: 5 },
       { agent: 'nobody', session: 's2', title: 'x' },
     ],
+    firstSinger: 4,
   });
   assert.deepEqual(e.states(), ['Fix the cart: ', 'x: '], 'at once, before their conversations are loaded');
   // Whatever moment the app is closed at, nothing of this is forgotten.
@@ -193,22 +198,50 @@ test('engine: the chats from before the restart are back, with their titles, and
   // It goes on in the conversation that is kept there, and not in a new one.
   e.say(id, { type: 'send', text: steps({ log: true }) });
   await until(() => e.text(id).includes('load'), 'the conversation is loaded');
-  // Each has the singer from before, and a new one gets the first that is free. The chat that is always there isn't on Home.
-  e.send({ type: 'newChat' });
+  // Each has the singer from before. The chat that is always there isn't on Home.
   e.say('hub', { type: 'ready' });
-  e.say('hub', { type: 'call', id: 1, name: 'chats.list', args: [] });
-  await until(() => e.page('hub').some((x) => x.id === 1), 'the chats of Home');
   const singers = (all: { title: string; singer: number }[]) => all.map((c) => `${c.title.startsWith('[') ? 'cart' : c.title} ${c.singer}`).sort();
-  const all = ['New chat 2', 'cart 1', 'x 0'];
-  assert.deepEqual([singers(e.chats()), singers(e.page('hub').find((x) => x.id === 1).value)], [all, all]);
+  assert.deepEqual(
+    [singers(e.chats()), singers(await e.home())],
+    [
+      ['cart 5', 'x 4'],
+      ['cart 5', 'x 4'],
+    ],
+  );
   assert.deepEqual(
     e
       .of('chats')
       .at(-1)!
-      .kept.slice(0, 2)
-      .map((k) => k.singer),
-    [1, 0],
+      .kept.map((k) => k.singer),
+    [5, 4],
   );
+});
+
+test('engine: Home has the same chats as the list, also after one is opened or closed', async (t) => {
+  const e = start(t, { firstSinger: 3 });
+  e.say('hub', { type: 'ready' });
+  const isSame = async (what: string, ...singers: number[]) => {
+    await until(() => e.page('hub').some((x) => x.topic === 'chats'), `Home is told: ${what}`);
+    const of = (all: { title: string; singer: number }[]) => all.map((c) => `${c.title} ${c.singer}`);
+    assert.deepEqual([of(await e.home()), e.chats().map((c) => c.singer)], [of(e.chats()), singers], what);
+    e.said.length = 0;
+  };
+  assert.deepEqual(await e.home(), []);
+  e.send({ type: 'newChat' });
+  await isSame('the first one is opened', 3);
+  const first = 'chat1';
+  e.send({ type: 'newChat' });
+  await isSame('and a second', 3, 4);
+  e.say(first, { type: 'ready' });
+  e.say(first, { type: 'send', text: 'Hello' });
+  await until(() => e.page(first).some((x) => x.type === 'assistantEnd'), 'the answer');
+  await new Promise((r) => setTimeout(r, 50));
+  e.said.length = 0;
+  e.send({ type: 'closeChat', page: first });
+  await isSame('the first one is closed', 4);
+  // It is always there, so it is the next one that opens.
+  e.send({ type: 'newChat' });
+  await isSame('and opened again', 3, 4);
 });
 
 test('engine: the pages of the project, and settings that change while it runs', async (t) => {

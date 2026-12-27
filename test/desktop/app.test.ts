@@ -147,6 +147,13 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.press('Wall');
     await app.until('both', `all('.tile:not([hidden])').length === 2 && $('.tile.front header').textContent.includes('Plant a tree')`);
     await app.page.until('it is small', `document.body.classList.contains('small') && !$('#top').offsetParent && $('#send').offsetParent && window.stays`);
+    // A low window has no room for the singers above them.
+    const size = (height: number) => app.tools('Emulation.setDeviceMetricsOverride', { width: 720, height, deviceScaleFactor: 1, mobile: false });
+    await size(480);
+    await app.until('no singers', `$('.band') && !$('.band').offsetParent`);
+    await size(800);
+    await app.until('the singers', `$('.band').offsetParent && $('.band svg').clientWidth === $('.band').clientWidth`);
+    await app.tools('Emulation.clearDeviceMetricsOverride', {});
     await app.press('Open Plant a tree large');
     await app.until('only this one', `all('.tile:not([hidden])').length === 1`);
     await app.page.until('it is large', `!document.body.classList.contains('small') && $('#top').offsetParent && window.stays`);
@@ -199,6 +206,10 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
         work.remove();
         return n`);
     assert.ok((await moving()) > 0);
+    const reduced = (value: string) => app.page.tools('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
+    await reduced('reduce');
+    assert.equal(await moving(), 0, 'as the Mac is set');
+    await reduced('');
     await app.run(`antiphonApp.send({ type: 'setting', name: 'calm', value: true })`);
     await app.page.until('the page knows it', `'calm' in document.documentElement.dataset`);
     assert.equal(await moving(), 0);

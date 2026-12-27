@@ -1,14 +1,22 @@
 import { type Material, type Mesh, type Object3D, type PerspectiveCamera, Raycaster, type Scene, type Texture, Vector2, WebGLRenderer } from 'three';
 import { nothingMoves } from '../../../motion';
+import { watchRoom } from '../../../room';
 
 /** After so many milliseconds without the user, the graphics chip rests. */
 const REST_AFTER = 9000;
 /** Two pictures are at least so many milliseconds apart. */
 const APART = 30;
 
-export interface View {
+interface Side {
   yaw: number;
   tip: number;
+}
+export interface View {
+  now: Side;
+  /** It is on the way there. */
+  want: Side;
+  /** Where it was when the user let go of it. */
+  held: Side;
 }
 
 /** A scene that the user can turn, and whose parts open something. */
@@ -20,7 +28,7 @@ export interface Play {
   size(width: number, height: number): void;
   /** How far the pointer went since the press. `done`: it was let go. */
   drag(dx: number, dy: number, done: boolean): void;
-  /** Where the user turned it to. The next one begins there. */
+  /** From where it is seen. The next one goes on there. */
   view: View;
   /** At a time in seconds, or as it rests. Gives back whether something still moves. */
   update(seconds: number, moving: boolean): boolean;
@@ -55,13 +63,13 @@ export function stage(host: HTMLElement, make: (from?: View) => Play, open: (i: 
     woke = performance.now();
     draw();
   };
-  const sizes = new ResizeObserver(() => {
+  const sized = () => {
     const { clientWidth: w, clientHeight: h } = host;
     if (!w || !h) return;
     renderer.setSize(w, h, false);
     fit();
     draw();
-  });
+  };
   const fit = () => {
     const { clientWidth: w, clientHeight: h } = host;
     if (!w || !h) return;
@@ -69,6 +77,8 @@ export function stage(host: HTMLElement, make: (from?: View) => Play, open: (i: 
     play.size(w, h);
     play.camera.updateProjectionMatrix();
   };
+  /** Its words are drawn again once their font is there. */
+  const read = () => void document.fonts.ready.then(draw);
   const seen = () => document.hidden || wake();
 
   const free = (scene: Scene) =>
@@ -85,7 +95,7 @@ export function stage(host: HTMLElement, make: (from?: View) => Play, open: (i: 
     if (ended) return;
     ended = true;
     cancelAnimationFrame(frame);
-    sizes.disconnect();
+    leave();
     document.removeEventListener('visibilitychange', seen);
     free(play.scene);
     renderer.dispose();
@@ -120,7 +130,9 @@ export function stage(host: HTMLElement, make: (from?: View) => Play, open: (i: 
   canvas.addEventListener('webglcontextlost', end);
   document.addEventListener('visibilitychange', seen);
   host.append(canvas);
-  sizes.observe(host);
+  // It goes on when the user comes back to it.
+  const leave = watchRoom(host, sized, wake);
+  read();
   return {
     /** Another scene in place of this one, seen from the same side. It doesn't wake what rests. */
     next(make: (from?: View) => Play) {
@@ -130,6 +142,7 @@ export function stage(host: HTMLElement, make: (from?: View) => Play, open: (i: 
       free(scene);
       fit();
       draw();
+      read();
     },
     close: end,
   };

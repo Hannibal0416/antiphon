@@ -565,9 +565,8 @@ export function choirs(chats: OnStage[], colors: Colors, isDark: boolean, font: 
 
   // The camera swings around the seam.
   const middle = v(-1.24, 2.95, -s.deep * (s.rows - 1) * 0.35);
-  const held = { ...(from ?? { yaw: 0.03, tip: 0.13 }) };
-  const want = { ...held };
-  const now = from ? { ...held } : { yaw: 0.24, tip: 0.13 };
+  const view = from ?? { now: { yaw: 0.24, tip: 0.13 }, want: { yaw: 0.03, tip: 0.13 }, held: { yaw: 0.03, tip: 0.13 } };
+  const { now, want, held } = view;
   let away = 18;
   const aim = () => {
     const { yaw, tip } = now;
@@ -578,7 +577,7 @@ export function choirs(chats: OnStage[], colors: Colors, isDark: boolean, font: 
     scene,
     camera,
     hits,
-    view: held,
+    view,
     size(w, h) {
       const half = Math.tan(((camera.fov / 2) * Math.PI) / 180);
       away = Math.max(7.75 / 2 / half, 5.8 / 2 / half / (w / h));

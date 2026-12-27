@@ -40,7 +40,7 @@ export async function openHub(tab: TabId, handlers: Partial<Handlers<Api>>) {
   });
   // Missing from the simulated browser.
   window.CSS = { escape: (s: string) => s.replace(/["\\]/g, '\\$&') };
-  window.ResizeObserver = class {
+  window.ResizeObserver = window.IntersectionObserver = class {
     observe() {}
     disconnect() {}
   };

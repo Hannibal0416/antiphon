@@ -433,7 +433,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   const firstTick = setTimeout(tick, 5000);
   const homeChats = (): HomeChat[] =>
     all.all.flatMap(({ page, agent, opened }): HomeChat[] =>
-      page.isOpen || opened?.hasSession ? [{ id: page.number, title: page.title ?? '', agent: agent.id, state: page.doing, singer: page.singer }] : [],
+      page.isOpen || (page.title === undefined && opened?.hasSession) ? [{ id: page.number, title: page.title ?? '', agent: agent.id, state: page.doing, singer: page.singer }] : [],
     );
   let toldChats = '';
   function tellChats(): void {

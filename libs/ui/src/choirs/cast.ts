@@ -212,7 +212,7 @@ export function rings(x: number, y: number, seamX: number, o: { from?: number; s
 /** Chinese, Japanese and Korean letters are about twice as wide as the others. */
 const WIDE = /[\u1100-\u11ff\u2e80-\ud7ff\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\u{1f000}-\u{3ffff}]/u;
 /** About how wide a text is, for each pixel of its size. */
-export const widthOf = (t: string): number => [...t].reduce((n, c) => n + (WIDE.test(c) ? 1 : 0.53), 0);
+export const widthOf = (t: string): number => [...t].reduce((n, c) => n + (WIDE.test(c) ? 1 : /[MWmw@%…]/.test(c) ? 0.88 : /\p{Lu}/u.test(c) ? 0.68 : 0.53), 0);
 
 /** What a line can be broken after: a word, or a Chinese or Japanese letter with the marks that belong to it, because these are written without spaces. */
 const PARTS = /[\u2e80-\u9fff\uf900-\ufaff\uff00-\uff60][\u3001\u3002\u300d\u300f\u3011\uff01\uff09\uff0c\uff1a\uff1b\uff1f]*|[^\s\u2e80-\u9fff\uf900-\ufaff\uff00-\uff60]+|\s+/g;

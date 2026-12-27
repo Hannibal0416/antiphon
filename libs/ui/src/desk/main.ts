@@ -1,7 +1,7 @@
 import { HUB, type DeskChanges, type DeskEvent, type DeskProject, type DeskState, type Layout, type MenuCommand } from '@antiphon/shared/desk/messages';
 import { deskApp, followColors, wear } from '../app';
 import { band, roomIn } from '../choirs/band';
-import { costume, onStage, type OnStage } from '../choirs/home';
+import { onStage, type OnStage } from '../choirs/home';
 import { button, make } from '../elements';
 import { keepFocus } from '../hub/split';
 import { changesPane } from './changes';
@@ -331,7 +331,7 @@ function drawBand(): void {
     roomIn(width),
     places.find((p) => p.chat === here?.chat),
   );
-  const cast: OnStage[] = shown.map(({ project, chat }) => ({ title: chat.title, state: chat.state, who: costume(project.id, chat.singer) }));
+  const cast: OnStage[] = shown.map(({ chat }) => ({ title: chat.title, state: chat.state, who: chat.singer }));
   const front = shown.findIndex((p) => p.chat === here?.chat);
   const what = JSON.stringify([cast, shown.map((p) => keyOf(p)), front, width]);
   if (what === bandDrawn) return;

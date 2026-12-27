@@ -8,8 +8,9 @@ import { walked } from '@antiphon/ui/choirs/band';
 import { lines, widthOf } from '@antiphon/ui/choirs/cast';
 import { onStage } from '@antiphon/ui/choirs/home';
 import { choirs, colorsOf } from '@antiphon/ui/hub/looks/map3d/choirs';
-import { stage, type View } from '@antiphon/ui/hub/looks/map3d/stage';
+import { type Play, stage, type View } from '@antiphon/ui/hub/looks/map3d/stage';
 import { JSDOM, VirtualConsole } from 'jsdom';
+import type { Mesh, Object3D } from 'three';
 import { openDesk, projectOf, STYLE } from '../helpers/desk';
 import { openHub } from '../helpers/hub';
 
@@ -50,6 +51,7 @@ test('titles: each line fits, also without spaces, and the last one says if ther
   assert.deepEqual(fold('src/hub/looks/look.ts', 9), ['src/hub/loo', 'ks/look.ts']);
   assert.deepEqual(fold('修正購物車的總金額和其他很多事情', 2), ['修正購物車的', '總金額和其…']);
   assert.deepEqual([fold(''), fold('Hello')], [[''], ['Hello']]);
+  assert.ok(widthOf('WHY') > widthOf('why') && widthOf('HOW') > 2, 'capitals are wider');
 });
 
 test('desk: the chats sing above the one that is open, and the user walks to it', () => {
@@ -231,15 +233,15 @@ test('Home in 3D: one scene that follows the chats, the colors, the setting, the
   const did: string[] = [];
   const said = () => did.splice(0);
   let width = 800;
-  let sized!: () => void;
+  let seen!: (all: object[]) => void;
   Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', { get: () => width });
-  window.ResizeObserver = class {
-    constructor(f: () => void) {
-      sized = f;
+  window.IntersectionObserver = class {
+    constructor(f: typeof seen) {
+      seen = f;
     }
     observe() {}
     disconnect() {
-      did.push('no more sizes');
+      did.push('no longer watched');
     }
   };
   window.matchMedia = () => ({ matches: false });
@@ -263,12 +265,16 @@ test('Home in 3D: one scene that follows the chats, the colors, the setting, the
   };
   await changed('preferences', { look: 'choirs' });
   assert.deepEqual(said(), []);
+  // The user leaves while the library loads, and comes back.
+  await changed('preferences', { look: 'map' });
+  await changed('preferences', { look: 'choirs' });
+  said();
   // A chat begins and stops while the library loads.
   await changed('chats', { chats: [{ ...HOME_CHATS[0], state: 'live' }, HOME_CHATS[1]] });
   await changed('chats', { chats: HOME_CHATS });
   await changed('chats', { chats: [{ ...HOME_CHATS[0], state: 'live' }, HOME_CHATS[1]] });
   window.antiphonMap3d = scene;
-  p.$('script[src$="map3d.js"]').dispatchEvent(new window.Event('load'));
+  for (const script of p.all('script[src$="map3d.js"]')) script.dispatchEvent(new window.Event('load'));
   await p.settle(10);
   const begun = said();
   assert.deepEqual([begun[0], begun.filter((x) => x.startsWith('begins')).length, p.all('canvas').length], ['begins live,you', 1, 1]);
@@ -290,8 +296,8 @@ test('Home in 3D: one scene that follows the chats, the colors, the setting, the
   await changed('chats', { chats: [HOME_CHATS[1]] });
   assert.deepEqual(said(), []);
   width = 800;
-  assert.deepEqual(await wear(() => sized()), ['now you dark']);
-  assert.deepEqual(await wear(() => sized()), []);
+  assert.deepEqual(await wear(() => seen([{ isIntersecting: false }, { isIntersecting: true }])), ['now you dark']);
+  assert.deepEqual(await wear(() => seen([{ isIntersecting: false }, { isIntersecting: true }])), []);
   // What ends it, and brings it back.
   const power = (charging: boolean) => () => {
     battery.charging = charging;
@@ -305,21 +311,37 @@ test('Home in 3D: one scene that follows the chats, the colors, the setting, the
   assert.deepEqual(await wear(() => (dataset.calm = '')), ['ends']);
   assert.deepEqual(await wear(() => delete dataset.calm), ['begins you dark']);
   await changed('preferences', { look: 'map' });
-  assert.deepEqual([said().sort(), p.all('canvas').length], [['ends', 'no more sizes'], 0]);
+  assert.deepEqual([said().sort(), p.all('canvas').length], [['ends', 'no longer watched'], 0]);
   assert.deepEqual([await wear(power(false)), await wear(() => (dataset.colors = 'sky')), p.errors], [[], [], []]);
 });
 
-test('Home in 3D: it rests after a while, and a change is drawn from the side that the user turned it to, without waking it', (t) => {
+/** How many shapes a scene is made of. */
+function count({ scene }: Play): number {
+  let n = 0;
+  scene.traverse((part) => void ((part as Mesh).geometry && n++));
+  return n;
+}
+
+test('Home in 3D: it rests after a while, and a change is drawn from the side that the user turned it to, without waking it', async (t) => {
   const { window } = new JSDOM('<div id="host"></div>', { virtualConsole: new VirtualConsole(), pretendToBeVisual: true });
   const { document } = window;
   const host = document.getElementById('host');
   Object.defineProperties(host, { clientWidth: { value: 600 }, clientHeight: { value: 700 } });
+  const whenRead: (() => void)[] = [];
   let now = 0;
   let next: ((now: number) => void) | undefined;
   let sized!: () => void;
+  let seen!: (all: object[]) => void;
   const fake: Record<string, unknown> = {
     window: { matchMedia: () => ({ matches: false }) },
-    document: Object.assign(document, { fonts: { status: 'loaded' } }),
+    document: Object.assign(document, {
+      fonts: {
+        status: 'loaded',
+        get ready() {
+          return new Promise<void>((r) => whenRead.push(r));
+        },
+      },
+    }),
     getComputedStyle: () => ({ getPropertyValue: () => '#336699' }),
     devicePixelRatio: 2,
     requestAnimationFrame: (f: typeof next) => ((next = f), 1),
@@ -327,6 +349,13 @@ test('Home in 3D: it rests after a while, and a change is drawn from the side th
     ResizeObserver: class {
       constructor(f: () => void) {
         sized = f;
+      }
+      observe() {}
+      disconnect() {}
+    },
+    IntersectionObserver: class {
+      constructor(f: typeof seen) {
+        seen = f;
       }
       observe() {}
       disconnect() {}
@@ -340,17 +369,36 @@ test('Home in 3D: it rests after a while, and a change is drawn from the side th
   t.mock.method(performance, 'now', () => now);
   const did: string[] = [];
   let seenFrom = 0;
-  const canvas = Object.assign(document.createElement('canvas'), { setPointerCapture() {} });
+  const canvas = Object.assign(document.createElement('canvas'), { setPointerCapture() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 600, height: 700 }) as DOMRect });
   const renderer = {
     domElement: canvas,
     setPixelRatio() {},
     setSize() {},
-    render: (_: unknown, camera: { position: { x: number } }) => (did.push('picture'), (seenFrom = camera.position.x)),
+    render(scene: Object3D, camera: Object3D) {
+      // As the real one does.
+      scene.updateMatrixWorld();
+      camera.updateMatrixWorld();
+      did.push('picture');
+      seenFrom = camera.position.x;
+    },
     dispose: () => did.push('gone'),
     forceContextLoss() {},
   };
   const opened: number[] = [];
-  const of = (state: '' | 'live') => (from?: View) => choirs([{ title: 'Fix the total', state, who: 0 }], colorsOf(host), false, 'x', from);
+  const plays: Play[] = [];
+  let freed = 0;
+  const of = (state: '' | 'live') => (from?: View) => {
+    const play = choirs(
+      ['Fix the total', 'Plant a tree'].map((title) => ({ title, state, who: 0 })),
+      colorsOf(host),
+      false,
+      'x',
+      from,
+    );
+    play.scene.traverse((part) => (part as Mesh).geometry?.addEventListener('dispose', () => freed++));
+    plays.push(play);
+    return play;
+  };
   const scene = stage(host, of('live'), (i) => opened.push(i), renderer as never);
   sized();
   /** Lets the time go on, and says how many pictures were drawn. */
@@ -374,13 +422,61 @@ test('Home in 3D: it rests after a while, and a change is drawn from the side th
   assert.ok(pictures(2000) > 30, 'the user wakes it');
   const turned = seenFrom;
   assert.ok(turned > straight + 2);
-  pictures(9000);
+  // A chat changes while the user holds it turned.
+  point('pointerdown', 0);
+  point('pointermove', 60);
+  pictures(1000);
+  const held = seenFrom;
+  scene.next(of('live'));
+  pictures(100);
+  assert.ok(Math.abs(seenFrom - held) < 0.1 && Math.abs(held - turned) > 1, `${seenFrom} ${held} ${turned}`);
+  point('pointerup', 60);
+  pictures(12_000);
+  assert.equal(freed, count(plays[0]), 'the first scene leaves nothing behind');
   scene.next(of(''));
   assert.equal(pictures(2000), 1);
-  assert.ok(Math.abs(seenFrom - turned) < 0.1, `${seenFrom} ${turned}`);
-  scene.close();
+  assert.ok(Math.abs(seenFrom - held) < 0.1, `${seenFrom} ${held}`);
+  assert.ok(Math.abs(plays.at(-1)!.camera.aspect - 6 / 7) < 0.001);
+  whenRead.at(-1)!();
+  await Promise.resolve();
+  assert.equal(pictures(2000), 1, 'its words, when their font is there');
+
+  // A press on a singer, and one next to them.
+  const { hits, camera } = plays.at(-1)!;
+  const press = (x: number, y: number) => {
+    for (const type of ['pointerdown', 'pointerup']) canvas.dispatchEvent(Object.assign(new window.Event(type), { clientX: x, clientY: y, pointerId: 1 }));
+  };
+  const at = hits[1].position.clone().project(camera);
+  press(((at.x + 1) / 2) * 600, ((1 - at.y) / 2) * 700);
+  press(590, 690);
+  assert.deepEqual(opened, [1]);
+
+  // The user goes to another page and comes back, or to another program.
   scene.next(of('live'));
-  assert.deepEqual([pictures(1000), opened, host.querySelector('canvas')], [0, [], null]);
+  pictures(12_000);
+  const goes = [
+    // Its size is the same as before, so only this says so.
+    () => {
+      seen([{ isIntersecting: false }]);
+      assert.equal(pictures(1000), 0);
+      seen([{ isIntersecting: true }]);
+    },
+    () => document.dispatchEvent(new window.Event('visibilitychange')),
+  ];
+  for (const go of goes) {
+    assert.equal(pictures(1000), 0);
+    go();
+    assert.ok(pictures(1000) > 10, String(go));
+    pictures(12_000);
+  }
+
+  // The graphics chip stops. The drawing below shows again.
+  assert.ok(host.contains(canvas));
+  canvas.dispatchEvent(new window.Event('webglcontextlost'));
+  assert.equal(host.querySelector('canvas'), null);
+  scene.next(of('live'));
+  scene.close();
+  assert.equal(pictures(1000), 0);
 });
 
 test('Home: in VS Code, the drawing has the colors of the theme, also in high contrast', async (t) => {

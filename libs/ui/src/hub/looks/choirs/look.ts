@@ -1,9 +1,10 @@
 import '../../../choirs/paper.css';
 import './look.css';
 import type { HomeChat } from '@antiphon/shared/hub/messages';
-import { costume, homeScene, MOST, onStage } from '../../../choirs/home';
+import { homeScene, MOST, onStage } from '../../../choirs/home';
 import { make } from '../../../elements';
 import { nothingMoves } from '../../../motion';
+import { watchRoom } from '../../../room';
 import { call } from '../../rpc';
 import { keepFocus } from '../../split';
 import type { Look, Shown } from '../look';
@@ -77,7 +78,7 @@ export const choirs: Look = {
         .catch(() => {});
     };
     const choirNow = (): Choir => ({
-      chats: shown.map(({ title, state, singer }) => ({ title: title || 'New chat', state, who: costume(window.location.host, singer) })),
+      chats: shown.map(({ title, state, singer }) => ({ title: title || 'New chat', state, who: singer })),
       isDark: isDark(),
     });
     const update = () => {
@@ -106,7 +107,7 @@ export const choirs: Look = {
     const looks = new MutationObserver(update);
     looks.observe(document.body, { attributeFilter: ['class'] });
     looks.observe(document.documentElement, { attributeFilter: ['data-colors', 'data-style', 'data-scene', 'data-calm'] });
-    const room = new ResizeObserver(update);
+    let leave: (() => void) | undefined;
     void ((navigator as { getBattery?(): Promise<Battery> }).getBattery?.() ?? Promise.resolve(undefined))
       .catch(() => undefined)
       .then((found) => {
@@ -115,7 +116,7 @@ export const choirs: Look = {
         isPowerKnown = true;
         battery?.addEventListener('chargingchange', update);
         update();
-        room.observe(el);
+        leave = watchRoom(el, update);
       });
     return {
       update(now) {
@@ -125,7 +126,7 @@ export const choirs: Look = {
       close() {
         closed = true;
         looks.disconnect();
-        room.disconnect();
+        leave?.();
         battery?.removeEventListener('chargingchange', update);
         end3d();
         el.remove();

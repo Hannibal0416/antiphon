@@ -30,6 +30,12 @@ export function openPanel(o: { inTab?: boolean; inDesktop?: boolean } = {}) {
     }
     observe() {}
   };
+  window.IntersectionObserver = class {
+    constructor(seen: (all: object[]) => void) {
+      window.seen = () => seen([{ isIntersecting: true }]);
+    }
+    observe() {}
+  };
   window.HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
   };

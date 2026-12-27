@@ -246,6 +246,8 @@ export interface EngineStart {
   settings: Record<string, unknown>;
   memory: { everywhere: Record<string, unknown>; project: Record<string, unknown> };
   chats: KeptChat[];
+  /** Who sings for its first chat. */
+  firstSinger: number;
 }
 
 /** What only the main process can do. `call` has the answers. */

@@ -251,7 +251,14 @@ export class Desk {
     const memories = host.memories.now;
     engine.send({
       type: 'start',
-      start: { ...host.common, folder, settings: host.settings.all, memory: { everywhere: memories[''] ?? {}, project: memories[folder] ?? {} }, chats: project.chats },
+      start: {
+        ...host.common,
+        folder,
+        settings: host.settings.all,
+        memory: { everywhere: memories[''] ?? {}, project: memories[folder] ?? {} },
+        chats: project.chats,
+        firstSinger: (Number(project.id.slice(1)) - 1) * 3,
+      },
     });
   }
 

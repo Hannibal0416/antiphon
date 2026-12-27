@@ -5,12 +5,9 @@ import { box, CAST, cast, disc, type Doing, fill, g, lines, num, path, pen, ring
 export interface OnStage {
   title: string;
   state: Doing;
-  /** Which of the cast sings for it, see costume(). */
+  /** Which of the cast sings for it, see cast(). */
   who: number;
 }
-
-/** Each chat keeps its singer, on Home and in the strip above it. Projects are numbered p1, p2 and so on, and begin with another one each. */
-export const costume = (project: string, singer: number): number => (/^p\d+$/.test(project) ? (Number(project.slice(1)) - 1) * 3 : 0) + singer;
 
 /** Those that wait or work come first where there isn't room for all. `front` is always there. */
 export function onStage<T extends { state: Doing }>(chats: T[], most: number, front?: T): T[] {

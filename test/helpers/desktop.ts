@@ -91,7 +91,9 @@ export async function openDesktop(home: string, more: string[] = []) {
       await until(`a button "${text}"`, at);
       await run(`${at}.click()`);
     };
-    return { run, until, press };
+    /** Something of the developer tools. */
+    const tools = async (method: string, params: object) => ask(method, params, await session());
+    return { run, until, press, tools };
   };
   const top = place(async () => undefined);
   const shown = place(async () => {
