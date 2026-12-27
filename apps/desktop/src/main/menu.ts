@@ -59,6 +59,17 @@ export function menuBar(does: (command: MenuCommand) => void, open: () => void, 
       label: 'Chat',
       submenu: [item('Next One That Waits for You', 'waiting', 'CmdOrCtrl+J'), line, item('Next Chat', 'nextChat', 'Ctrl+Tab'), item('Previous Chat', 'previousChat', 'Ctrl+Shift+Tab')],
     },
+    {
+      label: 'Voice',
+      submenu: [
+        item('Start or Stop Talking', 'talk', 'Cmd+Alt+V'),
+        item('Mute, or Tap to Talk', 'toggleMute', 'Cmd+Alt+M'),
+        line,
+        item('Share a Window or Your Screen…', 'shareScreen'),
+        item('Stop Sharing', 'stopSharing'),
+        item('Add a Screenshot of This Window', 'screenshot'),
+      ],
+    },
     { role: 'windowMenu' },
     { role: 'help', submenu: [{ label: 'The Guide', click: () => openUrl('https://github.com/Hannibal0416/antiphon/blob/main/docs/guide.md') }] },
   ];

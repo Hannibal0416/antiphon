@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { DeskChat, DeskState, Question, DeskOther } from '@antiphon/shared/desk/messages';
-import { EMPTY } from '@antiphon/ui/desk/state';
+import type { DeskChat, DeskState, DeskStatus, Question, DeskOther } from '@antiphon/shared/desk/messages';
+import { windowOf } from '@antiphon/core/screen/windowPicture';
+import { EMPTY, titleOf } from '@antiphon/ui/desk/state';
 import { onWall } from '@antiphon/ui/desk/wall';
 import { openDesk, projectOf } from '../helpers/desk';
 
@@ -168,6 +169,49 @@ test('desk: the menu bar of the Mac works for what is in front', () => {
     { type: 'newChat', project: 'shop' },
     { type: 'savedChats', project: 'shop' },
   ]);
+});
+
+test('desk: what is heard and seen shows in every layout, and the menu bar stops it wherever it is', () => {
+  const d = openDesk();
+  const menu = (does: string) => (d.hear({ type: 'menu', does } as never), d.said());
+  const status = (name: DeskStatus['name'], text: string) => ({ name, text, tooltip: text });
+  const at = (layout: string, on: DeskStatus[], page = 'c1') =>
+    d.state({ layout, projects: [projectOf('shop', { chats: [chat('c1')] }), projectOf('blog', { chats: [chat('c2')], status: on })], front: { project: 'shop', page } } as never);
+  at('side', []);
+  d.said();
+  assert.deepEqual(['talk', 'shareScreen', 'screenshot'].flatMap(menu), [
+    { type: 'voice', project: 'shop', does: 'start' },
+    { type: 'voice', project: 'shop', does: 'shareScreen' },
+    { type: 'voice', project: 'shop', does: 'screenshot' },
+  ]);
+  assert.deepEqual([menu('toggleMute'), menu('stopSharing')], [[], []]);
+  for (const layout of ['side', 'tabs', 'wall', 'read']) {
+    at(layout, [status('voice', 'Listening'), status('sharing', 'Copilot can see your screen')]);
+    assert.deepEqual([d.$('.top .pill.voice')?.textContent, d.$('.top .pill.sharing')?.textContent], ['Listening', 'Copilot can see your screen'], layout);
+  }
+  d.said();
+  assert.deepEqual(['talk', 'toggleMute', 'stopSharing'].flatMap(menu), [
+    { type: 'voice', project: 'blog', does: 'stop' },
+    { type: 'voice', project: 'blog', does: 'toggleMute' },
+    { type: 'voice', project: 'blog', does: 'stopSharing' },
+  ]);
+  d.$('.top .pill.voice')!.click();
+  assert.deepEqual(d.said(), [{ type: 'status', project: 'blog', name: 'voice' }]);
+});
+
+test('desk: the window is called by its chat and project, but on the wall by no project', () => {
+  const s = (o: object) =>
+    ({
+      layout: 'side',
+      projects: [projectOf('shop', { chats: [{ ...chat('c1'), title: 'Fix it — blog' }] }), projectOf('blog', { chats: [chat('c2')] })],
+      front: { project: 'shop', page: 'c1' },
+      ...o,
+    }) as never;
+  // A picture for the remote chat is taken only of a window with the name of the project, see windowOf().
+  const isOf = (state: never, name: string) => !!windowOf([{ id: 1, title: titleOf(state), onscreen: true }], name);
+  assert.deepEqual([isOf(s({}), 'shop'), isOf(s({}), 'blog')], [true, false]);
+  assert.deepEqual([isOf(s({ layout: 'wall' }), 'shop'), isOf(s({ layout: 'wall' }), 'blog')], [false, false]);
+  assert.equal(titleOf(s({ projects: [], front: undefined })), 'Antiphon');
 });
 
 function asking() {

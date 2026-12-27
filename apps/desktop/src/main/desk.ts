@@ -81,11 +81,27 @@ interface Project {
 const MAX_RECENT = 20;
 const LEAVE_MS = 8000;
 /** Those that an engine answers. */
-const FOR_ENGINE = new Set<string>(['page', 'openTab', 'newChat', 'closeChat', 'follow', 'savedChats', 'answer', 'at', 'stopWork', 'status', 'review', 'openFile'] satisfies ForEngine['type'][]);
+const FOR_ENGINE = new Set<string>([
+  'page',
+  'openTab',
+  'newChat',
+  'closeChat',
+  'follow',
+  'savedChats',
+  'answer',
+  'at',
+  'stopWork',
+  'status',
+  'review',
+  'openFile',
+  'voice',
+] satisfies ForEngine['type'][]);
 /** These need no project, so they also work while the app starts. */
 const ANYTIME = new Set<string>(['ready', 'closeWindow', 'loadSettings', 'setting', 'openLink'] satisfies DeskCommand['type'][]);
 /** What these show is in front, wherever the user pressed for it. */
 const SHOWS = new Set<string>(['openTab', 'newChat', 'follow', 'savedChats', 'status'] satisfies ForEngine['type'][]);
+
+const isListening = ({ shown }: Project) => shown.status.some((s) => s.name === 'voice');
 
 /** The app without its window: which projects are open, what is in front, and who hears what. */
 export class Desk {
@@ -203,6 +219,8 @@ export class Desk {
 
   windowClosed(): void {
     this.listens = false;
+    // Nobody would see that the microphone is on.
+    this.silence();
   }
 
   /** The page of a chat, or the settings page of a project. The window asks for it by its address. */
@@ -348,6 +366,10 @@ export class Desk {
     this.changed();
   }
 
+  private silence(which: (project: Project) => boolean = () => true): void {
+    for (const p of this.projects) if (isListening(p) && which(p)) p.engine?.send({ type: 'voice', does: 'stop' });
+  }
+
   // ----------------------------------------------------- what the engines say
 
   private heard(project: Project, event: EngineEvent): void {
@@ -380,9 +402,13 @@ export class Desk {
         // A project in the back, such as one that is told something in a chat app, must not take the user away from where they write.
         if (this.front && this.front.project !== project.id) return void (project.page = event.page);
         return this.goTo(project, event.page);
-      case 'statuses':
+      case 'statuses': {
+        const listened = isListening(project);
         shown.status = event.status;
+        // Only one chat can listen and talk, whatever project it is in.
+        if (!listened && isListening(project)) this.silence((p) => p !== project);
         return this.changed();
+      }
       case 'work':
         shown.work = event.work;
         return this.changed();

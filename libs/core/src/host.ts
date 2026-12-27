@@ -132,6 +132,8 @@ export interface AppFacts {
   readonly showsWaiting?: boolean;
   /** The process that has its windows. macOS knows them by it. */
   windowsPid(): number;
+  /** Whether macOS lets it use the microphone. Missing: nothing asks before the recording does. */
+  mayListen?(): Promise<boolean>;
 }
 
 /**

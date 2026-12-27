@@ -67,6 +67,9 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .pill { display: flex; flex: none; align-items: center; white-space: nowrap; gap: 6px; padding: 3px 11px; border-radius: 14px; border-color: var(--line); color: var(--dim); background: none; }
 .pill:hover:enabled { background: var(--vscode-list-hoverBackground); }
 .pill.some { border-color: var(--vscode-charts-orange); font-weight: 600; color: var(--vscode-charts-orange); }
+/* The microphone is on, or an agent sees the screen. */
+.pill:is(.voice, .sharing) { max-width: 260px; border-color: var(--vscode-charts-red); color: var(--vscode-foreground); }
+.pill:is(.voice, .sharing) .menuIcon { flex: none; color: var(--vscode-charts-red); }
 .middle { display: flex; flex: 1; min-height: 0; }
 .frames { flex: 1; min-width: 0; min-height: 0; }
 .frames iframe { display: block; flex: 1; width: 100%; min-height: 0; border: 0; }

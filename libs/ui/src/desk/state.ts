@@ -33,3 +33,15 @@ export function nextWaiting(s: DeskState): Place | undefined {
   const at = all.findIndex((p) => p.chat === chatOf(s)?.chat);
   return [...all.slice(at + 1), ...all.slice(0, at + 1)].find((p) => p.chat.state === 'you');
 }
+
+/**
+ * What macOS calls the window. The remote chat may only show a picture of the window while it is that of its project, which
+ * `windowOf()` in libs/core/src/screen/windowPicture.ts finds in here. On the wall, other projects would be in the picture.
+ */
+export function titleOf(s: DeskState): string {
+  const project = projectOf(s);
+  if (!project || s.layout === 'wall') return 'Antiphon';
+  // A dash in it would make another part, which could be the name of another project.
+  const page = (chatOf(s)?.chat.title ?? 'Antiphon').replace(/\s[—–-](?=\s)/g, '');
+  return `${page} — ${project.name}`;
+}

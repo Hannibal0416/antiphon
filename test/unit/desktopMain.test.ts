@@ -93,6 +93,7 @@ function app(t: TestContext, dir = folder(t), begins = true) {
       trash() {},
       openOutside: () => true,
       copy: (text) => void copied.push(text),
+      mayListen: async () => true,
     },
     openLink: async (url) => void copied.push(url),
     send: (e) => void sent.push(structuredClone(e)),
@@ -348,11 +349,11 @@ test('settings: those of the extension, but for what the app hasn’t got, with 
   const file = path.join(dir, 'settings.json');
   const declared = declaredIn(manifest);
   for (const name of LEFT_OUT) assert.ok(declared[name], `${name} is no setting of the extension`);
-  fs.writeFileSync(file, JSON.stringify({ agent: 'nobody', maxBackgroundRuns: 'x', schedules: true, voice: 'Zoe' }));
+  fs.writeFileSync(file, JSON.stringify({ agent: 'nobody', maxBackgroundRuns: 'x', schedules: true, voice: 'Zoe', shareEditor: false }));
   const s = new Settings(new JsonFile(file, (x) => x), declared);
-  assert.deepEqual([s.all.agent, s.all.maxBackgroundRuns, s.all.schedules, 'voice' in s.all, s.all.openFilesIn], ['', 3, true, false, '']);
+  assert.deepEqual([s.all.agent, s.all.maxBackgroundRuns, s.all.schedules, s.all.voice, 'shareEditor' in s.all, s.all.openFilesIn], ['', 3, true, 'Zoe', false, '']);
   // Nothing on the page may speak of an app that this isn't, or of what it lacks.
-  for (const { name, about } of s.items) assert.doesNotMatch(about, /VS Code|microphone|panel/, name);
+  for (const { name, about } of s.items) assert.doesNotMatch(about, /VS Code|editor area|panel/, name);
   assert.equal(s.set('maxBackgroundRuns', 4), true);
   assert.equal(s.set('maxBackgroundRuns', 4), false);
   assert.throws(() => s.set('maxBackgroundRuns', NaN), /can't be/);
@@ -481,6 +482,22 @@ test('desktop: what the user presses for a project in the back brings it to the 
     await tick();
     assert.deepEqual(a.state.front, { project: blog, page: 'hub' });
   }
+});
+
+test('desktop: only one project listens, and none without a window', async (t) => {
+  const { a: d, one: a, other: b } = await two(t);
+  const told = (p: Program) => p.got.filter((c) => c.type === 'voice');
+  const on = (name: 'voice' | 'sharing'): EngineEvent => ({ type: 'statuses', status: [{ name, text: 'Listening', tooltip: '' }] });
+  a.say(on('sharing'));
+  b.say(on('sharing'));
+  assert.deepEqual([told(a), told(b)], [[], []], 'what an agent sees is up to each project');
+  a.say(on('voice'));
+  a.say(on('voice'));
+  b.say(on('voice'));
+  assert.deepEqual([told(a), told(b)], [[{ type: 'voice', does: 'stop' }], []]);
+  a.say({ type: 'statuses', status: [] });
+  d.desk.windowClosed();
+  assert.deepEqual([told(a).length, told(b)], [1, [{ type: 'voice', does: 'stop' }]]);
 });
 
 test('desktop: what is chosen before the window or the app is ready is done afterwards', async (t) => {

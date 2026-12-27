@@ -30,10 +30,11 @@ export function desktopHost({ start, settings, calls, questions, review, run }: 
       macName: 'Antiphon',
       newWindow: 'the Antiphon app',
       notTrusted: () => ['Antiphon most likely waits for you to say that you trust the folder, and only you can do that, at the Mac:', '- In the window of Antiphon, press Trust and open.'],
-      // Pull request 8 brings the voice and the screen. An editor is what the user has besides.
-      has: { voice: false, screen: false, editor: false, claudePanel: false, trustPage: false },
+      // An editor is what the user has besides.
+      has: { voice: true, screen: true, editor: false, claudePanel: false, trustPage: false },
       showsWaiting: true,
       windowsPid: () => windowsPid,
+      mayListen: () => calls.call('mayListen'),
     },
     root,
     language,

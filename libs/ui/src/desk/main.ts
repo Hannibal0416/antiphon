@@ -1,4 +1,4 @@
-import { HUB, type DeskChanges, type DeskEvent, type DeskProject, type DeskState, type Layout, type MenuCommand } from '@antiphon/shared/desk/messages';
+import { HUB, type DeskChanges, type DeskEvent, type DeskProject, type DeskState, type DeskStatus, type Layout, type MenuCommand } from '@antiphon/shared/desk/messages';
 import { deskApp, followColors, wear } from '../app';
 import { band, roomIn } from '../choirs/band';
 import { onStage, type OnStage } from '../choirs/home';
@@ -15,7 +15,7 @@ import { listButton, rail, tabBar, type BarHost } from './bars';
 import { iconButton, jobsOfAll, mark, sideBar, tabName } from './side';
 import { startPage } from './start';
 import { settingsChanged, openSettings } from './settings';
-import { chatOf, chatsOf, EMPTY, nextWaiting, projectOf, stepped, type Place } from './state';
+import { chatOf, chatsOf, EMPTY, nextWaiting, projectOf, stepped, titleOf, type Place } from './state';
 import { keyOf, onWall } from './wall';
 
 // The page in the window of the desktop app. It draws the list of chats and the dialogs, and has the pages of the chats in frames.
@@ -201,6 +201,7 @@ function draw(): void {
     return top;
   });
   drawBand();
+  document.title = titleOf(state);
   if (over) {
     // It stays open while something changes in it, and closes once the user went somewhere.
     if (key === drawn && state.layout !== 'side' && state.projects.length) {
@@ -299,6 +300,15 @@ function drawTop(): void {
     parts.push(el);
   }
   parts.push(make('span', 'grow'));
+  // Seen in every layout: what the agent hears and sees now.
+  for (const p of state.projects)
+    for (const { name, text, tooltip } of p.status) {
+      if (name !== 'voice' && name !== 'sharing') continue;
+      const b = button('', `pill ${name}`, () => app.send({ type: 'status', project: p.id, name }));
+      b.append(icon(name === 'voice' ? 'mic' : 'eye')!, text);
+      b.title = tooltip;
+      parts.push(named(b, `${name} ${p.id}`));
+    }
   const waiting = chatsOf(state).filter((p) => p.chat.state === 'you').length + state.projects.reduce((n, p) => n + p.asks, 0);
   if (state.projects.length) {
     const pill = button('', `pill${waiting ? ' some' : ''}`, goToWaiting);
@@ -491,6 +501,8 @@ function hear(event: DeskEvent): void {
   }
 }
 
+const withStatus = (name: DeskStatus['name']) => state.projects.find((p) => p.status.some((s) => s.name === name));
+
 function menu(does: MenuCommand): void {
   const project = projectOf(state);
   const here = chatOf(state);
@@ -508,6 +520,20 @@ function menu(does: MenuCommand): void {
       return openSettings((command) => app.send(command));
     case 'waiting':
       return goToWaiting();
+    case 'talk': {
+      const now = withStatus('voice');
+      if (now) return app.send({ type: 'voice', project: now.id, does: 'stop' });
+      return here ? app.send({ type: 'voice', project: here.project.id, does: 'start' }) : void toast('info', 'Open a chat first.');
+    }
+    case 'toggleMute':
+    case 'stopSharing': {
+      const now = withStatus(does === 'toggleMute' ? 'voice' : 'sharing');
+      if (now) return app.send({ type: 'voice', project: now.id, does });
+      return void toast('info', does === 'toggleMute' ? 'The microphone is off.' : 'Nothing is shared.');
+    }
+    case 'shareScreen':
+    case 'screenshot':
+      return here ? app.send({ type: 'voice', project: here.project.id, does }) : void toast('info', 'Open a chat first.');
     case 'nextChat':
     case 'previousChat': {
       const next = stepped(state, does === 'nextChat' ? 1 : -1);

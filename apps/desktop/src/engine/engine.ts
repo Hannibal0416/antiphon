@@ -8,7 +8,7 @@ import type { ElsewhereChat } from '@antiphon/core/together/following';
 import type { Memory, StatusItem } from '@antiphon/core/window/app';
 import { openWindow, type AntiphonWindow } from '@antiphon/core/window/window';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
-import { HUB, type DeskStatus, type EngineCommand, type EngineEvent, type EngineStart } from '@antiphon/shared/desk/messages';
+import { HUB, type DeskStatus, type EngineCommand, type EngineEvent, type EngineStart, type VoiceCommand } from '@antiphon/shared/desk/messages';
 import type { HubRequest } from '@antiphon/shared/hub/messages';
 import type { PanelCommand } from '@antiphon/shared/panel/messages';
 import { Calls } from './calls';
@@ -20,7 +20,13 @@ import { Review } from './review';
 /** The address of what ships with the app, for its pages. The main process answers it. */
 export const APP = 'antiphon://app';
 /** What a click on a line about the background does. */
-const STATUS: Record<DeskStatus['name'], [command: string, ...args: unknown[]]> = { sharing: ['stopSharing'], runs: ['runs'], watching: ['watching'] };
+const STATUS: Record<Exclude<DeskStatus['name'], 'voice'>, [command: string, ...args: unknown[]]> = { sharing: ['stopSharing'], runs: ['runs'], watching: ['watching'] };
+/** Without the icons of VS Code. */
+const plain = (text: string) => text.replace(/\$\([\w~-]+\)\s*/g, '').trim();
+/** In this order, whichever came first. */
+const ORDER: DeskStatus['name'][] = ['voice', 'sharing', 'runs', 'watching'];
+/** What the menu bar can do. The name comes from the window, so nothing else is run. */
+const VOICE = new Set<string>(['start', 'stop', 'toggleMute', 'shareScreen', 'stopSharing', 'screenshot'] satisfies VoiceCommand[]);
 
 /** One open project: what a window is in VS Code, without anything to see. It says what to show, and hears what the user does. */
 export function engine(send: (event: EngineEvent) => void): (command: EngineCommand) => void {
@@ -70,7 +76,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
       },
     });
     const item = (name: DeskStatus['name']): StatusItem => ({
-      show: ({ text, tooltip }) => setStatus(name, { name, text: text.replace(/\$\([\w~-]+\)\s*/g, ''), tooltip }),
+      show: ({ text, tooltip }) => setStatus(name, { name, text: plain(text), tooltip }),
       hide: () => setStatus(name),
     });
     const window: AntiphonWindow = openWindow({
@@ -78,13 +84,14 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
       log: { append: log, appendLine: (text) => log(`${text}\n`) },
       storage: o.storage,
       memory: { everywhere: remembering('everywhere', () => everywhere), project: remembering('project', () => o.memory.project) },
-      status: { voice: { show() {}, hide() {} }, sharing: item('sharing'), runs: item('runs'), watching: item('watching') },
+      status: { voice: { show: ({ text }) => void (voice = plain(text)), hide() {} }, sharing: item('sharing'), runs: item('runs'), watching: item('watching') },
       pages,
       review: review.proposed,
       showHub: () => send({ type: 'show', page: HUB }),
       openFolder: (folder) => calls.call('openFolder', folder),
       openSettings: () => void calls.call('openSettings'),
-      listening: () => {},
+      // Said each time something changes, after the text above.
+      listening: (isOn) => setStatus('voice', isOn ? { name: 'voice', text: voice, tooltip: 'The microphone is on. Click to go to the chat.' } : undefined),
       usedAt: () => usedAt,
       others: {
         show(chats) {
@@ -112,9 +119,13 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
   }
 
   let usedAt = 0;
+  /** Such as "Listening". */
+  let voice = '';
 
   function setStatus(name: DeskStatus['name'], now?: DeskStatus): void {
-    status = [...status.filter((s) => s.name !== name), ...(now ? [now] : [])];
+    const before = status.find((s) => s.name === name);
+    if (JSON.stringify(before) === JSON.stringify(now)) return;
+    status = ORDER.flatMap((n) => (n === name ? (now ?? []) : status.filter((s) => s.name === n)));
     send({ type: 'statuses', status });
   }
 
@@ -194,7 +205,10 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
         return questions.at(command.id, command);
       case 'stopWork':
         return questions.stopWork(command.id);
+      case 'voice':
+        return VOICE.has(command.does) ? void window.commands[command.does]() : undefined;
       case 'status': {
+        if (command.name === 'voice') return void window.chats.talking?.page.show();
         const [name, ...args] = STATUS[command.name];
         return void window.commands[name](...args);
       }
