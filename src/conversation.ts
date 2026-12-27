@@ -18,7 +18,7 @@ import { StartBlocks, type WorkflowUse } from './agents/common/startBlocks';
 import type { AgentTool } from './agents/common/tools';
 import { summarizeTool } from './agents/common/toolText';
 import { attachmentLabel, mention, type Attachment } from './editor/attachments';
-import { editorNote, type EditorContext } from './editor/editorContext';
+import { editorNote, type EditorContext } from './editor/editorNote';
 import { screenNote, type Look, type ShareTarget } from './screen/screenShare';
 import { Sharing } from './screen/sharing';
 import type { EarlierTasks, EffortSetting, MicMode, PermissionSetting, ReplyMode, SessionMeta, TaskInfo, UsageInfo, VoiceState } from './types';

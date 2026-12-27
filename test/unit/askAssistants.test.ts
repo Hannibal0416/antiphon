@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { StartBlocks } from '../../src/agents/common/startBlocks';
 import type { Answer } from '../../src/assistants/api';
 import { AssistantCalls, assistantsNote, type ChatAssistants } from '../../src/assistants/inChat';
-import { stripEditorNotes } from '../../src/editor/editorContext';
+import { stripEditorNotes } from '../../src/editor/editorNote';
 import { fakeConversation, tick } from '../helpers/conversation';
 
 const LIST = [

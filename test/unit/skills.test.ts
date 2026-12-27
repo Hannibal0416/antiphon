@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { test } from 'node:test';
 import { chatRequest } from '../../src/library/chat';
 import { listSkills, saveSkillSettings } from '../../src/library/skills';
-import { stripEditorNotes } from '../../src/editor/editorContext';
+import { stripEditorNotes } from '../../src/editor/editorNote';
 import { fakeConversation } from '../helpers/conversation';
 import { openHub } from '../helpers/hub';
 import { installPlugin } from '../helpers/plugin';

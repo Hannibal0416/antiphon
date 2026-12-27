@@ -1,4 +1,4 @@
-import * as vscode from 'vscode';
+import { host } from './host';
 
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -14,7 +14,7 @@ export function tilde(p: string): string {
 
 /** The folder that is open, or the home folder. */
 export function workspaceDir(): string {
-  return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.env.HOME ?? process.cwd();
+  return host().folder() ?? process.env.HOME ?? process.cwd();
 }
 
 export function timeAgo(ms: number): string {

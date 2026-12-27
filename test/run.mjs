@@ -47,6 +47,8 @@ await esbuild.build({
   outdir: out,
   outExtension: { '.js': '.cjs' },
   alias: { vscode: path.join(root, 'test/stubs/vscode.ts') },
+  // As extension.ts does it first, before any test.
+  inject: [path.join(root, 'test/stubs/host.ts')],
   external: ['@anthropic-ai/claude-agent-sdk', 'jsdom'],
 });
 const bundles = files.map((f) => path.join(out, `${kind}-${f.replace(/\.ts$/, '.cjs')}`));

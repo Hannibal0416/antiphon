@@ -1,5 +1,5 @@
-import * as vscode from 'vscode';
 import { claudeEnv } from '../../config';
+import { host, type Secrets } from '../../host';
 
 /** Set by esbuild.mjs. */
 declare const ANTIPHON_PUBLIC: boolean | undefined;
@@ -16,7 +16,6 @@ const SECRET = 'antiphon.claudeKey';
 /** The Keychain can wait for the user's password; Claude may be needed before that. */
 const WAIT_MS = 5_000;
 
-type Secrets = Pick<vscode.SecretStorage, 'get' | 'store' | 'delete'>;
 let secrets: Secrets | undefined;
 let key: string | undefined;
 let loaded: Promise<void> = Promise.resolve();
@@ -31,13 +30,11 @@ export function loadKey(from: Secrets): Promise<void> {
 }
 
 export async function askForKey(): Promise<void> {
-  const typed = await vscode.window.showInputBox({
+  const typed = await host().askSecret({
     title: 'Claude API key',
     prompt: 'From platform.claude.com, under API keys. You pay Anthropic for what you use. VS Code keeps the key in the macOS Keychain.',
     placeHolder: 'sk-ant-…',
-    password: true,
-    ignoreFocusOut: true, // the user copies it from the browser
-    validateInput: (text) => (!text.trim() || isKey(text) ? undefined : 'An API key begins with sk-ant-api'),
+    problem: (text) => (!text.trim() || isKey(text) ? undefined : 'An API key begins with sk-ant-api'),
   });
   if (typed && isKey(typed)) await saveKey(typed.trim());
 }
@@ -49,7 +46,7 @@ export async function saveKey(now: string | undefined): Promise<void> {
   try {
     await (now ? secrets.store(SECRET, now) : secrets.delete(SECRET));
   } catch (err) {
-    void vscode.window.showErrorMessage(`The API key was not ${now ? 'saved' : 'removed'}: ${(err as Error).message}`);
+    host().showError(`The API key was not ${now ? 'saved' : 'removed'}: ${(err as Error).message}`);
     return;
   }
   key = now;

@@ -7,6 +7,7 @@ import { voiceNote } from '../acp/voiceNote';
 import type { Account } from '../common/abilities';
 import type { CodingAgent, SessionOptions } from '../common/agent';
 import { toolEnv, type VoiceConfig } from '../../config';
+import { shipped } from '../../host';
 import { runProgram } from '../../runProgram';
 import { grokAnswer, grokAsked, grokNews } from './extensions';
 import { GROK_LEADS } from './leading';
@@ -30,10 +31,9 @@ const NO_TOOLS = [...ONLY_FILES, ...deny('Read', 'Grep')];
  * turns that off. Then it would not ask, whatever the panel says. So it gets a plugin, for this conversation only, whose
  * hook tells it to ask before everything but looking. The user's own settings are never changed.
  */
-const asks = path.join(__dirname, '..', 'helpers', 'grok');
+const asks = () => shipped('helpers', 'grok');
 /** Auto mode has to be turned off in so many words: when it is only left out, Grok goes on editing without asking. */
-const asking = { autoMode: false, yoloMode: false, pluginDirs: [asks] };
-const careful: OwnMode = { id: 'default', opening: asking, asksFirst: true };
+const careful = (): OwnMode => ({ id: 'default', opening: { autoMode: false, yoloMode: false, pluginDirs: [asks()] }, asksFirst: true });
 
 function profile(config: VoiceConfig, { helper, noTools, onlyFiles }: Pick<SessionOptions, 'helper' | 'noTools' | 'onlyFiles'> = {}): Profile {
   const env = toolEnv();
@@ -49,11 +49,11 @@ function profile(config: VoiceConfig, { helper, noTools, onlyFiles }: Pick<Sessi
     install: HOW,
     signIn: HOW,
     ownModes: {
-      ask: careful,
-      acceptEdits: careful, // accepted by us
-      plan: { ...careful, id: 'plan' },
+      ask: careful(),
+      acceptEdits: careful(), // accepted by us
+      plan: { ...careful(), id: 'plan' },
       auto: { id: 'default', opening: { autoMode: true, yoloMode: false } },
-      readOnly: careful,
+      readOnly: careful(),
     },
     // Goals, loops and workflows go on after their turn, which can't be followed here.
     hidden: ['always-approve', 'auto', 'auto-review', 'plan', 'model', 'permissions', 'goal', 'loop', 'workflow', 'deep-research', 'feedback', 'login', 'logout'],

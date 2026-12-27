@@ -5,7 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import * as vscode from 'vscode';
+import { host, shipped } from '../../host';
 import { errMessage } from '../../util';
 
 export type AgentSdk = typeof import('@anthropic-ai/claude-agent-sdk');
@@ -23,7 +23,7 @@ const URL = `https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk/-/claude-
 const MINUTES = 3;
 
 /** Only there with F5, and in tests. */
-const OURS = path.join(__dirname, '..', 'node_modules', '@anthropic-ai', 'claude-agent-sdk');
+const ours = () => shipped('node_modules', '@anthropic-ai', 'claude-agent-sdk');
 const cache = () => path.join(process.env.ANTIPHON_CACHE || path.join(os.homedir(), '.cache', 'antiphon'), 'claude-agent-sdk');
 const main = (dir: string) => path.join(dir, 'sdk.mjs');
 
@@ -74,7 +74,7 @@ export async function sdkFile(from: SdkSource): Promise<string> {
 const reason = (err: unknown) => errMessage((err as { cause?: unknown })?.cause ?? err);
 
 async function download(): Promise<Uint8Array> {
-  return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Antiphon: getting Anthropic's Agent SDK from npm (only once)…" }, async () => {
+  return host().progress("Antiphon: getting Anthropic's Agent SDK from npm (only once)…", async () => {
     const answer = await fetch(URL, { signal: AbortSignal.timeout(MINUTES * 60_000) });
     if (!answer.ok) throw new Error(`npm answered ${answer.status}`);
     return new Uint8Array(await answer.arrayBuffer());
@@ -85,7 +85,7 @@ let found: Promise<string> | undefined;
 
 /** Where the SDK is, for a process of its own. */
 export function sdkPath(): Promise<string> {
-  return (found ??= sdkFile({ ours: OURS, cache: cache(), integrity: SDK.integrity, download }).catch((err) => {
+  return (found ??= sdkFile({ ours: ours(), cache: cache(), integrity: SDK.integrity, download }).catch((err) => {
     found = undefined; // the next try may work
     throw err;
   }));

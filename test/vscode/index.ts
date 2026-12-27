@@ -1,5 +1,7 @@
 import * as fs from 'node:fs';
 import * as vscode from 'vscode';
+import { setHost } from '../../src/host';
+import { vscodeHost } from '../../src/vscodeHost';
 import { diffReviewTests } from './diffReview';
 import { agentFilesTests, extensionTests } from './extension';
 import { rewindTests } from './rewind';
@@ -12,6 +14,8 @@ export const workspace = process.env.TEST_WORKSPACE!;
 
 /** VS Code calls this in its test window. */
 export async function run(): Promise<void> {
+  // The tests are a bundle of their own, next to the extension's, so they need one too.
+  setHost(vscodeHost({ get: async () => undefined, store: async () => {}, delete: async () => {} }));
   const lines: string[] = [];
   const check: Check = (ok, name, detail = '') => lines.push(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : ` ${detail}`}`);
   for (const tests of [diffReviewTests, rewindTests, extensionTests, agentFilesTests]) {

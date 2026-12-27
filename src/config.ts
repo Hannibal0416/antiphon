@@ -1,7 +1,7 @@
 import * as os from 'node:os';
 import * as path from 'node:path';
-import * as vscode from 'vscode';
 import type { AgentId } from './agents/common/abilities';
+import { host } from './host';
 import type { EffortSetting, MicMode, PermissionSetting, ReplyMode, SessionOnStart } from './types';
 
 /** Each agent has its own models, so each has a setting for them. */
@@ -46,11 +46,11 @@ export function setUsualAgent(id: AgentId): void {
 }
 
 /** Whether the user chose an agent, also by switching to it once. */
-export const agentIsChosen = (): boolean => vscode.workspace.getConfiguration('antiphon').get<string>('agent', '') in MODEL_SETTING;
+export const agentIsChosen = (): boolean => host().settings('antiphon').get<string>('agent', '') in MODEL_SETTING;
 
 /** `chosen` is for a switch that is not saved in the settings yet. */
 export function readConfig(chosen?: AgentId): VoiceConfig {
-  const c = vscode.workspace.getConfiguration('antiphon');
+  const c = host().settings('antiphon');
   const wanted = chosen ?? c.get<string>('agent', '');
   const agent = wanted in MODEL_SETTING ? (wanted as AgentId) : usual;
   return {
@@ -79,7 +79,7 @@ export function readConfig(chosen?: AgentId): VoiceConfig {
 
 /** Who does what nobody asked for in the chat: sorting, workflows that connectors start, and assistants without an agent. Undefined = the agent of the chat. */
 export function readBackground(): { agent: AgentId; config: VoiceConfig; model: string } | undefined {
-  const c = vscode.workspace.getConfiguration('antiphon');
+  const c = host().settings('antiphon');
   const agent = c.get<string>('backgroundAgent', '');
   if (!(agent in MODEL_SETTING)) return undefined;
   const model = c.get<string>('backgroundModel', '').trim();
@@ -102,7 +102,7 @@ const DEFAULT_CONFIG_DIR = path.join(os.homedir(), '.claude');
 
 /** Environment variables the user gave the official Claude Code extension. */
 function panelEnv(): Record<string, string> {
-  const vars = vscode.workspace.getConfiguration('claudeCode').get<unknown>('environmentVariables');
+  const vars = host().settings('claudeCode').get<unknown>('environmentVariables', undefined);
   const env: Record<string, string> = {};
   if (Array.isArray(vars)) {
     for (const v of vars) if (typeof v?.name === 'string' && typeof v?.value === 'string') env[v.name] = v.value;

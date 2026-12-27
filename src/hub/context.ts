@@ -11,7 +11,7 @@ import type { Background } from '../runs/background';
 import type { Copies } from '../runs/copies';
 import type { RunStore } from '../runs/store';
 import type { RemotePlace } from '../remote/place';
-import type { SchedulesSource } from '../schedules/handlers';
+import type { SchedulesSource } from '../schedules/scheduler';
 import type { Topic } from './messages';
 
 /** What the pages of the hub can do outside it. */

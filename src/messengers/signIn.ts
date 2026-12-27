@@ -1,10 +1,9 @@
-import type * as vscode from 'vscode';
+import type { Secrets } from '../host';
 import type { Clips } from '../voice/clips';
 import { MESSENGERS, type Account, type MessengerId } from './api';
 
 const KEYCHAIN = 'macOS may be asking for your password in another window, because VS Code keeps it in the Keychain';
 
-export type Secrets = Pick<vscode.SecretStorage, 'get' | 'store' | 'delete'>;
 export interface SignInOptions {
   limitMs?: number;
   get?: typeof fetch;
