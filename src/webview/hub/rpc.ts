@@ -1,8 +1,7 @@
 import type { Api, HubEvent, HubRequest } from '../../hub/messages';
+import { connect } from '../app';
 
-declare function acquireVsCodeApi(): { postMessage(message: HubRequest): void };
-
-const vscode = acquireVsCodeApi();
+const app = connect<HubRequest>();
 const waiting = new Map<number, { resolve(value: unknown): void; reject(err: Error): void }>();
 let lastId = 0;
 
@@ -11,7 +10,7 @@ export function call<K extends keyof Api>(name: K, ...args: Parameters<Api[K]>):
   const id = ++lastId;
   return new Promise((resolve, reject) => {
     waiting.set(id, { resolve: resolve as (value: unknown) => void, reject });
-    vscode.postMessage({ type: 'call', id, name, args });
+    app.send({ type: 'call', id, name, args });
   });
 }
 
@@ -25,5 +24,5 @@ export function listen(show: (event: Exclude<HubEvent, { type: 'result' }>) => v
     if (event.error !== undefined) w?.reject(new Error(event.error));
     else w?.resolve(event.value);
   });
-  vscode.postMessage({ type: 'ready' });
+  app.send({ type: 'ready' });
 }

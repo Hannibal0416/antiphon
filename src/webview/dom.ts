@@ -1,16 +1,15 @@
 import type { KeptChat, PanelCommand } from '../panel/messages';
+import { connect } from './app';
 
-declare function acquireVsCodeApi(): { postMessage(message: PanelCommand): void; setState(state: KeptChat): void };
-
-const vscode = acquireVsCodeApi();
+const app = connect<PanelCommand, KeptChat>();
 
 /** Tells the extension what the user did. */
 export function post(command: PanelCommand): void {
-  vscode.postMessage(command);
+  app.send(command);
 }
 
 /** VS Code gives it back when it opens the tab again. */
-export const keep = (chat: KeptChat): void => vscode.setState(chat);
+export const keep = (chat: KeptChat): void => app.keep(chat);
 
 /** An element of the page, which is in src/panel/html.ts. */
 export function $<T extends HTMLElement = HTMLElement>(id: string): T {
