@@ -21,11 +21,11 @@ const watch = process.argv.includes('--watch');
 /** The version for others can't use a Claude plan; see src/agents/claude/apiKey.ts. ANTIPHON_OWN=1 packages one for yourself. */
 const isPublic = process.argv.includes('--public') && !process.env.ANTIPHON_OWN;
 // Only if that look is still there.
-const map3d = 'src/webview/hub/looks/map3d/scene.ts';
+const map3d = 'libs/ui/src/hub/looks/map3d/scene.ts';
 if (!fs.existsSync(map3d)) fs.rmSync('dist/map3d.js', { force: true });
 // The two pages: the panel, and the hub with its settings. The 3D map is loaded only if it is chosen.
 const panel = await esbuild.context({
-  entryPoints: { panel: 'src/webview/main.ts', hub: 'src/webview/hub/main.ts', ...(fs.existsSync(map3d) && { map3d }) },
+  entryPoints: { panel: 'libs/ui/src/main.ts', hub: 'libs/ui/src/hub/main.ts', ...(fs.existsSync(map3d) && { map3d }) },
   bundle: true,
   minify: true,
   outdir: 'dist',
@@ -36,7 +36,7 @@ const panel = await esbuild.context({
 });
 // The styles as they are, so that the package needs no other folder of the pages.
 const styles = await esbuild.context({
-  entryPoints: ['media/*.css'],
+  entryPoints: ['libs/ui/styles/*.css'],
   loader: { '.css': 'copy' },
   outdir: 'dist/styles',
   logLevel: 'info',

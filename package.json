@@ -648,7 +648,7 @@
   "scripts": {
     "build": "node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p libs/shared && tsc --noEmit -p tsconfig.webview.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p libs/shared && tsc --noEmit -p libs/ui",
     "lint": "oxlint",
     "format": "prettier --write .",
     "prepare": "git config core.hooksPath .githooks || exit 0",
