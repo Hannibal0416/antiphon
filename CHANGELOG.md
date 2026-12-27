@@ -2,7 +2,7 @@
 
 ## Not released yet
 
-- **Your iPhone and iPad, a first step:** under **Connectors**, turn on **Your iPhone and iPad** and add one by scanning a picture. For now it shows your open chats and which of them wait for you. It goes through Tailscale, so only your own devices reach your Mac. It is off until you turn it on.
+- **Antiphon on your iPhone and iPad:** under **Connectors**, turn on **Your iPhone and iPad** and add one by scanning a picture. You get the open chats of all your projects with the answers as they are written, write and stop, answer questions, choose the model, start a chat or a project, and resume a run. Permissions stay on the Mac, unless you let a phone allow commands. It goes through Tailscale, so only your own devices reach your Mac. It is off until you turn it on.
 - **Schedules belong to the project, not to one VS Code:** they are now kept in `~/.antiphon`, so VS Code, VS Code Insiders and later the desktop app show the same ones, and each still runs only once. Those you have are brought over.
 - **Work from GitHub starts once:** if two apps have the same project open, each with a connector that may start workflows by itself, only one of them starts it.
 - **A choir on Home:** three new looks under **Preferences** show your open chats: **Two choirs** and **Choir walk** as singers, **Ink walk** as houses at a road. One that waits for you holds up a sign, and a click opens it. It is in 3D while your Mac has power from the wall, and you can move it then. Otherwise it is a drawing.

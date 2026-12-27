@@ -68,7 +68,7 @@ export const vscodeHost = (secrets: Secrets, review?: () => Pick<DiffReview, 'ke
       '- If VS Code asks whether you trust the authors, tick the box for the parent folder and say yes.',
       `- If it doesn’t ask, click Restricted Mode at the bottom left. Under Trusted Folders & Workspaces, press Add Folder and choose ${projects}.`,
     ],
-    has: { voice: true, screen: true, editor: true, claudePanel: true, trustPage: true },
+    has: { voice: true, screen: true, editor: true, claudePanel: true, trustPage: true, mac: true },
     picksToTalk: true,
     windowsPid: () => Number(process.env.VSCODE_PID) || process.ppid,
   },

@@ -228,3 +228,22 @@ test('phone: the picture for the Home Screen takes the code with it, and nothing
   assert.equal((await p.ask('GET', '/icon-180.png')).headers['content-type'], 'image/png');
   assert.equal(w.tailscale.read().status.User[7].LoginName, LOGIN);
 });
+
+test('phone: the page of a chat is only for our own page, and can’t reach anything itself', async (t) => {
+  const w = await door(t);
+  const p = await w.turnOn();
+  const chat = await p.ask('GET', '/chat.html');
+  assert.equal(chat.status, 200);
+  assert.match(String(chat.headers['content-security-policy']), /frame-ancestors 'self'/);
+  assert.match(String((await p.ask('GET', '/')).headers['content-security-policy']), /frame-src 'self'.*frame-ancestors 'none'/);
+  // Its own rules allow no connection at all: what it wants goes through the page around it.
+  const [, rules] = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(chat.body) ?? [];
+  assert.match(rules, /^default-src 'none'/);
+  assert.doesNotMatch(rules, /connect-src/);
+  assert.match(chat.body, /data-without="voice screen editor claudePanel trustPage mac"/);
+  for (const [, file] of chat.body.matchAll(/(?:href|src)="(\/[^"]+)"/g)) assert.equal((await p.ask('GET', file)).status, 200, file);
+  // It isn't sent again as long as it is the same.
+  const script = await p.ask('GET', '/panel.js');
+  assert.equal((await p.ask('GET', '/panel.js', undefined, { 'If-None-Match': String(script.headers.etag) })).status, 304);
+  for (const file of ['/hub.js', '/panel.js.map', '/..%2fpanel.js', '/toString']) assert.equal((await p.ask('GET', file)).status, 404, file);
+});

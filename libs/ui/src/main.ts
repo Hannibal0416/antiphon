@@ -1,6 +1,7 @@
 import type { PanelEvent } from '@antiphon/shared/panel/messages';
 import { renderMap, showInMap } from './agentMap';
-import { renderAsk } from './ask';
+import { has } from './app';
+import { renderAsk, renderOnPhone } from './ask';
 import { input, keep, placesCursor, post } from './dom';
 import { renderAttachments, renderBar, renderCache, renderChanges, renderEditor, renderShared, renderSharing, renderTeam, setInput } from './inputBar';
 import { refreshMenu, showMenu } from './menus';
@@ -67,6 +68,10 @@ function show(ev: PanelEvent): void {
     case 'background':
       ui.background = ev.runs;
       return renderMap();
+    case 'onPhone':
+      return renderOnPhone({ mayAllow: ev.mayAllow });
+    case 'proposal':
+      return renderOnPhone({ edit: ev });
     case 'changes':
       return renderChanges(ev.count);
 
@@ -109,7 +114,8 @@ function show(ev: PanelEvent): void {
       return showInMap(ev.key);
     case 'setInput':
       setInput(ev.adds && input.value.trim() ? `${input.value.trimEnd()}\n\n${ev.text}` : ev.text);
-      return input.focus();
+      // On a phone, that would open its keyboard.
+      return has('mac') ? input.focus() : undefined;
   }
 }
 
@@ -125,7 +131,7 @@ window.addEventListener('keydown', (e) => {
   const counts = e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && !document.querySelector('dialog[open]');
   const twice = counts && e.timeStamp - escapedAt < TWICE_MS;
   escapedAt = counts && !twice ? e.timeStamp : -Infinity;
-  if (twice && ui.meta.agent.can.rewind) post({ type: 'rewind' });
+  if (twice && ui.meta.agent.can.rewind && has('mac')) post({ type: 'rewind' });
 });
 post({ type: 'ready' });
 if (document.body.classList.contains('tab') && !placesCursor) input.focus();

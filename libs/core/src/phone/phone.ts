@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as path from 'node:path';
@@ -7,6 +8,7 @@ import { host } from '../host';
 import { readJson, sharedDir, writeJson } from '../live/files';
 import { OwnerLease } from '../live/lease';
 import { appOf, projectName, type LiveWindow } from '../live/registry';
+import { pageHtml } from '../panel/html';
 import { isSameFolder } from '../projects';
 import { errMessage, sleep, tilde } from '../util';
 import { Devices } from './devices';
@@ -53,6 +55,8 @@ export interface PhoneOptions {
   mac: string;
   /** The files of the page. */
   files(): string;
+  /** The script and the styles of the page of a chat, as `door.ts` serves them. */
+  chatFiles(): Record<'panel.js' | 'panel.css', string>;
   windows(): LiveWindow[];
   makeProject(name: string): { folder: string };
   openFolder(folder: string): Promise<void>;
@@ -340,6 +344,7 @@ export class Phone {
       devices: this.devices,
       desk: { mac: this.o.mac, windows: () => this.o.windows(), projects: () => this.projects(), openProject: (name) => this.openProject(name) },
       files: this.o.files(),
+      chat: { html: chatHtml, files: this.o.chatFiles() },
       where: () => (this.net && this.wanted === port ? { host: `${this.net.name}:${port}`, login: this.net.login } : undefined),
       added: (device) => {
         this.o.added(device);
@@ -476,6 +481,18 @@ export class Phone {
     throw new Error([`${shown} is there, but Antiphon doesn’t run in its window yet. ${why}`, ...todo].join('\n'));
   }
 }
+
+/** The page of a chat as the phone shows it, in the style that the desktop app begins with. */
+const chatHtml = (): string =>
+  pageHtml({
+    css: '/panel.css',
+    script: '/panel.js',
+    cspSource: "'self'",
+    nonce: randomBytes(16).toString('hex'),
+    inTab: true,
+    theme: '/theme.css',
+    app: { name: 'Antiphon', has: { voice: false, screen: false, editor: false, claudePanel: false, trustPage: false, mac: false } },
+  }).replace('<html ', '<html data-style="choirs" data-colors="paper" ');
 
 const STILL_THERE = 'Tailscale could not be told, so its entry for Antiphon is still there. Nothing answers there now. Antiphon tries again until it is gone.';
 

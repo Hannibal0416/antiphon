@@ -60,7 +60,7 @@ test('the package has the helpers and all that comes with Antiphon, and nothing 
     packed.filter(
       (file) =>
         !top.includes(file) &&
-        !/^(dist\/([\w-]+\.(js|css)|voice-io|styles\/\w+\.css|phone\/[\w-]+\.(html|js|css|png))|docs\/(images\/\w+\.gif|[\w-]+\.(md|html))|helpers\/.+|media\/\w+\.(svg|png)|ready-made\/.+)$/.test(
+        !/^(dist\/([\w-]+\.(js|css)|voice-io|styles\/\w+\.css|phone\/([\w-]+\.(html|js|css|png|woff2)|\w+-LICENSE\.txt))|docs\/(images\/\w+\.gif|[\w-]+\.(md|html))|helpers\/.+|media\/\w+\.(svg|png)|ready-made\/.+)$/.test(
           file,
         ),
     ),
@@ -72,6 +72,12 @@ test('the package has the phone’s page, with all that it asks for', () => {
   const page = fs.readFileSync(path.join(BUILT, 'dist/phone/index.html'), 'utf8');
   const files = [...page.matchAll(/(?:href|src)="\/([\w.-]+)"/g)].map((m) => m[1]).filter((f) => f !== 'app.webmanifest');
   for (const file of [...files, 'icon-180.png', 'icon-512.png']) there(`dist/phone/${file}`);
+  const fonts = [...fs.readFileSync(path.join(BUILT, 'dist/phone/theme.css'), 'utf8').matchAll(/url\(([^)]*)\)/g)].map((m) => m[1].replace(/["']/g, ''));
+  // The door gives out plain names only.
+  for (const file of fonts) there(`dist/phone/${path.posix.normalize(file)}`);
+  assert.equal(fonts.length, 2);
+  // The page of a chat has the script and the styles of the one on the Mac.
+  for (const file of ['panel.js', 'styles/panel.css']) there(`dist/${file}`);
   assert.ok(files.length > 2);
 });
 

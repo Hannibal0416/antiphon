@@ -1,0 +1,29 @@
+/* The colors and fonts of the page for a phone, and of the chat page in it: the desktop app's Two choirs in Black and paper. */
+@import url("../../desktop/styles/base.css");
+@import url("../../desktop/styles/choirs-colors.css");
+@import url("../../desktop/styles/choirs.css");
+
+/* Safari zooms into a field with smaller letters. */
+:root { --vscode-font-size: 16px; --vscode-editor-font-size: 13px; -webkit-text-size-adjust: 100%; }
+
+/* ------------------------------------------- the chat page, in its frame. The page around it has its title */
+html[data-without~="mac"] { overscroll-behavior: none; }
+[data-style="choirs"][data-without~="mac"] body.tab { --pad: max(16px, calc(50vw - 374px)); --edge: 0px; }
+[data-without~="mac"] body.tab #top { padding: 2px 8px; }
+[data-without~="mac"] #top button:disabled, [data-without~="mac"] #mode:disabled { opacity: 1; color: inherit; cursor: default; }
+[data-without~="mac"] #top button:disabled .arrow { display: none; }
+[data-style="choirs"][data-without~="mac"] .tab .msg.assistant { margin-right: 10px; padding-right: 16px; }
+[data-style="choirs"][data-without~="mac"] body.tab #ask { max-height: 60vh; overflow: auto; }
+[data-without~="mac"] #ask .output { margin-left: 0; }
+/* Big enough for a finger */
+[data-without~="mac"] #form .bar { gap: 2px; }
+[data-without~="mac"] #form .bar .tool { min-width: 40px; min-height: 40px; }
+[data-without~="mac"] #form #send { width: 44px; height: 44px; padding: 10px; }
+[data-without~="mac"] #ask .actions { flex-wrap: wrap; gap: 10px; }
+[data-without~="mac"] #ask :is(.actions button, .option) { min-height: 44px; }
+[data-without~="mac"] #menu .row { min-height: 44px; }
+[data-without~="mac"] .rewind { display: none; }
+[data-without~="mac"] :is(.md a[data-file], .openFile) { color: inherit; text-decoration: none; pointer-events: none; }
+[data-without~="mac"] .openFile { display: none; }
+[data-without~="mac"] :is(.copy, .toolCall summary) { min-height: 32px; }
+[data-without~="mac"] #toEnd { width: 40px; height: 40px; }

@@ -1,4 +1,5 @@
 import type { ToolCall, ToolOutput, ToolResult } from '@antiphon/shared/types';
+import { has } from './app';
 import { button, make, post } from './dom';
 import { ui } from './state';
 import { append, keepEnd } from './transcript';
@@ -117,8 +118,8 @@ function showActions(actions: HTMLElement, o: ToolOutput): void {
       post({ type, id: o.id });
     });
   if (o.done) actions.replaceChildren(make('span', '', DONE[o.done]));
-  else if (o.background) actions.replaceChildren(make('span', '', 'In background'), action('Stop', 'stopCommand'));
-  else if (ui.meta.agent.can.background) actions.replaceChildren(action('Run in background', 'runInBackground'));
+  else if (o.background) actions.replaceChildren(make('span', '', 'In background'), ...(has('mac') ? [action('Stop', 'stopCommand')] : []));
+  else if (has('mac') && ui.meta.agent.can.background) actions.replaceChildren(action('Run in background', 'runInBackground'));
 }
 
 function showDiff(el: HTMLDetailsElement, actions: HTMLElement, diff: string[], file: string): void {

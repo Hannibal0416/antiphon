@@ -154,7 +154,9 @@ The extension and the libs are npm workspaces. Import one of the libs' files by 
 - **The entry in Tailscale** (`tailscale.ts`, `phone.ts`): only the one with our port. It is there only while a window holds the port: it comes after the port is taken and goes before the port is let go, also when the door moves to another window. Only a crash, or a Tailscale that doesn't answer, leaves it behind, until the next window has the port or takes the entry away because something else has it.
 - **Nothing lost, nothing twice** (`line.ts`): all that the Mac says has a number, and the phone goes on after the last one it got. What the phone does has a key, and is done once for each.
 
-Try it without a phone: `test/helpers/phone.ts` has a pretend Tailscale and a pretend phone.
+- **The app on the phone** (`apps/phone/`): the list of chats is its own page. A chat is the page of `libs/ui/src/main.ts`, the same one as on the Mac, in a frame (`/chat.html`, made by `libs/core/src/panel/html.ts`). The frame talks only to the page around it, which signs what goes to the Mac. What a phone can't do isn't shown there: `has('mac')` in `libs/ui/src/app.ts`, and the class `needsMac`. That is only for the eye, because `may.ts` decides.
+
+Try it without a phone: `test/helpers/phone.ts` has a pretend Tailscale and a pretend phone, `test/helpers/phonePage.ts` runs the phone's own code with the real door, and `node test/run.mjs desktop phone` opens the page in a real browser window next to the real desktop app.
 
 ## Nx
 

@@ -1,18 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
-import { DOOR_VERSION, type FromRunner, type FromWatcher, type PhoneWish } from '../together/messages';
+import * as path from 'node:path';
+import { diffRows } from '../editor/diffRows';
+import { propose } from '../editor/edits';
+import { DOOR_VERSION, type AskedEdit, type FromRunner, type FromWatcher, type PhoneWish } from '../together/messages';
 import { knock } from '../together/door';
 import type { Line } from '../together/line';
 import type { LiveWindow } from '../live/registry';
-import type { ChatRef, FromPhone, PhoneProject, ToPhone } from '@antiphon/shared/phone/messages';
+import type { ChatRef, FromPhone, PhoneEdit, PhoneProject, ToPhone } from '@antiphon/shared/phone/messages';
 import { PHONE_VERSION } from '@antiphon/shared/phone/messages';
 import type { PanelEvent } from '@antiphon/shared/panel/messages';
 import type { PhoneDevice } from '@antiphon/shared/phone/api';
-import { errMessage } from '../util';
+import { errMessage, tilde } from '../util';
 import { phoneCommand } from './may';
 
 /** What belongs to a window of the Mac, or to a page there. */
-const NOT_THERE = new Set<PanelEvent['type']>(['keep', 'editor', 'sharing', 'shared', 'teams', 'openMap', 'openMenu', 'agents']);
+const NOT_THERE = new Set<PanelEvent['type']>(['keep', 'editor', 'sharing', 'shared', 'openMap', 'openMenu', 'agents']);
 
 /** So much of what was sent is kept, for a phone that comes back after a tunnel or a while in a pocket. */
 const MOST = { messages: 5000, letters: 8_000_000, waiting: 64_000_000 };
@@ -22,6 +25,8 @@ const TAKES_MS = 10_000;
 const WISH_MS = 90_000;
 /** A page shows one chat, and keeps a few. */
 const MOST_CHATS = 20;
+/** Of an edit. Nobody reads more on a phone. */
+const MOST_ROWS = 600;
 
 const ALIVE_MS = 15_000;
 
@@ -237,8 +242,8 @@ export class PhoneLine {
       case 'event':
         return NOT_THERE.has(message.event.type) ? undefined : this.send({ type: 'event', chat, event: message.event });
       case 'edit': {
-        const { id, tool, input } = message;
-        return this.send({ type: 'edit', chat, edit: { id, tool, input } });
+        const edit = editOf(message);
+        return edit && this.send({ type: 'edit', chat, edit });
       }
       case 'took':
         shown.taking.get(message.n)?.done();
@@ -270,6 +275,15 @@ export class PhoneLine {
       line.send({ type: 'wish', version: DOOR_VERSION, wish, key });
     });
   }
+}
+
+/** What it would do to the file, which is on this Mac. Undefined if that can't be told. */
+function editOf({ id, tool, input, cwd }: AskedEdit): PhoneEdit | undefined {
+  const it = propose(tool, input, cwd);
+  if (!it) return undefined;
+  const rows = diffRows(it.original ?? '', it.proposed);
+  const below = path.relative(cwd, it.file);
+  return { id, file: below.startsWith('..') ? tilde(it.file) : below, rows: rows.slice(0, MOST_ROWS), ...(rows.length > MOST_ROWS && { isCut: true }) };
 }
 
 const refOf = (chat: ChatRef | undefined): ChatRef => ({ window: String(chat?.window), chat: String(chat?.chat) });

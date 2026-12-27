@@ -100,6 +100,17 @@ export const pages = (out, more = {}) => [
 export const phonePage = (out) => [
   { entryPoints: { phone: 'apps/phone/src/main.ts' }, bundle: true, minify: true, outdir: `${out}/dist/phone`, platform: 'browser', format: 'iife', target: 'es2022', logLevel: 'info' },
   copied(`${out}/dist/phone`, 'apps/phone/static', ['*']),
+  // It looks like the desktop app. The door serves only plain names, so the fonts are next to it.
+  {
+    entryPoints: ['apps/phone/styles/theme.css', 'apps/phone/styles/phone.css'],
+    bundle: true,
+    minify: true,
+    loader: { '.woff2': 'file' },
+    assetNames: '[name]',
+    outdir: `${out}/dist/phone`,
+    logLevel: 'info',
+  },
+  copied(`${out}/dist/phone`, 'apps/desktop/styles/fonts', ['BricolageGrotesque-LICENSE.txt', 'DelaGothicOne-LICENSE.txt']),
 ];
 
 /** Code that runs in Node. The app has to say whether it is for others, who can't use a Claude plan; see libs/core/src/agents/claude/apiKey.ts. */

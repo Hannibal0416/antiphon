@@ -1,3 +1,4 @@
+import type { DiffRow } from '../desk/messages';
 import type { PanelCommand, PanelEvent } from '../panel/messages';
 
 /** Raise it when a page that the phone still has open couldn't talk to the Mac any more. It loads itself again then. */
@@ -43,9 +44,13 @@ export type ChatRef = Pick<PhoneChat, 'window' | 'chat'>;
 
 /** An edit that is asked about, for the phone to show. */
 export interface PhoneEdit {
+  /** Of the question. */
   id: number;
-  tool: string;
-  input: Record<string, unknown>;
+  /** Below the folder of the chat, if it is there. */
+  file: string;
+  rows: DiffRow[];
+  /** There is more, which only the Mac shows. */
+  isCut?: true;
 }
 
 /** From the Mac to the phone, each with its number. */

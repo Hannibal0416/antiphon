@@ -36,7 +36,7 @@ const TYPES: Record<string, string> = {
 /** Only what comes from here, and in no page of others. */
 const HEADERS = {
   'Content-Security-Policy':
-    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'Cross-Origin-Resource-Policy': 'same-origin',
@@ -48,6 +48,8 @@ export interface PhoneDoorOptions {
   desk: PhoneDesk;
   /** The files of the page. */
   files: string;
+  /** The page of a chat, which it shows in a frame, and the files that this one needs, by their names. */
+  chat: { html(): string; files: Record<string, string> };
   /** Where Tailscale shows it, such as "my-mac.tail1234.ts.net:47610", and who is signed in there. */
   where(): { host: string; login: string } | undefined;
   /** A phone was added. */
@@ -219,11 +221,23 @@ export class PhoneDoor {
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new Refused(405, 'There is nothing to do here');
     if (url.pathname === '/app.webmanifest') return this.manifest(res, url);
     const name = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
+    if (name === 'chat.html') {
+      res.setHeader('Content-Security-Policy', HEADERS['Content-Security-Policy'].replace("frame-ancestors 'none'", "frame-ancestors 'self'"));
+      return this.give(req, res, TYPES['.html'], Buffer.from(this.o.chat.html()));
+    }
     const type = TYPES[path.extname(name)];
     // A plain name, so that it can't lead out of the folder.
-    const content = type && /^[\w-]+(\.[\w-]+)*$/.test(name) ? readFile(path.join(this.o.files, name)) : undefined;
+    const content = type && /^[\w-]+(\.[\w-]+)*$/.test(name) ? readFile(Object.hasOwn(this.o.chat.files, name) ? this.o.chat.files[name] : path.join(this.o.files, name)) : undefined;
     if (!content) throw new Refused(404, 'There is nothing here');
-    res.writeHead(200, { 'Content-Type': type, 'Content-Length': content.length, 'Cache-Control': 'no-cache' });
+    this.give(req, res, type, content);
+  }
+
+  private give(req: http.IncomingMessage, res: http.ServerResponse, type: string, content: Buffer): void {
+    // The phone asks each time whether it has changed, so an update of Antiphon counts at once.
+    const tag = `"${createHash('sha256').update(content).digest('base64url')}"`;
+    const about = { ETag: tag, 'Cache-Control': 'no-cache' };
+    if (req.headers['if-none-match'] === tag) return void res.writeHead(304, about).end();
+    res.writeHead(200, { ...about, 'Content-Type': type, 'Content-Length': content.length });
     res.end(req.method === 'HEAD' ? undefined : content);
   }
 

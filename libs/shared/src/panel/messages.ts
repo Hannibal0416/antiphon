@@ -1,5 +1,6 @@
 import type { AskView } from '../agents/common/asks';
 import type { TabId } from '../hub/messages';
+import type { PhoneEdit } from '../phone/messages';
 import type { TeamItem } from '../workflows/api';
 import type { BackgroundRun, EarlierTasks, CacheInfo, ContextInfo, SessionMeta, TaskInfo, ToolCall, ToolOutput, ToolResult, UsageInfo, VoiceState } from '../types';
 
@@ -51,6 +52,9 @@ export type PanelEvent =
   /** Workflows that work in the background, and those that ended there lately. */
   | { type: 'background'; runs: BackgroundRun[] }
   | { type: 'changes'; count: number }
+  /** Only on a phone: whether it may allow commands, and what the edit would do that is asked about. */
+  | { type: 'onPhone'; mayAllow: boolean }
+  | ({ type: 'proposal' } & PhoneEdit)
   | { type: 'info'; text: string }
   | { type: 'error'; text: string };
 
