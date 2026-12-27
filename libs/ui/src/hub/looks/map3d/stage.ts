@@ -28,6 +28,8 @@ export interface Play<V = View> {
   size(width: number, height: number): void;
   /** How far the pointer went since the press. `done`: it was let go. */
   drag(dx: number, dy: number, done: boolean): void;
+  /** Two fingers went sideways. Without this, that does nothing. */
+  scroll?(dx: number): void;
   /** From where it is seen. The next one goes on there. */
   view: V;
   /** At a time in seconds, or as it rests. Gives back whether something still moves. */
@@ -125,6 +127,13 @@ export function stage<V = View>(host: HTMLElement, make: (from?: V) => Play<V>, 
     ray.setFromCamera(new Vector2(((e.clientX - at.left) / at.width) * 2 - 1, 1 - ((e.clientY - at.top) / at.height) * 2), play.camera);
     const hit = ray.intersectObjects(play.hits, true)[0];
     if (hit) open(hit.object.userData.i as number);
+  });
+  canvas.addEventListener('wheel', (e) => {
+    // Up and down moves the page.
+    if (!play.scroll || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    play.scroll(e.deltaX);
+    wake();
   });
   // The drawing below shows again.
   canvas.addEventListener('webglcontextlost', end);

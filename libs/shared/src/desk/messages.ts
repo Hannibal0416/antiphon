@@ -88,7 +88,8 @@ export type FromWindow =
   | { type: 'write' }
   /** It has little room, next to other chats. */
   | { type: 'small'; small: boolean }
-  | { type: 'style'; style: Style };
+  /** `singer` stands for this chat. */
+  | { type: 'style'; style: Style; singer?: number };
 
 /** What is in front. No page: the project has just opened, or its last chat was closed. */
 export interface Front {

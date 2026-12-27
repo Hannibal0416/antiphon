@@ -197,13 +197,18 @@ function lead() {
   const info: string[] = [];
   const tracker = new WorkTracker({ board: () => undefined, folder: () => '/p', info: (x) => info.push(x), pause: 5, save: (r) => saved.push(r) });
   const list: TaskInfo[] = [];
+  /** Agents that are shown together started at the same time, or a later one would do the work of the one before it. */
+  let at: number | undefined;
   const add = (status: TaskInfo['status'], agentType: string, more: Partial<TaskInfo> = {}) => {
-    const now = Date.now();
+    const now = (at ??= Date.now());
     const t: TaskInfo = { id: `t${list.length}`, kind: 'agent', title: `Part ${list.length}`, agentType, status, startedAt: now, ...(status !== 'running' && { endedAt: now }), steps: [], ...more };
     list.push(t);
     return t;
   };
-  const show = () => tracker.tasks(list.map((t) => ({ ...t })));
+  const show = () => {
+    at = undefined;
+    tracker.tasks(list.map((t) => ({ ...t })));
+  };
   return { tracker, add, show, saved, info, run: () => tracker.run! };
 }
 

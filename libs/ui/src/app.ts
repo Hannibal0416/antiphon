@@ -49,7 +49,10 @@ function stayHere(): void {
   window.addEventListener('message', (e: MessageEvent<FromWindow>) => {
     if (e.data.type === 'write') document.getElementById('input')?.focus();
     if (e.data.type === 'small') document.body.classList.toggle('small', e.data.small);
-    if (e.data.type === 'style') wear(e.data.style);
+    if (e.data.type === 'style') {
+      wear(e.data.style);
+      if (e.data.singer !== undefined) document.documentElement.dataset.singer = String(e.data.singer);
+    }
   });
 }
 

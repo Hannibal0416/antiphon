@@ -96,7 +96,13 @@
 
 /* ------------------------------------------- the page of a chat */
 [data-style="walk"] .tab .msg.user { padding: 8px 15px 9px; border: 1.5px solid var(--ink); border-radius: 19px 15px 4px 17px / 15px 19px 5px 16px; background: var(--sheet); }
-[data-style="walk"] .tab .msg.assistant { line-height: 1.55; }
+[data-style="walk"] .tab .msg.assistant { position: relative; line-height: 1.55; }
+/* The singer of the chat beside its answers, where there is room */
+.msg .face { display: none; }
+@media (min-width: 900px) {
+  [data-style="walk"]:not([data-calm]) .tab .msg .face { display: block; position: absolute; top: -8px; left: -42px; }
+  [data-style="walk"] .msg .face svg { display: block; width: 32px; height: 36px; overflow: visible; fill: #000; stroke: none; stroke-width: 1px; }
+}
 [data-style="walk"] :is(.output, .code, .askDetail) { border: 1.2px solid var(--ink); border-left-width: 4px; border-radius: 3px 9px 7px 3px; }
 [data-style="walk"] body.tab #form { border: 1.7px solid var(--ink); border-radius: 17px 11px 15px 12px / 12px 17px 11px 15px; background: var(--sheet); }
 [data-style="walk"] body.tab #form:focus-within { box-shadow: 0 0 0 2px rgba(var(--inkc), 0.25); }

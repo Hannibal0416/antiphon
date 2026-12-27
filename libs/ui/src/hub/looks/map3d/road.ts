@@ -569,6 +569,9 @@ export function road(chats: OnStage[], colors: Colors, font: string, from?: Way)
       view.want = inside(view.held - dx * pixel);
       if (done) view.held = view.want;
     },
+    scroll(dx) {
+      view.want = view.held = inside(view.want + dx * pixel);
+    },
     update(t, moving) {
       const step = Math.min(0.1, Math.max(0, t - (was ?? t)));
       was = t;
