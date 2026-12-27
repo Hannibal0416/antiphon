@@ -74,7 +74,7 @@ export abstract class ChatPage {
   private html(webview: vscode.Webview): string {
     const file = (...parts: string[]) => webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, ...parts));
     return pageHtml({
-      css: file('media', 'panel.css'),
+      css: file('dist', 'styles', 'panel.css'),
       script: file('dist', 'panel.js'),
       cspSource: webview.cspSource,
       nonce: crypto.randomBytes(16).toString('base64'),

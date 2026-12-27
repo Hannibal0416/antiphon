@@ -115,7 +115,7 @@ export class Hub implements vscode.Disposable {
   private html(webview: vscode.Webview): string {
     const file = (...parts: string[]) => webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, ...parts));
     return hubHtml({
-      css: [...STYLES.map((s) => file('media', `${s}.css`)), file('dist', 'hub.css')],
+      css: [...STYLES.map((s) => file('dist', 'styles', `${s}.css`)), file('dist', 'hub.css')],
       dist: file('dist'),
       script: file('dist', 'hub.js'),
       cspSource: webview.cspSource,

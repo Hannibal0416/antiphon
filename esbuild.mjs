@@ -34,6 +34,13 @@ const panel = await esbuild.context({
   target: 'es2022',
   logLevel: 'info',
 });
+// The styles as they are, so that the package needs no other folder of the pages.
+const styles = await esbuild.context({
+  entryPoints: ['media/*.css'],
+  loader: { '.css': 'copy' },
+  outdir: 'dist/styles',
+  logLevel: 'info',
+});
 const ctx = await esbuild.context({
   entryPoints: ['src/extension.ts'],
   bundle: true,
@@ -48,8 +55,8 @@ const ctx = await esbuild.context({
   logLevel: 'info',
 });
 if (watch) {
-  await Promise.all([ctx.watch(), panel.watch()]);
+  await Promise.all([ctx.watch(), panel.watch(), styles.watch()]);
 } else {
-  await Promise.all([ctx.rebuild(), panel.rebuild()]);
-  await Promise.all([ctx.dispose(), panel.dispose()]);
+  await Promise.all([ctx.rebuild(), panel.rebuild(), styles.rebuild()]);
+  await Promise.all([ctx.dispose(), panel.dispose(), styles.dispose()]);
 }

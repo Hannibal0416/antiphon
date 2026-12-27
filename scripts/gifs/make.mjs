@@ -24,11 +24,11 @@ await esbuild.build({
   logLevel: 'error',
 });
 const { pageHtml, hubHtml } = await import(path.join(work, 'html.mjs'));
-const css = ['hub', 'agents', 'skills', 'hooks', 'copies', 'workflows', 'runs', 'inbox', 'assistants', 'board', 'accounts', 'schedules'].map((s) => `/media/${s}.css`);
+const css = ['hub', 'agents', 'skills', 'hooks', 'copies', 'workflows', 'runs', 'inbox', 'assistants', 'board', 'accounts', 'schedules'].map((s) => `/dist/styles/${s}.css`);
 const inside = (html) =>
   html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '<link rel="stylesheet" href="/scripts/gifs/theme.css"><script>window.acquireVsCodeApi = () => parent.pageApi(window);</script>');
 const pages = {
-  '/panel': () => inside(pageHtml({ css: '/media/panel.css', script: '/dist/panel.js', cspSource: '', nonce: 'n' })),
+  '/panel': () => inside(pageHtml({ css: '/dist/styles/panel.css', script: '/dist/panel.js', cspSource: '', nonce: 'n' })),
   '/hub': () => inside(hubHtml({ css: [...css, '/dist/hub.css'], dist: '/dist', script: '/dist/hub.js', cspSource: '', nonce: 'n', folded: true })),
 };
 const TYPES = { '.css': 'text/css', '.js': 'text/javascript', '.html': 'text/html', '.svg': 'image/svg+xml', '.png': 'image/png' };
