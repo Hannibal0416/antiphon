@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import Module from 'node:module';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import * as vscode from 'vscode';
 import { agents } from '../../src/agents';
 import { askForKey, keyEnd, loadKey, saveKey } from '../../src/agents/claude/apiKey';
+import { savedConversations } from '../../src/agents/claude/sessions';
 import type { SessionOptions } from '../../src/agents/common/agent';
 import { claudeEnv, readBackground, readConfig } from '../../src/config';
 import { host, setHost, shipped, type Host, type SecretQuestion } from '../../src/host';
 import { workspaceDir } from '../../src/util';
+import { Duplex } from '../../src/voice/duplex';
 import { vscodeHost } from '../../src/vscodeHost';
 
 /** An app that isn't VS Code. */
@@ -120,6 +123,32 @@ test('the agents are started with the helpers that ship with Antiphon', (t) => {
   for (const mode of [ask, acceptEdits, plan, readOnly]) assert.deepEqual(mode.opening, { autoMode: false, yoloMode: false, pluginDirs: ['/app/helpers/grok'] });
   const { args } = profile('copilot').command;
   assert.equal(args[args.indexOf('--plugin-dir') + 1], '/app/helpers/copilot');
+});
+
+test('the helper for talking over an agent is the one that ships with Antiphon', (t) => {
+  otherApp(t);
+  // If it isn't found, nothing says so: the microphone is only closed while the agent speaks.
+  assert.deepEqual((new Duplex() as any).command, ['/app/dist/voice-io']);
+});
+
+test('conversations of another account are read by the helper that ships with Antiphon, with the SDK next to it', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'antiphon-app-'));
+  const { fetch } = globalThis;
+  t.after(() => {
+    globalThis.fetch = fetch;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  globalThis.fetch = async () => {
+    throw new Error('it was not found, and would be downloaded');
+  };
+  const sdk = path.join(root, 'node_modules/@anthropic-ai/claude-agent-sdk');
+  fs.mkdirSync(sdk, { recursive: true });
+  fs.writeFileSync(path.join(sdk, 'sdk.mjs'), "export const listSessions = async () => [{ sessionId: 's', summary: process.env.CLAUDE_CONFIG_DIR, lastModified: 1 }];");
+  fs.mkdirSync(path.join(root, 'helpers'));
+  fs.copyFileSync('helpers/sessions.mjs', path.join(root, 'helpers/sessions.mjs'));
+  Object.assign(otherApp(t).host, { root });
+  const [saved] = await savedConversations('/other').list('/p');
+  assert.equal(saved.title, '/other');
 });
 
 test('the built extension asks for nothing before activate() has set the host', () => {
