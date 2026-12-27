@@ -1,0 +1,9 @@
+{
+  // Neither Node nor a browser, because every app and page uses this.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "types": []
+  },
+  "include": ["src"],
+  "exclude": []
+}

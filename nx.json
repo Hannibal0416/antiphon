@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/nx/schemas/nx-schema.json",
+  "analytics": false,
+  "neverConnectToCloud": true,
+  "namedInputs": {
+    "default": ["{projectRoot}/**/*", "{workspaceRoot}/tsconfig.json", { "runtime": "node -p \"process.version + process.platform\"" }]
+  },
+  "targetDefaults": {
+    "typecheck": { "cache": true, "dependsOn": ["^typecheck"] },
+    "lint": { "cache": true },
+    "test": { "cache": true, "inputs": ["default", "^default", { "env": "TEST_NAME" }] }
+  }
+}

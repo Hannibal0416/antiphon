@@ -9,6 +9,11 @@ scripts/**
 # A model for whoever changes the remote chat
 docs/tla/**
 tsconfig*.json
+# Nx, and the libs, whose code is in dist/
+nx.json
+project.json
+.nx/**
+libs/**
 .oxlintrc.json
 .githooks/**
 .prettierrc.json
