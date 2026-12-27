@@ -1,7 +1,7 @@
 // How the desktop app looks. Its main process writes it into each page that it serves, and the window tells the open ones when it changes.
 
 export interface Style {
-  style: 'choirs' | 'walk' | 'plain';
+  style: 'choirs' | 'walk' | 'ink' | 'plain';
   /** One of COLORS. */
   colors: string;
   /** No singers, and nothing that moves by itself. */
@@ -24,5 +24,7 @@ export const COLORS: Record<string, string> = {
 
 /** Attributes of a page, by the names that `dataset` has for them. Undefined = it has none. */
 export function attributesOf({ style, colors, calm, scene }: Style): Record<string, string | undefined> {
-  return { style, colors: style === 'choirs' ? colors : undefined, calm: calm ? '' : undefined, scene };
+  // Two styles are drawn with one pen, and share most of their rules.
+  const pen = style === 'walk' || style === 'ink' ? '' : undefined;
+  return { style, pen, colors: style === 'choirs' ? colors : undefined, calm: calm ? '' : undefined, scene };
 }

@@ -32,8 +32,9 @@ test('colors: the files are those that the script makes, and every text can be r
 });
 
 test('style: a page has only the attributes that its rules look for', () => {
-  assert.deepEqual(attributesOf(STYLE), { style: 'choirs', colors: 'paper', calm: undefined, scene: 'auto' });
-  assert.deepEqual(attributesOf({ style: 'plain', colors: 'rose', calm: true, scene: '3d' }), { style: 'plain', colors: undefined, calm: '', scene: '3d' });
+  assert.deepEqual(attributesOf(STYLE), { style: 'choirs', pen: undefined, colors: 'paper', calm: undefined, scene: 'auto' });
+  assert.deepEqual(attributesOf({ style: 'plain', colors: 'rose', calm: true, scene: '3d' }), { style: 'plain', pen: undefined, colors: undefined, calm: '', scene: '3d' });
+  assert.deepEqual(attributesOf({ ...STYLE, style: 'ink' }), { ...attributesOf({ ...STYLE, style: 'walk' }), style: 'ink' }, 'the two walks share their rules');
 });
 
 test('choir: where there is no room for all, those that wait or work are there, and the one in front', () => {

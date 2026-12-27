@@ -59,20 +59,21 @@ const OWN: Record<string, Declared> = {
   style: {
     type: 'string',
     default: 'choirs',
-    description: 'In “Two choirs”, your chats are singers on the night side, and you stand on the day side. In “Choir walk” they stand at a road that is drawn by hand, and you walk to them.',
-    enum: ['choirs', 'walk', 'plain'],
-    enumDescriptions: ['Two choirs', 'Choir walk', 'Plain'],
+    description:
+      'In “Two choirs”, your chats are singers on the night side, and you stand on the day side. In “Choir walk” they stand at a road that is drawn by hand, and you walk to them. In “Ink walk” your chats are houses at that road, all in one ink.',
+    enum: ['choirs', 'walk', 'ink', 'plain'],
+    enumDescriptions: ['Two choirs', 'Choir walk', 'Ink walk', 'Plain'],
   },
   colors: { type: 'string', default: 'paper', description: 'For the style “Two choirs”.', enum: Object.keys(COLORS), enumDescriptions: Object.values(COLORS) },
   calm: {
     type: 'boolean',
     default: false,
-    description: 'No singers above the chat, and nothing that moves by itself. “Choir walk” then also writes with the font of the Mac. The eye at the top right changes it too.',
+    description: 'No singers or houses above the chat, and nothing that moves by itself. “Choir walk” then also writes with the font of the Mac. The eye at the top right changes it too.',
   },
   homeIn3d: {
     type: 'string',
     default: 'auto',
-    description: 'The singers on Home in 3D. You can turn them, or go along the road. It uses more power, and rests after a few seconds.',
+    description: 'The singers or the houses on Home in 3D. You can turn them, or go along the road. It uses more power, and rests after a few seconds.',
     enum: ['auto', '3d', 'still'],
     enumDescriptions: ['While the Mac has power from the wall', 'Always', 'Never: a drawing'],
   },

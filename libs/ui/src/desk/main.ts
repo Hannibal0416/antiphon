@@ -327,8 +327,9 @@ function drawTop(): void {
     parts.push(named(pill, 'waits'));
     if (state.style.style !== 'plain') {
       const { calm } = state.style;
-      const eye = iconButton(calm ? 'eyeOff' : 'eye', 'Show the singers', () => app.send({ type: 'setting', name: 'calm', value: !calm }));
-      eye.title = calm ? 'Show the singers' : 'Hide the singers, and all that moves';
+      const who = state.style.style === 'ink' ? 'the road' : 'the singers';
+      const eye = iconButton(calm ? 'eyeOff' : 'eye', `Show ${who}`, () => app.send({ type: 'setting', name: 'calm', value: !calm }));
+      eye.title = calm ? `Show ${who}` : `Hide ${who}, and all that moves`;
       eye.setAttribute('aria-pressed', String(!calm));
       parts.push(eye);
     }
@@ -345,10 +346,11 @@ function drawBand(): void {
   stage.hidden = style === 'plain' || calm || state.layout === 'read' || !all.length || !(here || isWall());
   const width = stage.clientWidth;
   if (stage.hidden || !width) return;
+  const road = style === 'walk' || style === 'ink' ? style : undefined;
   const places = all.map((p) => ({ ...p, state: p.chat.state }));
   const shown = onStage(
     places,
-    style === 'walk' ? roomOnRoad(width) : roomIn(width),
+    road ? roomOnRoad(width) : roomIn(width),
     places.find((p) => p.chat === here?.chat),
   );
   const cast: OnStage[] = shown.map(({ chat }) => ({ title: chat.title, state: chat.state, who: chat.singer }));
@@ -357,8 +359,10 @@ function drawBand(): void {
   if (what === bandDrawn) return;
   bandDrawn = what;
   keepFocus(stage, () => {
-    stage.classList.toggle('road', style === 'walk');
-    const picture = (style === 'walk' ? roadBand : band)(cast, front < 0 ? undefined : front, (i) => host.goTo(shown[i].project.id, shown[i].chat.id), width);
+    stage.classList.toggle('road', !!road);
+    stage.classList.toggle('inky', road === 'ink');
+    const [at, open] = [front < 0 ? undefined : front, (i: number) => host.goTo(shown[i].project.id, shown[i].chat.id)];
+    const picture = road ? roadBand(cast, at, open, width, road) : band(cast, at, open, width);
     picture.querySelectorAll<SVGElement>('.c-singer').forEach((e, i) => (e.dataset.key = keyOf(shown[i])));
     stage.replaceChildren(picture);
   });

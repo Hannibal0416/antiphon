@@ -2,9 +2,10 @@ import { lines } from '../choirs/cast';
 import { type OnStage, pressable, SAYS } from '../choirs/home';
 import { nothingMoves } from '../motion';
 import { draw } from '../svg';
-import { house } from './houses';
+import { house, howOf } from './houses';
 import { arc, begin, circle, curve, group, hatch, hill, jig, line, num, oval, path, placed, type Point, shade, strokes } from './pen';
 import { mouthOf, singerAt, walker } from './people';
+import { inkWalker, type Road, signOf, waver } from './stops';
 import { wideAt } from './words';
 
 /** The picture is so large, and the land goes on around it for a page that is wider. */
@@ -92,8 +93,9 @@ function umbel(x: number, y: number, long: number, k: number): SVGElement {
 /** Where the walker is on the road, also when it is drawn again. */
 let stands: number | undefined;
 
-/** Home as a road over the hills: each chat is a singer in front of a house, and the user walks to the one that they point at. */
-export function roadScene(chats: OnStage[], open: (chat: number) => void): SVGElement {
+/** Home as a road over the hills: each chat is a singer in front of a house, or only a house, and the user walks to the one that they point at. */
+export function roadScene(chats: OnStage[], open: (chat: number) => void, road: Road): SVGElement {
+  const isInk = road === 'ink';
   begin(77);
   const n = chats.length;
   /** With more than four, two stand on each stretch of the road. */
@@ -129,7 +131,12 @@ export function roadScene(chats: OnStage[], open: (chat: number) => void): SVGEl
     beyond.push([p[0] + dx, p[1] - dy]);
   });
 
-  const v = draw('svg', { viewBox: `0 0 ${WIDE} ${HIGH}`, preserveAspectRatio: 'xMidYMax meet', role: 'group', 'aria-label': 'Your chats as singers on a road. You walk from one to the other.' });
+  const v = draw('svg', {
+    viewBox: `0 0 ${WIDE} ${HIGH}`,
+    preserveAspectRatio: 'xMidYMax meet',
+    role: 'group',
+    'aria-label': `Your chats as ${isInk ? 'houses' : 'singers'} at a road. You walk from one to the other.`,
+  });
   const [from, to] = [-FAR, WIDE + FAR];
   // The sky and the far hills
   v.append(sun(438, 150, 37));
@@ -207,23 +214,30 @@ export function roadScene(chats: OnStage[], open: (chat: number) => void): SVGEl
     const dir = !two && right ? -1 : 1;
     const big = size * (two ? 1 : 0.9);
     // One of the houses has something written on it.
-    const home = house(chat.who, chat.state === 'live' ? 'works' : chat.state ? 'clean' : 'quiet', big, !two && right && chat.who % 8 !== 0);
+    const how = howOf(chat.state);
+    const home = house(chat.who, !isInk && how === 'waits' ? 'clean' : how, big, !two && right && chat.who % 8 !== 0);
     const person = two ? Math.min(0.78, size * (tight ? 0.96 : 1.12)) : size * 0.86;
     const px = x + dir * (home.w * big * 0.52 + 6);
     const py = y + 7 * size;
     // The sign that somebody holds up right below would be in front of the words.
     const isUnderSign = two && chat.state && chats[i - (i % 2 ? 3 : 1)]?.state === 'you';
-    const edge = Math.abs(px - x) + person * Math.max({ you: 72, live: 34, done: 84, '': 32 }[chat.state], isUnderSign ? 72 : 0) + 4;
+    const edge = isInk
+      ? home.w * big + (two ? 6 : chat.state === 'you' ? 47 : 12)
+      : Math.abs(px - x) + person * Math.max({ you: 72, live: 34, done: 84, '': 32 }[chat.state], isUnderSign ? 72 : 0) + 4;
     const room = Math.min(two ? 150 : 210, two ? (right ? WIDE - 34 : between - 36) - x - edge : right ? x - edge - 8 : WIDE - 8 - x - edge);
     const sign = board(chat, Math.max(64, room), two ? 14 : 17, two ? 5 : 9, tight ? 1 : 2);
     const bx = two || !right ? x + edge : x - edge - sign.w;
     const by = wave(k, bx + sign.w / 2) - wide(rowY(k)) / 2 - 4;
-    const mouth: Point = [px + 9 * person * dir, py - mouthOf(chat.who) * person];
+    const mouth: Point = isInk ? [x + (two ? -home.voice[0] * 0.6 : home.voice[0]) * big * dir, y + home.voice[1] * big] : [px + 9 * person * dir, py - mouthOf(chat.who) * person];
     const el = group(
       { class: `c-singer ${chat.state || 'quiet'}` },
       oval(x, y + 1, home.w * big * 1.1, 4.5 * big, 'ik-paper'),
       path(strokes(hatch(arc(x + 7 * size, y + 2 * size, home.w * big * 1.08, 5.5 * size), 8, 2.3)), 'ik-l1'),
-      group({ transform: `translate(${num(x)} ${num(y)})` }, home.el),
+      group(
+        { transform: `translate(${num(x)} ${num(y)})` },
+        home.el,
+        isInk && group({ transform: `translate(${num(home.top[0] * big * dir)} ${num(home.top[1] * big)})` }, signOf(chat.state, tight ? 0.5 : two ? 0.62 : Math.max(0.78, big * 0.95))),
+      ),
       group({ transform: `translate(${num(bx)} ${num(by)})`, class: 'c-title' }, sign.el),
     );
     if (chat.state === 'live') {
@@ -232,9 +246,10 @@ export function roadScene(chats: OnStage[], open: (chat: number) => void): SVGEl
       const to = (dx: number, y: number): Point => [mouth[0] + dx * q * dir, y];
       el.append(voice([mouth, to(16, Math.min(mouth[1] - 10 * q, up + 5)), to(50, up - 9 * q), to(100, up - 3 * q), to(160, up - 22 * q)], 0.9, 5.2 * q, [[0.42, 3], [0.62, 1], [0.84, 3]])); // prettier-ignore
     }
-    el.append(path(strokes(hatch(arc(px + 5 * person, py + 1.5, 32 * person, 4 * person), 8, 2)), 'ik-l1'), singerAt(px, py, person, chat.who, chat.state, dir));
+    if (!isInk) el.append(path(strokes(hatch(arc(px + 5 * person, py + 1.5, 32 * person, 4 * person), 8, 2)), 'ik-l1'), singerAt(px, py, person, chat.who, chat.state, dir));
+    else if (chat.state === 'you' && !two) el.append(waver(num(x + (home.w * big + 15) * dir), num(y + 3), size, dir));
     // Where the walker stands beside it
-    const sx = two ? (right ? between : bx + sign.w + 28) : right ? bx - 44 : bx + sign.w + 46;
+    const sx = two ? (right ? between : bx + sign.w + 28) : right ? (isInk ? 556 : bx - 44) : bx + sign.w + 46;
     const sy = wave(k, sx);
     const away = (p: Point) => Math.hypot(p[0] - sx, p[1] - sy);
     at[i] = middle.reduce((best, p, q) => (away(p) < away(middle[best]) ? q : best), 0);
@@ -271,10 +286,10 @@ export function roadScene(chats: OnStage[], open: (chat: number) => void): SVGEl
     const i = Math.round(q);
     const p = middle[i];
     const next = middle[Math.min(middle.length - 1, i + 1)];
-    me.setAttribute('transform', `translate(${num(p[0])} ${num(p[1] + 3)}) scale(${num(far(p[1]) * (two ? 0.53 : 0.8) * 100) / 100})`);
+    me.setAttribute('transform', `translate(${num(p[0])} ${num(p[1] + 3)}) scale(${num(far(p[1]) * (two ? 0.53 : 0.8) * (isInk ? 136 : 100)) / 100})`);
     // They are only drawn again to look the other way.
     const way = next[0] < p[0] ? 'left' : 'right';
-    if (way !== turned) me.replaceChildren(walker(1, way === 'right'));
+    if (way !== turned) me.replaceChildren((isInk ? inkWalker : walker)(1, way === 'right'));
     turned = way;
   };
   let run = 0;

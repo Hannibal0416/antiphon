@@ -18,11 +18,12 @@ import {
 } from 'three';
 import { button, make } from '../../../elements';
 import { watchRoom } from '../../../room';
+import type { Road } from '../../../road/stops';
 import { nothingMoves } from '../../../motion';
 import { choirs } from './choirs';
 import { colorsOf } from './people';
 import { road, type Way } from './road';
-import type { Item, Picture } from './look';
+import type { Item, Picture, Scene as Scene3d } from './look';
 import { stage, type View } from './stage';
 
 /** Pixels of the flat map for one unit here. */
@@ -39,15 +40,21 @@ interface Block {
   at: number;
 }
 
-window.antiphonMap3d = {
-  road(host, first, open) {
+/** The two roads. */
+const roadOf =
+  (kind: Road): Scene3d['walk'] =>
+  (host, first, open) => {
     const make = ({ chats }: typeof first) => {
       const own = getComputedStyle(host);
-      return (from?: Way) => road(chats, colorsOf(host), own.getPropertyValue('--hand').trim() || own.fontFamily || 'sans-serif', from);
+      return (from?: Way) => road(chats, colorsOf(host), own.getPropertyValue('--display').trim() || own.fontFamily || 'sans-serif', kind, from);
     };
     const { next, close } = stage(host, make(first), open);
     return { update: (now) => next(make(now)), close };
-  },
+  };
+
+window.antiphonMap3d = {
+  walk: roadOf('walk'),
+  ink: roadOf('ink'),
   choirs(host, first, open) {
     const make =
       ({ chats, isDark }: typeof first) =>

@@ -3,7 +3,9 @@ import { type OnStage, pressable, SAYS } from '../choirs/home';
 import { walkTo } from '../choirs/trip';
 import { draw } from '../svg';
 import { begin, group, jig, line, num, path, type Point, shade } from './pen';
+import { house, howOf } from './houses';
 import { singerAt, walker } from './people';
+import { inkWalker, type Road, signOf } from './stops';
 import { wideAt } from './words';
 
 const HEIGHT = 72;
@@ -11,15 +13,28 @@ const HEIGHT = 72;
 /** How many can stand in a strip of this width, and still be told apart. */
 export const roomOnRoad = (width: number): number => Math.max(1, Math.floor(width / 64));
 
-/** A strip above the chat: a thin piece of the road with all chats as singers. The user walks to the one that is open. `front` = its number. */
-export function roadBand(chats: OnStage[], front: number | undefined, open: (chat: number) => void, width: number): SVGElement {
+/** A house, and what it says. */
+function stopAt(x: number, y: number, size: number, { who, state }: OnStage): SVGElement {
+  const { el, top } = house(who, howOf(state), size, false);
+  // The sign on a high house would be cut off.
+  const up = Math.max(top[1] * size, 18 - y);
+  return group({ transform: `translate(${num(x)} ${num(y)})` }, el, group({ transform: `translate(${num(top[0] * size)} ${num(up)})` }, signOf(state, 0.42)));
+}
+
+/** A strip above the chat: a thin piece of the road with all chats at it. The user walks to the one that is open. `front` = its number. */
+export function roadBand(chats: OnStage[], front: number | undefined, open: (chat: number) => void, width: number, road: Road): SVGElement {
   begin(41);
   const n = Math.max(1, chats.length);
   const cell = width / n;
   /** There is room for the titles. */
   const roomy = cell > 150;
   const at = (i: number) => cell * i + (roomy ? 62 : cell / 2 + 8);
-  const v = draw('svg', { viewBox: `0 0 ${width} ${HEIGHT}`, preserveAspectRatio: 'xMidYMid slice', role: 'group', 'aria-label': 'Your chats, as singers on a road' });
+  const v = draw('svg', {
+    viewBox: `0 0 ${width} ${HEIGHT}`,
+    preserveAspectRatio: 'xMidYMid slice',
+    role: 'group',
+    'aria-label': road === 'ink' ? 'Your chats, as houses at a road' : 'Your chats, as singers on a road',
+  });
   const hills = (x: number) => 46 - 7 * Math.sin(x / 83 + 1) - 4 * Math.sin(x / 37);
   const ground = (x: number) => 60 + 1.4 * Math.sin(x / 90);
   const along = (step: number, y: (x: number) => number): Point[] => Array.from({ length: Math.ceil(width / step) + 1 }, (_, i) => [i * step, y(i * step)]);
@@ -55,7 +70,7 @@ export function roadBand(chats: OnStage[], front: number | undefined, open: (cha
     const el = group(
       { class: `c-singer ${chat.state || 'quiet'}` },
       draw('rect', { x: num(cell * i), y: 0, width: num(cell), height: HEIGHT, class: 'ik-hit' }),
-      singerAt(x, ground(x), 0.4, chat.who, chat.state, 1),
+      road === 'ink' ? stopAt(x, ground(x), 0.32, chat) : singerAt(x, ground(x), 0.4, chat.who, chat.state, 1),
     );
     if (roomy) {
       const size = 14.5;
@@ -80,7 +95,10 @@ export function roadBand(chats: OnStage[], front: number | undefined, open: (cha
   v.append(
     group(
       { transform: `translate(${num(x)} ${num(ground(x) + 3)})`, class: 'c-me' },
-      group(style ? { class: 'c-walk', style: `${style};--face:${(away < 0 ? 1 : -1) * (isAt ? 1 : -1)}` } : {}, group({ class: 'c-turn' }, walker(0.42, isAt))),
+      group(
+        style ? { class: 'c-walk', style: `${style};--face:${(away < 0 ? 1 : -1) * (isAt ? 1 : -1)}` } : {},
+        group({ class: 'c-turn' }, road === 'ink' ? inkWalker(0.66, isAt) : walker(0.42, isAt)),
+      ),
     ),
   );
   return v;
