@@ -38,7 +38,7 @@ jobs:
           node-version: 24
       - name: The tag is the version
         if: github.event_name != 'pull_request'
-        run: test "$TAG" = "v$(node -p "require('./package.json').version")"
+        run: test "$TAG" = "v$(node -p "require('./apps/vscode/package.json').version")"
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
