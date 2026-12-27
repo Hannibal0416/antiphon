@@ -1,4 +1,4 @@
-import type { LeadWords } from '../../workflows/brief';
+import type { LeadWords } from '@antiphon/shared/workflows/brief';
 
 /** How Copilot's own agents are started, as of version 1.0.129. */
 export const COPILOT_LEADS: LeadWords = {

@@ -1,4 +1,4 @@
-import type { LeadWords } from '../../workflows/brief';
+import type { LeadWords } from '@antiphon/shared/workflows/brief';
 
 /** How Antigravity starts agents, as of version 1.6.2. */
 export const ANTIGRAVITY_LEADS: LeadWords = {

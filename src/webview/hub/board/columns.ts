@@ -1,5 +1,5 @@
-import type { Board, Card, Option, SelectField } from '../../../board/api';
-import { reorder } from '../../../board/order';
+import type { Board, Card, Option, SelectField } from '@antiphon/shared/board/api';
+import { reorder } from '@antiphon/shared/board/order';
 
 export interface Column {
   /** Missing for the cards without a choice. */

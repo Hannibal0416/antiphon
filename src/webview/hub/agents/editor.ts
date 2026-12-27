@@ -1,5 +1,5 @@
-import type { AgentInfo, AgentSettings, ReadAgent } from '../../../library/api';
-import { IGNORED_IN_PLUGINS } from '../../../library/fields';
+import type { AgentInfo, AgentSettings, ReadAgent } from '@antiphon/shared/library/api';
+import { IGNORED_IN_PLUGINS } from '@antiphon/shared/library/fields';
 import { button, make } from '../../elements';
 import { chatBox } from '../chatBox';
 import { askDelete } from '../otherAgents';

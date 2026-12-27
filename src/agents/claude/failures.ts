@@ -1,5 +1,5 @@
 import type { SDKAssistantMessageError, SDKRateLimitInfo } from '@anthropic-ai/claude-agent-sdk';
-import type { Failure } from '../../runs/api';
+import type { Failure } from '@antiphon/shared/runs/api';
 
 /** The kind of an API error. Those not listed are 'other'. */
 export const KIND_OF_ERROR: Partial<Record<SDKAssistantMessageError, Failure['kind']>> = {

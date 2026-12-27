@@ -1,4 +1,4 @@
-import { COLORS, type Board, type Card, type Label, type Person } from '../../../board/api';
+import { COLORS, type Board, type Card, type Label, type Person } from '@antiphon/shared/board/api';
 import { make } from '../../elements';
 import { cardIcon, kindOf } from './icons';
 import { STATES } from './workView';

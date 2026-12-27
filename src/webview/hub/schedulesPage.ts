@@ -1,5 +1,5 @@
-import { DAY_NAMES, DEFAULT_CAP, type ListedSchedule, type SchedulesView, type ScheduleSettings, type When } from '../../schedules/api';
-import { checkWhen, describe, nextTime, summaryOf } from '../../schedules/times';
+import { DAY_NAMES, DEFAULT_CAP, type ListedSchedule, type SchedulesView, type ScheduleSettings, type When } from '@antiphon/shared/schedules/api';
+import { checkWhen, describe, nextTime, summaryOf } from '@antiphon/shared/schedules/times';
 import { button, make } from '../elements';
 import { attempt, goTo, type Page } from './page';
 import { call } from './rpc';

@@ -1,15 +1,15 @@
-import type { ListedRun, RunAgent, RunState, Where } from '../../../runs/api';
+import type { ListedRun, RunAgent, RunState, Where } from '@antiphon/shared/runs/api';
 import { button, make } from '../../elements';
 import { attempt } from '../page';
 import { call } from '../rpc';
 import { head, keepFocus, Split } from '../split';
 import { fillModels, nameOf, signedInAgents } from '../otherAgents';
-import { HELPER_AGENTS, type AgentId } from '../../../agents/common/abilities';
+import { HELPER_AGENTS, type AgentId } from '@antiphon/shared/agents/common/abilities';
 import { select, textArea } from './parts';
 import { agentKey, runModel } from '../steps/model';
 import { StepsPicture } from '../steps/picture';
-import { lostAgents, lostText, NOT_DONE_SINCE, WHY } from '../../../runs/lost';
-import { span } from '../../../runs/status';
+import { lostAgents, lostText, NOT_DONE_SINCE, WHY } from '@antiphon/shared/runs/lost';
+import { span } from '@antiphon/shared/runs/status';
 import { reportView, words } from './report';
 
 export const STATES: Record<RunState, string> = {

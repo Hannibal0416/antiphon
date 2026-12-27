@@ -1,4 +1,4 @@
-import { HELPER_AGENTS, type AgentId, type AgentModel } from '../../agents/common/abilities';
+import { HELPER_AGENTS, type AgentId, type AgentModel } from '@antiphon/shared/agents/common/abilities';
 import { call } from './rpc';
 
 export const EFFORT_NAMES: Record<string, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };

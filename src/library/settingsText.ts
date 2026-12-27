@@ -1,5 +1,5 @@
 import { parse } from 'yaml';
-import { parseFrontmatter, type Frontmatter } from './frontmatter';
+import { parseFrontmatter, type Frontmatter } from '@antiphon/shared/library/frontmatter';
 
 /**
  * Settings that people write as text, such as hooks. Claude Code silently ignores what it can't read,

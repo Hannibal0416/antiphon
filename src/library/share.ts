@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
-import type { AgentId } from '../agents/common/abilities';
+import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import { listWorkflows } from '../workflows/store';
-import type { CopyItem } from './api';
+import type { CopyItem } from '@antiphon/shared/library/api';
 import { copyPlaces, makeCopies, originals, unmake, type CopyPlaces, type Original } from './copies';
 import type { Places } from './places';
 

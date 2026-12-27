@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Board, Card } from '../../src/board/api';
+import type { Board, Card } from '@antiphon/shared/board/api';
 import { columnsOf, moved, putBack, staysPut } from '../../src/webview/hub/board/columns';
 import { matches, parseFilter } from '../../src/webview/hub/board/filter';
 

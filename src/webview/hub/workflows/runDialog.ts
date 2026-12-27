@@ -1,5 +1,5 @@
 import { button, make } from '../../elements';
-import type { Where } from '../../../runs/api';
+import type { Where } from '@antiphon/shared/runs/api';
 import { field } from './parts';
 import { PLACES_HINT, whereSelect } from './runs';
 

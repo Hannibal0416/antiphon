@@ -1,8 +1,8 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { shipped } from '../host';
-import type { ReadyWorkflow } from './api';
-import { stepName } from './edit';
+import type { ReadyWorkflow } from '@antiphon/shared/workflows/api';
+import { stepName } from '@antiphon/shared/workflows/edit';
 import { MANIFEST, readPackage, type Package } from './package';
 
 /**

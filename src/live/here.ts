@@ -1,5 +1,5 @@
 import * as os from 'node:os';
-import type { Messenger, MessengerId } from '../messengers/api';
+import type { Messenger, MessengerId } from '@antiphon/shared/messengers/api';
 import { RemoteDesk, type DeskChat, type DeskHost } from '../remote/desk';
 import { LedgerFile } from '../remote/ledger';
 import { RemotePlace } from '../remote/place';
@@ -7,7 +7,7 @@ import { RemoteRouter } from '../remote/router';
 import { isSameFolder } from '../projects';
 import { errMessage } from '../util';
 import { statusNow } from '../remote/statusPicture';
-import type { AskPlace } from '../workflows/api';
+import type { AskPlace } from '@antiphon/shared/workflows/api';
 import { readJson, sharedDir } from './files';
 import { BotOwners, OwnerLease } from './lease';
 import { Claims } from './claims';

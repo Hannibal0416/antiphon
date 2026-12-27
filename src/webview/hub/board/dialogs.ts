@@ -1,4 +1,4 @@
-import { COLORS, type Color, type Project } from '../../../board/api';
+import { COLORS, type Color, type Project } from '@antiphon/shared/board/api';
 import { button, make } from '../../elements';
 import { call } from '../rpc';
 import type { Column } from './columns';

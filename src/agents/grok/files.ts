@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import { setList, setText } from '../../library/frontmatter';
+import { setList, setText } from '@antiphon/shared/library/frontmatter';
 import { markdown, onlyThese, RUNS_WITH, unused, type CopyFiles, type HookFormat } from '../common/files';
 
 const TRUST = 'Grok runs hooks only in a folder that you trust: start grok there once in the terminal and use /hooks-trust.';

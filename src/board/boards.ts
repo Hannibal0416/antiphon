@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { Handlers } from '../hub/messages';
-import { LOCAL, type BoardApi, type BoardInfo, type SelectField } from './api';
+import type { Handlers } from '@antiphon/shared/hub/messages';
+import { LOCAL, type BoardApi, type BoardInfo, type SelectField } from '@antiphon/shared/board/api';
 import type { RunGh } from './gh';
 import { GitHubBoards, repoOf } from './github';
 import { boardFile, LocalBoard } from './localBoard';

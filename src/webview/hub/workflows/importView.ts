@@ -1,5 +1,5 @@
-import type { PackageView, PackedView, SavedWorkflow } from '../../../workflows/api';
-import { stepName } from '../../../workflows/edit';
+import type { PackageView, PackedView, SavedWorkflow } from '@antiphon/shared/workflows/api';
+import { stepName } from '@antiphon/shared/workflows/edit';
 import { button, make } from '../../elements';
 import { nameOf } from '../otherAgents';
 import { field, select, textInput } from './parts';

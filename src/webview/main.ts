@@ -1,4 +1,4 @@
-import type { PanelEvent } from '../panel/messages';
+import type { PanelEvent } from '@antiphon/shared/panel/messages';
 import { renderMap, showInMap } from './agentMap';
 import { renderAsk } from './ask';
 import { input, keep, post } from './dom';

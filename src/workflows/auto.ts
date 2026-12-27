@@ -1,5 +1,5 @@
-import { START_FENCE } from '../agents/common/abilities';
-import type { LeadWords } from './brief';
+import { START_FENCE } from '@antiphon/shared/agents/common/abilities';
+import type { LeadWords } from '@antiphon/shared/workflows/brief';
 
 interface Known {
   name: string;

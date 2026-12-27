@@ -5,7 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import * as vscode from 'vscode';
-import type { Assistant, AssistantSettings } from '../../src/assistants/api';
+import type { Assistant, AssistantSettings } from '@antiphon/shared/assistants/api';
 import { askAssistant, promptOf, readAnswer } from '../../src/assistants/ask';
 import { assistantsHandlers } from '../../src/assistants/handlers';
 import { exportAssistant, readAssistant } from '../../src/assistants/package';

@@ -1,6 +1,6 @@
 import type { HubContext } from '../hub/context';
-import type { Handlers } from '../hub/messages';
-import type { MessengerId, MessengersApi } from './api';
+import type { Handlers } from '@antiphon/shared/hub/messages';
+import type { MessengerId, MessengersApi } from '@antiphon/shared/messengers/api';
 
 export function messengersHandlers(ctx: HubContext): Handlers<MessengersApi> {
   const of = (on: MessengerId) => {

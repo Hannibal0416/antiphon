@@ -1,4 +1,4 @@
-import { COLORS, LOCAL, type Board, type BoardInfo, type Broken, type Card, type CardChange } from '../../board/api';
+import { COLORS, LOCAL, type Board, type BoardInfo, type Broken, type Card, type CardChange } from '@antiphon/shared/board/api';
 import { button, make } from '../elements';
 import { cardView, dot } from './board/cardView';
 import { columnsOf, moved, optionOf, putBack, staysPut, type Column, type Move } from './board/columns';

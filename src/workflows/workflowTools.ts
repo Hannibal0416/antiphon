@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { HELPER_AGENTS, OTHERS_THAN_CLAUDE, type AgentId } from '../agents/common/abilities';
+import { HELPER_AGENTS, OTHERS_THAN_CLAUDE, type AgentId } from '@antiphon/shared/agents/common/abilities';
 import type { AgentTool } from '../agents/common/tools';
 import type { WorkflowTools } from './helper';
 

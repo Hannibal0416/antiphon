@@ -1,4 +1,4 @@
-import { getText, parseFrontmatter, setText, type Frontmatter } from '../../library/frontmatter';
+import { getText, parseFrontmatter, setText, type Frontmatter } from '@antiphon/shared/library/frontmatter';
 import { RUNS_WITH } from '../common/files';
 
 const REST = '# antiphon ';

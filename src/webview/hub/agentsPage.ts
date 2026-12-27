@@ -1,5 +1,5 @@
-import type { AgentInfo, AgentSettings } from '../../library/api';
-import { IGNORED_IN_PLUGINS, without } from '../../library/fields';
+import type { AgentInfo, AgentSettings } from '@antiphon/shared/library/api';
+import { IGNORED_IN_PLUGINS, without } from '@antiphon/shared/library/fields';
 import { button, make } from '../elements';
 import { confirmDiscard, Editor, type Draft, type Source } from './agents/editor';
 import { agentList } from './agents/list';

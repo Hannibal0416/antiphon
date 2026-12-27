@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
-import type { CommandInfo } from '../../src/library/api';
+import type { CommandInfo } from '@antiphon/shared/library/api';
 import { commandRequest } from '../../src/library/chat';
 import { listCommands, saveCommand } from '../../src/library/commands';
 import { saveWorkflow } from '../../src/workflows/store';

@@ -1,4 +1,4 @@
-import type { HookInfo } from '../../library/api';
+import type { HookInfo } from '@antiphon/shared/library/api';
 import { make } from '../elements';
 
 /** When a hook runs, in words. */

@@ -1,4 +1,4 @@
-import type { TaskInfo, ToolOutput } from '../../types';
+import type { TaskInfo, ToolOutput } from '@antiphon/shared/types';
 import type { ToolInfo } from './protocol';
 import { mayRun, now, processes, runs, startedBy, stopTree, type Process } from './processes';
 import { sleep } from '../../util';

@@ -13,7 +13,7 @@ import { copilot } from '../../src/agents/copilot/copilot';
 import { grok } from '../../src/agents/grok/grok';
 import { readConfig, toolEnv, voiceConfigDir } from '../../src/config';
 import type { Picture } from '../../src/screen/screenShare';
-import type { TaskInfo, ToolCall, ToolOutput, ToolResult } from '../../src/types';
+import type { TaskInfo, ToolCall, ToolOutput, ToolResult } from '@antiphon/shared/types';
 
 // Tests must not reach the account's connectors: Claude would make real documents there.
 process.env.ENABLE_CLAUDEAI_MCP_SERVERS = 'false';

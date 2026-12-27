@@ -1,6 +1,6 @@
-import { DAY, EVERY, LIMITS, type AutoStart, type ChannelSettings, type ConnectorSettings, type GitHubSettings, type InboxView, type ListedConnector } from '../../inbox/api';
-import { channelName, MESSENGERS, type Channel, type MessengerId, type Person } from '../../messengers/api';
-import type { RemoteView } from '../../remote/api';
+import { DAY, EVERY, LIMITS, type AutoStart, type ChannelSettings, type ConnectorSettings, type GitHubSettings, type InboxView, type ListedConnector } from '@antiphon/shared/inbox/api';
+import { channelName, MESSENGERS, type Channel, type MessengerId, type Person } from '@antiphon/shared/messengers/api';
+import type { RemoteView } from '@antiphon/shared/remote/api';
 import { button, make } from '../elements';
 import { choicesOf, IDS, inviteButton, WORDS, withChosen, type Connected } from './messengers';
 import { attempt, goTo, showProblem, type Page } from './page';

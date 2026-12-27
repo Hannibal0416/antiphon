@@ -1,7 +1,7 @@
 import type { HubContext } from '../hub/context';
-import type { Handlers } from '../hub/messages';
+import type { Handlers } from '@antiphon/shared/hub/messages';
 import { connectedOf } from '../messengers/handlers';
-import type { InboxApi } from './api';
+import type { InboxApi } from '@antiphon/shared/inbox/api';
 import { LAST_PLACE } from '../runs/handlers';
 import type { Inbox } from './inbox';
 

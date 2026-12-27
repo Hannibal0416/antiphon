@@ -20,7 +20,7 @@ import { grokShells } from '../../src/agents/grok/shells';
 import { readConfig } from '../../src/config';
 import { startsWithTools } from '../helpers/aligned';
 import { start } from '../helpers/acp';
-import type { ToolCall } from '../../src/types';
+import type { ToolCall } from '@antiphon/shared/types';
 
 const OTHERS = ['copilot', 'codex', 'antigravity', 'grok'] as const;
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));

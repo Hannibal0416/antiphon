@@ -6,7 +6,7 @@ import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { chatRequest, commandRequest } from '../../src/library/chat';
 import { listAgents } from '../../src/library/store';
-import type { AgentId } from '../../src/agents/common/abilities';
+import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import type { CodingAgent } from '../../src/agents/common/agent';
 import { readConfig, setUsualAgent } from '../../src/config';
 import { askAgent } from '../../src/inbox/askAgent';

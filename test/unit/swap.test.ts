@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
-import type { Run } from '../../src/runs/api';
+import type { Run } from '@antiphon/shared/runs/api';
 import { agentNamed, chatForHandover, chatForResume, diffOf, inRunChat, handedOver, handoverNote, needsHandover } from '../../src/runs/handover';
 
 const RUN: Run = {

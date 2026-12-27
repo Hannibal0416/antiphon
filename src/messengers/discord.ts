@@ -1,5 +1,18 @@
 import type { Clip, Clips } from '../voice/clips';
-import { MaybePosted, MAX_TEXT, partsOf, postParts, taggedBy, type Account, type Channel, type Message, type Messenger, type Person, type ReadOptions, type Reply } from './api';
+import {
+  MaybePosted,
+  MAX_TEXT,
+  partsOf,
+  postParts,
+  taggedBy,
+  type Account,
+  type Channel,
+  type Message,
+  type Messenger,
+  type Person,
+  type ReadOptions,
+  type Reply,
+} from '@antiphon/shared/messengers/api';
 import { formWith, hasWord, pictureFile, Spoken, voiceFile } from './spoken';
 
 export const NEW_APP = 'https://discord.com/developers/applications';

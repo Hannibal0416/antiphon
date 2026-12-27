@@ -1,7 +1,7 @@
-import type { AgentInfo, AgentSettings } from '../../../library/api';
-import type { Draft, Member, Workflow } from '../../../workflows/api';
-import { asInFile, fileOf, findErrors, isName, MAX_ROUNDS, MODELS, newMember } from '../../../workflows/edit';
-import { chosenSteps, firstAnswers, KINDS, startOf, suggestName, wizardWorkflow, type Answers, type KindId, type WizardStep } from '../../../workflows/wizard';
+import type { AgentInfo, AgentSettings } from '@antiphon/shared/library/api';
+import type { Draft, Member, Workflow } from '@antiphon/shared/workflows/api';
+import { asInFile, fileOf, findErrors, isName, MAX_ROUNDS, MODELS, newMember } from '@antiphon/shared/workflows/edit';
+import { chosenSteps, firstAnswers, KINDS, startOf, suggestName, wizardWorkflow, type Answers, type KindId, type WizardStep } from '@antiphon/shared/workflows/wizard';
 import { button, make } from '../../elements';
 import { nameOf } from '../otherAgents';
 import { agentSelect, byField, byModelFields, byNote, capital, field, select, textArea, textInput, toggle, trackToggle } from './parts';

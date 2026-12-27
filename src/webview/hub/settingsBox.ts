@@ -1,4 +1,4 @@
-import { addField, type Field } from '../../library/fields';
+import { addField, type Field } from '@antiphon/shared/library/fields';
 import { button, make } from '../elements';
 import { attempt } from './page';
 import { call } from './rpc';

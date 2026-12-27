@@ -1,4 +1,4 @@
-import type { Card } from '../../../board/api';
+import type { Card } from '@antiphon/shared/board/api';
 
 /** One condition of the filter box; all have to hold. */
 interface Term {

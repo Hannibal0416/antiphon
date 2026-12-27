@@ -1,5 +1,5 @@
-import { messengerOf, type InboxView, type ListedEvent } from '../../inbox/api';
-import { MESSENGERS, type MessengerId } from '../../messengers/api';
+import { messengerOf, type InboxView, type ListedEvent } from '@antiphon/shared/inbox/api';
+import { MESSENGERS, type MessengerId } from '@antiphon/shared/messengers/api';
 import { button, make } from '../elements';
 import { ago, nameOf } from './connectorsPage';
 import { aloudSelect } from './messengers';
@@ -7,7 +7,7 @@ import { attempt, goTo, showProblem, type Page } from './page';
 import { call } from './rpc';
 import { head, keepFocus, keyed, Split, type Entry } from './split';
 import { select, textArea } from './workflows/parts';
-import type { Where } from '../../runs/api';
+import type { Where } from '@antiphon/shared/runs/api';
 import { PLACES_HINT, STATES, whereSelect } from './workflows/runs';
 
 type Filter = '' | 'mine' | 'started' | 'replied' | 'ignored';

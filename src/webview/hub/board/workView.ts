@@ -1,4 +1,4 @@
-import type { Work } from '../../../board/api';
+import type { Work } from '@antiphon/shared/board/api';
 import { button, make } from '../../elements';
 import { render as markdown } from '../../markdown';
 

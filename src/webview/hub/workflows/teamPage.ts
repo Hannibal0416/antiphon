@@ -1,5 +1,5 @@
-import type { TeamSettings, TeamValue } from '../../../workflows/api';
-import { GROUPS, ROLES, SCOPES, THRESHOLD, findKey, valueProblem, type TeamKey, type TeamScope } from '../../../workflows/teamKeys';
+import type { TeamSettings, TeamValue } from '@antiphon/shared/workflows/api';
+import { GROUPS, ROLES, SCOPES, THRESHOLD, findKey, valueProblem, type TeamKey, type TeamScope } from '@antiphon/shared/workflows/teamKeys';
 import { button, make } from '../../elements';
 import { EFFORT_NAMES } from '../otherAgents';
 import { capital, select, trackToggle } from './parts';

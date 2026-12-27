@@ -7,7 +7,7 @@ import { Here, type HereOptions } from '../../src/live/here';
 import { BotOwners } from '../../src/live/lease';
 import { sharedDir } from '../../src/live/files';
 import { makeProject, projectsFolder } from '../../src/projects';
-import type { Message, Messenger } from '../../src/messengers/api';
+import type { Message, Messenger } from '@antiphon/shared/messengers/api';
 import { tick } from '../helpers/conversation';
 
 /**

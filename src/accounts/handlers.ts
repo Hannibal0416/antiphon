@@ -1,9 +1,9 @@
-import type { Account, AgentId } from '../agents/common/abilities';
+import type { Account, AgentId } from '@antiphon/shared/agents/common/abilities';
 import type { AgentModel, CodingAgent, Program } from '../agents/common/agent';
 import { readConfig, toolEnv } from '../config';
 import type { HubContext } from '../hub/context';
-import type { Handlers } from '../hub/messages';
-import type { AccountsApi } from './api';
+import type { Handlers } from '@antiphon/shared/hub/messages';
+import type { AccountsApi } from '@antiphon/shared/accounts/api';
 import { modelsOf, withSetting } from './models';
 import { tryAgent } from './tryAgent';
 

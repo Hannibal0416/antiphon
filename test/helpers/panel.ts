@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vm from 'node:vm';
 import { JSDOM, VirtualConsole } from 'jsdom';
-import type { PanelCommand, PanelEvent } from '../../src/panel/messages';
+import type { PanelCommand, PanelEvent } from '@antiphon/shared/panel/messages';
 import { VoicePanel } from '../../src/panel/panel';
 
 const root = process.cwd();

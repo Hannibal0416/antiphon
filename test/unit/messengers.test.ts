@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import type { HubContext } from '../../src/hub/context';
-import { MaybePosted, partsOf, taggedBy } from '../../src/messengers/api';
+import { MaybePosted, partsOf, taggedBy } from '@antiphon/shared/messengers/api';
 import { Discord, inviteUrl } from '../../src/messengers/discord';
 import { DiscordSignIn } from '../../src/messengers/discordSignIn';
 import { messengersHandlers } from '../../src/messengers/handlers';

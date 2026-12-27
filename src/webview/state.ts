@@ -1,5 +1,5 @@
-import type { TeamItem } from '../workflows/api';
-import type { BackgroundRun, EarlierTasks, CacheInfo, ContextInfo, SessionMeta, TaskInfo, UsageInfo, VoiceState } from '../types';
+import type { TeamItem } from '@antiphon/shared/workflows/api';
+import type { BackgroundRun, EarlierTasks, CacheInfo, ContextInfo, SessionMeta, TaskInfo, UsageInfo, VoiceState } from '@antiphon/shared/types';
 
 /** What the extension last told the page. */
 export const ui = {

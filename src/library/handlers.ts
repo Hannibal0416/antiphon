@@ -1,10 +1,10 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { HELPER_AGENTS, type AgentId } from '../agents/common/abilities';
+import { HELPER_AGENTS, type AgentId } from '@antiphon/shared/agents/common/abilities';
 import type { HubContext } from '../hub/context';
-import type { Handlers } from '../hub/messages';
-import type { AgentsApi } from './api';
+import type { Handlers } from '@antiphon/shared/hub/messages';
+import type { AgentsApi } from '@antiphon/shared/library/api';
 import { chatRequest, commandRequest, hookRequest } from './chat';
 import { isLink } from '../workflows/files';
 import { copyPlaces, listCopies, madeOf, makeCopies, removeCopy, unmake } from './copies';

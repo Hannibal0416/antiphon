@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import { testFolder, tryAgent } from '../../src/accounts/tryAgent';
-import type { AgentId } from '../../src/agents/common/abilities';
+import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import { claude } from '../../src/agents/claude/claude';
 import { readConfig } from '../../src/config';
 import { AGENTS } from '../helpers/live';

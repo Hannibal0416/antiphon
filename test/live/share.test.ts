@@ -6,7 +6,7 @@ import { agents } from '../../src/agents';
 import { saveCommand } from '../../src/library/commands';
 import { Share } from '../../src/library/share';
 import { saveAgent } from '../../src/library/store';
-import type { AgentId } from '../../src/agents/common/abilities';
+import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import { AGENTS, liveSession, noAccount, project } from '../helpers/live';
 
 // Everything is kept in .agents, and each agent finds it as if it were its own, also if it is the only one.

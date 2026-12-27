@@ -1,5 +1,5 @@
-import { HELPER_AGENTS, type AgentId } from '../../agents/common/abilities';
-import type { Preferences } from '../../preferences/api';
+import { HELPER_AGENTS, type AgentId } from '@antiphon/shared/agents/common/abilities';
+import type { Preferences } from '@antiphon/shared/preferences/api';
 import { button, make } from '../elements';
 import { LOOKS, lookOf } from './looks';
 import { fillModels, loadSignedIn, signedInAgents } from './otherAgents';

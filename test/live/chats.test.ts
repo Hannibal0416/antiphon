@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { agents } from '../../src/agents';
-import type { AgentId } from '../../src/agents/common/abilities';
+import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import { Conversation } from '../../src/conversation';
 import { AGENTS, closeAfter, noAccount, project } from '../helpers/live';
 

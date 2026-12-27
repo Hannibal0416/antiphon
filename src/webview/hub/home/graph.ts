@@ -1,12 +1,12 @@
-import { channelName, MESSENGERS } from '../../../messengers/api';
-import type { AgentInfo } from '../../../library/api';
-import type { Assistant } from '../../../assistants/api';
-import { HELPER_AGENTS } from '../../../agents/common/abilities';
-import type { TabId } from '../../../hub/messages';
-import type { InboxView } from '../../../inbox/api';
-import type { ListedRun } from '../../../runs/api';
-import type { SavedWorkflow } from '../../../workflows/api';
-import { asInFile } from '../../../workflows/edit';
+import { channelName, MESSENGERS } from '@antiphon/shared/messengers/api';
+import type { AgentInfo } from '@antiphon/shared/library/api';
+import type { Assistant } from '@antiphon/shared/assistants/api';
+import { HELPER_AGENTS } from '@antiphon/shared/agents/common/abilities';
+import type { TabId } from '@antiphon/shared/hub/messages';
+import type { InboxView } from '@antiphon/shared/inbox/api';
+import type { ListedRun } from '@antiphon/shared/runs/api';
+import type { SavedWorkflow } from '@antiphon/shared/workflows/api';
+import { asInFile } from '@antiphon/shared/workflows/edit';
 
 /** What Home shows, whatever it looks like. */
 export interface Graph {

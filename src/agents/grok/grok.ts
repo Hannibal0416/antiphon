@@ -4,7 +4,7 @@ import { AcpSession, type OwnMode, type Profile } from '../acp/acpSession';
 import { acpConversations, NO_PLACE } from '../acp/saved';
 import { signedIn } from '../acp/signedIn';
 import { voiceNote } from '../acp/voiceNote';
-import type { Account } from '../common/abilities';
+import type { Account } from '@antiphon/shared/agents/common/abilities';
 import type { CodingAgent, SessionOptions } from '../common/agent';
 import { toolEnv, type VoiceConfig } from '../../config';
 import { shipped } from '../../host';

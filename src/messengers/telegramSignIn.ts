@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import type { MessengerAccount } from './api';
+import type { MessengerAccount } from '@antiphon/shared/messengers/api';
 import { SignIn } from './signIn';
 import { TakenUpdates } from './taken';
 import { botUrl, NEW_BOT, Telegram, type TelegramAccount } from './telegram';

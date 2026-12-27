@@ -1,5 +1,5 @@
-import { channelName, MESSENGERS, type Channel, type MessengerId, type Person } from '../../../messengers/api';
-import type { AskChoice, AskPlace } from '../../../workflows/api';
+import { channelName, MESSENGERS, type Channel, type MessengerId, type Person } from '@antiphon/shared/messengers/api';
+import type { AskChoice, AskPlace } from '@antiphon/shared/workflows/api';
 import { button, make } from '../../elements';
 import { aloudSelect, choicesOf, IDS, inviteButton, WORDS, withChosen, type Connected } from '../messengers';
 import { attempt, goTo } from '../page';

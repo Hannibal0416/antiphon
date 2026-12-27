@@ -10,7 +10,7 @@ import { Conversation } from '../../src/conversation';
 import { Background } from '../../src/runs/background';
 import { Copies } from '../../src/runs/copies';
 import { RunStore } from '../../src/runs/store';
-import { emptyWorkflow, newMember } from '../../src/workflows/edit';
+import { emptyWorkflow, newMember } from '@antiphon/shared/workflows/edit';
 import { saveWorkflow } from '../../src/workflows/store';
 import { TeamChoice } from '../../src/workflows/teamChoice';
 import { askOnce } from '../../src/agents/claude/askOnce';

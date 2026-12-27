@@ -1,7 +1,7 @@
-import { MAX_FILES, type ListedRun, type ModelTokens, type RunAgent, type RunReport } from '../../../runs/api';
-import { lostAgents } from '../../../runs/lost';
-import { span } from '../../../runs/status';
-import { cacheShare, total } from '../../../runs/usage';
+import { MAX_FILES, type ListedRun, type ModelTokens, type RunAgent, type RunReport } from '@antiphon/shared/runs/api';
+import { lostAgents } from '@antiphon/shared/runs/lost';
+import { span } from '@antiphon/shared/runs/status';
+import { cacheShare, total } from '@antiphon/shared/runs/usage';
 import { make } from '../../elements';
 import { render } from '../../markdown';
 import { nameOf } from '../otherAgents';

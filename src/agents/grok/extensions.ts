@@ -1,7 +1,7 @@
 import type { AskUser, News } from '../acp/acpSession';
 import { rpcError } from '../acp/connection';
 import type { ToolInfo } from '../acp/protocol';
-import type { Question } from '../common/asks';
+import type { Question } from '@antiphon/shared/agents/common/asks';
 
 /** What Grok Build adds to the protocol, as version 1.0.116 does it. Its names begin with "_x.ai/". */
 

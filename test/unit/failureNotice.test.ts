@@ -4,14 +4,14 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import type { Failure, Run } from '../../src/runs/api';
+import type { Failure, Run } from '@antiphon/shared/runs/api';
 import { FailureNotices, type Notice } from '../../src/runs/failureNotice';
 import { matchModel } from '../../src/runs/models';
-import type { AgentModel } from '../../src/agents/common/abilities';
+import type { AgentModel } from '@antiphon/shared/agents/common/abilities';
 import { RunStore } from '../../src/runs/store';
-import { MaybePosted } from '../../src/messengers/api';
-import type { AskPlace } from '../../src/workflows/api';
-import type { Reply } from '../../src/messengers/api';
+import { MaybePosted } from '@antiphon/shared/messengers/api';
+import type { AskPlace } from '@antiphon/shared/workflows/api';
+import type { Reply } from '@antiphon/shared/messengers/api';
 
 /** A reply as the fake channel keeps it: where it was written, by whom, and its message id. */
 interface Said extends Reply {

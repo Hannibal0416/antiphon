@@ -1,5 +1,5 @@
-import { channelName, type Message, type Messenger, type MessengerId } from '../messengers/api';
-import type { Connector, Item } from './api';
+import { channelName, type Message, type Messenger, type MessengerId } from '@antiphon/shared/messengers/api';
+import type { Connector, Item } from '@antiphon/shared/inbox/api';
 import type { Source } from './github';
 
 const MAX_BACKLOG = 20;

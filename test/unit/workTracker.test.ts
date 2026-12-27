@@ -5,13 +5,13 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { BOARD_FILE, LocalBoard } from '../../src/board/localBoard';
-import { workMessage } from '../../src/board/workMessage';
+import { workMessage } from '@antiphon/shared/board/workMessage';
 import { WorkTracker, type TrackedTeam } from '../../src/board/workTracker';
-import type { Board } from '../../src/board/api';
-import type { TaskInfo } from '../../src/types';
+import type { Board } from '@antiphon/shared/board/api';
+import type { TaskInfo } from '@antiphon/shared/types';
 import { listWorkflows, saveWorkflow } from '../../src/workflows/store';
 import { TeamChoice } from '../../src/workflows/teamChoice';
-import { cleanWorkflow, emptyWorkflow, newMember } from '../../src/workflows/edit';
+import { cleanWorkflow, emptyWorkflow, newMember } from '@antiphon/shared/workflows/edit';
 import { fakeConversation, tick } from '../helpers/conversation';
 
 const TEAM: TrackedTeam = {

@@ -17,7 +17,7 @@ import { schedulesHandlers } from '../schedules/handlers';
 import { workflowsHandlers } from '../workflows/handlers';
 import type { HubContext } from './context';
 import { hubHtml } from './html';
-import type { Api, Handlers, HubEvent, HubRequest, TabId, Topic } from './messages';
+import type { Api, Handlers, HubEvent, HubRequest, TabId, Topic } from '@antiphon/shared/hub/messages';
 
 const STYLES = ['hub', 'agents', 'skills', 'hooks', 'copies', 'workflows', 'runs', 'inbox', 'assistants', 'board', 'accounts', 'schedules'];
 

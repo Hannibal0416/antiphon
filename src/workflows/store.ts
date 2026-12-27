@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { formatFrontmatter, setText, type Frontmatter } from '../library/frontmatter';
+import { formatFrontmatter, setText, type Frontmatter } from '@antiphon/shared/library/frontmatter';
 import { COPY_MARK, filesOf, folders, newDir, type Places } from '../library/places';
-import type { SavedWorkflow, Workflow } from './api';
-import { leadBrief } from './brief';
-import { cleanWorkflow, findErrors } from './edit';
+import type { SavedWorkflow, Workflow } from '@antiphon/shared/workflows/api';
+import { leadBrief } from '@antiphon/shared/workflows/brief';
+import { cleanWorkflow, findErrors } from '@antiphon/shared/workflows/edit';
 import { checkInside, isLink, writeWhole } from './files';
 
 export { leadBrief, type Places };

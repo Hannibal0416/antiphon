@@ -1,7 +1,7 @@
-import type { AgentInfo } from '../../../library/api';
-import type { Member, SavedWorkflow, Step, TeamSettings } from '../../../workflows/api';
-import { asInFile, stepName } from '../../../workflows/edit';
-import { ROLES, TEAM_PLUGIN } from '../../../workflows/teamKeys';
+import type { AgentInfo } from '@antiphon/shared/library/api';
+import type { Member, SavedWorkflow, Step, TeamSettings } from '@antiphon/shared/workflows/api';
+import { asInFile, stepName } from '@antiphon/shared/workflows/edit';
+import { ROLES, TEAM_PLUGIN } from '@antiphon/shared/workflows/teamKeys';
 import { make } from '../../elements';
 import { EFFORT_NAMES, nameOf } from '../otherAgents';
 import type { StepsModel } from '../steps/model';

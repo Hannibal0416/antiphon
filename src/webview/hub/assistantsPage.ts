@@ -1,8 +1,8 @@
-import type { Assistant, AssistantSettings, Answer, PackedAssistant } from '../../assistants/api';
-import { HELPER_AGENTS, type AgentId } from '../../agents/common/abilities';
+import type { Assistant, AssistantSettings, Answer, PackedAssistant } from '@antiphon/shared/assistants/api';
+import { HELPER_AGENTS, type AgentId } from '@antiphon/shared/agents/common/abilities';
 import { button, make } from '../elements';
-import type { ChannelSettings, ListedConnector } from '../../inbox/api';
-import { channelName, MESSENGERS } from '../../messengers/api';
+import type { ChannelSettings, ListedConnector } from '@antiphon/shared/inbox/api';
+import { channelName, MESSENGERS } from '@antiphon/shared/messengers/api';
 import { openConnector } from './connectorsPage';
 import { fillModels, loadSignedIn, nameOf, signedInAgents } from './otherAgents';
 import { attempt, showProblem, type Page } from './page';

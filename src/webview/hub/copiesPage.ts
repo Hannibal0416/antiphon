@@ -1,5 +1,5 @@
-import type { CopyItem, CopyRow } from '../../library/api';
-import { HELPER_AGENTS, type AgentId } from '../../agents/common/abilities';
+import type { CopyItem, CopyRow } from '@antiphon/shared/library/api';
+import { HELPER_AGENTS, type AgentId } from '@antiphon/shared/agents/common/abilities';
 import { button, make } from '../elements';
 import { loadSignedIn, signedInAgents } from './otherAgents';
 import { attempt, goTo, showProblem, type Page } from './page';

@@ -1,8 +1,8 @@
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { AgentId } from './agents/common/abilities';
+import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import { host } from './host';
-import type { EffortSetting, MicMode, PermissionSetting, ReplyMode, SessionOnStart } from './types';
+import type { EffortSetting, MicMode, PermissionSetting, ReplyMode, SessionOnStart } from '@antiphon/shared/types';
 
 /** Each agent has its own models, so each has a setting for them. */
 export const MODEL_SETTING: Record<AgentId, string> = { claude: 'model', copilot: 'copilotModel', codex: 'codexModel', antigravity: 'antigravityModel', grok: 'grokModel' };

@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { MAX_FILES, type RunFile, type Since } from './api';
+import { MAX_FILES, type RunFile, type Since } from '@antiphon/shared/runs/api';
 import { ask, git } from './copies';
 
 /** What is kept of it is in the file of the run. With more, only the edit tools say what changed. */

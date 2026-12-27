@@ -1,4 +1,4 @@
-import type { Card } from '../../../board/api';
+import type { Card } from '@antiphon/shared/board/api';
 
 /** Drawn on a grid of 16, with lines only. */
 const SHAPES = {

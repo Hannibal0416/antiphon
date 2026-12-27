@@ -1,7 +1,7 @@
-import type { AgentInfo } from '../../../library/api';
-import { HELPER_AGENTS, type AgentId, type RunsWith } from '../../../agents/common/abilities';
-import type { Member } from '../../../workflows/api';
-import { BUILT_IN, COMPACT_AT } from '../../../workflows/edit';
+import type { AgentInfo } from '@antiphon/shared/library/api';
+import { HELPER_AGENTS, type AgentId, type RunsWith } from '@antiphon/shared/agents/common/abilities';
+import type { Member } from '@antiphon/shared/workflows/api';
+import { BUILT_IN, COMPACT_AT } from '@antiphon/shared/workflows/edit';
 import { make } from '../../elements';
 import { byHint, fillModels, helperChoices, nameOf } from '../otherAgents';
 

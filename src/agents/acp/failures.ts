@@ -1,4 +1,4 @@
-import type { Failure } from '../../runs/api';
+import type { Failure } from '@antiphon/shared/runs/api';
 
 /** Files and addresses, which can be named after a limit, such as "src/rate-limit.ts:429". */
 const FILES = /\S*[\\/]\S*|\b[\w-]+(?:\.[\w-]+)*\.[a-z]{1,5}(?::\d+)*\b/g;

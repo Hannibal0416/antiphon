@@ -1,4 +1,4 @@
-import type { ToolCall, ToolOutput, ToolResult } from '../types';
+import type { ToolCall, ToolOutput, ToolResult } from '@antiphon/shared/types';
 import { button, make, post } from './dom';
 import { ui } from './state';
 import { append, keepEnd } from './transcript';

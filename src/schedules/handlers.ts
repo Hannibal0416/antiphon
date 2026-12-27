@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import type { HubContext } from '../hub/context';
-import type { Handlers } from '../hub/messages';
-import type { SchedulesApi } from './api';
+import type { Handlers } from '@antiphon/shared/hub/messages';
+import type { SchedulesApi } from '@antiphon/shared/schedules/api';
 
 /** The Schedules page. Making and changing them stays in VS Code: the remote chat can only list them and start one now. */
 export function schedulesHandlers(ctx: Pick<HubContext, 'schedules' | 'changed'>): Handlers<SchedulesApi> {

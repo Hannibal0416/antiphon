@@ -1,7 +1,7 @@
 import { antigravityFiles } from './antigravity/files';
 import { claudeFiles } from './claude/files';
 import { codexFiles } from './codex/files';
-import type { AgentId } from './common/abilities';
+import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import type { AgentFiles, CopyFiles } from './common/files';
 import { copilotFiles } from './copilot/files';
 import { grokFiles } from './grok/files';

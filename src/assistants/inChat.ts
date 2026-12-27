@@ -1,6 +1,6 @@
-import { START_FENCE } from '../agents/common/abilities';
+import { START_FENCE } from '@antiphon/shared/agents/common/abilities';
 import { errMessage } from '../util';
-import type { Answer, AssistantSettings } from './api';
+import type { Answer, AssistantSettings } from '@antiphon/shared/assistants/api';
 
 /** The assistants that the agent in the chat can ask by itself. */
 export interface ChatAssistants {

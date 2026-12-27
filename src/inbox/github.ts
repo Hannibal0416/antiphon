@@ -1,6 +1,6 @@
 import type { RunGh } from '../board/gh';
 import { explain } from '../board/github';
-import type { Connector, Item, Kind } from './api';
+import type { Connector, Item, Kind } from '@antiphon/shared/inbox/api';
 
 const PAGE = 100;
 const MAX_PAGES = 5;

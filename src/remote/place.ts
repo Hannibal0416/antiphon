@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { readJson, writeJson } from '../live/files';
-import type { AskPlace } from '../workflows/api';
+import type { AskPlace } from '@antiphon/shared/workflows/api';
 import { cleanPlace } from '../workflows/askPlaces';
 
 /**

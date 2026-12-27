@@ -1,13 +1,13 @@
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { formatFrontmatter, getList, getText, parseFrontmatter, setList, setText, type Frontmatter } from './frontmatter';
+import { formatFrontmatter, getList, getText, parseFrontmatter, setList, setText, type Frontmatter } from '@antiphon/shared/library/frontmatter';
 import { installedPlugins, type Plugin } from '../agents/claude/plugins';
 import { otherSettings, setOtherSettings } from './settingsText';
-import { IGNORED_IN_PLUGINS } from './fields';
-import { runsWith } from '../agents/common/abilities';
-import type { EffortSetting } from '../types';
-import type { AgentInfo, AgentsApi, AgentSettings, ReadAgent } from './api';
+import { IGNORED_IN_PLUGINS } from '@antiphon/shared/library/fields';
+import { runsWith } from '@antiphon/shared/agents/common/abilities';
+import type { EffortSetting } from '@antiphon/shared/types';
+import type { AgentInfo, AgentsApi, AgentSettings, ReadAgent } from '@antiphon/shared/library/api';
 import { RUNS_WITH as BY } from '../agents/common/files';
 import { agentFolders, closed, fileName, fits, homeOf, opened, stemOf, type AgentFolder } from './homes';
 import { COPY_MARK, filesIn, type Own, type Places } from './places';

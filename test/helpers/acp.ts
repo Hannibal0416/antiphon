@@ -5,7 +5,7 @@ import type { TestContext } from 'node:test';
 import { AcpSession, type Profile } from '../../src/agents/acp/acpSession';
 import type { PermissionReply, PermissionRequest, SessionOptions } from '../../src/agents/common/agent';
 import { copilotSubagents } from '../../src/agents/copilot/subagents';
-import type { TaskInfo } from '../../src/types';
+import type { TaskInfo } from '@antiphon/shared/types';
 
 const NOTE = '<voice_conversation>be brief</voice_conversation>';
 

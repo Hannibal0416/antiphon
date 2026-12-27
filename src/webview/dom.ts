@@ -1,4 +1,4 @@
-import type { KeptChat, PanelCommand } from '../panel/messages';
+import type { KeptChat, PanelCommand } from '@antiphon/shared/panel/messages';
 import { connect } from './app';
 
 const app = connect<PanelCommand, KeptChat>();

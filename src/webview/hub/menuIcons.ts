@@ -1,4 +1,4 @@
-import type { TabId } from '../../hub/messages';
+import type { TabId } from '@antiphon/shared/hub/messages';
 import { draw } from '../svg';
 
 /** Drawn on a grid of 16, with lines only. The same signs as in the menu of the side bar. */

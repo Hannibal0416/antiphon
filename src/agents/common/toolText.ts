@@ -1,5 +1,5 @@
 import type { PermissionRequest } from './agent';
-import { parseQuestions } from './asks';
+import { parseQuestions } from '@antiphon/shared/agents/common/asks';
 
 export function summarizeTool(name: string, input: Record<string, unknown>): string {
   const s = (v: unknown) => (typeof v === 'string' ? v : '');

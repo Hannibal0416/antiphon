@@ -13,8 +13,8 @@ import { grokAnswer, grokAsked, grokNews } from '../../src/agents/grok/extension
 import { grok } from '../../src/agents/grok/grok';
 import { grokSubagents } from '../../src/agents/grok/subagents';
 import { readConfig } from '../../src/config';
-import { leadBrief } from '../../src/workflows/brief';
-import { emptyWorkflow, newMember } from '../../src/workflows/edit';
+import { leadBrief } from '@antiphon/shared/workflows/brief';
+import { emptyWorkflow, newMember } from '@antiphon/shared/workflows/edit';
 import { start, watch } from '../helpers/acp';
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));

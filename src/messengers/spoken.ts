@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import { errMessage } from '../util';
 import type { Clip, Clips } from '../voice/clips';
-import { MAX_TEXT, type Reply } from './api';
+import { MAX_TEXT, type Reply } from '@antiphon/shared/messengers/api';
 
 /** Longer ones are left alone: nobody means them for an agent. */
 const MAX_SECONDS = 5 * 60;

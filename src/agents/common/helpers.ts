@@ -1,10 +1,10 @@
-import type { AgentInfo } from '../../library/api';
+import type { AgentInfo } from '@antiphon/shared/library/api';
 import { changesNothing } from './files';
 import type { VoiceConfig } from '../../config';
-import type { EffortSetting, PermissionSetting, TaskInfo, TaskNote } from '../../types';
+import type { EffortSetting, PermissionSetting, TaskInfo, TaskNote } from '@antiphon/shared/types';
 import { errMessage } from '../../util';
 import { missed, noteForSubagent } from './notes';
-import type { AgentId, RunsWith } from './abilities';
+import type { AgentId, RunsWith } from '@antiphon/shared/agents/common/abilities';
 import type { AgentSession, CodingAgent, PermissionAsker, QuestionAsker } from './agent';
 
 /** In front of what a helper is asked, and so of the title of its conversation, which is left out of the list. */

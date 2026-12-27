@@ -1,5 +1,5 @@
-import type { CommandInfo, CommandSettings } from '../../library/api';
-import { COMMAND_FIELDS } from '../../library/fields';
+import type { CommandInfo, CommandSettings } from '@antiphon/shared/library/api';
+import { COMMAND_FIELDS } from '@antiphon/shared/library/fields';
 import { button, make } from '../elements';
 import { SOURCES, type Source } from './agents/editor';
 import { field, select } from './agents/form';

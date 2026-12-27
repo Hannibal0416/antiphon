@@ -1,4 +1,4 @@
-import type { ReplyMode } from '../../types';
+import type { ReplyMode } from '@antiphon/shared/types';
 
 /** Tells the agent how its replies are delivered, whenever that changes. */
 export const MODE_NOTES: Record<ReplyMode, string> = {

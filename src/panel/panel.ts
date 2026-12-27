@@ -2,7 +2,7 @@ import * as crypto from 'node:crypto';
 import * as vscode from 'vscode';
 import { CHAT_TAB } from '../editor/editorContext';
 import { pageHtml } from './html';
-import type { PanelCommand, PanelEvent } from './messages';
+import type { PanelCommand, PanelEvent } from '@antiphon/shared/panel/messages';
 
 const CURRENT = new Set<PanelEvent['type']>(['state', 'meta', 'keep', 'cache', 'context', 'usage', 'attachments', 'editor', 'ask', 'sharing', 'changes', 'tasks', 'background', 'teams', 'agents']);
 const VIEW_ID = 'antiphon.view';

@@ -1,5 +1,5 @@
-import type { SkillInfo } from '../../library/api';
-import { SKILL_FIELDS } from '../../library/fields';
+import type { SkillInfo } from '@antiphon/shared/library/api';
+import { SKILL_FIELDS } from '@antiphon/shared/library/fields';
 import { button, make } from '../elements';
 import { SOURCES, type Source } from './agents/editor';
 import { field, select } from './agents/form';

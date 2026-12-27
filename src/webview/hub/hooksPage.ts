@@ -1,4 +1,4 @@
-import type { HookGroup, HookInfo, HookPlace } from '../../library/api';
+import type { HookGroup, HookInfo, HookPlace } from '@antiphon/shared/library/api';
 import { button, make } from '../elements';
 import { field, select } from './agents/form';
 import { chatBox } from './chatBox';

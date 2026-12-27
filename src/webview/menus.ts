@@ -1,5 +1,5 @@
-import type { SessionMeta } from '../types';
-import { AUTO } from '../workflows/api';
+import type { SessionMeta } from '@antiphon/shared/types';
+import { AUTO } from '@antiphon/shared/workflows/api';
 import { openMap } from './agentMap';
 import { $, button, form, input, make, post } from './dom';
 import { setInput } from './inputBar';

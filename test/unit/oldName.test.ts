@@ -7,7 +7,7 @@ import { test, type TestContext } from 'node:test';
 import { fromToml } from '../../src/agents/codex/toml';
 import { isHelperTitle } from '../../src/agents/common/helpers';
 import { withoutStartBlocks } from '../../src/agents/common/startBlocks';
-import { getText } from '../../src/library/frontmatter';
+import { getText } from '@antiphon/shared/library/frontmatter';
 import { listCopies, makeCopies } from '../../src/library/copies';
 import { copyCache, copyStorage, moveProjectFiles } from '../../src/oldName';
 import { listWorkflows, saveWorkflow } from '../../src/workflows/store';

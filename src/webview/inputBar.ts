@@ -1,6 +1,6 @@
-import type { PanelEvent } from '../panel/messages';
-import type { VoiceState } from '../types';
-import { AUTO } from '../workflows/api';
+import type { PanelEvent } from '@antiphon/shared/panel/messages';
+import type { VoiceState } from '@antiphon/shared/types';
+import { AUTO } from '@antiphon/shared/workflows/api';
 import { $, button, form, input, make, post } from './dom';
 import { closeMenu, EFFORTS, inputTyped, menuKey, MODES } from './menus';
 import { busy, ui } from './state';

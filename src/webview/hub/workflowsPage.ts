@@ -1,10 +1,10 @@
-import type { AgentInfo } from '../../library/api';
-import type { AskChoice, AskPlace, Draft, PackageView, ReadyWorkflow, SavedWorkflow, Starter, TeamSettings, Workflow } from '../../workflows/api';
-import { leadBrief } from '../../workflows/brief';
-import { cleanWorkflow, emptyWorkflow, findErrors, freeName, missingAgents } from '../../workflows/edit';
-import type { TeamScope } from '../../workflows/teamKeys';
-import { channelName, MESSENGERS } from '../../messengers/api';
-import { openspecCopy } from '../../workflows/openspecCopy';
+import type { AgentInfo } from '@antiphon/shared/library/api';
+import type { AskChoice, AskPlace, Draft, PackageView, ReadyWorkflow, SavedWorkflow, Starter, TeamSettings, Workflow } from '@antiphon/shared/workflows/api';
+import { leadBrief } from '@antiphon/shared/workflows/brief';
+import { cleanWorkflow, emptyWorkflow, findErrors, freeName, missingAgents } from '@antiphon/shared/workflows/edit';
+import type { TeamScope } from '@antiphon/shared/workflows/teamKeys';
+import { channelName, MESSENGERS } from '@antiphon/shared/messengers/api';
+import { openspecCopy } from '@antiphon/shared/workflows/openspecCopy';
 import { button, make } from '../elements';
 import { chatBox } from './chatBox';
 import { openConnector } from './connectorsPage';

@@ -1,4 +1,4 @@
-import type { LeadWords } from '../../workflows/brief';
+import type { LeadWords } from '@antiphon/shared/workflows/brief';
 
 /** How Codex starts agents, as of version 0.179. */
 export const CODEX_LEADS: LeadWords = {

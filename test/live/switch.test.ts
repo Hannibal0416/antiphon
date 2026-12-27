@@ -3,9 +3,9 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import { agents } from '../../src/agents';
-import type { AskView } from '../../src/agents/common/asks';
+import type { AskView } from '@antiphon/shared/agents/common/asks';
 import { Conversation } from '../../src/conversation';
-import type { ContextInfo } from '../../src/types';
+import type { ContextInfo } from '@antiphon/shared/types';
 import { AGENTS, closeAfter, project } from '../helpers/live';
 
 test('switching from Claude to Copilot in one window, and back to an earlier conversation', async (t) => {

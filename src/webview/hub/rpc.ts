@@ -1,4 +1,4 @@
-import type { Api, HubEvent, HubRequest } from '../../hub/messages';
+import type { Api, HubEvent, HubRequest } from '@antiphon/shared/hub/messages';
 import { connect } from '../app';
 
 const app = connect<HubRequest>();

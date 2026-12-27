@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline';
 import type { Side } from '../acp/acpSession';
 import type { PermissionParams, ToolInfo } from '../acp/protocol';
 import type { ShellRef, ShellRules } from '../acp/shells';
-import type { Abilities } from '../common/abilities';
+import type { Abilities } from '@antiphon/shared/agents/common/abilities';
 import { shipped } from '../../host';
 import { sleep } from '../../util';
 

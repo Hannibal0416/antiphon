@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { shipped } from '../host';
-import type { PackedAssistant } from './api';
+import type { PackedAssistant } from '@antiphon/shared/assistants/api';
 import { readAssistant } from './package';
 
 /** Assistants that come with the extension, next to its workflows. They fit any project; what the user adds is a copy. */

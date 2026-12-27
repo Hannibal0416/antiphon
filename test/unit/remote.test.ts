@@ -4,8 +4,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { EventEmitter } from 'node:events';
-import type { AskView } from '../../src/agents/common/asks';
-import type { Message } from '../../src/messengers/api';
+import type { AskView } from '@antiphon/shared/agents/common/asks';
+import type { Message } from '@antiphon/shared/messengers/api';
 import type { LiveAsk, LiveChat, LiveWindow } from '../../src/live/registry';
 import { AskOutside } from '../../src/runs/askOutside';
 import { parseCommand } from '../../src/remote/commands';
@@ -15,7 +15,7 @@ import { remoteHandlers } from '../../src/remote/handlers';
 import { RemotePlace } from '../../src/remote/place';
 import { isOpening, endLetters, LedgerFile, openedChat, passOn, takeLetters, type Letter } from '../../src/remote/ledger';
 import { RemoteRouter } from '../../src/remote/router';
-import type { AskPlace } from '../../src/workflows/api';
+import type { AskPlace } from '@antiphon/shared/workflows/api';
 import { fakeConversation, tick } from '../helpers/conversation';
 
 const tmp = (t: TestContext) => {

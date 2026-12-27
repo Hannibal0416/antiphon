@@ -5,12 +5,12 @@ import * as path from 'node:path';
 import { after, test } from 'node:test';
 import * as vscode from 'vscode';
 import type { HubContext } from '../../src/hub/context';
-import type { Workflow } from '../../src/workflows/api';
-import * as edit from '../../src/workflows/edit';
+import type { Workflow } from '@antiphon/shared/workflows/api';
+import * as edit from '@antiphon/shared/workflows/edit';
 import { workflowsHandlers } from '../../src/workflows/handlers';
 import { commandText, leadBrief, listWorkflows, ownWorkflow, saveWorkflow } from '../../src/workflows/store';
 import { readTeam, setTeamValue, teamFile } from '../../src/workflows/team';
-import { firstAnswers, KINDS, suggestName, wizardWorkflow, type KindId } from '../../src/workflows/wizard';
+import { firstAnswers, KINDS, suggestName, wizardWorkflow, type KindId } from '@antiphon/shared/workflows/wizard';
 import { TEMPLATES } from '../helpers/templates';
 import { installPlugin } from '../helpers/plugin';
 

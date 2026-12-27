@@ -1,4 +1,4 @@
-import type { AskView } from '../agents/common/asks';
+import type { AskView } from '@antiphon/shared/agents/common/asks';
 import { $, button, make, post } from './dom';
 
 type Permission = Extract<AskView, { kind: 'permission' }>;

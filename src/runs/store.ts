@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { isOnlyNotice } from '../agents/common/notes';
-import { RUN_STATES, type ListedRun, type Run } from './api';
+import { RUN_STATES, type ListedRun, type Run } from '@antiphon/shared/runs/api';
 
 const CHANGED_AFTER_MS = 150;
 const isLive = (run: Run) => run.state === 'queued' || run.state === 'working' || run.state === 'waiting';

@@ -5,7 +5,7 @@ import { describe, test } from 'node:test';
 import { chatRequest } from '../../src/library/chat';
 import { homeOf, howToWrite } from '../../src/library/homes';
 import { listAgents } from '../../src/library/store';
-import type { AgentId } from '../../src/agents/common/abilities';
+import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import { claude } from '../../src/agents/claude/claude';
 import { WorkflowByText } from '../../src/workflows/byText';
 import { WorkflowHelper } from '../../src/workflows/helper';

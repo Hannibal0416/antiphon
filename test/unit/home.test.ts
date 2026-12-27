@@ -3,7 +3,7 @@ import { readBackground } from '../../src/config';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import { test } from 'node:test';
-import type { Preferences } from '../../src/preferences/api';
+import type { Preferences } from '@antiphon/shared/preferences/api';
 import { graphOf, type HomeData } from '../../src/webview/hub/home/graph';
 import { place } from '../../src/webview/hub/home/place';
 import { openHub } from '../helpers/hub';

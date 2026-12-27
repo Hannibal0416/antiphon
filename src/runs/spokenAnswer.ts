@@ -1,4 +1,4 @@
-import { normalize, parseReply, type AskView } from '../agents/common/asks';
+import { normalize, parseReply, type AskView } from '@antiphon/shared/agents/common/asks';
 import type { Conversation } from '../conversation';
 
 /** Only these words alone. "Yes, but in blue" is another answer. */

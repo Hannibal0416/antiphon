@@ -1,8 +1,8 @@
-import type { AgentSettings } from '../../../library/api';
-import { AGENT_FIELDS } from '../../../library/fields';
-import { getList, parseFrontmatter } from '../../../library/frontmatter';
-import type { EffortSetting } from '../../../types';
-import { HELPER_AGENTS, type AgentId } from '../../../agents/common/abilities';
+import type { AgentSettings } from '@antiphon/shared/library/api';
+import { AGENT_FIELDS } from '@antiphon/shared/library/fields';
+import { getList, parseFrontmatter } from '@antiphon/shared/library/frontmatter';
+import type { EffortSetting } from '@antiphon/shared/types';
+import { HELPER_AGENTS, type AgentId } from '@antiphon/shared/agents/common/abilities';
 import { make } from '../../elements';
 import { byHint, fillModels, helperChoices } from '../otherAgents';
 import { settingsBox } from '../settingsBox';

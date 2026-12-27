@@ -1,4 +1,4 @@
-import type { Account, MessengerAccount } from './api';
+import type { Account, MessengerAccount } from '@antiphon/shared/messengers/api';
 import { SignIn } from './signIn';
 import { newAppUrl, Slack } from './slack';
 

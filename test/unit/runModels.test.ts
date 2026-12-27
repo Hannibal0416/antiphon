@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AgentModel } from '../../src/agents/common/abilities';
+import type { AgentModel } from '@antiphon/shared/agents/common/abilities';
 import { continueWith, matchModel } from '../../src/runs/models';
-import { labelOf } from '../../src/runs/status';
+import { labelOf } from '@antiphon/shared/runs/status';
 
 const model = (value: string, label: string): AgentModel => ({ value, label, description: '', efforts: [] });
 const CLAUDE = [model('', 'Default'), model('opus', 'Opus 4.7'), model('sonnet', 'Sonnet 4.6'), model('sonnet[1m]', 'Sonnet 4.6 (1M context)'), model('haiku', 'Haiku 4.5')];

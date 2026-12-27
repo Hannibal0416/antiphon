@@ -1,8 +1,8 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { formatFrontmatter, getText, parseFrontmatter } from './frontmatter';
+import { formatFrontmatter, getText, parseFrontmatter } from '@antiphon/shared/library/frontmatter';
 import { checkInside, writeWhole } from '../workflows/files';
-import type { SkillInfo } from './api';
+import type { SkillInfo } from '@antiphon/shared/library/api';
 import { readSettings } from './settingsText';
 import { COPY_MARK, filesOf, type Places } from './places';
 import { loadedPlugins } from './store';

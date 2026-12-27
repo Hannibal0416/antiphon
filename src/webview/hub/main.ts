@@ -1,4 +1,4 @@
-import type { TabId } from '../../hub/messages';
+import type { TabId } from '@antiphon/shared/hub/messages';
 import { button, make } from '../elements';
 import { accountsPage } from './accountsPage';
 import { agentsPage } from './agentsPage';

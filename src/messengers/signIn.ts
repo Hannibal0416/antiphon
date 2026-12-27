@@ -1,6 +1,6 @@
 import type { Secrets } from '../host';
 import type { Clips } from '../voice/clips';
-import { MESSENGERS, type Account, type MessengerId } from './api';
+import { MESSENGERS, type Account, type MessengerId } from '@antiphon/shared/messengers/api';
 
 const KEYCHAIN = 'macOS may be asking for your password in another window, because VS Code keeps it in the Keychain';
 

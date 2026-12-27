@@ -1,5 +1,5 @@
-import type { AgentInfo, HookPlace } from '../../library/api';
-import { formatFrontmatter, setText, type Frontmatter } from '../../library/frontmatter';
+import type { AgentInfo, HookPlace } from '@antiphon/shared/library/api';
+import { formatFrontmatter, setText, type Frontmatter } from '@antiphon/shared/library/frontmatter';
 import type { CopyPlaces } from '../../library/places';
 
 /**

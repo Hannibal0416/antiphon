@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
-import type { AskPlace } from '../workflows/api';
-import { MESSENGERS, type Messenger, type MessengerId } from './api';
+import type { AskPlace } from '@antiphon/shared/workflows/api';
+import { MESSENGERS, type Messenger, type MessengerId } from '@antiphon/shared/messengers/api';
 
 export type Connectable = Record<MessengerId, { account(): Promise<unknown>; api(): Promise<Messenger> }>;
 

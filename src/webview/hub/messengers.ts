@@ -1,4 +1,4 @@
-import { MESSENGERS, type Channel, type MessengerId } from '../../messengers/api';
+import { MESSENGERS, type Channel, type MessengerId } from '@antiphon/shared/messengers/api';
 import { button } from '../elements';
 import { attempt } from './page';
 import { call } from './rpc';

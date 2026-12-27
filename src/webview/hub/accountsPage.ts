@@ -1,5 +1,5 @@
-import type { AgentCard } from '../../accounts/api';
-import type { Abilities, Account } from '../../agents/common/abilities';
+import type { AgentCard } from '@antiphon/shared/accounts/api';
+import type { Abilities, Account } from '@antiphon/shared/agents/common/abilities';
 import { button, make } from '../elements';
 import { attempt, showProblem, type Page } from './page';
 import { call } from './rpc';

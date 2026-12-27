@@ -1,4 +1,4 @@
-import type { LeadWords } from '../../workflows/brief';
+import type { LeadWords } from '@antiphon/shared/workflows/brief';
 
 /** How Grok starts agents, as of version 1.0.116. */
 export const GROK_LEADS: LeadWords = {

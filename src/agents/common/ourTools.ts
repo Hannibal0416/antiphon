@@ -4,7 +4,7 @@ import { boardTools } from '../../board/boardTools';
 import { suggestWorkflows } from '../../workflows/helper';
 import { workflowTools } from '../../workflows/workflowTools';
 import { errMessage } from '../../util';
-import { HELPER_AGENTS, START_FENCE, type AgentId } from './abilities';
+import { HELPER_AGENTS, START_FENCE, type AgentId } from '@antiphon/shared/agents/common/abilities';
 import type { PermissionReply, PermissionRequest, SessionOptions } from './agent';
 import { permissionRequest } from './toolText';
 import type { AgentTool } from './tools';

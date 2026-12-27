@@ -1,6 +1,6 @@
 import type { VoiceConfig } from '../../config';
-import type { SessionMeta } from '../../types';
-import type { Abilities } from './abilities';
+import type { SessionMeta } from '@antiphon/shared/types';
+import type { Abilities } from '@antiphon/shared/agents/common/abilities';
 import type { AgentCommand, AgentModel, CodingAgent } from './agent';
 
 /** Slash commands this extension answers itself. */

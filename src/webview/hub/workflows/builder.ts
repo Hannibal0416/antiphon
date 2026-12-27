@@ -1,7 +1,7 @@
-import type { AgentInfo } from '../../../library/api';
-import type { EffortSetting } from '../../../types';
-import type { Member, Step, Workflow } from '../../../workflows/api';
-import * as edit from '../../../workflows/edit';
+import type { AgentInfo } from '@antiphon/shared/library/api';
+import type { EffortSetting } from '@antiphon/shared/types';
+import type { Member, Step, Workflow } from '@antiphon/shared/workflows/api';
+import * as edit from '@antiphon/shared/workflows/edit';
 import { button, make } from '../../elements';
 import { draggable, dropZone, type Dragged } from './drag';
 import { EFFORT_NAMES, nameOf } from '../otherAgents';

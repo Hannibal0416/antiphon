@@ -1,4 +1,4 @@
-import type { BackgroundRun, TaskInfo, TaskNote } from '../types';
+import type { BackgroundRun, TaskInfo, TaskNote } from '@antiphon/shared/types';
 import { $, button, input, make, post } from './dom';
 import { ui } from './state';
 import { hasTool, showTool } from './tools';

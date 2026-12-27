@@ -1,8 +1,8 @@
 import * as path from 'node:path';
-import { HELPER_AGENTS, type AgentId } from '../agents/common/abilities';
+import { HELPER_AGENTS, type AgentId } from '@antiphon/shared/agents/common/abilities';
 import { inWords, rename, RUNS_WITH } from '../agents/common/files';
 import { agentFiles } from '../agents/files';
-import { formatFrontmatter, getList, getText, parseFrontmatter, setText, type Frontmatter } from './frontmatter';
+import { formatFrontmatter, getList, getText, parseFrontmatter, setText, type Frontmatter } from '@antiphon/shared/library/frontmatter';
 import type { OwnFile } from './chat';
 import { agentHomes, claudeDir, folders, newDir, real, type Folder, type Own, type Places } from './places';
 

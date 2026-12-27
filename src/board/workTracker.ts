@@ -1,14 +1,26 @@
 import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
-import type { AgentId } from '../agents/common/abilities';
-import { MAX_FILES, type Failure, type ProjectCopy, type Run, type RunAgent, type RunFile, type RunReport, type RunState, type RunStep, type Since, type UsageByModel } from '../runs/api';
-import { plus, since } from '../runs/usage';
+import type { AgentId } from '@antiphon/shared/agents/common/abilities';
+import {
+  MAX_FILES,
+  type Failure,
+  type ProjectCopy,
+  type Run,
+  type RunAgent,
+  type RunFile,
+  type RunReport,
+  type RunState,
+  type RunStep,
+  type Since,
+  type UsageByModel,
+} from '@antiphon/shared/runs/api';
+import { plus, since } from '@antiphon/shared/runs/usage';
 import { mergeFiles } from '../runs/changes';
-import { cameToAHalt, failureOfLost, hasNoResult, lostAgents, lostText, notMadeUpFor } from '../runs/lost';
-import type { TaskInfo } from '../types';
-import type { Work } from './api';
+import { cameToAHalt, failureOfLost, hasNoResult, lostAgents, lostText, notMadeUpFor } from '@antiphon/shared/runs/lost';
+import type { TaskInfo } from '@antiphon/shared/types';
+import type { Work } from '@antiphon/shared/board/api';
 import type { LocalBoard, Stage } from './localBoard';
-import { cardInMessage } from './workMessage';
+import { cardInMessage } from '@antiphon/shared/board/workMessage';
 
 /** A workflow whose work is followed. */
 export interface TrackedTeam {

@@ -1,4 +1,4 @@
-import type { AgentInfo } from '../../../library/api';
+import type { AgentInfo } from '@antiphon/shared/library/api';
 import { button, make } from '../../elements';
 import { draggable, type Dragged } from './drag';
 import { agentGroups } from './parts';

@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { MessengerId } from '../messengers/api';
+import type { MessengerId } from '@antiphon/shared/messengers/api';
 import { createWhole, readJson } from '../live/files';
 
 /** So many versions stay. A window that was stopped for longer than that could create a number again that was deleted. */

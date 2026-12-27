@@ -1,5 +1,5 @@
-import { COLORS, LOCAL, type Board, type Card, type CardChange, type Color, type Comment, type Details } from '../../../board/api';
-import { workMessage } from '../../../board/workMessage';
+import { COLORS, LOCAL, type Board, type Card, type CardChange, type Color, type Comment, type Details } from '@antiphon/shared/board/api';
+import { workMessage } from '@antiphon/shared/board/workMessage';
 import { button, make } from '../../elements';
 import { render as markdown } from '../../markdown';
 import { attempt } from '../page';

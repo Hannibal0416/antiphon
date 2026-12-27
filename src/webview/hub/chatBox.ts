@@ -1,4 +1,4 @@
-import type { AgentsApi } from '../../library/api';
+import type { AgentsApi } from '@antiphon/shared/library/api';
 import { button, make } from '../elements';
 import { attempt } from './page';
 import { call } from './rpc';

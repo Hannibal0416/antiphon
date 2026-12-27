@@ -5,9 +5,9 @@ import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { usageOf } from '../../src/agents/claude/claudeSession';
 import { WorkTracker, type TrackedTeam } from '../../src/board/workTracker';
-import type { Run, UsageByModel } from '../../src/runs/api';
-import { cacheShare, plus, since, total } from '../../src/runs/usage';
-import type { TaskInfo } from '../../src/types';
+import type { Run, UsageByModel } from '@antiphon/shared/runs/api';
+import { cacheShare, plus, since, total } from '@antiphon/shared/runs/usage';
+import type { TaskInfo } from '@antiphon/shared/types';
 
 const TEAM: TrackedTeam = { name: '/look', steps: [{ title: 'Search', agents: ['Explore'] }], offBoard: true };
 const OPUS = 'claude-opus';

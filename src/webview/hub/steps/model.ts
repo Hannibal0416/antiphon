@@ -1,5 +1,5 @@
-import type { ListedRun, RunAgent, RunState } from '../../../runs/api';
-import { hasNoResult, lostAgents } from '../../../runs/lost';
+import type { ListedRun, RunAgent, RunState } from '@antiphon/shared/runs/api';
+import { hasNoResult, lostAgents } from '@antiphon/shared/runs/lost';
 
 /** ready: nothing runs, it is only shown. next: its turn comes. live: works now. you: waits for the user. */
 export type StepState = 'ready' | 'next' | 'live' | 'you' | 'done' | 'stopped' | 'failed';

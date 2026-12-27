@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { AgentId } from '../agents/common/abilities';
+import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import type { AgentFiles } from '../agents/common/files';
 import { agentFiles } from '../agents/files';
 

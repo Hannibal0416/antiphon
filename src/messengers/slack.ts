@@ -1,5 +1,5 @@
 import type { Clips } from '../voice/clips';
-import { MaybePosted, MAX_TEXT, taggedBy, type Account, type Channel, type Message, type Messenger, type Person as Member, type ReadOptions, type Reply } from './api';
+import { MaybePosted, MAX_TEXT, taggedBy, type Account, type Channel, type Message, type Messenger, type Person as Member, type ReadOptions, type Reply } from '@antiphon/shared/messengers/api';
 import { hasWord, pictureFile, Spoken } from './spoken';
 
 const PAGE = 200;

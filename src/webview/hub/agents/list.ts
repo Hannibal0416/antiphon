@@ -1,5 +1,5 @@
-import type { AgentInfo } from '../../../library/api';
-import { HELPER_AGENTS } from '../../../agents/common/abilities';
+import type { AgentInfo } from '@antiphon/shared/library/api';
+import { HELPER_AGENTS } from '@antiphon/shared/agents/common/abilities';
 import { button, make } from '../../elements';
 import { fold } from '../fold';
 import { SOURCES } from './editor';

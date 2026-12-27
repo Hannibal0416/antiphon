@@ -1,4 +1,4 @@
-import type { ContextInfo } from '../types';
+import type { ContextInfo } from '@antiphon/shared/types';
 import { $, input, make, post } from './dom';
 import { closeMenu } from './menus';
 import { ui } from './state';

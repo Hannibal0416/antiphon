@@ -1,19 +1,19 @@
-import type { AgentId } from '../agents/common/abilities';
+import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { Failure, ListedRun, Run, RunAgent } from './api';
-import { normalize } from '../agents/common/asks';
-import { MaybePosted, MESSENGERS, MIN_TAG, type Messenger, type MessengerId, type Reply } from '../messengers/api';
+import type { Failure, ListedRun, Run, RunAgent } from '@antiphon/shared/runs/api';
+import { normalize } from '@antiphon/shared/agents/common/asks';
+import { MaybePosted, MESSENGERS, MIN_TAG, type Messenger, type MessengerId, type Reply } from '@antiphon/shared/messengers/api';
 import { errMessage } from '../util';
-import type { AskPlace } from '../workflows/api';
-import { HELPER_AGENTS } from '../agents/common/abilities';
+import type { AskPlace } from '@antiphon/shared/workflows/api';
+import { HELPER_AGENTS } from '@antiphon/shared/agents/common/abilities';
 import { CONFIRMS, DENIES } from './spokenAnswer';
 import { continueWith } from './models';
 import type { LiveAsk } from '../live/registry';
-import { failureOfLost, hasNoResult, lostAgents, lostText, NOT_DONE_SINCE, WHY } from './lost';
-import { labelOf, shortId } from './status';
+import { failureOfLost, hasNoResult, lostAgents, lostText, NOT_DONE_SINCE, WHY } from '@antiphon/shared/runs/lost';
+import { labelOf, shortId } from '@antiphon/shared/runs/status';
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * 60_000;
