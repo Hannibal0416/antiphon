@@ -9,7 +9,7 @@ export interface HubHtmlOptions {
   folded?: boolean;
 }
 
-/** The settings page. src/webview/hub fills it. */
+/** The settings page. libs/ui/src/hub fills it. */
 export function hubHtml(o: HubHtmlOptions): string {
   return `<!doctype html>
 <html lang="en">
