@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { AgentTool } from '../agents/common/tools';
-import type { BoardTools } from './workTracker';
+import { STILL_MISSING, type BoardTools } from './workTracker';
 
 const startCard = z.object({
   title: z.string().min(1).describe('What the user asked for, in a few words, such as "Report on electric bikes"'),
@@ -32,6 +32,10 @@ const finishCard = z.object({
     .optional()
     .describe('What the user should look at before they rely on the work: guesses, open problems, risky places. Leave it out if there is nothing.'),
   next_steps: z.array(z.string()).max(10).optional().describe('What the user may want to do now'),
+  nothing_missing: z
+    .boolean()
+    .optional()
+    .describe('Leave it out, unless this tool has answered that the work of agents is missing, and you know that all of it was done in another way. Then call it once more with true.'),
 });
 const taskCard = z.object({
   id: z.string().optional().describe('The card to move, as given when it was added. Leave it out to add one.'),
@@ -53,7 +57,8 @@ export function boardTools(t: BoardTools): AgentTool[] {
     description:
       'Only for the lead of an agent team. Marks the card of the request as done, and makes the report that the user sees for this run. Call it when all of the work is finished. Say only what really happened: a check that nobody ran is skipped, not passed.',
     input: finishCard,
-    run: async ({ summary, checks, look_first: look, next_steps: next }) => t.finishCard(summary, { checks, look, next }),
+    run: async ({ summary, checks, look_first: look, next_steps: next, nothing_missing: fine }) => t.finishCard(summary, { checks, look, next }, fine),
+    needsReading: (answer) => answer.includes(STILL_MISSING),
   };
   const task: AgentTool<typeof taskCard> = {
     name: 'task_card',

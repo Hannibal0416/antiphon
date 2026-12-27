@@ -546,7 +546,7 @@ test('the channel of a workflow: each message of the user starts it once, and th
   );
 
   // The result is tried again while the Mac is offline, and then posted once.
-  s.runs = [{ id: 'r', workflow: '/fix-bug', state: 'done', request, summary: 'It works again.', updated: s.now } as Run];
+  s.runs = [{ id: 'r', workflow: '/fix-bug', state: 'done', request, summary: 'It works again.', updated: s.now, agents: [] as Run['agents'] } as Run];
   s.postFails = new Error('offline');
   await next();
   assert.equal(s.posted.length, 1);
@@ -557,6 +557,19 @@ test('the channel of a workflow: each message of the user starts it once, and th
 
   inbox.workflowRenamed('fix-bug', 'repair');
   assert.equal(inbox.starters()[0].workflow, 'repair');
+});
+
+test('agents lost: the answer in the channel of a workflow says what is missing, once the lead had the time to say that nothing is', async (t) => {
+  const { s, inbox, say, next } = channelInbox(t);
+  inbox.save({ settings: STARTS });
+  say('The button is dead');
+  await next();
+  const agent = { id: 'a', name: 'dev', title: 'Fix it', status: 'failed', started: 1, ended: 2, step: 0, failure: { kind: 'limit' } } as Run['agents'][number];
+  s.runs = [{ id: 'r', workflow: '/fix-bug', state: 'done', request: s.started[0][1], summary: 'Half of it.', updated: s.now, ended: s.now + 30_000, agents: [agent] } as Run];
+  await next();
+  assert.equal(s.posted.length, 1);
+  await next();
+  assert.deepEqual(s.posted.slice(1), ['/fix-bug is done, but 1 agent reached the token limit (429), and no other agent has done their work since.\n\nHalf of it.']);
 });
 
 test('the channel of a workflow says there why nothing could start', async (t) => {

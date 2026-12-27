@@ -2,6 +2,7 @@ import { agents } from '../agents';
 import type { AgentId } from '../agents/common/abilities';
 import type { ProjectCopy, Run, RunLead } from './api';
 import { ask } from './copies';
+import { hasNoResult, lostAgents, lostText } from './lost';
 
 /** The diff is cut there; the rest of the files are named. */
 const MAX_DIFF = 20_000;
@@ -59,7 +60,13 @@ export function handoverNote(run: Run, diff: string): string {
   const from = run.leads?.at(-2);
   const who = from ? `${agents[from.agent]?.name ?? from.agent}${from.model ? ` (${from.model})` : ''}` : 'another agent';
   const why = run.problem ? ` It stopped: ${run.problem}` : run.state === 'suspended' ? ' The user suspended it.' : '';
-  const steps = run.steps.map((s, i) => `${i + 1}. ${s.title}${i < run.at ? ' (done)' : i === run.at ? ' (it stopped here)' : ''}`).join('\n');
+  const lost = lostAgents(run);
+  const steps = run.steps
+    .map((s, i) => {
+      const past = hasNoResult(run, i, lost) ? 'NOT done: its agents were stopped' : lost.some((a) => a.step === i) ? 'done, but part of it is missing' : 'done';
+      return `${i + 1}. ${s.title}${i < run.at ? ` (${past})` : i === run.at ? ' (it stopped here)' : ''}`;
+    })
+    .join('\n');
   const reports = run.agents.filter((a) => a.report).map((a) => `- ${a.name}${a.title ? `, ${a.title}` : ''}: ${a.report!.length > MAX_REPORT ? `${a.report!.slice(0, MAX_REPORT)}…` : a.report}`);
   const files = (run.files ?? []).map((f) => `- ${f.path}${f.made ? ' (new)' : f.gone ? ' (deleted)' : ''}`);
   return tagged(
@@ -69,6 +76,7 @@ export function handoverNote(run: Run, diff: string): string {
       `The request: ${JSON.stringify(run.request)}`,
       run.plan && `The plan:\n${run.plan}`,
       steps && `The steps:\n${steps}`,
+      lost.length && `Work that is missing, as ${lostText(lost)}:\n${lost.map((a) => `- ${a.name}, ${a.title}`).join('\n')}`,
       reports.length && `What its agents reported:\n${reports.join('\n')}`,
       files.length && `Files it changed:\n${files.join('\n')}`,
       !run.copy && 'It worked in the project folder, where the user may have changes of their own, so read the files above as they are now.',

@@ -298,8 +298,9 @@ export class Helpers implements HelperTools {
       task.model = models.find((m) => m.value === id)?.label ?? id;
       this.host.changed();
     });
-    s.on('turnEnd', ({ error }) => {
+    s.on('turnEnd', ({ error, failure }) => {
       h.problem = error ?? (h.said.trim() ? undefined : h.problem);
+      if (error && failure && failure.kind !== 'other') task.failure = failure;
       this.close(h, error ? 'failed' : 'completed');
     });
     s.on('closed', () => {

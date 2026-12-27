@@ -14,6 +14,7 @@ import type { Abilities, AgentId } from '../common/abilities';
 import { rememberHelper } from '../common/helperSessions';
 import { allowed, asksFirst, claudeName, NOT_NOW, ourTools, SAID_NO } from '../common/ourTools';
 import { summarizeTool } from '../common/toolText';
+import { kindIn } from './failures';
 import type { Choice, ConfigOption, Content, FormParams, Opened, PermissionParams, ToolInfo, Update } from './protocol';
 import { Shells, type ShellRules } from './shells';
 import { Subagents, type SubagentRules } from './subagents';
@@ -170,10 +171,7 @@ type Refusal = { error: string; failure: Failure };
 /** Why a refused prompt failed. A sign-in and a usage limit are told apart; the rest is not known. */
 function failureOf(err: unknown): Failure {
   if (err instanceof RpcError && err.code === AUTH_REQUIRED) return { kind: 'signIn' };
-  // Only a whole 429: a number that merely contains it is not a limit.
-  if (/\b429\b/.test(errMessage(err))) return { kind: 'limit' };
-  if (/\bunauthorized\b.*\b401\b/i.test(errMessage(err))) return { kind: 'signIn' };
-  return { kind: 'other' };
+  return { kind: kindIn(errMessage(err)) ?? 'other' };
 }
 
 const refusalOf = (err: unknown): Refusal => ({ error: errMessage(err), failure: failureOf(err) });

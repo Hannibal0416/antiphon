@@ -1,6 +1,7 @@
 import type { TaskInfo } from '../../types';
 import { missed, noteForSubagent } from '../common/notes';
 import type { ChildUpdate, ToolInfo, Update } from './protocol';
+import { kindIn } from './failures';
 import { outputText, toolCall } from './toolInfo';
 
 /** How an agent tells about its subagents. The protocol doesn't have them, so each agent has its own way. */
@@ -32,6 +33,8 @@ const MAX_TASKS = 60;
 const MAX_STEPS = 100;
 /** Calls of one message come within this time. */
 const SAME_GO = 2000;
+/** One that had ended goes on. */
+const AGAIN: Partial<TaskInfo> = { status: 'running', endedAt: undefined, report: undefined, failure: undefined };
 const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
 
 interface Task extends TaskInfo {
@@ -91,7 +94,7 @@ export class Subagents {
 
   /** News about a subagent with a session of its own. `from` is the one that started it, if not the main agent. */
   child(u: ChildUpdate, from: string | undefined): void {
-    const { state, stopReason } = u.state ?? {};
+    const { state, stopReason, problem } = u.state ?? {};
     let task = this.tasks.get(u.sessionId);
     if (!task) {
       // After loading, those of long ago are mentioned too.
@@ -101,8 +104,14 @@ export class Subagents {
       this.tasks.set(task.id, task);
       this.dropOldest();
     }
-    if (state === 'running' && task.status !== 'running') Object.assign(task, { status: 'running', endedAt: undefined, report: undefined });
-    if (state === 'idle') this.end(task, !stopReason || stopReason === 'end_turn' ? 'completed' : stopReason === 'cancelled' ? 'stopped' : 'failed', this.work.get(u.sessionId)?.text);
+    if (state === 'running' && task.status !== 'running') Object.assign(task, AGAIN);
+    if (state === 'idle') {
+      const status = !stopReason || stopReason === 'end_turn' ? 'completed' : stopReason === 'cancelled' ? 'stopped' : 'failed';
+      const runs = task.status === 'running';
+      this.end(task, status, [this.work.get(u.sessionId)?.text, problem].filter(Boolean).join('\n\n'), problem);
+      // The protocol has no place for the reason, so most say none. That it failed must not be lost with it.
+      if (runs && status === 'failed' && /^(?:error|failed)$/.test(stopReason!)) task.failure ??= { kind: 'other' };
+    }
     this.changed();
   }
 
@@ -140,7 +149,8 @@ export class Subagents {
         if (this.rules.relay) task.writes = 'lead';
       } else {
         this.checkLink(task, result);
-        this.end(task, failed ? 'failed' : 'completed', result);
+        // The result of a call that failed is the program's error, unless it is what the subagent wrote.
+        this.end(task, failed ? 'failed' : 'completed', result, result.trim() === this.work.get(task.agent ?? '')?.text.trim() ? undefined : result);
       }
       return this.changed();
     }
@@ -206,7 +216,7 @@ export class Subagents {
     w.steps = [...w.steps, cut(name === summary ? name : `${name} ${summary.split('\n')[0]}`.trim(), 200)].slice(-MAX_STEPS);
     w.now = w.steps.at(-1);
     // It was done, and was given more to do.
-    if (task && task.status !== 'running') Object.assign(task, { status: 'running', endedAt: undefined, report: undefined });
+    if (task && task.status !== 'running') Object.assign(task, AGAIN);
     this.changed();
   }
 
@@ -243,12 +253,15 @@ export class Subagents {
     return w;
   }
 
-  private end(t: Task, status: TaskInfo['status'], report?: string): void {
+  /** `error`: what the program says about a failure. What the subagent itself wrote may name limits that it only read about. */
+  private end(t: Task, status: TaskInfo['status'], report?: string, error?: string): void {
     if (t.status !== 'running') return;
     t.status = status;
     t.endedAt = Date.now();
     if (t.notes) t.notes = missed(t.notes);
     if (report) t.report = cut(report, 20_000);
+    const kind = status === 'failed' && error ? kindIn(error) : undefined;
+    if (kind) t.failure = { kind };
   }
 
   private dropOldest(): void {

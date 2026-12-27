@@ -77,7 +77,7 @@ const rulesFor = (words: LeadWords) => [
   words.start,
   'Agents do not see this conversation. Give each one a brief that stands on its own: the goal, what the user asked for, the files and decisions that matter, what earlier steps found, its own task, and what to report back.',
   `Start all agents of one step at the same time, with several ${words.call}s in one message. Wait until every one of them has reported before you go on. Do the steps in order and skip none.`,
-  "Do not do an agent's work yourself. If one fails or its report is not usable, start a new one, once, with a better brief. If that fails too, tell the user.",
+  "Do not do an agent's work yourself. If one fails or its report is not usable, start a new one, once, with the same description and a better brief. If that fails too, tell the user.",
   NEW_TASK_NEW_AGENT,
   "If the user stops an agent, or tells you to stop one, only that one stops: the others go on. Leave it stopped, do not write to it, and do not start another one for the same task by yourself. A later task for its role goes to a new agent. If a step can't be finished without the work that was stopped, ask the user how to go on.",
   `When you need a decision from the user, ask with ${words.ask}.`,

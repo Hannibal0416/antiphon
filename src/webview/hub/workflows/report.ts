@@ -1,4 +1,5 @@
 import { MAX_FILES, type ListedRun, type ModelTokens, type RunAgent, type RunReport } from '../../../runs/api';
+import { lostAgents } from '../../../runs/lost';
 import { span } from '../../../runs/status';
 import { cacheShare, total } from '../../../runs/usage';
 import { make } from '../../elements';
@@ -74,6 +75,8 @@ function tiles(r: ListedRun): HTMLElement {
   const cost = r.usage && total(r.usage).cost;
   if (cost !== undefined) tile('Cost', usd(cost));
   tile('Agents started', String(r.agents.length));
+  const lost = lostAgents(r).length;
+  if (lost) tile('Agents stopped, work missing', String(lost), 'bad');
   const files = r.files?.length ?? 0;
   if (r.allFiles) tile('Files changed', files < MAX_FILES ? String(files) : `${MAX_FILES} or more`);
   const ran = checks.filter((c) => c.result !== 'skipped');

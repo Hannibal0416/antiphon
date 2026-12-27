@@ -26,7 +26,7 @@ export function grokNews(method: string, params: unknown): News | undefined {
   const child = { sessionUpdate: 'subagent_update' as const, sessionId: u.child_session_id };
   if (u.sessionUpdate === 'subagent_spawned') return { update: { ...child, title: u.description, description: u.subagent_type, state: { state: 'running' } } };
   if (u.sessionUpdate !== 'subagent_finished') return undefined;
-  return { update: { ...child, state: { state: 'idle', stopReason: u.status === 'completed' ? 'end_turn' : u.status } } };
+  return { update: { ...child, state: { state: 'idle', stopReason: u.status === 'completed' ? 'end_turn' : u.status, ...(u.error && { problem: rpcError(u.error).message }) } } };
 }
 
 /** What Grok adds to a question that our hook made it ask. */
