@@ -48,12 +48,14 @@ export class Connection {
   private complaints = '';
 
   private framed = false;
+  private isClosing = false;
 
   constructor(private readonly handlers: Handlers) {}
 
   /** Rejects if the program can't be started, e.g. because it isn't installed. */
   async open({ file, args, env, framed = false }: Command, cwd: string): Promise<void> {
     this.framed = framed;
+    if (this.isClosing) throw new Error('it was closed');
     const child = spawn(file, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
     this.child = child;
     await new Promise<void>((resolve, reject) => child.once('spawn', resolve).once('error', reject));
@@ -72,6 +74,8 @@ export class Connection {
         resolve();
       }),
     );
+    // Closed while it started.
+    if (this.isClosing) void this.close();
   }
 
   request<T>(method: string, params: unknown): Promise<T> {
@@ -93,12 +97,16 @@ export class Connection {
 
   /** Lets it finish saving, and stops it if that takes too long. */
   close(): Promise<void> {
-    const { child } = this;
-    if (child) {
-      child.stdin!.end();
-      const timer = setTimeout(() => child.kill(), 3000);
-      child.once('close', () => clearTimeout(timer));
-    }
+    const { child, isClosing } = this;
+    this.isClosing = true;
+    if (!child || (isClosing && child.stdin!.writableEnded)) return this.exited;
+    child.stdin!.end();
+    const timers = [setTimeout(() => child.kill(), 3000), setTimeout(() => child.kill('SIGKILL'), 5000)];
+    // Something that it left running, such as a server, can hold its output open for ever.
+    const letGo = () => timers.push(setTimeout(() => [child.stdout, child.stderr].forEach((s) => s!.destroy()), 500));
+    if (child.exitCode === null && child.signalCode === null) child.once('exit', letGo);
+    else letGo();
+    child.once('close', () => timers.forEach(clearTimeout));
     return this.exited;
   }
 

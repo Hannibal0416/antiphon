@@ -34,6 +34,8 @@ import type { WorkflowTools } from './workflows/helper';
 import { autoNote, commandNote, compactedNote, copyNote, reportNote, resumeNote, TEAM_OFF, teamNote, type Lead, type Team } from './workflows/teamChoice';
 
 const MAX_EARLIER = 50;
+/** An agent that hangs while it starts is given up after this. Its program was killed long before. */
+const STOPS_MS = 10_000;
 const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 
 /** What is said of a failed turn. A limit has words of its own, and an error that was the reply is already on the screen. */
@@ -76,7 +78,7 @@ function failureSpeech(error: string, failure: Failure | undefined, isReply: boo
  */
 export class Conversation extends EventEmitter {
   /** Asked before an agent opens a conversation: two of them must not write to the same one. */
-  keeper: SessionKeeper = { take: async () => {}, free() {} };
+  keeper: SessionKeeper = { take: async () => {}, free() {}, isUsed: () => false };
   /** What the user has open or selected in the editor right now. */
   editorContext: () => EditorContext | undefined = () => undefined;
   /** The agent team that is led, or nothing for a regular chat. */
@@ -786,6 +788,7 @@ export class Conversation extends EventEmitter {
   /** Done once every program that was started or stopped so far is there, or gone. */
   private programs: Promise<unknown> = Promise.resolve();
   private switching = 0;
+  private starting: { session: AgentSession; closing?: Promise<void>; giveUp: () => void } | undefined;
   /** Its conversation was handed to another program, such as the panel of Claude Code. */
   private isAway = false;
   private lastSession: string | undefined;
@@ -820,11 +823,17 @@ export class Conversation extends EventEmitter {
     this.programs = Promise.all([this.programs, work.catch(() => {})]);
   }
 
-  private stopProgram(session: AgentSession | undefined): Promise<void> {
-    if (!session) return Promise.resolve();
-    const stopped = session.closeAndWait();
+  /** Also one that is still starting, which may never be done with that. */
+  private async stopProgram(session: AgentSession | undefined): Promise<void> {
+    const { starting } = this;
+    this.starting = undefined;
+    if (starting) {
+      starting.closing = starting.session.closeAndWait();
+      setTimeout(starting.giveUp, STOPS_MS).unref();
+    }
+    const stopped = Promise.all([session?.closeAndWait(), starting?.closing]);
     this.track(stopped);
-    return stopped;
+    await stopped;
   }
 
   /** A new conversation gets its id from its agent. Nobody else can know that yet, so it is free. */
@@ -834,6 +843,8 @@ export class Conversation extends EventEmitter {
     if (this.currentSessionId === this.lastSession) return;
     this.lastSession = this.currentSessionId;
     this.emit('session');
+    // As after /clear: the agent itself began another one, and writes only there now.
+    void this.letGo();
   }
 
   /** Goes on as the chat was in another window. It is no choice for the next chats. */
@@ -1466,23 +1477,30 @@ export class Conversation extends EventEmitter {
       this.isAway = false;
       await askingAt(undefined, () => session.start());
       // Another conversation was picked while this one was starting.
-      if (gen !== this.sessionGen) await session.closeAndWait();
+      if (gen !== this.sessionGen) await (starting.closing ?? session.closeAndWait());
     };
+    let giveUp = () => {};
+    const givenUp = new Promise<void>((resolve) => (giveUp = resolve));
+    const starting: NonNullable<Conversation['starting']> = { session, giveUp };
+    this.starting = starting;
     const begun = begin();
-    this.track(begun);
+    this.track(Promise.race([begun, givenUp]));
     this.sessionStarting = begun.then(
       () => {
         if (this.disposed) throw new Error('the chat was closed');
         if (gen !== this.sessionGen) return this.ensureSession();
         this.session = session;
-        this.sessionStarting = undefined;
+        this.sessionStarting = this.starting = undefined;
         this.noteSession();
         void this.refreshContext(session);
         void this.fetchMeta(session).catch((err) => this.emit('debug', `Couldn't load models: ${errMessage(err)}`));
         return session;
       },
       (err) => {
-        if (gen === this.sessionGen) this.sessionStarting = undefined;
+        if (this.disposed) throw new Error('the chat was closed');
+        // It was stopped for another conversation, where this goes on.
+        if (gen !== this.sessionGen) return this.ensureSession();
+        this.sessionStarting = this.starting = undefined;
         throw err;
       },
     );

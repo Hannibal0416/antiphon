@@ -74,3 +74,22 @@ test('holds: programs that all want the same conversation never have it at the s
     String(taken),
   );
 });
+
+test('holds: what was last open long ago is forgotten, and only that', (t) => {
+  const w = windows(t);
+  const [a, b] = [w.window('a'), w.window('b')];
+  for (const s of ['kept', 'left', 'crashed', 'new']) assert.ok((s === 'crashed' ? b : a).take(s));
+  a.free('left');
+  a.free('new');
+  w.crash('b');
+  const folders = () => fs.readdirSync(path.dirname(path.dirname(w.paths()[0])));
+  const isNew = (dir: string) => fs.existsSync(path.join(dir, '1.free'));
+  const old = new Date(Date.now() - 40 * 24 * 60 * 60_000);
+  const dirs = [...new Set(w.paths().map((f) => path.dirname(f)))];
+  const fresh = dirs.filter(isNew)[0];
+  for (const dir of dirs) if (dir !== fresh) fs.utimesSync(dir, old, old);
+  assert.ok(a.take('one more'));
+  assert.equal(folders().length, 3, 'the one that is open, the one of today, and the new one');
+  assert.equal(b.holder('kept'), 'a');
+  assert.ok(fs.existsSync(fresh));
+});

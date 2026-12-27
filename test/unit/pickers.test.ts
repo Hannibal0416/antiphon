@@ -96,12 +96,14 @@ test('saved conversations: a new one, one from the list, or the latest', async (
   assert.equal(await pickSession(c, true), 's0', 'the latest, without asking');
   did.length = 0;
   // Two chats must not write to one conversation.
-  const elsewhere = { has: (id: string) => id === 's0', where: () => undefined, goTo: async (id: string) => id === 's0' };
+  let opened = 0;
+  const elsewhere = { opening: (work: () => Promise<void>) => (opened++, work()), has: (id: string) => id === 's0', where: () => undefined, goTo: async (id: string) => id === 's0' };
   assert.equal(await pickSession(c, true, elsewhere), 's1');
   did.length = 0;
   app.answers = [press('Login')];
   assert.equal(await pickSession(c, false, elsewhere), undefined);
   assert.deepEqual(did, [], 'it goes to the chat that has it');
+  assert.equal(opened, 1, 'the chat knew of the one that it opened');
 });
 
 test('saved conversations: rename, archive and delete come back to the list', async (t) => {

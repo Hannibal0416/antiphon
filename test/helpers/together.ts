@@ -82,18 +82,31 @@ export async function twoPrograms(t: TestContext) {
   return { ...w, window, there, page, here, open, others };
 }
 
-/** The agent takes so long to start and to stop, in seconds. Gives back its programs that are there now. */
-export function slowAgent(dir: string, o: { start?: number; stop?: number }): () => string[] {
+/**
+ * The agent takes so long to start and to stop, in seconds. With `leaves`, a server that it started goes on so long, with its output.
+ * Gives back its programs that are there now. If there is a file `hangs` next to it, it never gets anywhere.
+ */
+export function slowAgent(dir: string, o: { start?: number; stop?: number; leaves?: number }): () => string[] {
   const run = path.join(dir, 'running');
   fs.mkdirSync(run, { recursive: true });
   const agent = `"${process.execPath}" "${path.resolve('test/helpers/fakeAgent.mjs')}" "$@"`;
-  const script = ['#!/bin/sh', `case "$*" in *--version*) exec ${agent};; esac`, `touch "${run}/$$"`, `sleep ${o.start ?? 0}`, agent, `sleep ${o.stop ?? 0}`, `rm "${run}/$$"`];
+  const script = [
+    '#!/bin/sh',
+    `case "$*" in *--version*) exec ${agent};; esac`,
+    `touch "${run}/$$"`,
+    `[ -f "${dir}/hangs" ] && sleep 9`,
+    `sleep ${o.start ?? 0}`,
+    ...(o.leaves ? [`sleep ${o.leaves} &`] : []),
+    agent,
+    `sleep ${o.stop ?? 0}`,
+    `rm "${run}/$$"`,
+  ];
   fs.writeFileSync(path.join(dir, 'copilot'), `${script.join('\n')}\n`, { mode: 0o755 });
   return () => fs.readdirSync(run);
 }
 
 /** A window with a chat in which something was said, and another one. */
-export async function slowTwo(t: TestContext, o: { start?: number; stop?: number }) {
+export async function slowTwo(t: TestContext, o: { start?: number; stop?: number; leaves?: number }) {
   const w = startWindow(t);
   const running = slowAgent(w.dir, o);
   const others: ElsewhereChat[] = [];

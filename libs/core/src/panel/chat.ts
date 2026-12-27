@@ -81,6 +81,8 @@ export interface ChatHost {
 /** So long another window can need to close a chat. After that it is stuck. */
 const CLOSES_MS = 20_000;
 const AGAIN_MS = 200;
+/** The user hears why it takes so long. */
+const SLOW_MS = 2000;
 /** What the user can do on the page while its conversation is still opened. */
 const ANYTIME = new Set<PanelCommand['type']>(['ready', 'focus', 'newTab', 'openHub', 'openSettings', 'copy', 'dismissEditor', 'shareEditor', 'loadAgents', 'loadTeams']);
 
@@ -103,7 +105,9 @@ export class Chat implements Watched {
   /** How the user of another window changed the edit that is asked about. */
   private changedThere: Record<string, unknown> | undefined;
   /** While its conversation is found and opened, here or from another window. */
-  private opening: Promise<void> | undefined;
+  private openings = 0;
+  private isJustOpen = false;
+  private readonly waiting: { cmd: PanelCommand; from?: Watcher }[] = [];
   /** It should have a conversation, from before a restart. Without one, the app must not forget that. */
   private isLost = false;
   private titled = false;
@@ -293,16 +297,17 @@ export class Chat implements Watched {
 
   private pick(latest: boolean): Promise<string | undefined> {
     return pickSession(this.conversation, latest, {
-      has: (id) => this.host.isOpenHere(id, this) || !!this.host.elsewhere(id),
+      has: (id) => this.host.isOpenHere(id, this) || this.conversation.keeper.isUsed(id, this.conversation) || !!this.host.elsewhere(id),
       where: (id) => this.host.elsewhere(id)?.app,
       goTo: async (id, cwd) => {
         if (this.host.goTo(id, this)) return true;
         const there = this.host.elsewhere(id);
         if (!there) return false;
         this.page.show();
-        await this.open(id, () => this.load(this.agent.id as AgentId, id, cwd));
+        await this.open(id, () => this.show(this.agent.id as AgentId, id, cwd));
         return true;
       },
+      opening: (work) => this.holdBack(work),
     });
   }
 
@@ -344,7 +349,7 @@ export class Chat implements Watched {
     this.isLost = true;
     if (title) this.page.setTitle(title);
     // The window from before a reload can still be closing.
-    await this.open(session, () => this.load(agent as AgentId, session, cwd));
+    await this.open(session, () => this.show(agent as AgentId, session, cwd));
     if (title) {
       this.page.setTitle(title);
       this.titled = true;
@@ -366,18 +371,47 @@ export class Chat implements Watched {
         await new Promise((r) => setTimeout(r, AGAIN_MS));
       }
     };
-    const found = find();
-    const opening = found.then(
-      () => {},
-      () => {},
-    );
-    this.opening = opening;
-    void opening.then(() => this.opening === opening && (this.opening = undefined));
-    return found;
+    return this.holdBack(find);
+  }
+
+  /** What the user does while a conversation opens waits for it: it would go to another one, or to none. */
+  private async holdBack<T>(work: () => Promise<T>): Promise<T> {
+    this.openings++;
+    const slow = setTimeout(() => this.page.post({ type: 'info', text: 'This conversation is still open somewhere else. Waiting for that to end…' }), SLOW_MS);
+    try {
+      const done = await work();
+      // Whoever opened it does first what is left to do for that.
+      this.isJustOpen = true;
+      setImmediate(() => {
+        if (this.openings) return;
+        this.isJustOpen = false;
+        for (const { cmd, from } of this.waiting.splice(0)) if (!this.isClosed) this.receive(cmd, from);
+      });
+      return done;
+    } catch (err) {
+      if (this.openings === 1) this.notOpened(this.waiting.splice(0));
+      throw err;
+    } finally {
+      clearTimeout(slow);
+      this.openings--;
+    }
+  }
+
+  /** What was written for a conversation that can't be opened must not begin another one. */
+  private notOpened(waiting: { cmd: PanelCommand; from?: Watcher }[]): void {
+    for (const { cmd, from } of waiting) {
+      if (cmd.type !== 'send') continue;
+      this.page.postTo(from?.view, { type: 'info', text: 'Your message was not sent, because the conversation didn’t open. It is in the box again.' });
+      this.page.postTo(from?.view, { type: 'setInput', text: cmd.text, adds: true });
+    }
   }
 
   /** Opens a conversation from before. */
-  async load(agent: AgentId, session: string, cwd?: string): Promise<void> {
+  load(agent: AgentId, session: string, cwd?: string): Promise<void> {
+    return this.holdBack(() => this.show(agent, session, cwd));
+  }
+
+  private async show(agent: AgentId, session: string, cwd?: string): Promise<void> {
     if (this.agent.id !== agent) this.useAgent(agent, false);
     await this.conversation.attachSession(session, cwd);
     await showHistory(this.conversation);
@@ -398,7 +432,10 @@ export class Chat implements Watched {
 
   fork(): void {
     if (this.onlyThere('That command')) return;
-    this.attempt("Couldn't fork the conversation", fork(this.conversation));
+    this.attempt(
+      "Couldn't fork the conversation",
+      this.holdBack(() => fork(this.conversation)),
+    );
   }
 
   showChanges(): void {
@@ -557,6 +594,7 @@ export class Chat implements Watched {
     if (this.isClosed || !session) return;
     const now = this.now();
     this.end();
+    page.post({ type: 'ask' });
     this.host.changed(this);
     try {
       await this.open(session, () => this.goInto(now));
@@ -672,8 +710,11 @@ export class Chat implements Watched {
 
   /** What the user does on the page, here or at another window. */
   receive(cmd: PanelCommand, from?: Watcher): void {
-    // It would go to another conversation, or to none.
-    if (this.opening && !ANYTIME.has(cmd.type)) return void this.opening.then(() => !this.isClosed && this.receive(cmd, from));
+    if ((this.openings || this.isJustOpen) && !ANYTIME.has(cmd.type)) {
+      // The question is of before, and the next one can have its number.
+      if (cmd.type !== 'answerPermission' && cmd.type !== 'answerQuestion') this.waiting.push({ cmd, from });
+      return;
+    }
     this.asker = from;
     // What the agent does after a message or an answer is for all windows, also what it asks next.
     if (cmd.type === 'send' || cmd.type === 'answerPermission' || cmd.type === 'answerQuestion') this.run(cmd);

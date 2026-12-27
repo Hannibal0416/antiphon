@@ -21,6 +21,8 @@ export interface OtherChats {
   where(session: string): string | undefined;
   /** Shows the chat that has it open. False if none has. */
   goTo(session: string, folder: string): Promise<boolean>;
+  /** What the user writes meanwhile waits until this is done. */
+  opening(work: () => Promise<void>): Promise<void>;
 }
 
 /**
@@ -74,8 +76,12 @@ export async function pickSession(c: Conversation, autoPickLatest: boolean, else
   const cwd = picked.folder || here;
   if (await elsewhere?.goTo(picked.id, cwd)) return undefined;
 
-  await c.attachSession(picked.id, cwd);
-  await showHistory(c);
+  const { id } = picked;
+  const open = async () => {
+    await c.attachSession(id, cwd);
+    await showHistory(c);
+  };
+  await (elsewhere ? elsewhere.opening(open) : open());
   const where = cwd === here ? '' : ` (working in ${tilde(cwd)})`;
   c.emit('info', `Talking in: ${picked.title}${where}`);
   if (c.agent.can.claudePanel && host().app.has.claudePanel)

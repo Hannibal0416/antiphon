@@ -18,6 +18,9 @@ const DAMAGED_MS = 60_000;
  */
 const KEPT = 20;
 
+/** What was last opened so long ago is forgotten, unless a window has it. */
+const FORGET_MS = 30 * 24 * 60 * 60_000;
+
 /**
  * Which window on this Mac has a conversation open, because two agents must never write to the same one. A window that
  * takes it makes the next number, and only one of them can make it. It is free again when its window says so, or is gone.
@@ -42,6 +45,7 @@ export class Holds {
       if (hold?.window === this.window && !this.isFree(dir, top)) return true;
       if (hold && !this.isFree(dir, top) && this.isThere(hold.window, hold.pid)) return false;
     }
+    if (!top) this.forget();
     const n = top + 1;
     if (!createWhole(path.join(dir, `${n}.json`), { n, window: this.window, pid: process.pid } satisfies Hold)) return false;
     // A window that was slow could make a number that was cleared away meanwhile. Only the highest one counts.
@@ -63,6 +67,28 @@ export class Holds {
     const dir = this.folder(session);
     const top = this.top(dir);
     if (top && this.read(dir, top)?.window === this.window) createOnce(path.join(dir, `${top}.free`), 1);
+  }
+
+  /** Now and then, so that they don't become more and more. */
+  private forget(): void {
+    for (const name of this.names(this.dir)) {
+      const dir = path.join(this.dir, name);
+      const isLeft = (at: string) => {
+        const top = this.top(at);
+        const hold = this.read(at, top);
+        return !hold || this.isFree(at, top) || !this.isThere(hold.window, hold.pid);
+      };
+      try {
+        if (Date.now() - fs.statSync(dir).mtimeMs < FORGET_MS || !isLeft(dir)) continue;
+        const old = `${dir}.${process.pid}.old`;
+        fs.renameSync(dir, old);
+        // Nobody can take it any more under this name, but somebody could have done so just before.
+        if (!isLeft(old)) fs.renameSync(old, dir);
+        else fs.rmSync(old, { recursive: true, force: true });
+      } catch {
+        // Another window was faster.
+      }
+    }
   }
 
   private read(dir: string, n: number): Hold | undefined {

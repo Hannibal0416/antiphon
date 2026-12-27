@@ -203,6 +203,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
       this.sessionId = this.opts.resume;
     }
 
+    if (this.ended) throw new Error('Session has ended');
     this.query = sdk.query({ prompt: this.messages(), options });
     void this.pump(this.query);
     try {
@@ -366,6 +367,11 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
     if (this.ended) return;
     this.ended = true;
     this.wake?.();
+    // It never started, so nothing says that it is over.
+    if (!this.query) {
+      this.closedFlag = true;
+      this.emit('closed');
+    }
     try {
       this.query?.close();
     } catch {

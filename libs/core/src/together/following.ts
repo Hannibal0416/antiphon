@@ -7,6 +7,9 @@ import { AnsweringHere } from './asking';
 import type { Line } from './line';
 import { DOOR_VERSION, type AskedEdit, type ChatNow, type FileToAdd, type FromRunner, type FromWatcher } from './messages';
 
+/** So long another window can take to say yes or no. */
+const ANSWERS_MS = 5000;
+
 /** A chat that runs in another window of this Mac. */
 export interface ElsewhereChat {
   window: string;
@@ -88,10 +91,17 @@ export class Following {
         if (this.early) this.early.push(message);
         else this.heard(message);
       });
-      line.onEnd(() => reject(new NotNow('it was just closed', true)));
+      const began = Date.now();
+      line.onEnd(() => reject(new NotNow(Date.now() - began < ANSWERS_MS ? 'it was just closed' : `${target.app} doesn't answer. Close the chat there, or reload its window`, true)));
     });
     // Whoever made this looks at it a moment later.
     this.accepted.catch(() => {});
+    // A program that stands still takes the call, and never says a word.
+    const timer = setTimeout(() => line.end(), ANSWERS_MS);
+    void this.accepted.then(
+      () => clearTimeout(timer),
+      () => clearTimeout(timer),
+    );
     line.send({ type: 'watch', version: DOOR_VERSION, app, chat: target.chat });
   }
 

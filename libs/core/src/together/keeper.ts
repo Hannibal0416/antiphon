@@ -12,6 +12,8 @@ export interface SessionKeeper {
   take(session: string, by: Writer): Promise<void>;
   /** Once every agent of `by` that wrote to it has stopped. */
   free(session: string, by: Writer): void;
+  /** Whether somebody else here works in it, and is not only about to leave. */
+  isUsed(session: string, besides?: Writer): boolean;
 }
 
 /** It can't be opened now. It may be possible in a moment, or from the window that has it. */
@@ -49,7 +51,7 @@ export class Keeper implements SessionKeeper {
       if (other?.isIn(session)) throw new TakenError('it is open in another chat of this window, or a workflow works in it');
       const app = other ? undefined : this.windows.openIn(session);
       if (app) throw new TakenError(`it is open in ${app}`);
-      if (Date.now() > end) throw new TakenError('another window works in it');
+      if (Date.now() > end) throw new TakenError(other ? 'its agent is still stopping in this window. Try again in a moment' : 'another window works in it');
       await new Promise((r) => setTimeout(r, LOOK_MS));
     }
   }
@@ -60,9 +62,9 @@ export class Keeper implements SessionKeeper {
     this.windows.free(session);
   }
 
-  /** Whether somebody here works in it, and is not only about to leave. */
-  isUsed(session: string): boolean {
-    return !!this.writers.get(session)?.isIn(session);
+  isUsed(session: string, besides?: Writer): boolean {
+    const writer = this.writers.get(session);
+    return writer !== besides && !!writer?.isIn(session);
   }
 
   /** From time to time: a window that stood still for minutes counts as closed for the others. */
