@@ -8,8 +8,8 @@ import { newHome, openDesktop, type Desktop } from '../helpers/desktop';
 
 const steps = (...all: object[]) => JSON.stringify(all);
 
-/** The Mac of a test may have no graphics chip, and may be set to less movement. */
-const SEEN = ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--force-prefers-no-reduced-motion'];
+/** The computer of a test may be set to less movement. One with Linux has no graphics chip, so a program draws the 3D there. */
+const SEEN = ['--force-prefers-no-reduced-motion', ...(process.platform === 'linux' ? ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] : [])];
 
 test('the desktop app: projects, chats, a permission, changes, pages, a restart, and an engine that falls over', async (t) => {
   const home = newHome();
