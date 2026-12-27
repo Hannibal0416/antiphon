@@ -7,7 +7,7 @@ import { test, type TestContext } from 'node:test';
 import * as vscode from 'vscode';
 import type { Assistant, AssistantSettings } from '@antiphon/shared/assistants/api';
 import { askAssistant, promptOf, readAnswer } from '@antiphon/core/assistants/ask';
-import { assistantsHandlers } from '../../src/assistants/handlers';
+import { assistantsHandlers } from '../../apps/vscode/src/assistants/handlers';
 import { exportAssistant, readAssistant } from '@antiphon/core/assistants/package';
 import { AssistantStore } from '@antiphon/core/assistants/store';
 import type { HubContext } from '@antiphon/core/hub/context';

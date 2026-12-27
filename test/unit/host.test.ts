@@ -13,7 +13,8 @@ import { claudeEnv, readBackground, readConfig } from '@antiphon/core/config';
 import { host, setHost, shipped, type Host, type SecretQuestion } from '@antiphon/core/host';
 import { workspaceDir } from '@antiphon/core/util';
 import { Duplex } from '@antiphon/core/voice/duplex';
-import { vscodeHost } from '../../src/vscodeHost';
+import { vscodeHost } from '../../apps/vscode/src/vscodeHost';
+import { BUILT } from '../helpers/built';
 
 /** An app that isn't VS Code. */
 function otherApp(t: TestContext, settings: Record<string, Record<string, unknown>> = {}) {
@@ -111,8 +112,8 @@ test('in VS Code, all of it is what VS Code says', async (t) => {
     { title: 't', prompt: 'p', placeHolder: 'x', password: true, ignoreFocusOut: true, validateInput: problem },
     'no',
   ]);
-  for (const file of ['helpers/tools.mjs', 'helpers/sessions.mjs', 'helpers/grok', 'helpers/copilot', 'ready-made/workflows', 'ready-made/assistants', 'dist/extension.js'])
-    assert.ok(fs.existsSync(path.join(h.root, file)), `${file} is there`);
+  // The folder above the one with the built code. For the tests that is the project itself, so that they use its helpers without a build.
+  assert.equal(h.root, process.cwd());
 });
 
 test('the agents are started with the helpers that ship with Antiphon', (t) => {
@@ -153,7 +154,7 @@ test('conversations of another account are read by the helper that ships with An
 
 test('the built extension asks for nothing before activate() has set the host', () => {
   // Loaded as VS Code does it, but with nothing in vscode. Both that and host() throw if a file needs them while it loads.
-  const file = path.resolve('dist/extension.js');
+  const file = path.join(BUILT, 'dist/extension.js');
   const load = (Module as any)._load;
   (Module as any)._load = (name: string, ...rest: unknown[]) => (name === 'vscode' ? {} : load(name, ...rest));
   try {

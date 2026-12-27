@@ -35,7 +35,7 @@ const TYPES = { '.css': 'text/css', '.js': 'text/javascript', '.html': 'text/htm
 const server = http.createServer((req, res) => {
   const { pathname } = new URL(req.url, 'http://x');
   if (pages[pathname]) return res.setHeader('content-type', 'text/html').end(pages[pathname]());
-  const file = path.join(root, pathname);
+  const file = path.join(root, pathname.startsWith('/scripts/') ? '' : 'dist/vscode', pathname);
   if (!/^\/(media|dist|scripts\/gifs)\//.test(pathname) || !fs.existsSync(file)) return res.writeHead(404).end();
   res.setHeader('content-type', TYPES[path.extname(file)] ?? 'text/plain').end(fs.readFileSync(file));
 });

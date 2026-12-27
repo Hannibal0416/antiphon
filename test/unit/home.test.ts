@@ -2,10 +2,12 @@ import { workspace } from 'vscode';
 import { readBackground } from '@antiphon/core/config';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { test } from 'node:test';
 import type { Preferences } from '@antiphon/shared/preferences/api';
 import { graphOf, type HomeData } from '@antiphon/ui/hub/home/graph';
 import { place } from '@antiphon/ui/hub/home/place';
+import { BUILT } from '../helpers/built';
 import { openHub } from '../helpers/hub';
 
 // Every look is tested in the same way and none by its name, so one can be taken out without changing this file.
@@ -290,5 +292,5 @@ test('a preference is saved at once, as the right kind of value', async (t) => {
 });
 
 test('no library for pictures slows the page down', () => {
-  assert.doesNotMatch(fs.readFileSync('dist/hub.js', 'utf8'), /WebGLRenderer/);
+  assert.doesNotMatch(fs.readFileSync(path.join(BUILT, 'dist/hub.js'), 'utf8'), /WebGLRenderer/);
 });

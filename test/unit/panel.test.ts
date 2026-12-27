@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import type { PanelCommand, PanelEvent } from '@antiphon/shared/panel/messages';
-import { VoicePanel } from '../../src/panel/panel';
+import { VoicePanel } from '../../apps/vscode/src/panel/panel';
 import type { SessionMeta, TaskInfo, VoiceState } from '@antiphon/shared/types';
 import { openPanel } from '../helpers/panel';
 

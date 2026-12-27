@@ -9,7 +9,7 @@ import { isHelperTitle } from '@antiphon/core/agents/common/helpers';
 import { withoutStartBlocks } from '@antiphon/core/agents/common/startBlocks';
 import { getText } from '@antiphon/shared/library/frontmatter';
 import { listCopies, makeCopies } from '@antiphon/core/library/copies';
-import { copyCache, copyStorage, moveProjectFiles } from '../../src/oldName';
+import { copyCache, copyStorage, moveProjectFiles } from '../../apps/vscode/src/oldName';
 import { listWorkflows, saveWorkflow } from '@antiphon/core/workflows/store';
 import { TEMPLATES } from '../helpers/templates';
 

@@ -12,9 +12,11 @@ import * as path from 'node:path';
 import * as esbuild from 'esbuild';
 
 const root = path.resolve(import.meta.dirname, '..');
+/** The extension as it is in the package. "npm run build" makes it. */
+const app = path.join(root, 'dist/vscode');
 const kind = process.argv[2] ?? 'unit';
 const only = process.argv[3] ?? '';
-// One level below the project, like dist/, so that ../helpers is found.
+// One level below the project, like dist/ in the package, so that ../helpers is found.
 const out = path.join(root, 'out');
 fs.mkdirSync(out, { recursive: true });
 
@@ -81,7 +83,7 @@ async function restart() {
       vscodeApp(),
       [
         workspace,
-        `--extensionDevelopmentPath=${root}`,
+        `--extensionDevelopmentPath=${app}`,
         `--extensionDevelopmentPath=${driver}`,
         `--user-data-dir=${profile}/data`,
         `--extensions-dir=${profile}/extensions`,
@@ -138,7 +140,7 @@ async function inVSCode(tests) {
     code,
     [
       workspace,
-      `--extensionDevelopmentPath=${root}`,
+      `--extensionDevelopmentPath=${app}`,
       `--extensionTestsPath=${tests}`,
       `--user-data-dir=${profile}/data`,
       `--extensions-dir=${profile}/extensions`,

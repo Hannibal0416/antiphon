@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { isProjectName, isSameFolder, makeProject, projectsFolder } from '@antiphon/core/projects';
-import { preferencesHandlers } from '../../src/preferences/handlers';
+import { preferencesHandlers } from '../../apps/vscode/src/preferences/handlers';
 import * as vscode from 'vscode';
 
 const tmp = (t: TestContext) => {

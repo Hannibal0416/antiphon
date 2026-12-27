@@ -10,7 +10,7 @@ import { GitHubSource } from '@antiphon/core/inbox/github';
 import { checkSettings } from '@antiphon/core/inbox/settings';
 import { Claims } from '@antiphon/core/live/claims';
 import { Inbox } from '@antiphon/core/inbox/inbox';
-import { watchText } from '../../src/inbox/watch';
+import { watchText } from '../../apps/vscode/src/inbox/watch';
 import { InboxStore } from '@antiphon/core/inbox/store';
 import { decisionOf, requestOf, triageQuestion, type Ask } from '@antiphon/core/inbox/triage';
 import type { Message } from '@antiphon/shared/messengers/api';

@@ -1,0 +1,45 @@
+{
+  "name": "@antiphon/repo",
+  "private": true,
+  "license": "MIT",
+  "workspaces": [
+    "apps/*",
+    "libs/*"
+  ],
+  "scripts": {
+    "build": "node apps/vscode/esbuild.mjs",
+    "watch": "node apps/vscode/esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p libs/shared && tsc --noEmit -p libs/core && tsc --noEmit -p libs/ui && tsc --noEmit -p apps/vscode",
+    "lint": "oxlint",
+    "format": "prettier --write .",
+    "prepare": "git config core.hooksPath .githooks || exit 0",
+    "test": "npm run build && node test/run.mjs",
+    "test:report": "node scripts/testReport.mjs",
+    "test:vscode": "npm run build && node test/run.mjs vscode",
+    "test:live": "node test/run.mjs live",
+    "package": "node apps/vscode/esbuild.mjs --public && cd dist/vscode && vsce package --target darwin-arm64 --no-dependencies --out ../.."
+  },
+  "devDependencies": {
+    "@antiphon/core": "*",
+    "@antiphon/shared": "*",
+    "@antiphon/ui": "*",
+    "@anthropic-ai/claude-agent-sdk": "0.3.355",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "@types/vscode": "^1.90.0",
+    "@typescript/native": "npm:typescript@^7.1.2",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "highlight.js": "^11.13.0",
+    "jsdom": "^31.3.0",
+    "markdown-it": "^15.2.0",
+    "nx": "24.2.1",
+    "oxlint": "^1.99.0",
+    "oxlint-tsgolint": "^7.1.2000",
+    "prettier": "3.10.3",
+    "three": "0.187.0",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  }
+}
