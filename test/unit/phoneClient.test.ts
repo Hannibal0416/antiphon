@@ -1,67 +1,9 @@
 import assert from 'node:assert/strict';
-import * as http from 'node:http';
-import { test, type TestContext } from 'node:test';
-import type { FromPhone, ToPhone } from '@antiphon/shared/phone/messages';
-import { addMe, Mac } from '../../apps/phone/src/mac';
-import { door, LOGIN, NAME } from '../helpers/phone';
+import { test } from 'node:test';
+import type { FromPhone } from '@antiphon/shared/phone/messages';
+import { phone } from '../helpers/phonePage';
 import { textOf } from '../helpers/together';
 import { steps, until } from '../helpers/window';
-
-// The phone's own code with the real door. Only the browser and Tailscale are pretended.
-
-async function phone(t: TestContext) {
-  const w = await door(t);
-  const { port } = await w.turnOn();
-  const net = { isOff: false, /** This often, the answer to a message is lost on its way. */ loses: 0, posts: [] as string[], open: new Set<http.ClientRequest>() };
-  const pretend: Record<string, unknown> = {
-    document: { hidden: false, addEventListener: () => {} },
-    window: { addEventListener: () => {}, setInterval: () => 0 },
-    fetch: (path: string, o: RequestInit = {}) =>
-      new Promise<Response>((resolve, reject) => {
-        const lost = () => reject(new TypeError('Load failed'));
-        if (net.isOff) return lost();
-        if (path === '/api/do') net.posts.push(o.body as string);
-        const headers = { Host: `${NAME}:${port}`, Origin: `https://${NAME}:${port}`, 'Tailscale-User-Login': LOGIN, 'Sec-Fetch-Site': 'same-origin', ...(o.headers as Record<string, string>) };
-        const req = http.request({ host: '127.0.0.1', port, path, method: o.method ?? 'GET', headers, agent: false }, (res) => {
-          if (path === '/api/do' && net.loses-- > 0) return (res.destroy(), lost());
-          const body = new ReadableStream<Uint8Array>({
-            start: (c) => {
-              res.on('data', (d: Buffer) => c.enqueue(new Uint8Array(d)));
-              res.on('end', () => c.close());
-              res.on('error', (err) => c.error(err));
-            },
-          });
-          resolve(new Response(body, { status: res.statusCode! }));
-        });
-        net.open.add(req);
-        req.on('close', () => net.open.delete(req));
-        o.signal?.addEventListener('abort', () => req.destroy());
-        req.on('error', lost);
-        req.end(o.body as string | undefined);
-      }),
-  };
-  const was = Object.keys(pretend).map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
-  for (const [name, value] of Object.entries(pretend)) Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
-  const me = await addMe((await w.add()).code, 'iPhone');
-  const got: ToPhone[] = [];
-  const there: boolean[] = [];
-  const mac = new Mac(me, { heard: (m) => void got.push(m), connected: (is) => void there.push(is) });
-  t.after(() => {
-    net.isOff = true;
-    for (const req of net.open) req.destroy();
-    for (const [name, before] of was)
-      if (before) Object.defineProperty(globalThis, name, before);
-      else delete (globalThis as Record<string, unknown>)[name];
-  });
-  const events = () => got.flatMap((m) => (m.type === 'event' ? [m.event] : []));
-  const chatNow = () => got.flatMap((m) => (m.type === 'list' ? [m.projects.flatMap((p) => p.chats)] : [])).at(-1)?.[0];
-  /** A tunnel. */
-  const cut = () => {
-    net.isOff = true;
-    for (const req of net.open) req.destroy();
-  };
-  return { ...w, net, mac, me, got, there, events, chatNow, cut };
-}
 
 test('phone: its page adds itself with a key that can’t be taken out, opens a chat and writes in it', async (t) => {
   const p = await phone(t);

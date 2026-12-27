@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import * as net from 'node:net';
 import { test } from 'node:test';
 import { door } from '../helpers/phone';
 import { until } from '../helpers/window';
@@ -20,39 +21,40 @@ test('phone: turned off in one window and on again at once, it keeps its port, w
   assert.equal((await w.turnOn()).port, port);
 });
 
-test('phone: another window takes over the door, and the last one takes the entry in Tailscale away', async (t) => {
+test('phone: a window that closes takes its entry in Tailscale away before it lets go of the port, and the next one makes its own', async (t) => {
   const w = await door(t);
   const p = await w.phone();
   const two = w.start('two', 'Other App');
+  const three = w.start('three', 'Third App');
+  // Whoever gets the port while Tailscale leads there could show the phone a page of its own.
+  let isLate = false;
+  const watching = setInterval(() => {
+    const thief = net.createServer().on('error', () => {});
+    thief.listen(p.port, '127.0.0.1', () => {
+      if (w.tailscale.read().serve.TCP?.[p.port]) isLate = true;
+      thief.close();
+    });
+  }, 7);
+  t.after(() => clearInterval(watching));
   await w.window.leave();
   w.window.dispose();
-  assert.ok(w.tailscale.read().serve.TCP[p.port], 'there is still a window');
-  const there = () =>
-    p.ask('GET', '/').then(
-      (a) => a.status === 200,
+  assert.ok(!w.tailscale.read().serve.TCP[p.port], 'the entry is gone');
+  await until(() => w.tailscale.read().serve.TCP[p.port], 'the next one has it');
+  clearInterval(watching);
+  assert.equal(isLate, false);
+  p.got.length = 0;
+  for (const end = Date.now() + 5000; ; await new Promise((r) => setTimeout(r, 50))) {
+    const isThere = await p.connect().then(
+      () => true,
       () => false,
     );
-  for (const end = Date.now() + 12_000; !(await there()); await new Promise((r) => setTimeout(r, 100))) assert.ok(Date.now() < end, 'nobody took over');
-  p.got.length = 0;
-  await p.connect();
+    if (isThere) break;
+    assert.ok(Date.now() < end, 'nobody took over');
+  }
   await until(() => p.of('hello').length, 'the beginning');
-  await two.leave();
+  // Both at the same moment, as when VS Code quits.
+  await Promise.all([two.leave(), three.leave()]);
   two.dispose();
-  await until(() => !w.tailscale.read().serve.TCP[p.port], 'the entry is gone');
-  // The next window makes it again, because the user turned it on.
-  const three = w.start('three', 'Third App');
-  await until(() => w.tailscale.read().serve.TCP[p.port], 'the entry is back');
-  await three.leave();
   three.dispose();
-});
-
-test('phone: if Tailscale can’t be told that it is off, the user hears so, and it is tried again', async (t) => {
-  const w = await door(t);
-  const { port } = await w.turnOn();
-  w.tailscale.change((s) => (s.asks = 'https://login.tailscale.com/x'));
-  assert.match((await w.hub.ask('phone.turn', { on: false })).problem, /its entry for Antiphon is still there/);
-  w.tailscale.change((s) => delete s.asks);
-  const now = await w.hub.ask('phone.turn', { on: false });
-  assert.deepEqual([now.on, now.problem], [false, undefined]);
-  assert.ok(!w.tailscale.read().serve.TCP[port]);
+  assert.ok(!w.tailscale.read().serve.TCP[p.port], 'nothing is left');
 });

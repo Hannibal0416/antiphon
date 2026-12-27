@@ -6,7 +6,7 @@ import type { PhoneDevice } from '@antiphon/shared/phone/api';
 import type { FromPhone } from '@antiphon/shared/phone/messages';
 import { errMessage } from '../util';
 import { keyFrom, type Devices, type PublicKey } from './devices';
-import { PhoneLine, Unknown, type PhoneDesk } from './line';
+import { NotOpen, PhoneLine, Unknown, type PhoneDesk } from './line';
 
 /** A message with a long text. */
 const LONGEST = 1_000_000;
@@ -72,7 +72,7 @@ class Refused extends Error {
     readonly status: number,
     message: string,
     /** For the page. */
-    readonly why?: 'session' | 'removed',
+    readonly why?: 'session' | 'removed' | 'chat',
   ) {
     super(message);
   }
@@ -82,8 +82,9 @@ class Refused extends Error {
  * The door for phones: a small web server that only this Mac itself can reach. Tailscale passes on what comes from the
  * user's other devices, and says who it is. Each request has to be for the name of this Mac, from the user's own Tailscale
  * account, and, apart from the page itself, signed with the key of a phone that the user added here. The key itself never
- * leaves the phone. Whoever else gets a request, such as a program that takes this port while no window has it, can do
- * nothing with it: what is signed is for one door only, and counts once.
+ * leaves the phone, and what is signed is for this door and this address only, and counts once. So a request is of no use to
+ * whoever else gets it. A program that shows the phone a page of its own at our address could still have it sign: that is why
+ * `Phone` takes care that Tailscale leads here only while Antiphon has the port.
  */
 export class PhoneDoor {
   private readonly server: http.Server;
@@ -124,7 +125,9 @@ export class PhoneDoor {
 
   /** At once after the user changed something on this window. */
   look(): void {
+    const isOpen = !!this.o.where();
     for (const [id, line] of this.lines) {
+      if (!isOpen) line.end();
       line.look(this.o.devices.get(line.device.id) ?? null);
       if (line.leftAt !== undefined && Date.now() - line.leftAt > KEEPS_MS) line.end();
       if (line.isOver) this.lines.delete(id);
@@ -173,7 +176,7 @@ export class PhoneDoor {
     json(res, 200, { session, challenge });
   }
 
-  /** `Antiphon: session.number.signature`. Signed is the challenge, the number, and all that is asked for. */
+  /** `Antiphon: session.number.signature`. Signed is where it goes, the challenge, the number, and all that is asked for. */
   private whoSigned(req: http.IncomingMessage, body: string): PhoneDevice {
     const [id, count, signature, ...more] = String(req.headers.antiphon ?? '').split('.');
     const session = this.sessions.get(id);
@@ -182,7 +185,7 @@ export class PhoneDoor {
     const device = this.o.devices.get(session.device);
     const key = this.o.devices.keyOf(session.device);
     if (!device || !key) throw new Refused(401, 'This phone is not on the list of your Mac', 'removed');
-    const text = [session.challenge, count, req.method, req.url, createHash('sha256').update(body).digest('base64url')].join('\n');
+    const text = [this.o.where()?.host, session.challenge, count, req.method, req.url, createHash('sha256').update(body).digest('base64url')].join('\n');
     const isRight = verify('sha256', Buffer.from(text), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(signature, 'base64url'));
     if (!isRight || session.seen.has(n) || n <= session.last - NUMBERS) throw new Refused(401, 'Sign in first', 'session');
     session.seen.add(n);
@@ -196,7 +199,9 @@ export class PhoneDoor {
   /** Not from the open internet, nor from another person in the same Tailscale network, nor from a page that made its name lead here. */
   private checkWhere(req: http.IncomingMessage): void {
     const where = this.o.where();
-    if (!where || req.headers.host?.toLowerCase() !== where.host) throw new Refused(421, 'This is not the address of this Mac');
+    // Just opening, or just closing. The phone tries again.
+    if (!where) throw new Refused(503, 'Antiphon is not there now');
+    if (req.headers.host?.toLowerCase() !== where.host) throw new Refused(421, 'This is not the address of this Mac');
     if (req.headers['tailscale-funnel-request'] !== undefined) throw new Refused(403, 'Antiphon doesn’t answer the open internet');
     const login = req.headers['tailscale-user-login'];
     if (!login) throw new Refused(403, 'Tailscale doesn’t say who this is');
@@ -295,6 +300,7 @@ export class PhoneDoor {
       json(res, 200, { value: (await answer) ?? null });
     } catch (err) {
       // Nobody knows whether it arrived. The page asks again with the same key.
+      if (err instanceof NotOpen) throw new Refused(409, errMessage(err), 'chat');
       throw new Refused(err instanceof Unknown ? 504 : 422, errMessage(err));
     }
   }

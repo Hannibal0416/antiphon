@@ -24,7 +24,7 @@ export class Door {
       /** Lets the other window in, or says why not. */
       letIn(line: Line<FromRunner, FromWatcher>, chat: string, app: string, isPhone: boolean): Refusal | undefined;
       /** Does what a phone wants. Fails in words for the user. */
-      wish(wish: PhoneWish): Promise<string>;
+      wish(wish: PhoneWish, key: string): Promise<string>;
       problem(text: string): void;
     },
   ) {
@@ -49,7 +49,7 @@ export class Door {
       if (!isFirst) return;
       isFirst = false;
       const isOther = (message.type !== 'watch' && message.type !== 'wish') || message.version !== DOOR_VERSION;
-      if (!isOther && message.type === 'wish') return void this.fulfil(line, message.wish);
+      if (!isOther && message.type === 'wish') return void this.fulfil(line, message.wish, String(message.key));
       const refusal =
         isOther || message.type !== 'watch'
           ? { why: 'it has another version of Antiphon. Restart both apps after an update' }
@@ -60,9 +60,9 @@ export class Door {
     });
   }
 
-  private async fulfil(line: Line<FromRunner, FromWatcher>, wish: PhoneWish): Promise<void> {
+  private async fulfil(line: Line<FromRunner, FromWatcher>, wish: PhoneWish, key: string): Promise<void> {
     try {
-      line.send({ type: 'wish', value: await this.o.wish(wish) });
+      line.send({ type: 'wish', value: await this.o.wish(wish, key) });
     } catch (err) {
       line.send({ type: 'wish', error: errMessage(err) });
     }

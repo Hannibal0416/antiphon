@@ -47,6 +47,9 @@ interface Shown {
 /** The window didn't say whether it took a message. */
 export class Unknown extends Error {}
 
+/** The page has a new line, on which this chat isn't open yet. */
+export class NotOpen extends Error {}
+
 const keyOf = ({ window, chat }: ChatRef) => `${window} ${chat}`;
 
 /** One page of a phone. It has a number for each thing it is told, so that it can go on where it was after the connection broke. */
@@ -141,7 +144,7 @@ export class PhoneLine {
         if (command.type === 'answerPermission' && command.answer === 'yes' && !device.mayAllow) throw new Error('This phone may not allow commands. You can switch that on for it on your Mac');
         const ref = refOf(what.chat);
         const shown = this.chats.get(keyOf(ref));
-        if (!shown) throw new Error('Open the chat again');
+        if (!shown) throw new NotOpen('Open the chat again');
         await shown.ready;
         const n = ++shown.last;
         return new Promise<void>((resolve, reject) => {
@@ -153,14 +156,14 @@ export class PhoneLine {
       }
       case 'newChat': {
         const window = String(what.window);
-        return { window, chat: await this.wish(window, { do: 'new' }) } satisfies ChatRef;
+        return { window, chat: await this.wish(window, { do: 'new' }, key) } satisfies ChatRef;
       }
       case 'newProject': {
         const window = await this.desk.openProject(String(what.name));
-        return { window, chat: await this.wish(window, { do: 'new' }) } satisfies ChatRef;
+        return { window, chat: await this.wish(window, { do: 'new' }, key) } satisfies ChatRef;
       }
       case 'resume':
-        return this.wish(String(what.window), { do: 'resume', run: String(what.run) });
+        return this.wish(String(what.window), { do: 'resume', run: String(what.run) }, key);
       default:
         throw new Error('That is not possible from a phone');
     }
@@ -248,17 +251,17 @@ export class PhoneLine {
     return { window, chat };
   }
 
-  private async wish(window: string, wish: PhoneWish): Promise<string> {
+  private async wish(window: string, wish: PhoneWish, key: string): Promise<string> {
     const line = await knock(this.doorOf(window));
     return new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(() => (line.end(), reject(new Error('The window on your Mac doesn’t answer'))), WISH_MS);
+      const timer = setTimeout(() => (line.end(), reject(new Unknown('The window on your Mac doesn’t answer'))), WISH_MS);
       line.onMessage((m) => {
         const error = m.type === 'wish' ? m.error : m.type === 'no' ? m.why : undefined;
         if (error !== undefined) reject(new Error(error));
         else if (m.type === 'wish') resolve(m.value ?? '');
       });
       line.onEnd(() => (clearTimeout(timer), reject(new Error('The window on your Mac was just closed'))));
-      line.send({ type: 'wish', version: DOOR_VERSION, wish });
+      line.send({ type: 'wish', version: DOOR_VERSION, wish, key });
     });
   }
 }

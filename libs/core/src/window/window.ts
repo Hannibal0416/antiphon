@@ -1059,6 +1059,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     const notifier = closing;
     closing = undefined;
     here?.leave();
+    const gone = phone.leave();
     await shutDown(notifier && (() => notifier.notify()), () => {
       try {
         all.dispose();
@@ -1067,6 +1068,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
       }
     });
     background?.dispose();
+    await gone;
     // Another window can go on with a conversation once its agent has stopped here.
     await keeper.allFree(STOP_MS);
   };

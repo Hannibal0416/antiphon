@@ -5,13 +5,15 @@ import { hashOf, makeKeys, publicHalf, signed, type Me } from './key';
 const SILENT_MS = 40_000;
 /** So long a message is tried again, when the phone is in a tunnel or the Mac just hands over to another window. */
 const TRIES_MS = 60_000;
-/** A project has to open first, in a window that starts Antiphon. */
-const PROJECT_MS = 3 * 60_000;
+/** Something is started, or a project has to open first, in a window that starts Antiphon. */
+const START_TRIES_MS = 3 * 60_000;
 const PAUSE_MS = 1000;
 /** iOS stops everything of a page in the background, and doesn't say that its connection is gone. */
 const AWAY_MS = 3000;
-/** Whoever answers at all does so soon, apart from opening something. */
-const ANSWERS_MS = 100_000;
+/** The Mac answers in half of this. What takes longer was lost on the way, and is sent again. */
+const ANSWERS_MS = 20_000;
+/** Starting a chat, a project or a run can take a while. */
+const STARTS_MS = 100_000;
 
 const NOBODY = 'Your Mac doesn’t answer. Is it awake, with VS Code or Antiphon open, and is Tailscale on here?';
 
@@ -46,9 +48,16 @@ const json = (body: unknown) => ({ method: 'POST', headers: { 'Content-Type': 'a
 /** Adds this phone with the code of the Mac. */
 export async function addMe(code: string, name: string): Promise<Me> {
   const keys = await makeKeys();
-  const { status, id, error } = await answerOf(await ask('/api/pair', json({ code, name, key: await publicHalf(keys) })));
-  if (status !== 200) throw new Error(error ?? NOBODY);
-  return { id: id as string, keys };
+  const wanted = json({ code, name, key: await publicHalf(keys) });
+  // The code counts once, but the same key may ask again, if the answer was lost.
+  for (let tries = 1; ; tries++) {
+    const answer = await ask('/api/pair', wanted)
+      .then(answerOf)
+      .catch(() => undefined);
+    if (answer?.status === 200) return { id: answer.id as string, keys };
+    if ((answer && answer.status < 500) || tries >= 5) throw new Error(answer?.error ?? NOBODY);
+    await sleep(PAUSE_MS);
+  }
 }
 
 /** Signs what it asks for, so that the Mac knows that it is this phone, and nobody else can use it. */
@@ -67,7 +76,7 @@ export class SignedIn {
   }
 
   /** The door can be a new one, which doesn't know what was signed for the one before. */
-  async ask(path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
+  async ask(path: string, body?: unknown, signal = AbortSignal.timeout(ANSWERS_MS)): Promise<Response> {
     for (let isAgain = false; ; isAgain = true) {
       const began = (this.session ??= this.begin());
       let it: { session: string; challenge: string };
@@ -79,9 +88,9 @@ export class SignedIn {
       }
       const n = ++this.n;
       const options = body === undefined ? { method: 'GET' } : json(body);
-      const text = [it.challenge, n, options.method, path, await hashOf('body' in options ? options.body : '')].join('\n');
+      const text = [location.host, it.challenge, n, options.method, path, await hashOf('body' in options ? options.body : '')].join('\n');
       const headers = { ...('headers' in options && options.headers), Antiphon: `${it.session}.${n}.${await signed(this.me, text)}` };
-      const res = await ask(path, { ...options, headers, ...(signal && { signal }) });
+      const res = await ask(path, { ...options, headers, signal });
       if (res.status !== 401) return res;
       const { why, error } = await answerOf(res);
       if (why === 'removed') throw new NotAdded(error);
@@ -112,6 +121,7 @@ export class Mac {
   private readonly watching: number;
   /** The chats that are open, which a new line has to open again. */
   private readonly open = new Map<string, ChatRef>();
+  private readonly opening = new Map<string, Promise<unknown>>();
   private waiting: (() => void)[] = [];
 
   constructor(
@@ -170,12 +180,25 @@ export class Mac {
     if (message.type === 'hello') {
       if (message.version !== PHONE_VERSION) return location.reload();
       this.line = message.line;
-      for (const chat of this.open.values()) void this.do({ type: 'open', chat }).catch(() => {});
+      this.opening.clear();
+      for (const chat of this.open.values()) void this.openAgain(chat);
       for (const go of this.waiting.splice(0)) go();
     }
     if (message.type === 'closed') this.open.delete(keyOf(message.chat));
     if (message.type === 'removed') return this.end();
     this.on.heard(message);
+  }
+
+  /** On a new line. What is done in the chat waits for this. */
+  private openAgain(chat: ChatRef): Promise<unknown> {
+    const key = keyOf(chat);
+    let opening = this.opening.get(key);
+    if (!opening) {
+      opening = this.do({ type: 'open', chat }).catch(() => {});
+      this.opening.set(key, opening);
+      void opening.then(() => this.opening.get(key) === opening && this.opening.delete(key));
+    }
+    return opening;
   }
 
   private end(): void {
@@ -200,20 +223,28 @@ export class Mac {
     const key = newId();
     /** The Mac may have it, but nobody said so. */
     let isUnknown = false;
-    for (const end = Date.now() + (what.type === 'newProject' ? PROJECT_MS : TRIES_MS); ;) {
+    const starts = what.type === 'newChat' || what.type === 'newProject' || what.type === 'resume';
+    const chat = what.type === 'do' ? what.chat : undefined;
+    for (const end = Date.now() + (starts ? START_TRIES_MS : TRIES_MS); ;) {
       let answer: Answer | undefined;
+      if (chat) await this.opening.get(keyOf(chat));
       try {
-        answer = await answerOf(await this.door.ask('/api/do', { page: this.page, key, what }));
+        answer = await answerOf(await this.door.ask('/api/do', { page: this.page, key, what }, AbortSignal.timeout(starts ? STARTS_MS : ANSWERS_MS)));
       } catch (err) {
         if (err instanceof NotAdded) throw err;
       }
       if (answer?.status === 200) return answer.value;
       // The line is a new one, which comes with "hello".
       const isLost = answer?.status === 409;
-      if (answer && !isLost && answer.status < 500) throw new Error(answer.error ?? 'That didn’t work');
-      isUnknown ||= !isLost;
-      if (Date.now() > end || this.isOver) throw new Error(isUnknown ? `${NOBODY} That may have arrived all the same, so look before you do it again.` : NOBODY);
-      if (isLost) await Promise.race([new Promise<void>((r) => this.waiting.push(r)), sleep(2 * PAUSE_MS)]);
+      /** Nor does it know the chat on that line yet. */
+      const isShut = answer?.why === 'chat' && !!chat && this.open.has(keyOf(chat));
+      const maybe = isUnknown ? ' That may have arrived all the same, so look before you do it again.' : '';
+      if (answer && answer.status < 500 && !(isLost && (isShut || answer.why !== 'chat'))) throw new Error((answer.error ?? 'That didn’t work') + maybe);
+      // 503: nobody was there to take it.
+      isUnknown ||= !isLost && answer?.status !== 503;
+      if (Date.now() > end || this.isOver) throw new Error(NOBODY + maybe);
+      if (isShut) await Promise.all([this.openAgain(chat!), sleep(PAUSE_MS / 10)]);
+      else if (isLost) await Promise.race([new Promise<void>((r) => this.waiting.push(r)), sleep(2 * PAUSE_MS)]);
       else await sleep(PAUSE_MS);
     }
   }

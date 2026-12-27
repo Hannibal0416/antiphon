@@ -31,6 +31,8 @@ interface Code {
   hash: string;
   until: number;
   wrong: number;
+  /** The device that it added. It counts no more, but this one can have missed the answer. */
+  used?: string;
 }
 
 const hashOf = (text: string) => createHash('sha256').update(text).digest('base64url');
@@ -97,7 +99,7 @@ export class Devices {
   /** Whether a code still counts. It ends early when somebody tries wrong ones. */
   get hasCode(): boolean {
     const kept = readJson<Code | null>(this.codeFile);
-    return !!kept && this.now() <= kept.until;
+    return !!kept && !kept.used && this.now() <= kept.until;
   }
 
   dropCode(): void {
@@ -109,15 +111,20 @@ export class Devices {
     return withLock(this.file, () => {
       const kept = readJson<Code | null>(this.codeFile);
       if (!kept || this.now() > kept.until) return undefined;
+      if (kept.used) {
+        const it = isSame(kept.hash, hashOf(clean(code))) ? this.read().find((d) => d.id === kept.used && d.key.x === key.x && d.key.y === key.y) : undefined;
+        return it && this.get(it.id);
+      }
       if (!isSame(kept.hash, hashOf(clean(code)))) {
         const wrong = kept.wrong + 1;
         writeJson(this.codeFile, wrong < TRIES ? { ...kept, wrong } : null);
         return undefined;
       }
       // First, so that it can't count twice, also if the rest fails.
-      writeJson(this.codeFile, null);
+      const id = randomUUID().slice(0, 8);
+      writeJson(this.codeFile, { ...kept, used: id });
       const now = this.now();
-      const device: PhoneDevice = { id: randomUUID().slice(0, 8), name: this.nameFor(name), added: now, seen: now, mayAllow: false };
+      const device: PhoneDevice = { id, name: this.nameFor(name), added: now, seen: now, mayAllow: false };
       this.write([...this.read(), { ...device, key: { x: key.x, y: key.y } }]);
       return device;
     });

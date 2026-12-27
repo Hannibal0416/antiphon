@@ -16,19 +16,22 @@ export function fakeTailscale(dir: string) {
   const bin = path.join(dir, 'bin');
   const file = path.join(dir, 'tailscale.json');
   fs.mkdirSync(bin, { recursive: true });
-  const read = () => JSON.parse(fs.readFileSync(file, 'utf8')) as { status: any; serve: any; asks?: string; ran: string[] };
+  const read = () => JSON.parse(fs.readFileSync(file, 'utf8')) as { status: any; serve: any; asks?: string; slow?: number; ran: string[] };
+  /** The program and the test read it at any time, so it is never there in part. */
+  const write = (s: object) => (fs.writeFileSync(`${file}.new`, JSON.stringify(s)), fs.renameSync(`${file}.new`, file));
   const change = (how: (s: ReturnType<typeof read>) => void) => {
     const s = read();
     how(s);
-    fs.writeFileSync(file, JSON.stringify(s));
+    write(s);
   };
   const status = { BackendState: 'Running', Self: { DNSName: `${NAME}.`, UserID: 7 }, User: { 7: { LoginName: LOGIN } } };
-  fs.writeFileSync(file, JSON.stringify({ status, serve: {}, ran: [] }));
+  write({ status, serve: {}, ran: [] });
   const script = `#!${process.execPath}
 const fs = require('fs');
 const [file, args] = [${JSON.stringify(file)}, process.argv.slice(2)];
 const s = JSON.parse(fs.readFileSync(file, 'utf8'));
 const line = args.join(' ');
+if (s.slow) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, s.slow);
 if (line === 'status --json') console.log(JSON.stringify(s.status));
 else if (line === 'serve status --json') console.log(JSON.stringify(s.serve));
 else {
@@ -38,7 +41,8 @@ else {
   if (s.asks) { console.log('Serve is not enabled on your tailnet.\\nTo enable, visit:\\n\\n         ' + s.asks + '\\n'); setTimeout(() => {}, 20000); return; }
   if (args.at(-1) === 'off') { delete s.serve.TCP?.[port]; delete s.serve.Web?.[at]; }
   else { (s.serve.TCP ??= {})[port] = { HTTPS: true }; (s.serve.Web ??= {})[at] = { Handlers: { '/': { Proxy: args.at(-1) } } }; }
-  fs.writeFileSync(file, JSON.stringify(s));
+  fs.writeFileSync(file + '.' + process.pid, JSON.stringify(s));
+  fs.renameSync(file + '.' + process.pid, file);
 }
 `;
   fs.writeFileSync(path.join(bin, 'tailscale'), script, { mode: 0o755 });
@@ -68,9 +72,13 @@ export class PretendPhone {
 
   constructor(readonly port: number) {}
 
+  get where(): string {
+    return `${NAME}:${this.port}`;
+  }
+
   private headers(more: Record<string, string | undefined>): http.OutgoingHttpHeaders {
     const all = {
-      Host: `${NAME}:${this.port}`,
+      Host: this.where,
       'Tailscale-User-Login': LOGIN,
       Origin: `https://${NAME}:${this.port}`,
       'Sec-Fetch-Site': 'same-origin',
@@ -81,7 +89,7 @@ export class PretendPhone {
 
   /** As its page signs a request. */
   signature(method: string, url: string, body = '', n = ++this.n, { session, challenge } = this.session!): string {
-    const text = [challenge, n, method, url, createHash('sha256').update(body).digest('base64url')].join('\n');
+    const text = [this.where, challenge, n, method, url, createHash('sha256').update(body).digest('base64url')].join('\n');
     return `${session}.${n}.${sign('sha256', Buffer.from(text), { key: this.keys.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`;
   }
 
@@ -186,7 +194,7 @@ export class PretendPhone {
 
 /** A window with the door for phones, which is still closed. */
 export async function door(t: TestContext) {
-  const first = 20_000 + (process.pid % 4000) * 10;
+  const first = 20_000 + (process.pid % 2800) * 10;
   process.env.ANTIPHON_PHONE_PORT = String(first);
   const w = startWindow(t);
   Object.assign(w.app.host, { root: path.resolve('dist/vscode') });

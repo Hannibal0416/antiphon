@@ -25,7 +25,7 @@ export async function publicHalf({ publicKey }: CryptoKeyPair): Promise<{ x: str
 export const signed = async ({ keys }: Me, text: string): Promise<string> => base64url(await crypto.subtle.sign(SIGN, keys.privateKey, bytes(text)));
 export const hashOf = async (text: string): Promise<string> => base64url(await crypto.subtle.digest('SHA-256', bytes(text)));
 
-/** Kept for this very address, port and all. A page of another program on the same Mac can't get at it. */
+/** Kept for this very address, port and all. */
 async function kept<T>(mode: IDBTransactionMode, what: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const done = <R>(request: IDBRequest<R>) => new Promise<R>((resolve, reject) => ((request.onsuccess = () => resolve(request.result)), (request.onerror = () => reject(request.error))));
   const open = indexedDB.open('antiphon', 1);

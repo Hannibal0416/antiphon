@@ -63,7 +63,7 @@ export type FromWatcher =
   /** `phone`: it is for the user's phone, which may do less. `app` is its name then. */
   | { type: 'watch'; version: number; app: string; chat: string; phone?: true }
   /** Also a first message, in place of that one. */
-  | { type: 'wish'; version: number; wish: PhoneWish }
+  | { type: 'wish'; version: number; wish: PhoneWish; key: string }
   /**
    * `input`: how the user changed an edit before allowing it. `key`: a phone can lose the answer and send it again, so what
    * has this key is done once. `mayAllow`: that phone may allow commands.

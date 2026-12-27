@@ -496,7 +496,7 @@ The code counts once, and only for ten minutes and ten wrong tries. The Mac has 
 
 **A lost phone:** press **Remove…** next to it. It is out at once. Remove it in Tailscale too. Until then, only the lock of the phone protects your Mac. One that wasn't used for half a year has to be added again.
 
-**The key of a phone** never leaves it, and can't be read there either. **If other people have an account on this Mac,** they can't get in, but while no window of Antiphon is open, a program of theirs could show your phone a page of its own in place of Antiphon's. So Antiphon takes its entry out of Tailscale when its last window closes, and turns the phone off if another program has its place.
+**The key of a phone** never leaves it, and can't be read there either. **If other people have an account on this Mac,** they can't get in with what is on it. But a program of theirs could take the place of Antiphon at its address and show your phone a page of its own, which could then act as your phone. So Tailscale leads there only while a window of Antiphon holds that place, and Antiphon says so if something else has it. A moment remains after a crash of Antiphon or of the Mac, until you open it again. If your phone ever shows a page that isn't Antiphon's, remove the phone on the Mac and delete Antiphon from the Home Screen.
 
 **Turning it off** takes away the one entry that Antiphon made in Tailscale. Your other entries there are never changed. For the page to be encrypted, Tailscale gets a certificate for this Mac, and the names in certificates are on a public list. So give the Mac a name in Tailscale that says no more than you like, before you turn this on.
 

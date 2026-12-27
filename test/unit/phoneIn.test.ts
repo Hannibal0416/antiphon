@@ -16,11 +16,12 @@ test('phone: the door is closed until the user turns it on, and gone when they t
   await assert.rejects(w.add(), /door is just opening/);
   const p = await w.turnOn();
   const { ran } = w.tailscale.read();
-  assert.deepEqual(ran, [`serve --bg --https=${p.port} http://127.0.0.1:${p.port}`]);
+  const [open, off] = [`serve --bg --https=${p.port} http://127.0.0.1:${p.port}`, `serve --https=${p.port} off`];
+  assert.deepEqual(ran, [open, off, open], 'tried, and then again once the door has the port');
   assert.equal((await w.view()).url, `https://${NAME}:${p.port}/`);
   assert.equal((await p.ask('GET', '/')).status, 200);
   await w.hub.ask('phone.turn', { on: false });
-  assert.deepEqual(w.tailscale.read().ran.at(-1), `serve --https=${p.port} off`);
+  assert.deepEqual(w.tailscale.read().ran.at(-1), off);
   assert.deepEqual(w.tailscale.read().serve, { TCP: {}, Web: {} });
   await assert.rejects(p.ask('GET', '/'), /ECONNREFUSED/);
   assert.deepEqual(await w.view(), { on: false, ready: false, hasCode: false, devices: [] });

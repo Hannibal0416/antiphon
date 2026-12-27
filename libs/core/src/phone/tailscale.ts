@@ -31,6 +31,7 @@ export const INSTALL = 'https://tailscale.com/download/mac';
 const ENV = () => ({ ...process.env, TAILSCALE_BE_CLI: '1' });
 
 const localUrl = (port: number) => `http://127.0.0.1:${port}`;
+const isOurs = (handlers: Record<string, { Proxy?: string }> | undefined, port: number) => Object.keys(handlers ?? {}).length === 1 && handlers!['/']?.Proxy === localUrl(port);
 
 interface Status {
   BackendState?: string;
@@ -67,7 +68,7 @@ export class Tailscale {
   async at(name: string, port: number): Promise<'ours' | 'other' | undefined> {
     const serve = parse<Serve>(await this.run(['serve', 'status', '--json']));
     const web = serve?.Web?.[`${name}:${port}`]?.Handlers;
-    if (web) return Object.keys(web).length === 1 && web['/']?.Proxy === localUrl(port) ? 'ours' : 'other';
+    if (web) return isOurs(web, port) ? 'ours' : 'other';
     return serve?.TCP?.[port] ? 'other' : undefined;
   }
 
@@ -81,8 +82,10 @@ export class Tailscale {
     await this.run(['serve', '--bg', `--https=${port}`, localUrl(port)]);
   }
 
-  async close(port: number): Promise<void> {
-    await this.run(['serve', `--https=${port}`, 'off']);
+  /** Takes our entry for this port away, if there is one. */
+  async takeOut(port: number): Promise<void> {
+    const web = parse<Serve>(await this.run(['serve', 'status', '--json']))?.Web ?? {};
+    if (Object.entries(web).some(([at, w]) => at.endsWith(`:${port}`) && isOurs(w.Handlers, port))) await this.run(['serve', `--https=${port}`, 'off']);
   }
 
   /** The same without waiting, for a window that is gone in a moment. */

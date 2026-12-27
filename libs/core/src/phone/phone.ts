@@ -19,7 +19,9 @@ const TICK_MS = 2000;
 /** How often it looks whether Tailscale is still there: soon after it began, then now and then, and after a problem. */
 const CHECK = { soon: 5000, often: 60_000, again: 15_000 };
 /** The window that had the door lets go of the port within this time. */
-const LETS_GO_MS = 8000;
+const LETS_GO_MS = 6000;
+/** A window that closes waits so long for Tailscale. */
+const LEAVES_MS = 2500;
 /** A new window has this long to say that Antiphon runs in it. */
 const OPENS_MS = 60_000;
 
@@ -27,10 +29,8 @@ const OPENS_MS = 60_000;
 interface Plan {
   on: boolean;
   port: number;
-  /** Tailscale still has the entry, and has to be told. */
-  left?: boolean;
-  /** Why it is off. */
-  problem?: string;
+  /** Ports for which Tailscale can still have our entry, and has to be told. */
+  left?: number[];
 }
 
 /** What the window with the door tells the others. */
@@ -39,6 +39,8 @@ interface Said {
   url?: string;
   problem?: string;
   solve?: string;
+  /** Something else has the port. */
+  isBusy?: boolean;
 }
 
 export interface PhoneOptions {
@@ -58,6 +60,9 @@ export interface PhoneOptions {
 /**
  * The user's phone and this Mac. Off until the user turns it on. Then one window has the door for all of them, by the same
  * kind of lease as for the Telegram bot, and passes what a phone does on to the window that has the chat.
+ *
+ * The entry in Tailscale is there only while a window holds the port: it comes after the port is taken, and goes before it
+ * is let go. Otherwise another program could take the port, and the phone would show its page as if it were Antiphon's.
  */
 export class Phone {
   readonly devices: Devices;
@@ -70,10 +75,12 @@ export class Phone {
   private net: Tailnet | undefined;
   private port: number | undefined;
   private isLeasing = false;
-  private isTicking = false;
+  private ticking: Promise<void> | undefined;
   private isOver = false;
   /** When to ask Tailscale again. */
   private checkAt = 0;
+  /** When to try again to take an entry away. */
+  private takeAt = 0;
   private busySince: number | undefined;
   /** Why it could not be turned on here. */
   private failure: { problem: string; solve?: string } | undefined;
@@ -90,17 +97,28 @@ export class Phone {
     this.timer.unref?.();
   }
 
-  /**
-   * The last window of the Mac takes the entry in Tailscale away with it. Otherwise another program could listen at the port
-   * meanwhile, and the phone would show its page. The next window makes it again.
-   */
+  /** Before the window closes: the entry goes first, then the port. The next window takes both. */
+  async leave(): Promise<void> {
+    this.isOver = true;
+    clearInterval(this.timer);
+    this.quiet();
+    const gone = (async () => {
+      await this.ticking;
+      if (this.port !== undefined) await this.tailscale.takeOut(this.port);
+      await this.shut();
+    })();
+    await Promise.race([gone, sleep(LEAVES_MS)]).catch((err: unknown) => this.o.problem(errMessage(err)));
+    this.lease.release();
+  }
+
+  /** At once, if nobody waited for `leave`. */
   dispose(): void {
     this.isOver = true;
     clearInterval(this.timer);
-    this.lease.release();
+    this.quiet();
+    if (this.port !== undefined) this.tailscale.closeSoon(this.port);
     void this.shut();
-    const { wanted } = this;
-    if (wanted !== undefined && !this.o.windows().some((w) => w.id !== this.o.window)) this.tailscale.closeSoon(wanted);
+    this.lease.release();
   }
 
   // --------------------------------------------------------- for the user
@@ -110,7 +128,7 @@ export class Phone {
     const on = plan?.on === true;
     const { hasCode } = this.devices;
     const base = { on, ready: false, hasCode, devices: this.devices.list() };
-    if (!on) return { ...base, ...(plan?.problem && { problem: plan.problem }), ...this.failure };
+    if (!on) return { ...base, ...(plan?.left?.length && { problem: STILL_THERE }), ...this.failure };
     const said = readJson<Said>(this.saidFile);
     const isThere = !!said && said.window === this.lease.current()?.window && this.o.windows().some((w) => w.id === said.window);
     if (!isThere) return base;
@@ -121,7 +139,7 @@ export class Phone {
   /** Whatever goes wrong is in what this gives back. */
   async turn(on: boolean): Promise<PhoneView> {
     this.failure = undefined;
-    this.checkAt = 0;
+    this.checkAt = this.takeAt = 0;
     try {
       if (on) await this.turnOn();
       else await this.turnOff();
@@ -139,37 +157,58 @@ export class Phone {
     const { name } = await this.tailscale.status();
     // The page on a Home Screen has the port in its address.
     const before = plan?.port;
+    const isBusy = readJson<Said>(this.saidFile)?.isBusy === true;
     for (const port of [...(before ? [before] : []), ...this.ports.filter((p) => p !== before)]) {
-      const there = await this.tailscale.at(name, port);
-      if (there === 'other' || !(await isFree(port, port === before && !plan?.problem ? LETS_GO_MS : 0))) continue;
-      if (there !== 'ours') await this.tailscale.open(port);
-      if ((await this.tailscale.at(name, port)) !== 'ours') throw new Error('Tailscale did not take the address. Look at “tailscale serve status” in a terminal');
-      return this.write({ on: true, port });
+      if ((await this.tailscale.at(name, port)) === 'other' || !(await this.tryOut(name, port, port === before && !isBusy ? LETS_GO_MS : 0))) continue;
+      const left = [...(this.plan?.left ?? []), ...(before ? [before] : [])].filter((p) => p !== port);
+      fs.rmSync(this.saidFile, { force: true });
+      return this.write({ on: true, port, ...(left.length && { left }) });
     }
     throw new Error(`The ports ${this.ports[0]} to ${this.ports.at(-1)} are all in use on this Mac`);
   }
 
-  private async turnOff(problem?: string): Promise<void> {
-    const port = this.wanted;
+  /** Whether the port is free. Fails if Tailscale doesn't lead to it. Nobody else can have the port meanwhile. */
+  private async tryOut(name: string, port: number, wait: number): Promise<boolean> {
+    const isHere = this.port === port;
+    const server = isHere ? undefined : await holdPort(port, wait);
+    if (!isHere && !server) return false;
+    try {
+      await this.tailscale.open(port);
+      if ((await this.tailscale.at(name, port)) !== 'ours') throw new Error('Tailscale did not take the address. Look at “tailscale serve status” in a terminal');
+      return true;
+    } finally {
+      if (server) {
+        await this.tailscale.takeOut(port).catch(() => {});
+        server.close();
+      }
+    }
+  }
+
+  private async turnOff(): Promise<void> {
+    const { plan } = this;
     this.devices.dropCode();
-    if (port === undefined) return;
-    this.write({ on: false, port, left: true, ...(problem && { problem }) });
+    if (!plan?.on) return;
+    // From here on, the window with the door answers nobody.
+    this.write({ on: false, port: plan.port, left: [...(plan.left ?? []), plan.port] });
+    this.quiet();
     await this.takeAway();
   }
 
-  /** Tries it again later if Tailscale is off now. */
+  /** What is left in Tailscale. Tries it again later if Tailscale is off now. */
   private async takeAway(): Promise<void> {
-    const { plan } = this;
-    if (!plan?.left || plan.on) return;
-    const { left: _, problem, ...rest } = plan;
-    try {
-      await this.tailscale.close(plan.port);
-      // The user can have turned it on again meanwhile.
-      if (this.plan?.left) this.write({ ...rest, ...(problem !== STILL_THERE && { problem }) });
-    } catch (err) {
-      this.o.problem(errMessage(err));
-      this.checkAt = Date.now() + CHECK.often;
-      if (this.plan?.left) this.write({ ...plan, problem: problem ?? STILL_THERE });
+    for (const port of this.plan?.left ?? []) {
+      try {
+        await this.tailscale.takeOut(port);
+      } catch (err) {
+        this.takeAt = Date.now() + CHECK.often;
+        this.o.problem(errMessage(err));
+        return;
+      }
+      // The user can have turned it on or off meanwhile.
+      const { plan } = this;
+      if (!plan?.left) return;
+      const left = plan.left.filter((p) => p !== port);
+      this.write({ on: plan.on, port: plan.port, ...(left.length && { left }) });
     }
   }
 
@@ -222,47 +261,54 @@ export class Phone {
     return plan?.on ? plan.port : undefined;
   }
 
-  private async tick(): Promise<void> {
-    if (this.isTicking || this.isOver) return;
-    this.isTicking = true;
+  /** Whether this window is the one to have the door at this port. The user, or another window, can have changed that meanwhile. */
+  private isMine(port: number): boolean {
+    return !this.isOver && this.wanted === port && this.lease.isOwner;
+  }
+
+  private tick(): Promise<void> {
+    if (this.isOver) return Promise.resolve();
+    return (this.ticking ??= this.look()
+      .catch((err: unknown) => this.o.problem(errMessage(err)))
+      .finally(() => (this.ticking = undefined)));
+  }
+
+  private async look(): Promise<void> {
+    const port = this.wanted;
+    if (port !== undefined && !this.isLeasing) {
+      this.isLeasing = true;
+      this.lease.start();
+    } else if (port === undefined && this.isLeasing) {
+      this.isLeasing = false;
+      this.lease.release();
+    }
+    if (this.port !== undefined && !this.isMine(this.port)) await this.letGo(this.port);
+    if (port !== undefined && this.isMine(port)) await this.hold(port);
+    if (Date.now() > this.takeAt) await this.takeAway();
+  }
+
+  /** The port first, then the entry that leads to it. */
+  private async hold(port: number): Promise<void> {
+    if (!this.door && !(await this.listen(port))) return;
+    if (Date.now() < this.checkAt) return;
     try {
-      const port = this.wanted;
-      if (port !== undefined && !this.isLeasing) {
-        this.isLeasing = true;
-        this.lease.start();
-      } else if (port === undefined && this.isLeasing) {
-        this.isLeasing = false;
-        this.lease.release();
-      }
-      if (port === undefined || !this.lease.isOwner || (this.door && this.port !== port)) await this.shut();
-      if (port !== undefined && this.lease.isOwner) await this.hold(port);
-      if (port === undefined && Date.now() > this.checkAt) await this.takeAway();
+      const isNew = !this.net;
+      await this.check(port);
+      // A window that closes at the same moment can take the entry away just after this.
+      this.checkAt = Date.now() + (isNew ? CHECK.soon : CHECK.often);
     } catch (err) {
-      this.o.problem(errMessage(err));
-    } finally {
-      this.isTicking = false;
+      this.checkAt = Date.now() + CHECK.again;
+      this.say(problemOf(err));
     }
   }
 
-  private async hold(port: number): Promise<void> {
-    if (Date.now() > this.checkAt) {
-      try {
-        const isNew = !this.door;
-        await this.check(port);
-        // A window that closes at the same moment can take the entry away just after this.
-        this.checkAt = Date.now() + (isNew ? CHECK.soon : CHECK.often);
-      } catch (err) {
-        this.checkAt = Date.now() + CHECK.again;
-        return this.say(problemOf(err));
-      }
-    }
-    // It can take a while, and meanwhile another window can have it, or the user turned it off.
-    if (this.door || !this.net || this.isOver || !this.lease.isOwner || this.wanted !== port) return;
+  /** Takes the port. The door answers nobody until it was checked who can get to it. */
+  private async listen(port: number): Promise<boolean> {
     const door = new PhoneDoor({
       devices: this.devices,
       desk: { mac: this.o.mac, windows: () => this.o.windows(), projects: () => this.projects(), openProject: (name) => this.openProject(name) },
       files: this.o.files(),
-      where: () => this.net && { host: `${this.net.name}:${port}`, login: this.net.login },
+      where: () => (this.net && this.wanted === port ? { host: `${this.net.name}:${port}`, login: this.net.login } : undefined),
       added: (device) => {
         this.o.added(device);
         this.o.changed();
@@ -273,24 +319,28 @@ export class Phone {
       await door.listen(port);
     } catch (err) {
       await door.close();
-      return this.busy(port, err);
+      await this.busy(port, err);
+      return false;
     }
-    if (this.isOver) return door.close();
     this.busySince = undefined;
-    this.door = door;
-    this.port = port;
-    this.say({ url: `https://${this.net.name}:${port}/` });
+    this.checkAt = 0;
+    [this.door, this.port, this.net] = [door, port, undefined];
+    return true;
   }
 
-  /** The window that had it is just closing, or another program has the port. That one could pretend to be Antiphon. */
+  /** The window that had it is just closing or stands still, or another program has the port. That one could pretend to be Antiphon. */
   private async busy(port: number, err: unknown): Promise<void> {
-    this.busySince ??= Date.now();
-    if (Date.now() - this.busySince < LETS_GO_MS) return this.o.problem(`Port ${port}: ${errMessage(err)}`);
-    this.busySince = undefined;
-    await this.turnOff(
-      `Another program on this Mac uses port ${port} now, so Antiphon turned this off. If you don’t know what it is, look at “lsof -i :${port}” in a terminal. When you turn it on again, Antiphon may take another port, and then you have to put it on the Home Screen of your phone again.`,
-    );
-    this.o.changed();
+    if (!this.busySince || Date.now() > this.checkAt) {
+      this.busySince ??= Date.now();
+      this.checkAt = Date.now() + CHECK.again;
+      this.o.problem(`Port ${port}: ${errMessage(err)}`);
+      await this.tailscale.takeOut(port).catch((e: unknown) => this.o.problem(errMessage(e)));
+    }
+    if (Date.now() - this.busySince < LETS_GO_MS) return;
+    this.say({
+      isBusy: true,
+      problem: `Something else on this Mac uses port ${port}: another program, or a window of Antiphon that doesn’t respond. Until it is free again, phones can’t get here. To see what it is, use “lsof -i :${port}” in a terminal. If you turn this off and on, Antiphon takes another port, and then you have to put it on the Home Screen of your phone again.`,
+    });
   }
 
   /** Whether phones can get here, and only phones. */
@@ -298,13 +348,42 @@ export class Phone {
     const net = await this.tailscale.status();
     const there = await this.tailscale.at(net.name, port);
     if (there === 'other') throw new Error(`Tailscale leads port ${port} to something else now. Turn this off and on again`);
-    if (!there) await this.tailscale.open(port);
     if (await this.tailscale.isPublic(net.name, port)) {
-      await this.shut();
+      this.quiet();
       throw new Error(`Port ${port} is open to the whole internet with Tailscale Funnel, so Antiphon doesn’t answer there. Turn Funnel off for it`);
     }
-    this.net = net;
-    if (this.door) this.say({ url: `https://${net.name}:${port}/` });
+    if (!this.isMine(port)) return;
+    if (!there) await this.tailscale.open(port);
+    if (this.isMine(port)) {
+      this.net = net;
+      return this.say({ url: `https://${net.name}:${port}/` });
+    }
+    // Turned off meanwhile, and what was to be taken away can be back.
+    const { plan } = this;
+    if (plan && this.wanted !== port) this.write({ ...plan, left: [...new Set([...(plan.left ?? []), port])] });
+  }
+
+  /** From now on the door answers nobody. It still has the port, so that nobody else can answer there. */
+  private quiet(): void {
+    this.net = undefined;
+    this.door?.look();
+  }
+
+  /** The entry first, then the port. */
+  private async letGo(port: number): Promise<void> {
+    this.quiet();
+    if (Date.now() < this.takeAt) return;
+    try {
+      await this.tailscale.takeOut(port);
+    } catch (err) {
+      this.o.problem(errMessage(err));
+      // While Tailscale still leads here, this window stays there. If another window has the door now, that one does.
+      if (this.wanted !== port) {
+        this.takeAt = Date.now() + CHECK.often;
+        return;
+      }
+    }
+    await this.shut();
   }
 
   private async shut(): Promise<void> {
@@ -370,15 +449,15 @@ const STILL_THERE = 'Tailscale could not be told, so its entry for Antiphon is s
 
 const problemOf = (err: unknown) => ({ problem: errMessage(err), ...(err instanceof TailscaleError && err.solve && { solve: err.solve }) });
 
-/** Waits so long for one that is just let go. */
-async function isFree(port: number, wait: number): Promise<boolean> {
+/** Takes the port and says nothing there. Waits so long for one that is just let go. */
+async function holdPort(port: number, wait: number): Promise<net.Server | undefined> {
   for (const end = Date.now() + wait; ;) {
-    const isIt = await new Promise<boolean>((resolve) => {
-      const server = net.createServer();
-      server.once('error', () => resolve(false));
-      server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)));
+    const held = await new Promise<net.Server | undefined>((resolve) => {
+      const server = net.createServer((socket) => socket.destroy());
+      server.once('error', () => resolve(undefined));
+      server.listen(port, '127.0.0.1', () => resolve(server));
     });
-    if (isIt || Date.now() > end) return isIt;
+    if (held || Date.now() > end) return held;
     await sleep(200);
   }
 }
