@@ -463,7 +463,7 @@ test('/newchat: a chat whose window reloads or was closed', async (t) => {
   await r.write('/use 2');
   const [web] = windows.splice(1);
   await r.write('/newchat');
-  assert.equal(r.posted.at(-1), 'VS Code is reloading the window of your chat. Write /newchat again in a moment.');
+  assert.equal(r.posted.at(-1), 'The window of your chat is just being reloaded. Write /newchat again in a moment.');
   await r.ticks(6);
   await r.write('/newchat');
   assert.match(r.posted.at(-2)!, /you are in no chat now/);
@@ -624,7 +624,7 @@ test('/newcode: when the window that opens the project closes, the user is told 
   takeLetters(r.file, 'antiphon');
   windows.shift();
   await r.ticks(6);
-  assert.match(r.posted.at(-1)!, /^I don’t know if shop was opened: its VS Code window was closed or reloaded meanwhile\. Write \/newcode shop again\. Who is this for\?/);
+  assert.match(r.posted.at(-1)!, /^I don’t know if shop was opened: its window was closed or reloaded meanwhile\. Write \/newcode shop again\. Who is this for\?/);
   assert.deepEqual([r.file.read().letters.length, r.file.read().kept.length], [0, 1]);
   // Too late: the user has heard that it failed.
   passOn(r.file, '1', 'antiphon', { window: 'web', letter: { kind: 'new', from: FROM } });
@@ -679,8 +679,8 @@ test('a window that closes: a message it had not taken did not arrive, one it ha
   windows.pop();
   await r.ticks(8);
   assert.deepEqual(r.posted.slice(1), [
-    'VS Code was closed or reloaded before I could post an answer to “first”. Look at what is done before you write it again.',
-    '“second” didn’t arrive: its VS Code window was closed or reloaded. Write it again.',
+    'Its window was closed or reloaded before I could post an answer to “first”. Look at what is done before you write it again.',
+    '“second” didn’t arrive: its window was closed or reloaded. Write it again.',
   ]);
   assert.equal(r.file.read().letters.length, 0);
 });
@@ -1517,7 +1517,7 @@ test('desk: a permission is never given from there, and the message waits', asyn
   s.c.openAsk = { kind: 'permission', id: 5, title: '', detail: '' };
   await s.receive({ kind: 'say', chat: s.id(), text: 'yes', from: FROM });
   assert.deepEqual([s.c.answers, s.c.sent], [[], []]);
-  assert.match(s.posts[0], /waits for a permission, which only VS Code can give/);
+  assert.match(s.posts[0], /waits for a permission, which you can only give at the Mac/);
 });
 
 test('desk: a window that can’t post leaves the answer to one that can, and a closed chat is told', async () => {
@@ -1531,7 +1531,7 @@ test('desk: a window that can’t post leaves the answer to one that can, and a 
   await s.receive({ kind: 'say', chat: s.id(), text: 'again', from: FROM });
   s.c.emit('disposed');
   await tick(5);
-  assert.deepEqual(s.posts, ['[antiphon · Fix the tests] was closed in VS Code before it answered.']);
+  assert.deepEqual(s.posts, ['[antiphon · Fix the tests] was closed on the Mac before it answered.']);
 });
 
 test('ledger: of two windows that change it at once both changes count, and a broken file stops nobody', (t) => {

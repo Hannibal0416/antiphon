@@ -1,5 +1,10 @@
 # Changelog
 
+## Not released yet
+
+- **Schedules belong to the project, not to one VS Code:** they are now kept in `~/.antiphon`, so VS Code, VS Code Insiders and later the desktop app show the same ones, and each still runs only once. Those you have are brought over.
+- **Work from GitHub starts once:** if two apps have the same project open, each with a connector that may start workflows by itself, only one of them starts it.
+
 ## 0.0.3 (beta)
 
 - **The same features with every agent:** Copilot, Codex, Antigravity and Grok now also rewind and fork, suggest and make workflows in the chat, write on the board and into a run's report, run commands in the background and stop them one by one, and stop one sub-agent. If your organization forbids MCP servers, workflows in the chat still work. None of your agents' settings are changed.

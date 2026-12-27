@@ -8,7 +8,7 @@ import type { ConnectorSettings, InboxView, Item } from '@antiphon/shared/inbox/
 import { ChannelSource } from '@antiphon/core/inbox/channel';
 import { GitHubSource } from '@antiphon/core/inbox/github';
 import { checkSettings } from '@antiphon/core/inbox/settings';
-import { Claims } from '@antiphon/core/live/claims';
+import { Claims, DAY } from '@antiphon/core/live/claims';
 import { Inbox } from '@antiphon/core/inbox/inbox';
 import { watchText } from '@antiphon/core/inbox/watch';
 import { InboxStore } from '@antiphon/core/inbox/store';
@@ -31,7 +31,7 @@ const item = (n: number, more: Partial<Item> = {}): Item => ({
   ...more,
 });
 
-function start(t: TestContext) {
+function start(t: TestContext, claim?: (job: string) => boolean) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inbox-'));
   t.after(() => fs.rmSync(dir, { recursive: true }));
   const s = {
@@ -80,6 +80,7 @@ function start(t: TestContext) {
     changed: () => {},
     news: (n) => s.news.push(n),
     now: () => s.now,
+    claim,
   });
   return { dir, s, inbox, states: async () => (await inbox.list()).events.map((e) => `${e.what.split('#')[1]} ${e.state}`).sort() };
 }
@@ -371,6 +372,38 @@ test('a connector starts only what it may, and says why it did not', async (t) =
   assert.equal((await inbox.list()).connectors[0].auto, undefined);
   assert.equal(await next(8), undefined);
   assert.equal(s.started.length, 2);
+});
+
+test('VS Code and the app both read a repository, and only one starts what came in, also weeks later', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claims-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const claims = new Claims(dir, 90 * DAY);
+  const window = (id: string) => start(t, (job) => claims.claimIn('/p', job, id));
+  const [a, b] = [window('code'), window('app')];
+  // They needn't choose the same workflow.
+  a.s.flows = b.s.flows = [...FLOWS, { name: 'research', description: '', steps: [] }];
+  b.s.answer = async () => ({ decision: 'start', workflow: 'research', reason: '' });
+  const auto = { workflows: ['fix-bug', 'research'], from: 'team' as const, limit: 1 };
+  for (const w of [a, b]) w.s.items = [item(1, { trusted: true })];
+  a.inbox.save({ settings: { ...SETTINGS, auto } });
+  await tick(30);
+  // A job of another day clears old claims away, but not this one.
+  const [file] = fs.readdirSync(dir);
+  fs.utimesSync(path.join(dir, file), new Date(), Date.now() / 1000 - 30 * 86_400);
+  claims.claimIn('/p', 'something else', 'code');
+  b.inbox.save({ settings: { ...SETTINGS, auto } });
+  await tick(30);
+  assert.deepEqual([await a.states(), a.s.started.length, await b.states(), b.s.started.length], [['1 started'], 1, ['1 ignored'], 0]);
+  const [there] = (await b.inbox.list()).events;
+  assert.deepEqual([there.reason, there.auto, b.s.news], ['Another window with this project started it.', undefined, []]);
+  // That one didn't count, so the limit of one a day is still free here.
+  b.s.items = [item(1, { trusted: true }), item(2, { trusted: true })];
+  b.s.now += 5 * 60_000;
+  await b.inbox.tick();
+  assert.deepEqual([await b.states(), b.s.started.map(([w]) => w)], [['1 ignored', '2 started'], ['research']]);
+  // The user can start it all the same.
+  await b.inbox.start(there.id, 'fix-bug', 'copy');
+  assert.equal(b.s.started.length, 2);
 });
 
 test('switched off while triage thinks, nothing starts', async (t) => {

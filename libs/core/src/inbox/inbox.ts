@@ -451,7 +451,7 @@ export class Inbox {
     }
     // The user may have it tried again here.
     if (!this.wanted.has(id) && this.host.claim && !this.host.claim(`work-${kind}-${key}-${workflow}`)) {
-      this.changeNew(id, (now) => Object.assign(now, { state: 'ignored', reason: 'Another window with this project started it.' }));
+      this.changeNew(id, (now) => Object.assign(now, { state: 'ignored', reason: ELSEWHERE }));
       return true;
     }
     this.changeNew(id, (now) => Object.assign(now, { state: 'started', workflow, request, problem: undefined }));
@@ -492,6 +492,7 @@ export class Inbox {
   private async startByItself(id: string): Promise<boolean> {
     const canCopy = await this.host.canCopy().catch(() => false);
     let event: InboxEvent | undefined;
+    let elsewhere = false;
     // Marked as started first: whatever goes wrong then, it is never started twice.
     this.change(({ connectors, events, paused }) => {
       const e = events.find((x) => x.id === id && x.state === 'ready');
@@ -501,10 +502,13 @@ export class Inbox {
       const recent = (c.starts ?? []).filter((at) => this.now - at < DAY);
       e.held = whyNot(e, c.auto, recent.length, canCopy);
       if (e.held) return;
+      // VS Code and the app can both have this project open, each with an inbox of its own. The workflow isn't in the name, as they may have chosen different ones.
+      if (this.host.claim && !this.host.claim(`auto-${e.kind}-${e.key}`)) return void (elsewhere = !!Object.assign(e, { state: 'ignored', reason: ELSEWHERE }));
       c.starts = [...recent, this.now];
       Object.assign(e, { state: 'started', auto: true, request: requestOf(e, true) });
       event = e;
     });
+    if (elsewhere) return true;
     if (!event) return false;
     try {
       await this.host.start(event.workflow!, event.request!, 'copy', true);
@@ -571,5 +575,6 @@ function whyNot(e: InboxEvent, auto: AutoStart, recent: number, canCopy: boolean
   return canCopy ? undefined : 'No copy of the project can be made. That needs a git repository with a commit.';
 }
 
+const ELSEWHERE = 'Another window with this project started it.';
 const GONE = 'it is no longer in the inbox';
 const NO_ANSWER = 'only messages from Slack, Discord or Telegram can be answered here';

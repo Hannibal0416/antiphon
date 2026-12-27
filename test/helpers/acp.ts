@@ -21,7 +21,7 @@ export async function start(t: TestContext, options: Partial<SessionOptions> = {
     signIn: 'Sign in.',
     modes: { ask: modes, acceptEdits: modes, readOnly: modes, plan: { mode: 'plan', allow_all: 'off' }, auto: { mode: 'agent', allow_all: 'auto' } },
     hidden: [],
-    instructions: NOTE,
+    instructions: () => NOTE,
     noise: /^Info: cancelled/,
     home: path.join(cwd, 'home'),
     subagents: copilotSubagents,

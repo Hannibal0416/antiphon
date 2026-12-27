@@ -52,9 +52,9 @@ function imageFile(name: string, ext: string): string {
   return path.join(imageDir, `${name}-${++imageCount}.${ext}`);
 }
 
-/** Adds one picture of this VS Code window to the next message. */
+/** Adds one picture of this window to the next message. */
 export async function addScreenshot(c: Conversation): Promise<void> {
-  const file = imageFile('vscode-screenshot', 'png');
+  const file = imageFile('window', 'png');
   if (await captureWindow(file)) {
     c.attach([{ path: file, label: 'Screenshot' }]);
     return;

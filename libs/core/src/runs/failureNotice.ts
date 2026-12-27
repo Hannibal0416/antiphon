@@ -6,6 +6,7 @@ import * as path from 'node:path';
 import type { Failure, ListedRun, Run, RunAgent } from '@antiphon/shared/runs/api';
 import { normalize } from '@antiphon/shared/agents/common/asks';
 import { MaybePosted, MESSENGERS, MIN_TAG, type Messenger, type MessengerId, type Reply } from '@antiphon/shared/messengers/api';
+import { appName } from '../host';
 import { errMessage } from '../util';
 import type { AskPlace } from '@antiphon/shared/workflows/api';
 import { HELPER_AGENTS } from '@antiphon/shared/agents/common/abilities';
@@ -43,13 +44,13 @@ const REASONS: Record<Failure['kind'], string> = {
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-const DEALT = 'This no longer waits for you. It was answered or stopped in VS Code.';
+const dealt = () => `This no longer waits for you. It was answered or stopped in ${appName()}.`;
 const BUSY = 'The chat is busy. It goes on as soon as the chat is free.';
-const NOT_CONTINUED = 'It could not be continued. Open Runs in VS Code.';
-const NO_ANSWER = 'No answer, so it stays stopped. Resume it under Runs in VS Code.';
-const CONTINUING = 'Continuing. It goes on in VS Code.';
-const continuingWith = (label: string) => `Continuing with ${label}. It goes on in VS Code.`;
-const STAYS = 'OK, it stays stopped. You can resume it under Runs in VS Code.';
+const notContinued = () => `It could not be continued. Open Runs in ${appName()}.`;
+const noAnswer = () => `No answer, so it stays stopped. Resume it under Runs in ${appName()}.`;
+const continuing = () => `Continuing. It goes on in ${appName()}.`;
+const continuingWith = (label: string) => `Continuing with ${label}. It goes on in ${appName()}.`;
+const stays = () => `OK, it stays stopped. You can resume it under Runs in ${appName()}.`;
 const ASK_AGAIN = 'Reply yes to continue it, or no to leave it.';
 const NOT_HEARD = 'I could not understand that. Say it again, or write it.';
 const heard = (text: string) => `I heard: “${text}”. Is that right?`;
@@ -305,8 +306,8 @@ export class FailureNotices {
     const place = this.host.place(run.workflow, run.request);
     if (notice.asked !== undefined && now - notice.asked >= DAY_MS) {
       this.write(id, { ...notice, over: true });
-      if (notice.yes) return this.yesOver(run, place, notice, notice.yes, NOT_CONTINUED);
-      return this.note(run, place, notice, NO_ANSWER);
+      if (notice.yes) return this.yesOver(run, place, notice, notice.yes, notContinued());
+      return this.note(run, place, notice, noAnswer());
     }
     if (notice.yes) return this.decide(run, notice, true, notice.yes, place, notice.model);
     const key = `${id}\n${ended}`;
@@ -466,7 +467,7 @@ export class FailureNotices {
     if (notice.over || notice.ended !== run.ended || !this.fresh(id, (r) => r.state === 'failed' && r.ended === run.ended)) return;
     if (!yes) {
       this.write(id, { ...notice, over: true });
-      return this.note(run, place, notice, by === 'reply' ? STAYS : DEALT);
+      return this.note(run, place, notice, by === 'reply' ? stays() : dealt());
     }
     // A run with a background copy only waits for its own chat; any other run waits for a busy chat.
     if ((!run.background || this.host.isInChat(id)) && this.host.chatBusy(run)) {
@@ -481,10 +482,10 @@ export class FailureNotices {
       await this.host.resume(id, model?.value || undefined, model?.agent);
     } catch (err) {
       this.host.problem(`${run.workflow}: ${errMessage(err)}`);
-      return this.yesOver(run, place, notice, by, NOT_CONTINUED);
+      return this.yesOver(run, place, notice, by, notContinued());
     }
-    if (by === 'button') return this.note(run, place, notice, DEALT);
-    if (!kept) return this.note(run, place, notice, model ? continuingWith(model.label) : CONTINUING);
+    if (by === 'button') return this.note(run, place, notice, dealt());
+    if (!kept) return this.note(run, place, notice, model ? continuingWith(model.label) : continuing());
   }
 
   /**
@@ -574,7 +575,7 @@ export class FailureNotices {
     const notice = this.read(id);
     if (notice.asked === undefined || notice.over || notice.ended === ended) return;
     this.write(id, { ...notice, over: true });
-    if (notice.yes === undefined) await this.note(run, this.host.place(run.workflow, run.request), notice, DEALT);
+    if (notice.yes === undefined) await this.note(run, this.host.place(run.workflow, run.request), notice, dealt());
   }
 
   /** Notices of runs that are gone are removed, by any window that may take them. */
@@ -586,7 +587,7 @@ export class FailureNotices {
       const id = match[1];
       const notice = this.read(id);
       // The run is gone, so the place the question went to is the only one there is.
-      if (notice.asked !== undefined && !notice.over && notice.yes === undefined) await this.note({ id }, notice.place, notice, DEALT);
+      if (notice.asked !== undefined && !notice.over && notice.yes === undefined) await this.note({ id }, notice.place, notice, dealt());
       fs.rmSync(this.noticeFile(id), { force: true });
       fs.rmSync(this.ownerFile(id), { force: true });
       this.mine.delete(id);
@@ -615,7 +616,7 @@ export class FailureNotices {
 
   /** A yes that is over for good. A button was answered in VS Code, so the thread is told once that it is over, as for a resume. */
   private async yesOver(run: ListedRun, place: AskPlace | undefined, notice: Notice, by: 'reply' | 'button', text: string): Promise<void> {
-    if (by === 'button') await this.note(run, place, notice, DEALT);
+    if (by === 'button') await this.note(run, place, notice, dealt());
     return this.yesNote(run, place, notice, text, by);
   }
 
@@ -773,7 +774,7 @@ function byOthers(run: Run, failure: Failure): boolean {
 function failureText(run: Run, failure: Failure, now: number, other?: string): string {
   const resetsAt = failure.kind === 'limit' ? failure.resetsAt : undefined;
   const ending = !resetsAt
-    ? 'Open Runs in VS Code to read more and to resume it.'
+    ? `Open Runs in ${appName()} to read more and to resume it.`
     : resetsAt > now
       ? `It resets on ${when(resetsAt)}. I will ask you then whether to continue.`
       : 'It should have reset by now, so I will ask you whether to continue.';

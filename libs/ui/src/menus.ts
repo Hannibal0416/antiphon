@@ -1,6 +1,7 @@
 import type { SessionMeta } from '@antiphon/shared/types';
 import { AUTO } from '@antiphon/shared/workflows/api';
 import { openMap } from './agentMap';
+import { appName, has } from './app';
 import { $, button, form, input, make, post } from './dom';
 import { setInput } from './inputBar';
 import { ui } from './state';
@@ -40,11 +41,12 @@ let selected = 0;
 /** What each menu contains. False: there is nothing to show. */
 const MENUS: Record<MenuName, () => boolean | void> = {
   add() {
-    if (!ui.shareEditor) {
+    if (has('editor') && !ui.shareEditor) {
       row({ label: 'Current file or selection', description: 'From the editor you used last' }, () => post({ type: 'addFile', from: 'editor' }));
     }
     row({ label: 'Project files…', description: 'Search this folder' }, () => post({ type: 'addFile', from: 'project' }));
     row({ label: 'From computer…', description: 'Any file, image or PDF' }, () => post({ type: 'addFile', from: 'computer' }));
+    if (!has('editor')) return;
     heading('Editor');
     row({ label: 'Share open file and selection', description: `Tells ${ui.meta.agent.name} what you are looking at`, checked: ui.shareEditor }, () =>
       post({ type: 'shareEditor', value: !ui.shareEditor }),
@@ -71,13 +73,13 @@ const MENUS: Record<MenuName, () => boolean | void> = {
   chat() {
     const { agent } = ui.meta;
     row({ label: 'New conversation', description: 'Start fresh' }, () => post({ type: 'newSession' }));
-    row({ label: 'New chat in a tab', description: 'Next to this one, in the editor area' }, () => post({ type: 'newTab' }));
+    row({ label: 'New chat in a tab', description: has('editor') ? 'Next to this one, in the editor area' : 'Next to this one, in this project' }, () => post({ type: 'newTab' }));
     if (agent.can.rewind) row({ label: 'Rewind…', description: 'Go back to an earlier message. Or press Esc twice' }, () => post({ type: 'rewind' }));
     if (agent.can.fork) row({ label: 'Fork', description: 'Continue in a copy; this one stays as it is' }, () => post({ type: 'send', text: '/fork' }));
     row({ label: 'Conversations…', description: agent.id === 'claude' ? 'Switch, rename, archive or delete' : `Switch to an earlier one with ${agent.name}` }, () => post({ type: 'useSession' }));
     row({ label: 'Agent map', description: 'Subagents of all agents you talk to, and what they are doing' }, openMap);
     row({ label: 'Context and plan usage', description: 'How full the conversation is, and your limits' }, openUsage);
-    if (agent.can.claudePanel) row({ label: 'Open in Claude Code', description: 'Pause voice and continue in the Claude Code panel' }, () => post({ type: 'openInClaudeCode' }));
+    if (agent.can.claudePanel && has('claudePanel')) row({ label: 'Open in Claude Code', description: 'Pause voice and continue in the Claude Code panel' }, () => post({ type: 'openInClaudeCode' }));
   },
   who() {
     const { agent } = ui.meta;
@@ -101,9 +103,9 @@ const MENUS: Record<MenuName, () => boolean | void> = {
     page('Inbox', 'Work that came in, such as GitHub issues, for your workflows', 'inbox');
     page('Project board', 'Cards for this project, or a GitHub board you link', 'board');
     page('Connectors', 'Where work comes from: GitHub, Slack, Discord and Telegram', 'connectors');
-    page('Preferences', 'Look, voice, microphone and permissions', 'preferences');
+    page('Preferences', has('voice') ? 'Look, voice, microphone and permissions' : 'Look, permissions and projects', 'preferences');
     accountsRow();
-    row({ label: 'All settings…', description: 'Voice, microphone and more, in VS Code' }, () => post({ type: 'openSettings' }));
+    row({ label: 'All settings…', description: has('voice') ? `Voice, microphone and more, in ${appName}` : 'What Preferences leaves out' }, () => post({ type: 'openSettings' }));
   },
   team() {
     row({ label: 'Regular chat', description: `${ui.meta.agent.name} works on its own`, checked: !ui.team }, () => post({ type: 'team' }));

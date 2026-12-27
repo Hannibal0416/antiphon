@@ -59,6 +59,18 @@ const ALL_SETTINGS = 'antiphon.';
 
 /** Antiphon as an extension of VS Code. `review` keeps the left side of a diff; it is asked for only when one is shown. */
 export const vscodeHost = (secrets: Secrets, review?: () => Pick<DiffReview, 'keepOriginal'>): Host => ({
+  app: {
+    name: 'VS Code',
+    macName: 'Visual Studio Code',
+    newWindow: 'a new VS Code window',
+    notTrusted: (projects) => [
+      `VS Code most likely doesn’t trust the folder, and only you can change that, at the Mac, once for all projects in ${projects}. In the new window:`,
+      '- If VS Code asks whether you trust the authors, tick the box for the parent folder and say yes.',
+      `- If it doesn’t ask, click Restricted Mode at the bottom left. Under Trusted Folders & Workspaces, press Add Folder and choose ${projects}.`,
+    ],
+    has: { voice: true, screen: true, editor: true, claudePanel: true, trustPage: true },
+    windowsPid: () => Number(process.env.VSCODE_PID) || process.ppid,
+  },
   // This file ends up in dist/extension.js.
   root: path.join(__dirname, '..'),
   secrets,

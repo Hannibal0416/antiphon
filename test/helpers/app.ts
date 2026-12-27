@@ -1,4 +1,5 @@
 import type { TestContext } from 'node:test';
+import type { AppHas } from '@antiphon/shared/app';
 import { host, setHost, type ChangedFile, type Choice, type Host, type ListOptions, type Message, type Picked, type ProjectFile, type SecretQuestion, type Tone } from '@antiphon/core/host';
 
 type Asked =
@@ -7,10 +8,16 @@ type Asked =
   | { kind: 'text'; title: string; value: string }
   | { kind: 'files'; title: string; files?: boolean; folders?: boolean; many?: boolean };
 
+const before = new WeakMap<TestContext, Host>();
+
 /** An app that isn't VS Code. It answers questions with `answers`, in this order, and writes down what it is asked to do. */
-export function otherApp(t: TestContext, settings: Record<string, Record<string, unknown>> = {}) {
-  const was = host();
-  t.after(() => setHost(was));
+export function otherApp(t: TestContext, settings: Record<string, Record<string, unknown>> = {}, has: Partial<AppHas> = {}) {
+  // A second one in the same test must not bring back the first.
+  if (!before.has(t)) {
+    const was = host();
+    before.set(t, was);
+    t.after(() => setHost(was));
+  }
   const kept = new Map<string, string>();
   const app = {
     folder: undefined as string | undefined,
@@ -44,6 +51,14 @@ export function otherApp(t: TestContext, settings: Record<string, Record<string,
       return true;
     };
   const it: Host = {
+    app: {
+      name: 'Test App',
+      macName: 'Test App',
+      newWindow: 'a new window',
+      notTrusted: (projects) => [`Say at the Mac that you trust ${projects}.`],
+      has: { voice: true, screen: true, editor: false, claudePanel: false, trustPage: false, ...has },
+      windowsPid: () => 1,
+    },
     root: '/app',
     language: 'en',
     secrets: { get: async (k) => kept.get(k), store: async (k, v) => void kept.set(k, v), delete: async (k) => void kept.delete(k) },

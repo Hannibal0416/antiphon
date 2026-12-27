@@ -1,3 +1,5 @@
+import type { AppHas } from '@antiphon/shared/app';
+
 /** The app that shows a page, such as VS Code. */
 export interface App<Message, State = never> {
   send(message: Message): void;
@@ -12,3 +14,10 @@ export function connect<Message, State = never>(): App<Message, State> {
   const vscode = acquireVsCodeApi();
   return { send: (message) => vscode.postMessage(message), keep: (state) => vscode.setState(state) };
 }
+
+const { app: name = 'VS Code', without = '' } = document.documentElement.dataset;
+/** The app as the user knows it. */
+export const appName = name;
+const missing = new Set(without.split(' '));
+/** Whether the app has this. What needs it isn't offered elsewhere. */
+export const has = (part: keyof AppHas): boolean => !missing.has(part);

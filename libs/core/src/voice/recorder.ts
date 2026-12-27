@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { appName } from '../host';
 import { toolEnv } from '../config';
 
 const BYTES_PER_SECOND = 16000 * 2; // 16 kHz, mono, 16-bit
@@ -83,7 +84,7 @@ export class Recorder {
     const peak = num('Maximum amplitude');
     if (!Number.isFinite(rms) || !Number.isFinite(peak)) return { start: '2%', stop: '1%' };
     if (peak === 0) {
-      throw new Error('The microphone is sending pure silence. Allow VS Code under System Settings → Privacy & Security → Microphone, then restart VS Code.');
+      throw new Error(`The microphone is sending pure silence. Allow ${appName()} under System Settings → Privacy & Security → Microphone, then restart it.`);
     }
     const pct = Math.min(6, Math.max(0.5, Math.max(rms * 4, peak * 1.2) * 100));
     // Stop level: comfortably above the background hum, well below the start level.

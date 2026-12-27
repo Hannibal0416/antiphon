@@ -1,6 +1,7 @@
 import { DAY, EVERY, LIMITS, type AutoStart, type ChannelSettings, type ConnectorSettings, type GitHubSettings, type InboxView, type ListedConnector } from '@antiphon/shared/inbox/api';
 import { channelName, MESSENGERS, type Channel, type MessengerId, type Person } from '@antiphon/shared/messengers/api';
 import type { RemoteView } from '@antiphon/shared/remote/api';
+import { appName } from '../app';
 import { button, make } from '../elements';
 import { choicesOf, IDS, inviteButton, WORDS, withChosen, type Connected } from './messengers';
 import { attempt, goTo, showProblem, type Page } from './page';
@@ -141,7 +142,7 @@ function draw(): void {
     tools.replaceChildren(
       ...(any
         ? [
-            make('span', paused ? 'warn' : 'dim', paused ? 'All are paused' : 'Read while VS Code is open'),
+            make('span', paused ? 'warn' : 'dim', paused ? 'All are paused' : `Read while ${appName} is open`),
             keyed(
               button(paused ? 'Resume' : 'Pause All', paused ? '' : 'secondary', () => void act(paused ? 'Could not resume' : 'Could not pause', () => call('inbox.setPaused', { paused: !paused }))),
               'paused',
@@ -228,7 +229,7 @@ const PLACES: Record<MessengerId, { token: string; app: string; steps: string[];
     steps: [
       'Create the Slack app. Its rights are filled in: it can read the channels it is invited to, with their files for voice messages, and post answers there. Your company may have to approve it.',
       'Slack then shows the credentials of the app. Copy the Bot token, which starts with xoxb-. If you closed that, open Install App on the page of the app. You need nothing else there.',
-      'Paste it below and press Connect. It is kept in the secret storage of VS Code.',
+      `Paste it below and press Connect. It is kept in the secret storage of ${appName}.`,
       'In Slack, invite the app to a channel: /invite @Antiphon Inbox',
     ],
     leaves: 'To remove the app itself, delete it in Slack.',
@@ -239,7 +240,7 @@ const PLACES: Record<MessengerId, { token: string; app: string; steps: string[];
     steps: [
       'On Discord’s developer page, press New Application and give it a name, such as Antiphon.',
       'Open Bot there. Switch on Message Content Intent, or messages arrive without their text, and save.',
-      'On the same page, press Reset Token and copy the token. Paste it below and press Connect. It is kept in the secret storage of VS Code.',
+      `On the same page, press Reset Token and copy the token. Paste it below and press Connect. It is kept in the secret storage of ${appName}.`,
       'Then press Add to a server. The bot may see channels, write and send voice messages in them, and read what is written there.',
     ],
     leaves: 'To remove the bot itself, delete its application on Discord’s developer page.',
@@ -249,7 +250,7 @@ const PLACES: Record<MessengerId, { token: string; app: string; steps: string[];
     app: 'Open BotFather',
     steps: [
       'Open BotFather in Telegram and send it /newbot. It asks for a name, and for a user name that ends in “bot”.',
-      'Copy the token that it sends you. Paste it below and press Connect. It is kept in the secret storage of VS Code.',
+      `Copy the token that it sends you. Paste it below and press Connect. It is kept in the secret storage of ${appName}.`,
       'Then press Open the bot, and Start in Telegram.',
     ],
     leaves: 'To remove the bot itself, send /deletebot to BotFather.',
@@ -356,7 +357,7 @@ function openChat(on: MessengerId): void {
 }
 
 const WRITE = 'Write to the bot as you write in the panel. Your agent answers there, in a chat of this project.';
-const WORKS = 'Works while VS Code is open. Permissions are still given only in VS Code.';
+const WORKS = `Works while ${appName} is open. Permissions are still given only there.`;
 
 function chatForm(c: NonNullable<typeof chat>): HTMLElement {
   const el = make('div', 'connectorForm');
@@ -438,12 +439,12 @@ function yourChat(): HTMLElement[] {
     toggle(
       'chat.screenshots',
       'Allow screenshots',
-      `${slash}screenshot then sends a picture of the VS Code window. Everything visible in it, such as code, terminals and passwords, is sent to ${name} and kept there. Everybody in the chat sees it, so a private chat is the better place.`,
+      `${slash}screenshot then sends a picture of the ${appName} window. Everything visible in it, such as code, terminals and passwords, is sent to ${name} and kept there. Everybody in the chat sees it, so a private chat is the better place.`,
       remote.screenshots,
       (on) => void allowScreenshots(on),
     ),
     ...(askedMac
-      ? [make('p', 'note', 'macOS has to allow it too: switch VS Code on in System Settings, under Privacy & Security, Screen & System Audio Recording. Then quit VS Code and open it again.')]
+      ? [make('p', 'note', `macOS has to allow it too: switch ${appName} on in System Settings, under Privacy & Security, Screen & System Audio Recording. Then quit ${appName} and open it again.`)]
       : []),
     make('p', 'hint', WORKS),
   );
@@ -686,8 +687,7 @@ const PRIVACY = {
 const ANSWERS =
   'Each message there is a question to the assistant, which looks into the project for an answer and uses the limits of its agent, at most 30 times in 24 hours. The answer waits in the Inbox until you send it.';
 
-const STARTS =
-  'Each message that you write there starts the workflow in a copy of the project, one run for each message. It asks you in the channel if something is unclear, and posts its result there. Messages of others start nothing. Permissions are still given only in VS Code. This is kept for you and this project, and doesn’t go along when you share the workflow.';
+const STARTS = `Each message that you write there starts the workflow in a copy of the project, one run for each message. It asks you in the channel if something is unclear, and posts its result there. Messages of others start nothing. Permissions are still given only in ${appName}. This is kept for you and this project, and doesn’t go along when you share the workflow.`;
 
 /** Kept in `form`, so drawing again loses nothing. */
 function formOf(f: NonNullable<typeof form>): HTMLElement {

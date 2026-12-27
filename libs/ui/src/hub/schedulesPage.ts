@@ -1,5 +1,6 @@
 import { DAY_NAMES, DEFAULT_CAP, type ListedSchedule, type SchedulesView, type ScheduleSettings, type When } from '@antiphon/shared/schedules/api';
 import { checkWhen, describe, nextTime, summaryOf } from '@antiphon/shared/schedules/times';
+import { appName } from '../app';
 import { button, make } from '../elements';
 import { attempt, goTo, type Page } from './page';
 import { call } from './rpc';
@@ -36,7 +37,7 @@ const split = new Split({ what: 'schedules', show: (key) => (key === NEW ? newSc
 export const schedulesPage: Page = {
   id: 'schedules',
   title: 'Schedules',
-  about: 'A schedule starts a workflow or asks an assistant at set times, while VS Code is open and the Mac is awake. They belong to this project.',
+  about: `A schedule starts a workflow or asks an assistant at set times, while ${appName} is open and the Mac is awake. They belong to this project.`,
   add: { label: 'New schedule', run: () => split.open(NEW) },
   open(el) {
     split.mount(body);
@@ -345,7 +346,7 @@ function remote(d: Draft, key: Key, typed: Change): HTMLElement {
     toggle(
       key('toRemote'),
       'Also post the result to the remote chat',
-      view!.hasRemote ? 'In Slack, Discord or Telegram, where you talk to your chats from your phone.' : 'There is no remote chat yet. Until you choose one, you are only told in VS Code.',
+      view!.hasRemote ? 'In Slack, Discord or Telegram, where you talk to your chats from your phone.' : `There is no remote chat yet. Until you choose one, you are only told in ${appName}.`,
       d.toRemote,
       (on) => typed({ toRemote: on }),
     ),

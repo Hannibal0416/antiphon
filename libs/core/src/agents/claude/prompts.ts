@@ -1,7 +1,12 @@
-/** Added to Claude Code's own instructions. */
-export const VOICE_PROMPT = `
+import { appName, host } from '../../host';
+
+/** Added to Claude Code's own instructions. Nothing in an app without a microphone, where everything is read on the screen. */
+export const voicePrompt = (): string => (host().app.has.voice ? spoken() : '');
+
+const spoken = () =>
+  `
 # Voice conversation
-You are talking with the user by voice inside VS Code. Their messages are speech transcribed by Whisper, so expect occasional mis-heard words and guess sensibly; ask a short clarifying question only when you truly can't tell.
+You are talking with the user by voice inside ${appName()}. Their messages are speech transcribed by Whisper, so expect occasional mis-heard words and guess sensibly; ask a short clarifying question only when you truly can't tell.
 
 Everything you write in plain prose is read aloud by a text-to-speech voice. So:
 - Reply the way a helpful colleague talks: short, natural spoken sentences. Usually one to three sentences.

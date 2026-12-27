@@ -3,15 +3,16 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { toolEnv } from '../config';
+import { host } from '../host';
 import type { Picture } from '../remote/desk';
 
-export interface VsCodeWindow {
+export interface AppWindow {
   id: number;
   title: string;
   onscreen: boolean;
 }
-/** The windows of this VS Code, front to back, or why macOS shows none. */
-export type Look = { windows: VsCodeWindow[] } | 'denied' | 'locked';
+/** The windows of the app, front to back, or why macOS shows none. */
+export type Look = { windows: AppWindow[] } | 'denied' | 'locked';
 
 /** Never asks macOS for access: nobody is at the Mac to answer. That happens when the user allows screenshots. */
 const LOOK = `
@@ -35,13 +36,13 @@ ObjC.bindFunction('CGPreflightScreenCaptureAccess', ['bool', []]);
 ObjC.bindFunction('CGRequestScreenCaptureAccess', ['bool', []]);
 function run() { return $.CGPreflightScreenCaptureAccess() || $.CGRequestScreenCaptureAccess() ? 'yes' : 'no'; }`;
 
-const pid = () => process.env.VSCODE_PID || String(process.ppid);
+const pid = () => String(host().app.windowsPid());
 
 /**
- * All VS Code windows belong to one process, so a project's window is known only by its title, such as "main.ts — shop".
+ * All windows of VS Code belong to one process, so a project's window is known only by its title, such as "main.ts — shop".
  * Nothing if none or several could be it: a picture of another project could show what nobody should see there.
  */
-export function windowOf(windows: VsCodeWindow[], project: string): VsCodeWindow | undefined {
+export function windowOf(windows: AppWindow[], project: string): AppWindow | undefined {
   if (!project) return undefined;
   const parts = (title: string) =>
     title.split(/\s+[—–-]\s+/).map((p) =>
@@ -60,7 +61,7 @@ export function windowOf(windows: VsCodeWindow[], project: string): VsCodeWindow
 
 const LEFT = '/status still works.';
 
-/** A picture of the VS Code window of this project for the remote chat, or in words why there is none. Only that window is in it. `twin`: another project that is open has the same name. */
+/** A picture of the window of this project for the remote chat, or in words why there is none. Only that window is in it. `twin`: another project that is open has the same name. */
 export async function windowPicture(project: string, app: string, twin = false, o = { look: lookNow, take }): Promise<Picture> {
   const look = await o.look();
   if (look === 'locked') return { text: `The Mac is locked, so there is no screenshot. ${LEFT}` };

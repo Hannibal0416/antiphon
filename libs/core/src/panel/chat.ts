@@ -234,7 +234,7 @@ export class Chat {
     if ((await this.pick(false)) === undefined) return;
     this.page.show();
     // The user may prefer to go on in writing there, without the microphone.
-    if (this.memory && !this.conversation.isActive) await this.start();
+    if (app().app.has.voice && this.memory && !this.conversation.isActive) await this.start();
   }
 
   /** Lets the app remember what this tab shows. */

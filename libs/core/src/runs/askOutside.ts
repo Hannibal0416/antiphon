@@ -1,4 +1,5 @@
 import { parseReply, speakableQuestion, type AskView } from '@antiphon/shared/agents/common/asks';
+import { appName } from '../host';
 import type { Conversation } from '../conversation';
 import { MaybePosted, MESSENGERS, MIN_TAG, taggedBy, type Messenger, type MessengerId, type Reply } from '@antiphon/shared/messengers/api';
 import { errMessage } from '../util';
@@ -29,7 +30,7 @@ interface Host {
   /** The messenger could not be asked. */
   problem(text: string): void;
   waits?: { after: number; settled: number; every: number };
-  /** Questions that wait in the other VS Code windows on this Mac, from the live registry. */
+  /** Questions that wait in the other windows on this Mac, from the live registry. */
   elsewhere?(): LiveAsk[];
   /** Other things of this window that wait for a reply in a messenger, such as a failure notice that asks whether to continue. */
   alsoWaiting?(): LiveAsk[];
@@ -114,7 +115,7 @@ export class AskOutside {
     });
   }
 
-  /** The user answered it from the remote chat, with a plain message: that is not "in VS Code", and they are still there. */
+  /** The user answered it from the remote chat, with a plain message: that is not at the Mac, and they are still there. */
   answeredThere(c: Conversation, answer: string): void {
     for (const f of this.followed) f.answeredThere(c, answer);
   }
@@ -255,7 +256,7 @@ class Follower {
     if (open.ts) this.host.changed?.();
     if (open.byReply) return;
     this.isThere = false;
-    if (open.ts) this.note('This no longer waits for you. It was answered or stopped in VS Code.');
+    if (open.ts) this.note(`This no longer waits for you. It was answered or stopped in ${appName()}.`);
   }
 
   /** The user may have changed the workflow since. */
@@ -277,7 +278,7 @@ class Follower {
     // What is asked for could hold a key or a path, and the whole channel would see it.
     const text =
       ask?.kind === 'permission'
-        ? 'It needs your permission for something. Allow or deny it in VS Code.'
+        ? `It needs your permission for something. Allow or deny it in ${appName()}.`
         : questionText(ask, this.said, place.on, open.tag, !!this.host.chatPlace?.(this.c) && !!this.host.isPicked?.(this.c));
     const spoken = ask?.kind === 'permission' ? text : aloudText(ask, this.said);
     // The Mac may be offline for a moment.
@@ -305,7 +306,7 @@ class Follower {
       if (!open.closed && !(err instanceof MaybePosted)) open.timer = setTimeout(again, this.waits.every || LATER_MS);
       return false;
     }
-    if (open.closed && open.ts) this.note('This no longer waits for you. It was answered or stopped in VS Code.');
+    if (open.closed && open.ts) this.note(`This no longer waits for you. It was answered or stopped in ${appName()}.`);
     return !open.closed;
   }
 

@@ -1,0 +1,13 @@
+/** What the app around Antiphon has. The pages leave out what it doesn't. */
+export interface AppHas {
+  /** The microphone, and answers that are read aloud. */
+  voice: boolean;
+  /** Pictures of its windows and of the screen. */
+  screen: boolean;
+  /** An editor, whose open file and selection can go along with a message. */
+  editor: boolean;
+  /** The panel of Claude Code, which can open a conversation too. */
+  claudePanel: boolean;
+  /** A page of its own where the user says which folders are trusted. */
+  trustPage: boolean;
+}

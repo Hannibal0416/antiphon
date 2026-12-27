@@ -1,4 +1,5 @@
 import * as path from 'node:path';
+import type { AppHas } from '@antiphon/shared/app';
 import type { Program } from './agents/common/agent';
 
 /** Reads what the user set. */
@@ -113,12 +114,28 @@ export interface Progress {
  */
 export type AppCommand = 'antiphon.remoteChat' | 'antiphon.chooseVoice' | 'openSettings' | 'trustFolders';
 
+/** What is different from app to app, for what the user reads and for what the pages offer. */
+export interface AppFacts {
+  /** As in "It goes on in VS Code". */
+  readonly name: string;
+  /** What macOS calls it under Privacy & Security. */
+  readonly macName: string;
+  /** Where another project opens, as in "I opened it in a new VS Code window". */
+  readonly newWindow: string;
+  /** Said when a project was opened but Antiphon doesn't run in it yet: why, and what to do at the Mac. `projects` is the folder with all of them. */
+  notTrusted(projects: string): [why: string, ...todo: string[]];
+  readonly has: AppHas;
+  /** The process that has its windows. macOS knows them by it. */
+  windowsPid(): number;
+}
+
 /**
  * The app that Antiphon runs in. Today that is only VS Code (`vscodeHost.ts`). Whatever isn't about an editor asks this
  * instead of `vscode`, so that another app can use the same code. `test/unit/imports.test.ts` says which files may
  * still use `vscode`.
  */
 export interface Host {
+  readonly app: AppFacts;
   /** The folder with what ships with Antiphon: `helpers/`, `ready-made/` and `dist/`. */
   readonly root: string;
   readonly secrets: Secrets;
@@ -191,6 +208,9 @@ export function host(): Host {
   if (!current) throw new Error('Antiphon asked for its host before setHost() was called');
   return current;
 }
+
+/** The app as the user knows it, for a sentence such as "It goes on in VS Code". */
+export const appName = (): string => host().app.name;
 
 /** The path of something that ships with Antiphon, such as `shipped('helpers', 'tools.mjs')`. */
 export const shipped = (...parts: string[]): string => path.join(host().root, ...parts);

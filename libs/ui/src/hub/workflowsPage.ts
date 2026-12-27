@@ -5,6 +5,7 @@ import { cleanWorkflow, emptyWorkflow, findErrors, freeName, missingAgents } fro
 import type { TeamScope } from '@antiphon/shared/workflows/teamKeys';
 import { channelName, MESSENGERS } from '@antiphon/shared/messengers/api';
 import { openspecCopy } from '@antiphon/shared/workflows/openspecCopy';
+import { appName } from '../app';
 import { button, make } from '../elements';
 import { chatBox } from './chatBox';
 import { openConnector } from './connectorsPage';
@@ -665,7 +666,7 @@ function drawAsking(): HTMLElement[] {
   );
   const others = saved.flatMap((w) => {
     const own = asking.places[w.name];
-    return own ? [make('li', '', `/${w.name}: ${own === 'off' ? 'only in VS Code' : `${own.personName} in ${channelName(own.on, own.name)} on ${MESSENGERS[own.on]}`}`)] : [];
+    return own ? [make('li', '', `/${w.name}: ${own === 'off' ? `only in ${appName}` : `${own.personName} in ${channelName(own.on, own.name)} on ${MESSENGERS[own.on]}`}`)] : [];
   });
   if (others.length) {
     const list = make('ul', '');

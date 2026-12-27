@@ -1,10 +1,14 @@
 import type { Conversation } from '../conversation';
-import { host, pickOne, type Choice } from '../host';
-import { shareTargets, vscodeWindow, type ShareTarget } from '../screen/screenShare';
+import { appName, host, pickOne, type Choice } from '../host';
+import { shareTargets, ownWindow, type ShareTarget } from '../screen/screenShare';
 
 export async function explainScreenAccess(what: string): Promise<void> {
   const open = 'Open System Settings';
-  const pick = await host().tell('warning', `To ${what}, allow Visual Studio Code under System Settings → Privacy & Security → Screen & System Audio Recording. Then quit and reopen VS Code.`, open);
+  const pick = await host().tell(
+    'warning',
+    `To ${what}, allow ${host().app.macName} under System Settings → Privacy & Security → Screen & System Audio Recording. Then quit and reopen ${appName()}.`,
+    open,
+  );
   if (pick === open) {
     await host().openOutside('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
   }
@@ -18,12 +22,12 @@ interface ShareItem extends Choice {
 export async function shareScreen(c: Conversation): Promise<void> {
   const targets = await shareTargets();
   if (!targets) return explainScreenAccess('share your screen');
-  const own = vscodeWindow(targets);
+  const own = ownWindow(targets);
   const item = (t: ShareTarget, icon: string): ShareItem => ({ label: t.label, icon, target: t });
   const separator = (label: string): ShareItem => ({ label, heading: true });
   const picked = await pickOne(
     [
-      ...(own ? [{ ...item(own, 'window'), label: 'This VS Code window', description: own.label }] : []),
+      ...(own ? [{ ...item(own, 'window'), label: `This ${appName()} window`, description: own.label }] : []),
       separator('Other windows'),
       ...targets.filter((t) => t.kind === 'window' && t !== own).map((t) => item(t, 'browser')),
       separator('Everything on a screen, including notifications'),

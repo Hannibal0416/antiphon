@@ -415,7 +415,7 @@ export class RemoteRouter {
         if (isOpening(l.pick))
           return this.say(l, id, `A new chat is being opened already. ${l.with ? `You talk to ${l.with.name} now, and /with off goes to the chat.` : 'What you write next goes there.'}`);
         const at = this.target({ ...l, with: undefined, pick: l.pick ?? this.onlyChat() });
-        if (at === 'away') return this.say(l, id, 'VS Code is reloading the window of your chat. Write /newchat again in a moment.');
+        if (at === 'away') return this.say(l, id, 'The window of your chat is just being reloaded. Write /newchat again in a moment.');
         if (at && at !== 'gone') return this.open(id, l, at.window, from, { kind: 'new', from, asked: true }, 'the new chat');
         // The other project of a chat that nobody picked would be a guess.
         return this.showChats(id, this.say(l, id, '/newchat opens a chat in the project you talk to, and you are in no chat now. Pick one first, then write /newchat again.'), windows);
@@ -442,7 +442,7 @@ export class RemoteRouter {
             id,
             `${c.project} is being opened already. What you write next goes there.${goThere(l)}`,
           );
-        // Exactly one window does it, in the VS Code that the user was in last.
+        // Exactly one window does it, in the app that the user was in last.
         const w = lastUsed(windows.filter((x) => x.opens));
         if (!w) return this.say(left, id, 'No VS Code window can do that yet. Reload them on the Mac, so that they run the new Antiphon.' + none);
         return this.open(id, l, w, from, { kind: 'newcode', project: c.project, from }, c.project);
@@ -496,7 +496,7 @@ export class RemoteRouter {
         return this.say(
           l,
           id,
-          lines.length ? `Schedules:\n${lines.join('\n')}\n\n/run name starts one now.` : 'There are no schedules, or the scheduler is off. Turn it on under Preferences in VS Code.',
+          lines.length ? `Schedules:\n${lines.join('\n')}\n\n/run name starts one now.` : 'There are no schedules, or the scheduler is off. Turn it on under Preferences on the Mac.',
         );
       }
       case 'run': {
@@ -621,12 +621,12 @@ export function quoted(text: string): string {
 }
 
 function lostText(letter: Letter, taken: boolean, stuck: boolean): string {
-  const why = stuck ? 'its VS Code window doesn’t respond' : 'its VS Code window was closed or reloaded';
+  const why = stuck ? 'its window doesn’t respond' : 'its window was closed or reloaded';
   switch (letter.kind) {
     case 'say':
     case 'ask':
       return taken
-        ? `VS Code was closed or reloaded before I could post an answer to ${quoted(letter.text)}. Look at what is done before you write it again.`
+        ? `Its window was closed or reloaded before I could post an answer to ${quoted(letter.text)}. Look at what is done before you write it again.`
         : `${quoted(letter.text)} didn’t arrive: ${why}. Write it again.`;
     case 'new':
       return `No new chat was opened: ${why}.`;

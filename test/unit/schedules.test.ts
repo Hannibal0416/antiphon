@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { Claims } from '@antiphon/core/live/claims';
-import { MAX_ANSWER, Scheduler, type SchedulerHost } from '@antiphon/core/schedules/scheduler';
+import { MAX_ANSWER, SCHEDULES, Scheduler, type SchedulerHost } from '@antiphon/core/schedules/scheduler';
 import { checkWhen, dayOf, describe, dueNow, nextTime, summaryOf, timesBetween } from '@antiphon/shared/schedules/times';
 
 /** In the Mac's own time, as the schedules are. */
@@ -272,4 +272,39 @@ test('scheduler: a deleted schedule leaves nothing behind, also if it still ran,
   host.ask = async () => (s.delete(b.id), 'late');
   await s.runNow(b.id);
   assert.deepEqual(s.ran(b.id), {});
+});
+
+test('scheduler: VS Code and the app share the schedules of a project, and what VS Code had before is brought over once', async (t) => {
+  const { host, w } = scheduler(t);
+  const memory = (kept: Record<string, unknown>) => ({ recall: <T>(k: string) => kept[k] as T, remember: (k: string, v: unknown) => void (kept[k] = v) });
+  const old = (id: string, name: string) => ({
+    id,
+    name,
+    when: { kind: 'daily', at: '08:00' },
+    what: { kind: 'workflow', workflow: 'look', request: name },
+    toRemote: false,
+    cap: 3,
+    on: true,
+    created: w.now - HOUR,
+  });
+  const code = { [SCHEDULES]: [old('a', 'Report'), { id: 'broken' }] } as Record<string, unknown>;
+  const insiders = { [SCHEDULES]: [old('b', 'report')] } as Record<string, unknown>;
+  const open = (kept: Record<string, unknown>, folder = host.folder) => new Scheduler({ ...host, folder, memory: memory(kept) });
+  const names = (s: Scheduler) => s.list().map((x) => x.name);
+  const [one, app] = [open(code), open({})];
+  assert.deepEqual([names(one), names(app)], [['Report'], ['Report']]);
+  assert.deepEqual(names(open(insiders)), ['Report', 'report 2'], 'two installs of VS Code each had their own');
+  assert.deepEqual(names(open({}, '/p/other')), []);
+
+  // What one changes, the other one has.
+  app.save({ ...app.list()[0], name: 'Morning' });
+  assert.deepEqual(names(one), ['Morning', 'report 2']);
+  w.now = at(2026, 12, 26, 8, 1);
+  await Promise.all([one.tick(), app.tick()]);
+  assert.deepEqual(w.started.sort(), ['/look Report', '/look report']);
+
+  // One that is deleted stays deleted, and an older version still finds its own.
+  app.delete('a');
+  assert.deepEqual(names(open(code)), ['report 2']);
+  assert.equal((code[SCHEDULES] as unknown[]).length, 2);
 });

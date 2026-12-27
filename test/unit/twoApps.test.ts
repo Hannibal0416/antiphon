@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { voicePrompt } from '@antiphon/core/agents/claude/prompts';
+import { voiceNote } from '@antiphon/core/agents/acp/voiceNote';
+import { readConfig } from '@antiphon/core/config';
+import { host } from '@antiphon/core/host';
+import { HELP } from '@antiphon/core/remote/commands';
+import { currentScreen, ownWindow, type ShareTarget } from '@antiphon/core/screen/screenShare';
+import type { SessionMeta } from '@antiphon/shared/types';
+import { otherApp, press } from '../helpers/app';
+import { openHub } from '../helpers/hub';
+import { openPanel } from '../helpers/panel';
+import { startWindow } from '../helpers/window';
+
+// The same code runs in VS Code and in an app of its own. What the user reads names the app they are in, and what it hasn't got isn't offered.
+
+const NOTHING = { voice: false, screen: false, editor: false, claudePanel: false };
+const can = { teams: true, rewind: true, fork: true, background: true, stopTasks: true, claudePanel: true };
+const META: SessionMeta = { agent: { id: 'claude', name: 'Claude', can }, model: '', modelLabel: 'Default', effort: '', permissionMode: 'ask', micMode: 'handsFree' };
+
+test('the chat offers in VS Code what it always did, and in an app only what that has', (t) => {
+  const menus = () => {
+    const p = openPanel();
+    t.after(() => p.close());
+    p.post({ type: 'meta', meta: META });
+    const rows = (id: string) => {
+      p.click(id);
+      const all = p.all('#menu .name').map((x) => x.textContent);
+      p.click(id);
+      return all;
+    };
+    const seen = (id: string) => p.window.getComputedStyle(p.$(id)).display !== 'none';
+    return { p, add: rows('#add'), chat: rows('#chat'), seen };
+  };
+  const code = menus();
+  assert.equal(code.p.document.documentElement.dataset.app, 'VS Code');
+  assert.equal(code.p.document.documentElement.dataset.without, '');
+  assert.ok(code.add.includes('Share open file and selection') && code.chat.includes('Open in Claude Code'));
+  assert.match(code.p.$('#screenshot').title, /this VS Code window/);
+  assert.match(code.p.$('#input').placeholder, /^Talk or type/);
+
+  otherApp(t, {}, NOTHING);
+  const app = menus();
+  assert.deepEqual(app.add, ['Project files…', 'From computer…']);
+  assert.ok(app.chat.includes('Rewind…') && !app.chat.includes('Open in Claude Code'));
+  assert.equal(app.p.document.documentElement.dataset.without, 'voice screen editor claudePanel trustPage');
+  assert.match(app.p.$('#input').placeholder, /^Type,/);
+  assert.doesNotMatch(app.p.document.documentElement.outerHTML, /VS Code/);
+  // The style that hides them goes by these.
+  for (const id of ['#mic', '#micMenu', '.hint']) assert.ok(app.p.$(id).closest('.needsVoice'), id);
+  for (const id of ['#screenshot', '#share']) assert.ok(app.p.$(id).matches('.needsScreen'), id);
+  assert.deepEqual([...code.p.errors, ...app.p.errors], []);
+});
+
+test('Preferences leaves out what the app has not got', async (t) => {
+  const preferences = {
+    'preferences.read': () =>
+      ({ look: 'map', agent: '', permissionMode: 'ask', projectsFolder: '~/workspace', speechRate: 190, silenceSeconds: 2, maxBackgroundRuns: 3, backgroundAgent: '' }) as never,
+    'accounts.signedIn': () => ['claude' as const],
+  };
+  const titles = async () => {
+    const p = await openHub('preferences', preferences);
+    t.after(() => p.close());
+    await p.settle(20);
+    assert.deepEqual(p.errors, []);
+    return { p, titles: p.all('.prefs h2').map((x) => x.textContent) };
+  };
+  const code = await titles();
+  assert.deepEqual(code.titles, ['Look', 'Agent', 'Background work', 'Scheduler', 'New projects from your phone', 'Voice']);
+  assert.ok(code.p.$('[data-key=trustProjects]') && code.p.$('[data-key=shareEditor]'));
+  otherApp(t, {}, NOTHING);
+  const app = await titles();
+  assert.deepEqual(app.titles, ['Look', 'Agent', 'Background work', 'Scheduler', 'New projects']);
+  assert.equal(app.p.$('[data-key=trustProjects]') ?? app.p.$('[data-key=shareEditor]'), null);
+  assert.match(app.p.button('All settings').textContent, /in Test App$/);
+  assert.doesNotMatch(app.p.document.body.textContent, /VS Code/);
+});
+
+test('an agent hears where it runs, and only then that it is heard, if there is a microphone', (t) => {
+  const [claude, other] = [voicePrompt, voiceNote('ask_user')];
+  assert.match(claude(), /by voice inside VS Code/);
+  assert.match(other(), /by voice inside VS Code.*ask_user/s);
+  otherApp(t);
+  assert.match(claude() + other(), /by voice inside Test App.*by voice inside Test App/s);
+  const app = otherApp(t, { antiphon: { replyMode: 'voice' } }, NOTHING);
+  assert.equal(claude(), '');
+  assert.match(other(), /in Test App.*ask_user/s);
+  assert.doesNotMatch(other(), /voice|aloud|Whisper/);
+  assert.equal(readConfig().replyMode, 'text', 'nothing could read it aloud');
+  Object.assign(app.host.app.has, { voice: true });
+  assert.equal(readConfig().replyMode, 'voice');
+});
+
+test('without a microphone, going to another conversation starts none', async (t) => {
+  const { app, window } = startWindow(t, { has: NOTHING });
+  app.answers.push(press('New conversation'));
+  await window.commands.useSession();
+  assert.deepEqual([window.chats.side.opened?.isActive, app.shown().at(-1)], [false, 'pick: Antiphon: which conversation do you want to talk in? (Copilot)']);
+});
+
+test('its window is found by the process that has it, not by what VS Code left in the environment', (t) => {
+  const was = process.env.VSCODE_PID;
+  t.after(() => (was === undefined ? delete process.env.VSCODE_PID : (process.env.VSCODE_PID = was)));
+  process.env.VSCODE_PID = '77';
+  const bounds = { x: 0, y: 0, width: 800, height: 600 };
+  const windows: ShareTarget[] = [77, 88].map((pid) => ({ kind: 'window', id: pid, label: '', bounds, pid }));
+  assert.equal(host().app.windowsPid(), 77);
+  assert.equal(ownWindow(windows)?.pid, 77);
+  // As in an app that an agent in VS Code started.
+  const app = otherApp(t);
+  Object.assign(app.host.app, { windowsPid: () => 88 });
+  assert.equal(ownWindow(windows)?.pid, 88);
+  assert.equal(currentScreen([...windows, { kind: 'screen', id: 1, label: '', bounds }])?.id, 1);
+});
+
+test('the help in the chat apps fits both apps', () => assert.doesNotMatch(HELP, /VS Code/));

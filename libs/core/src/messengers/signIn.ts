@@ -1,8 +1,8 @@
-import type { Secrets } from '../host';
+import { appName, type Secrets } from '../host';
 import type { Clips } from '../voice/clips';
 import { MESSENGERS, type Account, type MessengerId } from '@antiphon/shared/messengers/api';
 
-const KEYCHAIN = 'macOS may be asking for your password in another window, because VS Code keeps it in the Keychain';
+const keychain = () => `macOS may be asking for your password in another window, because ${appName()} keeps it in the Keychain`;
 
 export interface SignInOptions {
   limitMs?: number;
@@ -49,9 +49,9 @@ export abstract class SignIn<A extends Account, Api> {
       this.log(`asking ${name} who the token belongs to`);
       const account = await this.inTime(this.check(token.trim()), `${name} did not answer in time. Try again`);
       this.log(`${name} accepts it; saving it`);
-      await this.inTime(this.secrets.store(this.key, JSON.stringify(account)), `VS Code did not save the token in time. ${KEYCHAIN}`);
+      await this.inTime(this.secrets.store(this.key, JSON.stringify(account)), `${appName()} did not save the token in time. ${keychain()}`);
       this.log('saved; reading it back');
-      if (!(await this.inTime(this.secrets.get(this.key), `VS Code did not give the token back in time. ${KEYCHAIN}`))) throw new Error('VS Code did not keep the token');
+      if (!(await this.inTime(this.secrets.get(this.key), `${appName()} did not give the token back in time. ${keychain()}`))) throw new Error(`${appName()} did not keep the token`);
       this.log('connected');
     } catch (err) {
       this.log(`failed: ${(err as Error).message}`);

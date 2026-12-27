@@ -91,7 +91,7 @@ function detail(r: ListedRun, now: number, time: (at: number) => string, ids: bo
   const bad = r.report?.checks?.filter((c) => c.result === 'failed') ?? [];
   const lines = [
     ids && `Id: ${shortId(r.id)}`,
-    `State: ${STATES[r.state]}${r.live === 'elsewhere' ? ', in another VS Code window' : ''}`,
+    `State: ${STATES[r.state]}${r.live === 'elsewhere' ? ', in another window' : ''}`,
     `Started ${time(r.started)}${r.auto ? ' by a connector' : ''}; ${over ? `ended ${time(endOf(r))}, after ${span(endOf(r) - r.started)}` : `last change ${span(now - r.updated)} ago`}`,
     `Led by ${HELPER_AGENTS[r.agent] ?? r.agent}, ${r.background ? 'in the background' : 'in the chat'}`,
     `Asked for: ${short(r.request, 300)}`,

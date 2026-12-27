@@ -1,13 +1,16 @@
 import { createHash, randomUUID } from 'node:crypto';
 import * as path from 'node:path';
+import { appName } from '../host';
 import { readJson, writeJson } from '../live/files';
 import type { LiveSchedule } from '../live/registry';
 import { errMessage } from '../util';
 import { DEFAULT_CAP, GRACE_MS, MAX_CAP, type Ran, type Schedule, type What } from '@antiphon/shared/schedules/api';
 import { checkWhen, dayOf, dueNow, nextTime } from '@antiphon/shared/schedules/times';
 
-/** Kept per project in VS Code's storage of the workspace, like the places where workflows ask, as they start work in the user's name. */
+/** Where the extension kept them before the app shared them. They are left there, so an older version still finds them. */
 export const SCHEDULES = 'schedules.list';
+/** That they were brought over from there, so one that was deleted since doesn't come back. */
+const MOVED = 'schedules.moved';
 /** Whether the scheduler was on when this window last looked, and since when. */
 const SWITCH = 'schedules.switch';
 /** An answer is kept for the page, but the file is read every minute. */
@@ -32,7 +35,7 @@ export interface SchedulerHost {
   ask(name: string, question: string): Promise<string>;
   /** Posts to the remote chat. Rejects if there is none. */
   post(text: string): Promise<void>;
-  /** A notification in VS Code. */
+  /** A notification in the app. */
   tell(text: string): void;
   /** The list, or what came of one, changed. */
   changed?(): void;
@@ -51,13 +54,14 @@ export interface SchedulesSource {
 }
 
 /**
- * Starts workflows or asks assistants at set times, while VS Code is open and the Mac is awake. A time that was missed
+ * Starts workflows or asks assistants at set times, while a window of the project is open and the Mac is awake. A time that was missed
  * runs once at the next start within the grace period, and never more than its daily cap.
  */
 export class Scheduler {
   private busy = false;
 
   constructor(private readonly host: SchedulerHost) {
+    this.bringOver();
     this.noticeSwitch();
   }
 
@@ -75,8 +79,23 @@ export class Scheduler {
   }
 
   list(): Schedule[] {
-    const kept = this.host.memory.recall<Schedule[]>(SCHEDULES);
+    const kept = readJson<Schedule[]>(this.listFile());
     return Array.isArray(kept) ? kept.filter(isSchedule) : [];
+  }
+
+  /** A project can have been open in several installs of VS Code before, each with a list of its own. */
+  private bringOver(): void {
+    const { memory } = this.host;
+    if (memory.recall<boolean>(MOVED)) return;
+    const old = memory.recall<Schedule[]>(SCHEDULES);
+    const now = this.list();
+    const more = Array.isArray(old) ? old.filter((s) => isSchedule(s) && !now.some((x) => x.id === s.id)) : [];
+    if (more.length) this.keep([...now, ...more.map((s) => ({ ...s, name: freeName(s.name, now) }))]);
+    memory.remember(MOVED, true);
+  }
+
+  private keep(all: Schedule[]): void {
+    writeJson(this.listFile(), all);
   }
 
   /** A new one, or one that changed. Throws if it can't run. */
@@ -89,16 +108,13 @@ export class Scheduler {
     const next: Schedule = { toRemote: false, cap: DEFAULT_CAP, on: true, ...before, ...s, name: s.name.trim(), id: before?.id ?? randomUUID(), created: before?.created ?? this.now() };
     // Otherwise one that is moved to an hour ago, or turned on again, would run at once, as if that time had been missed.
     if (before && ((next.on && !before.on) || JSON.stringify(next.when) !== JSON.stringify(before.when))) next.created = this.now();
-    this.host.memory.remember(SCHEDULES, before ? all.map((x) => (x.id === next.id ? next : x)) : [...all, next]);
+    this.keep(before ? all.map((x) => (x.id === next.id ? next : x)) : [...all, next]);
     this.host.changed?.();
     return next;
   }
 
   delete(id: string): void {
-    this.host.memory.remember(
-      SCHEDULES,
-      this.list().filter((x) => x.id !== id),
-    );
+    this.keep(this.list().filter((x) => x.id !== id));
     const { [id]: gone, ...others } = this.ranAll();
     if (gone) writeJson(this.file(), others);
     this.host.changed?.();
@@ -130,7 +146,8 @@ export class Scheduler {
         const now = this.now();
         const last = this.ran(s.id);
         const { run, skipped } = dueNow(s, Math.max(last.due ?? 0, last.skipped ?? 0, s.created, this.noticeSwitch()), now, this.host.grace?.() ?? GRACE_MS);
-        if (skipped !== undefined && this.host.claim(`${this.key()}-${s.id}-${skipped}-skip`)) this.record(s.id, { skipped, result: 'A time was missed while VS Code was closed or the Mac slept.' });
+        if (skipped !== undefined && this.host.claim(`${this.key()}-${s.id}-${skipped}-skip`))
+          this.record(s.id, { skipped, result: `A time was missed while ${appName()} was closed or the Mac slept.` });
         if (run === undefined || !this.host.claim(`${this.key()}-${s.id}-${run}`)) continue;
         await this.fire(s, run);
       }
@@ -139,9 +156,9 @@ export class Scheduler {
     }
   }
 
-  /** From the remote chat or VS Code: now, also if it isn't due. The daily cap still counts. */
+  /** From the remote chat or the page: now, also if it isn't due. The daily cap still counts. */
   async runNow(id: string): Promise<string> {
-    if (!this.host.enabled()) return 'The scheduler is off. Turn it on under Preferences in VS Code.';
+    if (!this.host.enabled()) return `The scheduler is off. Turn it on under Preferences in ${appName()}.`;
     const s = this.list().find((x) => x.id === id);
     if (!s) return 'That schedule is gone.';
     return this.fire(s, undefined);
@@ -192,6 +209,11 @@ export class Scheduler {
     return readJson<Record<string, Ran>>(this.file()) ?? {};
   }
 
+  /** What the user planned. What came of it is in the other file, which is written far more often. */
+  private listFile(): string {
+    return path.join(this.host.dir, 'lists', `${this.key()}.json`);
+  }
+
   /** By the project's folder, as its name can be the same as another one's. */
   private key(): string {
     return createHash('sha256').update(this.host.folder).digest('hex').slice(0, 12);
@@ -209,6 +231,14 @@ export class Scheduler {
 function checkWhat(w: What): string | undefined {
   if (w.kind === 'workflow') return /^[\w.-]+$/.test(w.workflow) && w.request.trim() ? undefined : 'a workflow and a request';
   return /^[\w.-]+$/.test(w.name) && w.question.trim() ? undefined : 'an assistant and a question';
+}
+
+/** Two with one name can't be told apart in “/run name”. */
+function freeName(name: string, taken: Schedule[]): string {
+  const isTaken = (n: string) => taken.some((s) => s.name.toLowerCase() === n.toLowerCase());
+  let free = name;
+  for (let i = 2; isTaken(free); i++) free = `${name} ${i}`;
+  return free;
 }
 
 const shortened = (answer: string) =>
