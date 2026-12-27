@@ -80,6 +80,7 @@ export class Following {
     app: string,
   ) {
     this.answering = new AnsweringHere(host, (message) => line.send(message));
+    let isSilent = false;
     this.accepted = new Promise((resolve, reject) => {
       line.onMessage((message) => {
         if (message.type === 'no') {
@@ -91,13 +92,15 @@ export class Following {
         if (this.early) this.early.push(message);
         else this.heard(message);
       });
-      const began = Date.now();
-      line.onEnd(() => reject(new NotNow(Date.now() - began < ANSWERS_MS ? 'it was just closed' : `${target.app} doesn't answer. Close the chat there, or reload its window`, true)));
+      line.onEnd(() => reject(new NotNow(isSilent ? `${target.app} doesn't answer. Close the chat there, or reload its window` : 'it was just closed', true)));
     });
     // Whoever made this looks at it a moment later.
     this.accepted.catch(() => {});
     // A program that stands still takes the call, and never says a word.
-    const timer = setTimeout(() => line.end(), ANSWERS_MS);
+    const timer = setTimeout(() => {
+      isSilent = true;
+      line.end();
+    }, ANSWERS_MS);
     void this.accepted.then(
       () => clearTimeout(timer),
       () => clearTimeout(timer),
