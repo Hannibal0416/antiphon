@@ -17,8 +17,9 @@ export interface SideHost {
   savedChats(project: DeskProject, by: HTMLElement): void;
 }
 
-const WORDS = { you: 'Waits for you', live: 'Works', done: 'Done', '': '' };
-const PAGES: [string, [TabId, string][]][] = [
+export const WORDS = { you: 'Waits for you', live: 'Works', done: 'Done', '': '' };
+/** The pages of a project, in their groups. */
+export const PAGES: [string, [TabId, string][]][] = [
   ['', [['home', 'Home']]],
   [
     'Team',
@@ -71,18 +72,23 @@ export function mark(state: keyof typeof WORDS): HTMLElement | undefined {
   return dot;
 }
 
-function row(text: string, sign: SVGElement | undefined, run: () => void): HTMLButtonElement {
+export function row(text: string, sign: SVGElement | undefined, run: () => void): HTMLButtonElement {
   const b = button('', 'row', run);
   if (sign) b.append(sign);
   b.append(make('span', 'rowText', text));
   return b;
 }
 
-/** All chats by project, and the pages of the project in front. */
-export function sideBar(s: DeskState, host: SideHost): HTMLElement {
-  const side = make('nav', 'side');
+/** All chats by project, and the pages of the project in front. With `close`, it lies over the rest of the window until it is closed. */
+export function sideBar(s: DeskState, host: SideHost, close?: () => void): HTMLElement {
+  const side = make('nav', `side${close ? ' over' : ''}`);
   side.setAttribute('aria-label', 'Chats and pages');
-  side.append(make('div', 'grab'));
+  const grab = make('div', 'grab');
+  if (close) {
+    const b = iconButton('close', 'Close the list', close);
+    grab.append(b);
+  }
+  side.append(grab);
   for (const p of s.projects) side.append(group(s, p, host));
   const now = projectOf(s);
   if (now?.state === 'open') {
@@ -98,6 +104,41 @@ export function sideBar(s: DeskState, host: SideHost): HTMLElement {
   return side;
 }
 
+export function iconButton(name: string, label: string, run: () => void): HTMLButtonElement {
+  const b = button('', 'tool', run);
+  b.append(icon(name)!);
+  b.title = label;
+  b.setAttribute('aria-label', label);
+  return b;
+}
+
+/** What can be started in a project. `by` = the button that was pressed. */
+export function jobsMenu(s: DeskState, p: DeskProject, host: SideHost, by: HTMLElement): void {
+  openMenu(by, `New job in ${p.name}`, [
+    ...(s.agents.length ? s.agents : [{ id: '', name: 'an agent' }]).map(({ id, name }) => ({
+      label: `Chat with ${name}`,
+      run: () => host.send({ type: 'newChat', project: p.id, ...(id && { agent: id }) }),
+    })),
+    null,
+    { label: 'Workflow…', about: 'A team works through its steps', run: () => host.send({ type: 'openTab', project: p.id, tab: 'workflows' }) },
+    { label: 'Schedule…', about: 'Starts by itself at set times', run: () => host.send({ type: 'openTab', project: p.id, tab: 'schedules' }) },
+    null,
+    { label: 'Saved chats…', about: 'Go on with one from before', run: () => host.savedChats(p, by) },
+    { label: 'Close project', about: 'Its chats are kept', run: () => host.closeProject(p) },
+  ]);
+}
+
+/** Where only one button is for all projects: the jobs of the one in front, and a way to those of the others. */
+export function jobsOfAll(s: DeskState, host: SideHost, by: HTMLElement): void {
+  const open = s.projects.filter((p) => p.state === 'open');
+  if (open.length < 2) return open[0] && jobsMenu(s, open[0], host, by);
+  openMenu(
+    by,
+    'New job',
+    open.map((p) => ({ label: `In ${p.name}…`, about: p.path, run: () => jobsMenu(s, p, host, by) })),
+  );
+}
+
 function group(s: DeskState, p: DeskProject, host: SideHost): HTMLElement {
   const el = make('section', 'project');
   el.setAttribute('aria-label', p.name);
@@ -106,23 +147,7 @@ function group(s: DeskState, p: DeskProject, host: SideHost): HTMLElement {
   name.title = p.path;
   head.append(icon('folder')!, name);
   if (p.state === 'open') {
-    const add = button('', 'tool', () =>
-      openMenu(add, `New job in ${p.name}`, [
-        ...(s.agents.length ? s.agents : [{ id: '', name: 'an agent' }]).map(({ id, name }) => ({
-          label: `Chat with ${name}`,
-          run: () => host.send({ type: 'newChat', project: p.id, ...(id && { agent: id }) }),
-        })),
-        null,
-        { label: 'Workflow…', about: 'A team works through its steps', run: () => host.send({ type: 'openTab', project: p.id, tab: 'workflows' }) },
-        { label: 'Schedule…', about: 'Starts by itself at set times', run: () => host.send({ type: 'openTab', project: p.id, tab: 'schedules' }) },
-        null,
-        { label: 'Saved chats…', about: 'Go on with one from before', run: () => host.savedChats(p, add) },
-        { label: 'Close project', about: 'Its chats are kept', run: () => host.closeProject(p) },
-      ]),
-    );
-    add.append(icon('plus')!);
-    add.title = `New job in ${p.name}`;
-    add.setAttribute('aria-label', add.title);
+    const add = iconButton('plus', `New job in ${p.name}`, () => jobsMenu(s, p, host, add));
     add.setAttribute('aria-haspopup', 'menu');
     head.append(add);
   }

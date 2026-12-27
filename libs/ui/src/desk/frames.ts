@@ -2,68 +2,158 @@ import { HUB, pagesOf, type DeskCommand, type DeskState, type ForWindow, type Fr
 import type { HubRequest, TabId } from '@antiphon/shared/hub/messages';
 import type { PanelCommand } from '@antiphon/shared/panel/messages';
 import { make } from '../elements';
+import { icon } from './icons';
+import { iconButton, mark, WORDS } from './side';
+import { chatsOf } from './state';
+import { keyOf } from './wall';
+
+interface Page {
+  tile: HTMLElement;
+  head: HTMLElement;
+  frame: HTMLIFrameElement;
+}
+
+/** Which pages are to be seen, by project and page. `wall` = next to each other, each with a line about its chat. */
+export interface Shown {
+  keys: string[];
+  wall: boolean;
+}
+
+export interface FramesHost {
+  send(command: DeskCommand): void;
+  tabChanged(): void;
+  /** The user writes or presses something in this chat. */
+  wentTo(project: string, chat: string): void;
+  /** They want this chat with more room. */
+  enlarge(project: string, chat: string): void;
+}
 
 /**
  * The pages of the chats and the settings pages. Each is a page of its own in a frame, and stays loaded when another one is in front.
  * They have other addresses than the window, so they only reach it by messages, and it says for each where it came from.
+ * A frame that is moved in the page would load again, so it stays where it was made, and the styles say where it is seen.
  */
 export class Frames {
   readonly place = make('div', 'frames');
-  private readonly all = new Map<string, HTMLIFrameElement>();
+  private readonly all = new Map<string, Page>();
   /** Which page of the settings each project shows. */
   readonly tabs = new Map<string, TabId>();
+  private shown: Shown = { keys: [], wall: false };
+  /** The page that the window put the cursor in, until it says that it has it. */
+  private sentTo: string | undefined;
 
-  constructor(
-    private readonly send: (command: DeskCommand) => void,
-    private readonly tabChanged: () => void,
-  ) {
+  constructor(private readonly host: FramesHost) {
     window.addEventListener('message', (e: MessageEvent<PanelCommand | HubRequest | ForWindow>) => {
-      for (const [key, frame] of this.all) {
+      for (const [key, { frame }] of this.all) {
         if (frame.contentWindow !== e.source || !frame.contentWindow) continue;
         const [project, page] = key.split('/');
         const command = e.data;
-        if ('openLink' in command) return this.send({ type: 'openLink', url: command.openLink });
+        if ('openLink' in command) return host.send({ type: 'openLink', url: command.openLink });
         if (page === HUB && command.type === 'at') {
           this.tabs.set(project, command.tab);
-          this.tabChanged();
+          host.tabChanged();
         }
-        this.send({ type: 'page', project, page, command });
+        if (command.type === 'ready') this.tellSize(key);
+        if (command.type === 'focus') {
+          // Said a moment after the window went there itself, when the user can be somewhere else already.
+          if (this.sentTo === key) this.sentTo = undefined;
+          else if (this.shown.wall) host.wentTo(project, page);
+        }
+        // There is no room for these in a tile.
+        if (command.type === 'showChanges' || command.type === 'showEdit') host.enlarge(project, page);
+        host.send({ type: 'page', project, page, command });
       }
     });
   }
 
-  /** Shows the page in front, and takes away those that are gone. */
-  draw(s: DeskState): void {
-    const front = s.front?.page !== undefined ? `${s.front.project}/${s.front.page}` : undefined;
-    for (const [key, frame] of this.all) {
+  /** Shows these pages, and takes away those that are gone. */
+  draw(s: DeskState, shown: Shown): void {
+    const before = this.shown;
+    this.shown = shown;
+    const { keys, wall } = shown;
+    for (const [key, { tile }] of this.all) {
       const [id, page] = key.split('/');
       const project = s.projects.find((p) => p.id === id);
       if (project?.state === 'open' && (page === HUB || project.chats.some((c) => c.id === page))) continue;
-      frame.remove();
+      tile.remove();
       this.all.delete(key);
       if (page === HUB) this.tabs.delete(id);
     }
-    const project = s.projects.find((p) => p.id === s.front?.project);
-    if (front && project?.state === 'open' && !this.all.has(front) && (s.front!.page === HUB || project.chats.some((c) => c.id === s.front!.page))) {
-      const frame = make('iframe', '');
-      // For the buttons that copy something.
-      frame.allow = 'clipboard-write';
-      frame.src = `${pagesOf(project.id)}/${s.front!.page}`;
-      frame.title = s.front!.page === HUB ? `The pages of ${project.name}` : 'The chat';
-      this.all.set(front, frame);
-      this.place.append(frame);
+    this.place.classList.toggle('wall', wall);
+    this.place.dataset.count = String(wall ? keys.length : 1);
+    for (const key of keys) this.make(s, key);
+    const front = s.front && `${s.front.project}/${s.front.page}`;
+    for (const [key, { tile, head }] of this.all) {
+      const at = keys.indexOf(key);
+      tile.hidden = at < 0;
+      tile.style.order = String(at);
+      tile.classList.toggle('front', wall && key === front);
+      head.hidden = !wall;
     }
-    for (const [key, frame] of this.all) frame.hidden = key !== front;
+    if (wall) this.drawHeads(s);
+    if (wall !== before.wall) for (const key of this.all.keys()) this.tellSize(key);
+  }
+
+  private make(s: DeskState, key: string): void {
+    const [id, page] = key.split('/');
+    const project = s.projects.find((p) => p.id === id);
+    if (this.all.has(key) || project?.state !== 'open' || !(page === HUB || project.chats.some((c) => c.id === page))) return;
+    const tile = make('section', 'tile');
+    const head = make('header', '');
+    const frame = make('iframe', '');
+    // For the buttons that copy something.
+    frame.allow = 'clipboard-write';
+    frame.src = `${pagesOf(id)}/${page}`;
+    frame.title = page === HUB ? `The pages of ${project.name}` : 'The chat';
+    tile.append(head, frame);
+    this.all.set(key, { tile, head, frame });
+    this.place.append(tile);
+  }
+
+  private drawHeads(s: DeskState): void {
+    for (const place of chatsOf(s)) {
+      const { project, chat } = place;
+      const page = this.all.get(keyOf(place));
+      if (!page) continue;
+      page.tile.className = page.tile.className.replace(/ ?\b(?:you|live|done)\b/g, '');
+      if (chat.state) page.tile.classList.add(chat.state);
+      page.tile.setAttribute('aria-label', chat.title);
+      const title = make('strong', '', chat.title);
+      title.title = chat.title;
+      const sign = icon(chat.agent);
+      const dot = mark(chat.state);
+      const larger = iconButton('large', `Open ${chat.title} large`, () => this.host.enlarge(project.id, chat.id));
+      larger.title = 'Open large';
+      page.head.replaceChildren(
+        ...(sign ? [sign] : []),
+        title,
+        ...(s.projects.length > 1 ? [make('span', 'dim', project.name)] : []),
+        make('span', 'grow'),
+        ...(dot ? [dot, make('span', 'dim', WORDS[chat.state])] : []),
+        larger,
+      );
+      page.head.ondblclick = () => this.host.enlarge(project.id, chat.id);
+    }
+  }
+
+  private tellSize(key: string): void {
+    const [project, page] = key.split('/');
+    if (page !== HUB) this.deliver(project, page, { type: 'small', small: this.shown.wall } satisfies FromWindow);
   }
 
   deliver(project: string, page: string, event: unknown): void {
-    this.all.get(`${project}/${page}`)?.contentWindow?.postMessage(event, pagesOf(project));
+    this.all.get(`${project}/${page}`)?.frame.contentWindow?.postMessage(event, pagesOf(project));
   }
 
   /** Puts the cursor where the user writes. */
   focus(s: DeskState): void {
     if (!s.front?.page) return;
-    this.all.get(`${s.front.project}/${s.front.page}`)?.focus();
+    const key = `${s.front.project}/${s.front.page}`;
+    const frame = this.all.get(key)?.frame;
+    if (frame && document.activeElement !== frame) {
+      this.sentTo = key;
+      frame.focus();
+    }
     this.deliver(s.front.project, s.front.page, { type: 'write' } satisfies FromWindow);
   }
 }

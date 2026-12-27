@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { DeskChat, Question } from '@antiphon/shared/desk/messages';
+import type { DeskChat, DeskState, Question } from '@antiphon/shared/desk/messages';
+import { EMPTY } from '@antiphon/ui/desk/state';
+import { onWall } from '@antiphon/ui/desk/wall';
 import { openDesk, projectOf } from '../helpers/desk';
 
 // The page in the window of the desktop app, with its real script: the list, the dialogs and the changes.
@@ -88,7 +90,7 @@ test('desk: the list has the chats by project, says what each does, and goes to 
   assert.equal(d.text('.top .title'), 'Chat c1');
   // One frame for the page in front, and it stays loaded behind the next one.
   assert.deepEqual(
-    d.all('iframe').map((f) => [f.src, f.hidden]),
+    d.all('iframe').map((f) => [f.src, f.closest('.tile').hidden]),
     [['antiphon://shop/c1', false]],
   );
   d.press('2 wait for you');
@@ -109,7 +111,7 @@ test('desk: the list has the chats by project, says what each does, and goes to 
   ]);
   d.state({ projects: [shop, blog], front: { project: 'blog', page: 'c2' }, agents: AGENTS });
   assert.deepEqual(
-    d.all('iframe').map((f) => [f.src.slice(-7), f.hidden]),
+    d.all('iframe').map((f) => [f.src.slice(-7), f.closest('.tile').hidden]),
     [
       ['shop/c1', true],
       ['blog/c2', false],
@@ -379,4 +381,166 @@ test('desk: an engine that ended says why, and can start again', () => {
     { type: 'front', project: 'shop' },
     { type: 'closeProject', project: 'shop' },
   ]);
+});
+
+const LAYOUTS = ['side', 'tabs', 'wall', 'read'] as const;
+const front = (project: string, page?: string) => ({ project, ...(page && { page }) });
+
+test('desk: every layout has all chats, all pages and what waits, and a switch loads no page again', () => {
+  const d = openDesk();
+  const projects = [projectOf('shop', { chats: [chat('c1', 'you'), chat('c2')] }), projectOf('blog', { chats: [chat('c1', 'live')] })];
+  const at = (layout: (typeof LAYOUTS)[number], page = 'c2') => d.state({ projects, front: front('shop', page), agents: AGENTS, layout });
+  at('side');
+  const frame = d.$('iframe');
+  d.hear({ type: 'question', project: 'shop', id: 1, question: { kind: 'ask', tone: 'info', text: 'Delete it?', actions: ['Delete'] } });
+  d.hear({ type: 'question', project: 'shop', id: 2, question: { kind: 'tell', tone: 'info', text: 'Done', actions: ['Open'] } });
+  for (const layout of LAYOUTS) {
+    at(layout);
+    assert.ok(d.document.body.className.includes(`l-${layout}`));
+    assert.ok(frame.isConnected && d.$('dialog') && d.$('.toast'), `${layout}: the page and the questions stay`);
+    assert.ok(d.button('1 waits for you'), layout);
+    // Everything is one press away at most, in the same list as in the side bar.
+    if (layout !== 'side') d.button(layout === 'tabs' ? 'Pages' : 'Chats and pages').click();
+    const list = d.$(layout === 'side' ? '.side' : '.side.over');
+    assert.deepEqual(
+      [...list.querySelectorAll('.chat .rowText')].map((x) => x.textContent),
+      ['Chat c1', 'Chat c2', 'Chat c1'],
+      layout,
+    );
+    assert.ok(list.querySelector('[data-tab="preferences"]') && list.textContent.includes('New project…'), layout);
+    d.said();
+    list.querySelector('[data-tab="home"]').click();
+    assert.deepEqual(d.said(), [{ type: 'openTab', project: 'shop', tab: 'home' }], layout);
+    // It is out of the way once the user is there.
+    at(layout, 'hub');
+    assert.equal(d.$('.side.over'), null, layout);
+    assert.equal(d.all('.tile:not([hidden])').length, 1, layout);
+  }
+  assert.deepEqual(d.errors, []);
+});
+
+test('desk: the layout is chosen from a menu with pictures', () => {
+  const d = openDesk();
+  d.state({ projects: [projectOf('shop', { chats: [chat('c1')] })], front: front('shop', 'c1'), layout: 'tabs' });
+  d.said();
+  d.press('Layout: Tabs');
+  assert.deepEqual(
+    d.all('.menu .entry').map((e) => [e.querySelector('strong').textContent, e.getAttribute('aria-checked'), !!e.querySelector('svg')]),
+    [
+      ['Side bar', 'false', true],
+      ['Tabs', 'true', true],
+      ['Wall', 'false', true],
+      ['Reading', 'false', true],
+    ],
+  );
+  d.press('Wall');
+  assert.deepEqual(d.said(), [{ type: 'setting', name: 'layout', value: 'wall' }]);
+});
+
+test('desk: tabs go to a chat, close it, and start a new one in any project', () => {
+  const d = openDesk();
+  const projects = [projectOf('shop', { chats: [chat('c1'), chat('c2', 'live')] }), projectOf('blog', { chats: [chat('c1', 'done')] })];
+  d.state({ projects, front: front('shop', 'c1'), agents: AGENTS, layout: 'tabs' });
+  d.said();
+  assert.deepEqual(
+    d.all('.tab .row').map((b) => [b.title, b.getAttribute('aria-current')]),
+    [
+      ['Chat c1, in shop', 'page'],
+      ['Chat c2, in shop', null],
+      ['Chat c1, in blog', null],
+    ],
+  );
+  d.all('.tab .row')[2].click();
+  d.all('.tab .close')[2].click();
+  d.press('New job');
+  d.press('In blog…');
+  d.press('Chat with Codex');
+  assert.deepEqual(d.said(), [
+    { type: 'front', project: 'blog', page: 'c1' },
+    { type: 'closeChat', project: 'blog', page: 'c1' },
+    { type: 'newChat', project: 'blog', agent: 'codex' },
+  ]);
+});
+
+test('desk: on the wall four chats are seen, each says when the user is in it, and one can be large', () => {
+  const d = openDesk();
+  const chats = ['c1', 'c2', 'c3', 'c4', 'c5'].map((id) => chat(id));
+  const at = (page: string, of = chats) => d.state({ projects: [projectOf('shop', { chats: of })], front: front('shop', page), agents: AGENTS, layout: 'wall' });
+  at('c1');
+  d.said();
+  const tiles = () => d.all('.tile:not([hidden])').map((t) => t.getAttribute('aria-label'));
+  assert.deepEqual([tiles(), d.$('.tile.front').getAttribute('aria-label')], [['Chat c1', 'Chat c2', 'Chat c3', 'Chat c4'], 'Chat c1']);
+  const say = (i: number, data: object) => d.window.dispatchEvent(new d.window.MessageEvent('message', { data, source: d.all('iframe')[i].contentWindow }));
+  say(1, { type: 'focus' });
+  assert.deepEqual(d.said(), [
+    { type: 'front', project: 'shop', page: 'c2' },
+    { type: 'page', project: 'shop', page: 'c2', command: { type: 'focus' } },
+  ]);
+  at('c2');
+  d.said();
+  // In front already, so nobody is told again.
+  for (let i = 0; i < 2; i++) say(1, { type: 'focus' });
+  assert.equal(d.said().length, 2);
+  // The window put the cursor there itself, and the user is elsewhere by the time the page says so.
+  at('c3');
+  at('c4');
+  d.said();
+  say(3, { type: 'focus' });
+  assert.deepEqual(
+    d.said().map((c) => c.type),
+    ['page'],
+  );
+  d.press('1 more');
+  d.press('Chat c5');
+  assert.deepEqual(d.said(), [{ type: 'front', project: 'shop', page: 'c5' }]);
+  // Changes need room, so the chat gets all of it.
+  d.hear({ type: 'changes', project: 'shop', page: 'c2', changes: { title: 'x', files: [] } });
+  assert.equal(d.$('.changes'), null);
+  say(1, { type: 'showChanges' });
+  assert.equal(d.said()[0].type, 'front');
+  at('c2');
+  assert.deepEqual([tiles(), !!d.$('.changes'), d.text('.top .title')], [['Chat c2'], true, 'Chat c2']);
+  d.press('All chats');
+  assert.equal(tiles().length, 4);
+  d.press('Open Chat c3 large');
+  assert.deepEqual(d.said().at(-1), { type: 'front', project: 'shop', page: 'c3' });
+  at('c3');
+  assert.deepEqual(tiles(), ['Chat c3']);
+  // From a page of the settings, the sign with the bubble goes back to all chats.
+  at('hub');
+  d.said();
+  d.press('Chats');
+  assert.deepEqual(d.said(), [{ type: 'front', project: 'shop', page: 'c1' }]);
+  at('c1');
+  assert.equal(tiles().length, 4);
+  // Only there is a chat that has the cursor also the one to go to.
+  d.state({ projects: [projectOf('shop', { chats })], front: front('shop', 'hub'), layout: 'side' });
+  d.said();
+  say(1, { type: 'focus' });
+  assert.deepEqual(
+    d.said().map((c) => c.type),
+    ['page'],
+  );
+  at('c1', []);
+  assert.deepEqual([tiles(), d.text('.nothing p')], [[], '']);
+  assert.deepEqual(d.errors, []);
+});
+
+test('wall: a tile stays where it is, and only what waits or is in front takes the place of a quiet one', () => {
+  const s = (states: DeskChat['state'][], page = 'c1'): DeskState => ({
+    ...EMPTY,
+    layout: 'wall',
+    projects: [projectOf('p', { chats: states.map((state, i) => chat(`c${i + 1}`, state)) })],
+    front: front('p', page),
+  });
+  const ids = (keys: string[]) => keys.map((k) => k.slice(3)).join('');
+  const all = onWall(s(['', '', '', '', '', '']), []);
+  assert.equal(ids(all), '1234');
+  assert.equal(ids(onWall(s(['', '', '', '', 'live', '']), all)), '1234', 'work alone is no reason');
+  const waits = onWall(s(['', 'live', 'done', '', 'you', '']), all);
+  assert.equal(ids(waits), '1235');
+  assert.equal(ids(onWall(s(['', 'live', 'done', '', 'you', 'you']), waits)), '1265', 'one that is done goes before one that works');
+  assert.equal(ids(onWall(s(['', 'you', 'you', 'you', 'you']), all)), '1234', 'nothing that waits is taken away for another');
+  assert.equal(ids(onWall(s(['you', 'you', 'you', 'you', ''], 'c5'), all)), '5234', 'but the user is where they go');
+  assert.equal(ids(onWall(s(['', '']), all)), '12');
 });

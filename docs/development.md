@@ -29,6 +29,8 @@ This builds the app into `dist/desktop/` and opens it. The first time, Electron 
 
 It has one window for all your projects. Each open project has a program of its own (`apps/desktop/src/engine/`), which does what a VS Code window with the extension does, so one that fails doesn't take the others with it. The window (`libs/ui/src/desk/`) shows the same two pages as the extension, each in a frame. Its settings and the list of projects are in `~/Library/Application Support/Antiphon`, its tokens in a file there that the Mac's keychain protects. What belongs to a project, such as its schedules, is shared with VS Code through `~/.antiphon`, and both can be open at the same time.
 
+The button at the top right chooses one of four layouts: a side bar, tabs, a wall of up to four chats, or one chat with nothing around it. Whatever is added to the window has to work in all four; `test/unit/desk.test.ts` goes through them.
+
 To try it without touching your own settings, give it another folder: `ANTIPHON_DATA=/tmp/try npm run desktop`.
 
 ## If you used it as Claude Voice

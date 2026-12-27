@@ -531,3 +531,11 @@ body.tab #form, body.tab #ask { margin-inline: max(14px, calc(50% - 400px)); }
 .tellRow span { flex: 1; font-size: 0.9em; }
 .told { margin: 0 0 8px; padding: 6px 10px; border-radius: 6px; background: var(--vscode-input-background); white-space: pre-wrap; overflow-wrap: anywhere; }
 .told .dim { font-size: 0.9em; }
+
+/* On a wall of chats in the desktop app: what they say, what they ask, and a line to answer. The window has a button for the rest. */
+body.small :is(#top, .chips:not(:has(#chips > *)), .bar > :not(#send)) { display: none; }
+body.small #log { padding: 10px 14px 4px; }
+body.small :is(#form, #ask) { margin: 6px 10px 8px; }
+body.small #form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; padding: 4px; }
+body.small #form > :not(#input, .bar) { grid-column: 1 / -1; }
+body.small #input { padding: 4px; }

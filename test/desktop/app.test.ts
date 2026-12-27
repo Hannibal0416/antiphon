@@ -138,6 +138,20 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.until('garden again', `$('.top').textContent.includes('Plant a tree')`);
   });
 
+  await step('on the wall both chats are seen and answer, and no page loads again', async () => {
+    await app.page.run(`window.stays = true`);
+    await app.press('Layout');
+    await app.press('Wall');
+    await app.until('both', `all('.tile:not([hidden])').length === 2 && $('.tile.front header').textContent.includes('Plant a tree')`);
+    await app.page.until('it is small', `document.body.classList.contains('small') && !$('#top').offsetParent && $('#send').offsetParent && window.stays`);
+    await app.press('Open Plant a tree large');
+    await app.until('only this one', `all('.tile:not([hidden])').length === 1`);
+    await app.page.until('it is large', `!document.body.classList.contains('small') && $('#top').offsetParent && window.stays`);
+    await app.press('Layout');
+    await app.press('Side bar');
+    await app.until('the side bar', `$('.side') && !$('.frames.wall')`);
+  });
+
   await step('it closes by itself, and what was open is back', async () => {
     assert.equal(await app.quit(), 0);
     app = await openDesktop(home);

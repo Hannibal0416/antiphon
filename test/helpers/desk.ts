@@ -47,7 +47,7 @@ export function openDesk() {
     button,
     press: (label: string) => button(label).click(),
     hear: (event: DeskEvent) => heard(structuredClone(event)),
-    state: (state: Partial<DeskState>) => heard({ type: 'state', state: { projects: [], recent: [], projectsFolder: '~/workspace', agents: [], ...structuredClone(state) } }),
+    state: (state: Partial<DeskState>) => heard({ type: 'state', state: { projects: [], recent: [], projectsFolder: '~/workspace', agents: [], layout: 'side', ...structuredClone(state) } }),
     /** What was sent since the last time. */
     said: () => sent.splice(0),
     type(selector: string, value: string) {

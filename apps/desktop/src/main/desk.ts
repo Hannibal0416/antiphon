@@ -1,7 +1,7 @@
 import * as path from 'node:path';
 import { makeProject, projectsFolder } from '@antiphon/core/projects';
 import { errMessage, tilde } from '@antiphon/core/util';
-import type { DeskCommand, DeskEvent, DeskProject, EngineCalls, EngineCommand, EngineEvent, EngineStart, ForDesk, ForEngine, Front, MenuCommand } from '@antiphon/shared/desk/messages';
+import type { DeskCommand, DeskEvent, DeskProject, EngineCalls, EngineCommand, EngineEvent, EngineStart, ForDesk, ForEngine, Front, Layout, MenuCommand } from '@antiphon/shared/desk/messages';
 import type { KeptChat } from '@antiphon/shared/panel/messages';
 import { isObject, texts, type JsonFile } from './files';
 import { brings, isEmpty, namesOf, realFolder, recentOf } from './projects';
@@ -463,6 +463,7 @@ export class Desk {
       state: {
         projects: projects.map((p, i) => ({ id: p.id, name: names[i], path: tilde(p.folder), ...p.shown, asks: asksOf(p) })),
         recent: recentOf(host.kept.now.recent.filter((f) => !open.has(f))),
+        layout: host.settings.all.layout as Layout,
         ...(front && { front }),
         ...(trust && { trust: { folder: trust.folder, name: path.basename(trust.folder), path: tilde(trust.folder), brings: brings(trust.folder) } }),
         projectsFolder: tildeOf(host.settings.all.projectsFolder),

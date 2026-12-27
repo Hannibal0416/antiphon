@@ -3,6 +3,9 @@ import { button, make } from '../elements';
 export interface Item {
   label: string;
   about?: string;
+  picture?: SVGElement;
+  /** The one that counts now. */
+  chosen?: boolean;
   run(): void;
 }
 
@@ -32,7 +35,12 @@ export function openMenu(by: HTMLElement, title: string, items: (Item | null)[])
       closeMenu();
       item.run();
     });
-    b.setAttribute('role', 'menuitem');
+    b.setAttribute('role', item.chosen === undefined ? 'menuitem' : 'menuitemradio');
+    if (item.chosen !== undefined) b.setAttribute('aria-checked', String(item.chosen));
+    if (item.picture) {
+      b.classList.add('withPicture');
+      b.append(item.picture);
+    }
     b.append(make('strong', '', item.label));
     if (item.about) b.append(make('span', 'dim', item.about));
     menu.append(b);

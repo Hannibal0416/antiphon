@@ -45,6 +45,7 @@ function stayHere(): void {
   window.addEventListener('drop', refuse);
   window.addEventListener('message', (e: MessageEvent<FromWindow>) => {
     if (e.data.type === 'write') document.getElementById('input')?.focus();
+    if (e.data.type === 'small') document.body.classList.toggle('small', e.data.small);
   });
 }
 
