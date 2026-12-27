@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import type { HubContext } from '../hub/context';
 import type { Handlers } from '../hub/messages';
+import { host } from '../host';
 import type { BoardApi } from './api';
 import { boards } from './boards';
 import { runGh, runGit } from './gh';
@@ -10,7 +11,7 @@ export function boardHandlers(ctx: HubContext): Handlers<BoardApi> {
   let watched: string | undefined;
   return boards({
     // ctx.cwd() falls back to the home folder, which is no place for a board.
-    folder: () => (vscode.workspace.workspaceFolders?.length ? ctx.cwd() : undefined),
+    folder: () => (host().folder() ? ctx.cwd() : undefined),
     gh: runGh,
     git: runGit,
     watch: (board) => {

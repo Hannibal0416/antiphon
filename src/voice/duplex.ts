@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createInterface } from 'node:readline';
+import { shipped } from '../host';
 import { safeUnlink } from './recorder';
 
 type Event = { event: 'ready' } | { event: 'speech' } | { event: 'played'; id: number } | { event: 'recorded'; id: number; found: boolean } | { event: 'error'; message: string };
@@ -25,7 +26,7 @@ export class Duplex {
   /** It didn't work, so it isn't tried again in this conversation. */
   private broken = false;
 
-  constructor(private readonly command = [path.join(__dirname, 'voice-io')]) {}
+  constructor(private readonly command = [shipped('dist', 'voice-io')]) {}
 
   /** Turns the microphone on. False if this Mac can't do it; then the caller has to manage without. */
   start(): Promise<boolean> {

@@ -21,6 +21,7 @@ import { AssistantStore } from './assistants/store';
 import { DiffReview } from './editor/diffReview';
 import { EditorShare } from './editor/editorContext';
 import type { HubContext } from './hub/context';
+import { host, setHost } from './host';
 import { Hub } from './hub/hub';
 import { runGh, runGit } from './board/gh';
 import { repoOf } from './board/github';
@@ -41,6 +42,7 @@ import { WatchStatus } from './inbox/watch';
 import type { AskPlace } from './workflows/api';
 import { placeFor } from './workflows/askPlaces';
 import { listWorkflows } from './workflows/store';
+import { vscodeHost } from './vscodeHost';
 import { takeOver } from './oldName';
 import type { Chat } from './panel/chat';
 import { Chats } from './panel/chats';
@@ -95,6 +97,7 @@ let leaving: (() => void) | undefined;
 
 /** What it returns is only for the tests: VS Code allows one diff view of this kind. */
 export async function activate(context: vscode.ExtensionContext): Promise<{ review: DiffReview; chats: Chats; hub: Hub }> {
+  setHost(vscodeHost(context.secrets));
   const output = vscode.window.createOutputChannel('Antiphon');
   await takeOver(context, (text) => output.appendLine(text));
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
@@ -204,7 +207,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     { recall: () => context.workspaceState.get('team'), remember: (file) => void context.workspaceState.update('team', file) },
   ));
   sharing.workflowsForClaude();
-  void loadKey(context.secrets);
+  void loadKey(host().secrets);
   /** Without a choice of the user, it is one that is signed in: the one so far, if possible. */
   function startWith(ids: AgentId[]): void {
     const now = readConfig().agent;
@@ -252,15 +255,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   }
   const logOf = (id: MessengerId | 'asking' | 'remote') => (text: string) => output.appendLine(`[${id}] ${new Date().toLocaleTimeString()} ${text}`);
   const voices = clips(readConfig);
-  const slack = new SlackSignIn(context.secrets, logOf('slack'), { get: reachFetch(MESSENGERS.slack, isSlackPost, logOf('slack')), clips: voices });
-  const discord = new DiscordSignIn(context.secrets, logOf('discord'), { get: reachFetch(MESSENGERS.discord, isDiscordPost, logOf('discord')), clips: voices });
+  const slack = new SlackSignIn(host().secrets, logOf('slack'), { get: reachFetch(MESSENGERS.slack, isSlackPost, logOf('slack')), clips: voices });
+  const discord = new DiscordSignIn(host().secrets, logOf('discord'), { get: reachFetch(MESSENGERS.discord, isDiscordPost, logOf('discord')), clips: voices });
   /** This window, among all windows of all VS Code installs on the Mac. */
   const windowId = `${process.pid}-${randomUUID().slice(0, 8)}`;
   // Telegram answers one reader per bot, so one window on the Mac reads it for all of them, by a lease in ~/.antiphon.
   const botOwners = new BotOwners(sharedDir('telegram'), windowId, {
     changed: (bot, owner) => logOf('telegram')(`${owner ? 'this window reads' : 'another window reads'} bot ${bot} for the windows on this Mac`),
   });
-  const telegram = new TelegramSignIn(context.secrets, logOf('telegram'), {
+  const telegram = new TelegramSignIn(host().secrets, logOf('telegram'), {
     get: reachFetch(MESSENGERS.telegram, isTelegramPost, logOf('telegram')),
     dir: sharedDir('telegram'),
     oldDir: vscode.Uri.joinPath(context.globalStorageUri, 'telegram').fsPath,
@@ -319,7 +322,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   };
   /** The agent in a chat asks them by itself, unless the user doesn't want that. */
   const chatAssistants: ChatAssistants = {
-    list: () => (vscode.workspace.getConfiguration('antiphon').get('askAssistants', true) ? new AssistantStore(workspaceDir()).list() : []),
+    list: () => (host().settings('antiphon').get('askAssistants', true) ? new AssistantStore(workspaceDir()).list() : []),
     ask: async (name, text, through, signal) => {
       const folder = workspaceDir();
       const answer = keepNotes(new AssistantStore(folder), name, await askNamed(folder, name, { text, through }, signal));
@@ -378,7 +381,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
       },
     });
   const isHere = (id: string) => !!all.withRun(id) || !!background?.has(id);
-  const openFolder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  const openFolder = host().folder();
   // Without a space in the path, which some build tools can't take.
   const copies = new Copies(path.join(os.homedir(), '.antiphon', 'copies'));
   const background = openFolder
@@ -388,7 +391,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
         copies,
         agent: (auto) => (auto && readBackground()?.agent) || (talkingTo().id as AgentId),
         team: (workflow) => all.current.teams.command(workflow),
-        max: () => Math.max(1, vscode.workspace.getConfiguration('antiphon').get('maxBackgroundRuns', 3)),
+        max: () => Math.max(1, host().settings('antiphon').get('maxBackgroundRuns', 3)),
         changed: runsChanged,
         handover: async (run) => handoverNote(run, await diffOf(run.copy, run.cwd ?? run.folder)),
         conversation: (cwd, run) => {
@@ -584,7 +587,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
       },
     });
   }
-  const schedulesOn = () => vscode.workspace.getConfiguration('antiphon').get('schedules', false);
+  const schedulesOn = () => host().settings('antiphon').get('schedules', false);
   const scheduler = openFolder
     ? new Scheduler({
         enabled: schedulesOn,
@@ -692,7 +695,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
       tab.page.setTitle(title);
       return deskChatOf(tab);
     },
-    makeProject: (name) => makeProject(projectsFolder(vscode.workspace.getConfiguration('antiphon').get('projectsFolder', PROJECTS_FOLDER)), name),
+    makeProject: (name) => makeProject(projectsFolder(host().settings('antiphon').get('projectsFolder', PROJECTS_FOLDER)), name),
     openProject: async (folder) => void (await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(folder), { forceNewWindow: true })),
     screenshot: () => windowPicture(openFolder ? path.basename(openFolder) : '', vscode.env.appName ?? 'VS Code', !!here?.hasTwin()),
     answered: (c, answer) => askOutside.answeredThere(c, answer),
@@ -834,7 +837,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     c.followChanges = { before: lookBefore, since: changedSince };
     c.workflow = (command) => teams().command(command);
     // Without an open folder there is no project, so no board either.
-    c.boardFolder = () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    c.boardFolder = () => host().folder();
     askOutside.follow(c);
     return c;
   }

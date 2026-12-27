@@ -5,6 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { createInterface } from 'node:readline';
 import { z } from 'zod';
+import { shipped } from '../../host';
 import { runTool, type AgentTool } from '../common/tools';
 
 /** How an agent starts an MCP server, as it is given to it in the Agent Client Protocol. */
@@ -55,7 +56,7 @@ export class ToolServer {
     return {
       name: this.name,
       command: process.execPath,
-      args: [path.join(__dirname, '..', 'helpers', 'tools.mjs')],
+      args: [shipped('helpers', 'tools.mjs')],
       // VS Code's own binary acts as plain Node with the first one.
       env: [
         { name: 'ELECTRON_RUN_AS_NODE', value: '1' },

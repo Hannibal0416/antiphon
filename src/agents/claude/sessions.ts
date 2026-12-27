@@ -1,12 +1,12 @@
 import { execFile } from 'node:child_process';
-import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { ForkSessionResult, SDKSessionInfo, SessionMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { HistoryLine, SavedConversation, SavedConversations } from '../common/agent';
 import { isHelper } from '../common/helperSessions';
 import { stripModeNote } from '../common/modeNotes';
 import { claudeEnv } from '../../config';
-import { stripEditorNotes } from '../../editor/editorContext';
+import { stripEditorNotes } from '../../editor/editorNote';
+import { shipped } from '../../host';
 import { loadSdk, sdkPath } from './sdk';
 
 /**
@@ -25,7 +25,7 @@ async function call<T>(method: Method, args: unknown[], configDir: string): Prom
     return (sdk[method] as (...a: unknown[]) => Promise<unknown>)(...args) as Promise<T>;
   }
   const sdk = pathToFileURL(await sdkPath()).href;
-  const helper = path.join(__dirname, '..', 'helpers', 'sessions.mjs');
+  const helper = shipped('helpers', 'sessions.mjs');
   return new Promise<T>((resolve, reject) => {
     execFile(
       process.execPath,

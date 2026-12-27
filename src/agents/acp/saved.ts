@@ -4,7 +4,7 @@ import type { HistoryLine, SavedConversations } from '../common/agent';
 import { isHelperTitle } from '../common/helpers';
 import { withoutStartBlocks } from '../common/startBlocks';
 import { stripModeNote } from '../common/modeNotes';
-import { stripEditorNotes } from '../../editor/editorContext';
+import { stripEditorNotes } from '../../editor/editorNote';
 import { explain, greet, openSession, type Profile, type Request } from './acpSession';
 import { copyCheckpoints, sentFrom, sentIds } from './checkpoints';
 import { Connection, unknownMethod } from './connection';

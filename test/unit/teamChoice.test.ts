@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { claude } from '../../src/agents/claude/claude';
 import { compactOptions } from '../../src/agents/claude/claudeSession';
 import { copilot } from '../../src/agents/copilot/copilot';
-import { stripEditorNotes } from '../../src/editor/editorContext';
+import { stripEditorNotes } from '../../src/editor/editorNote';
 import type { Run } from '../../src/runs/api';
 import type { Member } from '../../src/workflows/api';
 import { emptyWorkflow, newMember } from '../../src/workflows/edit';

@@ -8,6 +8,7 @@ import type { Side } from '../acp/acpSession';
 import type { PermissionParams, ToolInfo } from '../acp/protocol';
 import type { ShellRef, ShellRules } from '../acp/shells';
 import type { Abilities } from '../common/abilities';
+import { shipped } from '../../host';
 import { sleep } from '../../util';
 
 /** What Copilot's SDK says about a command or a subagent, as of version 1.0.129. */
@@ -63,7 +64,7 @@ export class CopilotTasks implements Side {
 
   get args(): string[] {
     if (!this.dir) return [];
-    return ['--plugin-dir', path.join(__dirname, '..', 'helpers', 'copilot'), ...(this.experimental ? [] : ['--excluded-tools', NOT_NEEDED])];
+    return ['--plugin-dir', shipped('helpers', 'copilot'), ...(this.experimental ? [] : ['--excluded-tools', NOT_NEEDED])];
   }
 
   get env(): NodeJS.ProcessEnv {

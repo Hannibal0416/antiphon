@@ -40,6 +40,16 @@ export interface SchedulerHost {
   grace?(): number;
 }
 
+/** What the page needs of the scheduler. Undefined without an open folder, as schedules belong to a project. */
+export interface SchedulesSource {
+  scheduler: Scheduler;
+  enabled(): boolean;
+  workflows(): string[];
+  assistants(): string[];
+  /** Whether there is a remote chat to post to. */
+  hasRemote(): boolean;
+}
+
 /**
  * Starts workflows or asks assistants at set times, while VS Code is open and the Mac is awake. A time that was missed
  * runs once at the next start within the grace period, and never more than its daily cap.

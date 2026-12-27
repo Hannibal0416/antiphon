@@ -27,6 +27,8 @@ These can't be taken over: the Slack token (connect once more under **Connectors
 
 ```
 src/extension.ts     entry point: commands, status bar, buttons in the panel
+src/host.ts          what the code needs of the app it runs in: settings, secrets, the open folder
+src/vscodeHost.ts    the same for VS Code
 src/conversation.ts  the listen → transcribe → Claude → speak loop
 src/types.ts         plain types shared by the extension and the panel's page
 src/voice/           microphone, speech-to-text, spoken phrases, text-to-speech

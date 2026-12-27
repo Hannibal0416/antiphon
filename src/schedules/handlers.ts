@@ -2,17 +2,6 @@ import * as vscode from 'vscode';
 import type { HubContext } from '../hub/context';
 import type { Handlers } from '../hub/messages';
 import type { SchedulesApi } from './api';
-import type { Scheduler } from './scheduler';
-
-/** What the page needs of the scheduler. Undefined without an open folder, as schedules belong to a project. */
-export interface SchedulesSource {
-  scheduler: Scheduler;
-  enabled(): boolean;
-  workflows(): string[];
-  assistants(): string[];
-  /** Whether there is a remote chat to post to. */
-  hasRemote(): boolean;
-}
 
 /** The Schedules page. Making and changing them stays in VS Code: the remote chat can only list them and start one now. */
 export function schedulesHandlers(ctx: Pick<HubContext, 'schedules' | 'changed'>): Handlers<SchedulesApi> {
