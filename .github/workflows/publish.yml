@@ -45,6 +45,9 @@ jobs:
       - run: npm run package
       - name: The voice helper is in the package
         run: unzip -l antiphon-darwin-arm64-*.vsix | grep dist/voice-io
+      # Only this one refuses a Claude plan; see libs/core/src/agents/claude/apiKey.ts.
+      - name: The package is the one for others
+        run: unzip -p antiphon-darwin-arm64-*.vsix extension/dist/extension.js | grep 'PLAN_ALLOWED = false'
       - uses: actions/upload-artifact@v7
         with:
           name: package

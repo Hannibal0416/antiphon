@@ -37,23 +37,28 @@ test('the package has the files of both pages, in the only folders from which th
       there(path.relative(BUILT, file));
     }
   }
+  // The hub loads it later, and only if that look is chosen.
+  if (fs.existsSync('libs/ui/src/hub/looks/map3d/scene.ts')) there('dist/map3d.js');
 });
 
 test('the package has the helpers and all that comes with Antiphon, and nothing else', async () => {
-  for (const folder of ['helpers', 'ready-made', 'docs/images'])
-    for (const file of fs.readdirSync(folder, { recursive: true, encoding: 'utf8' }))
-      if (path.basename(file) !== '.DS_Store' && fs.statSync(path.join(folder, file)).isFile())
-        assert.deepEqual(fs.readFileSync(path.join(BUILT, folder, file)), fs.readFileSync(path.join(folder, file)), `${folder}/${file}`);
+  const inside = (folder: string, recursive = true) => fs.readdirSync(folder, { recursive, encoding: 'utf8' }).map((file) => path.join(folder, file));
+  const PAGES = ['README.md', 'CHANGELOG.md', 'LICENSE'];
+  // docs/tla/ is only for whoever changes the remote chat.
+  for (const file of [...PAGES, ...inside('docs', false), ...inside('docs/images'), ...inside('helpers'), ...inside('ready-made')]) {
+    if (path.basename(file) === '.DS_Store' || !fs.statSync(file).isFile()) continue;
+    there(file);
+    assert.deepEqual(fs.readFileSync(path.join(BUILT, file)), fs.readFileSync(file), file);
+  }
   // As "npm run package" does it with --no-dependencies. Without that, vsce adds the node_modules of the project.
   const { listFiles, PackageManager } = createRequire(path.resolve('package.json'))('@vscode/vsce') as typeof import('@vscode/vsce');
   const packed = await listFiles({ cwd: BUILT, packageManager: PackageManager.None });
-  const PAGES = ['README.md', 'CHANGELOG.md', 'LICENSE', 'package.json'];
-  for (const file of PAGES) assert.ok(packed.includes(file), file);
+  const top = [...PAGES, 'package.json'];
+  for (const file of top) assert.ok(packed.includes(file), file);
   // Such as the code before the build, its map, or Anthropic's Agent SDK, which only F5 has next to it.
   assert.deepEqual(
     packed.filter(
-      (file) =>
-        !PAGES.includes(file) && !/^(dist\/([\w-]+\.(js|css)|voice-io|styles\/\w+\.css)|docs\/(images\/\w+\.gif|[\w-]+\.(md|html))|helpers\/.+|media\/\w+\.(svg|png)|ready-made\/.+)$/.test(file),
+      (file) => !top.includes(file) && !/^(dist\/([\w-]+\.(js|css)|voice-io|styles\/\w+\.css)|docs\/(images\/\w+\.gif|[\w-]+\.(md|html))|helpers\/.+|media\/\w+\.(svg|png)|ready-made\/.+)$/.test(file),
     ),
     [],
   );
