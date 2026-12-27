@@ -81,7 +81,7 @@ test('window: chats side by side, and one that is closed while it works', async 
   assert.match(app.shown().join('\n'), /Copilot was still working in the chat you closed, and stopped/);
   const again = pages[2].look();
   await until(() => again.of('history').length || again.of('error').length || window.chats.all[1].opened?.currentSessionId, 'its conversation');
-  assert.equal(window.chats.all[1].opened?.currentSessionId, 's1');
+  assert.match(window.chats.all[1].opened?.currentSessionId ?? '', /^[\da-f-]{36}$/);
 });
 
 test('window: a workflow runs in the background, and the page, the status and the chats see it', async (t) => {

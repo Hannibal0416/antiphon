@@ -191,6 +191,7 @@ test('the page can not touch a run of another window, and never deletes a live o
     runs: {
       store,
       background: () => undefined,
+      elsewhere: () => [],
       inChat: (id: string) => id === 'here',
       end: async (_id: string, how: string) => void did.push(how),
       open: async (r: Run) => void did.push(`open ${r.id}`),
@@ -509,7 +510,7 @@ test('a run can be resumed with another model of its agent, in the chat or in th
   const background = { has: () => false, shown: () => [], talk: () => undefined, resume: (r: Run) => void did.push(['background', r.id, r.model]) };
   const h = runsHandlers({
     cwd: () => '/p',
-    runs: { store, background: () => background, inChat: () => false, resume: async (r: Run, model?: string) => void did.push(['chat', r.id, model]) },
+    runs: { store, background: () => background, elsewhere: () => [], inChat: () => false, resume: async (r: Run, model?: string) => void did.push(['chat', r.id, model]) },
   } as unknown as HubContext);
   await h['runs.resume']({ id: 'chat', model: 'sonnet' });
   await h['runs.resume']({ id: 'behind', model: 'sonnet' });

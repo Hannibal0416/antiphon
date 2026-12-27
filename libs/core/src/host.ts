@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import * as path from 'node:path';
 import type { AppHas } from '@antiphon/shared/app';
 import type { Program } from './agents/common/agent';
@@ -207,10 +208,16 @@ export function setHost(host: Host): void {
   current = host;
 }
 
+/** Set while something is done for the user at another window, see `together/`. */
+const instead = new AsyncLocalStorage<Host | undefined>();
+
+/** Runs something that asks the user or shows them something there, also after it waited. Without a host, here again: for what goes on after that, such as an agent that starts. */
+export const askingAt = <T>(there: Host | undefined, work: () => T): T => instead.run(there, work);
+
 /** Ask for it when it is needed, never while a file is loaded, because then it isn't set yet. */
 export function host(): Host {
   if (!current) throw new Error('Antiphon asked for its host before setHost() was called');
-  return current;
+  return instead.getStore() ?? current;
 }
 
 /** The app as the user knows it, for a sentence such as "It goes on in VS Code". */

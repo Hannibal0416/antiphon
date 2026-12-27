@@ -6,7 +6,7 @@ import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import type { WorkflowByText } from '../workflows/byText';
 import type { Inbox } from '../inbox/inbox';
 import type { MessengerAccount, MessengerId } from '@antiphon/shared/messengers/api';
-import type { ProjectCopy, Run, Where } from '@antiphon/shared/runs/api';
+import type { ListedRun, ProjectCopy, Run, Where } from '@antiphon/shared/runs/api';
 import type { Background } from '../runs/background';
 import type { Copies } from '../runs/copies';
 import type { RunStore } from '../runs/store';
@@ -49,6 +49,8 @@ export interface HubContext {
     /** Undefined without an open folder. */
     background(): Background | undefined;
     start(workflow: string, request: string, where: Where): Promise<void>;
+    /** Those that work or wait in another app. */
+    elsewhere(): ListedRun[];
     /** Whether a chat has its conversation open. */
     inChat(id: string): boolean;
     end(id: string, how: 'suspended' | 'aborted'): Promise<void>;

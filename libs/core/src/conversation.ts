@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { host } from './host';
+import { askingAt, host } from './host';
 import type { AgentCommand, AgentModel, AgentSession, CodingAgent, RewindResult, SavedConversations, SessionOptions } from './agents/common/agent';
 import { AskQueue, type EditReviewer, type PermissionUi } from './agents/common/askQueue';
 import { normalize, type Answers, type AskView, type PermissionAnswer, type Question } from '@antiphon/shared/agents/common/asks';
@@ -73,6 +73,8 @@ function failureSpeech(error: string, failure: Failure | undefined, isReply: boo
  */
 export class Conversation extends EventEmitter {
   /** What the user has open or selected in the editor right now. */
+  /** Throws if another window has it open: two agents must not write to one conversation. */
+  mayOpen: (sessionId: string) => void = () => {};
   editorContext: () => EditorContext | undefined = () => undefined;
   /** The agent team that is led, or nothing for a regular chat. */
   team: () => Team | undefined = () => undefined;
@@ -901,6 +903,7 @@ export class Conversation extends EventEmitter {
    */
   async attachSession(sessionId: string, cwd?: string, forked = false): Promise<void> {
     if (this.currentSessionId === sessionId && this.session) return;
+    this.mayOpen(sessionId);
     this.switchTeamMemory(sessionId);
     this.speaker.cancel();
     await this.interruptTurn(); // also stops the assistants
@@ -1012,6 +1015,9 @@ export class Conversation extends EventEmitter {
     await this.handleUtterance(text, false, note);
   }
 
+  /** After `dispose`: once the agent has stopped, so that another window can go on with the conversation. */
+  stopped: Promise<void> = Promise.resolve();
+
   dispose(): void {
     this.disposed = true;
     this.emit('disposed');
@@ -1021,7 +1027,7 @@ export class Conversation extends EventEmitter {
     this.textCalls.stopAll();
     this.tracker.left();
     this.stop();
-    this.session?.close();
+    if (this.session) this.stopped = this.session.closeAndWait();
     this.listener.dispose();
     this.share.dispose();
     this.speaker.dispose();
@@ -1368,7 +1374,8 @@ export class Conversation extends EventEmitter {
     });
 
     const gen = this.sessionGen;
-    this.sessionStarting = session.start().then(
+    // What the agent asks later is asked here, also if the user of another window made it start.
+    this.sessionStarting = askingAt(undefined, () => session.start()).then(
       () => {
         if (gen !== this.sessionGen) {
           // Another conversation was picked while this one was starting.

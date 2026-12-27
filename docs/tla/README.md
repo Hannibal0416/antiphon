@@ -1,8 +1,12 @@
-# A model of the remote chat
+# Models of what windows on a Mac do together
+
+There are two: the remote chat, and [one chat in two windows](#one-chat-in-two-windows).
+
+## The remote chat
 
 `RemoteChat.tla` describes in TLA+ how a message goes from a chat app to a chat in VS Code while several windows share one remote chat. The code is in `libs/core/src/remote/ledger.ts`, `router.ts` and `desk.ts`. TLC tries every order in which the steps can happen, such as a window that closes between any two of them, which no test can do.
 
-## What it checks
+### What it checks
 
 - **Once:** no message is typed into a chat twice, or into two chats.
 - **Picked:** a message only goes into the chat that the user picked before it, or picked when asked about it, or into the only chat there was. What is written after `/newchat` or `/newcode` only goes into the chat that was opened for it, whatever is opened or picked before that one is there.
@@ -31,10 +35,10 @@
 
 The last eight are there to show that the rules can catch something. Each of them switches off one thing that the code does.
 
-## What it doesn't cover
+### What it doesn't cover
 
 - More than two windows, longer conversations than three things, and more than one window that closes.
-- The same conversation open in two windows, and talking to an assistant (`/with`).
+- Talking to an assistant (`/with`).
 - Real time: that a window shows up within the 15 seconds that the code waits before it takes a chat for the only one, that a message is kept for an hour, and that a window that took nothing for 10 minutes counts as stuck.
 - The chat app itself: that it delivers each message, and what happens if it can't say whether something was posted. Then a notice can come twice.
 - What `/newcode` does on the disk, and whether VS Code runs Antiphon in the new window. In the model, each project has its window, which can be closed at first, and a window that never says that it is there counts as a chat that can't be opened.
@@ -43,7 +47,7 @@ The last eight are there to show that the rules can catch something. Each of the
 - An answer given as a reply to the question itself. It goes straight to the chat that asked, not through here.
 - The channel of a workflow. That a message there starts it once rests on a file that only one window can create (`libs/core/src/live/claims.ts`), and a test.
 
-## Run it
+### Run it
 
 It needs Java and `tla2tools.jar` from [the TLA+ releases](https://github.com/tlaplus/tlaplus/releases). In this folder:
 
@@ -52,3 +56,30 @@ java -cp /path/to/tla2tools.jar tlc2.TLC -workers auto -config Safe.cfg MCRemote
 ```
 
 `Ends.cfg` takes about 16 minutes on four cores, `Late.cfg` and `Safe.cfg` about 7 each, and the others some seconds. TLC writes a folder `states`, which you can delete. Change the model first when you change the rules of the remote chat, and run all of them.
+
+## One chat in two windows
+
+`SharedChat.tla` describes which window runs the agent of a conversation that several windows show, and what happens to a message when one closes or crashes. The code is in `libs/core/src/together/`.
+
+- **OneAgent:** two agents never write to the same conversation.
+- **Once:** a message reaches the agent at most once. It is never sent again by itself.
+- **NotLost:** a message that no agent got is on its way or back in the box.
+- **Someone:** while an open window wants the conversation, one gets it in the end.
+
+`test/unit/sharedModel.test.ts` has the same steps under the same names, and tries every order of them with the unit tests, without Java: two windows, and three with one that writes, with one crash. That is where these rules were checked. **TLC has not run on this model yet.** Its configs are there for that:
+
+| Config | What it tries | Expected |
+|---|---|---|
+| `Shared.cfg` | Three windows, four takes, two crashes. All rules | No error |
+| `NoCheck.cfg` | A window doesn't look again after it made its number | **Must fail:** two agents |
+| `FreeFirst.cfg` | A window lets go before its agent has stopped | **Must fail:** two agents |
+
+```sh
+java -cp /path/to/tla2tools.jar tlc2.TLC -workers auto -config Shared.cfg MCSharedChat.tla
+```
+
+It doesn't cover:
+
+- That a list of a folder isn't made in one moment. `test/unit/holds.test.ts` tries that with real programs. It showed that a list can miss a file that is replaced meanwhile, so the code keeps the last 20 numbers.
+- A window that stands still for more than two minutes and then goes on, as when a program is stopped by hand. Others take it for closed, so for a few seconds there can be two. It looks every 5 seconds, and then gives way (`Chat.checkHold`).
+- What an agent has saved of a turn when its program is killed.

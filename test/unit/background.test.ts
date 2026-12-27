@@ -121,7 +121,7 @@ function start(t: TestContext, max = 2, lead: { tools?: boolean; auto?: boolean 
       },
       agent: (status: TaskInfo['status']) => s.emit('tasks', [{ id: 'a', kind: 'agent', title: 'x', agentType: 'Explore', status, now: 'Read a.ts', startedAt: 1, steps: [] }]),
       close: () => (s.closed = true),
-      closeAndWait: async () => {},
+      closeAndWait: async () => void s.close(),
       stopTask: async () => {},
       interrupt: async () => s.end(),
       setPermissionMode: async () => {},

@@ -30,6 +30,8 @@ export type PanelEvent =
   /** Workflows that can be the team; `active` is the chosen one's file, or nothing for a regular chat. */
   /** Those that are signed in. */
   | { type: 'agents'; items: { id: string; name: string }[] }
+  /** The chat is open in two windows of this Mac. `runsIn`: the app of the other one, if the agent runs there. `alsoIn`: those that show it too. */
+  | { type: 'shared'; runsIn?: string; alsoIn: string[] }
   | { type: 'teams'; items: TeamItem[]; active?: string }
   | { type: 'openMenu'; menu: 'model' }
   /** Shows this one in the agent map: a sub-agent, a workflow in the background, or "main". */

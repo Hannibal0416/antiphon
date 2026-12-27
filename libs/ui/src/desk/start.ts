@@ -16,7 +16,15 @@ export function startPage(s: DeskState, host: { send(command: DeskCommand): void
   );
   left.append(logo, make('h1', '', 'Antiphon'), make('p', 'dim', 'Work with your coding agents'), buttons);
   const right = make('div', 'startRight');
-  right.append(make('h2', '', s.recent.length ? 'Recent projects' : 'No projects yet'));
+  if (s.nearby.length) right.append(make('h2', '', `Open in ${[...new Set(s.nearby.map((n) => n.app))].join(' and ')}`));
+  for (const n of s.nearby) {
+    const line = make('div', 'recent');
+    const b = button('', 'entry', () => host.send({ type: 'openProject', folder: n.folder }));
+    b.append(make('strong', '', n.name), make('span', 'dim', n.path));
+    line.append(b);
+    right.append(line);
+  }
+  if (s.recent.length || !s.nearby.length) right.append(make('h2', '', s.recent.length ? 'Recent projects' : 'No projects yet'));
   for (const r of s.recent) {
     const line = make('div', 'recent');
     const b = button('', 'entry', () => host.send({ type: 'openProject', folder: r.folder }));

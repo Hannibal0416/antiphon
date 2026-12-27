@@ -1,4 +1,4 @@
-import { HUB, type DeskCommand, type DeskProject, type DeskState } from '@antiphon/shared/desk/messages';
+import { HUB, type DeskCommand, type DeskOther, type DeskProject, type DeskState } from '@antiphon/shared/desk/messages';
 import type { TabId } from '@antiphon/shared/hub/messages';
 import { sigil } from '../choirs/cast';
 import { button, make } from '../elements';
@@ -97,6 +97,7 @@ export function sideBar(s: DeskState, host: SideHost, close?: () => void): HTMLE
   }
   side.append(grab);
   for (const p of s.projects) side.append(group(s, p, host));
+  if (s.nearby.length) side.append(nearby(s, host));
   const now = projectOf(s);
   if (now?.state === 'open') {
     const saved = row('Saved chats…', icon('bubble'), () => host.savedChats(now, saved));
@@ -126,6 +127,8 @@ export function jobsMenu(s: DeskState, p: DeskProject, host: SideHost, by: HTMLE
       label: `Chat with ${name}`,
       run: () => host.send({ type: 'newChat', project: p.id, ...(id && { agent: id }) }),
     })),
+    ...(p.others.length ? [null] : []),
+    ...p.others.map((c) => ({ label: c.title, about: aboutOther(c), run: () => host.send({ type: 'follow', project: p.id, window: c.window, chat: c.chat }) })),
     null,
     { label: 'Workflow…', about: 'A team works through its steps', run: () => host.send({ type: 'openTab', project: p.id, tab: 'workflows' }) },
     { label: 'Schedule…', about: 'Starts by itself at set times', run: () => host.send({ type: 'openTab', project: p.id, tab: 'schedules' }) },
@@ -144,6 +147,25 @@ export function jobsOfAll(s: DeskState, host: SideHost, by: HTMLElement): void {
     'New job',
     open.map((p) => ({ label: `In ${p.name}…`, about: p.path, run: () => jobsMenu(s, p, host, by) })),
   );
+}
+
+const aboutOther = (c: DeskOther) => (c.isOld ? `In ${c.app}. Update Antiphon there to open it here too` : `In ${c.app}. Open it here too`);
+
+/** Projects that are open in VS Code, one click away. */
+function nearby(s: DeskState, host: SideHost): HTMLElement {
+  const el = make('section', 'nearby');
+  const title = `Open in ${[...new Set(s.nearby.map((n) => n.app))].join(' and ')}`;
+  el.setAttribute('aria-label', title);
+  el.append(make('h2', 'dim', title));
+  for (const { folder, name, path } of s.nearby) {
+    const b = named(
+      row(name, icon('folder'), () => host.send({ type: 'openProject', folder })),
+      `nearby ${folder}`,
+    );
+    b.title = `Open ${path} here too`;
+    el.append(b);
+  }
+  return el;
 }
 
 function group(s: DeskState, p: DeskProject, host: SideHost): HTMLElement {
@@ -183,7 +205,7 @@ function group(s: DeskState, p: DeskProject, host: SideHost): HTMLElement {
       row(c.title, icon(c.agent), () => host.goTo(p.id, c.id)),
       `chat ${p.id}/${c.id}`,
     );
-    b.title = c.title;
+    b.title = c.runsIn ? `${c.title}\nIt runs in ${c.runsIn}, and you can use it in both.` : c.title;
     if (s.front?.project === p.id && s.front.page === c.id) b.setAttribute('aria-current', 'page');
     const sign = mark(c.state);
     if (sign) b.append(sign);
@@ -193,9 +215,21 @@ function group(s: DeskState, p: DeskProject, host: SideHost): HTMLElement {
     );
     close.append(icon('close')!);
     close.setAttribute('aria-label', `Close ${c.title}`);
-    close.title = 'Close. The chat is kept.';
+    close.title = c.runsIn ? `Close it here. It goes on in ${c.runsIn}.` : 'Close. The chat is kept.';
     line.append(b, close);
     el.append(line);
+  }
+  for (const c of p.others) {
+    const b = named(
+      row(c.title, icon(c.agent), () => host.send({ type: 'follow', project: p.id, window: c.window, chat: c.chat })),
+      `other ${p.id}/${c.window}/${c.chat}`,
+    );
+    b.classList.add('other', 'dim');
+    b.title = `${c.title}\n${aboutOther(c)}.`;
+    b.append(make('span', 'where', c.app));
+    const sign = mark(c.state);
+    if (sign) b.append(sign);
+    el.append(b);
   }
   for (const { name, text, tooltip } of p.status) {
     const b = named(

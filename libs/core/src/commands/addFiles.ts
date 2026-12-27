@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import type { Conversation } from '../conversation';
 import type { EditorShare } from '../editor/share';
 import { host, type Choice } from '../host';
+import type { FileToAdd } from '../together/messages';
 import { captureWindow } from '../screen/screenshot';
 import { explainScreenAccess } from './shareScreen';
 
@@ -20,16 +21,16 @@ interface FileItem extends Choice {
 }
 
 /** Adds files to the next message. `editor`: the file the user has open, in an app that has an editor. */
-export async function addFiles(c: Conversation, from: 'project' | 'computer' | 'editor', editor?: EditorShare): Promise<void> {
+export async function addFiles(add: (files: FileToAdd[]) => void, from: 'project' | 'computer' | 'editor', editor?: EditorShare): Promise<void> {
   if (from === 'editor') {
     const open = await editor?.file();
-    if (open) c.attach([open]);
+    if (open) add([open]);
     else void host().tell('info', 'Open a file in the editor first.');
     return;
   }
   if (from === 'computer') {
     const files = await host().chooseFiles({ files: true, many: true, openLabel: 'Add', title: 'Add files for Claude' });
-    if (files) c.attach(files.map((path) => ({ path })));
+    if (files) add(files.map((path) => ({ path })));
     return;
   }
   const items = (await host().projectFiles()).map(({ file, shown }): FileItem => {
@@ -40,7 +41,7 @@ export async function addFiles(c: Conversation, from: 'project' | 'computer' | '
     items.sort((a, b) => a.label.localeCompare(b.label)),
     { matchOnDescription: true, title: 'Add files to your next message', placeHolder: 'Type to search files in this project' },
   );
-  if (picked?.length) c.attach(picked.map((p) => ({ path: p.path })));
+  if (picked?.length) add(picked.map((p) => ({ path: p.path })));
 }
 
 const IMAGE_TYPES: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };

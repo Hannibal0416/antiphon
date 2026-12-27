@@ -48,7 +48,11 @@ if (!files.length) throw new Error(`no ${kind} test starts with "${only}"`);
 for (const f of fs.readdirSync(out)) if (f.startsWith(`${kind}-${only}`)) fs.rmSync(path.join(out, f));
 await esbuild.build({
   ...common,
-  entryPoints: Object.fromEntries(files.map((f) => [`${kind}-${f.replace(/\.ts$/, '')}`, path.join(dir, f)])),
+  entryPoints: {
+    ...Object.fromEntries(files.map((f) => [`${kind}-${f.replace(/\.ts$/, '')}`, path.join(dir, f)])),
+    // Programs that some tests start.
+    ...Object.fromEntries(['otherWindow', 'holder'].map((name) => [name, path.join(root, `test/helpers/${name}.ts`)])),
+  },
   outdir: out,
   outExtension: { '.js': '.cjs' },
   alias: { vscode: path.join(root, 'test/stubs/vscode.ts') },

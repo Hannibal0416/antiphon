@@ -260,6 +260,11 @@
         "category": "Antiphon"
       },
       {
+        "command": "antiphon.otherChats",
+        "title": "Open a Chat of Another Window…",
+        "category": "Antiphon"
+      },
+      {
         "command": "antiphon.openInClaudeCode",
         "title": "Open This Conversation in Claude Code",
         "category": "Antiphon"

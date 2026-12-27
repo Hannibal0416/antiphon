@@ -23,6 +23,8 @@ const TELL_EVERY_MS = 10 * 60_000;
 export interface HereOptions {
   id: string;
   app: string;
+  /** Where other windows can show the chats of this one. */
+  door?: string;
   folder: string;
   owners: BotOwners;
   chats(): DeskChat[];
@@ -78,7 +80,7 @@ export class Here {
   private readonly told = new Told(TELL_EVERY_MS);
 
   constructor(private readonly o: HereOptions) {
-    this.registry = new LiveRegistry(sharedDir('live'), { id: o.id, app: o.app }, () => ({
+    this.registry = new LiveRegistry(sharedDir('live'), { id: o.id, app: o.app, door: o.door }, () => ({
       folder: o.folder,
       project: projectName(o.folder),
       chats: this.desk.chats(),

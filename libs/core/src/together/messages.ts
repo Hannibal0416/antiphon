@@ -1,0 +1,57 @@
+import type { PanelCommand, PanelEvent } from '@antiphon/shared/panel/messages';
+
+/** Raise it when a window that was not reloaded after an update couldn't take part any more. */
+export const DOOR_VERSION = 1;
+
+/** What the chat works on, and with whom. */
+export interface ChatNow {
+  agent: string;
+  /** Missing = nothing was said yet. */
+  session?: string;
+  cwd?: string;
+  /** The file of the workflow that is the team. */
+  team?: string;
+}
+
+/** An edit that an agent asks about. Both windows are on one Mac, so each can work out how the file would look. */
+export interface AskedEdit {
+  id: number;
+  tool: string;
+  input: Record<string, unknown>;
+  cwd: string;
+}
+
+export interface FileToAdd {
+  path: string;
+  lines?: [number, number];
+  label?: string;
+}
+
+/** From the window that runs a chat to one that also shows it. */
+export type FromRunner =
+  | ({ type: 'chat' } & ChatNow)
+  | { type: 'event'; event: PanelEvent }
+  /** Comes just before the question about it. */
+  | ({ type: 'edit' } & AskedEdit)
+  /** The command with this number arrived. */
+  | { type: 'took'; n: number }
+  /** Something to ask or show in front of the user, who is at the other window. See `asking.ts`. */
+  | { type: 'call'; id: number; name: string; args: unknown[] }
+  /** The work that call was about is done. */
+  | { type: 'done'; id: number }
+  /** It can't be shown there. */
+  | { type: 'no'; why: string };
+
+/** From the window that also shows a chat to the one that runs it. */
+export type FromWatcher =
+  /** The first message: which version it speaks, which app it is, and which chat it wants. */
+  | { type: 'watch'; version: number; app: string; chat: string }
+  /** `input`: how the user changed an edit before allowing it. */
+  | { type: 'do'; n: number; command: PanelCommand; input?: Record<string, unknown> }
+  /** Files for the next message, which the user chose at this window. */
+  | { type: 'attach'; items: FileToAdd[] }
+  | { type: 'answer'; id: number; answer?: unknown }
+  /** The user went to this line of a list. */
+  | { type: 'at'; id: number; line: number }
+  /** The user stopped the work of this call. */
+  | { type: 'stop'; id: number };

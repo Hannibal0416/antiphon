@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import { newHome, openDesktop, type Desktop } from '../helpers/desktop';
+import { otherWindow } from '../helpers/otherWindow';
 
 // The real desktop app, opened in a window and used like the user would, with a pretend agent. One after the other, as in a day.
 
@@ -301,6 +302,32 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.press('shop');
     await app.write(steps({ tool: { toolCallId: 't1', title: 'echo hi', kind: 'execute', rawInput: { command: 'echo hi' } } }));
     await app.until('it waits', `$('.dot.you')`);
+    assert.equal(await app.quit(), 0);
+  });
+
+  await step('a chat of VS Code is open here too, and goes on here when VS Code closes', async () => {
+    const market = path.join(home, 'work/market');
+    fs.mkdirSync(market);
+    const code = otherWindow(t, home, market);
+    await code.ready();
+    code.say({ type: 'send', text: steps({ say: 'Hello from VS Code' }) });
+    app = await openDesktop(home);
+    // Its project is one click away, and an empty folder needs no question.
+    await app.until('the project', `$('.nearby, .startRight')?.textContent.includes('Open in VS Code')`);
+    await app.press('market');
+    await app.until('its chat', `$('.row.other .where')?.textContent === 'VS Code'`);
+    await app.run(`$('.row.other').click()`);
+    await app.page.until('what was said there', `document.body.textContent.includes('Hello from VS Code') && $('#shared').textContent === 'Runs in VS Code'`);
+    await app.write(steps({ tool: { toolCallId: 't1', title: 'echo hi', kind: 'execute', rawInput: { command: 'echo hi' } } }));
+    await app.until('it waits', `$('.dot.you')`);
+    assert.ok(code.of('ask').at(-1)?.ask, 'it asks there too');
+    await app.page.press('Allow');
+    await app.page.until('it went on', `document.body.textContent.includes('[allow_once]')`);
+    assert.equal(code.of('ask').at(-1)?.ask, undefined);
+    await code.crash();
+    await app.page.until('it says so', `document.body.textContent.includes('It goes on here') && $('#shared').hidden`);
+    await app.write(steps({ say: 'On my own now' }));
+    await app.page.until('an answer', `[...document.querySelectorAll('.msg.assistant')].some((m) => m.textContent.includes('On my own now'))`);
     assert.equal(await app.quit(), 0);
   });
 });

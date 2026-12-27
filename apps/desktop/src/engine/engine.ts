@@ -4,6 +4,7 @@ import { setHost, shipped } from '@antiphon/core/host';
 import { hubHtml } from '@antiphon/core/hub/html';
 import { HUB_STYLES, type HubView } from '@antiphon/core/hub/hubPage';
 import { pageHtml } from '@antiphon/core/panel/html';
+import type { ElsewhereChat } from '@antiphon/core/together/following';
 import type { Memory, StatusItem } from '@antiphon/core/window/app';
 import { openWindow, type AntiphonWindow } from '@antiphon/core/window/window';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
@@ -31,6 +32,8 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
   let project: { window: AntiphonWindow; pages: ChatPages; review: Review } | undefined;
   let hub: { view: HubView; receive(request: HubRequest): void } | undefined;
   let status: DeskStatus[] = [];
+  /** Chats of other windows that can be opened here. */
+  let others: ElsewhereChat[] = [];
 
   function start(o: EngineStart): void {
     settings = o.settings;
@@ -83,6 +86,12 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
       openSettings: () => void calls.call('openSettings'),
       listening: () => {},
       usedAt: () => usedAt,
+      others: {
+        show(chats) {
+          others = chats;
+          send({ type: 'others', others: chats.map(({ window, chat, title, agent, state, app, door }) => ({ window, chat, title, agent, state, app, ...(!door && { isOld: true }) })) });
+        },
+      },
     });
     project = { window, pages, review };
     // The same for each chat. What is in it comes as messages.
@@ -172,6 +181,11 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
         return newChat(project, command.agent);
       case 'closeChat':
         return closeChat(project, command.page);
+      case 'follow': {
+        const there = others.find((c) => c.window === command.window && c.chat === command.chat);
+        if (!there) return questions.showError('That chat was just closed.');
+        return void window.follow(there).catch((err: Error) => questions.showError(`The chat could not be opened: ${err.message}.`));
+      }
       case 'savedChats':
         return void savedChats(project, command.agent).catch((err: Error) => questions.showError(`The saved chats could not be read: ${err.message}`));
       case 'answer':

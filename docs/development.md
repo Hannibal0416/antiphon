@@ -29,6 +29,8 @@ This builds the app into `dist/desktop/` and opens it. The first time, Electron 
 
 It has one window for all your projects. Each open project has a program of its own (`apps/desktop/src/engine/`), which does what a VS Code window with the extension does, so one that fails doesn't take the others with it. The window (`libs/ui/src/desk/`) shows the same two pages as the extension, each in a frame. Its settings and the list of projects are in `~/Library/Application Support/Antiphon`, its tokens in a file there that the Mac's keychain protects. What belongs to a project, such as its schedules, is shared with VS Code through `~/.antiphon`, and both can be open at the same time.
 
+The list also has the chats and projects that windows of VS Code have open. A chat of VS Code opens here with a click and is then in both; the guide says [how that works](guide.md#one-chat-in-two-windows). VS Code needs an Antiphon that is built from the same version, so install it with `npm run package` too. `test/helpers/otherWindow.ts` is a window in a program of its own that stands in for VS Code in the tests.
+
 The button at the top right chooses one of four layouts: a side bar, tabs, a wall of up to four chats, or one chat with nothing around it. Whatever is added to the window has to work in all four; `test/unit/desk.test.ts` goes through them.
 
 Its style is *Two choirs*: the chats are singers on the night side, and you stand on the day side. **Style and colors…** in the same menu has eight pairs of colors, *Black and paper* first, and a plain style. The eye next to it takes the singers away, and all that moves. The colors are made by `node scripts/colorPairs.mjs`, which refuses a text that is hard to read on its ground, so change them there and not in the files it writes. The shapes are in `apps/desktop/styles/choirs.css`, the singers in `libs/ui/src/choirs/`. The choir on Home is a look like the others (`libs/ui/src/hub/looks/choirs/`), which VS Code offers too. In 3D it is only there while the Mac has power from the wall, unless you choose otherwise; without 3D the drawing under it stays.
@@ -88,6 +90,7 @@ libs/core/src/       the engine: everything that needs Node but no VS Code
   messengers/        Slack, Discord and Telegram
   inbox/             connectors, the queue of what came in, and triage
   live/, remote/     what the windows on a Mac share, and the chat from a phone
+  together/          one chat in two windows
   schedules/         the optional scheduler
   panel/, hub/       the chats and what is behind the two pages, wherever they are shown, and the HTML around them
 helpers/             small programs that the agents start, for every app

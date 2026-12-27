@@ -138,6 +138,8 @@ form:focus-within { border-color: var(--vscode-focusBorder); }
 [hidden] { display: none !important; }
 /* What the app around the page doesn't have, see aboutApp() in libs/core/src/page.ts. */
 html[data-without~="voice"] .needsVoice, html[data-without~="screen"] .needsScreen { display: none; }
+/* The chat runs in another window of the Mac, whose microphone, screen and editor it uses. */
+.runsElsewhere .needsVoice, .runsElsewhere .needsScreen, .runsElsewhere #editorChip { display: none; }
 .dim { color: var(--vscode-descriptionForeground); }
 .bar > .grow { flex: 1 0 0; }
 .bar { display: flex; align-items: center; gap: 2px; }
@@ -380,6 +382,8 @@ button.caret { padding: 4px 0; }
 .optionLabel, .optionText { display: block; overflow-wrap: anywhere; }
 .optionText { font-size: 0.9em; color: var(--vscode-descriptionForeground); }
 
+#shared { margin: 0 0 6px 2px; font-size: 0.9em; color: var(--vscode-descriptionForeground); }
+#shared::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 7px; border: 1.5px solid; border-radius: 50%; vertical-align: 1px; }
 #sharing {
   display: flex;
   align-items: center;

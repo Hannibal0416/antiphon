@@ -1,0 +1,85 @@
+import * as fs from 'node:fs';
+import * as net from 'node:net';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { Line } from './line';
+import { DOOR_VERSION, type FromRunner, type FromWatcher } from './messages';
+
+/** macOS allows 104 letters for the address of a socket, with one that ends it. */
+const LONGEST = 103;
+/** Another window of this Mac answers at once, unless it is stuck. */
+const KNOCK_MS = 3000;
+
+/** Where another window finds a chat of this one: a socket in a folder that only this user can open. */
+export class Door {
+  readonly at: string;
+  private readonly server: net.Server;
+  private readonly lines = new Set<Line<FromRunner, FromWatcher>>();
+
+  constructor(
+    dir: string,
+    window: string,
+    /** Lets the other window in, or says why not. */
+    private readonly letIn: (line: Line<FromRunner, FromWatcher>, chat: string, app: string) => string | undefined,
+    problem: (text: string) => void,
+  ) {
+    const usual = path.join(dir, window);
+    this.at = Buffer.byteLength(usual) <= LONGEST ? usual : path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'antiphon-')), 'door');
+    fs.mkdirSync(path.dirname(this.at), { recursive: true, mode: 0o700 });
+    // It can have been there with other rights.
+    fs.chmodSync(path.dirname(this.at), 0o700);
+    clearOld(path.dirname(this.at));
+    this.server = net.createServer((socket) => this.knocked(socket));
+    this.server.on('error', (err) => problem(`Other windows can't show the chats of this one: ${err.message}`));
+    this.server.listen(this.at, () => fs.chmodSync(this.at, 0o600));
+    this.server.unref();
+  }
+
+  private knocked(socket: net.Socket): void {
+    const line = new Line<FromRunner, FromWatcher>(socket);
+    this.lines.add(line);
+    line.onEnd(() => this.lines.delete(line));
+    let isFirst = true;
+    line.onMessage((message) => {
+      if (!isFirst) return;
+      isFirst = false;
+      const why = message.type !== 'watch' || message.version !== DOOR_VERSION ? 'it has another version of Antiphon. Restart both apps after an update' : this.letIn(line, message.chat, message.app);
+      if (why === undefined) return;
+      line.send({ type: 'no', why });
+      line.end();
+    });
+  }
+
+  dispose(): void {
+    for (const line of this.lines) line.end();
+    this.server.close();
+    fs.rmSync(this.at, { force: true });
+  }
+}
+
+/** Left by windows that crashed. The name begins with the number of the process. */
+function clearOld(dir: string): void {
+  for (const name of fs.readdirSync(dir)) {
+    const pid = Number(/^(\d+)-/.exec(name)?.[1]);
+    if (!pid || pid === process.pid) continue;
+    try {
+      process.kill(pid, 0);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ESRCH') fs.rmSync(path.join(dir, name), { force: true });
+    }
+  }
+}
+
+/** Goes to the door of another window. */
+export function knock(at: string): Promise<Line<FromWatcher, FromRunner>> {
+  return new Promise((resolve, reject) => {
+    const socket = net.connect(at);
+    socket.setTimeout(KNOCK_MS, () => socket.destroy(new Error('it does not answer')));
+    socket.once('error', reject);
+    socket.once('connect', () => {
+      socket.setTimeout(0);
+      socket.off('error', reject);
+      resolve(new Line(socket));
+    });
+  });
+}

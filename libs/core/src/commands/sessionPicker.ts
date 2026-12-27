@@ -17,8 +17,10 @@ const sessionButton = (icon: string, tooltip: string, id: SessionAction): ListBu
 /** Two chats must not write to the same conversation. */
 export interface OtherChats {
   has(session: string): boolean;
+  /** The app of another window that has it. */
+  where(session: string): string | undefined;
   /** Shows the chat that has it open. False if none has. */
-  goTo(session: string): boolean;
+  goTo(session: string): Promise<boolean>;
 }
 
 /**
@@ -47,7 +49,7 @@ export async function pickSession(c: Conversation, autoPickLatest: boolean, else
       picked = latest;
       break;
     }
-    const choice = await chooseSession(c, here, configDir, archived, local, others);
+    const choice = await chooseSession(c, here, configDir, archived, local, others, elsewhere);
     if (!choice) return undefined;
     if (choice === 'toggleArchived') {
       archived = !archived;
@@ -69,7 +71,7 @@ export async function pickSession(c: Conversation, autoPickLatest: boolean, else
     return '';
   }
 
-  if (elsewhere?.goTo(picked.id)) return undefined;
+  if (await elsewhere?.goTo(picked.id)) return undefined;
 
   const cwd = picked.folder || here;
   await c.attachSession(picked.id, cwd);
@@ -83,10 +85,19 @@ export async function pickSession(c: Conversation, autoPickLatest: boolean, else
 
 type SessionChoice = { session?: SavedConversation; action?: SessionAction } | 'toggleArchived' | undefined;
 
-async function chooseSession(c: Conversation, here: string, configDir: string, archived: boolean, local: SavedConversation[], others: SavedConversation[]): Promise<SessionChoice> {
+async function chooseSession(
+  c: Conversation,
+  here: string,
+  configDir: string,
+  archived: boolean,
+  local: SavedConversation[],
+  others: SavedConversation[],
+  elsewhere?: OtherChats,
+): Promise<SessionChoice> {
   const current = c.currentSessionId;
   const toItem = (s: SavedConversation, showFolder: boolean): SessionItem => {
     const isCurrent = s.id === current;
+    const where = elsewhere?.where(s.id);
     const folder = s.folder ? path.basename(s.folder) : '';
     return {
       label: s.title,
@@ -96,9 +107,11 @@ async function chooseSession(c: Conversation, here: string, configDir: string, a
         ? host().app.has.voice
           ? 'Current voice conversation'
           : 'Open in this chat'
-        : activeJustNow(s)
-          ? '$(warning) Active just now. If it is still running in a Claude Code tab or terminal, stop it there first.'
-          : undefined,
+        : where
+          ? `$(link) Open in ${where}. You can use it in both.`
+          : activeJustNow(s)
+            ? '$(warning) Active just now. If it is still running in a Claude Code tab or terminal, stop it there first.'
+            : undefined,
       session: s,
       buttons: [
         ...(c.saved.rename ? [sessionButton('edit', 'Rename', 'rename')] : []),

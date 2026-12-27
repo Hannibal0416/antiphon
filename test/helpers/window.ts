@@ -4,8 +4,9 @@ import * as path from 'node:path';
 import type { TestContext } from 'node:test';
 import type { HubPage } from '@antiphon/core/hub/hubPage';
 import { ChatPage, type NewPage, type PageEvents, type PageView } from '@antiphon/core/panel/page';
-import type { Memory, StatusItem } from '@antiphon/core/window/app';
+import type { Memory, StatusItem, WindowApp } from '@antiphon/core/window/app';
 import { openWindow, type AntiphonWindow } from '@antiphon/core/window/window';
+import type { ElsewhereChat } from '@antiphon/core/together/following';
 import type { AppHas } from '@antiphon/shared/app';
 import type { HubEvent, TabId } from '@antiphon/shared/hub/messages';
 import type { PanelCommand, PanelEvent } from '@antiphon/shared/panel/messages';
@@ -64,16 +65,19 @@ const memory = (kept = new Map<string, unknown>()): Memory & { kept: Map<string,
 });
 
 /** A whole window of an app that isn't VS Code, whose only agent is test/helpers/fakeAgent.mjs in place of Copilot. */
-export function startWindow(t: TestContext, o: { folder?: false; settings?: Record<string, unknown>; has?: Partial<AppHas> } = {}) {
+export function startWindow(
+  t: TestContext,
+  o: { folder?: false; settings?: Record<string, unknown>; has?: Partial<AppHas>; name?: string; /** Another window has made these already. */ at?: { home: string; project: string } } = {},
+) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'window-')));
-  const project = path.join(dir, 'project');
-  fs.mkdirSync(project);
+  const project = o.at?.project ?? path.join(dir, 'project');
+  if (!o.at) fs.mkdirSync(project);
   // The real folders and programs of the agents must stay out of this.
   const env = { ...process.env };
   for (const name of ['CLAUDE_CONFIG_DIR', 'COPILOT_HOME', 'CODEX_HOME', 'GROK_HOME']) process.env[name] = path.join(dir, name);
   // Nor may two test files share a home folder, as they run at the same time.
-  process.env.HOME = path.join(dir, 'home');
-  fs.mkdirSync(process.env.HOME);
+  process.env.HOME = o.at?.home ?? path.join(dir, 'home');
+  if (!o.at) fs.mkdirSync(process.env.HOME);
   process.env.FAKE_WINDOW = '1';
   const program = path.join(dir, 'copilot');
   fs.writeFileSync(program, `#!/bin/sh\nexec "${process.execPath}" "${path.resolve('test/helpers/fakeAgent.mjs')}" "$@"\n`, { mode: 0o755 });
@@ -109,15 +113,21 @@ export function startWindow(t: TestContext, o: { folder?: false; settings?: Reco
   const lines: string[] = [];
   const log = { append: (text: string) => void lines.push(text), appendLine: (text: string) => void lines.push(text) };
   /** Another name for its storage makes it another app. */
-  const start = (storage = 'storage') =>
+  const start = (
+    storage = 'storage',
+    name = o.name ?? 'Test App',
+    othersNow?: ElsewhereChat[],
+    review: WindowApp['review'] = { open: () => false, finish: () => ({}), show: async () => {}, activeId: () => undefined },
+  ) =>
     openWindow({
-      name: 'Test App',
+      name,
+      ...(othersNow && { others: { show: (chats: ElsewhereChat[]) => void othersNow.splice(0, 99, ...chats), every: 50 } }),
       log,
       storage: path.join(dir, storage),
       memory: kept,
       status: { voice: item('voice'), sharing: item('sharing'), runs: item('runs'), watching: item('watching') },
       pages: { side: page(), tab: page('New chat') },
-      review: { open: () => false, finish: () => ({}), show: async () => {}, activeId: () => undefined },
+      review,
       showHub: (page, tab) => void hubs.push({ page, tab }),
       openFolder: async (folder) => void opened.push(folder),
       openSettings: () => void opened.push('settings'),

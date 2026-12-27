@@ -121,6 +121,7 @@ export class DeskPage extends ChatPage {
   private name = NEW_CHAT;
   private agent: string | undefined;
   private state: ChatState = '';
+  private runsIn: string | undefined;
   private view: PageView | undefined;
   private heard: ((command: PanelCommand) => void) | undefined;
   /** What it takes to open this chat again. */
@@ -150,7 +151,7 @@ export class DeskPage extends ChatPage {
   }
 
   get row(): DeskChat {
-    return { id: this.id, title: this.name, agent: this.agent ?? this.kept?.agent ?? this.all.host.agent(), state: this.state, singer: this.singer };
+    return { id: this.id, title: this.name, agent: this.agent ?? this.kept?.agent ?? this.all.host.agent(), state: this.state, singer: this.singer, ...(this.runsIn && { runsIn: this.runsIn }) };
   }
 
   override get isOpen(): boolean {
@@ -180,6 +181,13 @@ export class DeskPage extends ChatPage {
       this.heard = this.opened(this.view);
     }
     this.heard?.(command);
+  }
+
+  override postTo(asker: PageView | undefined, event: PanelEvent): void {
+    super.postTo(asker, event);
+    if (event.type !== 'shared' || this.runsIn === event.runsIn) return;
+    this.runsIn = event.runsIn;
+    this.all.changed();
   }
 
   override post(event: PanelEvent): void {
@@ -246,6 +254,7 @@ export class DeskPage extends ChatPage {
   empty(): void {
     this.name = NEW_CHAT;
     this.kept = undefined;
+    this.runsIn = undefined;
     this.sings = undefined;
     this.state = '';
     this.listed = false;

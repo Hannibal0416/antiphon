@@ -49,6 +49,7 @@ ${o.theme ? `<link rel="stylesheet" href="${o.theme}">\n` : ''}<link rel="styles
 <form id="form">
   <div id="menu" role="menu" hidden></div>
   <div id="status" role="status" hidden><span id="dot"></span><span id="label"></span></div>
+  <div id="shared" role="status" hidden></div>
   <div id="sharing" role="status" hidden><span class="live"></span><span id="sharingLabel"></span><button type="button" id="stopSharing">Stop sharing</button></div>
   <div class="chips"><span id="editorChip"></span><span id="chips"></span><button type="button" id="changes" title="Compare the edited files with how they were before" hidden></button></div>
   <textarea id="input" rows="1" placeholder="${host().app.has.voice ? 'Talk or type' : 'Type'}, / for commands" aria-label="Message"></textarea>

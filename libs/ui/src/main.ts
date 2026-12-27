@@ -2,7 +2,7 @@ import type { PanelEvent } from '@antiphon/shared/panel/messages';
 import { renderMap, showInMap } from './agentMap';
 import { renderAsk } from './ask';
 import { input, keep, placesCursor, post } from './dom';
-import { renderAttachments, renderBar, renderCache, renderChanges, renderEditor, renderSharing, renderTeam, setInput } from './inputBar';
+import { renderAttachments, renderBar, renderCache, renderChanges, renderEditor, renderShared, renderSharing, renderTeam, setInput } from './inputBar';
 import { refreshMenu, showMenu } from './menus';
 import { ui } from './state';
 import { forgetTools, toolFinished, toolOutput, toolStarted } from './tools';
@@ -44,6 +44,8 @@ function show(ev: PanelEvent): void {
       return renderAsk(ev.ask);
     case 'sharing':
       return renderSharing(ev.label);
+    case 'shared':
+      return renderShared(ev);
     case 'agents':
       ui.agents = ev.items;
       return refreshMenu('who');

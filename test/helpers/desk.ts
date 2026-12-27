@@ -8,7 +8,18 @@ import { deskHtml } from '../../apps/desktop/src/main/page';
 
 const DIST = path.resolve('dist/desktop/dist');
 
-export const projectOf = (id: string, more: Partial<DeskProject> = {}): DeskProject => ({ id, name: id, path: `~/work/${id}`, state: 'open', chats: [], status: [], work: [], asks: 0, ...more });
+export const projectOf = (id: string, more: Partial<DeskProject> = {}): DeskProject => ({
+  id,
+  name: id,
+  path: `~/work/${id}`,
+  state: 'open',
+  chats: [],
+  others: [],
+  status: [],
+  work: [],
+  asks: 0,
+  ...more,
+});
 
 export const STYLE: Style = { style: 'choirs', colors: 'paper', calm: false, scene: 'auto' };
 
@@ -56,7 +67,7 @@ export function openDesk(o: { width?: number; moves?: boolean } = {}) {
     press: (label: string) => button(label).click(),
     hear: (event: DeskEvent) => heard(structuredClone(event)),
     state: (state: Partial<DeskState>) =>
-      heard({ type: 'state', state: { projects: [], recent: [], projectsFolder: '~/workspace', agents: [], layout: 'side', style: STYLE, ...structuredClone(state) } }),
+      heard({ type: 'state', state: { projects: [], recent: [], nearby: [], projectsFolder: '~/workspace', agents: [], layout: 'side', style: STYLE, ...structuredClone(state) } }),
     /** What was sent since the last time. */
     said: () => sent.splice(0),
     type(selector: string, value: string) {

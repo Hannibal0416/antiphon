@@ -433,6 +433,18 @@ All windows on this Mac know of each other, also those of VS Code Insiders or of
 - **Questions of runs in other windows** count when you answer by the run's id: if two of them start with the same letters, the bot asks you to write more of it.
 - **Two Macs:** they can't share these files. Use one bot for each Mac, both in one Telegram group: a reply to a bot's message goes to that bot's Mac, and a command such as `/sessions@workbot` asks only that one. `/use@workbot 2` picks a chat on that Mac, and the other Mac drops its pick, so only one of them takes what you write next. Make both bots administrators of the group, so that they see plain messages. Sharing one bot between two Macs is not built yet.
 
+### One chat in two windows
+
+You can have the same chat open in two windows of this Mac, also in two apps, such as VS Code and VS Code Insiders. Open it with **Antiphon: Open a Chat of Another Window…** in the Command Palette, or choose it under **Conversations…**, where it says in which app it is open.
+
+- **Both show it live.** What you write in either goes to the same agent, in the order in which you send it. A question is in both, and the first answer counts.
+- **One window runs it:** the one where the chat was opened. The other says *Runs in VS Code* above the box. The microphone, screen sharing and the note about your open file work only where it runs.
+- **If you close it where it is only shown,** nothing changes.
+- **If the window that runs it closes,** the other goes on with the conversation. If the agent was working, that stopped, and the chat says so: write “go on”. Nothing you wrote is sent again by itself. If a message may not have arrived, it is back in the box.
+- **Both need this version of Antiphon.** After an update, reload the older window.
+
+The windows talk through a socket in `~/.antiphon/live` that only your account can open. Nothing leaves the Mac.
+
 ## Remote chat
 
 <a id="remote-chat"></a>Talk to your agent from your phone, in Telegram, Slack or Discord. [Set it up](#messengers) on the **Connectors** page: connect the messenger, choose your chat and press **Start chatting**. In Telegram, use the private chat with your bot. **Antiphon: Choose the Remote Chat** in the command palette does the same.
@@ -498,7 +510,7 @@ Voice and the Claude Code panel use the same session store (`~/.claude/projects/
 - **Starting** (first time in a window) asks which conversation to talk in. The most recent Claude Code session in the workspace is preselected. Set `antiphon.sessionOnStart` to `latest` to skip the question, or `new` to always start fresh.
 - **Conversations…** (speech-bubble menu) or **Antiphon: Talk in a Claude Code Session…** switches to another session at any time.
 - **Open in Claude Code** (speech-bubble menu) or **Antiphon: Open This Conversation in Claude Code** pauses voice and opens the same conversation in the Claude Code panel. Click the microphone later to keep talking in it.
-- **One client at a time:** only one of them should use a session at a time. Close the session's Claude Code tab while you talk by voice. An already-open tab doesn't show the voice turns until it's reopened.
+- **One client at a time:** Antiphon keeps its own windows apart, but doesn't know what the Claude Code panel does, so only one of them should use a session at a time. Close the session's Claude Code tab while you talk by voice. An already-open tab doesn't show the voice turns until it's reopened.
 
 ## Which Claude account it uses
 

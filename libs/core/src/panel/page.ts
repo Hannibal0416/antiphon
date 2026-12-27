@@ -1,7 +1,27 @@
 import type { PanelCommand, PanelEvent } from '@antiphon/shared/panel/messages';
 
 /** These describe the current state rather than history, so only the latest of each counts. */
-const CURRENT = new Set<PanelEvent['type']>(['state', 'meta', 'keep', 'cache', 'context', 'usage', 'attachments', 'editor', 'ask', 'sharing', 'changes', 'tasks', 'background', 'teams', 'agents']);
+const CURRENT = new Set<PanelEvent['type']>([
+  'state',
+  'meta',
+  'keep',
+  'cache',
+  'context',
+  'usage',
+  'attachments',
+  'editor',
+  'ask',
+  'sharing',
+  'changes',
+  'tasks',
+  'background',
+  'teams',
+  'agents',
+  'shared',
+]);
+
+/** What a conversation says when it is opened. */
+const OF_OPENING = new Set<PanelEvent['type']>(['clear', 'info', 'changes', 'history']);
 
 const WORKS = new Set(['transcribing', 'thinking']);
 let numbers = 0;
@@ -9,6 +29,8 @@ let numbers = 0;
 /** One place where the page of a chat is open: a part of a window now, and later a phone too. */
 export interface PageView {
   post(event: PanelEvent): void;
+  /** It is in another window, see `together/`. */
+  isAway?: boolean;
 }
 
 /** What the page says to the chat, and the user's going to it or closing it. */
@@ -36,6 +58,7 @@ export abstract class ChatPage {
   readonly number = ++numbers;
   /** What to open once a page is there. */
   private toOpen: PanelEvent | undefined;
+  private isSilent = false;
 
   constructor(protected readonly on: PageEvents) {}
 
@@ -87,12 +110,41 @@ export abstract class ChatPage {
   private catchUp(view: PageView): void {
     for (const event of this.log) view.post(event);
     for (const event of this.latest.values()) view.post(event);
-    if (this.toOpen) view.post(this.toOpen);
-    this.toOpen = undefined;
+    if (!view.isAway) {
+      if (this.toOpen) view.post(this.toOpen);
+      this.toOpen = undefined;
+    }
     this.views.set(view, true);
   }
 
+  /** The chat is open in another window too. What the user does there goes into the function that this gives back. */
+  watch(view: PageView): (command: PanelCommand) => void {
+    return this.opened(view);
+  }
+
+  unwatch(view: PageView): void {
+    this.closedView(view);
+  }
+
+  /** Only for where the user asked for it: that view, or all of this window. */
+  postTo(asker: PageView | undefined, event: PanelEvent): void {
+    if (asker) return asker.post(event);
+    const kept = this.keep(event);
+    for (const [view, ready] of this.views) if (!view.isAway && (ready || !kept)) view.post(event);
+  }
+
+  /** While the same conversation is opened again, its page has all of it already. */
+  async whileOpening(work: () => Promise<void>): Promise<void> {
+    this.isSilent = true;
+    try {
+      await work();
+    } finally {
+      this.isSilent = false;
+    }
+  }
+
   post(event: PanelEvent): void {
+    if (this.isSilent && OF_OPENING.has(event.type)) return;
     const kept = this.keep(event);
     // One that is still loading gets what is kept once it is ready, and would show it twice.
     for (const [view, ready] of this.views) if (ready || !kept) view.post(event);

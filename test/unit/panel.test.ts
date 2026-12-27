@@ -616,3 +616,23 @@ test('the cursor is in a chat that opens as a tab, but in the desktop app the wi
   };
   assert.deepEqual([cursor({ inTab: true }), cursor({}), cursor({ inTab: true, inDesktop: true })], ['input', '', '']);
 });
+
+test('a chat that runs in another window says so, and leaves out what only that window has', (t) => {
+  const p = panel(t);
+  p.post({ type: 'meta', meta: META }, { type: 'editor', enabled: true, item: { label: 'a.ts', title: 'a.ts', selection: false } }, { type: 'shared', alsoIn: ['Antiphon'] });
+  assert.equal(p.text('#shared'), 'Also open in Antiphon');
+  assert.ok(!p.document.body.classList.contains('runsElsewhere'));
+  p.post({ type: 'shared', runsIn: 'VS Code', alsoIn: [] });
+  assert.equal(p.text('#shared'), 'Runs in VS Code');
+  assert.match(p.$('#shared').title, /it goes on here/);
+  assert.ok(p.document.body.classList.contains('runsElsewhere'));
+  assert.match(p.$('#input').placeholder, /^Type/);
+  p.$('#chat').click();
+  assert.doesNotMatch(p.text('#menu'), /Claude Code panel/);
+  p.$('#add').click();
+  assert.match(p.text('#menu'), /Current file or selection/);
+  assert.doesNotMatch(p.text('#menu'), /Share open file/);
+  p.post({ type: 'shared', alsoIn: [] });
+  assert.ok(p.$('#shared').hidden && !p.document.body.classList.contains('runsElsewhere'));
+  assert.match(p.$('#input').placeholder, /^Talk or type/);
+});
