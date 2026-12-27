@@ -25,8 +25,10 @@ export async function openDesktop(home: string, more: string[] = []) {
   const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, SHELL: '/bin/sh', ANTIPHON_DATA: path.join(home, 'data'), ANTIPHON_LOG: '1', ANTIPHON_OPEN: 'log', FAKE_WINDOW: '1' };
   delete env.NODE_OPTIONS;
   delete env.ELECTRON_RUN_AS_NODE;
-  const args = [APP, '--remote-debugging-port=0', ...(process.platform === 'linux' ? ['--no-sandbox'] : []), ...more];
-  const child = spawn(electron, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  // One that is packaged brings its own Electron.
+  const packaged = process.env.ANTIPHON_APP;
+  const args = [...(packaged ? [] : [APP]), '--remote-debugging-port=0', ...(process.platform === 'linux' ? ['--no-sandbox'] : []), ...more];
+  const child = spawn(packaged ? path.resolve(packaged, 'Contents/MacOS/Antiphon') : electron, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
   const ended = new Promise<number | null>((resolve) => child.on('exit', resolve));
   let said = '';
   const address = new Promise<string>((resolve, reject) => {

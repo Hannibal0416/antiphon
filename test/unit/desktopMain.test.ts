@@ -98,6 +98,7 @@ function app(t: TestContext, dir = folder(t), begins = true) {
     openLink: async (url) => void copied.push(url),
     send: (e) => void sent.push(structuredClone(e)),
     closeWindow() {},
+    restart: async () => void copied.push('restart'),
     chooseFolder: async () => it.chosen,
     settingsChanged() {},
     waits(n, now) {
@@ -531,6 +532,17 @@ test('desktop: a picture of the window is only for a project that is in it alone
   assert.equal(await isInFront(other), true);
   a.desk.windowClosed();
   assert.equal(await isInFront(other), false);
+});
+
+test('desktop: a new version waits for the user, and only then the app starts again', async (t) => {
+  const { a } = await two(t);
+  await a.send({ type: 'ready' }, { type: 'update' });
+  assert.deepEqual([a.state.update, a.copied], [undefined, []], 'there is none');
+  a.desk.updated('0.2.0');
+  await tick();
+  assert.equal(a.state.update, '0.2.0');
+  await a.send({ type: 'update' });
+  assert.deepEqual(a.copied, ['restart']);
 });
 
 test('desktop: what is chosen before the window or the app is ready is done afterwards', async (t) => {

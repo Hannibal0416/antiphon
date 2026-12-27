@@ -311,6 +311,13 @@ function drawTop(): void {
       b.setAttribute('aria-label', name === 'voice' ? `${says}. Go to the chat` : `${says}. Stop sharing`);
       parts.push(named(b, `${name} ${p.id}`));
     }
+  if (state.update) {
+    const b = button('', 'pill update', () => app.send({ type: 'update' }));
+    b.append(icon('update')!, make('span', '', 'Restart to update'));
+    b.title = `Restart, with Antiphon ${state.update}. Your chats come back.`;
+    b.setAttribute('aria-label', b.title);
+    parts.push(named(b, 'update'));
+  }
   const waiting = chatsOf(state).filter((p) => p.chat.state === 'you').length + state.projects.reduce((n, p) => n + p.asks, 0);
   if (state.projects.length) {
     const pill = button('', `pill${waiting ? ' some' : ''}`, goToWaiting);

@@ -54,6 +54,8 @@ export interface DeskHost {
   /** For the page in the window. */
   send(event: DeskEvent): void;
   closeWindow(): void;
+  /** Ends this one, if the user agrees, and starts the new one. */
+  restart(): Promise<void>;
   chooseFolder(): Promise<string | undefined>;
   settingsChanged(changed: string[]): void;
   /** `waiting` = how many chats and workflows wait for the user. `now` = one that has just begun to, and `go` shows it. */
@@ -97,7 +99,7 @@ const FOR_ENGINE = new Set<string>([
   'voice',
 ] satisfies ForEngine['type'][]);
 /** These need no project, so they also work while the app starts. */
-const ANYTIME = new Set<string>(['ready', 'closeWindow', 'loadSettings', 'setting', 'openLink'] satisfies DeskCommand['type'][]);
+const ANYTIME = new Set<string>(['ready', 'closeWindow', 'loadSettings', 'setting', 'openLink', 'update'] satisfies DeskCommand['type'][]);
 /** What these show is in front, wherever the user pressed for it. */
 const SHOWS = new Set<string>(['openTab', 'newChat', 'follow', 'savedChats', 'status'] satisfies ForEngine['type'][]);
 
@@ -121,6 +123,7 @@ export class Desk {
   private nearby: { folder: string; app: string }[] = [];
   /** Whether there is a window that hears what is said. */
   private listens = false;
+  private update: string | undefined;
   /** Chosen in the menu bar while there was none. */
   private chosen: MenuCommand | undefined;
 
@@ -167,6 +170,8 @@ export class Desk {
         this.sendState();
         for (const p of this.projects) for (const event of p.asks.values()) this.host.send({ project: p.id, ...event });
         return;
+      case 'update':
+        return this.update ? this.host.restart() : undefined;
       case 'openProject': {
         const folder = command.folder ?? (await this.host.chooseFolder());
         return folder === undefined ? undefined : this.open(folder);
@@ -217,6 +222,11 @@ export class Desk {
     });
     if (JSON.stringify(nearby) === JSON.stringify(this.nearby)) return;
     this.nearby = nearby;
+    this.changed();
+  }
+
+  updated(version: string): void {
+    this.update = version;
     this.changed();
   }
 
@@ -520,6 +530,7 @@ export class Desk {
         nearby: recentOf(nearby.map((n) => n.folder)).map((r, i) => ({ ...r, app: nearby[i].app })),
         layout: host.settings.all.layout as Layout,
         style: host.settings.style,
+        ...(this.update && { update: this.update }),
         ...(front && { front }),
         ...(trust && { trust: { folder: trust.folder, name: path.basename(trust.folder), path: tilde(trust.folder), brings: brings(trust.folder) } }),
         projectsFolder: tildeOf(host.settings.all.projectsFolder),

@@ -105,6 +105,8 @@ export interface DeskState {
   recent: RecentProject[];
   /** Projects that are open in another app, but not here. */
   nearby: (RecentProject & { app: string })[];
+  /** The version that is used once the app starts again. */
+  update?: string;
   layout: Layout;
   style: Style;
   front?: Front;
@@ -256,6 +258,8 @@ export type DeskCommand =
   /** A link in a page, for the browser. */
   | { type: 'openLink'; url: string }
   | { type: 'closeWindow' }
+  /** Starts the app again, with the version in `DeskState.update`. */
+  | { type: 'update' }
   | { type: 'loadSettings' }
   /** Without a value, the usual one counts again. */
   | { type: 'setting'; name: string; value?: unknown };

@@ -9,7 +9,7 @@ const LAYOUTS: [Layout, string][] = [
 ];
 
 /** The menu bar of the Mac. `open` asks for a folder. */
-export function menuBar(does: (command: MenuCommand) => void, open: () => void, openUrl: (url: string) => void, show: (layout: Layout) => void): MenuItemConstructorOptions[] {
+export function menuBar(does: (command: MenuCommand) => void, open: () => void, openUrl: (url: string) => void, look: () => void, show: (layout: Layout) => void): MenuItemConstructorOptions[] {
   const item = (label: string, command: MenuCommand, accelerator?: string): MenuItemConstructorOptions => ({ label, accelerator, click: () => does(command) });
   const line: MenuItemConstructorOptions = { type: 'separator' };
   return [
@@ -17,6 +17,7 @@ export function menuBar(does: (command: MenuCommand) => void, open: () => void, 
       label: 'Antiphon',
       submenu: [
         { role: 'about' },
+        { label: 'Check for Updates…', click: look },
         line,
         item('Settings…', 'settings', 'Cmd+,'),
         line,

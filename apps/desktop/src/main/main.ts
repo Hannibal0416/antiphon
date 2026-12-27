@@ -4,7 +4,24 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { DeskCommand, DeskEvent, EngineEvent } from '@antiphon/shared/desk/messages';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, protocol, safeStorage, session, shell, systemPreferences, utilityProcess } from 'electron';
+import {
+  app,
+  autoUpdater,
+  BrowserWindow,
+  clipboard,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeTheme,
+  Notification,
+  powerMonitor,
+  protocol,
+  safeStorage,
+  session,
+  shell,
+  systemPreferences,
+  utilityProcess,
+} from 'electron';
 import { sharedDir } from '@antiphon/core/live/files';
 import { appOf, LiveRegistry } from '@antiphon/core/live/registry';
 import { checkKept, Desk, type EngineProgram } from './desk';
@@ -14,6 +31,7 @@ import { APP, isPage, pageAt } from './page';
 import { SecretFile } from './secrets';
 import { declaredIn, EDITORS, Settings } from './settings';
 import { shellEnv, withoutOthers } from './shellEnv';
+import { Updates } from './updates';
 
 // The main process: the window, the menu bar, what is kept, and one engine for each open project.
 
@@ -125,7 +143,7 @@ let goesOff = false;
 /** Takes away the question whether to quit. */
 let asking: AbortController | undefined;
 /** Without `ask`, it is settled, also while the user is asked. */
-async function quit(ask = true): Promise<void> {
+async function quit(ask = true, restarts = false): Promise<void> {
   if (!ask) asking?.abort();
   if (leaving || (ask && asking)) return;
   if (ask && !(await mayStop())) return;
@@ -134,7 +152,12 @@ async function quit(ask = true): Promise<void> {
   await desk?.leaveAll();
   left = true;
   // Electron drops a quit that comes while it still works on the one that was held up.
-  setImmediate(() => app.quit());
+  setImmediate(() => {
+    if (!restarts) return app.quit();
+    // There is nothing left to come back to.
+    autoUpdater.once('error', () => app.quit());
+    autoUpdater.quitAndInstall();
+  });
 }
 
 /** False if the user wants to stay. */
@@ -158,6 +181,36 @@ async function mayStop(): Promise<boolean> {
   }
 }
 
+/** One that sign.mjs has signed. A newer one would refuse to take the place of any other. */
+function isSigned(): boolean {
+  try {
+    return process.platform === 'darwin' && JSON.parse(fs.readFileSync(path.join(app.getAppPath(), 'package.json'), 'utf8')).isSigned === true;
+  } catch {
+    return false;
+  }
+}
+
+/** An app that is opened where it was downloaded can't update itself, and macOS may run it from a copy that it hides. Asked once. */
+async function moveFirst(): Promise<boolean> {
+  if (!isSigned() || process.env.ANTIPHON_DATA || app.isInApplicationsFolder()) return false;
+  const asked = new JsonFile(data('moved.json'), (x) => ({ version: x.version }));
+  if (asked.now.version === app.getVersion()) return false;
+  asked.change({ version: app.getVersion() });
+  const { response } = await dialog.showMessageBox({
+    message: 'Move Antiphon to your Applications folder?',
+    detail: 'Only there it can update itself.',
+    buttons: ['Move', 'Not now'],
+    cancelId: 1,
+  });
+  try {
+    // It starts again from there.
+    return !response && app.moveToApplicationsFolder();
+  } catch (err) {
+    log(`Moving: ${String(err)}\n`);
+    return false;
+  }
+}
+
 function main(): void {
   app.on('second-instance', () => openWindow());
   app.on('activate', () => desk && openWindow());
@@ -175,6 +228,7 @@ function main(): void {
   });
 
   void app.whenReady().then(async () => {
+    if (await moveFirst()) return;
     // Whoever ends a program this way doesn't wait for an answer. Only now, because Electron sets its own before this.
     process.on('SIGTERM', () => void quit(false));
     // The Mac restarts or the user logs out. Holding up the quit that follows would cancel that for all apps.
@@ -218,6 +272,7 @@ function main(): void {
       },
       send,
       closeWindow: () => window?.close(),
+      restart: () => quit(true, true),
       chooseFolder: async () => (await choose({ title: 'Open project', buttonLabel: 'Open', properties: ['openDirectory', 'createDirectory'] }))?.[0],
       settingsChanged: (changed) => changed.includes('appearance') && theme(),
       waits(waiting, now) {
@@ -233,6 +288,19 @@ function main(): void {
       log,
     });
     desk = it;
+    const updates = new Updates({
+      updater: autoUpdater,
+      version: app.getVersion(),
+      cannot: () => {
+        if (!isSigned()) return 'This Antiphon wasn’t loaded from its releases at GitHub, so it doesn’t update itself.';
+        return app.isInApplicationsFolder() ? undefined : 'Antiphon can only update itself in the folder Applications. Move it there first.';
+      },
+      isOn: () => settings.all.updates === true,
+      say: (tone, text) => send({ type: 'said', tone, text }),
+      ready: (version) => it.updated(version),
+      log,
+    });
+    updates.begin();
     protocol.handle('antiphon', ({ url }) => {
       const found = pageAt(url, { root, nonce, style: settings.style, html: (project, page) => it.html(project, page) });
       if (!found) return new Response('There is nothing here', { status: 404 });
@@ -251,6 +319,10 @@ function main(): void {
           },
           () => void it.receive({ type: 'openProject' }),
           (url) => void openOutside(url),
+          () => {
+            openWindow();
+            void updates.look(true);
+          },
           (layout) => void it.receive({ type: 'setting', name: 'layout', value: layout }),
         ),
       ),
