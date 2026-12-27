@@ -1,0 +1,200 @@
+import { randomBytes } from 'node:crypto';
+import { agents } from '@antiphon/core/agents/index';
+import { setHost, shipped } from '@antiphon/core/host';
+import { hubHtml } from '@antiphon/core/hub/html';
+import { HUB_STYLES, type HubView } from '@antiphon/core/hub/hubPage';
+import { pageHtml } from '@antiphon/core/panel/html';
+import type { Memory, StatusItem } from '@antiphon/core/window/app';
+import { openWindow, type AntiphonWindow } from '@antiphon/core/window/window';
+import type { AgentId } from '@antiphon/shared/agents/common/abilities';
+import { HUB, type DeskStatus, type EngineCommand, type EngineEvent, type EngineStart } from '@antiphon/shared/desk/messages';
+import type { HubRequest } from '@antiphon/shared/hub/messages';
+import type { PanelCommand } from '@antiphon/shared/panel/messages';
+import { Calls } from './calls';
+import { ChatPages } from './chats';
+import { desktopHost } from './host';
+import { Questions } from './questions';
+import { Review } from './review';
+
+/** The address of what ships with the app, for its pages. The main process answers it. */
+export const APP = 'antiphon://app';
+/** What a click on a line about the background does. */
+const STATUS: Record<DeskStatus['name'], [command: string, ...args: unknown[]]> = { sharing: ['stopSharing'], runs: ['runs'], watching: ['watching'] };
+
+/** One open project: what a window is in VS Code, without anything to see. It says what to show, and hears what the user does. */
+export function engine(send: (event: EngineEvent) => void): (command: EngineCommand) => void {
+  const calls = new Calls(send);
+  const questions = new Questions(send);
+  const log = (text: string) => send({ type: 'log', text });
+  let settings: Record<string, unknown> = {};
+  let everywhere: Record<string, unknown> = {};
+  let project: { window: AntiphonWindow; pages: ChatPages; review: Review } | undefined;
+  let hub: { view: HubView; receive(request: HubRequest): void } | undefined;
+  let status: DeskStatus[] = [];
+
+  function start(o: EngineStart): void {
+    settings = o.settings;
+    everywhere = o.memory.everywhere;
+    const pages = new ChatPages({
+      send,
+      asked: (id, page) => review.asked(id, page),
+      agent: () => window?.chats.side.agent.id ?? 'claude',
+    });
+    const current = () => {
+      const { page } = window.chats.current;
+      return pages.idOf(page) ?? '';
+    };
+    const review = new Review(send, o.folder, current);
+    setHost(
+      desktopHost({
+        start: o,
+        settings: () => settings,
+        calls,
+        questions,
+        review,
+        run: (command) => {
+          if (command === 'openSettings') return void calls.call('openSettings');
+          window.commands[command.replace('antiphon.', '')]?.();
+        },
+      }),
+    );
+    const remembering = (place: 'everywhere' | 'project', kept: () => Record<string, unknown>): Memory => ({
+      recall: <T>(key: string) => kept()[key] as T | undefined,
+      remember: (key, value) => {
+        kept()[key] = value;
+        send({ type: 'remember', place, key, value });
+      },
+    });
+    const item = (name: DeskStatus['name']): StatusItem => ({
+      show: ({ text, tooltip }) => setStatus(name, { name, text: text.replace(/\$\([\w~-]+\)\s*/g, ''), tooltip }),
+      hide: () => setStatus(name),
+    });
+    const window: AntiphonWindow = openWindow({
+      name: 'Antiphon',
+      log: { append: log, appendLine: (text) => log(`${text}\n`) },
+      storage: o.storage,
+      memory: { everywhere: remembering('everywhere', () => everywhere), project: remembering('project', () => o.memory.project) },
+      status: { voice: { show() {}, hide() {} }, sharing: item('sharing'), runs: item('runs'), watching: item('watching') },
+      pages,
+      review: review.proposed,
+      showHub: () => send({ type: 'show', page: HUB }),
+      openFolder: (folder) => calls.call('openFolder', folder),
+      openSettings: () => void calls.call('openSettings'),
+      listening: () => {},
+      usedAt: () => usedAt,
+    });
+    project = { window, pages, review };
+    // The same for each chat. What is in it comes as messages.
+    const nonce = randomBytes(16).toString('base64');
+    const file = (name: string) => `${APP}/dist/${name}`;
+    const common = { theme: file('styles/theme.css'), cspSource: APP, nonce };
+    send({
+      type: 'open',
+      pages: {
+        chat: pageHtml({ ...common, css: file('styles/panel.css'), script: file('panel.js'), inTab: true }),
+        hub: hubHtml({ ...common, css: [...HUB_STYLES.map((s) => file(`styles/${s}.css`)), file('hub.css')], dist: `${APP}/dist`, script: file('hub.js'), menuElsewhere: true }),
+      },
+    });
+    for (const chat of o.chats) window.chats.reopen(pages.restored(chat), chat);
+    pages.changed();
+    log(`Antiphon started for ${o.folder}, from ${shipped()}, as ${process.pid}\n`);
+  }
+
+  let usedAt = 0;
+
+  function setStatus(name: DeskStatus['name'], now?: DeskStatus): void {
+    status = [...status.filter((s) => s.name !== name), ...(now ? [now] : [])];
+    send({ type: 'statuses', status });
+  }
+
+  /** An unused one if there is one, so that they don't pile up. */
+  function newChat({ window, pages }: NonNullable<typeof project>, agent?: string): void {
+    const { chats } = window;
+    const side = pages.get(pages.idOf(chats.side.page))!;
+    const chat = side.listed ? chats.newTab() : chats.side;
+    if (agent && Object.hasOwn(agents, agent) && chat.agent.id !== agent) chat.useAgent(agent as AgentId, false);
+    chat.page.show();
+  }
+
+  function closeChat({ window, pages }: NonNullable<typeof project>, id: string): void {
+    const page = pages.get(id);
+    if (!page) return;
+    const { side } = window.chats;
+    if (side.page !== page) return page.close();
+    side.opened?.newSession();
+    page.empty();
+  }
+
+  /** The user picks one, and it opens as a chat of its own. */
+  async function savedChats({ window, pages }: NonNullable<typeof project>, agent?: string): Promise<void> {
+    const { chats } = window;
+    const side = pages.get(pages.idOf(chats.side.page))!;
+    const chat = side.listed ? pages.outOfSight(() => chats.newTab()) : chats.side;
+    if (agent && Object.hasOwn(agents, agent) && chat.agent.id !== agent) chat.useAgent(agent as AgentId, false);
+    await chat.useSession();
+    const page = pages.get(pages.idOf(chat.page));
+    if (page && !page.listed && chat !== chats.side) chats.closeTab(chat);
+  }
+
+  function receive(command: EngineCommand): void {
+    if (command.type === 'start') return start(command.start);
+    if (command.type === 'result') return calls.result(command);
+    if (!project) return;
+    const { window, pages, review } = project;
+    switch (command.type) {
+      case 'settings': {
+        settings = command.settings;
+        const changed = command.changed.map((name) => `antiphon.${name}`);
+        return window.settingsChanged((name) => changed.some((c) => c === name || c.startsWith(`${name}.`)));
+      }
+      case 'memory':
+        everywhere[command.key] = command.value;
+        return;
+      case 'page': {
+        if (command.page !== HUB) return pages.receive(command.page, command.command as PanelCommand);
+        const request = command.command as HubRequest;
+        if (request.type === 'ready') {
+          if (hub) window.hub.closed(hub.view);
+          const view: HubView = { post: (event) => send({ type: 'page', page: HUB, event }) };
+          hub = { view, receive: window.hub.opened(view) };
+        }
+        return hub?.receive(request);
+      }
+      case 'front':
+        if (command.page) usedAt = Date.now();
+        return pages.setFront(command.page);
+      case 'openTab':
+        window.hub.go(command.tab);
+        return send({ type: 'show', page: HUB });
+      case 'newChat':
+        return newChat(project, command.agent);
+      case 'closeChat':
+        return closeChat(project, command.page);
+      case 'savedChats':
+        return void savedChats(project, command.agent).catch((err: Error) => questions.showError(`The saved chats could not be read: ${err.message}`));
+      case 'answer':
+        return questions.answer(command.id, command.answer);
+      case 'at':
+        return questions.at(command.id, command);
+      case 'stopWork':
+        return questions.stopWork(command.id);
+      case 'status': {
+        const [name, ...args] = STATUS[command.name];
+        return void window.commands[name](...args);
+      }
+      case 'review':
+        return review.answering(command.proposal, () => void window.commands[command.yes ? 'acceptEdit' : 'rejectEdit']());
+      case 'openFile':
+        return void calls.call('openFile', command.file);
+      case 'leave':
+        void window
+          .leave()
+          .catch((err: Error) => log(`Leaving: ${err.message}\n`))
+          .then(() => {
+            window.dispose();
+            send({ type: 'left' });
+          });
+    }
+  }
+  return receive;
+}

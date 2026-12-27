@@ -1,0 +1,77 @@
+import type { AppCommand, Host } from '@antiphon/core/host';
+import type { EngineStart } from '@antiphon/shared/desk/messages';
+import type { Calls } from './calls';
+import { projectFiles } from './files';
+import type { Questions } from './questions';
+import type { Review } from './review';
+import { runInTerminal, typeInTerminal } from './terminal';
+import { watchFolder } from './watch';
+
+export interface Parts {
+  start: EngineStart;
+  /** As they are now. */
+  settings(): Record<string, unknown>;
+  calls: Calls;
+  questions: Questions;
+  review: Review;
+  /** One of our own commands, such as `antiphon.remoteChat`. */
+  run(command: AppCommand): void;
+}
+
+/** Antiphon as an app of its own. This runs in the engine of a project, and what an engine can't do is asked of the main process. */
+export function desktopHost({ start, settings, calls, questions, review, run }: Parts): Host {
+  const { folder, root, language, windowsPid } = start;
+  const open = (file: string) => calls.call('openPath', file);
+  const terminal = { folder, open };
+  const { askSecret, showError, tell, ask, askText, pick, pickMany, progress } = questions;
+  return {
+    app: {
+      name: 'Antiphon',
+      macName: 'Antiphon',
+      newWindow: 'the Antiphon app',
+      notTrusted: () => ['Antiphon most likely waits for you to say that you trust the folder, and only you can do that, at the Mac:', '- In the window of Antiphon, press Trust and open.'],
+      // Pull request 8 brings the voice and the screen. An editor is what the user has besides.
+      has: { voice: false, screen: false, editor: false, claudePanel: false, trustPage: false },
+      showsWaiting: true,
+      windowsPid: () => windowsPid,
+    },
+    root,
+    language,
+    secrets: {
+      get: (key) => calls.call('getSecret', key),
+      store: (key, value) => calls.call('storeSecret', key, value),
+      delete: (key) => calls.call('deleteSecret', key),
+    },
+    folder: () => folder,
+    settings: (of) => ({
+      // Those of Claude Code belong to its extension in VS Code.
+      get: <T>(name: string, fallback: T) => ((of === 'antiphon' ? settings()[name] : undefined) as T | undefined) ?? fallback,
+    }),
+    saveSetting: (name, value) => calls.call('saveSetting', name, value),
+
+    askSecret,
+    showError,
+    tell,
+    ask,
+    askText,
+    pick,
+    pickMany,
+    chooseFiles: (question) => calls.call('chooseFiles', question),
+    progress,
+
+    openFile: (file, line) => calls.call('openFile', file, line),
+    showFolder: (dir) => calls.call('openPath', dir),
+    showInFinder: (file) => calls.call('showInFinder', file),
+    trash: (file) => calls.call('trash', file),
+    watch: watchFolder,
+    projectFiles: () => projectFiles(folder),
+    // Nothing is ever open with changes here.
+    saveOpen: async () => {},
+    showChanges: review.showChanges,
+    openOutside: (url) => calls.call('openOutside', url),
+    copy: (text) => void calls.call('copy', text),
+    runInTerminal: (name, program) => runInTerminal(name, program, terminal),
+    typeInTerminal: (_, command) => void typeInTerminal(command, terminal).catch((err: Error) => showError(`The terminal could not be opened: ${err.message}`)),
+    run: async (command) => run(command),
+  };
+}

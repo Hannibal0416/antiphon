@@ -1,0 +1,35 @@
+import type { TabId } from '@antiphon/shared/hub/messages';
+import { menuIcon } from '../hub/menuIcons';
+import { draw } from '../svg';
+
+/** As in the menu and on the page of a chat: lines on a grid of 16. */
+const SHAPES: Record<string, string> = {
+  claude: 'M8 2.5v11M3.2 5.25l9.6 5.5M12.8 5.25l-9.6 5.5',
+  copilot: 'M8 2l6 6-6 6-6-6z',
+  codex: 'M8 2l5.2 3v6L8 14l-5.2-3V5zM6 6.3L7.7 8 6 9.7M8.8 9.7h1.9',
+  antigravity: 'M2.5 13.5C5 13.5 6 2.5 8 2.5s3 11 5.5 11',
+  grok: 'M13.5 2.5l-11 11M10.9 4.2A4.8 4.8 0 0 0 4.2 10.9M5.1 11.8A4.8 4.8 0 0 0 11.8 5.1',
+  folder: 'M1.8 3.5h4.4l1.4 1.8h6.6v7.7H1.8z',
+  plus: 'M8 3v10M3 8h10',
+  close: 'M3.5 3.5l9 9M12.5 3.5l-9 9',
+  down: 'M4 6l4 4 4-4',
+  right: 'M6 4l4 4-4 4',
+  bubble: 'M2 3.5h12v8H7.5L4.5 14v-2.5H2z',
+  trash: 'M2.5 4.5h11M6 4.5V2.8h4v1.7M4 4.5l.7 8.7h6.6l.7-8.7M6.6 7v4M9.4 7v4',
+  edit: 'M10.8 2.6l2.6 2.6L6 12.6l-3.2.6.6-3.2z',
+  play: 'M5 3l8 5-8 5z',
+  check: 'M3 8.5l3.2 3.2L13 5',
+  back: 'M13 8H3M7 4L3 8l4 4',
+  file: 'M4 1.8h5.2L12 4.6v9.6H4zM9 1.8v3h3',
+};
+
+/** Undefined for one that nobody has drawn: the text next to it says enough. */
+export function icon(name: string): SVGElement | undefined {
+  const d = SHAPES[name];
+  if (!d) return undefined;
+  const svg = draw('svg', { viewBox: '0 0 16 16', class: 'menuIcon', 'aria-hidden': 'true' });
+  svg.append(draw('path', { d }));
+  return svg;
+}
+
+export const pageIcon = (tab: TabId): SVGElement => menuIcon(tab);

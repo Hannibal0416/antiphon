@@ -1,0 +1,437 @@
+import * as path from 'node:path';
+import { makeProject, projectsFolder } from '@antiphon/core/projects';
+import { errMessage, tilde } from '@antiphon/core/util';
+import type { DeskCommand, DeskEvent, DeskProject, EngineCalls, EngineCommand, EngineEvent, EngineStart, ForDesk, ForEngine, Front, MenuCommand } from '@antiphon/shared/desk/messages';
+import type { KeptChat } from '@antiphon/shared/panel/messages';
+import { isObject, texts, type JsonFile } from './files';
+import { brings, isEmpty, namesOf, realFolder, recentOf } from './projects';
+import type { Settings } from './settings';
+
+/** What the app remembers about projects. */
+export interface Kept {
+  /** The last one first. */
+  recent: string[];
+  trusted: string[];
+  /** Those that were open when the app was closed, with their chats. */
+  open: { folder: string; chats: KeptChat[] }[];
+  /** Which of them was in front. */
+  front?: string;
+}
+
+export const checkKept = (x: Record<string, unknown>): Kept => ({
+  recent: texts(x.recent),
+  trusted: texts(x.trusted),
+  open: Array.isArray(x.open)
+    ? x.open.flatMap((p) => (isObject(p) && typeof p.folder === 'string' ? [{ folder: p.folder, chats: Array.isArray(p.chats) ? (p.chats.filter(isObject) as unknown as KeptChat[]) : [] }] : []))
+    : [],
+  ...(typeof x.front === 'string' && { front: x.front }),
+});
+
+/** What the projects remember for themselves: `''` for all of them, and each by its folder. */
+export type Memories = Record<string, Record<string, unknown>>;
+
+/** Some of them take a while. */
+type Calls = { [K in keyof EngineCalls]: (...args: Parameters<EngineCalls[K]>) => ReturnType<EngineCalls[K]> | Promise<ReturnType<EngineCalls[K]>> };
+
+/** The program of a project. */
+export interface EngineProgram {
+  send(command: EngineCommand): void;
+  end(): void;
+}
+
+export interface DeskHost {
+  kept: JsonFile<Kept>;
+  memories: JsonFile<Memories>;
+  settings: Settings;
+  /** Starts the program for a project. `ended` = it stopped, also by itself. */
+  start(folder: string, heard: (event: EngineEvent) => void, ended: (why: string) => void): EngineProgram;
+  /** What each engine is told besides its project. */
+  common: Pick<EngineStart, 'root' | 'storage' | 'language' | 'windowsPid'>;
+  /** What an engine can ask for, besides what this file does itself. */
+  calls: Omit<Calls, 'saveSetting' | 'openFolder' | 'openSettings'>;
+  /** For the page in the window. */
+  send(event: DeskEvent): void;
+  closeWindow(): void;
+  chooseFolder(): Promise<string | undefined>;
+  settingsChanged(changed: string[]): void;
+  /** `waiting` = how many chats wait for the user. `now` = one that has just begun to. */
+  waits(waiting: number, now?: { project: string; title: string }): void;
+  log(text: string): void;
+}
+
+interface Project {
+  id: string;
+  folder: string;
+  engine?: EngineProgram;
+  pages?: { chat: string; hub: string };
+  /** What an engine said about it last. */
+  shown: Omit<DeskProject, 'id' | 'name' | 'path'>;
+  chats: KeptChat[];
+  /** Which page was in front of it last. */
+  page?: string;
+  /** Agents that are signed in. */
+  agents: { id: string; name: string }[];
+  left?: () => void;
+  /** Questions without an answer, and changes next to a chat, for a window that opens again. */
+  asks: Map<string, ForDesk>;
+}
+
+const MAX_RECENT = 20;
+const LEAVE_MS = 8000;
+/** Those that an engine answers. */
+const FOR_ENGINE = new Set<string>(['page', 'openTab', 'newChat', 'closeChat', 'savedChats', 'answer', 'at', 'stopWork', 'status', 'review', 'openFile'] satisfies ForEngine['type'][]);
+
+/** The app without its window: which projects are open, what is in front, and who hears what. */
+export class Desk {
+  private projects: Project[] = [];
+  private front: Front | undefined;
+  private trust: { folder: string; agent?: string } | undefined;
+  private lastId = 0;
+  private asking = 0;
+  private ending = false;
+
+  constructor(private readonly host: DeskHost) {}
+
+  // ------------------------------------------------------------ the desk
+
+  /** Opens again what was open when the app was closed. */
+  begin(): void {
+    const { open, front } = this.host.kept.now;
+    for (const { folder, chats } of open) if (this.isTrusted(folder) && realFolder(folder)) this.add(folder, chats);
+    const first = this.projects.find((p) => p.folder === front) ?? this.projects[0];
+    if (first) this.front = { project: first.id };
+    this.changed();
+  }
+
+  async receive(command: DeskCommand): Promise<void> {
+    try {
+      await this.act(command);
+    } catch (err) {
+      this.host.send({ type: 'said', tone: 'error', text: sentence(errMessage(err)) });
+    }
+  }
+
+  private async act(command: DeskCommand): Promise<void> {
+    if ('project' in command) {
+      const project = this.projects.find((p) => p.id === command.project);
+      if (!project) return;
+      if (command.type === 'closeProject') return this.close(project);
+      if (command.type === 'front') return this.goTo(project, command.page);
+      const { project: _, ...rest } = command;
+      if (command.type === 'answer') project.asks.delete(`question ${command.id}`);
+      if (FOR_ENGINE.has(command.type)) project.engine?.send(rest as ForEngine);
+      return;
+    }
+    switch (command.type) {
+      case 'ready':
+        this.sendState();
+        for (const p of this.projects) for (const event of p.asks.values()) this.host.send({ project: p.id, ...event });
+        return;
+      case 'openProject': {
+        const folder = command.folder ?? (await this.host.chooseFolder());
+        return folder === undefined ? undefined : this.open(folder);
+      }
+      case 'makeProject': {
+        const { folder } = makeProject(projectsFolder(this.host.settings.all.projectsFolder), command.name.trim());
+        return this.open(folder, command.agent);
+      }
+      case 'trust': {
+        const { trust } = this;
+        this.trust = undefined;
+        if (!trust || !command.yes) return this.changed();
+        this.remember(trust.folder);
+        return this.open(trust.folder, trust.agent);
+      }
+      case 'forget':
+        this.host.kept.change({ recent: this.host.kept.now.recent.filter((f) => f !== command.folder) });
+        return this.changed();
+      case 'closeWindow':
+        return this.host.closeWindow();
+      case 'loadSettings':
+        return this.host.send({ type: 'settings', items: this.host.settings.items });
+      case 'setting':
+        return this.set(command.name, command.value);
+    }
+  }
+
+  /** From the menu bar of the Mac, which the page answers. */
+  menu(does: MenuCommand): void {
+    this.host.send({ type: 'menu', does });
+  }
+
+  /** The page of a chat, or the settings page of a project. The window asks for it by its address. */
+  html(id: string, page: string): string | undefined {
+    const { pages } = this.projects.find((p) => p.id === id) ?? {};
+    return page === 'hub' ? pages?.hub : pages?.chat;
+  }
+
+  // --------------------------------------------------------- the projects
+
+  private isTrusted(folder: string): boolean {
+    return this.host.kept.now.trusted.includes(folder);
+  }
+
+  private remember(folder: string): void {
+    const { trusted } = this.host.kept.now;
+    if (!trusted.includes(folder)) this.host.kept.change({ trusted: [...trusted, folder] });
+  }
+
+  /** Asks first if the user trusts it, unless they said so before or nothing is in it. With `agent`, a chat with that one is opened too. */
+  open(folder: string, agent?: string): void {
+    const real = realFolder(folder);
+    if (!real) throw new Error(`there is no folder ${tilde(folder)}`);
+    const there = this.projects.find((p) => p.folder === real);
+    if (there) {
+      if (agent) there.engine?.send({ type: 'newChat', agent });
+      return this.goTo(there, there.page);
+    }
+    if (!this.isTrusted(real)) {
+      if (!isEmpty(real)) {
+        this.trust = { folder: real, agent };
+        return this.changed();
+      }
+      this.remember(real);
+    }
+    const { recent } = this.host.kept.now;
+    this.host.kept.change({ recent: [real, ...recent.filter((f) => f !== real)].slice(0, MAX_RECENT) });
+    const project = this.add(real, []);
+    // Someone who opens a project wants to say something there.
+    project.engine?.send({ type: 'newChat', agent });
+    this.goTo(project);
+  }
+
+  private add(folder: string, chats: KeptChat[]): Project {
+    const project: Project = { id: `p${++this.lastId}`, folder, chats, agents: [], asks: new Map(), shown: { state: 'opening', chats: [], status: [], work: [] } };
+    this.projects.push(project);
+    this.start(project);
+    return project;
+  }
+
+  private start(project: Project): void {
+    const { folder } = project;
+    const { host } = this;
+    project.shown = { state: 'opening', chats: [], status: [], work: [] };
+    project.asks.clear();
+    const engine = host.start(
+      folder,
+      (event) => project.engine === engine && this.heard(project, event),
+      (why) => project.engine === engine && this.ended(project, why),
+    );
+    project.engine = engine;
+    const memories = host.memories.now;
+    engine.send({
+      type: 'start',
+      start: { ...host.common, folder, settings: host.settings.all, memory: { everywhere: memories[''] ?? {}, project: memories[folder] ?? {} }, chats: project.chats },
+    });
+  }
+
+  private ended(project: Project, why: string): void {
+    project.engine = undefined;
+    project.pages = undefined;
+    project.left?.();
+    if (this.ending) return;
+    project.shown = { state: 'ended', problem: why, chats: [], status: [], work: [] };
+    this.changed();
+  }
+
+  private close(project: Project): void {
+    this.projects = this.projects.filter((p) => p !== project);
+    void this.leave(project);
+    if (this.front?.project === project.id) {
+      const next = this.projects[0];
+      this.front = next && { project: next.id, page: next.page };
+      next?.engine?.send({ type: 'front', page: next.page });
+    }
+    this.keepOpen();
+    this.changed();
+  }
+
+  /** Its runs are suspended and its agents stopped, which can take a few seconds. */
+  private leave(project: Project): Promise<void> {
+    const { engine } = project;
+    if (!engine) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const late = setTimeout(() => project.left?.(), LEAVE_MS);
+      project.left = () => {
+        clearTimeout(late);
+        project.left = undefined;
+        project.engine = undefined;
+        engine.end();
+        resolve();
+      };
+      engine.send({ type: 'leave' });
+    });
+  }
+
+  /** The app closes. What is open now comes back next time. */
+  async leaveAll(): Promise<void> {
+    this.ending = true;
+    await Promise.all(this.projects.map((p) => this.leave(p)));
+  }
+
+  /** What would stop if the app was closed now. */
+  get working(): string[] {
+    const names = namesOf(this.projects.map((p) => p.folder));
+    return this.projects.flatMap((p, i) => [
+      ...p.shown.chats.filter((c) => c.state === 'live' || c.state === 'you').map((c) => `${names[i]}: ${c.title}`),
+      ...p.shown.status.filter((s) => s.name === 'runs').map((s) => `${names[i]}: ${s.text}`),
+    ]);
+  }
+
+  // ------------------------------------------------------- what is in front
+
+  private goTo(project: Project, page = project.page): void {
+    if (project.shown.state === 'ended') this.start(project);
+    const before = this.projects.find((p) => p.id === this.front?.project);
+    if (before && before !== project) before.engine?.send({ type: 'front' });
+    project.page = page;
+    this.front = { project: project.id, ...(page !== undefined && { page }) };
+    project.engine?.send({ type: 'front', page });
+    this.keepOpen();
+    this.changed();
+  }
+
+  // ----------------------------------------------------- what the engines say
+
+  private heard(project: Project, event: EngineEvent): void {
+    const { shown } = project;
+    switch (event.type) {
+      case 'open':
+        project.pages = event.pages;
+        shown.state = 'open';
+        return this.changed();
+      case 'chats': {
+        const before = new Map(shown.chats.map((c) => [c.id, c.state]));
+        shown.chats = event.chats;
+        project.chats = event.kept;
+        if (project.page !== 'hub' && !event.chats.some((c) => c.id === project.page) && (project.page || event.chats.length)) {
+          // The one in front was closed, or those from last time are back.
+          const next = event.chats.at(-1)?.id;
+          project.page = next;
+          if (this.front?.project === project.id) this.goTo(project, next);
+        }
+        this.keepOpen();
+        this.changed();
+        const now = event.chats.find((c) => c.state === 'you' && before.get(c.id) !== 'you');
+        this.tellWaiting(now && { project: path.basename(project.folder), title: now.title });
+        return;
+      }
+      case 'show':
+        // A project in the back, such as one that is told something in a chat app, must not take the user away from where they write.
+        if (this.front && this.front.project !== project.id) return void (project.page = event.page);
+        return this.goTo(project, event.page);
+      case 'statuses':
+        shown.status = event.status;
+        return this.changed();
+      case 'work':
+        shown.work = event.work;
+        return this.changed();
+      case 'agents':
+        project.agents = event.agents;
+        return this.changed();
+      case 'remember': {
+        const place = event.place === 'project' ? project.folder : '';
+        const { memories } = this.host;
+        memories.change({ [place]: { ...memories.now[place], [event.key]: event.value } });
+        if (!place) for (const p of this.projects) if (p !== project) p.engine?.send({ type: 'memory', key: event.key, value: event.value });
+        return;
+      }
+      case 'call':
+        return void this.answer(project, event);
+      case 'log':
+        return this.host.log(`[${path.basename(project.folder)}] ${event.text}`);
+      case 'left':
+        return project.left?.();
+      default:
+        this.keepAsk(project, event);
+        return this.host.send({ project: project.id, ...event });
+    }
+  }
+
+  private keepAsk({ asks }: Project, event: ForDesk): void {
+    if (event.type === 'question') asks.set(`question ${event.id}`, event);
+    if (event.type === 'questionGone') asks.delete(`question ${event.id}`);
+    if (event.type === 'changes') asks.set(`changes ${event.page}`, event);
+    if (event.type === 'changesGone') for (const [key, e] of asks) if (e.type === 'changes' && e.changes.proposal === event.proposal) asks.delete(key);
+  }
+
+  private async answer(project: Project, { id, name, args }: Extract<EngineEvent, { type: 'call' }>): Promise<void> {
+    const calls: Calls = {
+      ...this.host.calls,
+      saveSetting: (setting, value) => this.set(setting, value),
+      openFolder: (folder) => this.open(folder),
+      openSettings: () => this.menu('settings'),
+    };
+    let result: { value?: unknown; error?: string };
+    try {
+      if (!Object.hasOwn(calls, name)) throw new Error(`there is no call ${name}`);
+      result = { value: await (calls[name] as (...args: unknown[]) => unknown)(...args) };
+    } catch (err) {
+      result = { error: errMessage(err) };
+    }
+    project.engine?.send({ type: 'result', id, ...result });
+  }
+
+  private set(name: string, value: unknown): void {
+    const { settings } = this.host;
+    if (!settings.set(name, value)) return;
+    for (const p of this.projects) p.engine?.send({ type: 'settings', settings: settings.all, changed: [name] });
+    this.host.settingsChanged([name]);
+    this.host.send({ type: 'settings', items: settings.items });
+    this.changed();
+  }
+
+  private tellWaiting(now?: { project: string; title: string }): void {
+    const waiting = this.projects.flatMap((p) => p.shown.chats).filter((c) => c.state === 'you').length;
+    if (waiting === this.asking && !now) return;
+    this.asking = waiting;
+    this.host.waits(waiting, now);
+  }
+
+  private keepOpen(): void {
+    if (this.ending) return;
+    const front = this.projects.find((p) => p.id === this.front?.project)?.folder;
+    this.host.kept.change({ open: this.projects.map(({ folder, chats }) => ({ folder, chats })), front });
+  }
+
+  // ------------------------------------------------------------ the state
+
+  private isDue = false;
+  /** Several changes at once are sent once. */
+  private changed(): void {
+    if (this.isDue) return;
+    this.isDue = true;
+    setImmediate(() => {
+      this.isDue = false;
+      this.sendState();
+    });
+  }
+
+  private sendState(): void {
+    const { projects, front, trust, host } = this;
+    const names = namesOf(projects.map((p) => p.folder));
+    const open = new Set(projects.map((p) => p.folder));
+    const agents = new Map(projects.flatMap((p) => p.agents).map((a) => [a.id, a]));
+    host.send({
+      type: 'state',
+      state: {
+        projects: projects.map(({ id, folder, shown }, i) => ({ id, name: names[i], path: tilde(folder), ...shown })),
+        recent: recentOf(host.kept.now.recent.filter((f) => !open.has(f))),
+        ...(front && { front }),
+        ...(trust && { trust: { folder: trust.folder, name: path.basename(trust.folder), path: tilde(trust.folder), brings: brings(trust.folder) } }),
+        projectsFolder: tildeOf(host.settings.all.projectsFolder),
+        agents: [...agents.values()],
+      },
+    });
+  }
+}
+
+const sentence = (text: string) => `${text[0]?.toUpperCase()}${text.slice(1)}${/[.!?]$/.test(text) ? '' : '.'}`;
+
+function tildeOf(setting: unknown): string {
+  try {
+    return tilde(projectsFolder(setting));
+  } catch {
+    return String(setting);
+  }
+}

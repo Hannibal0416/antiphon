@@ -159,7 +159,11 @@ export function openWindow(app: WindowApp): AntiphonWindow {
       create: (chat) =>
         Object.assign(
           equip(
-            new Conversation(workspaceDir(), (message, detail, always) => askPermission(chat.title === undefined ? message : `In “${chat.title}”: ${message}`, detail, always), agents),
+            new Conversation(
+              workspaceDir(),
+              async (message, detail, always) => (host().app.showsWaiting ? undefined : askPermission(chat.title === undefined ? message : `In “${chat.title}”: ${message}`, detail, always)),
+              agents,
+            ),
             () => chat.teams,
           ),
           { assistants: chatAssistants },

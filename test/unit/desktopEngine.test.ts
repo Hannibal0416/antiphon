@@ -1,0 +1,404 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { host } from '@antiphon/core/host';
+import type { Answer, DeskChat, EngineCommand, EngineEvent } from '@antiphon/shared/desk/messages';
+import { engine } from '../../apps/desktop/src/engine/engine';
+import { projectFiles } from '../../apps/desktop/src/engine/files';
+import { Questions } from '../../apps/desktop/src/engine/questions';
+import { Review } from '../../apps/desktop/src/engine/review';
+import { runInTerminal, typeInTerminal } from '../../apps/desktop/src/engine/terminal';
+import { fits, watchFolder } from '../../apps/desktop/src/engine/watch';
+import { otherApp } from '../helpers/app';
+import { steps, until } from '../helpers/window';
+
+// The engine of a project in the desktop app: a whole window without a page, that only says and hears messages.
+
+function folder(t: TestContext): string {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'engine-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
+  return dir;
+}
+
+function start(t: TestContext, kept: { chats?: object[]; settings?: object } = {}) {
+  const dir = folder(t);
+  const env = { ...process.env };
+  for (const name of ['CLAUDE_CONFIG_DIR', 'COPILOT_HOME', 'CODEX_HOME', 'GROK_HOME']) process.env[name] = path.join(dir, name);
+  process.env.HOME = path.join(dir, 'home');
+  process.env.FAKE_WINDOW = '1';
+  const project = path.join(dir, 'shop');
+  for (const d of [process.env.HOME, project]) fs.mkdirSync(d);
+  const program = path.join(dir, 'copilot');
+  fs.writeFileSync(program, `#!/bin/sh\nexec "${process.execPath}" "${path.resolve('test/helpers/fakeAgent.mjs')}" "$@"\n`, { mode: 0o755 });
+  // Gives the host of the other tests back.
+  otherApp(t);
+  const said: EngineEvent[] = [];
+  const e = {
+    dir,
+    project,
+    said,
+    send: undefined as unknown as (c: EngineCommand) => void,
+    of: <K extends EngineEvent['type']>(type: K) => said.filter((x): x is Extract<EngineEvent, { type: K }> => x.type === type),
+    chats: (): DeskChat[] => e.of('chats').at(-1)?.chats ?? [],
+    states: () => e.chats().map((c) => `${c.title}: ${c.state}`),
+    /** What the page of a chat was told. */
+    page: (id: string) => e.of('page').flatMap((x) => (x.page === id ? [x.event as any] : [])),
+    text: (id: string) =>
+      e
+        .page(id)
+        .filter((x) => x.type === 'assistantText' || x.type === 'history')
+        .map((x) => x.text)
+        .join(''),
+    say: (page: string, command: object) => e.send({ type: 'page', page, command } as EngineCommand),
+  };
+  e.send = engine((event) => {
+    said.push(structuredClone(event));
+    if (event.type === 'call') setTimeout(() => e.send({ type: 'result', id: event.id }));
+  });
+  t.after(async () => {
+    e.send({ type: 'leave' });
+    await until(() => e.of('left').length, 'the engine has left');
+    for (const name of Object.keys(process.env)) if (!(name in env)) delete process.env[name];
+    Object.assign(process.env, env);
+  });
+  const none = Object.fromEntries(['claude', 'codex', 'antigravity', 'grok'].map((id) => [`${id}Path`, `/none/${id}`]));
+  e.send({
+    type: 'start',
+    start: {
+      folder: project,
+      root: path.resolve('dist/desktop'),
+      storage: path.join(dir, 'storage'),
+      language: 'en',
+      windowsPid: 42,
+      settings: { ...none, copilotPath: program, agent: 'copilot', ...kept.settings },
+      memory: { everywhere: {}, project: {} },
+      chats: (kept.chats ?? []) as never,
+    },
+  });
+  return e;
+}
+
+const question = { toolCallId: 't1', title: 'echo hi', kind: 'execute', rawInput: { command: 'echo hi' } };
+
+test('engine: its pages have the colors of the app and leave out what it hasn’t got', (t) => {
+  const e = start(t);
+  const { chat, hub } = e.of('open')[0].pages;
+  for (const html of [chat, hub]) {
+    assert.match(html, /data-app="Antiphon" data-without="voice screen editor claudePanel trustPage"/);
+    assert.match(html, /<link rel="stylesheet" href="antiphon:\/\/app\/dist\/styles\/theme\.css">\n<link rel="stylesheet"/, 'the others can use its colors');
+    assert.match(html, /style-src antiphon:\/\/app;/);
+    // Every file that the page asks for is in the app.
+    for (const [, file] of html.matchAll(/(?:href|src)="antiphon:\/\/app\/([^"]+)"/g)) assert.ok(fs.existsSync(path.resolve('dist/desktop', file)), file);
+  }
+  assert.match(hub, /<body class="menuElsewhere">/);
+  assert.deepEqual(e.chats(), [], 'a chat is only in the list once it is used');
+  assert.deepEqual([host().app.name, host().app.windowsPid()], ['Antiphon', 42]);
+});
+
+test('engine: a chat says when it works, waits and is done, and only one that nobody looks at stays done', async (t) => {
+  const e = start(t);
+  e.send({ type: 'newChat' });
+  assert.deepEqual([e.of('show').at(-1), e.states()], [{ type: 'show', page: 'chat1' }, ['New chat: ']]);
+  e.send({ type: 'front', page: 'chat1' });
+  e.say('chat1', { type: 'ready' });
+  e.say('chat1', { type: 'send', text: `Fix the cart ${steps({ say: 'x' })}`.replace(/ \[.*/, '') });
+  await until(() => e.page('chat1').some((x) => x.type === 'assistantEnd'), 'the answer');
+  await until(() => e.states()[0] === 'Fix the cart: ', 'nothing to say, as the user saw it');
+  assert.ok(e.of('chats').some((x) => x.chats[0]?.state === 'live'));
+  e.say('chat1', { type: 'send', text: steps({ tool: question }) });
+  await until(() => e.states()[0] === 'Fix the cart: you', 'it waits');
+  assert.equal(e.of('question').length, 0, 'the list says so already');
+  // The user goes to another project while it goes on.
+  e.send({ type: 'front' });
+  const { ask } = e
+    .page('chat1')
+    .filter((x) => x.type === 'ask' && x.ask)
+    .at(-1);
+  e.say('chat1', { type: 'answerPermission', id: ask.id, answer: 'yes' });
+  await until(() => e.states()[0] === 'Fix the cart: done', 'it is done');
+  assert.match(e.text('chat1'), /\[allow_once\]/);
+  e.send({ type: 'front', page: 'chat1' });
+  assert.deepEqual(e.states(), ['Fix the cart: ']);
+  assert.equal(e.of('chats').at(-1)!.kept[0].agent, 'copilot');
+});
+
+test('engine: new chats don’t pile up, and one that is closed is gone, also the one that is always there', async (t) => {
+  const e = start(t);
+  e.send({ type: 'newChat' });
+  e.send({ type: 'newChat' });
+  assert.deepEqual(
+    e.chats().map((c) => c.id),
+    ['chat1', 'chat2'],
+  );
+  e.say('chat1', { type: 'ready' });
+  e.say('chat1', { type: 'send', text: 'Hello' });
+  await until(() => e.page('chat1').some((x) => x.type === 'assistantEnd'), 'the answer');
+  e.send({ type: 'closeChat', page: 'chat1' });
+  e.send({ type: 'closeChat', page: 'chat2' });
+  e.send({ type: 'closeChat', page: 'chat9' });
+  assert.deepEqual([e.chats(), e.of('chats').at(-1)!.kept], [[], []]);
+  e.said.length = 0;
+  e.send({ type: 'newChat' });
+  assert.deepEqual(e.states(), ['New chat: ']);
+  e.say('chat1', { type: 'ready' });
+  assert.ok(!e.page('chat1').some((x) => x.type === 'user'), 'what was said there is not in the next chat');
+});
+
+test('engine: a page that loads again gets everything once more, and only once', async (t) => {
+  const e = start(t);
+  e.send({ type: 'newChat' });
+  e.say('chat1', { type: 'ready' });
+  e.say('chat1', { type: 'send', text: 'Hello' });
+  await until(() => e.page('chat1').some((x) => x.type === 'assistantEnd'), 'the answer');
+  e.said.length = 0;
+  e.say('chat1', { type: 'ready' });
+  assert.equal(e.page('chat1').filter((x) => x.type === 'user').length, 1);
+  e.said.length = 0;
+  e.say('chat1', { type: 'send', text: 'Again' });
+  await until(() => e.page('chat1').some((x) => x.type === 'assistantEnd'), 'the answer');
+  assert.equal(e.page('chat1').filter((x) => x.type === 'user').length, 1);
+});
+
+test('engine: the chats from before the restart are back, with their titles, and none takes the front', async (t) => {
+  const e = start(t, {
+    chats: [
+      { agent: 'copilot', session: 's1', title: 'Fix the cart' },
+      { agent: 'nobody', session: 's2', title: 'x' },
+    ],
+  });
+  assert.deepEqual(e.states(), ['Fix the cart: ', 'x: '], 'at once, before their conversations are loaded');
+  assert.equal(e.of('show').length, 0);
+  const { id } = e.chats().find((c) => c.title === 'Fix the cart')!;
+  e.say(id, { type: 'ready' });
+  await until(() => e.of('chats').at(-1)!.kept[0].cwd, 'its conversation is known');
+  // It goes on in the conversation that is kept there, and not in a new one.
+  e.say(id, { type: 'send', text: steps({ log: true }) });
+  await until(() => e.text(id).includes('load'), 'the conversation is loaded');
+});
+
+test('engine: the pages of the project, and settings that change while it runs', async (t) => {
+  const e = start(t);
+  e.send({ type: 'openTab', tab: 'copies' });
+  assert.deepEqual(e.of('show'), [{ type: 'show', page: 'hub' }]);
+  e.say('hub', { type: 'ready' });
+  assert.deepEqual(e.page('hub'), [{ type: 'show', tab: 'copies' }]);
+  // The user goes elsewhere in the page, and it loads again.
+  e.say('hub', { type: 'at', tab: 'runs' });
+  e.say('hub', { type: 'ready' });
+  assert.deepEqual(e.page('hub').at(-1), { type: 'show', tab: 'runs' });
+  e.said.length = 0;
+  e.send({ type: 'settings', settings: { agent: 'copilot', maxBackgroundRuns: 7 }, changed: ['maxBackgroundRuns'] });
+  assert.equal(host().settings('antiphon').get('maxBackgroundRuns', 0), 7);
+  assert.equal(host().settings('claudeCode').get('maxBackgroundRuns', 1), 1, 'those are of another app');
+  assert.deepEqual(e.page('hub'), [{ type: 'changed', topic: 'preferences' }]);
+  await host().run('openSettings');
+  assert.deepEqual(e.of('call').at(-1)?.name, 'openSettings');
+});
+
+// ------------------------------------------------------------------ parts
+
+function asking() {
+  const said: EngineEvent[] = [];
+  const q = new Questions((e) => said.push(structuredClone(e)));
+  return { said, q, answer: (answer?: Answer) => q.answer((said.filter((e) => e.type === 'question').at(-1) as { id: number }).id, answer) };
+}
+
+test('questions: an answer that was never offered counts as none', async () => {
+  const { said, q, answer } = asking();
+  for (const [given, comes] of [
+    ['Delete', 'Delete'],
+    ['Something else', undefined],
+    [undefined, undefined],
+  ] as const) {
+    const asked = q.ask('warning', { text: 'Sure?', detail: 'It is gone.' }, 'Delete');
+    answer(given);
+    assert.equal(await asked, comes);
+  }
+  assert.deepEqual((said[0] as any).question, { kind: 'ask', tone: 'warning', text: 'Sure?', detail: 'It is gone.', actions: ['Delete'] });
+  const items = [{ label: 'a', secret: () => {} }, { label: 'b' }];
+  const at: string[] = [];
+  const picked = q.pick(items, { title: 'Which?', active: items[1], onActive: (i) => void at.push(i.label) });
+  const asked = said.at(-1) as Extract<EngineEvent, { type: 'question' }>;
+  assert.deepEqual([asked.question.kind === 'pick' && asked.question.active, asked.question.kind === 'pick' && asked.question.lines.map((l) => l.label)], [1, ['a', 'b']]);
+  for (const line of [0, 9]) q.at(asked.id, { line });
+  answer({ line: 0, button: 'x' });
+  assert.deepEqual([await picked, at], [{ item: items[0], button: 'x' }, ['a']]);
+  const none = q.pick(items, { title: 'Which?', active: { label: 'gone' } });
+  assert.equal((said.at(-1) as any).question.active, null);
+  answer();
+  assert.equal(await none, undefined);
+  const many = q.pickMany(items, { title: 'Which?' });
+  answer([1, 7]);
+  assert.deepEqual(await many, [items[1]]);
+});
+
+test('questions: a secret is checked while it is typed and once more at the end', async () => {
+  const { said, q, answer } = asking();
+  const secret = () => q.askSecret({ title: 'Token', prompt: '', placeHolder: '', problem: (s) => (s.startsWith('x') ? undefined : 'It begins with x') });
+  const first = secret();
+  q.at(1, { typed: 'a' });
+  q.at(1, { typed: 'xa' });
+  assert.deepEqual(said.slice(1), [
+    { type: 'wrong', id: 1, text: 'It begins with x' },
+    { type: 'wrong', id: 1, text: undefined },
+  ]);
+  answer('xa');
+  assert.equal(await first, 'xa');
+  const second = secret();
+  answer('a');
+  assert.equal(await second, undefined);
+});
+
+test('questions: work is shown while it goes on, and only stops if it may', async () => {
+  const { said, q } = asking();
+  const work = () => (said.filter((e) => e.type === 'work').at(-1) as { work: { id: number; title: string }[] }).work;
+  const run = (canStop: boolean) => q.progress('Installs…', (stop) => new Promise((done) => (stop.addEventListener('abort', () => done('stopped')), setTimeout(done, 30, 'done'))), { canStop });
+  const one = run(true);
+  const other = run(false);
+  for (const w of work()) q.stopWork(w.id);
+  assert.deepEqual([await one, work().length, await other, work().length], ['stopped', 1, 'done', 0]);
+  await assert.rejects(
+    q.progress('x', async () => Promise.reject(new Error('no'))),
+    /no/,
+  );
+  assert.equal(work().length, 0);
+});
+
+test('review: an edit is shown next to the chat that asks, and an answer there counts for that edit only', (t) => {
+  const dir = folder(t);
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'one\ntwo\n');
+  const said: any[] = [];
+  const r = new Review(
+    (e) => said.push(e),
+    dir,
+    () => 'chat1',
+  );
+  assert.equal(r.proposed.open(1, 'Bash', {}, dir), false);
+  assert.equal(r.proposed.open(2, 'Edit', { file_path: 'a.txt', old_string: 'two', new_string: '2' }, dir), true);
+  assert.equal(r.proposed.open(3, 'Write', { file_path: 'b.txt', content: 'new' }, dir), true);
+  assert.equal(said.length, 0);
+  r.asked(2, 'chat7');
+  r.asked(3, 'chat8');
+  assert.deepEqual(
+    said.map((e) => [e.page, e.changes.proposal, e.changes.files[0].shown, e.changes.files[0].isNew, e.changes.files[0].rows.map((x: any) => `${x.n}${x.kind} ${x.text}`)]),
+    [
+      ['chat7', 2, 'a.txt', false, ['1same one', '2gone two', '2added 2']],
+      ['chat8', 3, 'b.txt', true, ['1added new']],
+    ],
+  );
+  let seen: number | undefined;
+  r.answering(2, () => (seen = r.proposed.activeId()));
+  assert.deepEqual([seen, r.proposed.activeId()], [2, undefined]);
+  // The user closed it, and wants to see it again.
+  void r.proposed.show(3);
+  assert.equal(said.at(-1).page, 'chat8');
+  assert.deepEqual(r.proposed.finish(3), {});
+  assert.deepEqual(said.at(-1), { type: 'changesGone', proposal: 3 });
+});
+
+test('review: all changes of a chat, with files that are new, gone, or no text', async (t) => {
+  const dir = folder(t);
+  fs.writeFileSync(path.join(dir, 'new.txt'), 'x\n');
+  fs.writeFileSync(path.join(dir, 'picture'), Buffer.from([0, 1, 255]));
+  const said: any[] = [];
+  const r = new Review(
+    (e) => said.push(e),
+    dir,
+    () => 'chat1',
+  );
+  await r.showChanges('Changes', [
+    { file: path.join(dir, 'new.txt'), before: null },
+    { file: path.join(dir, 'gone.txt'), before: 'y\n' },
+    { file: path.join(dir, 'picture'), before: '' },
+    { file: '/elsewhere/z', before: 'z' },
+  ]);
+  assert.deepEqual(
+    said[0].changes.files.map((f: any) => [f.shown, f.isNew, f.isGone, f.rows.map((x: any) => x.kind).join()]),
+    [
+      ['new.txt', true, false, 'added'],
+      ['gone.txt', false, true, 'gone'],
+      ['picture', false, false, 'gap'],
+      ['/elsewhere/z', false, true, 'gone'],
+    ],
+  );
+});
+
+test('watching: patterns are as in VS Code, and a folder can come later', async (t) => {
+  const md = fits('**/*.{md,toml}');
+  assert.deepEqual(['a.md', 'x/y/b.toml', 'a.mdx', 'a.txt', 'md'].map(md), [true, true, false, false, false]);
+  assert.deepEqual(['a.json', 'x/a.json', 'a.json.tmp'].map(fits('*.json')), [true, false, false]);
+  assert.deepEqual(['hooks.json', 'hooksxjson'].map(fits('hooks.json')), [true, false]);
+
+  const dir = path.join(folder(t), 'later');
+  let changes = 0;
+  const w = watchFolder(dir, '**/*.md', () => changes++, 20);
+  t.after(() => w.dispose());
+  const change = async (what: string, work: () => void) => {
+    await new Promise((r) => setTimeout(r, 60));
+    changes = 0;
+    work();
+    await until(() => changes, what);
+  };
+  await change('the folder comes', () => fs.mkdirSync(path.join(dir, 'deep'), { recursive: true }));
+  await change('a file comes', () => fs.writeFileSync(path.join(dir, 'a.md'), '1'));
+  await change('a file changes', () => fs.writeFileSync(path.join(dir, 'a.md'), '2'));
+  await change('the folder goes', () => fs.rmSync(dir, { recursive: true }));
+  await change('and comes back', () => fs.mkdirSync(dir));
+  w.dispose();
+  changes = 0;
+  fs.writeFileSync(path.join(dir, 'b.md'), '1');
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(changes, 0);
+});
+
+test('files of the project: without what is ignored or built, also outside of a repository', async (t) => {
+  const dir = folder(t);
+  for (const f of ['a.ts', 'src/ä b.ts', 'node_modules/x.js', 'secret.log', 'dist/out.js']) {
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+    fs.writeFileSync(path.join(dir, f), '');
+  }
+  const names = async () => (await projectFiles(dir)).map((f) => f.shown).sort();
+  assert.deepEqual(await names(), ['a.ts', 'secret.log', 'src/ä b.ts']);
+  fs.writeFileSync(path.join(dir, '.gitignore'), '*.log\n');
+  execFileSync('git', ['init', '-q'], { cwd: dir });
+  assert.deepEqual(await names(), ['.gitignore', 'a.ts', 'src/ä b.ts']);
+});
+
+test('terminal: a program runs in the project with its own environment, and its script is gone at once', async (t) => {
+  const dir = folder(t);
+  const out = path.join(dir, 'out');
+  process.env.TAKEN_AWAY = '1';
+  t.after(() => delete process.env.TAKEN_AWAY);
+  const env: NodeJS.ProcessEnv = { ...process.env, TOKEN: "it's $HOME" };
+  delete env.TAKEN_AWAY;
+  let script = '';
+  let mode = 0;
+  // As the Mac's terminal does it.
+  const open = async (file: string) => {
+    script = file;
+    mode = fs.statSync(file).mode & 0o777;
+    spawn('/bin/sh', [file], { stdio: 'ignore' });
+  };
+  const program = { file: '/bin/sh', args: ['-c', 'printf "%s|%s|%s|%s" "$PWD" "$TOKEN" "${TAKEN_AWAY-none}" "$1" > "$2"; exit 3', 'x', 'a "b" \'c\'', out], env };
+  await runInTerminal('Sign in', program, { folder: dir, open });
+  assert.equal(fs.readFileSync(out, 'utf8'), `${dir}|it's $HOME|none|a "b" 'c'`);
+  assert.deepEqual([mode, fs.existsSync(path.dirname(script))], [0o700, false]);
+  // The user closes the window of the terminal.
+  await runInTerminal(
+    'Sign in',
+    { file: '/bin/sleep', args: ['30'], env },
+    {
+      folder: dir,
+      async open(file) {
+        const { pid } = spawn('/bin/sh', [file], { stdio: 'ignore', detached: true });
+        setTimeout(() => process.kill(-pid!, 'SIGHUP'), 300);
+      },
+    },
+  );
+  await assert.rejects(runInTerminal('x', program, { folder: dir, open: async () => Promise.reject(new Error('no terminal')) }), /no terminal/);
+  await typeInTerminal('brew install sox', { folder: dir, open: async (file) => void (script = fs.readFileSync(file, 'utf8')) });
+  assert.match(script, /\nbrew install sox\nexec "\$SHELL" -l\n/);
+});

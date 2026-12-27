@@ -8,6 +8,8 @@ export interface PageOptions {
   nonce: string;
   /** In the editor area, which is wider than a side bar. */
   inTab: boolean;
+  /** Colors for an app that gives its pages none. */
+  theme?: string;
 }
 
 /** The panel's page. libs/ui/src fills it. */
@@ -18,7 +20,7 @@ export function pageHtml(o: PageOptions): string {
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${o.cspSource}; script-src 'nonce-${o.nonce}';">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="${o.css}">
+${o.theme ? `<link rel="stylesheet" href="${o.theme}">\n` : ''}<link rel="stylesheet" href="${o.css}">
 <title>Antiphon</title>
 </head>
 <body${o.inTab ? ' class="tab"' : ''}>

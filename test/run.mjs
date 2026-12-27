@@ -4,6 +4,7 @@
 //   node test/run.mjs programs   the real agents, if installed, with a stand-in for their models (no account needed)
 //   node test/run.mjs live     talks to the real Claude Code (uses a little of your limit)
 //   node test/run.mjs restart  opens VS Code twice, to see that the chats come back
+//   node test/run.mjs desktop  opens the real desktop app and uses it ("npm run build:desktop" makes it)
 //   node test/run.mjs vscode   inside a real VS Code window that opens and closes by itself
 import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -40,6 +41,8 @@ if (kind === 'restart') process.exit(await restart());
 
 const dir = path.join(root, 'test', kind);
 const files = fs.readdirSync(dir).filter((f) => f.endsWith('.test.ts') && f.startsWith(only));
+// The first start of Electron downloads it, which no test should have to wait for.
+if (kind === 'desktop') await import('electron').then((e) => e.default);
 // Without files, node would look for tests by itself and run all of them, also the live ones.
 if (!files.length) throw new Error(`no ${kind} test starts with "${only}"`);
 for (const f of fs.readdirSync(out)) if (f.startsWith(`${kind}-${only}`)) fs.rmSync(path.join(out, f));

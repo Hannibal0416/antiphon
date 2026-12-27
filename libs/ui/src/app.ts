@@ -1,4 +1,5 @@
 import type { AppHas } from '@antiphon/shared/app';
+import type { DeskCommand, DeskEvent } from '@antiphon/shared/desk/messages';
 
 /** The app that shows a page, such as VS Code. */
 export interface App<Message, State = never> {
@@ -11,9 +12,34 @@ declare function acquireVsCodeApi(): { postMessage(message: unknown): void; setS
 
 /** The only place that knows how a page reaches the app around it. Once for each page: VS Code refuses a second time. */
 export function connect<Message, State = never>(): App<Message, State> {
-  const vscode = acquireVsCodeApi();
-  return { send: (message) => vscode.postMessage(message), keep: (state) => vscode.setState(state) };
+  if (typeof acquireVsCodeApi === 'function') {
+    const vscode = acquireVsCodeApi();
+    return { send: (message) => vscode.postMessage(message), keep: (state) => vscode.setState(state) };
+  }
+  // In the desktop app, a page is in a frame of the window, which keeps what has to be kept itself.
+  followColors();
+  return { send: (message) => window.parent.postMessage(message, window.location.origin), keep() {} };
 }
+
+/** VS Code says whether its colors are dark. Elsewhere the Mac does. */
+export function followColors(): void {
+  const dark = window.matchMedia('(prefers-color-scheme: dark)');
+  const show = () => document.body.classList.toggle('vscode-dark', dark.matches);
+  dark.addEventListener('change', show);
+  show();
+}
+
+/** What the window of the desktop app gets from its main process. */
+export interface DeskApp {
+  send(command: DeskCommand): void;
+  listen(heard: (event: DeskEvent) => void): void;
+  /** Where a file is that was dropped on the window. */
+  pathOf(file: File): string;
+}
+
+declare const antiphonApp: DeskApp;
+/** For the page around the others in the desktop app. */
+export const deskApp = (): DeskApp => antiphonApp;
 
 const { app: name = 'VS Code', without = '' } = document.documentElement.dataset;
 /** The app as the user knows it. */

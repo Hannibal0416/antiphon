@@ -88,6 +88,8 @@ export class HubPage {
       if (this.views.has(view)) this.views.set(view, true);
       return view.post({ type: 'show', tab: this.tab });
     }
+    // So that a page that loads again comes back to it.
+    if (m.type === 'at') return void (this.tab = m.tab);
     const answer = (event: HubEvent) => this.views.has(view) && view.post(event);
     try {
       if (!Object.hasOwn(this.handlers, m.name)) throw new Error(`unknown request ${m.name}`);

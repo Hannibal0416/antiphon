@@ -19,6 +19,18 @@ The build puts the whole extension, as it is in the package, into `dist/vscode/`
 
 Anthropic's Agent SDK is only in `node_modules`, for F5 and the tests. The package doesn't contain it; `libs/core/src/agents/claude/sdk.ts` gets it from npm. After an update of the SDK, change the version and check sum there; a test compares them with `package-lock.json`.
 
+## The desktop app
+
+```sh
+npm run desktop
+```
+
+This builds the app into `dist/desktop/` and opens it. The first time, Electron is downloaded, about 120 MB. It isn't released yet: it has no voice, no screen sharing and no updates of its own, and it is only for the Mac you build it on.
+
+It has one window for all your projects. Each open project has a program of its own (`apps/desktop/src/engine/`), which does what a VS Code window with the extension does, so one that fails doesn't take the others with it. The window (`libs/ui/src/desk/`) shows the same two pages as the extension, each in a frame. Its settings and the list of projects are in `~/Library/Application Support/Antiphon`, its tokens in a file there that the Mac's keychain protects. What belongs to a project, such as its schedules, is shared with VS Code through `~/.antiphon`, and both can be open at the same time.
+
+To try it without touching your own settings, give it another folder: `ANTIPHON_DATA=/tmp/try npm run desktop`.
+
 ## If you used it as Claude Voice
 
 The extension had that name until December 2026. The first start takes over your settings, runs, inbox and speech model as copies, so the old version still works. In a project, `.agents/claude-voice` with the assistants and the board becomes `.agents/antiphon`; a board in `.claude/claude-voice` stays there.
@@ -36,10 +48,16 @@ apps/vscode/         the extension: its package.json, with its version, and what
     vscodeHost.ts    the settings, secrets and folder of VS Code, for host.ts below
     editor/          open file and selection, diffs
     panel/, hub/     show the two pages in VS Code
+apps/desktop/        the desktop app, built by its esbuild.mjs into dist/desktop/
+  src/main/          the window: files, settings, tokens, the menu, and the programs of the projects
+  src/engine/        what runs for one project, in a program of its own
+  src/preload.ts     the only thing the page can reach of the app
+  styles/            its look
 libs/shared/src/     what the extension shares with its pages, and later with other apps: types, messages
                      and small rules, in folders named like those in libs/core/src/. It uses nothing else, not even Node
 libs/ui/src/         the panel's page: transcript, tool output, menus, input bar, agent map
 libs/ui/src/hub/     the page with agents, skills, hooks, workflows and the board: its tabs
+libs/ui/src/desk/    the window of the desktop app: projects and chats, dialogs, settings
 libs/ui/styles/      the styles of both pages, which the build copies into the package
 libs/core/src/       the engine: everything that needs Node but no VS Code
   host.ts            what the code needs of the app it runs in: settings, secrets, the open folder, questions, files
@@ -102,10 +120,11 @@ npm run format       # lays out the code with Prettier
 npm test             # logic and the panel's page, about a minute
 npm run test:report  # runs the type check and npm test, and writes docs/test-report.html in plain words
 npm run test:vscode  # opens a real VS Code window that closes by itself
+npm run test:desktop # opens the real desktop app and uses it with a pretend agent
 npm run test:live    # talks to the real Claude Code, and to the other agents you are signed in to, which uses a little of your limits
 ```
 
-Before each commit, which `npm install` sets up, Prettier formats the files in it, and the linter stops it if it finds something. `git commit --no-verify` skips both once. A file that you commit only in part, or with `git commit <file>`, is not formatted: `npm run format` does that. Prettier leaves CSS and Markdown alone (`.prettierignore`). On each pull request, GitHub runs the type check, the linter, the unit tests and those in a real VS Code window on a Mac (`.github/workflows/checks.yml`). The linter is [oxlint](https://oxc.rs/docs/guide/usage/linter), and `.oxlintrc.json` says which rules are off and why.
+Before each commit, which `npm install` sets up, Prettier formats the files in it, and the linter stops it if it finds something. `git commit --no-verify` skips both once. A file that you commit only in part, or with `git commit <file>`, is not formatted: `npm run format` does that. Prettier leaves CSS and Markdown alone (`.prettierignore`). On each pull request, GitHub runs the type check, the linter, the unit tests, those in a real VS Code window and those in the desktop app on a Mac (`.github/workflows/checks.yml`). The linter is [oxlint](https://oxc.rs/docs/guide/usage/linter), and `.oxlintrc.json` says which rules are off and why.
 
 `node test/run.mjs programs` starts the real Copilot, Codex, Antigravity and Grok, those that are installed, with a stand-in for their models. It needs no account and uses nothing of your limits. It checks rewind, fork, workflows in the chat, commands in the background and stopping a sub-agent. Set `TEST_NAME=copilot` to try only one of them. `node test/run.mjs programs claudeLimits` does the same with Claude Code: its sub-agents hit a pretend 429, sign-in or billing error, and the run and the chat app have to say so.
 

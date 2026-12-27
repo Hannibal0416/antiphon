@@ -1,0 +1,95 @@
+import type { SettingItem } from '@antiphon/shared/desk/messages';
+import { isObject, type JsonFile } from './files';
+
+/** What VS Code's package.json says about a setting. */
+export interface Declared {
+  type: string;
+  default: unknown;
+  description: string;
+  enum?: string[];
+  enumDescriptions?: string[];
+}
+
+/** What VS Code has and this app hasn't yet: the voice and the screen come with pull request 8, and an open editor never. */
+export const LEFT_OUT = ['whisperModel', 'language', 'silenceSeconds', 'silenceThreshold', 'voice', 'speechRate', 'bargeIn', 'micMode', 'replyMode', 'sessionOnStart', 'shareEditor'];
+
+const ABOUT: Record<string, string> = {
+  agent: 'Who you talk to in a new conversation.',
+  schedules: 'Turn on the scheduler: schedules then start workflows or ask assistants at set times while Antiphon is open. Each run uses your limits.',
+  projectsFolder: 'Where the app makes new projects, also those from /newcode in the remote chat.',
+  configDir: 'Advanced: another config folder for Claude Code. Leave empty (recommended) to use the same account and sessions as Claude Code.',
+};
+
+/** Where a file opens that is clicked in a chat. The app shows changes, but it is no editor. */
+export const EDITORS: Record<string, { label: string; url?: (file: string, line?: number) => string }> = {
+  '': { label: 'The text editor of the Mac' },
+  vscode: { label: 'Visual Studio Code', url: (file, line) => `vscode://file${file}${line ? `:${line}` : ''}` },
+  insiders: { label: 'VS Code Insiders', url: (file, line) => `vscode-insiders://file${file}${line ? `:${line}` : ''}` },
+  cursor: { label: 'Cursor', url: (file, line) => `cursor://file${file}${line ? `:${line}` : ''}` },
+  windsurf: { label: 'Windsurf', url: (file, line) => `windsurf://file${file}${line ? `:${line}` : ''}` },
+  zed: { label: 'Zed', url: (file, line) => `zed://file${file}${line ? `:${line}` : ''}` },
+};
+
+/** Those of the app itself. They come first on the page. */
+const OWN: Record<string, Declared> = {
+  openFilesIn: {
+    type: 'string',
+    default: '',
+    description: 'Which app opens a file that you click in a chat.',
+    enum: Object.keys(EDITORS),
+    enumDescriptions: Object.values(EDITORS).map((e) => e.label),
+  },
+  appearance: { type: 'string', default: 'system', description: 'The colors of the app.', enum: ['system', 'light', 'dark'], enumDescriptions: ['As the Mac', 'Light', 'Dark'] },
+};
+
+export class Settings {
+  private readonly declared: Record<string, Declared>;
+
+  /** `extension` = those of the extension, which work here too. */
+  constructor(
+    private readonly file: JsonFile<Record<string, unknown>>,
+    extension: Record<string, Declared>,
+  ) {
+    this.declared = { ...OWN, ...Object.fromEntries(Object.entries(extension).filter(([name]) => !LEFT_OUT.includes(name))) };
+  }
+
+  /** All of them, with the usual value where the user chose none. */
+  get all(): Record<string, unknown> {
+    const chosen = this.file.now;
+    return Object.fromEntries(Object.entries(this.declared).map(([name, d]) => [name, fits(chosen[name], d) ? chosen[name] : d.default]));
+  }
+
+  /** False if nothing is different then. Without a value, the usual one counts again. */
+  set(name: string, value: unknown): boolean {
+    const d = this.declared[name];
+    if (!d) return false;
+    if (value !== undefined && !fits(value, d)) throw new Error(`${name} can't be ${JSON.stringify(value)}`);
+    const before = this.all[name];
+    this.file.change({ [name]: value === d.default ? undefined : value });
+    return this.all[name] !== before;
+  }
+
+  get items(): SettingItem[] {
+    const { all } = this;
+    return Object.entries(this.declared).map(([name, d]) => ({
+      name,
+      about: ABOUT[name] ?? d.description,
+      type: d.enum ? 'choice' : d.type === 'boolean' ? 'switch' : d.type === 'number' ? 'number' : 'text',
+      ...(d.enum && { choices: d.enum.map((value, i) => ({ value, label: d.enumDescriptions?.[i] || value || 'Usual' })) }),
+      usual: d.default,
+      value: all[name],
+    }));
+  }
+}
+
+function fits(value: unknown, d: Declared): boolean {
+  if (typeof value !== d.type || (typeof value === 'number' && !Number.isFinite(value))) return false;
+  return !d.enum || d.enum.includes(value as string);
+}
+
+/** From the package.json of the extension. */
+export function declaredIn(manifest: unknown): Record<string, Declared> {
+  const { contributes } = manifest as { contributes?: { configuration?: unknown } };
+  const all = [contributes?.configuration].flat().flatMap((c) => (isObject(c) && isObject(c.properties) ? Object.entries(c.properties) : []));
+  return Object.fromEntries(all.map(([name, d]) => [name.replace(/^antiphon\./, ''), d as Declared]));
+}

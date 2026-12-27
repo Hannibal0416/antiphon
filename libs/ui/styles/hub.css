@@ -41,6 +41,10 @@ h3 { font-size: 1em; font-weight: 600; }
   .menuFolded .count { position: absolute; top: 0; right: 0; min-width: 15px; padding: 0 4px; font-size: 0.75em; }
 }
 
+/* The desktop app has the menu in its own side bar. */
+body.menuElsewhere { grid-template-columns: minmax(0, 1fr); }
+.menuElsewhere :is(#menu, #menuButton) { display: none; }
+
 main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 #heading { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 14px 20px 12px; border-bottom: 1px solid var(--line); }
 #heading > div:first-child { min-width: 0; }

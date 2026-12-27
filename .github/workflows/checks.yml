@@ -1,4 +1,4 @@
-# Runs all checks on each pull request, on a Mac like the user's, also in a real VS Code window. It has no secrets and publishes nothing.
+# Runs all checks on each pull request, on a Mac like the user's, also in a real VS Code window and in the real desktop app. It has no secrets and publishes nothing.
 name: Checks
 
 on:
@@ -45,3 +45,26 @@ jobs:
       - run: npm run test:vscode
       # VS Code twice, to see that the chats come back.
       - run: node test/run.mjs restart
+
+  desktop:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      # Downloads Electron, then opens the app and uses it with a pretend agent.
+      - run: npm run test:desktop
+        env:
+          PICTURES: ${{ runner.temp }}/pictures
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: desktop-pictures
+          path: ${{ runner.temp }}/pictures
+          retention-days: 7
+          if-no-files-found: ignore

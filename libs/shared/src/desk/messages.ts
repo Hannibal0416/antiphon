@@ -1,0 +1,271 @@
+import type { HubEvent, HubRequest, TabId } from '../hub/messages';
+import type { KeptChat, PanelCommand, PanelEvent } from '../panel/messages';
+
+// The desktop app has three kinds of programs. Each open project has an engine, a process of its own with the chats, runs and
+// agents of that project, as a window of VS Code has. The main process has the window, the files with settings, and the Keychain.
+// The desk is the page in the window: the list of chats, and in it the page of a chat or the settings page, which are the same
+// as in VS Code. An engine and the desk only talk through the main process.
+
+/** you: it waits for the user. live: it works. done: it has ended since the user last looked. */
+export type ChatState = 'you' | 'live' | 'done' | '';
+
+export interface DeskChat {
+  id: string;
+  title: string;
+  /** Such as "claude". */
+  agent: string;
+  state: ChatState;
+}
+
+/** A line below the chats of a project, for what works in the background. VS Code has it in its status bar. */
+export interface DeskStatus {
+  name: 'sharing' | 'runs' | 'watching';
+  text: string;
+  tooltip: string;
+}
+
+/** Something that goes on for a while. */
+export interface DeskWork {
+  id: number;
+  title: string;
+  canStop: boolean;
+}
+
+export interface DeskProject {
+  id: string;
+  /** Its folder, or with the one around it if two have the same. */
+  name: string;
+  /** The folder as the user knows it, such as ~/projects/shop. */
+  path: string;
+  /** `ended`: its engine stopped by itself, and `problem` says why. */
+  state: 'opening' | 'open' | 'ended';
+  problem?: string;
+  chats: DeskChat[];
+  status: DeskStatus[];
+  work: DeskWork[];
+}
+
+export interface RecentProject {
+  folder: string;
+  name: string;
+  path: string;
+}
+
+/** The page of a chat goes by the id of the chat, and the settings page of a project by this. */
+export const HUB = 'hub';
+
+/** What is in front. No page: the project has just opened, or its last chat was closed. */
+export interface Front {
+  project: string;
+  page?: string;
+}
+
+/** All that the desk draws around the pages. It comes whole each time, so the desk can't get out of step. */
+export interface DeskState {
+  projects: DeskProject[];
+  recent: RecentProject[];
+  front?: Front;
+  /** Where the user is asked before a folder is opened for the first time. */
+  trust?: { folder: string; name: string; path: string; /** What in it could run by itself, such as "2 hooks". */ brings: string[] };
+  /** Where new projects are made. */
+  projectsFolder: string;
+  /** The agents to start a chat with. */
+  agents: { id: string; name: string }[];
+}
+
+// ------------------------------------------------------------- questions
+
+export interface DeskButton {
+  id: string;
+  /** The name of a codicon, such as `trash`. */
+  icon: string;
+  tooltip: string;
+}
+
+export interface DeskLine {
+  label: string;
+  icon?: string;
+  description?: string;
+  detail?: string;
+  heading?: boolean;
+  buttons?: DeskButton[];
+}
+
+export type Tone = 'info' | 'warning' | 'error';
+
+/** What `Host` asks the user. The answer to each is in `Answers`. */
+export type Question =
+  /** In a corner, and it goes away by itself. */
+  | { kind: 'tell'; tone: Tone; text: string; detail?: string; actions: string[] }
+  /** In front of everything. */
+  | { kind: 'ask'; tone: Tone; text: string; detail?: string; actions: string[] }
+  | { kind: 'text'; title: string; value: string }
+  | { kind: 'secret'; title: string; prompt: string; placeHolder: string }
+  | {
+      kind: 'pick';
+      title: string;
+      placeHolder?: string;
+      lines: DeskLine[];
+      many?: boolean;
+      matchOnDescription?: boolean;
+      matchOnDetail?: boolean;
+      /** Where the list begins: undefined at the first one, and null at none. */
+      active?: number | null;
+      /** Whether the engine wants to know where the user goes. */
+      follows?: boolean;
+      buttons?: DeskButton[];
+    };
+
+/** Undefined for each of them: the user gave no answer. */
+export type Answer = string | { line?: number; button?: string } | number[] | undefined;
+
+// ------------------------------------------------------------------ diffs
+
+/** `n` = the line in the file as it is now, or as it was for one that is gone. A gap stands for lines that stayed the same. */
+export interface DiffRow {
+  kind: 'same' | 'added' | 'gone' | 'gap';
+  n?: number;
+  text: string;
+}
+
+export interface DeskChanges {
+  title: string;
+  files: { file: string; shown: string; isNew: boolean; isGone: boolean; rows: DiffRow[] }[];
+  /** An edit that waits for an answer. */
+  proposal?: number;
+}
+
+// --------------------------------------------------------------- settings
+
+/** One setting on the page with all of them. */
+export interface SettingItem {
+  name: string;
+  about: string;
+  type: 'text' | 'number' | 'switch' | 'choice';
+  choices?: { value: string; label: string }[];
+  /** What counts if the user chose nothing. */
+  usual: unknown;
+  value: unknown;
+}
+
+// ----------------------------------------------------- what an engine and the desk say to each other
+
+/** From an engine, for the desk. */
+export type ForDesk =
+  /** For the page of a chat, or for the settings page. */
+  | { type: 'page'; page: string; event: PanelEvent | HubEvent }
+  | { type: 'question'; id: number; question: Question }
+  /** What the user typed for a secret can't be right. Without a text, it can. */
+  | { type: 'wrong'; id: number; text?: string }
+  | { type: 'questionGone'; id: number }
+  /** Next to this chat. */
+  | { type: 'changes'; page: string; changes: DeskChanges }
+  | { type: 'changesGone'; proposal: number };
+
+/** From the desk, for an engine. */
+export type ForEngine =
+  | { type: 'page'; page: string; command: PanelCommand | HubRequest }
+  /** The user went to this page, or to another project if it is missing. */
+  | { type: 'front'; page?: string }
+  | { type: 'openTab'; tab: TabId }
+  | { type: 'newChat'; agent?: string }
+  | { type: 'closeChat'; page: string }
+  /** Without an agent, those of the one the user talks to. */
+  | { type: 'savedChats'; agent?: string }
+  | { type: 'answer'; id: number; answer?: Answer }
+  /** The user went to this line of a list, or typed this for a secret. */
+  | { type: 'at'; id: number; line?: number; typed?: string }
+  | { type: 'stopWork'; id: number }
+  | { type: 'status'; name: DeskStatus['name'] }
+  | { type: 'review'; proposal: number; yes: boolean }
+  | { type: 'openFile'; file: string };
+
+// ----------------------------------------------------- the desk and the app
+
+export type DeskEvent =
+  | ({ project: string } & ForDesk)
+  | { type: 'state'; state: DeskState }
+  | { type: 'settings'; items: SettingItem[] }
+  /** Said by the app itself, not by a project. */
+  | { type: 'said'; tone: Tone; text: string }
+  /** From the menu bar of the Mac. */
+  | { type: 'menu'; does: MenuCommand };
+
+export type MenuCommand = 'newProject' | 'newChat' | 'closeChat' | 'savedChats' | 'settings' | 'nextChat' | 'previousChat' | 'waiting';
+
+export type DeskCommand =
+  | ({ project: string } & ForEngine)
+  | { type: 'ready' }
+  /** Without a folder, the user chooses one. */
+  | { type: 'openProject'; folder?: string }
+  | { type: 'makeProject'; name: string; agent?: string }
+  | { type: 'closeProject'; project: string }
+  /** The answer to `DeskState.trust`. */
+  | { type: 'trust'; yes: boolean }
+  /** Out of the list of recent projects. */
+  | { type: 'forget'; folder: string }
+  | { type: 'closeWindow' }
+  | { type: 'loadSettings' }
+  /** Without a value, the usual one counts again. */
+  | { type: 'setting'; name: string; value?: unknown };
+
+// --------------------------------------------------- an engine and the app
+
+export interface EngineStart {
+  folder: string;
+  /** The folder with what ships with Antiphon. */
+  root: string;
+  storage: string;
+  language: string;
+  windowsPid: number;
+  settings: Record<string, unknown>;
+  memory: { everywhere: Record<string, unknown>; project: Record<string, unknown> };
+  chats: KeptChat[];
+}
+
+/** What only the main process can do. `call` has the answers. */
+export interface EngineCalls {
+  getSecret(key: string): string | undefined;
+  storeSecret(key: string, value: string): void;
+  deleteSecret(key: string): void;
+  /** With another name than a setting of this app, nothing happens. */
+  saveSetting(name: string, value: unknown): void;
+  chooseFiles(o: { title: string; openLabel: string; files?: boolean; folders?: boolean; many?: boolean; filters?: Record<string, string[]> }): string[] | undefined;
+  openFile(file: string, line?: number): void;
+  openPath(path: string): void;
+  showInFinder(file: string): void;
+  trash(file: string): void;
+  openOutside(url: string): boolean;
+  copy(text: string): void;
+  openFolder(folder: string): void;
+  openSettings(): void;
+}
+
+/** From an engine to the main process. */
+export type EngineEvent =
+  | ForDesk
+  /** The page of each chat and the settings page. */
+  | { type: 'open'; pages: { chat: string; hub: string } }
+  /** `kept` = what it takes to open them again after a restart. */
+  | { type: 'chats'; chats: DeskChat[]; kept: KeptChat[] }
+  /** It wants this page in front. */
+  | { type: 'show'; page: string }
+  | { type: 'statuses'; status: DeskStatus[] }
+  | { type: 'work'; work: DeskWork[] }
+  | { type: 'agents'; agents: { id: string; name: string }[] }
+  | { type: 'remember'; place: 'everywhere' | 'project'; key: string; value: unknown }
+  | { type: 'call'; id: number; name: keyof EngineCalls; args: unknown[] }
+  | { type: 'log'; text: string }
+  /** It has stopped everything and can end. */
+  | { type: 'left' };
+
+/** From the main process to an engine. */
+export type EngineCommand =
+  | ForEngine
+  | { type: 'start'; start: EngineStart }
+  | { type: 'result'; id: number; value?: unknown; error?: string }
+  /** The user changed these, here or in another project. */
+  | { type: 'settings'; settings: Record<string, unknown>; changed: string[] }
+  /** The engine of another project remembers this for all. */
+  | { type: 'memory'; key: string; value: unknown }
+  | { type: 'leave' };

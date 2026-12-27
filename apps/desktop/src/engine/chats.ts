@@ -1,0 +1,221 @@
+import { ChatPage, type NewPage, type PageEvents, type PageView } from '@antiphon/core/panel/page';
+import type { ChatState, DeskChat, EngineEvent } from '@antiphon/shared/desk/messages';
+import type { KeptChat, PanelCommand, PanelEvent } from '@antiphon/shared/panel/messages';
+
+const NEW_CHAT = 'New chat';
+const MAX_TITLE = 60;
+const WORKS = new Set(['transcribing', 'thinking']);
+
+export interface ChatsHost {
+  send(event: EngineEvent): void;
+  /** A chat asks whether an edit may be made. */
+  asked(proposal: number, page: string): void;
+  /** The agent for a chat in which nothing was said yet. */
+  agent(): string;
+}
+
+/** The pages of the chats of a project, and the list of them for the desk. */
+export class ChatPages {
+  private readonly all = new Map<string, DeskPage>();
+  private lastId = 0;
+  /** Which page of this project the user looks at. */
+  private front: string | undefined;
+  private told = '';
+  private hidden = false;
+
+  constructor(readonly host: ChatsHost) {}
+
+  /** The one that is always there is only in the list once it is used, because the app has no place where a chat always is. */
+  readonly side: NewPage = (on) => this.add(on, false);
+  /** As in VS Code, a new one is in front at once. */
+  readonly tab: NewPage = (on) => {
+    const page = this.add(on, !this.hidden);
+    if (!this.hidden) page.show();
+    return page;
+  };
+  /** One from before the app was closed. It has its title at once, though its conversation takes a moment to load. */
+  readonly restored =
+    (kept: KeptChat): NewPage =>
+    (on) => {
+      const page = this.add(on, true);
+      page.restore(kept);
+      return page;
+    };
+
+  private add(on: PageEvents, listed: boolean): DeskPage {
+    const id = `chat${++this.lastId}`;
+    const page = new DeskPage(id, on, this, listed);
+    this.all.set(id, page);
+    return page;
+  }
+
+  /** For a chat that is only needed if the user chooses something for it. */
+  outOfSight<T>(make: () => T): T {
+    this.hidden = true;
+    try {
+      return make();
+    } finally {
+      this.hidden = false;
+    }
+  }
+
+  get(id: string | undefined): DeskPage | undefined {
+    return id === undefined ? undefined : this.all.get(id);
+  }
+
+  idOf(page: ChatPage): string | undefined {
+    return page instanceof DeskPage ? page.id : undefined;
+  }
+
+  remove(id: string): void {
+    this.all.delete(id);
+    this.changed();
+  }
+
+  isFront(id: string): boolean {
+    return this.front === id;
+  }
+
+  setFront(id: string | undefined): void {
+    this.front = id;
+    this.get(id)?.lookedAt();
+  }
+
+  /** The user says something in a chat, or it loads. */
+  receive(id: string, command: PanelCommand): void {
+    this.get(id)?.receive(command);
+  }
+
+  /** Tells the desk, if anything in the list is different. */
+  changed(): void {
+    const listed = [...this.all.values()].filter((p) => p.listed);
+    const event: EngineEvent = { type: 'chats', chats: listed.map((p) => p.row), kept: listed.flatMap((p) => p.kept ?? []) };
+    const now = JSON.stringify(event);
+    if (now === this.told) return;
+    this.told = now;
+    this.host.send(event);
+  }
+}
+
+export class DeskPage extends ChatPage {
+  private name = NEW_CHAT;
+  private agent: string | undefined;
+  private state: ChatState = '';
+  private works = false;
+  private asks = false;
+  private view: PageView | undefined;
+  private heard: ((command: PanelCommand) => void) | undefined;
+  /** What it takes to open this chat again. */
+  kept: KeptChat | undefined;
+  /** Its conversation is still loading, and has no title of its own yet. */
+  private loads = false;
+
+  constructor(
+    readonly id: string,
+    on: PageEvents,
+    private readonly all: ChatPages,
+    private isListed: boolean,
+  ) {
+    super(on);
+  }
+
+  get listed(): boolean {
+    return this.isListed;
+  }
+  set listed(now: boolean) {
+    this.isListed = now;
+    this.all.changed();
+  }
+
+  get row(): DeskChat {
+    return { id: this.id, title: this.name, agent: this.agent ?? this.kept?.agent ?? this.all.host.agent(), state: this.state };
+  }
+
+  restore(kept: KeptChat): void {
+    this.kept = kept;
+    this.setTitle(kept.title ?? '');
+    this.loads = true;
+  }
+
+  receive(command: PanelCommand): void {
+    if (command.type === 'ready') {
+      // Also when the window loads again: then it needs everything once more.
+      if (this.view) this.closedView(this.view);
+      this.view = { post: (event) => this.all.host.send({ type: 'page', page: this.id, event }) };
+      this.heard = this.opened(this.view);
+    }
+    this.heard?.(command);
+  }
+
+  override post(event: PanelEvent): void {
+    super.post(event);
+    switch (event.type) {
+      case 'state':
+        this.works = WORKS.has(event.state);
+        break;
+      case 'ask':
+        this.asks = !!event.ask;
+        if (event.ask?.kind === 'permission' && event.ask.diff) this.all.host.asked(event.ask.id, this.id);
+        break;
+      case 'meta':
+        this.agent = event.meta.agent.id;
+        break;
+      case 'keep':
+        this.agent = event.chat.agent;
+        this.kept = event.chat;
+        this.loads = false;
+        break;
+      case 'agents':
+        return this.all.host.send({ type: 'agents', agents: event.items });
+      case 'user':
+        // Also what came from a chat app or a schedule.
+        this.isListed = true;
+        break;
+      default:
+        return;
+    }
+    const was = this.state;
+    this.state = this.asks ? 'you' : this.works ? 'live' : (was === 'live' || was === 'you') && !this.all.isFront(this.id) ? 'done' : was === 'done' ? 'done' : '';
+    this.all.changed();
+  }
+
+  lookedAt(): void {
+    this.on.front();
+    if (this.state !== 'done') return;
+    this.state = '';
+    this.all.changed();
+  }
+
+  get visible(): boolean {
+    return this.all.isFront(this.id);
+  }
+
+  show(): void {
+    this.listed = true;
+    this.all.host.send({ type: 'show', page: this.id });
+  }
+
+  override get title(): string {
+    return this.name;
+  }
+
+  override setTitle(title: string): void {
+    if (this.loads && !title) return;
+    const text = title.replace(/\s+/g, ' ').trim();
+    this.name = text.length > MAX_TITLE ? `${text.slice(0, MAX_TITLE - 1).trimEnd()}…` : text || NEW_CHAT;
+    this.all.changed();
+  }
+
+  /** The one that is always there begins again, for the next time it is needed. */
+  empty(): void {
+    this.name = NEW_CHAT;
+    this.kept = undefined;
+    this.state = '';
+    this.listed = false;
+  }
+
+  override close(): void {
+    this.all.remove(this.id);
+    this.on.closed();
+  }
+}

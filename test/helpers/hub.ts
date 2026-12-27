@@ -26,6 +26,7 @@ export async function openHub(tab: TabId, handlers: Partial<Handlers<Api>>) {
     async postMessage(raw: HubRequest) {
       const m = structuredClone(raw);
       if (m.type === 'ready') return void setTimeout(() => post({ type: 'show', tab }));
+      if (m.type === 'at') return;
       calls.push({ name: m.name, args: m.args });
       const run = (handlers[m.name] ?? USUAL[m.name]) as ((...args: unknown[]) => unknown) | undefined;
       try {
