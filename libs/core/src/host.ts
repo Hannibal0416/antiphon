@@ -38,7 +38,7 @@ export interface ListButton {
   tooltip: string;
 }
 
-/** A line of a list to pick from. */
+/** A line of a list to pick from. In the texts below the label, `$(name)` stands for a codicon too, as in VS Code. */
 export interface Choice {
   label: string;
   /** The name of a codicon in front of it. */
@@ -58,8 +58,8 @@ export interface ListOptions<T> {
   /** Typing looks for these too, not only for the labels. */
   matchOnDescription?: boolean;
   matchOnDetail?: boolean;
-  /** Where the list begins. */
-  active?: T;
+  /** Where the list begins. Undefined: at none of them, and without it, at the first one. */
+  active?: T | undefined;
   /** The user went to this one, without choosing it. */
   onActive?(item: T): void;
   /** For the whole list. */

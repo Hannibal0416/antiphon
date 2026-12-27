@@ -34,7 +34,8 @@ function pickFrom<T extends Choice>(items: T[], o: ListOptions<T>): Promise<Pick
   list.matchOnDetail = !!o.matchOnDetail;
   if (o.buttons) list.buttons = o.buttons.map(toButton);
   const first = lines.find((l) => l.item === o.active);
-  if (first) list.activeItems = [first];
+  // If it isn't there any more, none is active. VS Code would begin with the first one.
+  if ('active' in o) list.activeItems = first ? [first] : [];
   list.onDidChangeActive(([line]) => line && o.onActive?.(line.item));
   return new Promise<Picked<T> | undefined>((resolve) => {
     list.onDidAccept(() => list.selectedItems[0] && resolve({ item: list.selectedItems[0].item }));

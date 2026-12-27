@@ -154,6 +154,11 @@ test('in VS Code, questions, lists and files are what VS Code has for them', asy
   on.onDidHide(undefined);
   assert.equal(await picked, undefined);
   assert.equal(calls.splice(0).length, 4, 'each list is taken away');
+  picked = h.pick(withButton, { title: 't', active: undefined, onActive() {} });
+  assert.deepEqual(list.activeItems, [], 'the one it should begin with is gone, so it begins with none');
+  on.onDidHide(undefined);
+  await picked;
+  calls.length = 0;
 
   // A setting of the project would hide a change for all projects.
   code.workspace.getConfiguration = () => ({ inspect: (name: string) => ({ workspaceValue: name === 'look' ? 'map' : undefined }), update: say('update') });
@@ -178,7 +183,33 @@ test('in VS Code, questions, lists and files are what VS Code has for them', asy
   w.dispose();
   assert.deepEqual([changed, calls.splice(0)], [3, [['/p', '*.md'], ['unheard'], ['unheard'], ['unheard'], ['unwatched']]]);
 
+  code.window.showOpenDialog = async (options: unknown) => (calls.push([options]), [{ fsPath: '/a' }, { fsPath: '/b' }]);
+  assert.deepEqual(await h.chooseFiles({ title: 't', openLabel: 'Add', files: true, many: true }), ['/a', '/b']);
+  await h.chooseFiles({ title: 't', openLabel: 'Export', folders: true, filters: { Workflow: ['yml'] } });
+  const dialog = { title: 't', canSelectFiles: true, canSelectFolders: false, canSelectMany: true };
+  assert.deepEqual(calls.splice(0), [
+    [{ ...dialog, openLabel: 'Add' }],
+    [{ ...dialog, openLabel: 'Export', canSelectFiles: false, canSelectFolders: true, canSelectMany: false, filters: { Workflow: ['yml'] } }],
+  ]);
+
+  let cancel = () => {};
+  code.window.withProgress = (options: unknown, work: (p: unknown, token: unknown) => unknown) => (calls.push([options]), work({}, { onCancellationRequested: (f: () => void) => (cancel = f) }));
+  const stopped = h.progress('Downloading…', (stop) => new Promise((r) => stop.addEventListener('abort', () => r('stopped'))), { canStop: true });
+  cancel();
+  assert.equal(await stopped, 'stopped');
+  assert.equal(await h.progress('Loading…', async () => 1, { quiet: true }), 1);
+  assert.deepEqual(calls.splice(0), [[{ location: code.ProgressLocation.Notification, title: 'Downloading…', cancellable: true }], [{ location: code.ProgressLocation.Window, title: 'Loading…' }]]);
+
   code.commands.executeCommand = say('run');
+  code.Range = class {
+    constructor(readonly line: number) {}
+  };
+  await h.openFile('/p/a', 3);
+  await h.openFile('/p/a');
+  assert.deepEqual(calls.splice(0), [
+    ['run', 'vscode.open', { fsPath: '/p/a' }, { selection: new code.Range(2), preview: true }],
+    ['run', 'vscode.open', { fsPath: '/p/a' }, { selection: undefined, preview: true }],
+  ]);
   await h.run('trustFolders');
   await h.run('antiphon.remoteChat');
   await h.showInFinder('/p/a');

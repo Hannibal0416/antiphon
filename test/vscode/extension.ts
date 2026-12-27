@@ -99,7 +99,7 @@ async function chatTabs(check: Check): Promise<void> {
 
   // A click on an agent on the Runs page. Nothing really runs here.
   const { hub } = (await antiphon().activate()) as { hub: Hub };
-  const showAgent = (id: string, agent?: string) => (hub as any).handlers['runs.showAgent']({ id, agent }) as boolean;
+  const showAgent = (id: string, agent?: string) => hub.page.handlers['runs.showAgent']({ id, agent }) as boolean;
   const inside = one.conversation as any;
   inside.tracker.hold({ id: 'run-1', workflow: '/look', steps: [], at: 0, state: 'suspended', title: 'x', request: 'x', agent: 'claude', folder: workspace, agents: [], started: 1, updated: 1 });
   inside.ownTasks = [{ id: 'agent-1', kind: 'agent', title: 'x', status: 'completed', startedAt: 1, steps: [] }];

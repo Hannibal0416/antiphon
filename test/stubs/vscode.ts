@@ -8,7 +8,7 @@ export const workspace = {
 export const window = { withProgress: (_: unknown, work: () => unknown) => work() };
 export const commands = { executeCommand: async (..._: unknown[]): Promise<unknown> => undefined };
 export const ConfigurationTarget = { Global: 1, Workspace: 2 };
-export const ProgressLocation = { Notification: 15 };
+export const ProgressLocation = { Window: 10, Notification: 15 };
 export class ThemeIcon {
   constructor(readonly id: string) {}
 }
