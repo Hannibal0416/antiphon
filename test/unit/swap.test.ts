@@ -5,7 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import type { Run } from '@antiphon/shared/runs/api';
-import { agentNamed, chatForHandover, chatForResume, diffOf, inRunChat, handedOver, handoverNote, needsHandover } from '../../src/runs/handover';
+import { agentNamed, chatForHandover, chatForResume, diffOf, inRunChat, handedOver, handoverNote, needsHandover } from '@antiphon/core/runs/handover';
 
 const RUN: Run = {
   id: '1a2b3c4d-0000',
@@ -107,8 +107,8 @@ test('swap: “codex” or “codex gpt-5” names another agent, but only one t
 });
 
 test('swap: Resume with another agent hands a background run to it, and a run of the chat to the chat, never by itself', async (t) => {
-  const { RunStore } = await import('../../src/runs/store');
-  const { runsHandlers } = await import('../../src/runs/handlers');
+  const { RunStore } = await import('@antiphon/core/runs/store');
+  const { runsHandlers } = await import('@antiphon/core/runs/handlers');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swap-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const store = new RunStore(dir);
@@ -137,8 +137,8 @@ test('swap: Resume with another agent hands a background run to it, and a run of
 });
 
 test('review: a swap that fails changes nothing, and trying again doesn’t add the failed lead twice', async (t) => {
-  const { RunStore } = await import('../../src/runs/store');
-  const { runsHandlers } = await import('../../src/runs/handlers');
+  const { RunStore } = await import('@antiphon/core/runs/store');
+  const { runsHandlers } = await import('@antiphon/core/runs/handlers');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swap-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const store = new RunStore(dir);

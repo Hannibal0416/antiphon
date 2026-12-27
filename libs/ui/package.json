@@ -10,5 +10,10 @@
   },
   "dependencies": {
     "@antiphon/shared": "*"
+  },
+  "devDependencies": {
+    "highlight.js": "^11.13.0",
+    "markdown-it": "^15.2.0",
+    "three": "0.187.0"
   }
 }

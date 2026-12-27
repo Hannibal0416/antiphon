@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { test } from 'node:test';
-import { processes } from '../../src/agents/acp/processes';
+import { processes } from '@antiphon/core/agents/acp/processes';
 import { INSTALLED, talkTo, until } from '../helpers/programs';
 
 for (const id of INSTALLED) {

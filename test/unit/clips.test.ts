@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { speakable } from '../../src/voice/clips';
-import { oggOf } from '../../src/voice/ogg';
+import { speakable } from '@antiphon/core/voice/clips';
+import { oggOf } from '@antiphon/core/voice/ogg';
 
 test('what is spoken has no code and no commands for the voice, and is not endless', () => {
   assert.equal(speakable('```js\nx()\n```'), '');

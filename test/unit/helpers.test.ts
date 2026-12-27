@@ -2,15 +2,15 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import type { AgentInfo } from '@antiphon/shared/library/api';
-import { HELPER_MARK, Helpers } from '../../src/agents/common/helpers';
+import { HELPER_MARK, Helpers } from '@antiphon/core/agents/common/helpers';
 import type { TaskInfo } from '@antiphon/shared/types';
 import { asInFile, cleanWorkflow, emptyWorkflow, newMember } from '@antiphon/shared/workflows/edit';
 import { leadBrief } from '@antiphon/shared/workflows/brief';
-import { StartBlocks, withoutStartBlocks } from '../../src/agents/common/startBlocks';
-import { COPILOT_LEADS } from '../../src/agents/copilot/leading';
+import { StartBlocks, withoutStartBlocks } from '@antiphon/core/agents/common/startBlocks';
+import { COPILOT_LEADS } from '@antiphon/core/agents/copilot/leading';
 import { CLAUDE_LEADS } from '@antiphon/shared/agents/claude/leading';
-import { copilot } from '../../src/agents/copilot/copilot';
-import { othersPrompt } from '../../src/agents/claude/helperServer';
+import { copilot } from '@antiphon/core/agents/copilot/copilot';
+import { othersPrompt } from '@antiphon/core/agents/claude/helperServer';
 import { fakeConversation, tick } from '../helpers/conversation';
 
 /** Sessions that do only what the test says. */

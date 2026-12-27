@@ -16,7 +16,7 @@ process.on('exit', () => fs.rmSync(work, { recursive: true, force: true, maxRetr
 
 // The pages as the extension makes them, apart from the rules about where scripts may come from.
 await esbuild.build({
-  stdin: { contents: "export { pageHtml } from './src/panel/html'; export { hubHtml } from './src/hub/html';", resolveDir: root, loader: 'ts' },
+  stdin: { contents: "export { pageHtml } from '@antiphon/core/panel/html'; export { hubHtml } from '@antiphon/core/hub/html';", resolveDir: root, loader: 'ts' },
   bundle: true,
   format: 'esm',
   platform: 'node',

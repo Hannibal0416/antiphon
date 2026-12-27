@@ -4,8 +4,8 @@ import * as path from 'node:path';
 import { describe, test } from 'node:test';
 import type { TaskInfo } from '@antiphon/shared/types';
 import { liveSession, project, until } from '../helpers/live';
-import { saveWorkflow } from '../../src/workflows/store';
-import { TEAM_OFF, TeamChoice, teamNote } from '../../src/workflows/teamChoice';
+import { saveWorkflow } from '@antiphon/core/workflows/store';
+import { TEAM_OFF, TeamChoice, teamNote } from '@antiphon/core/workflows/teamChoice';
 
 const count = (n: number) => `Run exactly this with Bash: for i in $(seq 1 ${n}); do echo "step $i"; sleep 1; done`;
 

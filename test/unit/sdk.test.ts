@@ -5,7 +5,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { SDK, sdkFile } from '../../src/agents/claude/sdk';
+import { SDK, sdkFile } from '@antiphon/core/agents/claude/sdk';
 
 /** A package like npm's, and a source that counts how often it is asked for it. */
 function setup(t: TestContext) {

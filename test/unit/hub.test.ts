@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hubHtml } from '../../src/hub/html';
+import { hubHtml } from '@antiphon/core/hub/html';
 import { openHub } from '../helpers/hub';
 
 test('opens the page that was asked for, and the menu leads to the others', async (t) => {

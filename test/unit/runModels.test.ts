@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AgentModel } from '@antiphon/shared/agents/common/abilities';
-import { continueWith, matchModel } from '../../src/runs/models';
+import { continueWith, matchModel } from '@antiphon/core/runs/models';
 import { labelOf } from '@antiphon/shared/runs/status';
 
 const model = (value: string, label: string): AgentModel => ({ value, label, description: '', efforts: [] });

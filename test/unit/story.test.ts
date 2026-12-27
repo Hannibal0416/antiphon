@@ -3,10 +3,10 @@ import { EventEmitter } from 'node:events';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import { test } from 'node:test';
-import { Here, type HereOptions } from '../../src/live/here';
-import { BotOwners } from '../../src/live/lease';
-import { sharedDir } from '../../src/live/files';
-import { makeProject, projectsFolder } from '../../src/projects';
+import { Here, type HereOptions } from '@antiphon/core/live/here';
+import { BotOwners } from '@antiphon/core/live/lease';
+import { sharedDir } from '@antiphon/core/live/files';
+import { makeProject, projectsFolder } from '@antiphon/core/projects';
 import type { Message, Messenger } from '@antiphon/shared/messengers/api';
 import { tick } from '../helpers/conversation';
 

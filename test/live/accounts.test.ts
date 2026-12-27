@@ -3,10 +3,10 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
-import { testFolder, tryAgent } from '../../src/accounts/tryAgent';
+import { testFolder, tryAgent } from '@antiphon/core/accounts/tryAgent';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
-import { claude } from '../../src/agents/claude/claude';
-import { readConfig } from '../../src/config';
+import { claude } from '@antiphon/core/agents/claude/claude';
+import { readConfig } from '@antiphon/core/config';
 import { AGENTS } from '../helpers/live';
 
 for (const { agent, model } of AGENTS) {

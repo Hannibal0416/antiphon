@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
-import { StartBlocks } from '../../src/agents/common/startBlocks';
+import { StartBlocks } from '@antiphon/core/agents/common/startBlocks';
 import type { Answer } from '@antiphon/shared/assistants/api';
-import { AssistantCalls, assistantsNote, type ChatAssistants } from '../../src/assistants/inChat';
-import { stripEditorNotes } from '../../src/editor/editorNote';
+import { AssistantCalls, assistantsNote, type ChatAssistants } from '@antiphon/core/assistants/inChat';
+import { stripEditorNotes } from '@antiphon/core/editor/editorNote';
 import { fakeConversation, tick } from '../helpers/conversation';
 
 const LIST = [

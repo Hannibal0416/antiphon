@@ -648,7 +648,7 @@
   "scripts": {
     "build": "node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p libs/shared && tsc --noEmit -p libs/ui",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p libs/shared && tsc --noEmit -p libs/core && tsc --noEmit -p libs/ui",
     "lint": "oxlint",
     "format": "prettier --write .",
     "prepare": "git config core.hooksPath .githooks || exit 0",
@@ -660,6 +660,7 @@
     "package": "vsce package --target darwin-arm64"
   },
   "devDependencies": {
+    "@antiphon/core": "*",
     "@antiphon/shared": "*",
     "@antiphon/ui": "*",
     "@anthropic-ai/claude-agent-sdk": "0.3.355",

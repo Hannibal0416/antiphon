@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import * as path from 'node:path';
-import { toolEnv } from '../../src/config';
+import { toolEnv } from '@antiphon/core/config';
 
 /** What a subagent gets for a request: an answer, or an error as Anthropic's API sends it. `reset`: in how many seconds the limit resets. */
 export type Answer = 'report' | { status: number; type: string; message: string; reset?: number; again?: boolean };

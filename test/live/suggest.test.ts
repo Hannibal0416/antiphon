@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import * as path from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
 import type { AskView } from '@antiphon/shared/agents/common/asks';
-import { agents } from '../../src/agents';
-import { Conversation } from '../../src/conversation';
+import { agents } from '@antiphon/core/agents/index';
+import { Conversation } from '@antiphon/core/conversation';
 import { emptyWorkflow, newMember } from '@antiphon/shared/workflows/edit';
-import { WorkflowHelper } from '../../src/workflows/helper';
-import { listWorkflows, saveWorkflow } from '../../src/workflows/store';
-import { TeamChoice } from '../../src/workflows/teamChoice';
+import { WorkflowHelper } from '@antiphon/core/workflows/helper';
+import { listWorkflows, saveWorkflow } from '@antiphon/core/workflows/store';
+import { TeamChoice } from '@antiphon/core/workflows/teamChoice';
 import { closeAfter, noAccount, project, until } from '../helpers/live';
 
 /** A project with one workflow. `pick` chooses the answer to each question. */

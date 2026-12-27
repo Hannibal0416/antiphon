@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { saveCommand } from '../../src/library/commands';
-import { copyPlaces } from '../../src/library/copies';
-import { Share } from '../../src/library/share';
+import { saveCommand } from '@antiphon/core/library/commands';
+import { copyPlaces } from '@antiphon/core/library/copies';
+import { Share } from '@antiphon/core/library/share';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import { AGENTS, liveSession, noAccount, project } from '../helpers/live';
 

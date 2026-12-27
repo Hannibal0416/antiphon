@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { run, type Ran } from '../../src/board/gh';
-import { explain, GitHubBoards, repoOf } from '../../src/board/github';
+import { run, type Ran } from '@antiphon/core/board/gh';
+import { explain, GitHubBoards, repoOf } from '@antiphon/core/board/github';
 
 const ok = (data: unknown): Ran => ({ code: 0, stdout: JSON.stringify({ data }), stderr: '' });
 const refused = (type: string, message: string): Ran => ({ code: 1, stdout: JSON.stringify({ data: null, errors: [{ type, message }] }), stderr: `gh: ${message}` });

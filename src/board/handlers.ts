@@ -1,10 +1,10 @@
 import * as vscode from 'vscode';
-import type { HubContext } from '../hub/context';
+import type { HubContext } from '@antiphon/core/hub/context';
 import type { Handlers } from '@antiphon/shared/hub/messages';
-import { host } from '../host';
+import { host } from '@antiphon/core/host';
 import type { BoardApi } from '@antiphon/shared/board/api';
-import { boards } from './boards';
-import { runGh, runGit } from './gh';
+import { boards } from '@antiphon/core/board/boards';
+import { runGh, runGit } from '@antiphon/core/board/gh';
 
 export function boardHandlers(ctx: HubContext): Handlers<BoardApi> {
   let watcher: vscode.FileSystemWatcher | undefined;

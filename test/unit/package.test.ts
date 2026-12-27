@@ -3,12 +3,12 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { listSkills } from '../../src/library/skills';
-import { listAgents } from '../../src/library/store';
+import { listSkills } from '@antiphon/core/library/skills';
+import { listAgents } from '@antiphon/core/library/store';
 import type { PackageView, Workflow } from '@antiphon/shared/workflows/api';
 import { cleanWorkflow } from '@antiphon/shared/workflows/edit';
-import { importPackage, packWorkflow, readPackage, viewPackage, writePackage } from '../../src/workflows/package';
-import { listWorkflows, saveWorkflow } from '../../src/workflows/store';
+import { importPackage, packWorkflow, readPackage, viewPackage, writePackage } from '@antiphon/core/workflows/package';
+import { listWorkflows, saveWorkflow } from '@antiphon/core/workflows/store';
 import { openHub } from '../helpers/hub';
 
 const flow: Workflow = {

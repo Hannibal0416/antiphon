@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import type { Conversation } from '../../src/conversation';
+import type { Conversation } from '@antiphon/core/conversation';
 import { restore, rewindCode, snapshot } from '../../src/editor/rewind';
 import { sleep, workspace, type Check } from '.';
 

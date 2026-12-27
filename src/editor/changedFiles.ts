@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as vscode from 'vscode';
 import type { DiffReview } from './diffReview';
-import { readText } from './edits';
+import { readText } from '@antiphon/core/editor/edits';
 
 /** The files that were edited in one conversation. */
 export class ChangedFiles {

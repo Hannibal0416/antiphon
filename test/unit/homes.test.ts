@@ -5,13 +5,13 @@ import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import type { AgentSettings } from '@antiphon/shared/library/api';
-import { chatRequest } from '../../src/library/chat';
-import { copyPlaces, listCopies, madeOf, makeCopies, unmake } from '../../src/library/copies';
-import { howToWrite } from '../../src/library/homes';
-import { listHooks } from '../../src/library/hooks';
-import { Share } from '../../src/library/share';
-import { listAgents, saveAgent } from '../../src/library/store';
-import { importPackage, packWorkflow, readPackage, viewPackage, writePackage } from '../../src/workflows/package';
+import { chatRequest } from '@antiphon/core/library/chat';
+import { copyPlaces, listCopies, madeOf, makeCopies, unmake } from '@antiphon/core/library/copies';
+import { howToWrite } from '@antiphon/core/library/homes';
+import { listHooks } from '@antiphon/core/library/hooks';
+import { Share } from '@antiphon/core/library/share';
+import { listAgents, saveAgent } from '@antiphon/core/library/store';
+import { importPackage, packWorkflow, readPackage, viewPackage, writePackage } from '@antiphon/core/workflows/package';
 import { TEMPLATES } from '../helpers/templates';
 
 const NEW: AgentSettings = {

@@ -2,7 +2,7 @@
 (***************************************************************************)
 (* How a message from a chat app reaches a chat in VS Code, when several   *)
 (* windows share one remote chat and each of them can close at any moment. *)
-(* The code is in src/remote/ledger.ts, router.ts and desk.ts.             *)
+(* The code is in libs/core/src/remote: ledger.ts, router.ts and desk.ts.  *)
 (*                                                                         *)
 (* All windows share one record, the ledger. Nobody writes over it: a      *)
 (* window reads version n and creates version n+1, which only one window   *)

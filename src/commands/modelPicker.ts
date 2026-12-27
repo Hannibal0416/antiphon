@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
-import { readConfig } from '../config';
-import type { Conversation } from '../conversation';
-import { errMessage } from '../util';
+import { readConfig } from '@antiphon/core/config';
+import type { Conversation } from '@antiphon/core/conversation';
+import { errMessage } from '@antiphon/core/util';
 
 interface ModelItem extends vscode.QuickPickItem {
   value: string;

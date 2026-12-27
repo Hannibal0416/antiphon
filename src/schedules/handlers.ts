@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import type { HubContext } from '../hub/context';
+import type { HubContext } from '@antiphon/core/hub/context';
 import type { Handlers } from '@antiphon/shared/hub/messages';
 import type { SchedulesApi } from '@antiphon/shared/schedules/api';
 

@@ -1,12 +1,12 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import type { HubContext } from '../hub/context';
+import type { HubContext } from '@antiphon/core/hub/context';
 import type { Handlers } from '@antiphon/shared/hub/messages';
 import type { AssistantsApi, PackedAssistant } from '@antiphon/shared/assistants/api';
-import { keepNotes } from './ask';
-import { exportAssistant, filesThere, readAssistant } from './package';
-import { listReady, readReady } from './ready';
-import { AssistantStore } from './store';
+import { keepNotes } from '@antiphon/core/assistants/ask';
+import { exportAssistant, filesThere, readAssistant } from '@antiphon/core/assistants/package';
+import { listReady, readReady } from '@antiphon/core/assistants/ready';
+import { AssistantStore } from '@antiphon/core/assistants/store';
 
 export function assistantsHandlers(ctx: HubContext): Handlers<AssistantsApi> {
   const store = () => new AssistantStore(ctx.cwd());

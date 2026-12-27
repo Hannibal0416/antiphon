@@ -15,7 +15,7 @@ npm run build
 
 To install it permanently: `npm run package`, or `ANTIPHON_OWN=1 npm run package` for one that also takes your Claude plan and is only for you, then **Extensions → … → Install from VSIX** and pick the file. A version started with F5 takes a plan too.
 
-Anthropic's Agent SDK is only in `node_modules`, for F5 and the tests. The package doesn't contain it; `src/agents/claude/sdk.ts` gets it from npm. After an update of the SDK, change the version and check sum there; a test compares them with `package-lock.json`.
+Anthropic's Agent SDK is only in `node_modules`, for F5 and the tests. The package doesn't contain it; `libs/core/src/agents/claude/sdk.ts` gets it from npm. After an update of the SDK, change the version and check sum there; a test compares them with `package-lock.json`.
 
 ## If you used it as Claude Voice
 
@@ -27,34 +27,42 @@ These can't be taken over: the Slack token (connect once more under **Connectors
 
 ```
 libs/shared/src/     what the extension shares with its pages, and later with other apps: types, messages
-                     and small rules, in folders named like those in src/. It uses nothing else, not even Node
+                     and small rules, in folders named like those in libs/core/src/. It uses nothing else, not even Node
 libs/ui/src/         the panel's page: transcript, tool output, menus, input bar, agent map
 libs/ui/src/hub/     the page with agents, skills, hooks, workflows and the board: its tabs
 libs/ui/styles/      the styles of both pages, which the build copies to dist/styles/
-src/extension.ts     entry point: commands, status bar, buttons in the panel
-src/host.ts          what the code needs of the app it runs in: settings, secrets, the open folder
-src/vscodeHost.ts    the same for VS Code
-src/conversation.ts  the listen → transcribe → Claude → speak loop
-src/voice/           microphone, speech-to-text, spoken phrases, text-to-speech
-src/agents/          the coding agents, one folder each, and the list of them in index.ts
-  claude/            Agent SDK session, saved conversations, agent map data
-  copilot/, codex/, antigravity/, grok/   what is special about each: starting it, its subagents, its files
-  acp/               any agent that speaks the Agent Client Protocol, used by those four;
+libs/core/src/       the engine: everything that needs Node but no VS Code
+  host.ts            what the code needs of the app it runs in: settings, secrets, the open folder
+  conversation.ts    the listen → transcribe → Claude → speak loop
+  voice/             microphone, speech-to-text, spoken phrases, text-to-speech
+  agents/            the coding agents, one folder each, and the list of them in index.ts
+    claude/          Agent SDK session, saved conversations, agent map data
+    copilot/, codex/, antigravity/, grok/   what is special about each: starting it, its subagents, its files
+    acp/             any agent that speaks the Agent Client Protocol, used by those four;
                      toolServer.ts gives them tools of this extension, through helpers/tools.mjs;
                      checkpoints.ts and shells.ts do what their programs can't: rewind, and commands in the background
-  common/            what the extension needs from any coding agent, permission requests and questions
-src/accounts/        the Accounts page: installing, signing in and testing
+    common/          what the extension needs from any coding agent, permission requests and questions
+  accounts/          installing, signing in and testing
+  screen/            screenshots and live screen sharing
+  editor/            attachments, the edits an agent proposes, notes about the open file
+  library/           the user's own subagents, skills, commands and hooks, and copies of them for other agents
+  workflows/         workflow files, the team lead's instructions, team or regular chat
+  runs/              the list of workflow runs, one file each in VS Code's storage for the extension
+  board/             the project's own board, and GitHub Projects through gh
+  assistants/        who only reads the project and answers
+  messengers/        Slack, Discord and Telegram
+  inbox/             connectors, the queue of what came in, and triage
+  live/, remote/     what the windows on a Mac share, and the chat from a phone
+  schedules/         the optional scheduler
+  panel/, hub/       the HTML around the two pages
+src/                 what is about VS Code, in folders named like those in libs/core/src/
+  extension.ts       entry point: commands, status bar, buttons in the panel
+  vscodeHost.ts      the settings, secrets and folder of VS Code, for host.ts above
+  commands/          pickers and dialogs: conversations, models, voices, files, setup
+  editor/            open file and selection, diffs, rewind
+  panel/             the VS Code side of the panel
+  hub/               the VS Code side of the page with agents, skills, hooks, workflows and the board
 native/              Swift helper that speaks and listens at the same time
-src/screen/          screenshots and live screen sharing
-src/editor/          open file and selection, attachments, diffs, rewind
-src/commands/        pickers and dialogs: conversations, models, voices, files, setup
-src/panel/           the VS Code side of the panel
-src/hub/             the VS Code side of the page with agents, skills, hooks, workflows and the board
-src/library/         the user's own subagents, skills, commands and hooks, and copies of them for other agents
-src/workflows/       workflow files, the team lead's instructions, team or regular chat
-src/inbox/           connectors, the queue of what came in, and triage
-src/runs/            the list of workflow runs, one file each in VS Code's storage for the extension
-src/board/           the project's own board, and GitHub Projects through gh
 docs/                the guide, the workflow format and this page
 media/               icons
 ready-made/          the workflows and assistants that come with the extension
@@ -84,7 +92,7 @@ To take Nx out: delete `nx.json` and `project.json`, remove `nx` and `@typescrip
 npm run typecheck
 npm run lint         # looks for likely bugs, such as a forgotten await
 npm run format       # lays out the code with Prettier
-npm test             # logic and the panel's page, about 3 seconds
+npm test             # logic and the panel's page, about a minute
 npm run test:report  # runs the type check and npm test, and writes docs/test-report.html in plain words
 npm run test:vscode  # opens a real VS Code window that closes by itself
 npm run test:live    # talks to the real Claude Code, and to the other agents you are signed in to, which uses a little of your limits
@@ -100,7 +108,7 @@ Before each commit, which `npm install` sets up, Prettier formats the files in i
 
 They are listed in [`ready-made/README.md`](../ready-made/README.md). Each folder in `ready-made/workflows/` is a workflow that comes with the extension, and can also be imported by hand. It has to stand on its own, so an agent or skill that several of them use, such as `developer` or `test-first`, is in each of their folders. Change all of them together: a test checks that they are the same. What several agents have to know is in a skill, and what only one does is in the agent. They name no models and need no plugins, so that any agent can lead them.
 
-Each folder in `ready-made/assistants/` is an assistant, with only an `assistant.md`. It has to fit any project, so it names no agent or model and brings no memory. `sees_runs: true` gives it the state of the workflow runs (`libs/shared/src/runs/status.ts`), and `manages_runs: true` also lets it resume, suspend and give them up: it writes a block, and `src/runs/manage.ts` checks and does it. An assistant can only read files, so don't give it work that needs a command.
+Each folder in `ready-made/assistants/` is an assistant, with only an `assistant.md`. It has to fit any project, so it names no agent or model and brings no memory. `sees_runs: true` gives it the state of the workflow runs (`libs/shared/src/runs/status.ts`), and `manages_runs: true` also lets it resume, suspend and give them up: it writes a block, and `libs/core/src/runs/manage.ts` checks and does it. An assistant can only read files, so don't give it work that needs a command.
 
 ## Moving pictures
 

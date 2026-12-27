@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { runGh } from '../../src/board/gh';
-import { askOnce } from '../../src/agents/claude/askOnce';
+import { runGh } from '@antiphon/core/board/gh';
+import { askOnce } from '@antiphon/core/agents/claude/askOnce';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
-import { claude } from '../../src/agents/claude/claude';
-import { readConfig } from '../../src/config';
-import { askAgent } from '../../src/inbox/askAgent';
+import { claude } from '@antiphon/core/agents/claude/claude';
+import { readConfig } from '@antiphon/core/config';
+import { askAgent } from '@antiphon/core/inbox/askAgent';
 import type { Item } from '@antiphon/shared/inbox/api';
-import { GitHubSource } from '../../src/inbox/github';
-import { decisionOf, triageQuestion } from '../../src/inbox/triage';
+import { GitHubSource } from '@antiphon/core/inbox/github';
+import { decisionOf, triageQuestion } from '@antiphon/core/inbox/triage';
 import { AGENTS } from '../helpers/live';
 
 const FLOWS = [

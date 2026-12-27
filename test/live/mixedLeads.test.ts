@@ -3,17 +3,17 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { describe, test } from 'node:test';
-import { agents } from '../../src/agents';
-import { listAgents, saveAgent } from '../../src/library/store';
-import { BOARD_FILE } from '../../src/board/localBoard';
+import { agents } from '@antiphon/core/agents/index';
+import { listAgents, saveAgent } from '@antiphon/core/library/store';
+import { BOARD_FILE } from '@antiphon/core/board/localBoard';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import type { AskView } from '@antiphon/shared/agents/common/asks';
-import { readConfig } from '../../src/config';
-import { Conversation } from '../../src/conversation';
+import { readConfig } from '@antiphon/core/config';
+import { Conversation } from '@antiphon/core/conversation';
 import type { TaskInfo } from '@antiphon/shared/types';
 import { emptyWorkflow, newMember } from '@antiphon/shared/workflows/edit';
-import { saveWorkflow } from '../../src/workflows/store';
-import { TeamChoice } from '../../src/workflows/teamChoice';
+import { saveWorkflow } from '@antiphon/core/workflows/store';
+import { TeamChoice } from '@antiphon/core/workflows/teamChoice';
 import { AGENTS, closeAfter, noAccount, project, until } from '../helpers/live';
 
 // Someone without Claude tools leads: in the first step one of its own agents and one of another program work at the same time.

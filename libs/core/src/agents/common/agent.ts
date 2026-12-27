@@ -18,7 +18,7 @@ export type { Failure };
 /**
  * What the extension needs from a coding agent. The conversation, voice, panel
  * and board only know these types; everything about one agent stays in its own
- * folder, such as src/agents/claude. test/live/agent.test.ts runs the same checks
+ * folder, such as agents/claude. test/live/agent.test.ts runs the same checks
  * against every agent.
  */
 export interface CodingAgent {

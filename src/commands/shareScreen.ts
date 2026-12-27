@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
-import type { Conversation } from '../conversation';
-import { shareTargets, vscodeWindow, type ShareTarget } from '../screen/screenShare';
+import type { Conversation } from '@antiphon/core/conversation';
+import { shareTargets, vscodeWindow, type ShareTarget } from '@antiphon/core/screen/screenShare';
 
 export async function explainScreenAccess(what: string): Promise<void> {
   const open = 'Open System Settings';

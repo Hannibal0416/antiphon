@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { tilde } from '../util';
+import { tilde } from '@antiphon/core/util';
 
 /** Opens a file Claude mentioned, such as src/panel.ts:42 or src/panel.ts#L42-L50. */
 export async function openFile(target: string, cwd: string): Promise<void> {

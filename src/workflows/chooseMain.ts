@@ -1,10 +1,10 @@
 import * as vscode from 'vscode';
 import { MESSENGERS, type MessengerId } from '@antiphon/shared/messengers/api';
 import { connectedIds, pickChat, type Connectable } from '../messengers/pickChat';
-import type { RemotePlace } from '../remote/place';
-import { errMessage } from '../util';
-import { ASK_PROJECT, projectPlace } from './askPlaces';
-import { keepAsked, shouldAskMain } from './mainChat';
+import type { RemotePlace } from '@antiphon/core/remote/place';
+import { errMessage } from '@antiphon/core/util';
+import { ASK_PROJECT, projectPlace } from '@antiphon/core/workflows/askPlaces';
+import { keepAsked, shouldAskMain } from '@antiphon/core/workflows/mainChat';
 
 interface Memory {
   recall<T>(key: string): T | undefined;

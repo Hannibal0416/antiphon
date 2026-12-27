@@ -2,9 +2,9 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import type { Conversation } from '../conversation';
+import type { Conversation } from '@antiphon/core/conversation';
 import { selectedLines } from '../editor/editorContext';
-import { captureWindow } from '../screen/screenshot';
+import { captureWindow } from '@antiphon/core/screen/screenshot';
 import { explainScreenAccess } from './shareScreen';
 
 /** The last text editor you were in; VS Code reports none while the voice panel has focus. */

@@ -3,18 +3,18 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { describe, test } from 'node:test';
-import { askAssistant, keepNotes } from '../../src/assistants/ask';
-import { readReady } from '../../src/assistants/ready';
-import { AssistantStore } from '../../src/assistants/store';
+import { askAssistant, keepNotes } from '@antiphon/core/assistants/ask';
+import { readReady } from '@antiphon/core/assistants/ready';
+import { AssistantStore } from '@antiphon/core/assistants/store';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
-import { agents } from '../../src/agents';
-import { askOnce } from '../../src/agents/claude/askOnce';
-import { claude } from '../../src/agents/claude/claude';
-import { readConfig } from '../../src/config';
-import { Conversation } from '../../src/conversation';
+import { agents } from '@antiphon/core/agents/index';
+import { askOnce } from '@antiphon/core/agents/claude/askOnce';
+import { claude } from '@antiphon/core/agents/claude/claude';
+import { readConfig } from '@antiphon/core/config';
+import { Conversation } from '@antiphon/core/conversation';
 import type { Item } from '@antiphon/shared/inbox/api';
-import { askAgent } from '../../src/inbox/askAgent';
-import { replyOf, replyQuestion } from '../../src/inbox/reply';
+import { askAgent } from '@antiphon/core/inbox/askAgent';
+import { replyOf, replyQuestion } from '@antiphon/core/inbox/reply';
 import { AGENTS, closeAfter, noAccount, project, until } from '../helpers/live';
 
 describe('assistants and answers', { concurrency: true }, () => {

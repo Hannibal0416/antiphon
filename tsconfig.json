@@ -10,6 +10,7 @@
     "skipLibCheck": true,
     "noEmit": true,
     "paths": {
+      "@antiphon/core/*": ["./libs/core/src/*"],
       "@antiphon/shared/*": ["./libs/shared/src/*"],
       "@antiphon/ui/*": ["./libs/ui/src/*"]
     }

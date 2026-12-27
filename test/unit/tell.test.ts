@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { antigravitySubagents } from '../../src/agents/antigravity/subagents';
-import { ClaudeSession } from '../../src/agents/claude/claudeSession';
+import { antigravitySubagents } from '@antiphon/core/agents/antigravity/subagents';
+import { ClaudeSession } from '@antiphon/core/agents/claude/claudeSession';
 import type { TaskInfo } from '@antiphon/shared/types';
 import { start } from '../helpers/acp';
 import { fakeConversation } from '../helpers/conversation';

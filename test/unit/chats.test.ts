@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
-import { agents } from '../../src/agents';
-import { Conversation } from '../../src/conversation';
+import { agents } from '@antiphon/core/agents/index';
+import { Conversation } from '@antiphon/core/conversation';
 import { fakeConversation, tick } from '../helpers/conversation';
 
 test('requests of two chats never have the same number', async () => {

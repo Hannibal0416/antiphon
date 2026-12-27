@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { after, test } from 'node:test';
-import { installedPlugins } from '../../src/agents/claude/plugins';
+import { installedPlugins } from '@antiphon/core/agents/claude/plugins';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'antiphon-test-'));
 after(() => fs.rmSync(root, { recursive: true }));

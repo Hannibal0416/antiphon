@@ -1,10 +1,10 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { testFolder } from '../accounts/tryAgent';
-import type { SavedConversation } from '../agents/common/agent';
-import { readConfig, voiceConfigDir } from '../config';
-import type { Conversation } from '../conversation';
-import { errMessage, tilde, timeAgo, workspaceDir } from '../util';
+import { testFolder } from '@antiphon/core/accounts/tryAgent';
+import type { SavedConversation } from '@antiphon/core/agents/common/agent';
+import { readConfig, voiceConfigDir } from '@antiphon/core/config';
+import type { Conversation } from '@antiphon/core/conversation';
+import { errMessage, tilde, timeAgo, workspaceDir } from '@antiphon/core/util';
 
 type SessionAction = 'rename' | 'archive' | 'unarchive' | 'delete';
 

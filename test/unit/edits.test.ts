@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { after, test } from 'node:test';
-import { editedInput, propose } from '../../src/editor/edits';
+import { editedInput, propose } from '@antiphon/core/editor/edits';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antiphon-test-'));
 after(() => fs.rmSync(dir, { recursive: true }));

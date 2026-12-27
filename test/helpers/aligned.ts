@@ -1,5 +1,5 @@
 import type { TestContext } from 'node:test';
-import type { Profile } from '../../src/agents/acp/acpSession';
+import type { Profile } from '@antiphon/core/agents/acp/acpSession';
 import { start } from './acp';
 
 /** A session that has the tools for workflows and the board, which do nothing here. */

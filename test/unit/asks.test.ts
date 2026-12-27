@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parsePermission, parseReply, type Question } from '@antiphon/shared/agents/common/asks';
-import { describeAlways } from '../../src/agents/claude/claudeAsks';
+import { describeAlways } from '@antiphon/core/agents/claude/claudeAsks';
 
 const question = (multiSelect: boolean, ...labels: string[]): Question => ({
   question: 'Which?',

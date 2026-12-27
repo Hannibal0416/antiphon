@@ -1,8 +1,8 @@
 import * as vscode from 'vscode';
 import { MESSENGERS, type MessengerId } from '@antiphon/shared/messengers/api';
 import { connectedIds, pickChat, type Connectable } from '../messengers/pickChat';
-import { errMessage } from '../util';
-import type { RemotePlace } from './place';
+import { errMessage } from '@antiphon/core/util';
+import type { RemotePlace } from '@antiphon/core/remote/place';
 
 /**
  * Chooses the remote chat: a messenger that is connected, one of its chats, and the one person whose messages count there.

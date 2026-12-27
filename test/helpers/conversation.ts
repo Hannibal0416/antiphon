@@ -1,8 +1,8 @@
 import type { Answers, AskView, Question } from '@antiphon/shared/agents/common/asks';
-import { agents } from '../../src/agents';
-import { permissionRequest } from '../../src/agents/common/toolText';
-import { Conversation } from '../../src/conversation';
-import type { ShareTarget } from '../../src/screen/screenShare';
+import { agents } from '@antiphon/core/agents/index';
+import { permissionRequest } from '@antiphon/core/agents/common/toolText';
+import { Conversation } from '@antiphon/core/conversation';
+import type { ShareTarget } from '@antiphon/core/screen/screenShare';
 
 export const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 

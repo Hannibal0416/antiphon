@@ -5,15 +5,15 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { CloseNotifier, closeNotices, postCloseNotices, READY_MS, runningHere, runningStatus, shutDown } from '../../src/runs/closing';
-import { RemotePlace } from '../../src/remote/place';
+import { CloseNotifier, closeNotices, postCloseNotices, READY_MS, runningHere, runningStatus, shutDown } from '@antiphon/core/runs/closing';
+import { RemotePlace } from '@antiphon/core/remote/place';
 import { chooseMainChat, offerMainChat } from '../../src/workflows/chooseMain';
 import type { Messenger, MessengerId } from '@antiphon/shared/messengers/api';
 import type { AskPlace } from '@antiphon/shared/workflows/api';
-import { ASK_PLACES, ASK_PROJECT, placeFor } from '../../src/workflows/askPlaces';
-import { keepAsked, MAIN_ASKED, needsMainFor, shouldAskMain } from '../../src/workflows/mainChat';
-import { messengersHandlers } from '../../src/messengers/handlers';
-import type { HubContext } from '../../src/hub/context';
+import { ASK_PLACES, ASK_PROJECT, placeFor } from '@antiphon/core/workflows/askPlaces';
+import { keepAsked, MAIN_ASKED, needsMainFor, shouldAskMain } from '@antiphon/core/workflows/mainChat';
+import { messengersHandlers } from '@antiphon/core/messengers/handlers';
+import type { HubContext } from '@antiphon/core/hub/context';
 
 const run = (more: Partial<ListedRun>): ListedRun => ({
   id: '1a2b3c4d-0000',
