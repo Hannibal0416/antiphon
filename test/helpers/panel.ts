@@ -9,7 +9,7 @@ import { BUILT } from './built';
 /** The real page of the panel, with its built scripts, in a simulated browser. */
 /** `inTab`: as a tab of the editor. `inDesktop`: in the window of the desktop app, which has no VS Code to talk to. */
 export function openPanel(o: { inTab?: boolean; inDesktop?: boolean } = {}) {
-  const html: string = (new VoicePanel('' as never, { receive() {}, front() {}, closed() {} }) as any).html({ asWebviewUri: (u: string) => u, cspSource: 'x' });
+  const html: string = (new VoicePanel('' as never, { receive() {}, front() {}, changed() {}, closed() {} }) as any).html({ asWebviewUri: (u: string) => u, cspSource: 'x' });
   const scripts = [...html.matchAll(/<script nonce="[^"]*" src="([^"]+)">/g)].map((m) => path.join(BUILT, m[1]));
   const errors: string[] = [];
   const virtualConsole = new VirtualConsole();
@@ -27,6 +27,12 @@ export function openPanel(o: { inTab?: boolean; inDesktop?: boolean } = {}) {
   window.ResizeObserver = class {
     constructor(resized: () => void) {
       window.resized = resized;
+    }
+    observe() {}
+  };
+  window.IntersectionObserver = class {
+    constructor(seen: (all: object[]) => void) {
+      window.seen = () => seen([{ isIntersecting: true }]);
     }
     observe() {}
   };

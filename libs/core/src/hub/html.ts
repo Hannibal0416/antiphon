@@ -21,7 +21,7 @@ export function hubHtml(o: HubHtmlOptions): string {
 <html lang="en" ${aboutApp()}>
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${o.cspSource}; img-src https://avatars.githubusercontent.com; script-src 'nonce-${o.nonce}';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${o.cspSource}; img-src https://avatars.githubusercontent.com; ${o.theme ? `font-src ${o.cspSource}; ` : ''}script-src 'nonce-${o.nonce}';">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${[...(o.theme ? [o.theme] : []), ...o.css].map((c) => `<link rel="stylesheet" href="${c}">`).join('\n')}
 <title>Antiphon</title>

@@ -31,6 +31,8 @@ It has one window for all your projects. Each open project has a program of its 
 
 The button at the top right chooses one of four layouts: a side bar, tabs, a wall of up to four chats, or one chat with nothing around it. Whatever is added to the window has to work in all four; `test/unit/desk.test.ts` goes through them.
 
+Its style is *Two choirs*: the chats are singers on the night side, and you stand on the day side. **Style and colors…** in the same menu has eight pairs of colors, *Black and paper* first, and a plain style. The eye next to it takes the singers away, and all that moves. The colors are made by `node scripts/colorPairs.mjs`, which refuses a text that is hard to read on its ground, so change them there and not in the files it writes. The shapes are in `apps/desktop/styles/choirs.css`, the singers in `libs/ui/src/choirs/`. The choir on Home is a look like the others (`libs/ui/src/hub/looks/choirs/`), which VS Code offers too. In 3D it is only there while the Mac has power from the wall, unless you choose otherwise; without 3D the drawing under it stays.
+
 To try it without touching your own settings, give it another folder: `ANTIPHON_DATA=/tmp/try npm run desktop`.
 
 ## If you used it as Claude Voice
@@ -60,6 +62,7 @@ libs/shared/src/     what the extension shares with its pages, and later with ot
 libs/ui/src/         the panel's page: transcript, tool output, menus, input bar, agent map
 libs/ui/src/hub/     the page with agents, skills, hooks, workflows and the board: its tabs
 libs/ui/src/desk/    the window of the desktop app: projects and chats, dialogs, settings
+libs/ui/src/choirs/  the singers of the style "Two choirs"
 libs/ui/styles/      the styles of both pages, which the build copies into the package
 libs/core/src/       the engine: everything that needs Node but no VS Code
   host.ts            what the code needs of the app it runs in: settings, secrets, the open folder, questions, files

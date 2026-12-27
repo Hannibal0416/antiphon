@@ -22,7 +22,7 @@ class Page extends ChatPage {
 
 const page = () => {
   const received: PanelCommand['type'][] = [];
-  return { received, page: new Page({ receive: (c) => void received.push(c.type), front() {}, closed() {} }) };
+  return { received, page: new Page({ receive: (c) => void received.push(c.type), front() {}, changed() {}, closed() {} }) };
 };
 const info = (text: string): PanelEvent => ({ type: 'info', text });
 

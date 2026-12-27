@@ -251,7 +251,14 @@ export class Desk {
     const memories = host.memories.now;
     engine.send({
       type: 'start',
-      start: { ...host.common, folder, settings: host.settings.all, memory: { everywhere: memories[''] ?? {}, project: memories[folder] ?? {} }, chats: project.chats },
+      start: {
+        ...host.common,
+        folder,
+        settings: host.settings.all,
+        memory: { everywhere: memories[''] ?? {}, project: memories[folder] ?? {} },
+        chats: project.chats,
+        firstSinger: (Number(project.id.slice(1)) - 1) * 3,
+      },
     });
   }
 
@@ -464,6 +471,7 @@ export class Desk {
         projects: projects.map((p, i) => ({ id: p.id, name: names[i], path: tilde(p.folder), ...p.shown, asks: asksOf(p) })),
         recent: recentOf(host.kept.now.recent.filter((f) => !open.has(f))),
         layout: host.settings.all.layout as Layout,
+        style: host.settings.style,
         ...(front && { front }),
         ...(trust && { trust: { folder: trust.folder, name: path.basename(trust.folder), path: tilde(trust.folder), brings: brings(trust.folder) } }),
         projectsFolder: tildeOf(host.settings.all.projectsFolder),

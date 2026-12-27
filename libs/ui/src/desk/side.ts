@@ -1,6 +1,8 @@
 import { HUB, type DeskCommand, type DeskProject, type DeskState } from '@antiphon/shared/desk/messages';
 import type { TabId } from '@antiphon/shared/hub/messages';
+import { sigil } from '../choirs/cast';
 import { button, make } from '../elements';
+import { draw } from '../svg';
 import { named } from './again';
 import { icon, pageIcon } from './icons';
 import { openMenu } from './menu';
@@ -70,6 +72,10 @@ export function mark(state: keyof typeof WORDS): HTMLElement | undefined {
   dot.setAttribute('role', 'img');
   dot.setAttribute('aria-label', WORDS[state]);
   dot.title = WORDS[state];
+  // The plain style shows only the dot.
+  const sign = draw('svg', { viewBox: '-1 -1 16 16', 'aria-hidden': 'true' });
+  sign.append(...sigil(state));
+  dot.append(sign);
   return dot;
 }
 

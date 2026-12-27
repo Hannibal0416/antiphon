@@ -77,12 +77,24 @@ test('further up, a button leads to the end and shows that something new came', 
   says('More');
   assert.deepEqual([button.hidden, log.scrollTop], [true, 700]);
 
+  // Another page is in front, and this one gets messages. When it is seen again, the browser puts it where it was.
+  height = 0;
+  says('Meanwhile');
+  height = 150;
+  scrollTo(500);
+  assert.deepEqual([button.hidden, log.scrollTop], [true, 800]);
+  height = 0;
+  says('And again');
+  height = 150;
+  p.window.seen();
+  assert.deepEqual([button.hidden, log.scrollTop], [true, 900]);
+
   scrollTo(100);
   assert.deepEqual([button.hidden, button.className, button.title], [false, '', 'Go to the latest message']);
   says('News');
   assert.deepEqual([button.className, button.getAttribute('aria-label'), log.scrollTop], ['news', 'New messages. Go to the latest one', 100], 'stays where you read');
   button.click();
-  assert.deepEqual([button.hidden, button.className, log.scrollTop], [true, '', 800]);
+  assert.deepEqual([button.hidden, button.className, log.scrollTop], [true, '', 1000]);
 
   log.scrollTop = 300;
   says('Right after');
@@ -94,12 +106,12 @@ test('further up, a button leads to the end and shows that something new came', 
   scrollTo(0);
   p.post({ type: 'assistantText', text: ' goes on' }, { type: 'assistantEnd' });
   assert.equal(button.className, 'news');
-  scrollTo(850);
+  scrollTo(1050);
   assert.equal(button.hidden, true, 'scrolled there by hand');
   scrollTo(0);
   assert.equal(button.className, '', 'seen by now');
   p.post({ type: 'user', text: 'Hi', id: 'u' });
-  assert.deepEqual([button.hidden, log.scrollTop], [true, 1100], 'your own message is shown');
+  assert.deepEqual([button.hidden, log.scrollTop], [true, 1300], 'your own message is shown');
   scrollTo(0);
   p.post({ type: 'clear' });
   assert.equal(button.hidden, true);
@@ -475,7 +487,7 @@ test('the agent map opens at an agent or a workflow that was clicked on the Runs
 });
 
 test('what is to be opened in the agent map waits until the page is there', () => {
-  const page = new VoicePanel('' as never, { receive() {}, front() {}, closed() {} });
+  const page = new VoicePanel('' as never, { receive() {}, front() {}, changed() {}, closed() {} });
   const got: string[] = [];
   let receive = (_m: PanelCommand): void => {};
   const webview = { asWebviewUri: (u: string) => u, cspSource: 'x', postMessage: (e: PanelEvent) => got.push(e.type), onDidReceiveMessage: (f: typeof receive) => (receive = f) };

@@ -225,7 +225,7 @@ Most pages work the same way: choose something on the left, see and change it on
 
 **Home** shows where work comes from, who takes it on and which sub-agents do it. A dotted line, or a moving ball in 3D, means that something works or is watched right now; an orange frame means that it waits for you. Click anything to open it. Each group shows at most five; the ones that matter most now come first.
 
-**Look**, under **Preferences**, changes how Home shows this, and how workflows and runs show their steps: **Map** is a flat picture, **Simple** is plain lists, and **3D** is a map you can turn with the mouse. 3D needs more power, and is only loaded if you choose it. With **Simple**, steps are still a flat picture. If your Mac is set to reduce motion, nothing moves.
+**Look**, under **Preferences**, changes how Home shows this, and how workflows and runs show their steps: **Map** is a flat picture, **Simple** is plain lists, **3D** is a map you can turn with the mouse, and **Two choirs** shows your open chats as singers: one that waits for you holds up a sign, and a click opens it. 3D needs more power, and is only loaded if you choose it; the choir is in 3D only while your Mac has power from the wall. With **Simple** and **Two choirs**, steps are a flat picture. If your Mac is set to reduce motion, nothing moves.
 
 **Sub-agents, skills, commands and hooks** are what workflows are made of. Each page lists your own first, then one group for each plugin that is installed in Claude Code, which you can fold. Plugins are installed and removed in Claude Code with `/plugin`; here they are read-only.
 

@@ -4,14 +4,17 @@ import { dialog, type Asked } from './dialogs';
 
 /** `maxBackgroundRuns` → "Max background runs". */
 const title = (name: string) => {
-  const words = name.replace(/([A-Z])/g, ' $1').toLowerCase();
-  return words[0].toUpperCase() + words.slice(1);
+  const words = name.replace(/([A-Z]|\d+)/g, ' $1').toLowerCase();
+  return words[0].toUpperCase() + words.slice(1).replace(/ 3d$/, ' 3D');
 };
 
 let shown: { list: HTMLElement; draw(items: SettingItem[]): void; asked: Asked } | undefined;
+/** Which one the user came for. */
+let wanted: string | undefined;
 
-/** All settings of the app, also those that the Preferences page of a project doesn't have. They count for every project. */
-export function openSettings(send: (command: DeskCommand) => void): void {
+/** All settings of the app, also those that the Preferences page of a project doesn't have. They count for every project. `at` = the one to begin with. */
+export function openSettings(send: (command: DeskCommand) => void, at?: string): void {
+  wanted = at;
   if (!shown) {
     const list = make('div', 'settings');
     const asked = dialog(
@@ -42,6 +45,31 @@ function draw(list: HTMLElement, items: SettingItem[], send: (command: DeskComma
     if (old) old.replaceWith(row);
     else list.append(row);
   }
+  const row = wanted && list.querySelector<HTMLElement>(`[data-row="${wanted}"]`);
+  wanted = undefined;
+  if (!row) return;
+  row.scrollIntoView({ block: 'start' });
+  row.querySelector<HTMLElement>('[data-setting]')?.focus();
+}
+
+/** Each pair as a piece of its night and its day. */
+function colorsRow(item: SettingItem, set: (value: unknown) => void): HTMLElement {
+  const all = make('fieldset', 'swatches');
+  all.append(make('legend', '', title(item.name)));
+  for (const { value, label } of item.choices ?? []) {
+    const choice = make('label', 'swatch');
+    const input = make('input', '');
+    input.type = 'radio';
+    input.name = item.name;
+    input.checked = value === item.value;
+    input.dataset.setting = item.name;
+    input.addEventListener('change', () => set(value));
+    const sample = make('span', 'sample');
+    sample.dataset.colors = value;
+    choice.append(input, sample, make('span', '', label));
+    all.append(choice);
+  }
+  return all;
 }
 
 function settingRow(item: SettingItem, send: (command: DeskCommand) => void): HTMLElement {
@@ -51,6 +79,10 @@ function settingRow(item: SettingItem, send: (command: DeskCommand) => void): HT
   const about = make('p', 'dim', item.about);
   about.id = `about-${name}`;
   const set = (next: unknown) => send({ type: 'setting', name, value: next });
+  if (name === 'colors') {
+    row.append(colorsRow(item, set), about);
+    return row;
+  }
   let control: HTMLInputElement | HTMLSelectElement;
   if (type === 'choice') {
     const select = make('select', '');

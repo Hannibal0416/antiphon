@@ -539,3 +539,4 @@ body.small :is(#form, #ask) { margin: 6px 10px 8px; }
 body.small #form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; padding: 4px; }
 body.small #form > :not(#input, .bar) { grid-column: 1 / -1; }
 body.small #input { padding: 4px; }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; } }

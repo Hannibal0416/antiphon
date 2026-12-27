@@ -1,4 +1,8 @@
 /* The colors and fonts that VS Code gives its pages. In an app of its own, the pages get them from here. */
+@import url("choirs-colors.css");
+@import url("choirs.css");
+/* The eye at the top is closed: nothing moves by itself. */
+:root[data-calm] *, :root[data-calm] *::before, :root[data-calm] *::after { animation: none !important; }
 :root {
   color-scheme: light dark;
   --vscode-font-family: -apple-system, BlinkMacSystemFont, sans-serif;

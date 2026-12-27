@@ -1,4 +1,5 @@
 import type { SettingItem } from '@antiphon/shared/desk/messages';
+import { COLORS, type Style } from '@antiphon/shared/desk/style';
 import { isObject, type JsonFile } from './files';
 
 /** What VS Code's package.json says about a setting. */
@@ -30,6 +31,9 @@ export const EDITORS: Record<string, { label: string; url?: (file: string, line?
   zed: { label: 'Zed', url: (file, line) => `zed://file${file}${line ? `:${line}` : ''}` },
 };
 
+/** What is usual here, but not in VS Code. */
+const USUAL: Record<string, unknown> = { look: 'choirs' };
+
 /** Those of the app itself. They come first on the page. */
 const OWN: Record<string, Declared> = {
   openFilesIn: {
@@ -46,7 +50,23 @@ const OWN: Record<string, Declared> = {
     enum: ['side', 'tabs', 'wall', 'read'],
     enumDescriptions: ['Side bar: a list of all chats and pages', 'Tabs: the chats in a row at the top', 'Wall: up to four chats at once', 'Reading: one chat, and nothing around it'],
   },
-  appearance: { type: 'string', default: 'system', description: 'The colors of the app.', enum: ['system', 'light', 'dark'], enumDescriptions: ['As the Mac', 'Light', 'Dark'] },
+  appearance: { type: 'string', default: 'system', description: 'Light or dark.', enum: ['system', 'light', 'dark'], enumDescriptions: ['As the Mac', 'Light', 'Dark'] },
+  style: {
+    type: 'string',
+    default: 'choirs',
+    description: 'In “Two choirs”, your chats are singers on the night side, and you stand on the day side.',
+    enum: ['choirs', 'plain'],
+    enumDescriptions: ['Two choirs', 'Plain'],
+  },
+  colors: { type: 'string', default: 'paper', description: 'For the style “Two choirs”.', enum: Object.keys(COLORS), enumDescriptions: Object.values(COLORS) },
+  calm: { type: 'boolean', default: false, description: 'No singers above the chat, and nothing that moves by itself. The eye at the top right changes it too.' },
+  homeIn3d: {
+    type: 'string',
+    default: 'auto',
+    description: 'The choir on Home in 3D. You can turn it. It uses more power, and rests after a few seconds.',
+    enum: ['auto', '3d', 'still'],
+    enumDescriptions: ['While the Mac has power from the wall', 'Always', 'Never: a drawing'],
+  },
 };
 
 export class Settings {
@@ -57,13 +77,19 @@ export class Settings {
     private readonly file: JsonFile<Record<string, unknown>>,
     extension: Record<string, Declared>,
   ) {
-    this.declared = { ...OWN, ...Object.fromEntries(Object.entries(extension).filter(([name]) => !LEFT_OUT.includes(name))) };
+    const shared = Object.entries(extension).filter(([name]) => !LEFT_OUT.includes(name));
+    this.declared = { ...OWN, ...Object.fromEntries(shared.map(([name, d]) => [name, name in USUAL ? { ...d, default: USUAL[name] } : d])) };
   }
 
   /** All of them, with the usual value where the user chose none. */
   get all(): Record<string, unknown> {
     const chosen = this.file.now;
     return Object.fromEntries(Object.entries(this.declared).map(([name, d]) => [name, fits(chosen[name], d) ? chosen[name] : d.default]));
+  }
+
+  get style(): Style {
+    const { style, colors, calm, homeIn3d } = this.all;
+    return { style, colors, calm, scene: homeIn3d } as Style;
   }
 
   /** False if nothing is different then. Without a value, the usual one counts again. */

@@ -12,6 +12,8 @@ export interface KeptChat {
   title?: string;
   /** The file of the workflow that is the team. */
   team?: string;
+  /** Who stands for it in the style "Two choirs" of the desktop app, from 0. */
+  singer?: number;
 }
 
 /** From the extension to the page. */

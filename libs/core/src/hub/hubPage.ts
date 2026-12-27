@@ -45,6 +45,8 @@ export class HubPage {
       ...preferencesHandlers(),
       ...schedulesHandlers(ctx),
       ...remoteHandlers(ctx),
+      'chats.list': () => ctx.chats.list(),
+      'chats.show': ({ id }) => ctx.chats.show(id),
       'hub.openFile': ({ path }) => openFile(path, ctx.cwd()),
       'hub.openInBrowser': ({ path }) => openInBrowser(path, ctx.cwd()),
       'hub.openUrl': async ({ url }) => {

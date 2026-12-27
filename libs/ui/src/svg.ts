@@ -1,9 +1,12 @@
 const SVG = 'http://www.w3.org/2000/svg';
 
-/** Like `make`, for parts of a picture. */
+/** Like `make`, for parts of a picture. A page may not read styles out of attributes, so they are set in another way. */
 export function draw<K extends keyof SVGElementTagNameMap>(tag: K, attributes: Record<string, string | number>, text?: string): SVGElementTagNameMap[K] {
   const el = document.createElementNS(SVG, tag);
-  for (const [name, value] of Object.entries(attributes)) el.setAttribute(name, String(value));
+  for (const [name, value] of Object.entries(attributes)) {
+    if (name === 'style') el.style.cssText = String(value);
+    else el.setAttribute(name, String(value));
+  }
   if (text !== undefined) el.textContent = text;
   return el;
 }

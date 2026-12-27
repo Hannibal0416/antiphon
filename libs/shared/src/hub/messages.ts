@@ -11,9 +11,25 @@ import type { SchedulesApi } from '../schedules/api';
 import type { WorkflowsApi } from '../workflows/api';
 
 export type TabId = 'home' | 'agents' | 'skills' | 'commands' | 'hooks' | 'copies' | 'workflows' | 'runs' | 'connectors' | 'assistants' | 'inbox' | 'board' | 'schedules' | 'accounts' | 'preferences';
-export type Topic = 'agents' | 'workflows' | 'runs' | 'assistants' | 'inbox' | 'board' | 'accounts' | 'signedIn' | 'preferences' | 'schedules';
+export type Topic = 'agents' | 'workflows' | 'runs' | 'assistants' | 'inbox' | 'board' | 'accounts' | 'signedIn' | 'preferences' | 'schedules' | 'chats';
+
+/** An open chat, for a look of Home that shows them. */
+export interface HomeChat {
+  id: number;
+  title: string;
+  /** Such as "claude". */
+  agent: string;
+  /** you: it waits for the user. live: it works. done: it was, and the user hasn't looked since. */
+  state: 'you' | 'live' | 'done' | '';
+  /** Who stands for it, from 0. */
+  singer: number;
+}
 
 interface CommonApi {
+  /** Those in which something was said, or that have a tab. */
+  'chats.list'(): HomeChat[];
+  /** Brings it to the front. */
+  'chats.show'(p: { id: number }): void;
   'hub.openFile'(p: { path: string }): void;
   /** Only for web pages in the open folder. */
   'hub.openInBrowser'(p: { path: string }): void;

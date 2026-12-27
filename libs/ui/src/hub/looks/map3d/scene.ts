@@ -17,8 +17,11 @@ import {
   WebGLRenderer,
 } from 'three';
 import { button, make } from '../../../elements';
-import { nothingMoves } from '../look';
+import { watchRoom } from '../../../room';
+import { nothingMoves } from '../../../motion';
+import { choirs, colorsOf } from './choirs';
 import type { Item, Picture } from './look';
+import { stage, type View } from './stage';
 
 /** Pixels of the flat map for one unit here. */
 const SCALE = 90;
@@ -35,6 +38,14 @@ interface Block {
 }
 
 window.antiphonMap3d = {
+  choirs(host, first, open) {
+    const make =
+      ({ chats, isDark }: typeof first) =>
+      (from?: View) =>
+        choirs(chats, colorsOf(host), isDark, getComputedStyle(host).getPropertyValue('--c-font') || 'sans-serif', from);
+    const { next, close } = stage(host, make(first), open);
+    return { update: (now) => next(make(now)), close };
+  },
   show(host, first, open) {
     const el = make('div', 'look3d');
     const renderer = new WebGLRenderer({ antialias: true, alpha: true });
@@ -185,8 +196,7 @@ window.antiphonMap3d = {
     });
     for (const end of ['pointerup', 'pointercancel']) canvas.addEventListener(end, () => (from = undefined));
 
-    const sizes = new ResizeObserver(() => requestAnimationFrame(resize));
-    sizes.observe(host);
+    const leave = watchRoom(host, () => requestAnimationFrame(resize));
     resize();
     return {
       update(now: Picture) {
@@ -197,7 +207,7 @@ window.antiphonMap3d = {
       },
       close() {
         closed = true;
-        sizes.disconnect();
+        leave();
         cancelAnimationFrame(frame);
         free();
         floor.geometry.dispose();

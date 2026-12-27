@@ -7,7 +7,7 @@ import { openDesk, projectOf } from '../helpers/desk';
 
 // The page in the window of the desktop app, with its real script: the list, the dialogs and the changes.
 
-const chat = (id: string, state: DeskChat['state'] = '', title = `Chat ${id}`): DeskChat => ({ id, title, agent: 'claude', state });
+const chat = (id: string, state: DeskChat['state'] = '', title = `Chat ${id}`): DeskChat => ({ id, title, agent: 'claude', state, singer: 0 });
 const AGENTS = [
   { id: 'claude', name: 'Claude' },
   { id: 'codex', name: 'Codex' },
@@ -431,7 +431,7 @@ test('desk: the layout is chosen from a menu with pictures', () => {
   const d = openDesk();
   d.state({ projects: [projectOf('shop', { chats: [chat('c1')] })], front: front('shop', 'c1'), layout: 'tabs' });
   d.said();
-  d.press('Layout: Tabs');
+  d.press('Layout and style: Tabs');
   assert.deepEqual(
     d.all('.menu .entry').map((e) => [e.querySelector('strong').textContent, e.getAttribute('aria-checked'), !!e.querySelector('svg')]),
     [
@@ -439,6 +439,7 @@ test('desk: the layout is chosen from a menu with pictures', () => {
       ['Tabs', 'true', true],
       ['Wall', 'false', true],
       ['Reading', 'false', true],
+      ['Style and colors…', null, false],
     ],
   );
   d.press('Wall');
@@ -582,7 +583,7 @@ test('desk: a page that is there gets its size, and the cursor only if the user 
   const at = (page: string, layout: DeskState['layout']) => d.state({ projects: [projectOf('shop', { chats })], front: front('shop', page), layout });
   at('c2', 'wall');
   const told: unknown[] = [];
-  d.all('iframe').forEach((f, i) => (f.contentWindow.postMessage = (m: object) => told.push([i, structuredClone(m)])));
+  d.all('iframe').forEach((f, i) => (f.contentWindow.postMessage = (m: { type: string }) => m.type !== 'style' && told.push([i, structuredClone(m)])));
   const ready = (i: number) => d.window.dispatchEvent(new d.window.MessageEvent('message', { data: { type: 'ready' }, source: d.all('iframe')[i].contentWindow }));
   ready(0);
   ready(1);
@@ -592,7 +593,7 @@ test('desk: a page that is there gets its size, and the cursor only if the user 
     [1, { type: 'write' }],
   ]);
   // A layout that is chosen changes the size, and the user goes on in the same chat.
-  d.button('Layout: Wall').click();
+  d.button('Layout and style: Wall').click();
   d.press('Reading');
   at('c2', 'read');
   assert.deepEqual(told.splice(0), [
@@ -603,7 +604,7 @@ test('desk: a page that is there gets its size, and the cursor only if the user 
   assert.equal(d.document.activeElement, d.all('iframe')[1]);
   // One that waits can be in front already, and the cursor somewhere else.
   d.state({ projects: [projectOf('shop', { chats: [chats[0], chat('c2', 'you')] })], front: front('shop', 'c2'), layout: 'read' });
-  d.button('Layout: Reading').focus();
+  d.button('Layout and style: Reading').focus();
   d.press('1 waits for you');
   assert.deepEqual(told.splice(0), [[1, { type: 'write' }]]);
   assert.equal(d.document.activeElement, d.all('iframe')[1]);
@@ -647,7 +648,7 @@ test('desk: what is drawn again keeps the cursor, the place of the tabs, and the
   const active = () => d.document.activeElement.getAttribute('aria-label') ?? d.document.activeElement.textContent;
   at('wall');
   for (const label of ['New job', 'Layout', 'Open Chat c2 large']) {
-    d.button(label.startsWith('Layout') ? 'Layout: Wall' : label).focus();
+    d.button(label.startsWith('Layout') ? 'Layout and style: Wall' : label).focus();
     const before = active();
     at('wall', 'c1', active().length % 2 ? 'live' : 'you');
     assert.equal(active(), before);
@@ -721,10 +722,10 @@ test('desk: whatever is pressed, the cursor is in the chat afterwards or on its 
   show('wall', 'c1');
   assert.equal(pressed('Open Chat c1 large'), 'c1');
   assert.equal(pressed('All chats'), 'c1');
-  pressed('Layout: Wall');
+  pressed('Layout and style: Wall');
   assert.equal(pressed('Wall'), 'layout', 'the one that is there already');
   show('read', 'hub');
-  pressed('Layout: Reading');
+  pressed('Layout and style: Reading');
   d.press('Tabs');
   show('tabs', 'hub');
   assert.equal(cursor(), 'layout');

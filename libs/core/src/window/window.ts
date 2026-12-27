@@ -42,7 +42,7 @@ import { placeFor } from '../workflows/askPlaces';
 import { listWorkflows } from '../workflows/store';
 import type { Chat } from '../panel/chat';
 import { Chats } from '../panel/chats';
-import type { TabId } from '@antiphon/shared/hub/messages';
+import type { HomeChat, TabId } from '@antiphon/shared/hub/messages';
 import type { PanelEvent } from '@antiphon/shared/panel/messages';
 import type { VoiceState } from '@antiphon/shared/types';
 import type { Run, Where } from '@antiphon/shared/runs/api';
@@ -179,6 +179,8 @@ export function openWindow(app: WindowApp): AntiphonWindow {
       changed: (chat) => {
         renderPage(chat);
         renderStatus();
+        // A moment later, when its page knows it too.
+        setImmediate(tellChats);
       },
       sharing: (chat, label) => {
         if (label) {
@@ -429,6 +431,16 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   };
   const ticking = setInterval(tick, 60_000);
   const firstTick = setTimeout(tick, 5000);
+  const homeChats = (): HomeChat[] =>
+    all.all.flatMap(({ page, agent, opened }): HomeChat[] =>
+      page.isOpen || (page.title === undefined && opened?.hasSession) ? [{ id: page.number, title: page.title ?? '', agent: agent.id, state: page.doing, singer: page.singer }] : [],
+    );
+  let toldChats = '';
+  function tellChats(): void {
+    const now = JSON.stringify(homeChats());
+    if (now !== toldChats) hub.changed('chats');
+    toldChats = now;
+  }
   const hubContext: Omit<HubContext, 'changed'> = {
     cwd: workspaceDir,
     configDir: () => voiceConfigDir(readConfig().configDir),
@@ -440,6 +452,10 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     },
     onReply: (listener) => void replyListeners.push(listener),
     setupChanged,
+    chats: {
+      list: homeChats,
+      show: (id) => all.all.find((c) => c.page.number === id)?.page.show(),
+    },
     agent: () => talkingTo().id as AgentId,
     maker: () => makerOf(talkingTo()),
     workflowByText: () => all.current.byText,

@@ -26,7 +26,7 @@ test('the package has every file that its package.json names', () => {
 
 test('the package has the files of both pages, in the only folders from which they may load any', () => {
   const webview = { asWebviewUri: (file: string) => file, cspSource: 'x' };
-  const panel = new VoicePanel(BUILT as never, { receive() {}, front() {}, closed() {} }) as any;
+  const panel = new VoicePanel(BUILT as never, { receive() {}, front() {}, changed() {}, closed() {} }) as any;
   assert.deepEqual(panel.options.localResourceRoots, [`${BUILT}/media`, `${BUILT}/dist`]);
   const hub = (new HubTab(BUILT as never, () => false) as any).html(webview);
   for (const html of [panel.html(webview), hub]) {

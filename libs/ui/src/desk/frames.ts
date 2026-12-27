@@ -1,4 +1,5 @@
 import { HUB, pagesOf, type DeskCommand, type DeskState, type ForWindow, type FromWindow } from '@antiphon/shared/desk/messages';
+import type { Style } from '@antiphon/shared/desk/style';
 import type { HubRequest, TabId } from '@antiphon/shared/hub/messages';
 import type { PanelCommand } from '@antiphon/shared/panel/messages';
 import { make } from '../elements';
@@ -43,6 +44,9 @@ export class Frames {
   /** Which page of the settings each project shows. */
   readonly tabs = new Map<string, TabId>();
   private shown: Shown = { keys: [], wall: false };
+  /** A page has it from its first moment on, and is told when it changes. */
+  private style: Style | undefined;
+  private told = '';
 
   constructor(private readonly host: FramesHost) {
     window.addEventListener('message', (e: MessageEvent<PanelCommand | HubRequest | ForWindow>) => {
@@ -55,6 +59,7 @@ export class Frames {
           this.tabs.set(project, command.tab);
           host.tabChanged();
         }
+        if (command.type === 'ready' || command.type === 'at') this.tellStyle(key, this.style);
         if (command.type === 'ready') {
           this.tellSize(key);
           // The cursor was put in it before it was there.
@@ -107,6 +112,10 @@ export class Frames {
     }
     if (wall) this.drawHeads(s);
     if (wall !== before.wall) for (const key of this.all.keys()) this.tellSize(key);
+    const style = JSON.stringify(s.style);
+    if (style !== this.told) for (const key of this.all.keys()) this.tellStyle(key, s.style);
+    this.told = style;
+    this.style = s.style;
   }
 
   private make(s: DeskState, key: string): void {
@@ -155,6 +164,11 @@ export class Frames {
       });
       page.head.ondblclick = () => this.host.enlarge(project.id, chat.id);
     }
+  }
+
+  private tellStyle(key: string, style: Style | undefined): void {
+    const [project, page] = key.split('/');
+    if (style) this.deliver(project, page, { type: 'style', style } satisfies FromWindow);
   }
 
   private tellSize(key: string): void {

@@ -1,6 +1,9 @@
 import { HUB, type DeskChanges, type DeskEvent, type DeskProject, type DeskState, type Layout, type MenuCommand } from '@antiphon/shared/desk/messages';
-import { deskApp, followColors } from '../app';
+import { deskApp, followColors, wear } from '../app';
+import { band, roomIn } from '../choirs/band';
+import { onStage, type OnStage } from '../choirs/home';
 import { button, make } from '../elements';
+import { keepFocus } from '../hub/split';
 import { changesPane } from './changes';
 import { ask, newProjectDialog, toast, trustDialog, type Asked } from './dialogs';
 import { keepingFocus, named } from './again';
@@ -9,7 +12,7 @@ import { icon } from './icons';
 import { closeMenu, openMenu } from './menu';
 import { layoutPicture, LAYOUTS } from './layouts';
 import { listButton, rail, tabBar, type BarHost } from './bars';
-import { jobsOfAll, mark, sideBar, tabName } from './side';
+import { iconButton, jobsOfAll, mark, sideBar, tabName } from './side';
 import { startPage } from './start';
 import { settingsChanged, openSettings } from './settings';
 import { chatOf, chatsOf, EMPTY, nextWaiting, projectOf, stepped, type Place } from './state';
@@ -50,6 +53,9 @@ let wall: string[] = [];
 let over: HTMLElement | undefined;
 const main = make('main', '');
 const top = make('header', 'top');
+/** The chats as singers, in the style "Two choirs". */
+const stage = make('div', 'band');
+stage.hidden = true;
 const middle = make('div', 'middle');
 let side: HTMLElement = make('nav', 'side');
 let pane: HTMLElement | undefined;
@@ -57,7 +63,7 @@ let pane: HTMLElement | undefined;
 let start: HTMLElement | undefined = make('div', 'nothing starting');
 start.append(make('p', 'dim', 'Antiphon starts…'));
 middle.append(start, frames.place);
-main.append(top, middle);
+main.append(top, stage, middle);
 document.body.append(side, main);
 
 const goTo = ({ project, chat }: Place) => app.send({ type: 'front', project: project.id, page: chat.id });
@@ -194,6 +200,7 @@ function draw(): void {
     drawTop();
     return top;
   });
+  drawBand();
   if (over) {
     // It stays open while something changes in it, and closes once the user went somewhere.
     if (key === drawn && state.layout !== 'side' && state.projects.length) {
@@ -297,28 +304,63 @@ function drawTop(): void {
     const pill = button('', `pill${waiting ? ' some' : ''}`, goToWaiting);
     pill.append(...(waiting ? [mark('you')!] : []), waiting ? `${waiting} ${waiting > 1 ? 'wait' : 'waits'} for you` : 'Nothing waits');
     pill.disabled = !waiting;
-    parts.push(named(pill, 'waits'), layoutButton());
+    parts.push(named(pill, 'waits'));
+    if (state.style.style === 'choirs') {
+      const { calm } = state.style;
+      const eye = iconButton(calm ? 'eyeOff' : 'eye', 'Show the singers', () => app.send({ type: 'setting', name: 'calm', value: !calm }));
+      eye.title = calm ? 'Show the singers' : 'Hide the singers, and all that moves';
+      eye.setAttribute('aria-pressed', String(!calm));
+      parts.push(eye);
+    }
+    parts.push(layoutButton());
   }
   top.replaceChildren(...parts);
 }
 
+let bandDrawn = '';
+function drawBand(): void {
+  const { style, calm } = state.style;
+  const here = chatOf(state);
+  const all = chatsOf(state);
+  stage.hidden = style !== 'choirs' || calm || state.layout === 'read' || !all.length || !(here || isWall());
+  const width = stage.clientWidth;
+  if (stage.hidden || !width) return;
+  const places = all.map((p) => ({ ...p, state: p.chat.state }));
+  const shown = onStage(
+    places,
+    roomIn(width),
+    places.find((p) => p.chat === here?.chat),
+  );
+  const cast: OnStage[] = shown.map(({ chat }) => ({ title: chat.title, state: chat.state, who: chat.singer }));
+  const front = shown.findIndex((p) => p.chat === here?.chat);
+  const what = JSON.stringify([cast, shown.map((p) => keyOf(p)), front, width]);
+  if (what === bandDrawn) return;
+  bandDrawn = what;
+  keepFocus(stage, () => {
+    const picture = band(cast, front < 0 ? undefined : front, (i) => host.goTo(shown[i].project.id, shown[i].chat.id), width);
+    picture.querySelectorAll<SVGElement>('.c-singer').forEach((e, i) => (e.dataset.key = keyOf(shown[i])));
+    stage.replaceChildren(picture);
+  });
+}
+new ResizeObserver(() => drawBand()).observe(stage);
+
 function layoutButton(): HTMLElement {
   const b = button('', 'tool layout', () =>
-    openMenu(
-      b,
-      'Layout',
-      (Object.keys(LAYOUTS) as Layout[]).map((id) => ({
+    openMenu(b, 'Layout', [
+      ...(Object.keys(LAYOUTS) as Layout[]).map((id) => ({
         label: LAYOUTS[id].name,
         about: LAYOUTS[id].about,
         picture: layoutPicture(id),
         chosen: id === state.layout,
         run: () => app.send({ type: 'setting', name: 'layout', value: id }),
       })),
-    ),
+      null,
+      { label: 'Style and colors…', run: () => openSettings((command) => app.send(command), 'style') },
+    ]),
   );
   b.append(layoutPicture(state.layout), icon('down')!);
-  b.title = 'Layout';
-  b.setAttribute('aria-label', `Layout: ${LAYOUTS[state.layout].name}`);
+  b.title = 'Layout and style';
+  b.setAttribute('aria-label', `Layout and style: ${LAYOUTS[state.layout].name}`);
   b.setAttribute('aria-haspopup', 'menu');
   return named(b, 'layout');
 }
@@ -404,6 +446,7 @@ function hear(event: DeskEvent): void {
   switch (event.type) {
     case 'state':
       state = event.state;
+      wear(state.style);
       for (const [key, a] of asked) {
         if (state.projects.some((p) => key.startsWith(`${p.id}/`))) continue;
         asked.delete(key);

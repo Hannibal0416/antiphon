@@ -262,3 +262,30 @@ test('window: pictures can be pasted again in a window that is opened after anot
   await next.leave();
   next.dispose();
 });
+
+test('window: Home has the open chats, is told when one works or waits, and brings one to the front', async (t) => {
+  const { window, pages, hubView } = startWindow(t);
+  const hub = hubView();
+  const chats = async () => ((await hub.ask('chats.list')) as { title: string; state: string }[]).map((c) => `${c.title || '-'}: ${c.state}`);
+  assert.deepEqual(await chats(), [], 'the one that is always there counts once something was said in it');
+  const page = pages[0].look();
+  page.say({ type: 'send', text: steps({ tool }) });
+  await until(() => page.of('ask').some((e) => e.ask), 'the question');
+  await until(() => hub.got.some((e) => e.type === 'changed' && e.topic === 'chats'), 'Home is told');
+  assert.deepEqual(await chats(), ['-: you']);
+  window.commands.newChat();
+  await until(() => pages.length === 2, 'another chat');
+  assert.deepEqual(await chats(), ['-: you', 'New chat: ']);
+  const [, second] = await hub.ask('chats.list');
+  await hub.ask('chats.show', { id: second.id });
+  assert.deepEqual([pages[0].shows, pages[1].shows > 0], [0, true]);
+  const id = page
+    .of('ask')
+    .filter((e) => e.ask)
+    .at(-1)!.ask!.id;
+  hub.got.length = 0;
+  page.say({ type: 'answerPermission', id, answer: 'yes' });
+  await until(() => page.of('assistantEnd').length, 'the answer');
+  await until(async () => hub.got.some((e) => e.type === 'changed' && e.topic === 'chats'), 'Home is told again');
+  assert.deepEqual(await chats(), ['-: ', 'New chat: ']);
+});

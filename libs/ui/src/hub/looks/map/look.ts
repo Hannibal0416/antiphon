@@ -1,6 +1,7 @@
 import './look.css';
 import type { Graph } from '../../home/graph';
 import { place } from '../../home/place';
+import { watchRoom } from '../../../room';
 import { cut, draw, press } from '../../../svg';
 import type { Look } from '../look';
 
@@ -48,13 +49,11 @@ export const map: Look = {
       if (focused) nodes.find((g) => g.dataset.key === focused)?.focus();
     };
     update(first);
-    const sizes =
-      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => host.clientWidth && host.clientWidth !== width && requestAnimationFrame(() => svg.isConnected && update(graph)));
-    sizes?.observe(host);
+    const leave = watchRoom(host, () => host.clientWidth && host.clientWidth !== width && requestAnimationFrame(() => svg.isConnected && update(graph)));
     return {
       update,
       close() {
-        sizes?.disconnect();
+        leave();
         svg.remove();
       },
     };

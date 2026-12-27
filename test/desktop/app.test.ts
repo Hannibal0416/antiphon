@@ -8,6 +8,9 @@ import { newHome, openDesktop, type Desktop } from '../helpers/desktop';
 
 const steps = (...all: object[]) => JSON.stringify(all);
 
+/** The computer of a test may be set to less movement. One with Linux has no graphics chip, so a program draws the 3D there. */
+const SEEN = ['--force-prefers-no-reduced-motion', ...(process.platform === 'linux' ? ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] : [])];
+
 test('the desktop app: projects, chats, a permission, changes, pages, a restart, and an engine that falls over', async (t) => {
   const home = newHome();
   let app!: Desktop;
@@ -38,7 +41,7 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
   fs.writeFileSync(path.join(home, 'data/projects.json'), JSON.stringify({ recent: [shop] }));
 
   await step('it opens, and asks before it opens a folder that it doesn’t know', async () => {
-    app = await openDesktop(home);
+    app = await openDesktop(home, SEEN);
     await app.press('shop');
     await app.until('the question', `$('dialog h2')?.textContent.includes('trust the project “shop”') && $('dialog').textContent.includes('1 command')`);
     assert.equal(await app.run(`return document.activeElement.textContent`), 'Don’t open');
@@ -144,12 +147,79 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.press('Wall');
     await app.until('both', `all('.tile:not([hidden])').length === 2 && $('.tile.front header').textContent.includes('Plant a tree')`);
     await app.page.until('it is small', `document.body.classList.contains('small') && !$('#top').offsetParent && $('#send').offsetParent && window.stays`);
+    // A low window has no room for the singers above them.
+    const size = (height: number) => app.tools('Emulation.setDeviceMetricsOverride', { width: 720, height, deviceScaleFactor: 1, mobile: false });
+    await size(480);
+    await app.until('no singers', `$('.band') && !$('.band').offsetParent`);
+    await size(800);
+    await app.until('the singers', `$('.band').offsetParent && $('.band svg').clientWidth === $('.band').clientWidth`);
+    await app.tools('Emulation.clearDeviceMetricsOverride', {});
     await app.press('Open Plant a tree large');
     await app.until('only this one', `all('.tile:not([hidden])').length === 1`);
     await app.page.until('it is large', `!document.body.classList.contains('small') && $('#top').offsetParent && window.stays`);
     await app.press('Layout');
     await app.press('Side bar');
     await app.until('the side bar', `$('.side') && !$('.frames.wall')`);
+  });
+
+  await step('the chats sing on Home and above the chat, and a new style reaches every open page at once', async () => {
+    await app.press('Home');
+    await app.page.until('the choir', `all('.choirs .c-singer').length >= 1`);
+    // Its fonts come from another address than the page.
+    assert.equal(
+      await app.page.run(`await document.fonts.load('800 16px "Bricolage Grotesque"'); return [...document.fonts].some((f) => f.family.includes('Bricolage') && f.status === 'loaded')`),
+      true,
+    );
+    // In 3D, over the drawing. The drawing shows again for the singer that has the cursor.
+    await app.page.until('the scene', `$('.choirs canvas')?.width > 300`);
+    assert.deepEqual(
+      await app.page.run(`
+        const canvas = $('.choirs canvas');
+        const see = () => getComputedStyle(canvas).opacity;
+        const before = see();
+        $('.choirs .c-singer').focus({ focusVisible: true });
+        const during = see();
+        document.activeElement.blur();
+        canvas.dataset.first = 'yes';
+        return [before, during]`),
+      ['1', '0'],
+    );
+    await app.page.run(`$('.choirs .c-singer').dispatchEvent(new Event('click'))`);
+    await app.until('its chat', `$('.band [aria-current]') && $('.chat [aria-current]')`);
+    const ground = () => app.page.run<string>(`return getComputedStyle(document.getElementById('form')).backgroundColor`);
+    const paper = await ground();
+    await app.run(`$('button.layout').click()`);
+    await app.press('Style and colors…');
+    await app.until('the pairs', `$('.swatch input')`);
+    await app.run(`all('.swatch input')[3].click()`);
+    await app.page.until('the page has it', `document.documentElement.dataset.colors === 'rose'`);
+    assert.notEqual(await ground(), paper);
+    await app.run(`const style = $('select[data-setting=style]'); style.value = 'plain'; style.dispatchEvent(new Event('change'))`);
+    await app.page.until('the plain one', `document.documentElement.dataset.style === 'plain'`);
+    assert.equal(await app.run(`return $('.band').hidden`), true);
+    // Without the eye, nothing moves by itself, also not the dot of an agent that works.
+    const moving = () =>
+      app.page.run<number>(`
+        const work = Object.assign(document.createElement('div'), { className: 'toolCall running', innerHTML: '<span class="toolDot">x</span>' });
+        document.body.append(work);
+        const n = document.getAnimations().length;
+        work.remove();
+        return n`);
+    assert.ok((await moving()) > 0);
+    const reduced = (value: string) => app.page.tools('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
+    await reduced('reduce');
+    assert.equal(await moving(), 0, 'as the Mac is set');
+    await reduced('');
+    await app.run(`antiphonApp.send({ type: 'setting', name: 'calm', value: true })`);
+    await app.page.until('the page knows it', `'calm' in document.documentElement.dataset`);
+    assert.equal(await moving(), 0);
+    await app.run(`antiphonApp.send({ type: 'setting', name: 'calm', value: false })`);
+    await app.run(
+      `const style = $('select[data-setting=style]'); style.value = 'choirs'; style.dispatchEvent(new Event('change')); all('dialog button').find((b) => b.textContent === 'Close').click()`,
+    );
+    await app.until('the singers', `!$('.band').hidden && !$('dialog')`);
+    await app.press('Home');
+    await app.page.until('the same scene, or none', `$('.choirs canvas')`);
   });
 
   await step('it closes by itself, and what was open is back', async () => {

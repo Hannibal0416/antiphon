@@ -20,12 +20,12 @@ export function newHome(): string {
 }
 
 /** Opens the real app and looks into its window, as the developer tools do. */
-export async function openDesktop(home: string) {
+export async function openDesktop(home: string, more: string[] = []) {
   const electron = createRequire(path.resolve('package.json'))('electron') as unknown as string;
   const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, SHELL: '/bin/sh', ANTIPHON_DATA: path.join(home, 'data'), ANTIPHON_LOG: '1', ANTIPHON_OPEN: 'log', FAKE_WINDOW: '1' };
   delete env.NODE_OPTIONS;
   delete env.ELECTRON_RUN_AS_NODE;
-  const args = [APP, '--remote-debugging-port=0', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])];
+  const args = [APP, '--remote-debugging-port=0', ...(process.platform === 'linux' ? ['--no-sandbox'] : []), ...more];
   const child = spawn(electron, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
   const ended = new Promise<number | null>((resolve) => child.on('exit', resolve));
   let said = '';
@@ -91,7 +91,9 @@ export async function openDesktop(home: string) {
       await until(`a button "${text}"`, at);
       await run(`${at}.click()`);
     };
-    return { run, until, press };
+    /** Something of the developer tools. */
+    const tools = async (method: string, params: object) => ask(method, params, await session());
+    return { run, until, press, tools };
   };
   const top = place(async () => undefined);
   const shown = place(async () => {
