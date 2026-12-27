@@ -269,9 +269,12 @@ test('a preference is saved at once, as the right kind of value', async (t) => {
   p.fill('[data-key=language]', ' zh ');
   await p.settle(20);
   assert.equal(now.language, 'zh');
+  const trust = p.$('[data-key=trustProjects]');
   p.fill('[data-key=projectsFolder]', ' ~/code ');
   await p.settle(20);
   assert.equal(now.projectsFolder, '~/code');
+  assert.equal(p.$('[data-key=projectsFolder]').value, '~/code');
+  assert.equal(p.$('[data-key=trustProjects]'), trust, 'the page isn’t drawn again, or a press on the button that ends the typing would be lost');
   p.fill('[data-key=projectsFolder]', '');
   await p.settle(20);
   assert.equal(now.projectsFolder, '~/workspace', 'empty is the usual one');

@@ -19,6 +19,7 @@ test('projects: the folder for them is ~/workspace, or a whole path', () => {
   assert.equal(projectsFolder('/Volumes/Big/code'), '/Volumes/Big/code');
   assert.throws(() => projectsFolder('code'), /has to be a whole path/);
   assert.throws(() => projectsFolder('../code'), /has to be a whole path/);
+  for (const odd of [null, undefined, 3, {}]) assert.throws(() => projectsFolder(odd), /has to be a whole path/, 'written by hand in settings.json');
 });
 
 test('projects: a name can’t mean another place', (t) => {
@@ -64,6 +65,18 @@ test('projects: a file, or a link that leads out of the folder, is refused', (t)
   assert.ok(isSameFolder(path.join(root, 'link', 'real'), path.join(dir, 'real')));
   assert.ok(!isSameFolder('', ''), 'a window without a folder');
   assert.ok(!isSameFolder(path.join(dir, 'gone'), path.join(dir, 'real')));
+});
+
+test('projects: a folder for them that can’t be used says so in plain words', (t) => {
+  const root = tmp(t);
+  fs.writeFileSync(path.join(root, 'file'), 'x');
+  fs.symlinkSync(path.join(root, 'circle'), path.join(root, 'circle'));
+  for (const bad of ['file', 'circle', 'file/below'])
+    assert.throws(() => makeProject(path.join(root, bad), 'shop'), /, the folder for new projects, can't be made \(.*\)\. Choose another one under Preferences/, bad);
+  fs.mkdirSync(path.join(root, 'ok'));
+  fs.symlinkSync(path.join(root, 'ok', 'loop'), path.join(root, 'ok', 'loop'));
+  assert.throws(() => makeProject(path.join(root, 'ok'), 'loop'), /is there already and is not a folder/);
+  assert.equal(makeProject('/', 'usr').isNew, false, 'the whole disk is an odd choice, but no error');
 });
 
 test('projects: on a disk that ignores capitals, the name on the disk counts', (t) => {

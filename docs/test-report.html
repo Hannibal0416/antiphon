@@ -35,10 +35,10 @@
 <body>
 <div class="hero">
   <h1>✓ Everything we checked works</h1>
-  <p>All 871 checks passed, and the code has no type mistakes.</p>
+  <p>All 875 checks passed, and the code has no type mistakes.</p>
 </div>
 <div class="numbers">
-  <div><b>871</b>checks passed</div>
+  <div><b>875</b>checks passed</div>
   <div><b>0</b>checks failed</div>
   <div><b>1</b>checks skipped</div>
   <div><b>OK</b>type check</div>
@@ -138,8 +138,8 @@
   <div class="body">
     <h2>Start a new project from your phone</h2>
     <p>We wrote /newcode shop on a pretend phone and checked that one window makes the folder, that nothing in a folder that was there already is touched, that tricky names and links can’t lead to other places, and that the next message goes to the new project. When the new window says nothing, the bot says what to do at the Mac. A real VS Code window was not opened.</p>
-    <p class="count">All 12 checks passed.</p>
-    <details><summary>See the checks</summary><ul><li class="pass">✓ projects: the folder for them is ~/workspace, or a whole path</li><li class="pass">✓ projects: a name can’t mean another place</li><li class="pass">✓ projects: a new one is made, and one that is there stays as it is</li><li class="pass">✓ projects: a file, or a link that leads out of the folder, is refused</li><li class="pass">✓ projects: on a disk that ignores capitals, the name on the disk counts</li><li class="pass">✓ projects: Preferences takes only a whole path, and the button only opens VS Code’s own page for trust</li><li class="pass">✓ /newcode: one window gets it, the one that was used last, and what is written next waits for the new project</li><li class="pass">✓ /newcode: a name that could lead elsewhere is refused before any window gets it, and nothing goes to the old chat</li><li class="pass">✓ /newcode: when the window that opens the project closes, the user is told and asked</li><li class="pass">✓ /newcode: the window makes the project, opens it, and passes the rest on to its window once that is there</li><li class="pass">✓ /newcode: when the new window says nothing, the bot says why and what to do, and nothing waits for it any more</li><li class="pass">✓ /newcode, the whole way: the folder is made, its window opens, and the next message is typed in there</li></ul></details>
+    <p class="count">All 16 checks passed.</p>
+    <details><summary>See the checks</summary><ul><li class="pass">✓ projects: the folder for them is ~/workspace, or a whole path</li><li class="pass">✓ projects: a name can’t mean another place</li><li class="pass">✓ projects: a new one is made, and one that is there stays as it is</li><li class="pass">✓ projects: a file, or a link that leads out of the folder, is refused</li><li class="pass">✓ projects: a folder for them that can’t be used says so in plain words</li><li class="pass">✓ projects: on a disk that ignores capitals, the name on the disk counts</li><li class="pass">✓ projects: Preferences takes only a whole path, and the button only opens VS Code’s own page for trust</li><li class="pass">✓ /newcode: one window gets it, the one that was used last, and what is written next waits for the new project</li><li class="pass">✓ /newcode: a message goes to the project it was written for, whatever is opened or picked after it</li><li class="pass">✓ /newcode: if one of two can’t be opened, its message goes nowhere else, and the user is told</li><li class="pass">✓ /newcode: the bot says where a message goes that waited for a pick, and twice the same name is one wish</li><li class="pass">✓ /newcode: a name that could lead elsewhere is refused before any window gets it, and nothing goes to the old chat</li><li class="pass">✓ /newcode: when the window that opens the project closes, the user is told and asked</li><li class="pass">✓ /newcode: the window makes the project, opens it, and passes the rest on to its window once that is there</li><li class="pass">✓ /newcode: when the new window says nothing, the bot says why and what to do, and nothing waits for it any more</li><li class="pass">✓ /newcode, the whole way: the folder is made, its window opens, and the next message is typed in there</li></ul></details>
   </div>
 </section>
 <section class="card good">
@@ -394,6 +394,6 @@
 <div class="gap"><b>Two Macs with one bot</b>This is not built. Use one bot for each Mac in one Telegram group instead, as the guide says.</div>
 <div class="gap"><b>The wiring inside VS Code</b>The parts are tested one by one and together, but the code that connects them to VS Code (extension.ts) only runs inside VS Code, so only the type check covers it here.</div>
 <details><summary>The type check said</summary><pre>(not run again: an earlier test output was given)</pre></details>
-<p class="foot">Made by scripts/testReport.mjs on 2026-12-26 23:09 UTC, for commit 98b6667, with npm run typecheck and npm test (unit tests).</p>
+<p class="foot">Made by scripts/testReport.mjs on 2026-12-27 00:04 UTC, for commit d67abac, with npm run typecheck and npm test (unit tests).</p>
 </body>
 </html>

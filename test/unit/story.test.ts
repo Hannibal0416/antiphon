@@ -231,10 +231,20 @@ test('/newcode, the whole way: the folder is made, its window opens, and the nex
   assert.equal(p.posts.at(-1), 'I made ~/workspace/shop and opened it in a new VS Code window. What you write next goes there once it is ready.');
   await tick(1100); // it looks for the window every second
   await round(6);
-  assert.deepEqual(p.posts.slice(-2), ['Opened a new chat in shop. Write what you want it to do.', '[shop · New chat]\n\nDone: make a page']);
+  assert.deepEqual(p.posts.slice(-2), ['Opened a new chat in shop. Your message went there.', '[shop · New chat]\n\nDone: make a page']);
   assert.deepEqual([chats.map((x) => x.c.sent), old.sent], [[[], ['make a page']], []], 'in the new chat, and not in the one from before');
 
-  p.write('/newcode Shop');
+  // Only on a disk of a Mac are both names the same folder. projects.test.ts plays that on Linux.
+  p.write(fs.existsSync(`${home}/SHOP`) ? '/newcode Shop' : '/newcode shop');
   await round(3);
-  if (fs.existsSync(`${home}/SHOP`)) assert.equal(opened.length, 1, 'the Mac takes both names for the same folder');
+  assert.ok(p.posts.includes('~/workspace/shop is open already, so I’m opening a new chat there.'));
+  assert.equal(opened.length, 1);
+
+  // A window that was not reloaded after an update can't take the chat. It has the folder open, so it counts as none.
+  const live = sharedDir('live', 'w3.json');
+  const { remote, ...older } = JSON.parse(fs.readFileSync(live, 'utf8'));
+  const find = (windows[0] as any).desk.host.windowWith as (folder: string) => string | undefined;
+  assert.deepEqual([remote, find(`${home}/shop`)], [2, 'w3']);
+  fs.writeFileSync(live, JSON.stringify(older));
+  assert.equal(find(`${home}/shop`), undefined);
 });

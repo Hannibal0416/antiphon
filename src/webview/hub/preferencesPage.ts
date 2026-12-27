@@ -10,6 +10,9 @@ import { field, select, textInput, toggle } from './workflows/parts';
 
 let root: HTMLElement;
 let now: Preferences | undefined;
+/** What the page shows already, so that it isn't drawn again for that: it would replace a button just as the user presses it. */
+let shown = '';
+const stamp = (p: Preferences) => JSON.stringify([p, signedInAgents()]);
 
 /** The settings that are changed most, in one place. */
 export const preferencesPage: Page = {
@@ -31,6 +34,8 @@ async function load(): Promise<void> {
   await attempt('Could not read the settings', async () => {
     [now] = await Promise.all([call('preferences.read'), loadSignedIn()]);
   });
+  if (now && shown === stamp(now)) return;
+  shown = '';
   if (now && !root.contains(document.activeElement?.closest('input[type=text]') ?? null)) draw(now);
 }
 
@@ -97,7 +102,7 @@ function draw(p: Preferences): void {
         make(
           'p',
           'hint',
-          'Trust this folder once in VS Code, or each new project waits for you at the Mac: on the page that opens, press Add Folder under Trusted Folders & Workspaces. That counts for all that is in it, also for tasks and other extensions.',
+          'Trust this folder once in VS Code, or each new project waits for you at the Mac. On the page that opens, press Add Folder under Trusted Folders & Workspaces. That counts for all that is in it, also for tasks and other extensions.',
         ),
         buttons(
           keyed(
@@ -215,7 +220,12 @@ function language(p: Preferences): HTMLElement {
 
 function projects(p: Preferences): HTMLElement {
   const box = textInput('projectsFolder', p.projectsFolder, '~/workspace', () => {});
-  box.addEventListener('change', () => void set({ projectsFolder: box.value.trim() || '~/workspace' }));
+  box.addEventListener('change', () => {
+    box.value = box.value.trim() || '~/workspace';
+    // The press that ends the typing may be on the button below.
+    shown = stamp({ ...now!, projectsFolder: box.value });
+    void set({ projectsFolder: box.value });
+  });
   return field('Folder for new projects', box, 'It is made when it is needed.');
 }
 

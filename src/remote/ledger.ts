@@ -69,13 +69,15 @@ export interface ListedAssistant {
   folder: string;
 }
 
-/** Something the user wrote before it was clear who it is for. */
+/** Something the user wrote before it was clear who it is for, or before the chat for it was open. */
 export interface Kept {
   id: string;
   text: string;
   author: string;
   at: number;
   spoken?: boolean;
+  /** The message for which a chat is being opened, if it was written for that one. It goes there whatever is picked since. */
+  opening?: string;
 }
 
 /** Something that still has to be posted. It is only crossed off after that, so a crash can say it twice but never lose it. */
@@ -117,6 +119,9 @@ export interface Ledger {
   /** The list that was shown last: a number alone picks from it. */
   choosing?: { what: 'chats' | 'assistants'; at: number };
 }
+
+/** What waits until the user picks a chat, and not for one that is being opened. */
+export const loose = (l: Ledger): Kept[] => l.kept.filter((k) => !k.opening);
 
 export const isOpening = (p: Ledger['pick']): p is { opening: string } => !!p && 'opening' in p;
 
@@ -218,14 +223,31 @@ export function endLetters(file: LedgerFile, ids: string[], tell?: Omit<Tell, 'i
   });
 }
 
-/** The new chat is open. It is picked only if the user hasn't picked another one since. Says whether it was. */
-export function openedChat(file: LedgerFile, id: string, chat: Listed): boolean {
-  let isWanted = false;
+/**
+ * The new chat is open. What the user wrote for it goes there in the same step, so that no other pick can come between.
+ * It is picked only if the user hasn't picked another one since. Undefined if nobody waited for it any more. Otherwise
+ * how many messages went there, and whether the next one does too.
+ */
+export function openedChat(file: LedgerFile, id: string, chat: Listed): { sent: number; isPicked: boolean; isBehindAssistant: boolean } | undefined {
+  let opened: ReturnType<typeof openedChat>;
   file.change((l) => {
-    isWanted = isOpening(l.pick) && l.pick.opening === id;
-    return { ...l, letters: l.letters.filter((s) => s.id !== id), ...(isWanted && { pick: chat }) };
+    const own = l.letters.find((s) => s.id === id);
+    opened = undefined;
+    if (!own) return undefined;
+    const isWanted = isOpening(l.pick) && l.pick.opening === id;
+    const mine = l.kept.filter((k) => k.opening === id);
+    opened = { sent: mine.length, isPicked: isWanted && !l.with, isBehindAssistant: isWanted && !!l.with };
+    const { from } = own.letter;
+    const letters = mine.map((k): Sent => ({
+      id: k.id,
+      window: chat.window,
+      letter: { kind: 'say', chat: chat.chat, text: k.text, from, ...(k.spoken && { spoken: true }) },
+      state: 'sent',
+      at: Date.now(),
+    }));
+    return { ...l, letters: [...l.letters.filter((s) => s.id !== id), ...letters], kept: l.kept.filter((k) => !mine.includes(k)), ...(isWanted && { pick: chat }) };
   });
-  return isWanted;
+  return opened;
 }
 
 /**

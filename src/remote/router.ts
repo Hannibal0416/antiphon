@@ -4,7 +4,7 @@ import { asksIn, REMOTE_VERSION, type LiveChat, type LiveWindow } from '../live/
 import type { AskPlace } from '../workflows/api';
 import { isProjectName } from '../projects';
 import { commandsFor, HELP, numberIn, parseCommand, type Command } from './commands';
-import { empty, isOpening, type From, type Kept, type Ledger, type LedgerFile, type Letter, type Listed, type ListedAssistant } from './ledger';
+import { empty, isOpening, loose, type From, type Kept, type Ledger, type LedgerFile, type Letter, type Listed, type ListedAssistant } from './ledger';
 
 /** Messages from before the remote chat was read the first time are not news. */
 const FIRST_LOOK_MS = 60_000;
@@ -184,13 +184,18 @@ export class RemoteRouter {
       const text = lostText(s.letter, s.state === 'taken', isStuck);
       const isOpener = isOpening(next.pick) && next.pick.opening === s.id;
       if (isOpener) next = { ...next, pick: undefined, ask: true };
-      next = isOpener && next.kept.length ? this.askWho(next, s.id, `${text} Who is this for?`) : this.say(next, s.id, text, now);
+      // Behind an assistant they are not for that one either, see `unopened`.
+      const isAsked = isOpener && !next.with;
+      if (isAsked) next = free(next, s.id);
+      next = isAsked && loose(next).length ? this.askWho(next, s.id, `${text} Who is this for?`) : this.say(next, s.id, text, now);
     }
-    if (next.kept.length) {
+    next = this.unopened(next, now);
+    const waiting = loose(next);
+    if (waiting.length) {
       if (!next.pick && !next.with && !next.ask) next = this.firstPick(next, from);
       const target = this.target(next);
-      if (!target && next.ask && next.kept.length && !next.askedAt) next = this.askWho(next, next.kept.at(-1)!.id);
-      else if (target === 'gone') next = this.lostPick(next, next.kept.at(-1)!.id);
+      if (!target && next.ask && loose(next).length && !next.askedAt) next = this.askWho(next, waiting.at(-1)!.id);
+      else if (target === 'gone') next = this.lostPick(next, waiting.at(-1)!.id);
       else if (target && target !== 'away') next = this.sendKept(next, target, from);
     }
     const old = next.kept.filter((k) => now - k.at > KEEP_MS);
@@ -202,6 +207,19 @@ export class RemoteRouter {
         now,
       );
     return next === l ? undefined : next;
+  }
+
+  /**
+   * Messages for a chat that could not be opened. Those for the pick wait for another one. If the user went on to
+   * something else, they are told: what they wrote for one project must not go to another.
+   */
+  private unopened(l: Ledger, now: number): Ledger {
+    const opening = new Set(l.letters.map((s) => s.id));
+    const lost = l.kept.filter((k) => k.opening && !opening.has(k.opening));
+    if (!lost.length) return l;
+    if (!l.pick && !l.with) return { ...l, kept: l.kept.map((k) => (lost.includes(k) ? { ...k, opening: undefined } : k)) };
+    const text = `${lost.map((k) => quoted(k.text)).join(', ')} didn’t arrive: the chat ${lost.length === 1 ? 'it was' : 'they were'} for could not be opened. Write it again where you want it.`;
+    return this.say({ ...l, kept: l.kept.filter((k) => !lost.includes(k)) }, lost[0].id, text, now);
   }
 
   /** What is new about the picked chat, above all its lasting id, by which it is found again after a reload. */
@@ -221,7 +239,7 @@ export class RemoteRouter {
     if (this.host.windows().length !== 1 || windows.length !== 1 || windows[0].chats.length > 1) return { ...l, ask: true };
     if (this.now() - this.same.since < this.aloneMs) return l;
     const [w] = windows;
-    return w.chats.length ? { ...l, pick: listed(w, w.chats[0]) } : this.open(`${l.kept[0].id}-new`, l, w, from);
+    return w.chats.length ? { ...l, pick: listed(w, w.chats[0]) } : this.open(`${loose(l)[0].id}-new`, l, w, from);
   }
 
   /** The only chat there is, once it is sure that no other window is still opening. */
@@ -265,8 +283,8 @@ export class RemoteRouter {
   }
 
   private sendKept(l: Ledger, target: Exclude<Target, string>, from: From): Ledger {
-    const letters = l.kept.map((k) => ({ id: k.id, window: target.window.id, letter: target.letter(k, from), state: 'sent' as const, at: this.now() }));
-    return { ...l, kept: [], askedAt: undefined, letters: [...l.letters, ...letters], ...(target.pick && { pick: target.pick }) };
+    const letters = loose(l).map((k) => ({ id: k.id, window: target.window.id, letter: target.letter(k, from), state: 'sent' as const, at: this.now() }));
+    return { ...l, kept: l.kept.filter((k) => k.opening), askedAt: undefined, letters: [...l.letters, ...letters], ...(target.pick && { pick: target.pick }) };
   }
 
   /** The picked chat or assistant is closed. Never another one by itself: the message could be about another project. */
@@ -322,7 +340,7 @@ export class RemoteRouter {
       const isShown = l.choosing && this.now() - l.choosing.at < CHOOSING_MS;
       if (isShown) return this.stillAsks(m.id, l, l.choosing!.what === 'chats' ? this.pickChat(m.id, n, l, windows) : this.pickAssistant(m.id, n, l, windows), from);
       // It answers "Who is this for?" without the list.
-      if (!l.pick && !l.with && l.kept.length) return this.showChats(m.id, l, windows);
+      if (!l.pick && !l.with && loose(l).length) return this.showChats(m.id, l, windows);
     }
     return this.message(m, l, from);
   }
@@ -341,14 +359,15 @@ export class RemoteRouter {
 
   /** Something for a chat or an assistant. */
   private message(m: Message, l: Ledger, from: From): Ledger {
-    const kept: Kept[] = [...l.kept, { id: m.id, text: m.text, author: m.author, at: this.now(), ...(m.spoken && { spoken: true }) }];
+    const opening = !l.with && isOpening(l.pick) && l.pick.opening;
+    const kept: Kept[] = [...l.kept, { id: m.id, text: m.text, author: m.author, at: this.now(), ...(m.spoken && { spoken: true }), ...(opening && { opening }) }];
     let next: Ledger = { ...l, kept, choosing: undefined };
     if (!l.pick && !l.with && !l.ask) {
       next = this.firstPick(next, from);
       if (isOpening(next.pick) || (!next.pick && !next.ask)) return next; // it goes on in settle
     }
     const target = this.target(next);
-    if (!target) return l.kept.length && this.now() - (l.askedAt ?? 0) < ASK_AGAIN_MS ? { ...next, choosing: l.choosing } : this.askWho(next, m.id);
+    if (!target) return loose(l).length && this.now() - (l.askedAt ?? 0) < ASK_AGAIN_MS ? { ...next, choosing: l.choosing } : this.askWho(next, m.id);
     if (target === 'gone') return this.lostPick(next, m.id);
     if (target === 'away') return next; // it goes there once the chat is back, see settle
     const sent = this.sendKept(next, target, from);
@@ -356,10 +375,16 @@ export class RemoteRouter {
     return chat?.busy && !chat.waiting ? this.say(sent, m.id, `[${nameOf(window)} · ${chat.title}] is busy. Your message goes in when it has finished.`) : sent;
   }
 
-  /** What is written meanwhile waits for the new chat, and doesn't go to the one from before. */
-  private open(id: string, l: Ledger, w: LiveWindow, from: From, letter: Letter = { kind: 'new', from }): Ledger {
+  /**
+   * What is written meanwhile waits for the new chat, and doesn't go to the one from before, nor to one that is opened
+   * after it. `name`: the user asked for this chat, so they are told that what waited for a pick goes there.
+   */
+  private open(id: string, l: Ledger, w: LiveWindow, from: From, letter: Letter = { kind: 'new', from }, name?: string): Ledger {
+    const waiting = loose(l).length;
+    const told = name && waiting ? this.say(l, id, `Your message${waiting === 1 ? ' goes' : 's go'} to ${name} once it is open.`) : l;
     return {
-      ...l,
+      ...told,
+      kept: l.kept.map((k) => (k.opening ? k : { ...k, opening: id })),
       pick: { opening: id },
       with: undefined,
       ask: undefined,
@@ -387,10 +412,11 @@ export class RemoteRouter {
             id,
             '/newchat takes no name: it opens a chat in the project you talk to. For another project, pick one of its chats with /sessions first. /newcode shop makes or opens a project.',
           );
-        if (isOpening(l.pick)) return this.say(l, id, 'A new chat is being opened already. What you write next goes there.');
+        if (isOpening(l.pick))
+          return this.say(l, id, `A new chat is being opened already. ${l.with ? `You talk to ${l.with.name} now, and /with off goes to the chat.` : 'What you write next goes there.'}`);
         const at = this.target({ ...l, with: undefined, pick: l.pick ?? this.onlyChat() });
         if (at === 'away') return this.say(l, id, 'VS Code is reloading the window of your chat. Write /newchat again in a moment.');
-        if (at && at !== 'gone') return this.open(id, l, at.window, from, { kind: 'new', from, asked: true });
+        if (at && at !== 'gone') return this.open(id, l, at.window, from, { kind: 'new', from, asked: true }, 'the new chat');
         // The other project of a chat that nobody picked would be a guess.
         return this.showChats(id, this.say(l, id, '/newchat opens a chat in the project you talk to, and you are in no chat now. Pick one first, then write /newchat again.'), windows);
       }
@@ -401,16 +427,25 @@ export class RemoteRouter {
       case 'newcode': {
         // What is written next is not for the chat from before, which the user wanted to leave.
         const left = { ...l, pick: undefined, with: undefined, ask: true };
+        const none = l.pick || l.with ? ' No chat is picked now, so what you write next doesn’t go to the one from before.' : '';
         if (!isProjectName(c.project))
           return this.say(
             left,
             id,
-            `${c.project ? `${quoted(c.project)} can’t be the name of a project` : 'The project needs a name'}. Use letters, digits, dots, dashes and underscores, without spaces, such as /newcode my-shop.`,
+            `${c.project ? `${quoted(c.project)} can’t be the name of a project` : 'The project needs a name'}. It begins with a letter or a digit, and has only letters, digits, dots, dashes and underscores, no spaces, such as /newcode my-shop.${none}`,
+          );
+        // Written twice, it is one wish. The first one goes on, also if another chat was picked meanwhile.
+        const same = l.letters.find(({ letter }) => letter.kind === 'newcode' && letter.project.toLowerCase() === c.project.toLowerCase());
+        if (same)
+          return this.say(
+            { ...left, pick: { opening: same.id }, ask: undefined, kept: l.kept.map((k) => (k.opening ? k : { ...k, opening: same.id })) },
+            id,
+            `${c.project} is being opened already. What you write next goes there.${goThere(l)}`,
           );
         // Exactly one window does it, in the VS Code that the user was in last.
         const w = lastUsed(windows.filter((x) => x.opens));
-        if (!w) return this.say(left, id, 'No VS Code window can do that yet. Reload them on the Mac, so that they run the new Antiphon.');
-        return this.open(id, l, w, from, { kind: 'newcode', project: c.project, from });
+        if (!w) return this.say(left, id, 'No VS Code window can do that yet. Reload them on the Mac, so that they run the new Antiphon.' + none);
+        return this.open(id, l, w, from, { kind: 'newcode', project: c.project, from }, c.project);
       }
       case 'waiting': {
         const asks = asksIn(this.host.windows(), from.on, from.channel);
@@ -501,7 +536,7 @@ export class RemoteRouter {
     const chat = w?.chats.find((x) => x.id === found.chat);
     // What is written next is not for the chat from before: the user just wanted another one.
     if (!w || !chat) return this.showChats(id, this.say({ ...l, pick: undefined, with: undefined, ask: true }, id, `There is no chat ${n} now.`), windows);
-    const text = `Now talking to [${nameOf(w)} · ${chat.title}].${l.kept.length ? ` Your message${l.kept.length === 1 ? ' goes' : 's go'} there.` : ''}`;
+    const text = `Now talking to [${nameOf(w)} · ${chat.title}].${goThere(l)}`;
     return this.say({ ...l, pick: listed(w, chat), with: undefined, ask: undefined, choosing: undefined }, id, text);
   }
 
@@ -513,7 +548,7 @@ export class RemoteRouter {
   }
 
   private talkTo(id: string, l: Ledger, a: ListedAssistant): Ledger {
-    const text = `Now talking to ${a.name} of ${a.project || 'no folder'}.${l.kept.length ? ` Your message${l.kept.length === 1 ? ' goes' : 's go'} there.` : ''} /with off stops that.`;
+    const text = `Now talking to ${a.name} of ${a.project || 'no folder'}.${goThere(l)} /with off stops that.`;
     return this.say({ ...l, with: a, choosing: undefined }, id, text);
   }
 
@@ -542,6 +577,15 @@ export class RemoteRouter {
     return this.host.now?.() ?? Date.now();
   }
 }
+
+/** What waited for a pick. What was written for a chat that is being opened still goes to that one. */
+function goThere(l: Ledger): string {
+  const n = loose(l).length;
+  return n ? ` Your message${n === 1 ? ' goes' : 's go'} there.` : '';
+}
+
+/** What waited for this chat waits for a pick again. */
+const free = (l: Ledger, opening: string): Ledger => ({ ...l, kept: l.kept.map((k) => (k.opening === opening ? { ...k, opening: undefined } : k)) });
 
 const nameOf = (w: LiveWindow): string => w.project || 'no folder';
 

@@ -94,9 +94,10 @@ function commandOf(word: string, args: string): Command | undefined {
 /** Words that are only a command when nothing else can be meant, as the user may write them in a sentence. */
 function isStrict(c: Command, args: string): boolean {
   if (c.kind === 'ask' || c.kind === 'run' || c.kind === 'help') return false;
-  if (c.kind === 'newchat') return !args;
+  // No sentence begins with these two, and as a message a wrong one would have the agent make a folder somewhere.
+  if (c.kind === 'newchat' || c.kind === 'newcode') return true;
   if (c.kind === 'new') return NAME.test(args);
-  if (c.kind === 'with' || c.kind === 'newcode') return !/\s/.test(args);
+  if (c.kind === 'with') return !/\s/.test(args);
   return true;
 }
 

@@ -36,7 +36,7 @@ The last seven are there to show that the rules can catch something. Each of the
 - The same conversation open in two windows, and talking to an assistant (`/with`).
 - Real time: that a window shows up within the 15 seconds that the code waits before it takes a chat for the only one, that a message is kept for an hour, and that a window that took nothing for 10 minutes counts as stuck.
 - The chat app itself: that it delivers each message, and what happens if it can't say whether something was posted. Then a notice can come twice.
-- `/newcode`, for which one window opens another one and passes the letter on to it (`passOn` in `ledger.ts`), and that `/newchat` changes nothing when no chat is picked. In the model, `/newchat` is still what `/new` was: it may name any window. The model was not changed or run again for these two; the random orders in `test/unit/remote.test.ts` try them.
+- `/newcode`, for which one window opens another one and passes the letter on to it (`passOn` in `ledger.ts`), that a message written while a chat is being opened goes to that one whatever is picked since (`opening` in `Kept`), and that `/newchat` changes nothing when no chat is picked. In the model, `/newchat` is still what `/new` was: it may name any window. The model was not changed or run again for these; the random orders in `test/unit/remote.test.ts` try them.
 - That the code does what the model says. The tests in `test/unit/remote.test.ts` check that, with random orders and windows that close.
 - Stopping the remote chat and starting it again, and a window that was not reloaded after an update. Tests check those.
 - An answer given as a reply to the question itself. It goes straight to the chat that asked, not through here.
