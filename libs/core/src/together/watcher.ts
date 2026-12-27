@@ -48,6 +48,9 @@ export interface Watched {
   edits(): AskedEdit[];
   /** What the agent asks now. */
   readonly openAsk: AskView | undefined;
+  /** A name that is a workflow of the user, which `/name` starts. */
+  isWorkflow(name: string): boolean;
+  modelLabel(value: string): string;
   /** What the user does at the other window. */
   receive(command: PanelCommand, from: Watcher): void;
   /** How the user changed an edit there, before the answer. */
@@ -123,6 +126,22 @@ export class Watcher {
     return true;
   }
 
+  /**
+   * What begins with a slash can be a command of the agent, also one that lets it do more. From a phone, only the user's
+   * workflows, the model and the effort are commands; the rest are words.
+   */
+  private plain(command: PanelCommand): PanelCommand {
+    // The label is shown on the Mac, so it is the one that the Mac has.
+    if (command.type === 'model') return { ...command, label: this.chat.modelLabel(command.value) };
+    if (command.type !== 'send' || !command.text.trimStart().startsWith('/')) return command;
+    const [, name, rest] = /^\s*\/(\S+)\s*([\s\S]*)$/.exec(command.text) ?? [];
+    const value = rest?.trim().toLowerCase();
+    if (name === 'model' && value && !/\s/.test(value)) return { type: 'model', value, label: this.chat.modelLabel(value) };
+    if (name === 'effort' && value && !/\s/.test(value)) return { type: 'effort', value: value === 'auto' || value === 'default' ? '' : value };
+    if (name && this.chat.isWorkflow(name)) return command;
+    return { type: 'send', text: `From my phone: ${command.text.trim()}` };
+  }
+
   /** Yes only to a command that the phone shows in full. No is always possible. */
   private isAllowed(command: PanelCommand, mayAllow: boolean): boolean {
     const ask = this.chat.openAsk;
@@ -142,7 +161,7 @@ export class Watcher {
         const { n, command, input, key } = message;
         if (this.isPhone) {
           const clean = phoneCommand(command);
-          if (clean && this.isNew(key) && this.isAllowed(clean, message.mayAllow === true)) this.chat.receive(clean, this);
+          if (clean && this.isNew(key) && this.isAllowed(clean, message.mayAllow === true)) this.chat.receive(this.plain(clean), this);
         } else if (MAY.has(command?.type)) {
           if (command.type === 'answerPermission' && input) this.chat.edited(command.id, input);
           this.chat.receive(command, this);

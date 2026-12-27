@@ -23,20 +23,9 @@ export type AskView =
       detail: string;
       always?: string;
       /** A diff is open in the editor. */ diff?: boolean;
-      /** Only for a shell command, and all of it: see `wholeCommand`. */ command?: string;
+      /** Only for a shell command, and all of it: see `wholeCommand` in core. */ command?: string;
     }
   | ({ id: number; kind: 'question'; number: number; total: number } & Question);
-
-/** Letters that nobody sees, or that turn the order of others around, so a command could look like another one. */
-const HIDDEN = /[^\P{C}\n\t]/u;
-
-/** The command that a permission is about, if it can be shown exactly as it runs and nothing else is asked for with it. */
-export function wholeCommand(tool: string, input: Record<string, unknown>): string | undefined {
-  const { dangerouslyDisableSandbox: isOutside } = input;
-  const command = input.command ?? input.CommandLine;
-  if (tool !== 'Bash' || typeof command !== 'string' || !command.trim() || isOutside || HIDDEN.test(command)) return undefined;
-  return command;
-}
 
 export function normalize(text: string): string {
   return text

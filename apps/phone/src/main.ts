@@ -1,6 +1,7 @@
 import type { PhoneProject, ToPhone } from '@antiphon/shared/phone/messages';
 import { button, make } from '@antiphon/ui/elements';
-import { addMe, Mac, whoAmI } from './mac';
+import { forgetMe, keepMe, readMe, type Me } from './key';
+import { addMe, Mac } from './mac';
 import { onHomeScreen, phoneName } from './phone';
 
 const root = document.getElementById('app')!;
@@ -13,19 +14,11 @@ if (code) (document.getElementById('manifest') as HTMLLinkElement).href = `/app.
 void begin();
 
 async function begin(): Promise<void> {
-  show(make('p', 'dim', 'Looking for your Mac…'));
-  try {
-    if (await whoAmI()) {
-      // The code is used up.
-      if (code) history.replaceState(null, '', '/');
-      return connect();
-    }
-  } catch (err) {
-    return show(
-      make('h1', '', 'Antiphon'),
-      make('p', 'bad', (err as Error).message),
-      button('Try again', '', () => void begin()),
-    );
+  const me = await readMe().catch(() => undefined);
+  if (me) {
+    // The code is used up.
+    if (code) history.replaceState(null, '', '/');
+    return connect(me);
   }
   if (code && onHomeScreen()) return add(code);
   if (code) return install();
@@ -66,26 +59,37 @@ function askCode(problem = ''): void {
 
 async function add(it: string): Promise<void> {
   show(make('p', 'dim', 'Adding this phone…'));
+  let me: Me;
   try {
-    await addMe(it, phoneName());
+    me = await addMe(it, phoneName());
+    await keepMe(me);
   } catch (err) {
     return askCode((err as Error).message);
   }
   history.replaceState(null, '', '/');
-  connect();
+  connect(me);
 }
 
-function connect(): void {
+function connect(me: Me): void {
   const state = make('p', 'dim', 'Connecting…');
   const list = make('div', '');
-  let mac = '';
+  let [mac, is] = ['', false];
+  const say = () => (state.textContent = is ? `Connected to ${mac || 'your Mac'}` : 'Your Mac isn’t there now. Is it awake, with VS Code or Antiphon open? Trying again…');
   show(make('h1', '', 'Antiphon'), state, list);
   const heard = (message: ToPhone) => {
     if (message.type === 'hello') mac = message.mac;
     if (message.type === 'list') list.replaceChildren(...message.projects.flatMap(project));
-    if (message.type === 'removed') askCode('This phone was removed on your Mac.');
+    if (message.type !== 'removed') return void say();
+    void forgetMe().catch(() => {});
+    askCode('This phone is not on the list of your Mac any more.');
   };
-  new Mac({ heard, connected: (is) => (state.textContent = is ? `Connected to ${mac || 'your Mac'}` : 'Your Mac isn’t there now. Trying again…') }).start();
+  new Mac(me, {
+    heard,
+    connected: (now) => {
+      is = now;
+      say();
+    },
+  });
 }
 
 function project({ name, chats }: PhoneProject): HTMLElement[] {

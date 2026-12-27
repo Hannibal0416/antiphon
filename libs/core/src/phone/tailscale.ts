@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 
 /** What the user has to do so that it works, in words for them. */
@@ -16,8 +16,8 @@ export class TailscaleError extends Error {
 export interface Tailnet {
   /** Such as "my-mac.tail1234.ts.net". */
   name: string;
-  /** Who is signed in on this Mac. Missing: it belongs to nobody, as a server does. */
-  login?: string;
+  /** Who is signed in on this Mac. */
+  login: string;
 }
 
 /** An app that was opened from the Dock doesn't know the folders of the user's shell. */
@@ -26,6 +26,9 @@ const TAKES_MS = 15_000;
 /** Where Tailscale sends the user to switch something on. */
 const ITS_PAGE = /https:\/\/login\.tailscale\.com\/[\w/?=&%.-]+/;
 export const INSTALL = 'https://tailscale.com/download/mac';
+
+/** Its app is the program too. This says that it is asked as one. */
+const ENV = () => ({ ...process.env, TAILSCALE_BE_CLI: '1' });
 
 const localUrl = (port: number) => `http://127.0.0.1:${port}`;
 
@@ -54,9 +57,10 @@ export class Tailscale {
     const name = status.Self?.DNSName?.replace(/\.$/, '').toLowerCase();
     if (!name || !/^[a-z0-9.-]+$/.test(name))
       throw new TailscaleError('Tailscale gives this Mac no name. Switch on MagicDNS on the DNS page of its settings.', 'https://login.tailscale.com/admin/dns');
-    // Tailscale doesn't say who is there for a Mac with tags, which belongs to nobody.
+    // Without this, everybody in the network would get to the page. A Mac with tags belongs to nobody.
     const login = status.Self?.Tags?.length ? undefined : status.User?.[String(status.Self?.UserID)]?.LoginName;
-    return { name, ...(login && { login }) };
+    if (!login) throw new TailscaleError('Tailscale doesn’t say who this Mac belongs to, as with a Mac that has tags. Sign in to Tailscale on it with your own account.');
+    return { name, login };
   }
 
   /** What the user has at this port already: ours, something else, or nothing. */
@@ -81,6 +85,14 @@ export class Tailscale {
     await this.run(['serve', `--https=${port}`, 'off']);
   }
 
+  /** The same without waiting, for a window that is gone in a moment. */
+  closeSoon(port: number): void {
+    const file = this.file ?? PLACES.find((f) => f.startsWith('/') && fs.existsSync(f)) ?? PLACES[0];
+    const child = spawn(file, ['serve', `--https=${port}`, 'off'], { detached: true, stdio: 'ignore', env: ENV() });
+    child.on('error', () => {});
+    child.unref();
+  }
+
   private async run(args: string[]): Promise<string> {
     for (const file of this.file ? [this.file] : PLACES) {
       if (file.startsWith('/') && !fs.existsSync(file)) continue;
@@ -98,7 +110,7 @@ export class Tailscale {
 function run(file: string, args: string[]): Promise<string | undefined> {
   return new Promise((resolve, reject) => {
     let said = '';
-    const child = execFile(file, args, { timeout: TAKES_MS, env: { ...process.env, TAILSCALE_BE_CLI: '1' } }, (err, stdout, stderr) => {
+    const child = execFile(file, args, { timeout: TAKES_MS, env: ENV() }, (err, stdout, stderr) => {
       if (err?.code === 'ENOENT') return resolve(undefined);
       if (!err) return resolve(stdout);
       reject(problemIn(`${stdout}\n${stderr}`) ?? new TailscaleError(`Tailscale could not do that: ${(stderr || stdout || err.message).trim().split('\n')[0]}`));

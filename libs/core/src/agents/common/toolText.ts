@@ -55,7 +55,7 @@ function workflowText(input: Record<string, unknown>): string {
 export function permissionRequest(tool: string, input: Record<string, unknown>, always?: string): PermissionRequest {
   // The plan itself is already in the transcript, and too long for a notification.
   const detail = tool === 'ExitPlanMode' ? '' : summarizeTool(tool, input);
-  return { tool, input, action: speakableToolRequest(tool, input), detail, always };
+  return { tool, input, action: speakableToolRequest(tool, input), detail, always, isCommand: tool === 'Bash' };
 }
 
 /** A short, speakable description of a tool request. */

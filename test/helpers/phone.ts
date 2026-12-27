@@ -1,8 +1,12 @@
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as http from 'node:http';
+import assert from 'node:assert/strict';
 import * as path from 'node:path';
+import type { TestContext } from 'node:test';
 import type { ChatRef, FromPhone, ToPhone } from '@antiphon/shared/phone/messages';
-import { until } from './window';
+import type { PhoneCode, PhoneView } from '@antiphon/shared/phone/api';
+import { startWindow, until } from './window';
 
 export const NAME = 'my-mac.tail1234.ts.net';
 export const LOGIN = 'me@example.com';
@@ -50,12 +54,17 @@ export interface Answer {
 
 /** A phone, as Tailscale passes on what it asks. A header that is undefined is left out. */
 export class PretendPhone {
-  cookie: string | undefined;
+  readonly keys = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  id = '';
+  /** What it signs, once it asked for that. */
+  session: { session: string; challenge: string } | undefined;
+  n = 0;
+  line = '';
   readonly got: ToPhone[] = [];
   last = 0;
   page = 'page-0001';
   private stream: http.ClientRequest | undefined;
-  private keys = 0;
+  private count = 0;
 
   constructor(readonly port: number) {}
 
@@ -65,13 +74,31 @@ export class PretendPhone {
       'Tailscale-User-Login': LOGIN,
       Origin: `https://${NAME}:${this.port}`,
       'Sec-Fetch-Site': 'same-origin',
-      Cookie: this.cookie,
       ...more,
     };
     return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined));
   }
 
-  ask(method: string, url: string, body?: unknown, more: Record<string, string | undefined> = {}): Promise<Answer> {
+  /** As its page signs a request. */
+  signature(method: string, url: string, body = '', n = ++this.n, { session, challenge } = this.session!): string {
+    const text = [challenge, n, method, url, createHash('sha256').update(body).digest('base64url')].join('\n');
+    return `${session}.${n}.${sign('sha256', Buffer.from(text), { key: this.keys.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`;
+  }
+
+  async signIn(): Promise<void> {
+    this.session = (await this.send('POST', '/api/session', { id: this.id })).body;
+    this.n = 0;
+  }
+
+  /** Signed, once it was added. */
+  async ask(method: string, url: string, body?: unknown, more: Record<string, string | undefined> = {}): Promise<Answer> {
+    if (this.id && !this.session) await this.signIn();
+    const text = body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body);
+    return this.send(method, url, text, { ...(this.session && { Antiphon: this.signature(method, url, text) }), ...more });
+  }
+
+  /** As it is. */
+  send(method: string, url: string, body?: unknown, more: Record<string, string | undefined> = {}): Promise<Answer> {
     return new Promise((resolve, reject) => {
       const text = body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body);
       const headers = this.headers({ ...(text !== undefined && { 'Content-Type': 'application/json' }), ...more });
@@ -89,17 +116,19 @@ export class PretendPhone {
   }
 
   async pair(code: string, name = 'iPhone'): Promise<Answer> {
-    const answer = await this.ask('POST', '/api/pair', { code, name });
-    const [set] = answer.headers['set-cookie'] ?? [];
-    if (set) this.cookie = set.split(';')[0];
+    const { x, y } = this.keys.publicKey.export({ format: 'jwk' });
+    const answer = await this.send('POST', '/api/pair', { code, name, key: { x, y } });
+    if (answer.status === 200) [this.id, this.session] = [answer.body.id, undefined];
     return answer;
   }
 
   /** Goes on after what it got last, as after a tunnel. */
   async connect(after = this.last): Promise<void> {
     this.away();
+    await this.signIn();
+    const url = `/api/stream?page=${this.page}&line=${this.line}&after=${after}`;
     await new Promise<void>((resolve, reject) => {
-      const req = http.request({ host: '127.0.0.1', port: this.port, path: `/api/stream?page=${this.page}&after=${after}`, headers: this.headers({ Origin: undefined }), agent: false }, (res) => {
+      const req = http.request({ host: '127.0.0.1', port: this.port, path: url, headers: this.headers({ Origin: undefined, Antiphon: this.signature('GET', url) }), agent: false }, (res) => {
         if (res.statusCode !== 200) return reject(new Error(String(res.statusCode)));
         let rest = '';
         res.setEncoding('utf8');
@@ -111,7 +140,9 @@ export class PretendPhone {
             const [, id, data] = /^id: (\d+)\ndata: (.*)$/.exec(e) ?? [];
             if (!id) continue;
             this.last = Number(id);
-            this.got.push(JSON.parse(data) as ToPhone);
+            const message = JSON.parse(data) as ToPhone;
+            if (message.type === 'hello') this.line = message.line;
+            this.got.push(message);
           }
         });
         res.on('error', () => {});
@@ -128,7 +159,7 @@ export class PretendPhone {
     this.stream = undefined;
   }
 
-  do(what: FromPhone, key = `key-${String(++this.keys).padStart(6, '0')}-${this.page}`): Promise<Answer> {
+  do(what: FromPhone, key = `key-${String(++this.count).padStart(6, '0')}-${this.page}`): Promise<Answer> {
     return this.ask('POST', '/api/do', { page: this.page, key, what });
   }
 
@@ -151,4 +182,42 @@ export class PretendPhone {
     await until(find, `the chat ${title} in the list`);
     return find()!;
   }
+}
+
+/** A window with the door for phones, which is still closed. */
+export async function door(t: TestContext) {
+  const first = 20_000 + (process.pid % 4000) * 10;
+  process.env.ANTIPHON_PHONE_PORT = String(first);
+  const w = startWindow(t);
+  Object.assign(w.app.host, { root: path.resolve('dist/vscode') });
+  const tailscale = fakeTailscale(w.dir);
+  const hub = w.hubView();
+  const view = (): Promise<PhoneView> => hub.ask('phone.read');
+  const turnOn = async (): Promise<PretendPhone> => {
+    await hub.ask('phone.turn', { on: true });
+    let now = await view();
+    for (const end = Date.now() + 8000; !now.ready && Date.now() < end; now = await view()) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(now.problem, undefined);
+    assert.ok(now.ready, 'it is on');
+    return new PretendPhone(Number(new URL(now.url!).port));
+  };
+  const add = (): Promise<PhoneCode> => hub.ask('phone.add');
+  /** One that was added, and is connected. */
+  const phone = async () => {
+    const p = await turnOn();
+    t.after(() => p.away());
+    assert.equal((await p.pair((await add()).code)).status, 200);
+    await p.connect();
+    return p;
+  };
+  /** A chat in which this was said. */
+  const chat = async (text: string) => {
+    w.window.commands.newChat();
+    const page = w.pages.at(-1)!;
+    const here = page.look();
+    here.say({ type: 'send', text });
+    await until(() => here.of('assistantEnd').length || here.of('ask').some((e) => e.ask), 'the answer');
+    return { page, here };
+  };
+  return { ...w, first, tailscale, hub, view, turnOn, add, phone, chat };
 }

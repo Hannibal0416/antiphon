@@ -16,7 +16,9 @@ export interface PhoneView {
   url?: string;
   /** It is on and phones can reach it: a window of this Mac answers. */
   ready: boolean;
-  /** Why it doesn't work, for the user. */
+  /** A code for one more phone counts now. */
+  hasCode: boolean;
+  /** Why it doesn't work, or could not be turned on, for the user. */
   problem?: string;
   /** A page of Tailscale where the user can solve that. */
   solve?: string;

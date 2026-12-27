@@ -1,7 +1,7 @@
 import type { PanelCommand, PanelEvent } from '@antiphon/shared/panel/messages';
 
 /** Raise it when a window that was not reloaded after an update couldn't take part any more. */
-export const DOOR_VERSION = 1;
+export const DOOR_VERSION = 2;
 
 /** What the chat works on, and with whom. */
 export interface ChatNow {

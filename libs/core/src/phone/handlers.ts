@@ -10,7 +10,7 @@ export function phoneHandlers(ctx: HubContext): Handlers<PhoneApi> {
     return p;
   };
   return {
-    'phone.read': () => ctx.phone()?.view() ?? { on: false, ready: false, devices: [] },
+    'phone.read': () => ctx.phone()?.view() ?? { on: false, ready: false, hasCode: false, devices: [] },
     'phone.turn': ({ on }) => phone().turn(on === true),
     'phone.add': () => phone().add(),
     'phone.cancel': () => phone().devices.dropCode(),

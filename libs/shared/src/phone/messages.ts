@@ -51,7 +51,7 @@ export interface PhoneEdit {
 /** From the Mac to the phone, each with its number. */
 export type ToPhone =
   /** All of it begins here: what the page has from before counts no more. */
-  | { type: 'hello'; version: number; mac: string; device: string; mayAllow: boolean }
+  | { type: 'hello'; /** Its name, for going on with it. */ line: string; version: number; mac: string; device: string; mayAllow: boolean }
   | { type: 'may'; mayAllow: boolean }
   | { type: 'list'; projects: PhoneProject[] }
   /** The chat is open, and its events follow, first all of before. */

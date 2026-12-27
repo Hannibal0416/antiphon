@@ -31,7 +31,8 @@ export function phoneHost(mine: Host, say: (text: string, isError: boolean) => v
     runInTerminal: refused,
     typeInTerminal: () => onMac(),
     run: nothing,
-    saveSetting: refused,
+    // Such as the model that was chosen: it counts for this chat, and what new chats begin with stays as it is.
+    saveSetting: nothing,
   };
   return Object.assign(Object.create(mine) as Host, theirs);
 }

@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, createPublicKey, randomInt, randomUUID, timingSafeEqual, type KeyObject } from 'node:crypto';
 import * as path from 'node:path';
 import type { PhoneDevice } from '@antiphon/shared/phone/api';
 import { readJson, withLock, writeJson } from '../live/files';
@@ -13,10 +13,18 @@ const LENGTH = 10;
 /** The list says roughly when each was used. */
 const SEEN_MS = 60_000;
 const LONGEST_NAME = 40;
+/** One that wasn't used for so long has to be added again. */
+const FORGOTTEN_MS = 180 * 24 * 60 * 60_000;
+
+/** The public half of a key on the curve P-256, as a browser gives it. */
+export interface PublicKey {
+  x: string;
+  y: string;
+}
 
 interface Kept extends PhoneDevice {
-  /** Of its key. The key itself is only on the device. */
-  hash: string;
+  /** The other half never leaves the device, so nothing here helps anybody to get in. */
+  key: PublicKey;
 }
 
 interface Code {
@@ -35,7 +43,18 @@ const clean = (code: string) =>
     .replace(/O/g, '0')
     .replace(/[IL]/g, '1');
 
-/** The phones that may use this Mac's chats, and the code that adds one. For all windows of the Mac, in a folder that only this user can read. */
+/** Undefined if it is none. */
+export function keyFrom(key: unknown): KeyObject | undefined {
+  const { x, y } = (key ?? {}) as Partial<PublicKey>;
+  if (typeof x !== 'string' || typeof y !== 'string' || x.length > 50 || y.length > 50) return undefined;
+  try {
+    return createPublicKey({ key: { kty: 'EC', crv: 'P-256', x, y }, format: 'jwk' });
+  } catch {
+    return undefined;
+  }
+}
+
+/** The phones that may use this Mac's chats, and the code that adds one. For all windows of the Mac, in files that only this user can read. */
 export class Devices {
   private readonly file: string;
   private readonly codeFile: string;
@@ -49,17 +68,17 @@ export class Devices {
   }
 
   list(): PhoneDevice[] {
-    return this.read().map(({ hash: _, ...device }) => device);
+    return this.read().map(({ key: _, ...device }) => device);
   }
 
-  /** The one that this key belongs to, which is `id.key`. */
-  withKey(token: string | undefined): PhoneDevice | undefined {
-    const [id, key, ...more] = (token ?? '').split('.');
-    const device = key && !more.length ? this.read().find((d) => d.id === id) : undefined;
-    if (!device || !isSame(device.hash, hashOf(key))) return undefined;
-    if (this.now() - (device.seen ?? 0) > SEEN_MS) this.change(id, (d) => (d.seen = this.now()));
-    const { hash: _, ...rest } = device;
-    return rest;
+  /** What the signatures of this one are checked with. */
+  keyOf(id: string): KeyObject | undefined {
+    return keyFrom(this.read().find((d) => d.id === id)?.key);
+  }
+
+  used(id: string): void {
+    const seen = this.get(id)?.seen ?? 0;
+    if (this.now() - seen > SEEN_MS) this.change(id, (d) => (d.seen = this.now()));
   }
 
   /** As it is now: the user can have changed or removed it a moment ago. */
@@ -75,12 +94,18 @@ export class Devices {
     return { code, until };
   }
 
-  dropCode(): void {
-    withLock(this.file, () => writeJson(this.codeFile, null));
+  /** Whether a code still counts. It ends early when somebody tries wrong ones. */
+  get hasCode(): boolean {
+    const kept = readJson<Code | null>(this.codeFile);
+    return !!kept && this.now() <= kept.until;
   }
 
-  /** Adds a device. Gives back its key, which nobody else ever sees. Undefined if the code doesn't count. */
-  add(code: string, name: string): string | undefined {
+  dropCode(): void {
+    if (this.hasCode) withLock(this.file, () => writeJson(this.codeFile, null));
+  }
+
+  /** Adds a device. Undefined if the code doesn't count. */
+  add(code: string, name: string, key: PublicKey): PhoneDevice | undefined {
     return withLock(this.file, () => {
       const kept = readJson<Code | null>(this.codeFile);
       if (!kept || this.now() > kept.until) return undefined;
@@ -91,10 +116,10 @@ export class Devices {
       }
       // First, so that it can't count twice, also if the rest fails.
       writeJson(this.codeFile, null);
-      const [id, key] = [randomUUID().slice(0, 8), randomBytes(32).toString('base64url')];
       const now = this.now();
-      this.write([...this.read(), { id, name: this.nameFor(name), added: now, seen: now, mayAllow: false, hash: hashOf(key) }]);
-      return `${id}.${key}`;
+      const device: PhoneDevice = { id: randomUUID().slice(0, 8), name: this.nameFor(name), added: now, seen: now, mayAllow: false };
+      this.write([...this.read(), { ...device, key: { x: key.x, y: key.y } }]);
+      return device;
     });
   }
 
@@ -110,7 +135,9 @@ export class Devices {
   private nameFor(asked: string): string {
     const name =
       asked
-        .replace(/[\p{C}\s]+/gu, ' ')
+        // Nor what could be a link in a message on the Mac.
+        .replace(/[^\p{L}\p{N}.'’ -]+/gu, ' ')
+        .replace(/ +/g, ' ')
         .trim()
         .slice(0, LONGEST_NAME) || 'Phone';
     const names = new Set(this.read().map((d) => d.name));
@@ -132,7 +159,7 @@ export class Devices {
 
   private read(): Kept[] {
     const all = readJson<Kept[]>(this.file);
-    return Array.isArray(all) ? all.filter((d) => typeof d?.id === 'string' && typeof d.hash === 'string') : [];
+    return Array.isArray(all) ? all.filter((d) => typeof d?.id === 'string' && !!d.key && this.now() - (d.seen ?? d.added) < FORGOTTEN_MS) : [];
   }
 
   private write(all: Kept[]): void {

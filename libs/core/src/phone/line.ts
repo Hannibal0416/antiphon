@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
 import { DOOR_VERSION, type FromRunner, type FromWatcher, type PhoneWish } from '../together/messages';
 import { knock } from '../together/door';
@@ -14,7 +15,7 @@ import { phoneCommand } from './may';
 const NOT_THERE = new Set<PanelEvent['type']>(['keep', 'editor', 'sharing', 'shared', 'teams', 'openMap', 'openMenu', 'agents']);
 
 /** So much of what was sent is kept, for a phone that comes back after a tunnel or a while in a pocket. */
-const MOST = { messages: 5000, letters: 8_000_000 };
+const MOST = { messages: 5000, letters: 8_000_000, waiting: 64_000_000 };
 /** A window takes a message at once, unless it is stuck. */
 const TAKES_MS = 10_000;
 /** A run or a chat can take a while to start. */
@@ -43,10 +44,15 @@ interface Shown {
   ready: Promise<void>;
 }
 
+/** The window didn't say whether it took a message. */
+export class Unknown extends Error {}
+
 const keyOf = ({ window, chat }: ChatRef) => `${window} ${chat}`;
 
 /** One page of a phone. It has a number for each thing it is told, so that it can go on where it was after the connection broke. */
 export class PhoneLine {
+  /** Its numbers mean something only together with this: another line begins at 1 again. */
+  readonly name = randomUUID().slice(0, 13);
   private res: ServerResponse | undefined;
   private kept: { n: number; text: string }[] = [];
   private letters = 0;
@@ -64,13 +70,13 @@ export class PhoneLine {
     private readonly desk: PhoneDesk,
   ) {
     this.mayAllow = device.mayAllow;
-    this.send({ type: 'hello', version: PHONE_VERSION, mac: desk.mac, device: device.name, mayAllow: device.mayAllow });
+    this.send({ type: 'hello', line: this.name, version: PHONE_VERSION, mac: desk.mac, device: device.name, mayAllow: device.mayAllow });
     this.look();
   }
 
   /** Whether it still has all that came after this. */
   has(after: number): boolean {
-    return after <= this.last && after >= (this.kept[0]?.n ?? this.last + 1) - 1;
+    return Number.isInteger(after) && after > 0 && after <= this.last && after >= (this.kept[0]?.n ?? this.last + 1) - 1;
   }
 
   /** The phone is there, and got everything up to `after`. */
@@ -96,7 +102,7 @@ export class PhoneLine {
     if (!this.res) return;
     write(this.res, n, text);
     // It doesn't read any more. It gets the rest when it comes back.
-    if (this.res.writableLength > MOST.letters) this.res.destroy();
+    if (this.res.writableLength > MOST.waiting) this.res.destroy();
   }
 
   /** From time to time: the list of chats, and what the user changed on the Mac. */
@@ -140,7 +146,7 @@ export class PhoneLine {
         const n = ++shown.last;
         return new Promise<void>((resolve, reject) => {
           if (shown.isGone) return reject(new Error('That chat was just closed'));
-          const timer = setTimeout(() => (shown.taking.delete(n), reject(new Error('The window on your Mac doesn’t answer'))), TAKES_MS);
+          const timer = setTimeout(() => (shown.taking.delete(n), reject(new Unknown('The window on your Mac doesn’t answer'))), TAKES_MS);
           shown.taking.set(n, { done: () => (clearTimeout(timer), resolve()), failed: (err) => (clearTimeout(timer), reject(err)) });
           shown.line!.send({ type: 'do', n, command, key, mayAllow: device.mayAllow });
         });
@@ -178,13 +184,17 @@ export class PhoneLine {
   /** Shows a chat from here on, with all that came so far. */
   private async open(chat: ChatRef): Promise<void> {
     this.leave(chat);
-    if (this.chats.size >= MOST_CHATS) this.leave(this.oldest());
+    if (this.chats.size >= MOST_CHATS) {
+      const oldest = this.oldest();
+      this.leave(oldest);
+      this.send({ type: 'closed', chat: oldest, why: 'Too many chats are open here.' });
+    }
     const shown: Shown = { taking: new Map(), last: 0, isGone: false, ready: Promise.resolve() };
     this.chats.set(keyOf(chat), shown);
     const gone = (why: string, soon?: boolean) => {
       if (shown.isGone) return;
       shown.isGone = true;
-      for (const t of shown.taking.values()) t.failed(new Error('The chat was closed on your Mac before that arrived'));
+      for (const t of shown.taking.values()) t.failed(new Error('The chat was closed on your Mac, and that may not have arrived'));
       if (this.chats.get(keyOf(chat)) !== shown) return;
       this.chats.delete(keyOf(chat));
       this.send({ type: 'closed', chat, why, ...(soon && { soon }) });

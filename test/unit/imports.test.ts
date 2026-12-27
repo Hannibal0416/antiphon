@@ -253,14 +253,14 @@ test('every lib is where esbuild, Nx and the type check look for it', () => {
 
 test('each app is where Nx and the type check look for it', () => {
   const { devDependencies, scripts } = JSON.parse(read('package.json'));
-  const names = ['vscode', 'desktop'].map((app) => {
+  const names = ['vscode', 'desktop', 'phone'].map((app) => {
     const own = JSON.parse(read(`apps/${app}/package.json`));
     assert.ok(scripts.typecheck.split(' && ').includes(`tsc --noEmit -p apps/${app}`), 'the type check of the root reads only the files that a test uses');
     assert.equal(own.scripts?.typecheck, 'tsc --noEmit');
     // Under devDependencies, because all of them are built in. VS Code would look for the others.
     assert.equal(own.dependencies, undefined);
-    const uses = app === 'vscode' ? '@types/vscode' : 'electron';
-    assert.deepEqual(own.devDependencies, Object.fromEntries([...libs.map((lib) => `@antiphon/${lib}`), uses].map((name) => [name, devDependencies[name]])));
+    const uses = { vscode: [...libs, '@types/vscode'], desktop: [...libs, 'electron'], phone: ['shared', 'ui'] }[app]!.map((name) => (libs.includes(name) ? `@antiphon/${name}` : name));
+    assert.deepEqual(own.devDependencies, Object.fromEntries(uses.map((name) => [name, devDependencies[name]])));
     return own.name;
   });
   // The tests are in the root. Without this, Nx would take their old results after a change in an app.

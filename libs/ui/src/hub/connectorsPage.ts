@@ -159,7 +159,7 @@ function draw(): void {
     ),
   );
   const { place } = remote;
-  if ((!place && split.key === CHAT) || (!split.key && !place && !data.connectors.length)) split.open(NEW);
+  if ((!place && split.key === CHAT) || (split.key !== PHONE && !place && !data.connectors.length)) split.open(NEW);
   split.draw([
     ...(place
       ? [

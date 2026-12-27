@@ -561,6 +561,14 @@ export class Chat implements Watched {
     return this.c?.openAsk;
   }
 
+  isWorkflow(name: string): boolean {
+    return !!this.c?.agent.can.teams && !!this.c.workflow(name);
+  }
+
+  modelLabel(value: string): string {
+    return this.c?.meta.models?.find((m) => m.value === value)?.label ?? value;
+  }
+
   edited(id: number, input: Record<string, unknown>): void {
     if (this.asked?.id === id) this.changedThere = input;
   }

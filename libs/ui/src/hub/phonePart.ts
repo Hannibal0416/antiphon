@@ -12,11 +12,15 @@ export const PHONE = 'phone';
 
 const LOOK_MS = 1500;
 
-let view: PhoneView = { on: false, ready: false, devices: [] };
+let view: PhoneView = { on: false, ready: false, hasCode: false, devices: [] };
+/** The minutes that the page says. */
+let minutes = 0;
+const left = (until: number) => Math.max(1, Math.ceil((until - Date.now()) / 60_000));
 let code: PhoneCode | undefined;
 /** When the code was made, so that one that was added since is told from the others. */
 let before = new Set<string>();
-let added = '';
+/** What came of the code. */
+let news = '';
 let isBusy = false;
 let draw = () => {};
 let isShown = () => false;
@@ -27,10 +31,17 @@ export function usePhone(redraw: () => void, shown: () => boolean): void {
   isShown = shown;
   window.setInterval(() => {
     if (!isShown()) return;
-    if (code && Date.now() > code.until) code = undefined;
+    if (code && Date.now() > code.until) drop(`The code ended. Press Add a phone for a new one.`);
+    else if (code && left(code.until) !== minutes) draw();
     // The window with the door can be another one, which doesn't tell this page.
     if (view.on && (code || !view.ready)) void loadPhone();
   }, LOOK_MS);
+}
+
+function drop(why: string): void {
+  code = undefined;
+  news = why;
+  draw();
 }
 
 export async function loadPhone(): Promise<void> {
@@ -38,10 +49,9 @@ export async function loadPhone(): Promise<void> {
   const isSame = JSON.stringify(now) === JSON.stringify(view);
   view = now;
   const one = code && view.devices.find((d) => !before.has(d.id));
-  if (one) {
-    code = undefined;
-    added = one.name;
-  }
+  if (one) drop(`${one.name} is added.`);
+  // Somebody tried so many wrong ones that it ended early.
+  else if (code && !view.hasCode) drop('The code doesn’t count any more, because wrong ones were tried. Press Add a phone for a new one.');
   if (!isSame) draw();
 }
 
@@ -78,9 +88,12 @@ export function phonePart(): HTMLElement[] {
   const on = press(isBusy ? 'Turning on…' : 'Turn on', '', 'phone.on', () => void change('Could not turn it on', () => call('phone.turn', { on: true })));
   const off = press('Turn off', 'secondary', 'phone.off', () => {
     code = undefined;
+    news = '';
     void change('Could not turn it off', () => call('phone.turn', { on: false }));
   });
   const add = press('Add a phone', '', 'phone.add', () => void change('Could not add one', newCode));
+  if (view.problem) el.append(make('p', 'note error', view.problem));
+  if (view.solve) el.append(solve(view.solve));
   if (!view.on) {
     el.append(
       make('p', '', `The chats that are open on this Mac, on your phone too. It works while this Mac is awake and ${appName} is open.`),
@@ -93,11 +106,9 @@ export function phonePart(): HTMLElement[] {
       make('p', 'hint', 'Turning it on adds one entry to Tailscale on this Mac, which leads to Antiphon. Turning it off takes it away again.'),
     );
   } else {
-    if (view.problem) el.append(make('p', 'note error', view.problem));
-    if (view.solve) el.append(solve(view.solve));
     if (!view.problem && !view.ready) el.append(make('p', 'dim', 'Opening…'));
     if (code) el.append(...picture(code));
-    else if (added) el.append(make('p', 'note', `${added} is added.`));
+    else if (news) el.append(make('p', 'note', news));
     el.append(...devices());
   }
   return [head('Your iPhone and iPad', view.on && view.ready ? 'On' : '', view.on ? [...(view.ready && !code ? [add] : []), off] : [on]), el];
@@ -117,14 +128,14 @@ function solve(url: string): HTMLElement {
 
 async function newCode(): Promise<void> {
   before = new Set(view.devices.map((d) => d.id));
-  added = '';
+  news = '';
   code = await call('phone.add');
 }
 
 function picture({ code: text, url, until }: PhoneCode): HTMLElement[] {
   const el = make('div', 'pairing');
   const words = make('div', '');
-  const minutes = Math.max(1, Math.round((until - Date.now()) / 60_000));
+  minutes = left(until);
   words.append(
     steps([
       'Scan the picture with the camera of your iPhone or iPad, and open the page in Safari.',
@@ -154,14 +165,14 @@ function device(d: PhoneDevice): HTMLElement {
   const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { dateStyle: 'medium' });
   const text = make('div', 'about');
   text.append(make('strong', '', d.name), make('span', 'dim', `Added ${day(d.added)}${d.seen ? `, used ${day(d.seen)}` : ''}`));
-  const remove = press('Remove…', 'secondary', `phone.remove.${d.id}`, () => void drop(d));
+  const out = press('Remove…', 'secondary', `phone.remove.${d.id}`, () => void remove(d));
   el.append(
     text,
-    remove,
+    out,
     toggle(
       `phone.allow.${d.id}`,
       'May allow commands',
-      'When an agent asks to run a command, this device shows all of it and can allow it, that one time. Everything else is allowed only on this Mac.',
+      'When an agent asks to run a command, this device shows all of it and can allow it, that one time. Everything else is allowed only on this Mac. In a chat that you let work without asking, nothing is asked on the phone either.',
       d.mayAllow,
       (on) => void change('Could not change it', () => call('phone.allow', { id: d.id, on })),
     ),
@@ -169,11 +180,14 @@ function device(d: PhoneDevice): HTMLElement {
   return el;
 }
 
-async function drop(d: PhoneDevice): Promise<void> {
+async function remove(d: PhoneDevice): Promise<void> {
   const isSure = await call('hub.confirm', {
     message: `Remove ${d.name}?`,
     detail: 'It can’t see or do anything here any more, from now on. If you lost it, remove it in Tailscale too.',
     action: 'Remove',
   });
-  if (isSure) await change('Could not remove it', () => call('phone.remove', { id: d.id }));
+  if (isSure) {
+    news = '';
+    await change('Could not remove it', () => call('phone.remove', { id: d.id }));
+  }
 }
