@@ -173,6 +173,17 @@ test('a lib is asked for by its name, not by a path to its folder', () => {
     for (const name of importsIn(read(file))) if (name.startsWith('.')) assert.ok(path.posix.join(path.posix.dirname(file), name).startsWith(file.startsWith(UI) ? UI : SHARED), `${file} → ${name}`);
 });
 
+test('every lib is where esbuild and Nx look for it', () => {
+  const { paths } = JSON.parse(read('tsconfig.json')).compilerOptions;
+  const { devDependencies } = JSON.parse(read('package.json'));
+  for (const lib of fs.readdirSync(path.resolve('libs'))) {
+    // node_modules leads to the libs too. But a Git worktree inside the project has none of its own, and would build with the libs of the project around it.
+    assert.deepEqual(paths[`@antiphon/${lib}/*`], [`./libs/${lib}/src/*`], `${lib} is missing under "paths" in tsconfig.json`);
+    // Nx looks here for what uses a lib, not at the imports. Otherwise it takes old results after a change in the lib.
+    assert.equal(devDependencies[`@antiphon/${lib}`], '*', `${lib} is missing in package.json`);
+  }
+});
+
 test('only the host knows where the files are that ship with Antiphon', () => {
   const knows = [...files].filter((f) => /\b(?:__dirname|__filename)\b|\bimport\.meta\b/.test(read(f)));
   assert.deepEqual(knows, ['src/vscodeHost.ts'], 'use shipped() from src/host.ts');
