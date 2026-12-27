@@ -64,11 +64,15 @@ const OWN: Record<string, Declared> = {
     enumDescriptions: ['Two choirs', 'Choir walk', 'Plain'],
   },
   colors: { type: 'string', default: 'paper', description: 'For the style “Two choirs”.', enum: Object.keys(COLORS), enumDescriptions: Object.values(COLORS) },
-  calm: { type: 'boolean', default: false, description: 'No singers above the chat, and nothing that moves by itself. The eye at the top right changes it too.' },
+  calm: {
+    type: 'boolean',
+    default: false,
+    description: 'No singers above the chat, and nothing that moves by itself. “Choir walk” then also writes with the font of the Mac. The eye at the top right changes it too.',
+  },
   homeIn3d: {
     type: 'string',
     default: 'auto',
-    description: 'The singers on Home in 3D. You can turn it. It uses more power, and rests after a few seconds.',
+    description: 'The singers on Home in 3D. You can turn them, or go along the road. It uses more power, and rests after a few seconds.',
     enum: ['auto', '3d', 'still'],
     enumDescriptions: ['While the Mac has power from the wall', 'Always', 'Never: a drawing'],
   },

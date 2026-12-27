@@ -18,6 +18,7 @@ import {
   Quaternion,
   Scene,
   ShaderMaterial,
+  type Object3D,
   type ShaderMaterialParameters,
   Shape,
   ShapeGeometry,
@@ -250,7 +251,7 @@ class Workshop {
     geometry.dispose();
   }
 
-  into(scene: Scene, { solid, outline, edge }: Inks): void {
+  into(scene: Object3D, { solid, outline, edge }: Inks): void {
     scene.add(meshOf(solid, { position: [this.at, 3], normal: [this.normals, 3], aO: [this.feet, 3], aP: [this.how, 3] }));
     scene.add(meshOf(outline, { position: [this.at, 3], aF: [this.out, 3], aW: [this.wide, 1] }));
     const g = new BufferGeometry();
@@ -424,7 +425,7 @@ export function road(chats: OnStage[], colors: Colors, font: string, from?: Way)
   land.position.set(last / 2, -0.01, 2.6);
   scene.add(land);
 
-  const [shop, strokes] = [new Workshop(), new Strokes()];
+  const [shop, leaves, strokes] = [new Workshop(), new Workshop(), new Strokes()];
   const material = flat();
   const kit = () => new Kit(colors, material, 0.75);
   /** With the line around it. */
@@ -517,8 +518,11 @@ export function road(chats: OnStage[], colors: Colors, font: string, from?: Way)
     if (Math.abs(roadZ(x) - z) < 1.3 || stops.some((s) => Math.abs(s.x + 1 - x) < 3.2 && Math.abs(s.z - z) < 1.6)) continue;
     for (const lean of [-0.55, 0, 0.5]) strokes.add([[x, 0, z], [x + lean * 0.16, 0.16, z], [x + lean * 0.5, 0.36 - Math.abs(lean) * 0.16, z]], 1.5); // prettier-ignore
   }
-  for (let x = -5; x < last + 9; x += 9.5 + chance() * 4) [2.7, 3.2, 2.2].forEach((long, i) => leaf(shop, x + i * 0.5, 9.4 + chance() * 0.4, long + chance() * 0.4, 0.35 - i * 0.42));
+  for (let x = -5; x < last + 9; x += 9.5 + chance() * 4) [2.7, 3.2, 2.2].forEach((long, i) => leaf(leaves, x + i * 0.5, 9.4 + chance() * 0.4, long + chance() * 0.4, 0.35 - i * 0.42));
   shop.into(scene, all);
+  const front = new Group();
+  leaves.into(front, all);
+  scene.add(front);
   scene.add(strokes.mesh(all));
   const sun = new Mesh(new PlaneGeometry(6.4, 6.4), all.sun);
   sun.position.set(0, 6.5, -44);
@@ -561,6 +565,8 @@ export function road(chats: OnStage[], colors: Colors, font: string, from?: Way)
       const half = Math.tan((FIELD * Math.PI) / 360);
       away = Math.max(12.6 / (2 * half * (w / h)), 12.4 / (2 * half));
       pixel = (2 * half * away) / h;
+      // The large leaves are at the lower edge of whatever is seen.
+      front.position.y = 3.7 + Math.sin(DOWN) * away - (Math.cos(DOWN) * away - 11) * Math.tan(DOWN + (FIELD * Math.PI) / 360) - 2.2;
       uniforms.uRes.value.set(w, h);
       uniforms.uPx.value = (2 * half) / h;
       aim();

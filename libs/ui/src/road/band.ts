@@ -1,9 +1,10 @@
-import { lines, widthOf } from '../choirs/cast';
+import { lines } from '../choirs/cast';
 import { type OnStage, pressable, SAYS } from '../choirs/home';
 import { walkTo } from '../choirs/trip';
 import { draw } from '../svg';
 import { begin, group, jig, line, num, path, type Point, shade } from './pen';
 import { singerAt, walker } from './people';
+import { wideAt } from './words';
 
 const HEIGHT = 72;
 
@@ -58,9 +59,9 @@ export function roadBand(chats: OnStage[], front: number | undefined, open: (cha
     );
     if (roomy) {
       const size = 14.5;
-      const said = lines(chat.title, (l) => widthOf(l) * size <= Math.min(cell - 122, 210), 2);
+      const said = lines(chat.title, (l) => wideAt(l, size) <= Math.min(cell - 122, 210), 2);
       const does = said.length < 2 ? SAYS[chat.state] : '';
-      const w = Math.max(...said.map((l) => widthOf(l) * size), widthOf(does) * 13.5);
+      const w = Math.max(...said.map((l) => wideAt(l, size)), wideAt(does, 13.5));
       el.append(path(`M${num(x + 35)} 24h${num(w + 8)}v33h${num(-w - 8)}z`, 'ik-paper'));
       const text = (y: number, kind: string, px: number, t: string) => draw('text', { x: num(x + 38), y, class: kind, style: `font-size:${px}px` }, t);
       el.append(...said.map((l, k) => text(37 + k * 15, 'ik-t', size, l)), ...(does ? [text(52, 'ik-w', 13.5, does)] : []));

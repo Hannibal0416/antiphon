@@ -48,6 +48,8 @@ export function stage<V = View>(host: HTMLElement, make: (from?: V) => Play<V>, 
   let last = 0;
   const began = performance.now();
   let woke = began;
+  /** The scene before this one. It goes after the first picture of the new one, which uses the same programs on the graphics chip. */
+  let before: Scene | undefined;
   let pressed: { x: number; y: number } | undefined;
 
   const paint = (now: number) => {
@@ -58,6 +60,7 @@ export function stage<V = View>(host: HTMLElement, make: (from?: V) => Play<V>, 
     last = now;
     const more = play.update((now - began) / 1000, may);
     renderer.render(play.scene, play.camera);
+    freeBefore();
     if (may && more) frame = requestAnimationFrame(paint);
   };
   const draw = () => (frame ||= requestAnimationFrame(paint));
@@ -93,12 +96,18 @@ export function stage<V = View>(host: HTMLElement, make: (from?: V) => Play<V>, 
       }
     });
 
+  const freeBefore = () => {
+    if (before) free(before);
+    before = undefined;
+  };
+
   const end = () => {
     if (ended) return;
     ended = true;
     cancelAnimationFrame(frame);
     leave();
     document.removeEventListener('visibilitychange', seen);
+    freeBefore();
     free(play.scene);
     renderer.dispose();
     renderer.forceContextLoss();
@@ -147,8 +156,9 @@ export function stage<V = View>(host: HTMLElement, make: (from?: V) => Play<V>, 
     next(make: (from?: V) => Play<V>) {
       if (ended) return;
       const { scene, view } = play;
+      freeBefore();
+      before = scene;
       play = make(view);
-      free(scene);
       fit();
       draw();
       read();

@@ -4,7 +4,7 @@ import { num } from './cast';
 /** The way that the user goes now in the strip above the chat, or went last. `width` is that of the strip then. */
 const trip = { width: 0, from: 0, to: 0, began: 0, ms: 1 };
 
-/** How far the walk is after a part of its time, from 0 to 1. The same curve as cGo in band.css: cubic-bezier(0.35, 0, 0.35, 1). */
+/** How far the walk is after a part of its time, from 0 to 1. The same curve as cGo in choirs.css: cubic-bezier(0.35, 0, 0.35, 1). */
 export function walked(part: number): number {
   let [low, high] = [0, 1];
   for (let i = 0; i < 20; i++) {

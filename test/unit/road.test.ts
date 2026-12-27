@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import type { DeskChat } from '@antiphon/shared/desk/messages';
+import { widthOf } from '@antiphon/ui/choirs/cast';
 import type { OnStage } from '@antiphon/ui/choirs/home';
 import { colorsOf } from '@antiphon/ui/hub/looks/map3d/people';
 import { road, type Way } from '@antiphon/ui/hub/looks/map3d/road';
@@ -42,7 +43,6 @@ test('colors: every text can be read on its ground, and Home has the same ones w
   const home = read('libs/ui/src/road/road.css');
   const day = colors(home, '.road {');
   const night = colors(home, '.vscode-dark .road', day);
-  assert.deepEqual(colors(home, 'body:not([class*="vscode-"]) .road', day), night, 'the dark is the same in both programs');
   for (const [a, b] of [[light, day], [dark, night]]) assert.deepEqual([a.ink, a.paper], [b.ink, b.paper]); // prettier-ignore
   for (const all of [light, dark]) {
     for (const ground of ['paper', 'sheet', 'vscode-sideBar-background'])
@@ -146,6 +146,45 @@ test('Home: the road has room for every number of chats, and says what each of t
     assert.doesNotMatch(p.$('.road').innerHTML, /NaN|undefined/, `${n} chats`);
   }
   assert.deepEqual(p.errors, []);
+});
+
+test('Home: the walker stands beside a singer, never on a board, and no raised sign is on the words of another chat', async (t) => {
+  const { p, changed } = await openHome(t, [], 'walk');
+  // Nothing moves, so the walker is there at once.
+  p.document.documentElement.dataset.calm = '';
+  const numbersIn = (e: Element, name: string) =>
+    e
+      .getAttribute(name)!
+      .match(/-?[\d.]+/g)!
+      .map(Number);
+  for (let n = 3; n <= 12; n++)
+    for (let waits = 0; waits < n; waits++) {
+      // The titles are long, so that the boards are as wide as they can be.
+      const chats = Array.from({ length: n }, (_, id) => ({ id, title: `Compare the two libraries ${id} of many`, agent: 'claude', state: id === waits ? 'you' : 'live', singer: id }));
+      await changed('chats', { chats });
+      const singer = p.$('.road .c-singer.you');
+      singer.dispatchEvent(new p.window.Event('pointerenter'));
+      const [x, y, size] = numbersIn(p.$('.ik-walker'), 'transform');
+      const circle = singer.querySelector('.c-sign circle');
+      const [dx, dy, scale] = numbersIn(circle.closest('[transform*=scale]'), 'transform');
+      const [cx, cy, r] = ['cx', 'cy', 'r'].map((name) => Number(circle.getAttribute(name)) * scale);
+      const boards = p.all('.road .c-title');
+      assert.equal(boards.length, n);
+      for (const e of boards) {
+        const [left, foot] = numbersIn(e, 'transform');
+        const edge = numbersIn(e.querySelector('path')!, 'd');
+        const right = left + Math.max(...edge.filter((_, k) => k % 2 === 0));
+        const top = foot + Math.min(...edge.filter((_, k) => k % 2 === 1));
+        const what = `${n} chats, ${waits} waits, the board "${e.textContent}"`;
+        assert.ok(x + 24 * size <= left || x - 24 * size >= right || y <= top || y - 100 * size >= foot, `the walker is on it: ${what}`);
+        const [signLeft, signRight] = [dx + cx - r, dx + cx + r];
+        for (const words of e.querySelectorAll('text')) {
+          const line = foot + Number(words.getAttribute('y'));
+          const end = left + 15 + widthOf(words.textContent!) * Number.parseFloat((words as SVGElement).style.fontSize);
+          assert.ok(signRight <= left + 15 || signLeft >= end || dy + cy + r <= line - 10 || dy + cy - r >= line, `the sign is on it: ${what}`);
+        }
+      }
+    }
 });
 
 test('Home in 3D: the user goes along the road, the next scene goes on there, and nothing is left behind', async (t) => {

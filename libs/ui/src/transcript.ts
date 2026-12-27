@@ -74,6 +74,9 @@ export function userMessage(text: string, id: string): HTMLElement {
   return el;
 }
 
+/** The face of the singer that stands for this chat, drawn once. */
+let head: { who: string; svg: SVGElement } | undefined;
+
 export function assistantMessage(text: string): HTMLElement {
   const body = make('span', 'body md');
   body.innerHTML = render(text);
@@ -83,7 +86,8 @@ export function assistantMessage(text: string): HTMLElement {
   if (singer) {
     const face = make('span', 'road face');
     face.setAttribute('aria-hidden', 'true');
-    face.append(headOf(Number(singer)));
+    if (head?.who !== singer) head = { who: singer, svg: headOf(Number(singer)) };
+    face.append(head.svg.cloneNode(true));
     el.prepend(face);
   }
   return el;

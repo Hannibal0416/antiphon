@@ -6,10 +6,6 @@
   --c-pink: #ff7fa8; --c-pink2: #f0648f; --c-mint: #6fe0bd; --c-mint2: #45c9a3; --c-lilac: #b8a0f7; --c-lilac2: #9a7ee8; --c-coral: #ff7350; --c-coral2: #ef5e3a; --c-sky: #9bd4f2; --c-sky2: #6fb9e0; --c-rose: #ffb9c8; --c-deep: #17687c; --c-deep2: #2f8791;
 }
 .vscode-dark .road, .vscode-high-contrast:not(.vscode-high-contrast-light) .road { --inkc: 203, 194, 255; --paper: #161039; --written: #ffffff; --written2: #aea7d2; --c-line: #0e0927; --c-coat: #cbc2ff; --c-ink2: #8f7fe6; }
-/* The window of the desktop app doesn't have the classes of VS Code. */
-@media (prefers-color-scheme: dark) {
-  [data-style] body:not([class*="vscode-"]) .road { --inkc: 203, 194, 255; --paper: #161039; --written: #ffffff; --written2: #aea7d2; --c-line: #0e0927; --c-coat: #cbc2ff; --c-ink2: #8f7fe6; }
-}
 .road .ik-paper { fill: var(--paper); stroke: none; }
 .road .ik-back { fill: var(--paper); stroke: var(--paper); stroke-width: 7; stroke-linejoin: round; }
 .road .ik-ink0 { fill: var(--ink); stroke: none; }

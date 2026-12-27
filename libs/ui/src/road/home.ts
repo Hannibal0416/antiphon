@@ -1,10 +1,11 @@
-import { lines, widthOf } from '../choirs/cast';
+import { lines } from '../choirs/cast';
 import { type OnStage, pressable, SAYS } from '../choirs/home';
 import { nothingMoves } from '../motion';
 import { draw } from '../svg';
 import { house } from './houses';
 import { arc, begin, circle, curve, group, hatch, hill, jig, line, num, oval, path, placed, type Point, shade, strokes } from './pen';
 import { mouthOf, singerAt, walker } from './people';
+import { wideAt } from './words';
 
 /** The picture is so large, and the land goes on around it for a page that is wider. */
 const [WIDE, HIGH] = [580, 756];
@@ -32,9 +33,6 @@ function voice(points: Point[], from: number, to: number, notes: [part: number, 
     }),
   );
 }
-
-/** About how wide a text is on a board. The hand writes narrow letters, but not the Chinese ones. */
-const wideAt = (t: string, size: number) => widthOf(t) * size * (/[\u2e80-\uffee]/.test(t) ? 1.02 : 0.92);
 
 /** The title of a chat on a board at the road, and what the chat does. It is not wider than `room`. */
 function board(chat: OnStage, room: number, size: number, foot: number, most: number): { el: SVGElement; w: number; h: number } {
@@ -202,6 +200,8 @@ export function roadScene(chats: OnStage[], open: (chat: number) => void): SVGEl
     return { chat, i, k, right, size, x, y: wave(k, x) - wide(y) / 2 - 3 };
   });
   const at: number[] = [];
+  /** Where the walker stands between two of a stretch. The boards on the left end before it. */
+  const between = 318;
   const drawn = [...stops].reverse().map(({ chat, i, k, right, size, x, y }) => {
     /** Which way the singer looks: away from the house. */
     const dir = !two && right ? -1 : 1;
@@ -211,8 +211,10 @@ export function roadScene(chats: OnStage[], open: (chat: number) => void): SVGEl
     const person = two ? Math.min(0.78, size * (tight ? 0.96 : 1.12)) : size * 0.86;
     const px = x + dir * (home.w * big * 0.52 + 6);
     const py = y + 7 * size;
-    const edge = Math.abs(px - x) + person * { you: 72, live: 34, done: 84, '': 32 }[chat.state] + 4;
-    const room = Math.min(two ? 150 : 210, two ? (right ? WIDE - 34 : 296) - x - edge : right ? x - edge - 8 : WIDE - 8 - x - edge);
+    // The sign that somebody holds up right below would be in front of the words.
+    const isUnderSign = two && chat.state && chats[i - (i % 2 ? 3 : 1)]?.state === 'you';
+    const edge = Math.abs(px - x) + person * Math.max({ you: 72, live: 34, done: 84, '': 32 }[chat.state], isUnderSign ? 72 : 0) + 4;
+    const room = Math.min(two ? 150 : 210, two ? (right ? WIDE - 34 : between - 36) - x - edge : right ? x - edge - 8 : WIDE - 8 - x - edge);
     const sign = board(chat, Math.max(64, room), two ? 14 : 17, two ? 5 : 9, tight ? 1 : 2);
     const bx = two || !right ? x + edge : x - edge - sign.w;
     const by = wave(k, bx + sign.w / 2) - wide(rowY(k)) / 2 - 4;
@@ -232,7 +234,7 @@ export function roadScene(chats: OnStage[], open: (chat: number) => void): SVGEl
     }
     el.append(path(strokes(hatch(arc(px + 5 * person, py + 1.5, 32 * person, 4 * person), 8, 2)), 'ik-l1'), singerAt(px, py, person, chat.who, chat.state, dir));
     // Where the walker stands beside it
-    const sx = two ? bx + sign.w + 24 : right ? bx - 44 : bx + sign.w + 46;
+    const sx = two ? (right ? between : bx + sign.w + 28) : right ? bx - 44 : bx + sign.w + 46;
     const sy = wave(k, sx);
     const away = (p: Point) => Math.hypot(p[0] - sx, p[1] - sy);
     at[i] = middle.reduce((best, p, q) => (away(p) < away(middle[best]) ? q : best), 0);

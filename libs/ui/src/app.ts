@@ -60,6 +60,8 @@ function stayHere(): void {
 export function wear(style: Style): void {
   const { dataset } = document.documentElement;
   for (const [name, value] of Object.entries(attributesOf(style))) {
+    // Whoever watches an attribute hears of it also when it stays the same.
+    if (dataset[name] === value) continue;
     if (value === undefined) delete dataset[name];
     else dataset[name] = value;
   }
