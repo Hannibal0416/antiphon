@@ -3,14 +3,13 @@ import * as path from 'node:path';
 import * as vm from 'node:vm';
 import { JSDOM, VirtualConsole } from 'jsdom';
 import type { PanelCommand, PanelEvent } from '@antiphon/shared/panel/messages';
-import { VoicePanel } from '../../src/panel/panel';
-
-const root = process.cwd();
+import { VoicePanel } from '../../apps/vscode/src/panel/panel';
+import { BUILT } from './built';
 
 /** The real page of the panel, with its built scripts, in a simulated browser. */
 export function openPanel() {
   const html: string = (new VoicePanel('' as never, () => {}) as any).html({ asWebviewUri: (u: string) => u, cspSource: 'x' });
-  const scripts = [...html.matchAll(/<script nonce="[^"]*" src="([^"]+)">/g)].map((m) => path.join(root, m[1]));
+  const scripts = [...html.matchAll(/<script nonce="[^"]*" src="([^"]+)">/g)].map((m) => path.join(BUILT, m[1]));
   const errors: string[] = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', (e: Error) => errors.push(e.message));

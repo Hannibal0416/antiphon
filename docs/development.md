@@ -15,6 +15,8 @@ npm run build
 
 To install it permanently: `npm run package`, or `ANTIPHON_OWN=1 npm run package` for one that also takes your Claude plan and is only for you, then **Extensions → … → Install from VSIX** and pick the file. A version started with F5 takes a plan too.
 
+The build puts the whole extension, as it is in the package, into `dist/vscode/`: `apps/vscode/esbuild.mjs` says what is in it. F5, the tests and `npm run package` all take it from there.
+
 Anthropic's Agent SDK is only in `node_modules`, for F5 and the tests. The package doesn't contain it; `libs/core/src/agents/claude/sdk.ts` gets it from npm. After an update of the SDK, change the version and check sum there; a test compares them with `package-lock.json`.
 
 ## If you used it as Claude Voice
@@ -26,11 +28,21 @@ These can't be taken over: the Slack token (connect once more under **Connectors
 ## Project layout
 
 ```
+apps/vscode/         the extension: its package.json, with its version, and what is about VS Code
+  esbuild.mjs        puts the package together in dist/vscode/
+  media/             icons
+  src/               in folders named like those in libs/core/src/
+    extension.ts     entry point: commands, status bar, buttons in the panel
+    vscodeHost.ts    the settings, secrets and folder of VS Code, for host.ts below
+    commands/        pickers and dialogs: conversations, models, voices, files, setup
+    editor/          open file and selection, diffs, rewind
+    panel/           the VS Code side of the panel
+    hub/             the VS Code side of the page with agents, skills, hooks, workflows and the board
 libs/shared/src/     what the extension shares with its pages, and later with other apps: types, messages
                      and small rules, in folders named like those in libs/core/src/. It uses nothing else, not even Node
 libs/ui/src/         the panel's page: transcript, tool output, menus, input bar, agent map
 libs/ui/src/hub/     the page with agents, skills, hooks, workflows and the board: its tabs
-libs/ui/styles/      the styles of both pages, which the build copies to dist/styles/
+libs/ui/styles/      the styles of both pages, which the build copies into the package
 libs/core/src/       the engine: everything that needs Node but no VS Code
   host.ts            what the code needs of the app it runs in: settings, secrets, the open folder
   conversation.ts    the listen → transcribe → Claude → speak loop
@@ -55,22 +67,17 @@ libs/core/src/       the engine: everything that needs Node but no VS Code
   live/, remote/     what the windows on a Mac share, and the chat from a phone
   schedules/         the optional scheduler
   panel/, hub/       the HTML around the two pages
-src/                 what is about VS Code, in folders named like those in libs/core/src/
-  extension.ts       entry point: commands, status bar, buttons in the panel
-  vscodeHost.ts      the settings, secrets and folder of VS Code, for host.ts above
-  commands/          pickers and dialogs: conversations, models, voices, files, setup
-  editor/            open file and selection, diffs, rewind
-  panel/             the VS Code side of the panel
-  hub/               the VS Code side of the page with agents, skills, hooks, workflows and the board
+helpers/             small programs that the agents start, for every app
 native/              Swift helper that speaks and listens at the same time
 docs/                the guide, the workflow format and this page
-media/               icons
-ready-made/          the workflows and assistants that come with the extension
+ready-made/          the workflows and assistants that come with Antiphon
 scripts/gifs/        makes the moving pictures of the README
 test/                see below
 ```
 
-The libs are npm workspaces. Import one of their files by its name, such as `@antiphon/shared/runs/api`. They have no build of their own, because esbuild takes their TypeScript. `test/unit/imports.test.ts` and the linter check what each part may use.
+`README.md`, `CHANGELOG.md`, `LICENSE`, `docs/` and `ready-made/` have to stay at the top. The page of a published version on the Marketplace takes its pictures and links from there on `main`, so moving them would break it until the next version.
+
+The extension and the libs are npm workspaces. Import one of the libs' files by its name, such as `@antiphon/shared/runs/api`. They have no build of their own, because esbuild takes their TypeScript. `test/unit/imports.test.ts` and the linter check what each part may use.
 
 ## Nx
 
@@ -80,7 +87,7 @@ npx nx graph                             # what depends on what, in the browser
 npx nx reset                             # forgets all results
 ```
 
-Nx is a thin layer on top: it remembers the results of the type check, the linter and `npm test` in `.nx/cache/`, and uses them again as long as the files, the installed packages and the version of Node are the same. When it skips the tests, it doesn't build either, so run `npm run build` when you need a new `dist/`. All npm scripts work without Nx. It sends no usage data (`analytics` in `nx.json`) and uses no Nx Cloud, and leaves no process running in the background.
+Nx is a thin layer on top: it remembers the results of the type check, the linter and `npm test` in `.nx/cache/`, and uses them again as long as the files, the installed packages and the version of Node are the same. When it skips the tests, it doesn't build either, so run `npm run build` when you need a new `dist/vscode/`. All npm scripts work without Nx. It sends no usage data (`analytics` in `nx.json`) and uses no Nx Cloud, and leaves no process running in the background.
 
 Nx can't use TypeScript 7 yet. So `package.json` has two, [the way Nx describes](https://nx.dev/docs/technologies/typescript/guides/typescript-7): `typescript` is version 6, only for Nx, and `@typescript/native` is version 7, which `tsc` is. Once Nx takes version 7, `typescript` can be that again and `@typescript/native` can go.
 

@@ -1,0 +1,4 @@
+# esbuild.mjs puts into dist/vscode/ only what the extension needs, except for these.
+**/*.map
+# The PNG is made from it
+media/logo.svg

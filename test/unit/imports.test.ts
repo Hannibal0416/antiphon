@@ -5,8 +5,8 @@ import * as path from 'node:path';
 import { test } from 'node:test';
 
 // Another app than VS Code should be able to use most of this code. So this reads what every file imports, also
-// types, because a type from the wrong place ties two parts together just as much. LIBS says what each lib may use. src may
-// use all of them but the pages, and vscode only in the files of USES_VSCODE.
+// types, because a type from the wrong place ties two parts together just as much. LIBS says what each lib may use. The
+// extension in apps/vscode may use all of them but the pages, and vscode only in the files of USES_VSCODE.
 
 interface Lib {
   /** Other libs. */
@@ -67,13 +67,13 @@ const USES_VSCODE = [
   'vscodeHost.ts',
   'workflows/chooseMain.ts',
   'workflows/handlers.ts',
-].map((f) => `src/${f}`);
+].map((f) => `apps/vscode/src/${f}`);
 
 const read = (file: string) => fs.readFileSync(path.resolve(file), 'utf8');
 /** What is really there. macOS leaves a .DS_Store in libs/, and after a change of branches the folder of a lib can stay without its files. */
 const libs = fs.readdirSync(path.resolve('libs')).filter((lib) => fs.existsSync(path.resolve('libs', lib, 'package.json')));
 const srcOf = (lib: string) => `libs/${lib}/src/`;
-const [SRC, UI] = ['src/', srcOf('ui')];
+const [SRC, UI] = ['apps/vscode/src/', srcOf('ui')];
 const files = new Set(
   [SRC, ...libs.map(srcOf)].flatMap((part) =>
     fs
@@ -139,7 +139,7 @@ test('the imports are found, however they are written', () => {
   ].join('\n');
   assert.deepEqual(importsIn(text), ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen']);
   for (const [file, all] of imports) for (const to of all) assert.ok(!to.endsWith('(not TypeScript)') || to.includes('.css '), `${file} → ${to}`);
-  const extension = imports.get('src/extension.ts')!;
+  const extension = imports.get(`${SRC}extension.ts`)!;
   for (const to of ['libs/core/src/host.ts', 'libs/shared/src/types.ts', 'vscode']) assert.ok(extension.includes(to), to);
 });
 
@@ -153,7 +153,7 @@ test('only the files that are about VS Code use it, also through another file', 
   for (const file of USES_VSCODE) assert.ok(imports.get(file)?.includes('vscode'), `${file} doesn't use VS Code any more, so take it out of the list in this test`);
 });
 
-test('src has only what is about VS Code', () => {
+test('the extension has only what is about VS Code', () => {
   // Another app can't use what is there.
   const other = inPart(SRC).filter((f) => !USES_VSCODE.includes(f));
   assert.deepEqual(other, [], 'without vscode, it belongs in libs/core');
@@ -254,7 +254,19 @@ test('every lib is where esbuild, Nx and the type check look for it', () => {
   }
 });
 
+test('the extension is where Nx and the type check look for it', () => {
+  const { devDependencies, scripts } = JSON.parse(read('package.json'));
+  const own = JSON.parse(read('apps/vscode/package.json'));
+  assert.ok(scripts.typecheck.split(' && ').includes('tsc --noEmit -p apps/vscode'), 'the type check of the root reads only the files that a test uses');
+  assert.equal(own.scripts?.typecheck, 'tsc --noEmit');
+  // Under devDependencies, because all of them are built in. VS Code would look for the others.
+  assert.equal(own.dependencies, undefined);
+  assert.deepEqual(own.devDependencies, Object.fromEntries([...libs.map((lib) => `@antiphon/${lib}`), '@types/vscode'].map((name) => [name, devDependencies[name]])));
+  // The tests are in the root. Without this, Nx would take their old results after a change in the extension.
+  if (fs.existsSync(path.resolve('project.json'))) assert.deepEqual(JSON.parse(read('project.json')).implicitDependencies, [own.name]);
+});
+
 test('only the host knows where the files are that ship with Antiphon', () => {
   const knows = [...files].filter((f) => /\b(?:__dirname|__filename)\b|\bimport\.meta\b/.test(read(f)));
-  assert.deepEqual(knows, ['src/vscodeHost.ts'], 'use shipped() from libs/core/src/host.ts');
+  assert.deepEqual(knows, [`${SRC}vscodeHost.ts`], 'use shipped() from libs/core/src/host.ts');
 });

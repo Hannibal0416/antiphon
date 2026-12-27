@@ -7,7 +7,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { CloseNotifier, closeNotices, postCloseNotices, READY_MS, runningHere, runningStatus, shutDown } from '@antiphon/core/runs/closing';
 import { RemotePlace } from '@antiphon/core/remote/place';
-import { chooseMainChat, offerMainChat } from '../../src/workflows/chooseMain';
+import { chooseMainChat, offerMainChat } from '../../apps/vscode/src/workflows/chooseMain';
 import type { Messenger, MessengerId } from '@antiphon/shared/messengers/api';
 import type { AskPlace } from '@antiphon/shared/workflows/api';
 import { ASK_PLACES, ASK_PROJECT, placeFor } from '@antiphon/core/workflows/askPlaces';

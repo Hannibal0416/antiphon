@@ -4,9 +4,10 @@ import Module from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
+import { BUILT } from '../helpers/built';
 import { standInVSCode } from '../helpers/standInVSCode';
 
-// Starts dist/extension.js, so build first. The other tests are given a host by test/stubs/host.ts, so only this one
+// Starts the built extension, so build first. The other tests are given a host by test/stubs/host.ts, so only this one
 // and the window test notice if activate() doesn't set it before it is needed.
 
 test('the built extension starts and stops, and has every command of package.json', async (t) => {
@@ -18,7 +19,7 @@ test('the built extension starts and stops, and has every command of package.jso
   for (const name of ['CLAUDE_CONFIG_DIR', 'COPILOT_HOME', 'CODEX_HOME', 'GROK_HOME']) process.env[name] = path.join(dir, name);
   // What it does every minute, or soon after the start, would go on after the test.
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
-  const manifest = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(BUILT, 'package.json'), 'utf8'));
   const none = Object.fromEntries(['claude', 'copilot', 'codex', 'antigravity', 'grok'].map((id) => [`antiphon.${id}Path`, `/none/${id}`]));
   const { vscode, commands, file } = standInVSCode(manifest, none, project);
   const load = (Module as any)._load;
@@ -41,10 +42,10 @@ test('the built extension starts and stops, and has every command of package.jso
     workspaceState: memory(),
     secrets: { get: async (key: string) => void asked.push(key), store: async () => {}, delete: async () => {} },
     extension: { id: 'x.antiphon', packageJSON: manifest },
-    extensionUri: file(process.cwd()),
+    extensionUri: file(BUILT),
     globalStorageUri: file(path.join(dir, 'storage')),
   };
-  const built = path.resolve('dist/extension.js');
+  const built = path.join(BUILT, 'dist/extension.js');
   const extension = Module.createRequire(built)(built);
   const { chats } = await extension.activate(context);
   assert.equal(chats.all.length, 1, 'the chat in the side bar');

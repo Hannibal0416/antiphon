@@ -1,8 +1,8 @@
-import { ChangedFiles } from '../../src/editor/changedFiles';
+import { ChangedFiles } from '../../apps/vscode/src/editor/changedFiles';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import type { DiffReview } from '../../src/editor/diffReview';
+import type { DiffReview } from '../../apps/vscode/src/editor/diffReview';
 import { antiphon, sleep, workspace, type Check } from '.';
 
 const allTabs = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs);

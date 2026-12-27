@@ -4,6 +4,7 @@ import * as vm from 'node:vm';
 import { JSDOM, VirtualConsole } from 'jsdom';
 import { hubHtml } from '@antiphon/core/hub/html';
 import type { Api, Handlers, HubEvent, HubRequest, TabId } from '@antiphon/shared/hub/messages';
+import { BUILT } from './built';
 
 /** What few tests are about. */
 const USUAL: Partial<Handlers<Api>> = { 'remote.read': () => ({ screenshots: false }) };
@@ -47,7 +48,7 @@ export async function openHub(tab: TabId, handlers: Partial<Handlers<Api>>) {
     this.open = false;
     this.dispatchEvent(new window.Event('close'));
   };
-  vm.runInContext(fs.readFileSync(path.join(process.cwd(), 'dist/hub.js'), 'utf8'), dom.getInternalVMContext());
+  vm.runInContext(fs.readFileSync(path.join(BUILT, 'dist/hub.js'), 'utf8'), dom.getInternalVMContext());
   await settle(10);
   const $ = (selector: string): any => document.querySelector(selector);
   return {

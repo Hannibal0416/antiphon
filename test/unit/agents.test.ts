@@ -10,7 +10,7 @@ import * as vscode from 'vscode';
 import { installPlugin } from '../helpers/plugin';
 import type { AgentInfo, AgentSettings } from '@antiphon/shared/library/api';
 import { copyPlaces, listCopies } from '@antiphon/core/library/copies';
-import { agentsHandlers } from '../../src/library/handlers';
+import { agentsHandlers } from '../../apps/vscode/src/library/handlers';
 import { editableAgent, listAgents, readAgentFile, saveAgent, type Places } from '@antiphon/core/library/store';
 
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'antiphon-agents-')));

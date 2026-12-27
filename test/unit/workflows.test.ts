@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
 import type { HubContext } from '@antiphon/core/hub/context';
 import type { Workflow } from '@antiphon/shared/workflows/api';
 import * as edit from '@antiphon/shared/workflows/edit';
-import { workflowsHandlers } from '../../src/workflows/handlers';
+import { workflowsHandlers } from '../../apps/vscode/src/workflows/handlers';
 import { commandText, leadBrief, listWorkflows, ownWorkflow, saveWorkflow } from '@antiphon/core/workflows/store';
 import { readTeam, setTeamValue, teamFile } from '@antiphon/core/workflows/team';
 import { firstAnswers, KINDS, suggestName, wizardWorkflow, type KindId } from '@antiphon/shared/workflows/wizard';
