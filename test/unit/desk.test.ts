@@ -198,6 +198,29 @@ test('desk: what is heard and seen shows in every layout, and the menu bar stops
   assert.deepEqual(d.said(), [{ type: 'status', project: 'blog', name: 'voice' }]);
 });
 
+test('desk: a new version has a sign in every layout, which starts the app again', () => {
+  const d = openDesk();
+  const spoken = () =>
+    d
+      .all('.onlyHeard')
+      .map((e: any) => e.textContent)
+      .filter(Boolean);
+  for (const projects of [[], [projectOf('shop', { chats: [chat('c1')] })]])
+    for (const layout of ['side', 'tabs', 'wall', 'read'] as const) {
+      d.state({ layout, projects });
+      assert.equal(d.$('.top .pill.update'), null, layout);
+      assert.deepEqual(spoken(), []);
+      d.state({ layout, projects, update: '0.2.0' });
+      d.said();
+      const sign = d.$('.top .pill.update');
+      assert.equal(sign.textContent, 'Restart to update', layout);
+      assert.match(sign.getAttribute('aria-label'), /^Restart to update .*0\.2\.0/);
+      assert.deepEqual(spoken(), ['Antiphon 0.2.0 is ready. Restart to update.']);
+      sign.click();
+      assert.deepEqual(d.said(), [{ type: 'update' }], layout);
+    }
+});
+
 function asking() {
   const d = openDesk();
   d.state({ projects: [projectOf('p')] });

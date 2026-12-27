@@ -1,6 +1,7 @@
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { errMessage } from '@antiphon/core/util';
+import type { Tone } from '@antiphon/shared/desk/messages';
 import { isObject } from './files';
 
 const REPOSITORY = 'Hannibal0416/antiphon';
@@ -16,7 +17,7 @@ export interface Release {
 }
 
 const partsOf = (version: string) => version.split('.').map(Number);
-const isNewer = (a: string, b: string) => {
+export const isNewer = (a: string, b: string) => {
   const [x, y] = [partsOf(a), partsOf(b)];
   const i = x.findIndex((n, at) => n !== y[at]);
   return i >= 0 && x[i] > y[i];
@@ -52,27 +53,32 @@ export interface UpdatesHost {
   cannot(): string | undefined;
   /** The user lets it look by itself. */
   isOn(): boolean;
-  say(tone: 'info' | 'error', text: string): void;
+  say(tone: Tone, text: string): void;
   /** It is there, and is used at the next start. */
   ready(version: string): void;
   log(text: string): void;
-  fetch?: typeof fetch;
+  /** Electron's, which knows the proxy of the Mac. */
+  fetch(url: string, o: { headers: Record<string, string>; signal: AbortSignal }): Promise<Response>;
 }
 
 /** Looks for a newer Antiphon at GitHub now and then, loads it, and leaves it to the user when to start it. */
 export class Updates {
-  private loading: string | undefined;
+  /** What the Mac loads now, or has loaded. */
+  private version: string | undefined;
   private isReady = false;
+  /** The user waits to hear what comes of it. */
   private isAsked = false;
+  private looking: Promise<void> | undefined;
   private feed: http.Server | undefined;
 
   constructor(private readonly host: UpdatesHost) {
     host.updater.on('error', (err) => this.failed(err.message));
     host.updater.on('update-downloaded', () => {
       this.feed?.close();
-      if (!this.loading) return;
+      if (!this.version) return;
       this.isReady = true;
-      host.ready(this.loading);
+      this.isAsked = false;
+      host.ready(this.version);
     });
   }
 
@@ -86,24 +92,26 @@ export class Updates {
   /** `isAsked`: from the menu, so the user hears what comes of it, also if nothing does. */
   async look(isAsked: boolean): Promise<void> {
     const { host } = this;
-    const say: UpdatesHost['say'] = (tone, text) => (isAsked ? host.say(tone, text) : host.log(`Update: ${text}\n`));
     const why = host.cannot();
     if (why) return isAsked ? host.say('info', why) : undefined;
-    if (this.isReady) return say('info', `Antiphon ${this.loading} is ready. It is used once you restart Antiphon.`);
+    if (this.isReady) return isAsked ? host.say('info', `Antiphon ${this.version} is ready. It is used once you restart Antiphon.`) : undefined;
     this.isAsked ||= isAsked;
-    if (this.loading) return say('info', `Antiphon ${this.loading} is on its way.`);
+    if (this.version) return this.say(`Antiphon ${this.version} is on its way.`);
+    // One that began by itself is as good as a new one.
+    return (this.looking ??= this.find().finally(() => (this.looking = undefined)));
+  }
+
+  private async find(): Promise<void> {
+    const { host } = this;
     try {
-      const res = await (host.fetch ?? fetch)(RELEASES, { headers: { accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(20_000) });
-      if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
-      const next = newest(await res.json(), host.version);
+      const next = newest(await this.releases(), host.version);
       if (!next) {
+        this.say(`Antiphon ${host.version} is the newest one.`);
         this.isAsked = false;
-        return say('info', `Antiphon ${host.version} is the newest one.`);
+        return;
       }
-      // Asked for twice at the same time.
-      if (this.loading) return;
-      this.loading = next.version;
-      say('info', `Antiphon ${next.version} is on its way.`);
+      this.version = next.version;
+      this.say(`Antiphon ${next.version} is on its way.`);
       host.updater.setFeedURL({ url: await this.answers(next) });
       host.updater.checkForUpdates();
     } catch (err) {
@@ -111,10 +119,24 @@ export class Updates {
     }
   }
 
+  private async releases(): Promise<unknown> {
+    const ask = this.host.fetch(RELEASES, { headers: { accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(20_000) });
+    const res = await ask.catch((err) => {
+      throw new Error(`GitHub can’t be reached (${errMessage(err)})`);
+    });
+    if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+    return res.json();
+  }
+
+  private say(text: string): void {
+    if (this.isAsked) this.host.say('info', text);
+    else this.host.log(`Update: ${text}\n`);
+  }
+
   private failed(why: string): void {
     this.host.log(`Update: ${why}\n`);
     this.feed?.close();
-    this.loading = undefined;
+    this.version = undefined;
     this.isReady = false;
     if (this.isAsked) this.host.say('error', `Antiphon could not be updated: ${why}`);
     this.isAsked = false;

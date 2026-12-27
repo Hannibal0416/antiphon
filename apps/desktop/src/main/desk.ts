@@ -1,7 +1,7 @@
 import * as path from 'node:path';
 import { makeProject, projectsFolder } from '@antiphon/core/projects';
 import { errMessage, tilde } from '@antiphon/core/util';
-import type { DeskCommand, DeskEvent, DeskProject, EngineCalls, EngineCommand, EngineEvent, EngineStart, ForDesk, ForEngine, Front, Layout, MenuCommand } from '@antiphon/shared/desk/messages';
+import type { DeskCommand, DeskEvent, DeskProject, EngineCalls, EngineCommand, EngineEvent, EngineStart, ForDesk, ForEngine, Front, Layout, MenuCommand, Tone } from '@antiphon/shared/desk/messages';
 import type { KeptChat } from '@antiphon/shared/panel/messages';
 import { isObject, texts, type JsonFile } from './files';
 import { brings, isEmpty, namesOf, realFolder, recentOf } from './projects';
@@ -124,6 +124,7 @@ export class Desk {
   /** Whether there is a window that hears what is said. */
   private listens = false;
   private update: string | undefined;
+  private readonly unsaid: DeskEvent[] = [];
   /** Chosen in the menu bar while there was none. */
   private chosen: MenuCommand | undefined;
 
@@ -147,7 +148,7 @@ export class Desk {
     try {
       await this.act(command);
     } catch (err) {
-      this.host.send({ type: 'said', tone: 'error', text: sentence(errMessage(err)) });
+      this.say('error', sentence(errMessage(err)));
     }
   }
 
@@ -168,6 +169,7 @@ export class Desk {
       case 'ready':
         this.listens = true;
         this.sendState();
+        for (const said of this.unsaid.splice(0)) this.host.send(said);
         for (const p of this.projects) for (const event of p.asks.values()) this.host.send({ project: p.id, ...event });
         return;
       case 'update':
@@ -223,6 +225,13 @@ export class Desk {
     if (JSON.stringify(nearby) === JSON.stringify(this.nearby)) return;
     this.nearby = nearby;
     this.changed();
+  }
+
+  /** Without a window, it is said once there is one. */
+  say(tone: Tone, text: string): void {
+    const said = { type: 'said', tone, text } as const;
+    if (this.listens) this.host.send(said);
+    else this.unsaid.push(said);
   }
 
   updated(version: string): void {

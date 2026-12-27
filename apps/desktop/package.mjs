@@ -35,11 +35,17 @@ const [out] = await packager({
   ignore: [/\.map$/],
   usageDescription: { Microphone: 'You talk to your agents. What you say is turned into text on this Mac.' },
   extendInfo: {
+    // Whatever a release says about itself, the updater never puts an older app in place.
+    ElectronSquirrelPreventDowngrades: true,
     // A folder that is dropped on the Dock opens as a project.
     CFBundleDocumentTypes: [{ CFBundleTypeName: 'Folder', CFBundleTypeRole: 'Viewer', LSHandlerRank: 'Alternate', LSItemContentTypes: ['public.folder'] }],
   },
 });
 const app = path.join(out, 'Antiphon.app');
+// What Electron and Chromium are made of. The packager leaves them next to the app, where nobody would get them.
+fs.mkdirSync(path.join(app, 'Contents/Resources/licenses'));
+fs.copyFileSync(path.join(out, 'LICENSE'), path.join(app, 'Contents/Resources/licenses/electron.txt'));
+fs.copyFileSync(path.join(out, 'LICENSES.chromium.html'), path.join(app, 'Contents/Resources/licenses/chromium.html'));
 console.log(app);
 
 if (process.platform === 'darwin') {

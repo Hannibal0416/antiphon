@@ -116,7 +116,7 @@ test('desktop: a folder needs a yes before anything in it runs, an empty or a ne
   const shop = a.project('shop');
   fs.mkdirSync(path.join(shop, '.claude/commands'), { recursive: true });
   fs.writeFileSync(path.join(shop, '.claude/commands/x.md'), 'x');
-  await a.send({ type: 'openProject', folder: shop });
+  await a.send({ type: 'ready' }, { type: 'openProject', folder: shop });
   assert.equal(a.programs.length, 0);
   assert.deepEqual([a.state.trust?.name, a.state.trust?.brings], ['shop', ['1 command']]);
   await a.send({ type: 'trust', folder: shop, yes: false });
@@ -532,6 +532,20 @@ test('desktop: a picture of the window is only for a project that is in it alone
   assert.equal(await isInFront(other), true);
   a.desk.windowClosed();
   assert.equal(await isInFront(other), false);
+});
+
+test('desktop: what is said without a window is said in the next one, once', async (t) => {
+  const { a } = await two(t);
+  const said = () => a.sent.flatMap((e) => (e.type === 'said' ? [e.text] : []));
+  a.desk.say('info', 'Nothing is new.');
+  await a.send({ type: 'ready' });
+  assert.deepEqual(said(), ['Nothing is new.']);
+  a.desk.say('info', 'Still nothing.');
+  a.desk.windowClosed();
+  a.desk.say('error', 'It failed.');
+  assert.deepEqual(said(), ['Nothing is new.', 'Still nothing.']);
+  await a.send({ type: 'ready' });
+  assert.deepEqual(said(), ['Nothing is new.', 'Still nothing.', 'It failed.']);
 });
 
 test('desktop: a new version waits for the user, and only then the app starts again', async (t) => {

@@ -246,8 +246,10 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
 
   await step('it closes by itself, and what was open is back', async () => {
     assert.equal(await app.quit(), 0);
-    app = await openDesktop(home);
+    // As after an update that didn't work.
+    app = await openDesktop(home, ['--not-updated']);
     await app.until('both chats', `all('.chat').length === 2`);
+    assert.match(await app.run<string>(`return $('.toast').textContent`), /could not be put in place/);
     assert.equal(await app.run(`return $('.top .title').textContent`), 'Plant a tree');
     assert.equal(await app.run(`return $('dialog')`), null, 'a folder is asked about once');
   });

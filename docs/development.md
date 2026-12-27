@@ -48,8 +48,8 @@ npm run package:desktop   # makes dist/Antiphon-darwin-arm64/Antiphon.app and a 
 You can try that app on your own Mac. Another Mac refuses it until it is signed with a certificate from Apple, and only a signed app updates itself. `.github/workflows/desktop.yml` does the signing. It needs these once:
 
 1. Join the [Apple Developer Program](https://developer.apple.com/programs/), which costs 99 USD a year.
-2. Make a certificate of the kind **Developer ID Application**. Keychain Access exports it as a `.p12` file with a password.
-3. In App Store Connect, under **Users and Access > Integrations**, make a team key with the role **Developer**. It gives a `.p8` file, a key ID and an issuer ID.
+2. Make a certificate of the kind **Developer ID Application**: in Xcode under **Settings > Accounts > Manage Certificates**, or with the Certificate Assistant of Keychain Access. Only the Account Holder can make this kind. Then export it in Keychain Access from **My Certificates**, so that its private key is in it too, as a `.p12` file with a password.
+3. In App Store Connect, under **Users and Access > Integrations**, make a team key with the role **Developer**. The first time, access has to be requested there. It gives a `.p8` file, which you can download only once, a key ID and an issuer ID.
 4. On GitHub, under **Settings > Environments**, make the environment `desktop`. Add yourself as a required reviewer, and allow only the tags `desktop-v*`. Give it these secrets:
 
 | Secret | What it is |
@@ -64,8 +64,10 @@ Then, for each version:
 
 1. Change the version in `apps/desktop/package.json`, and run `npm install`, which writes it into `package-lock.json`. Merge that.
 2. Push a tag with the same version, such as `desktop-v0.1.0`. The workflow tests and packages the app.
-3. Approve the job **release** on GitHub. It signs the app, has Apple check it, and makes a draft of the release.
-4. Download the app from the draft and try it. Then publish the draft on GitHub.
+3. Approve the job **release** on GitHub. It signs the app, has Apple check it, and makes a draft of the release. Apple refuses the check while an agreement waits for you in your developer account.
+4. Download the app from the draft and try it. Then publish the draft on GitHub, without **Set as the latest release**, so that the extension's stays the latest one.
+
+A draft can't show that updating works. So before you tell anyone about the app, publish two versions one after the other, and see the first one update itself to the second.
 
 From then on, the app of others finds it. It asks GitHub 30 seconds after its start and every six hours (`apps/desktop/src/main/updates.ts`), loads the new version, and shows **Restart to update** at the top of the window. Quitting is enough too. **Check for Updates…** in the menu *Antiphon* does it at once, and the setting `updates` turns off that it looks by itself. The Mac's own updater puts the new app in place, and takes only one with the same certificate. So keep that certificate: with another one, everybody has to download the app again by hand.
 

@@ -7,9 +7,10 @@ name: Desktop app
 on:
   push:
     tags: ['desktop-v*']
-  # Only to see that the app can be packaged and works. It signs and releases nothing.
+  # Only to see that the app can be packaged and works. It signs and releases nothing. checks.yml tries every other change
+  # in the app as it is built for development, because Macs are scarce.
   pull_request:
-    paths: ['.github/workflows/desktop.yml', 'apps/desktop/**', 'scripts/appBuild.mjs', 'package.json']
+    paths: ['.github/workflows/desktop.yml', 'apps/desktop/**', 'scripts/appBuild.mjs', 'package.json', 'helpers/**', 'native/**', 'ready-made/**', 'test/desktop/**', 'test/helpers/desktop.ts']
 
 permissions:
   contents: read
@@ -45,6 +46,8 @@ jobs:
           test -x Resources/app/dist/voice-io
           test ! -e Resources/app/node_modules
           plutil -p Info.plist | grep NSMicrophoneUsageDescription
+          plutil -p Info.plist | grep -E 'ElectronSquirrelPreventDowngrades.*(1|true)'
+          test -s Resources/licenses/chromium.html
           codesign --verify --deep --strict ../../Antiphon.app
       - name: The packaged app works
         run: node test/run.mjs desktop
@@ -55,6 +58,7 @@ jobs:
         with:
           name: app
           path: dist/Antiphon-*-mac-arm64.zip
+          retention-days: 7
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         if: ${{ failure() }}
