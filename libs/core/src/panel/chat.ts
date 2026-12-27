@@ -526,7 +526,8 @@ export class Chat implements Watched {
     const { c } = this;
     const watchers = [...this.watchers];
     for (const w of watchers) w.closing();
-    this.c = undefined;
+    // A closed chat keeps the one it had: whoever still asks for it must not begin another one.
+    if (!this.isClosed) this.c = undefined;
     c?.dispose();
     void (c?.stopped ?? Promise.resolve()).finally(() => watchers.forEach((w) => w.end()));
   }

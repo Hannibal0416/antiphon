@@ -89,3 +89,13 @@ test('waiting: a server that the agent left running doesn’t keep its conversat
   assert.equal(chat.session, w.session);
   assert.ok(Date.now() - began < 3000);
 });
+
+test('waiting: whoever still has a chat that was closed can’t start an agent with it', async (t) => {
+  const w = await slowTwo(t, {});
+  w.page.close();
+  w.chat.conversation.setupChanged();
+  await assert.rejects(w.chat.conversation.loadMeta(), /the chat was closed/);
+  await until(() => !w.running().length, 'its agent has stopped');
+  await new Promise((r) => setTimeout(r, 200));
+  assert.deepEqual(w.running(), []);
+});
