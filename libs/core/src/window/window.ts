@@ -816,7 +816,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   async function askPermission(message: string, detail: string, always?: string) {
     const choice = await host().tell(
       'warning',
-      [message, detail, always && `“Don't Ask Again” will also ${always}.`].filter(Boolean).join('\n'),
+      { text: [message, detail, always && `“Don't Ask Again” will also ${always}.`].filter(Boolean).join('\n'), waits: true },
       'Allow',
       ...(always ? ["Don't Ask Again"] : []),
       'Deny',

@@ -7,7 +7,7 @@ import { deskHtml } from '../../apps/desktop/src/main/page';
 
 const DIST = path.resolve('dist/desktop/dist');
 
-export const projectOf = (id: string, more: Partial<DeskProject> = {}): DeskProject => ({ id, name: id, path: `~/work/${id}`, state: 'open', chats: [], status: [], work: [], ...more });
+export const projectOf = (id: string, more: Partial<DeskProject> = {}): DeskProject => ({ id, name: id, path: `~/work/${id}`, state: 'open', chats: [], status: [], work: [], asks: 0, ...more });
 
 /** The page of the window of the desktop app, with its built script, in a simulated browser. The pages in its frames stay empty. */
 export function openDesk() {

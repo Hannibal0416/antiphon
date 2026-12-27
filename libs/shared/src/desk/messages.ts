@@ -43,6 +43,8 @@ export interface DeskProject {
   chats: DeskChat[];
   status: DeskStatus[];
   work: DeskWork[];
+  /** How many questions wait that belong to no chat, such as one of a workflow. */
+  asks: number;
 }
 
 export interface RecentProject {
@@ -53,6 +55,14 @@ export interface RecentProject {
 
 /** The page of a chat goes by the id of the chat, and the settings page of a project by this. */
 export const HUB = 'hub';
+
+/** Where the pages of a project are. Each project has an address of its own, so that no page can reach into the window around it, or into another project. */
+export const pagesOf = (project: string): string => `antiphon://${project}`;
+
+/** What a page in a frame says to the window around it, besides what is for its engine. */
+export type ForWindow = { openLink: string };
+/** What the window says to a page in a frame, besides what comes from its engine. */
+export type FromWindow = { type: 'write' };
 
 /** What is in front. No page: the project has just opened, or its last chat was closed. */
 export interface Front {
@@ -96,7 +106,7 @@ export type Tone = 'info' | 'warning' | 'error';
 /** What `Host` asks the user. The answer to each is in `Answers`. */
 export type Question =
   /** In a corner, and it goes away by itself. */
-  | { kind: 'tell'; tone: Tone; text: string; detail?: string; actions: string[] }
+  | { kind: 'tell'; tone: Tone; text: string; detail?: string; waits?: boolean; actions: string[] }
   /** In front of everything. */
   | { kind: 'ask'; tone: Tone; text: string; detail?: string; actions: string[] }
   | { kind: 'text'; title: string; value: string }
@@ -200,10 +210,12 @@ export type DeskCommand =
   | { type: 'openProject'; folder?: string }
   | { type: 'makeProject'; name: string; agent?: string }
   | { type: 'closeProject'; project: string }
-  /** The answer to `DeskState.trust`. */
-  | { type: 'trust'; yes: boolean }
+  /** The answer to `DeskState.trust`, and for which folder. */
+  | { type: 'trust'; folder: string; yes: boolean }
   /** Out of the list of recent projects. */
   | { type: 'forget'; folder: string }
+  /** A link in a page, for the browser. */
+  | { type: 'openLink'; url: string }
   | { type: 'closeWindow' }
   | { type: 'loadSettings' }
   /** Without a value, the usual one counts again. */

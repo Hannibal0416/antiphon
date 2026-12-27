@@ -13,11 +13,17 @@ export function withoutOthers(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
  * The environment of the user's own terminal. An app that is opened from the Dock doesn't have it, and without its PATH
  * the agents aren't found. What the shell says while it starts is left out.
  */
-export function shellEnv(env = process.env, shell = env.SHELL || os.userInfo().shell || '/bin/zsh'): Promise<NodeJS.ProcessEnv> {
+export function shellEnv(env = process.env, shell = env.SHELL || os.userInfo().shell || '/bin/zsh', max = MAX_MS): Promise<NodeJS.ProcessEnv> {
   const mark = randomUUID();
   return new Promise((resolve) => {
+    // One that hangs, or that leaves something running, must not keep the app from opening. A shell that someone types into ignores a polite end.
+    const late = setTimeout(() => {
+      child.kill('SIGKILL');
+      resolve(withoutOthers(env));
+    }, max);
     // Some set up their PATH only in a shell that someone types into, hence "-i".
-    const child = execFile(shell, ['-ilc', `printf '%s' ${mark}; /usr/bin/env -0; printf '%s' ${mark}`], { env, timeout: MAX_MS, maxBuffer: 16 * 1024 * 1024 }, (_, out) => {
+    const child = execFile(shell, ['-ilc', `printf '%s' ${mark}; /usr/bin/env -0; printf '%s' ${mark}`], { env, maxBuffer: 16 * 1024 * 1024 }, (_, out) => {
+      clearTimeout(late);
       const [, text] = out.split(mark);
       const found = Object.fromEntries((text ?? '').split('\0').flatMap((line) => (line.includes('=') ? [[line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]] : [])));
       // Without an answer, it stays as it is.

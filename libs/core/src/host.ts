@@ -29,6 +29,8 @@ export interface Message {
   text: string;
   /** Smaller, below it. */
   detail?: string;
+  /** Something stands still until the user answers. */
+  waits?: boolean;
 }
 
 /** Something small to press in a list. */

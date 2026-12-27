@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { DeskChat, DeskCommand, DeskEvent, DeskState, EngineCommand, EngineEvent } from '@antiphon/shared/desk/messages';
 import { checkKept, Desk, type Memories } from '../../apps/desktop/src/main/desk';
-import { isObject, JsonFile } from '../../apps/desktop/src/main/files';
+import { isObject, JsonFile, shownAsPage } from '../../apps/desktop/src/main/files';
 import { pageAt } from '../../apps/desktop/src/main/page';
 import { brings, isEmpty, namesOf } from '../../apps/desktop/src/main/projects';
 import { SecretFile } from '../../apps/desktop/src/main/secrets';
@@ -15,7 +15,8 @@ import { shellEnv, withoutOthers } from '../../apps/desktop/src/main/shellEnv';
 // The main process of the desktop app, but for the window itself: which projects are open, and what is kept.
 
 const manifest = JSON.parse(fs.readFileSync('apps/vscode/package.json', 'utf8'));
-const tick = () => new Promise((r) => setTimeout(r, 5));
+/** Also on a busy computer, where the time can be up before anything else had its turn. */
+const tick = () => new Promise((r) => setTimeout(() => setImmediate(() => setImmediate(r)), 5));
 const chat = (id: string, state: DeskChat['state'] = ''): DeskChat => ({ id, title: `Chat ${id}`, agent: 'claude', state });
 
 function folder(t: TestContext): string {
@@ -32,7 +33,7 @@ interface Program {
   ended: boolean;
 }
 
-function app(t: TestContext, dir = folder(t)) {
+function app(t: TestContext, dir = folder(t), begins = true) {
   const data = path.join(dir, 'data');
   const programs: Program[] = [];
   const sent: DeskEvent[] = [];
@@ -41,6 +42,8 @@ function app(t: TestContext, dir = folder(t)) {
   settings.set('projectsFolder', path.join(dir, 'projects'));
   const copied: string[] = [];
   const it = {
+    /** The answer to the question whether to trust the folder. */
+    answer: (yes: boolean): DeskCommand => ({ type: 'trust', folder: it.state.trust?.folder ?? '', yes }),
     dir,
     programs,
     sent,
@@ -48,6 +51,8 @@ function app(t: TestContext, dir = folder(t)) {
     copied,
     settings,
     chosen: undefined as string | undefined,
+    /** What a click on the last notification does. */
+    go: undefined as (() => void) | undefined,
     desk: undefined as unknown as Desk,
     async send(...commands: DeskCommand[]) {
       for (const c of commands) await it.desk.receive(c);
@@ -87,13 +92,18 @@ function app(t: TestContext, dir = folder(t)) {
       openOutside: () => true,
       copy: (text) => void copied.push(text),
     },
+    openLink: async (url) => void copied.push(url),
     send: (e) => void sent.push(structuredClone(e)),
     closeWindow() {},
     chooseFolder: async () => it.chosen,
     settingsChanged() {},
-    waits: (n, now) => void waits.push([n, now?.title]),
+    waits(n, now) {
+      waits.push([n, now?.title]);
+      if (now) it.go = now.go;
+    },
     log() {},
   });
+  if (begins) it.desk.begin();
   return it;
 }
 
@@ -105,13 +115,13 @@ test('desktop: a folder needs a yes before anything in it runs, an empty or a ne
   await a.send({ type: 'openProject', folder: shop });
   assert.equal(a.programs.length, 0);
   assert.deepEqual([a.state.trust?.name, a.state.trust?.brings], ['shop', ['1 command']]);
-  await a.send({ type: 'trust', yes: false });
+  await a.send({ type: 'trust', folder: shop, yes: false });
   assert.deepEqual([a.programs.length, a.state.trust, a.state.projects], [0, undefined, []]);
   // An answer without a question opens nothing.
-  await a.send({ type: 'trust', yes: true });
+  await a.send({ type: 'trust', folder: shop, yes: true });
   assert.equal(a.programs.length, 0);
   a.chosen = shop;
-  await a.send({ type: 'openProject' }, { type: 'trust', yes: true });
+  await a.send({ type: 'openProject' }, { type: 'trust', folder: shop, yes: true });
   assert.deepEqual([a.programs[0].folder, a.state.projects.map((p) => [p.name, p.state])], [shop, [['shop', 'opening']]]);
   assert.deepEqual(
     a.programs[0].got.map((c) => c.type),
@@ -127,7 +137,7 @@ test('desktop: a folder needs a yes before anything in it runs, an empty or a ne
   a.project('projects/found');
   await a.send({ type: 'makeProject', name: 'found' });
   assert.deepEqual([a.programs.length, a.state.trust?.name], [2, 'found']);
-  await a.send({ type: 'trust', yes: false }, { type: 'makeProject', name: '../x' }, { type: 'openProject', folder: path.join(a.dir, 'none') });
+  await a.send(a.answer(false), { type: 'makeProject', name: '../x' }, { type: 'openProject', folder: path.join(a.dir, 'none') });
   assert.deepEqual(
     a.sent.flatMap((e) => (e.type === 'said' ? [e.text] : [])),
     ["“../x” can't be the name of a project.", `There is no folder ${path.join(a.dir, 'none')}.`],
@@ -137,7 +147,7 @@ test('desktop: a folder needs a yes before anything in it runs, an empty or a ne
 test('desktop: what was open comes back, and only if it is still trusted and there', async (t) => {
   const a = app(t);
   const [shop, blog, gone] = ['shop', 'blog', 'gone'].map(a.project);
-  for (const f of [shop, blog, gone]) await a.send({ type: 'openProject', folder: f }, { type: 'trust', yes: true });
+  for (const f of [shop, blog, gone]) await a.send({ type: 'openProject', folder: f }, { type: 'trust', folder: f, yes: true });
   const kept = [{ agent: 'claude', session: 's1' }];
   a.programs[0].say({ type: 'open', pages: { chat: '<chat>', hub: '<hub>' } });
   a.programs[0].say({ type: 'chats', chats: [chat('chat1')], kept });
@@ -153,7 +163,6 @@ test('desktop: what was open comes back, and only if it is still trusted and the
   );
   fs.rmSync(gone, { recursive: true });
   const b = app(t, a.dir);
-  b.desk.begin();
   await tick();
   assert.deepEqual(
     b.programs.map((p) => [p.folder, (p.got[0] as { start: { chats: unknown } }).start.chats]),
@@ -174,7 +183,7 @@ test('desktop: what was open comes back, and only if it is still trusted and the
 /** Two projects that are open, each with two chats, and the first one in front. */
 async function two(t: TestContext) {
   const a = app(t);
-  for (const f of ['shop', 'blog'].map(a.project)) await a.send({ type: 'openProject', folder: f }, { type: 'trust', yes: true });
+  for (const f of ['shop', 'blog'].map(a.project)) await a.send({ type: 'openProject', folder: f }, { type: 'trust', folder: f, yes: true });
   for (const p of a.programs) {
     p.say({ type: 'open', pages: { chat: '', hub: '' } });
     p.say({ type: 'chats', chats: [chat('chat1'), chat('chat2')], kept: [] });
@@ -261,7 +270,6 @@ test('desktop: settings and what is remembered count for all projects, and what 
     [['maxBackgroundRuns'], { type: 'memory', key: 'signedIn', value: ['claude'] }],
   );
   const b = app(t, a.dir);
-  b.desk.begin();
   assert.deepEqual(
     b.programs.map((p) => (p.got[0] as Extract<EngineCommand, { type: 'start' }>).start.memory),
     [
@@ -393,10 +401,11 @@ test('pages: only what ships with the app is served, whatever the address says',
   fs.mkdirSync(path.join(root, 'dist'));
   for (const f of ['dist/a.js', 'dist/a.map', 'secret.js']) fs.writeFileSync(path.join(root, f), f);
   const at = (address: string) => pageAt(address, { root, nonce: 'n', html: (project, page) => (project === 'p1' ? `${page} of p1` : undefined) });
+  assert.equal(at('antiphon://app/')!.headers['x-frame-options'], 'DENY');
   assert.match(String(at('antiphon://app/')!.body), /script nonce="n" src="antiphon:\/\/app\/dist\/desk\.js"/);
-  assert.deepEqual([at('antiphon://app/page/p1/chat2')!.body, at('antiphon://app/page/p2/chat2')], ['chat2 of p1', undefined]);
+  assert.deepEqual([at('antiphon://p1/chat2')!.body, at('antiphon://p2/chat2'), at('antiphon://p1/'), at('antiphon://p1/dist/a.js')], ['chat2 of p1', undefined, undefined, undefined]);
   assert.equal(String(at('antiphon://app/dist/a.js')!.body), 'dist/a.js');
-  for (const wrong of ['app/dist/a.map', 'app/secret.js', 'app/dist/../secret.js', 'app/dist/%2e%2e/secret.js', 'app/dist/..%2fsecret.js', 'app/dist/none.js', 'other/dist/a.js'])
+  for (const wrong of ['app/dist/a.map', 'app/secret.js', 'app/dist/../secret.js', 'app/dist/%2e%2e/secret.js', 'app/dist/..%2fsecret.js', 'app/dist/none.js', 'other/dist/a.js', 'app/p1/chat2'])
     assert.equal(at(`antiphon://${wrong}`), undefined, wrong);
 });
 
@@ -411,5 +420,112 @@ test('the environment is that of the user’s terminal, whatever it says while i
   const own = await shellEnv(env, shell(`echo Welcome; PATH=/opt/x:/usr/bin:/bin; TOKEN='a=b\nc'; export PATH TOKEN; shift; /bin/sh -c "$1"; echo Bye`));
   assert.deepEqual([own.PATH, own.TOKEN, own.VSCODE_PID, own.ELECTRON_RUN_AS_NODE], ['/opt/x:/usr/bin:/bin', 'a=b\nc', undefined, undefined]);
   assert.deepEqual(await shellEnv(env, shell('exit 1')), { PATH: '/bin', HOME: dir });
+  // One that hangs, and one that leaves something running, which holds on to what it says.
+  for (const body of ["trap '' TERM; while :; do sleep 1; done", '(sleep 5; echo x) &']) assert.deepEqual(await shellEnv(env, shell(body), 300), { PATH: '/bin', HOME: dir }, body);
   assert.deepEqual(withoutOthers({ A: '1', NODE_OPTIONS: 'x', TERM_PROGRAM: 'vscode', CLAUDECODE: '1' }), { A: '1' });
+});
+
+test('desktop: a yes counts only for the folder that was shown, and the next one is asked about after it', async (t) => {
+  const a = app(t);
+  const [one, two, three] = ['one', 'two', 'three'].map(a.project);
+  for (const f of [one, two, two, three]) await a.send({ type: 'openProject', folder: f });
+  assert.equal(a.state.trust?.folder, one);
+  await a.send({ type: 'trust', folder: '/elsewhere', yes: true });
+  assert.equal(a.programs.length, 0);
+  await a.send(a.answer(true));
+  assert.deepEqual([a.programs.map((p) => p.folder), a.state.trust?.folder], [[one], two]);
+  await a.send(a.answer(false));
+  assert.deepEqual([a.programs.length, a.state.trust?.folder], [1, three]);
+  await a.send(a.answer(true));
+  assert.deepEqual([a.programs.map((p) => p.folder), a.state.trust], [[one, three], undefined]);
+});
+
+test('desktop: what the user presses for a project in the back brings it to the front', async (t) => {
+  for (const command of [{ type: 'openTab', tab: 'workflows' }, { type: 'newChat' }, { type: 'savedChats' }, { type: 'status', name: 'runs' }] as const) {
+    const { a, blog, other } = await two(t);
+    await a.send({ ...command, project: blog });
+    assert.deepEqual([a.state.front?.project, other.got], [blog, [{ type: 'front', page: 'chat2' }, command]], command.type);
+    // So that what it opens is seen.
+    other.say({ type: 'show', page: 'hub' });
+    await tick();
+    assert.deepEqual(a.state.front, { project: blog, page: 'hub' });
+  }
+});
+
+test('desktop: what is chosen before the window or the app is ready is done afterwards', async (t) => {
+  const early = app(t, undefined, false);
+  await early.send({ type: 'openProject', folder: early.project('shop') }, { type: 'ready' });
+  assert.deepEqual([early.sent, early.programs], [[], []]);
+  early.desk.begin();
+  await tick();
+  assert.equal(early.state.trust?.name, 'shop');
+  const { a } = await two(t);
+  const menus = () => a.sent.filter((e) => e.type === 'menu');
+  a.desk.menu('settings');
+  await tick();
+  assert.deepEqual(menus(), []);
+  await a.send({ type: 'ready' });
+  assert.deepEqual(menus(), [{ type: 'menu', does: 'settings' }]);
+  a.desk.menu('newChat');
+  a.desk.windowClosed();
+  a.desk.menu('savedChats');
+  assert.equal(menus().length, 2);
+  a.sent.length = 0;
+  await a.send({ type: 'ready' });
+  // It needs to know the projects first.
+  assert.deepEqual([a.sent[0].type, menus()], ['state', [{ type: 'menu', does: 'savedChats' }]]);
+});
+
+test('desktop: a question that holds up a workflow counts as waiting, and goes with its engine', async (t) => {
+  const { a, shop, blog, other } = await two(t);
+  a.waits.length = 0;
+  const question = (waits: boolean) => ({ kind: 'tell' as const, tone: 'info' as const, text: 'May it?', actions: ['Allow'], ...(waits && { waits }) });
+  other.say({ type: 'question', id: 1, question: question(false) });
+  other.say({ type: 'question', id: 2, question: question(true) });
+  await tick();
+  assert.deepEqual([a.state.projects.map((p) => p.asks), a.waits], [[0, 1], [[1, 'May it?']]]);
+  a.go!();
+  await tick();
+  assert.deepEqual(a.state.front, { project: blog, page: 'chat2' });
+  await a.send({ type: 'answer', project: blog, id: 2, answer: 'Allow' });
+  assert.deepEqual(
+    [a.state.projects.map((p) => p.asks), a.waits.at(-1)],
+    [
+      [0, 0],
+      [0, undefined],
+    ],
+  );
+  other.say({ type: 'question', id: 3, question: question(true) });
+  // The one that waits is shown, and not the next one in the list.
+  other.say({ type: 'chats', chats: [chat('chat1', 'you'), chat('chat2')], kept: [] });
+  await a.send({ type: 'front', project: shop });
+  a.go!();
+  await tick();
+  assert.deepEqual(a.state.front, { project: blog, page: 'chat1' });
+  a.sent.length = 0;
+  other.crash();
+  await tick();
+  assert.deepEqual(
+    a.sent.flatMap((e) => (e.type === 'questionGone' ? [e.id] : [])),
+    [1, 3],
+  );
+  assert.deepEqual([a.state.projects[1].asks, a.waits.at(-1)], [0, [0, undefined]]);
+  a.sent.length = 0;
+  await a.send({ type: 'ready' });
+  assert.deepEqual(a.sent.slice(1), []);
+});
+
+test('files: only pages and pictures are opened by the Mac itself, whatever a link to them is called', (t) => {
+  const dir = folder(t);
+  const at = (name: string) => path.join(dir, name);
+  for (const f of ['a.HTML', 'run.command', 'b.png']) fs.writeFileSync(at(f), '');
+  fs.mkdirSync(at('Tool.app'));
+  fs.mkdirSync(at('Folder.pdf'));
+  fs.symlinkSync(at('Tool.app'), at('tool.png'));
+  fs.symlinkSync(at('run.command'), at('run.pdf'));
+  fs.symlinkSync(at('b.png'), at('c.txt'));
+  assert.deepEqual(
+    ['a.HTML', 'b.png', 'c.txt', 'run.command', 'Tool.app', 'Folder.pdf', 'tool.png', 'run.pdf', 'none.png'].map((f) => shownAsPage(at(f))),
+    [at('a.HTML'), at('b.png'), at('b.png'), ...Array(6).fill(undefined)],
+  );
 });

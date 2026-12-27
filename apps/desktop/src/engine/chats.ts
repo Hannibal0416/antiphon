@@ -22,6 +22,8 @@ export class ChatPages {
   private front: string | undefined;
   private told = '';
   private hidden = false;
+  /** Until the chats from last time are there, the desk isn't told: it would take the list for all there is, and forget the rest. */
+  private restoring = true;
 
   constructor(readonly host: ChatsHost) {}
 
@@ -59,6 +61,15 @@ export class ChatPages {
     }
   }
 
+  allAtOnce(restore: () => void): void {
+    try {
+      restore();
+    } finally {
+      this.restoring = false;
+      this.changed();
+    }
+  }
+
   get(id: string | undefined): DeskPage | undefined {
     return id === undefined ? undefined : this.all.get(id);
   }
@@ -88,6 +99,7 @@ export class ChatPages {
 
   /** Tells the desk, if anything in the list is different. */
   changed(): void {
+    if (this.restoring) return;
     const listed = [...this.all.values()].filter((p) => p.listed);
     const event: EngineEvent = { type: 'chats', chats: listed.map((p) => p.row), kept: listed.flatMap((p) => p.kept ?? []) };
     const now = JSON.stringify(event);
@@ -134,7 +146,7 @@ export class DeskPage extends ChatPage {
   restore(kept: KeptChat): void {
     this.kept = kept;
     this.setTitle(kept.title ?? '');
-    this.loads = true;
+    this.loads = !!kept.session;
   }
 
   receive(command: PanelCommand): void {
@@ -162,6 +174,8 @@ export class DeskPage extends ChatPage {
         break;
       case 'keep':
         this.agent = event.chat.agent;
+        // It says so before it has found its conversation. If the app was closed then, the chat would come back empty.
+        if (this.loads && !event.chat.session) return;
         this.kept = event.chat;
         this.loads = false;
         break;

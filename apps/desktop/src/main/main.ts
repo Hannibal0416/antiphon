@@ -4,11 +4,11 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { DeskCommand, DeskEvent, EngineEvent } from '@antiphon/shared/desk/messages';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, protocol, safeStorage, session, shell, utilityProcess } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, protocol, safeStorage, session, shell, utilityProcess } from 'electron';
 import { checkKept, Desk, type EngineProgram } from './desk';
-import { isObject, JsonFile } from './files';
+import { isObject, JsonFile, shownAsPage } from './files';
 import { menuBar } from './menu';
-import { APP, pageAt } from './page';
+import { APP, isPage, pageAt } from './page';
 import { SecretFile } from './secrets';
 import { declaredIn, EDITORS, Settings } from './settings';
 import { shellEnv, withoutOthers } from './shellEnv';
@@ -22,12 +22,12 @@ const nonce = randomBytes(16).toString('base64');
 app.setName('Antiphon');
 // For a second one next to it, such as in the tests.
 if (process.env.ANTIPHON_DATA) app.setPath('userData', path.resolve(process.env.ANTIPHON_DATA));
-protocol.registerSchemesAsPrivileged([{ scheme: 'antiphon', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+protocol.registerSchemesAsPrivileged([{ scheme: 'antiphon', privileges: { standard: true, secure: true } }]);
 
 let window: BrowserWindow | undefined;
 let desk: Desk | undefined;
 let settings: Settings;
-/** Folders that were dropped on the Dock before the window was there. */
+/** Folders that were dropped on the Dock before the app was ready. */
 const early: string[] = [];
 
 const data = (name: string) => path.join(app.getPath('userData'), name);
@@ -41,12 +41,21 @@ const log = (text: string) => {
 async function openOutside(url: string): Promise<boolean> {
   const { protocol: kind, pathname } = new URL(url);
   // A page or a picture that an agent made.
-  if (kind === 'file:') return SHOWN.test(pathname) && (await shell.openPath(decodeURIComponent(pathname))) === '';
+  if (kind === 'file:') {
+    const file = shownAsPage(decodeURIComponent(pathname));
+    return file !== undefined && (await shell.openPath(file)) === '';
+  }
   if (!['https:', 'http:', 'mailto:', 'x-apple.systempreferences:'].includes(kind)) return false;
-  await shell.openExternal(url);
+  // The tests only want to know.
+  if (process.env.ANTIPHON_OPEN === 'log') log(`opens ${url}\n`);
+  else await shell.openExternal(url);
   return true;
 }
-const SHOWN = /\.(?:html?|svg|png|jpe?g|gif|webp|pdf)$/i;
+
+/** From a page, so an agent or someone on the web may have written it: nothing but what a browser or the mail opens. */
+async function openLink(url: string): Promise<void> {
+  if (/^(?:https?|mailto):/i.test(url)) await openOutside(url);
+}
 
 async function openPath(file: string): Promise<void> {
   const problem = await shell.openPath(file);
@@ -60,19 +69,18 @@ async function openFile(file: string, line?: number): Promise<void> {
     if (!app.getApplicationNameForProtocol(url('/'))) throw new Error(`${label} isn't on this Mac. Choose another app for files in the settings of Antiphon`);
     return shell.openExternal(url(encodeURI(file).replace(/[?#]/g, encodeURIComponent), line));
   }
-  if (SHOWN.test(file)) return openPath(file);
+  const page = shownAsPage(file);
+  if (page) return openPath(page);
   await new Promise<void>((resolve, reject) => execFile('/usr/bin/open', ['-t', file], (err) => (err ? reject(new Error(`${file} could not be opened`)) : resolve())));
 }
 
 /** Each project has a program of its own, because a run remembers the program it belongs to, and so one that fails takes no other along. */
-function startEngine(env: NodeJS.ProcessEnv) {
-  return (folder: string, heard: (event: EngineEvent) => void, ended: (why: string) => void): EngineProgram => {
-    const child = utilityProcess.fork(path.join(root, 'dist/engine.js'), [], { cwd: folder, env: env as Record<string, string>, serviceName: `Antiphon ${path.basename(folder)}`, stdio: 'pipe' });
-    for (const out of [child.stdout, child.stderr]) out?.on('data', (text: Buffer) => log(`[${path.basename(folder)}] ${text}`));
-    child.on('message', heard);
-    child.on('exit', (code) => ended(`Its program ended${code ? ` with the code ${code}` : ''}. What was said in its chats is kept.`));
-    return { send: (command) => child.postMessage(command), end: () => void child.kill() };
-  };
+function startEngine(env: NodeJS.ProcessEnv, folder: string, heard: (event: EngineEvent) => void, ended: (why: string) => void): EngineProgram {
+  const child = utilityProcess.fork(path.join(root, 'dist/engine.js'), [], { cwd: folder, env: env as Record<string, string>, serviceName: `Antiphon ${path.basename(folder)}`, stdio: 'pipe' });
+  for (const out of [child.stdout, child.stderr]) out?.on('data', (text: Buffer) => log(`[${path.basename(folder)}] ${text}`));
+  child.on('message', heard);
+  child.on('exit', (code) => ended(`Its program ended${code ? ` with the code ${code}` : ''}. What was said in its chats is kept.`));
+  return { send: (command) => child.postMessage(command), end: () => void child.kill() };
 }
 
 function openWindow(): void {
@@ -94,14 +102,30 @@ function openWindow(): void {
   // Nothing in the window may lead anywhere else. Links go through openOutside.
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   w.webContents.on('will-navigate', (e) => e.preventDefault());
-  w.webContents.on('will-frame-navigate', (e) => !e.url.startsWith(`${APP}/page/`) && e.preventDefault());
+  w.webContents.on('will-frame-navigate', (e) => !isPage(e.url) && e.preventDefault());
   w.on('close', () => place.change({ bounds: w.getNormalBounds() }));
-  w.on('closed', () => (window = undefined));
+  w.on('closed', () => {
+    window = undefined;
+    desk?.windowClosed();
+  });
+  // It begins again, and hears nothing until then.
+  w.webContents.on('did-start-navigation', (e) => e.isMainFrame && desk?.windowClosed());
   void w.loadURL(`${APP}/`);
 }
 
 let left = false;
+let leaving = false;
 async function quit(ask = true): Promise<void> {
+  if (leaving) return;
+  leaving = true;
+  if (!(await stopAll(ask))) return void (leaving = false);
+  left = true;
+  // Electron drops a quit that comes while it still works on the one that was held up.
+  setImmediate(() => app.quit());
+}
+
+/** False if the user wants to stay. */
+async function stopAll(ask: boolean): Promise<boolean> {
   const working = desk?.working ?? [];
   if (ask && working.length) {
     const { response } = await dialog.showMessageBox({
@@ -112,11 +136,10 @@ async function quit(ask = true): Promise<void> {
       defaultId: 1,
       cancelId: 1,
     });
-    if (response === 1) return;
+    if (response === 1) return false;
   }
   await desk?.leaveAll();
-  left = true;
-  app.quit();
+  return true;
 }
 
 function main(): void {
@@ -135,12 +158,16 @@ function main(): void {
     void quit();
   });
 
-  // Whoever ends a program this way doesn't wait for an answer.
-  process.on('SIGTERM', () => void quit(false));
-
   void app.whenReady().then(async () => {
+    // Whoever ends a program this way doesn't wait for an answer. Only now, because Electron sets its own before this.
+    process.on('SIGTERM', () => void quit(false));
+    // The Mac restarts or the user logs out. Holding up the quit that follows would cancel that for all apps.
+    powerMonitor.on('shutdown', () => {
+      left = true;
+      void quit(false);
+    });
     for (const name of Object.keys(process.env)) if (!(name in withoutOthers(process.env))) delete process.env[name];
-    const env = await shellEnv();
+    let env = process.env;
     settings = new Settings(new JsonFile(data('settings.json'), (x) => x), declaredIn(JSON.parse(fs.readFileSync(path.join(root, 'dist/settings.json'), 'utf8'))));
     const secrets = new SecretFile(new JsonFile(data('secrets.json'), (x) => x as Record<string, string>), safeStorage);
     const theme = () => (nativeTheme.themeSource = settings.all.appearance as 'system' | 'light' | 'dark');
@@ -149,7 +176,8 @@ function main(): void {
       kept: new JsonFile(data('projects.json'), checkKept),
       memories: new JsonFile(data('memory.json'), (x) => Object.fromEntries(Object.entries(x).filter((e): e is [string, Record<string, unknown>] => isObject(e[1])))),
       settings,
-      start: startEngine(env),
+      start: (...o) => startEngine(env, ...o),
+      openLink,
       common: { root, storage: data('storage'), language: app.getLocale() || 'en', windowsPid: process.pid },
       calls: {
         getSecret: (key) => secrets.get(key),
@@ -177,10 +205,10 @@ function main(): void {
       waits(waiting, now) {
         app.setBadgeCount(waiting);
         if (!now || window?.isFocused() || !Notification.isSupported()) return;
-        const note = new Notification({ title: `${now.project} waits for you`, body: now.title });
+        const note = new Notification({ title: `${now.project} waits for you`, body: now.title.slice(0, 200) });
         note.on('click', () => {
           openWindow();
-          it.menu('waiting');
+          now.go();
         });
         note.show();
       },
@@ -190,14 +218,16 @@ function main(): void {
     protocol.handle('antiphon', ({ url }) => {
       const found = pageAt(url, { root, nonce, html: (project, page) => it.html(project, page) });
       if (!found) return new Response('There is nothing here', { status: 404 });
-      return new Response(typeof found.body === 'string' ? found.body : new Uint8Array(found.body), { headers: { 'content-type': found.type } });
+      return new Response(typeof found.body === 'string' ? found.body : new Uint8Array(found.body), { headers: found.headers });
     });
-    // Only the page of the window itself can send this; the pages in it have no way here.
-    ipcMain.on('desk', (e, command: DeskCommand) => e.senderFrame?.url === `${APP}/` && void it.receive(command));
+    // Only the page of the window itself can send this. The pages in it have addresses of their own, so they can't reach it.
+    ipcMain.on('desk', (e, command: DeskCommand) => e.senderFrame && !e.senderFrame.parent && e.senderFrame.url === `${APP}/` && void it.receive(command));
     Menu.setApplicationMenu(
       Menu.buildFromTemplate(
         menuBar(
           (command) => {
+            // There is nothing to close, and no reason to open a window for that.
+            if (command === 'closeChat' && !window) return;
             openWindow();
             it.menu(command);
           },
@@ -208,10 +238,12 @@ function main(): void {
     );
     // Nothing here needs the camera, the place of the Mac or the like. The microphone comes with pull request 8, and not through a page.
     session.defaultSession.setPermissionRequestHandler((_, __, answer) => answer(false));
-    it.begin();
     for (const folder of early) void it.receive({ type: 'openProject', folder });
     openWindow();
     log(`Antiphon ${app.getVersion()} on ${os.release()}\n`);
+    // A shell can take seconds to start, and the window needn't wait for it.
+    env = await shellEnv();
+    it.begin();
   });
 }
 

@@ -95,8 +95,9 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
         hub: hubHtml({ ...common, css: [...HUB_STYLES.map((s) => file(`styles/${s}.css`)), file('hub.css')], dist: `${APP}/dist`, script: file('hub.js'), menuElsewhere: true }),
       },
     });
-    for (const chat of o.chats) window.chats.reopen(pages.restored(chat), chat);
-    pages.changed();
+    pages.allAtOnce(() => {
+      for (const chat of o.chats) window.chats.reopen(pages.restored(chat), chat);
+    });
     log(`Antiphon started for ${o.folder}, from ${shipped()}, as ${process.pid}\n`);
   }
 

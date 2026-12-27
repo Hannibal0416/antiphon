@@ -43,25 +43,43 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.until('the question', `$('dialog h2')?.textContent.includes('trust the project “shop”') && $('dialog').textContent.includes('1 command')`);
     assert.equal(await app.run(`return document.activeElement.textContent`), 'Don’t open');
     await app.press('Trust and open');
-    await app.until('a chat', `$('.chat [aria-current]') && inFront()?.getElementById('input')`);
+    await app.until('a chat', `$('.chat [aria-current]')`);
+    await app.page.until('its page', `$('#input')`);
   });
 
   await step('the page of a chat has the colors of the app, and nothing that needs a microphone', async () => {
-    assert.deepEqual(
-      await app.run(`const d = inFront(); const seen = (id) => !!d.getElementById(id).offsetParent;
-        return [getComputedStyle(d.body).backgroundColor === getComputedStyle(document.body).backgroundColor, seen('mic'), seen('share'), seen('model')]`),
-      [true, false, false, true],
-    );
-    // The pages of the chats can't reach the app but through the window around them.
-    assert.deepEqual(await app.run(`const f = $('iframe').contentWindow; return [typeof f.antiphonApp, typeof f.require, typeof window.require]`), ['undefined', 'undefined', 'undefined']);
+    const color = 'getComputedStyle(document.body).backgroundColor';
+    assert.deepEqual(await app.page.run(`const seen = (id) => !!document.getElementById(id).offsetParent; return [${color}, seen('mic'), seen('share'), seen('model')]`), [
+      await app.run(`return ${color}`),
+      false,
+      false,
+      true,
+    ]);
+    // The pages of the chats can't reach the app but through the window around them, and not into that either.
+    const reach = `const type = (look) => { try { return typeof look(); } catch (err) { return err.name; } };
+      return [type(() => window.antiphonApp), type(() => window.require), type(() => parent.antiphonApp), type(() => parent.document)]`;
+    assert.deepEqual(await app.page.run(reach), ['undefined', 'undefined', 'SecurityError', 'SecurityError']);
+    assert.equal(await app.run(`return typeof window.require`), 'undefined');
   });
 
   await step('an agent answers, asks before it runs something, and goes on after Allow', async () => {
     await app.write(steps({ say: 'Hello from the **engine**' }, { tool: { toolCallId: 't1', title: 'echo hi', kind: 'execute', rawInput: { command: 'echo hi' } } }));
     await app.until('it waits', `$('.dot.you') && byText('1 waits for you')`);
-    assert.equal(await app.run(`return inFront().querySelector('#log strong')?.textContent`), 'engine');
-    await app.press('Allow', 'page');
-    await app.until('it goes on', `!$('.dot') && inFront().body.textContent.includes('[allow_once]')`);
+    assert.equal(await app.page.run(`return $('#log strong')?.textContent`), 'engine');
+    await app.page.press('Allow');
+    await app.page.until('it goes on', `document.body.textContent.includes('[allow_once]')`);
+    await app.until('it is done', `!$('.dot')`);
+  });
+
+  await step('a link opens in the browser, and the chat stays', async () => {
+    await app.write(steps({ say: 'Read [the docs](https://example.com/docs) and [this](javascript:alert(1)).' }));
+    await app.page.until('the link', `$('#log a[href^="https"]')`);
+    await app.page.run(`$('#log a[href^="https"]').click()`);
+    for (let i = 0; i < 100 && !app.said().includes('opens https://example.com/docs'); i++) await new Promise((r) => setTimeout(r, 50));
+    assert.match(app.said(), /opens https:\/\/example\.com\/docs/);
+    await app.write('Still there?');
+    await app.page.until('the chat', `$('#log').textContent.includes('Still there?') && !$('#log a[href^="javascript"]')`);
+    await app.until('it is done', `!$('.dot')`);
   });
 
   await step('what an agent changed is next to the chat', async () => {
@@ -75,9 +93,9 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
       write: [file, 'one\n2\n'],
     };
     await app.write(steps({ tool }));
-    await app.press('Allow', 'page');
-    await app.until('the button', `inFront().getElementById('changes')?.offsetParent && !$('.dot')`);
-    await app.run(`inFront().getElementById('changes').click()`);
+    await app.page.press('Allow');
+    await app.page.until('the button', `$('#changes')?.offsetParent`);
+    await app.page.run(`$('#changes').click()`);
     await app.until('the changes', `$('.changes .added')`);
     assert.deepEqual(await app.run(`return all('.diffLines > div').map((r) => r.textContent)`), ['1 one', '2−two', '2+2']);
     await app.run(`$('.changes header button').click()`);
@@ -88,7 +106,7 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.press('New project…');
     await app.run(`const i = $('dialog input'); i.value = 'garden'; i.dispatchEvent(new Event('input'))`);
     await app.press('Make project');
-    await app.until('its chat', `all('.chat').length === 2 && $('.top').textContent.includes('garden') && inFront()?.getElementById('input')`);
+    await app.until('its chat', `all('.chat').length === 2 && $('.top').textContent.includes('garden')`);
     assert.ok(fs.existsSync(path.join(home, 'projects/garden')));
     await app.write('Plant a tree');
     await app.until('the title', `$('.chat [aria-current]')?.textContent.includes('Plant a tree') && !$('.dot')`);
@@ -101,15 +119,25 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
       ['Home', 'home'],
     ]) {
       await app.press(name);
-      await app.until(name, `inFront()?.querySelector('.page-${tab}:not([hidden])') && $('.row[data-tab="${tab}"][aria-current]')`);
+      await app.until(name, `$('.row[data-tab="${tab}"][aria-current]')`);
+      await app.page.until(name, `$('.page-${tab}:not([hidden])')`);
     }
-    assert.equal(await app.run(`return !!inFront().getElementById('menu').offsetParent`), false, 'the menu is in the side bar only');
+    assert.equal(await app.page.run(`return !!$('#menu').offsetParent`), false, 'the menu is in the side bar only');
+  });
+
+  await step('+ of a project in the back shows what was chosen there', async () => {
+    await app.run(`all('.projectHead .tool')[0].click()`);
+    await app.press('Schedule…');
+    await app.until('its page', `$('.top').textContent.includes('shop') && $('.row[data-tab="schedules"][aria-current]')`);
+    await app.page.until('the schedules', `$('.page-schedules:not([hidden])')`);
+    await app.run(`all('.chat .row').at(-1).click()`);
+    await app.until('garden again', `$('.top').textContent.includes('Plant a tree')`);
   });
 
   await step('it closes by itself, and what was open is back', async () => {
     assert.equal(await app.quit(), 0);
     app = await openDesktop(home);
-    await app.until('both chats', `all('.chat').length === 2 && inFront()?.getElementById('input')`);
+    await app.until('both chats', `all('.chat').length === 2`);
     assert.equal(await app.run(`return $('.top .title').textContent`), 'Plant a tree');
     assert.equal(await app.run(`return $('dialog')`), null, 'a folder is asked about once');
   });
@@ -119,7 +147,7 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.until('the problem', `$('.side .problem')?.textContent.includes('Its program ended')`);
     await app.run(`all('.chat .row')[0].click()`);
     await app.write(steps({ say: 'Still here' }));
-    await app.until('the answer', `inFront().body.textContent.includes('Still here')`);
+    await app.page.until('the answer', `document.body.textContent.includes('Still here')`);
     await app.press('Open again');
     await app.until('it is back', `all('.chat').length === 2 && !$('.side .problem')`);
   });
@@ -130,7 +158,23 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.until('no chat is open there', `all('.chat').length === 1 && $('.nothing')?.textContent.includes('No chat is open in garden')`);
     await app.run(`all('.projectHead .tool').at(-1).click()`);
     await app.press('Close project');
-    await app.until('only one is left', `all('.project').length === 1 && inFront()?.getElementById('input')`);
+    await app.until('only one is left', `all('.project').length === 1`);
+    await app.page.until('its page', `$('#input')`);
+  });
+
+  await step('it also closes with nothing open', async () => {
+    await app.run(`all('.projectHead .tool')[0].click()`);
+    await app.press('Close project');
+    await app.until('the start page', `byText('New project…') && !$('.project')`);
+    assert.equal(await app.quit(), 0);
+  });
+
+  await step('it closes when the Mac says so, also while an agent waits for an answer', async () => {
+    app = await openDesktop(home);
+    await app.press('shop');
+    await app.write(steps({ tool: { toolCallId: 't1', title: 'echo hi', kind: 'execute', rawInput: { command: 'echo hi' } } }));
+    await app.until('it waits', `$('.dot.you')`);
+    assert.equal(await app.quit(), 0);
   });
 });
 

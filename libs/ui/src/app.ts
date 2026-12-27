@@ -1,5 +1,5 @@
 import type { AppHas } from '@antiphon/shared/app';
-import type { DeskCommand, DeskEvent } from '@antiphon/shared/desk/messages';
+import type { DeskCommand, DeskEvent, ForWindow, FromWindow } from '@antiphon/shared/desk/messages';
 
 /** The app that shows a page, such as VS Code. */
 export interface App<Message, State = never> {
@@ -18,7 +18,31 @@ export function connect<Message, State = never>(): App<Message, State> {
   }
   // In the desktop app, a page is in a frame of the window, which keeps what has to be kept itself.
   followColors();
-  return { send: (message) => window.parent.postMessage(message, window.location.origin), keep() {} };
+  stayHere();
+  // Only the window of the app shows these pages.
+  return { send: (message) => window.parent.postMessage(message, '*'), keep() {} };
+}
+
+/** VS Code opens links itself, and keeps a page from going elsewhere. In a frame, both are up to the page: it would be gone after a click. */
+function stayHere(): void {
+  const openLink = (e: MouseEvent) => {
+    const link = (e.target as Element).closest?.<HTMLAnchorElement>('a[href]');
+    if (!link || e.defaultPrevented) return;
+    e.preventDefault();
+    if (/^(?:https?|mailto):/.test(link.href)) window.parent.postMessage({ openLink: link.href } satisfies ForWindow, '*');
+  };
+  window.addEventListener('click', openLink);
+  window.addEventListener('auxclick', openLink);
+  // What is dropped and not taken would be opened in place of the page. Text can still go into a field.
+  const refuse = (e: DragEvent) => {
+    const isField = (e.target as Element).closest?.('input, textarea') && !e.dataTransfer?.types.includes('Files');
+    if (!isField) e.preventDefault();
+  };
+  window.addEventListener('dragover', refuse);
+  window.addEventListener('drop', refuse);
+  window.addEventListener('message', (e: MessageEvent<FromWindow>) => {
+    if (e.data.type === 'write') document.getElementById('input')?.focus();
+  });
 }
 
 /** VS Code says whether its colors are dark. Elsewhere the Mac does. */

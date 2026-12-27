@@ -1,9 +1,12 @@
-import { HUB, type DeskCommand, type DeskState } from '@antiphon/shared/desk/messages';
+import { HUB, pagesOf, type DeskCommand, type DeskState, type ForWindow, type FromWindow } from '@antiphon/shared/desk/messages';
 import type { HubRequest, TabId } from '@antiphon/shared/hub/messages';
 import type { PanelCommand } from '@antiphon/shared/panel/messages';
 import { make } from '../elements';
 
-/** The pages of the chats and the settings pages. Each is a page of its own in a frame, and stays loaded when another one is in front. */
+/**
+ * The pages of the chats and the settings pages. Each is a page of its own in a frame, and stays loaded when another one is in front.
+ * They have other addresses than the window, so they only reach it by messages, and it says for each where it came from.
+ */
 export class Frames {
   readonly place = make('div', 'frames');
   private readonly all = new Map<string, HTMLIFrameElement>();
@@ -14,11 +17,12 @@ export class Frames {
     private readonly send: (command: DeskCommand) => void,
     private readonly tabChanged: () => void,
   ) {
-    window.addEventListener('message', (e: MessageEvent<PanelCommand | HubRequest>) => {
+    window.addEventListener('message', (e: MessageEvent<PanelCommand | HubRequest | ForWindow>) => {
       for (const [key, frame] of this.all) {
         if (frame.contentWindow !== e.source || !frame.contentWindow) continue;
         const [project, page] = key.split('/');
         const command = e.data;
+        if ('openLink' in command) return this.send({ type: 'openLink', url: command.openLink });
         if (page === HUB && command.type === 'at') {
           this.tabs.set(project, command.tab);
           this.tabChanged();
@@ -42,7 +46,7 @@ export class Frames {
     const project = s.projects.find((p) => p.id === s.front?.project);
     if (front && project?.state === 'open' && !this.all.has(front) && (s.front!.page === HUB || project.chats.some((c) => c.id === s.front!.page))) {
       const frame = make('iframe', '');
-      frame.src = `${window.location.origin}/page/${front}`;
+      frame.src = `${pagesOf(project.id)}/${s.front!.page}`;
       frame.title = s.front!.page === HUB ? `The pages of ${project.name}` : 'The chat';
       this.all.set(front, frame);
       this.place.append(frame);
@@ -51,13 +55,13 @@ export class Frames {
   }
 
   deliver(project: string, page: string, event: unknown): void {
-    this.all.get(`${project}/${page}`)?.contentWindow?.postMessage(event, window.location.origin);
+    this.all.get(`${project}/${page}`)?.contentWindow?.postMessage(event, pagesOf(project));
   }
 
   /** Puts the cursor where the user writes. */
   focus(s: DeskState): void {
-    const frame = s.front && this.all.get(`${s.front.project}/${s.front.page}`);
-    frame?.focus();
-    frame?.contentDocument?.getElementById('input')?.focus();
+    if (!s.front?.page) return;
+    this.all.get(`${s.front.project}/${s.front.page}`)?.focus();
+    this.deliver(s.front.project, s.front.page, { type: 'write' } satisfies FromWindow);
   }
 }

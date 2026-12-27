@@ -17,10 +17,10 @@ followColors();
 
 let state: DeskState = EMPTY;
 /** What agents asked, by project and number. */
-const asked = new Map<string, Asked>();
+const asked = new Map<string, Asked & { waits?: boolean }>();
 /** What is shown next to a chat, by project and chat. */
 const changes = new Map<string, DeskChanges>();
-let trusting: Asked | undefined;
+let trusting: { folder: string; asked?: Asked } | undefined;
 
 const frames = new Frames(
   (command) => app.send(command),
@@ -31,8 +31,10 @@ const top = make('header', 'top');
 const middle = make('div', 'middle');
 let side = make('nav', 'side');
 let pane: HTMLElement | undefined;
-let start: HTMLElement | undefined;
-middle.append(frames.place);
+/** What is there instead of a page. At first, until the app knows what was open. */
+let start: HTMLElement | undefined = make('div', 'nothing starting');
+start.append(make('p', 'dim', 'Antiphon starts…'));
+middle.append(start, frames.place);
 main.append(top, middle);
 document.body.append(side, main);
 
@@ -130,7 +132,7 @@ function drawTop(): void {
     parts.push(el);
   }
   parts.push(make('span', 'grow'));
-  const waiting = chatsOf(state).filter((p) => p.chat.state === 'you').length;
+  const waiting = chatsOf(state).filter((p) => p.chat.state === 'you').length + state.projects.reduce((n, p) => n + p.asks, 0);
   if (state.projects.length) {
     const pill = button('', `pill${waiting ? ' some' : ''}`, goToWaiting);
     pill.append(...(waiting ? [mark('you')!] : []), waiting ? `${waiting} ${waiting > 1 ? 'wait' : 'waits'} for you` : 'Nothing waits');
@@ -142,7 +144,9 @@ function drawTop(): void {
 
 function goToWaiting(): void {
   const next = nextWaiting(state);
-  if (next) goTo(next);
+  if (next) return goTo(next);
+  // It belongs to no chat, and is in the corner.
+  for (const a of asked.values()) if (a.waits) return a.focus?.();
 }
 
 /** What is there instead of a page, if there is none. */
@@ -188,10 +192,20 @@ function drawPane(key: string): void {
 let shownChanges: DeskChanges | undefined;
 
 function drawTrust(): void {
-  if (!state.trust || trusting) return;
-  trusting = trustDialog(state.trust, (yes) => {
-    trusting = undefined;
-    app.send({ type: 'trust', yes });
+  const folder = state.trust?.folder;
+  if (trusting?.folder === folder) return;
+  // It was settled in another way, or is about another folder now. An answer to the old question would be one to nothing.
+  const old = trusting?.asked;
+  trusting = undefined;
+  old?.close();
+  if (!state.trust || folder === undefined) return;
+  const now: { folder: string; asked?: Asked } = { folder };
+  trusting = now;
+  now.asked = trustDialog(state.trust, (yes) => {
+    if (trusting !== now || !now.asked) return;
+    // The folder is remembered until the app has heard the answer, so that it isn't asked about twice.
+    now.asked = undefined;
+    app.send({ type: 'trust', folder, yes });
   });
 }
 
@@ -216,8 +230,9 @@ function hear(event: DeskEvent): void {
         event.question,
         (answer) => asked.delete(key) && app.send({ type: 'answer', project, id, answer }),
         (at) => app.send({ type: 'at', project, id, ...at }),
+        state.projects.length > 1 || state.front?.project !== project ? state.projects.find((p) => p.id === project)?.name : undefined,
       );
-      return void asked.set(key, it);
+      return void asked.set(key, { ...it, waits: event.question.kind === 'tell' && event.question.waits });
     }
     case 'wrong':
       return asked.get(`${event.project}/${event.id}`)?.wrong?.(event.text);
@@ -276,6 +291,5 @@ window.addEventListener('drop', (e) => {
   if (folder) app.send({ type: 'openProject', folder });
 });
 
-draw();
 app.listen(hear);
 app.send({ type: 'ready' });

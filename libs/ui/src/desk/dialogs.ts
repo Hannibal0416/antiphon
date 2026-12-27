@@ -11,6 +11,8 @@ type Of<K extends Question['kind']> = Extract<Question, { kind: K }>;
 export interface Asked {
   /** Takes it away, without an answer. */
   close(): void;
+  /** Puts the cursor on its first button. */
+  focus?(): void;
   /** What is wrong with a secret so far. */
   wrong?(text?: string): void;
 }
@@ -19,7 +21,7 @@ const toasts = make('div', 'toasts');
 toasts.setAttribute('role', 'status');
 
 /** In a corner, without getting in the way. */
-export function toast(tone: Tone, text: string, detail?: string, actions: string[] = [], done: (action?: string) => void = () => {}): Asked {
+export function toast(tone: Tone, text: string, detail?: string, actions: string[] = [], done: (action?: string) => void = () => {}, from?: string): Asked {
   if (!toasts.isConnected) document.body.append(toasts);
   const el = make('div', `toast ${tone}`);
   if (tone === 'error') el.setAttribute('role', 'alert');
@@ -33,6 +35,7 @@ export function toast(tone: Tone, text: string, detail?: string, actions: string
   close.append(icon('close')!);
   close.setAttribute('aria-label', 'Close');
   const said = make('div', 'said');
+  if (from) said.append(make('p', 'dim', from));
   said.append(make('p', '', text));
   if (detail) said.append(make('p', 'dim', detail));
   if (actions.length) {
@@ -42,7 +45,7 @@ export function toast(tone: Tone, text: string, detail?: string, actions: string
   } else timer = setTimeout(() => end(), SHOWN_MS);
   el.append(said, close);
   toasts.append(el);
-  return { close: () => end() };
+  return { close: () => end(), focus: () => said.querySelector('button')?.focus() };
 }
 
 /** Dialogs wait for each other: only one is in front. */
@@ -55,7 +58,7 @@ function next(): void {
 }
 
 /** A dialog in front of everything. `fill` gets a function that ends it with an answer. */
-export function dialog(name: string, cls: string, fill: (box: HTMLElement, end: (answer?: Answer) => void) => void, done: (answer: Answer) => void): Asked {
+export function dialog(name: string, cls: string, fill: (box: HTMLElement, end: (answer?: Answer) => void) => void, done: (answer: Answer) => void, from?: string): Asked {
   const el = make('dialog', cls);
   el.setAttribute('aria-label', name);
   let ended = false;
@@ -77,6 +80,7 @@ export function dialog(name: string, cls: string, fill: (box: HTMLElement, end: 
     if (ended) return next();
     document.body.append(el);
     fill(el, end);
+    if (from) el.prepend(make('p', 'dim', from));
     el.showModal();
     el.querySelector<HTMLElement>('[autofocus]')?.focus();
   });
@@ -90,7 +94,7 @@ const bar = (...buttons: HTMLElement[]) => {
   return el;
 };
 
-function askDialog(q: Of<'ask'>, done: (answer: Answer) => void): Asked {
+function askDialog(q: Of<'ask'>, done: (answer: Answer) => void, from?: string): Asked {
   return dialog(
     NAME[q.tone],
     'dialog',
@@ -104,10 +108,11 @@ function askDialog(q: Of<'ask'>, done: (answer: Answer) => void): Asked {
       box.append(bar(cancel, ...buttons.reverse()));
     },
     done,
+    from,
   );
 }
 
-function textDialog(q: Of<'text'> | Of<'secret'>, done: (answer: Answer) => void, typed: (text: string) => void): Asked {
+function textDialog(q: Of<'text'> | Of<'secret'>, done: (answer: Answer) => void, typed: (text: string) => void, from?: string): Asked {
   const problem = make('p', 'problem');
   problem.setAttribute('role', 'alert');
   const secret = q.kind === 'secret';
@@ -150,6 +155,7 @@ function textDialog(q: Of<'text'> | Of<'secret'>, done: (answer: Answer) => void
       else typed('');
     },
     done,
+    from,
   );
   return { ...asked, wrong };
 }
@@ -157,7 +163,7 @@ function textDialog(q: Of<'text'> | Of<'secret'>, done: (answer: Answer) => void
 /** The codicons in the texts below a label can't be drawn, and the text says enough. */
 const plain = (text = '') => text.replace(/\$\([\w~-]+\)\s*/g, '');
 
-function pickDialog(q: Of<'pick'>, done: (answer: Answer) => void, at: (line: number) => void): Asked {
+function pickDialog(q: Of<'pick'>, done: (answer: Answer) => void, at: (line: number) => void, from?: string): Asked {
   return dialog(
     q.title,
     'dialog picker',
@@ -263,21 +269,22 @@ function pickDialog(q: Of<'pick'>, done: (answer: Answer) => void, at: (line: nu
       draw();
     },
     done,
+    from,
   );
 }
 
-/** Shows what an engine asks. `at` tells it where the user is, or what they typed so far. */
-export function ask(q: Question, done: (answer: Answer) => void, at: (p: { line?: number; typed?: string }) => void): Asked {
+/** Shows what an engine asks. `at` tells it where the user is, or what they typed so far. `from` = its project, if that isn't clear. */
+export function ask(q: Question, done: (answer: Answer) => void, at: (p: { line?: number; typed?: string }) => void, from?: string): Asked {
   switch (q.kind) {
     case 'tell':
-      return toast(q.tone, q.text, q.detail, q.actions, done);
+      return toast(q.tone, q.text, q.detail, q.actions, done, from);
     case 'ask':
-      return askDialog(q, done);
+      return askDialog(q, done, from);
     case 'text':
     case 'secret':
-      return textDialog(q, done, (typed) => at({ typed }));
+      return textDialog(q, done, (typed) => at({ typed }), from);
     case 'pick':
-      return pickDialog(q, done, (at_) => at({ line: at_ }));
+      return pickDialog(q, done, (at_) => at({ line: at_ }), from);
   }
 }
 

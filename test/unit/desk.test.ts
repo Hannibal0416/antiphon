@@ -53,11 +53,20 @@ test('desk: a folder is opened only after the user said that they trust it', () 
   // Enter must not say yes.
   assert.equal(d.document.activeElement.textContent, 'Don’t open');
   d.$('dialog').dispatchEvent(new d.window.Event('cancel', { cancelable: true }));
-  assert.deepEqual(d.said(), [{ type: 'trust', yes: false }]);
+  assert.deepEqual(d.said(), [{ type: 'trust', folder: '/w/x', yes: false }]);
+  // The app has not heard it yet.
+  d.state({ trust });
+  assert.equal(d.$('dialog'), null);
   d.state({});
   d.state({ trust });
   d.press('Trust and open');
-  assert.deepEqual(d.said(), [{ type: 'trust', yes: true }]);
+  assert.deepEqual(d.said(), [{ type: 'trust', folder: '/w/x', yes: true }]);
+  // Another one comes right after it, and is named as itself.
+  d.state({ trust: { ...trust, folder: '/w/y', name: 'y' } });
+  assert.match(d.text('dialog'), /trust the project “y”/);
+  // It was settled in another way: that is no answer.
+  d.state({});
+  assert.deepEqual([d.$('dialog'), d.said()], [null, []]);
 });
 
 test('desk: the list has the chats by project, says what each does, and goes to the next one that waits', () => {
@@ -80,7 +89,7 @@ test('desk: the list has the chats by project, says what each does, and goes to 
   // One frame for the page in front, and it stays loaded behind the next one.
   assert.deepEqual(
     d.all('iframe').map((f) => [f.src, f.hidden]),
-    [['https://app.test/page/shop/c1', false]],
+    [['antiphon://shop/c1', false]],
   );
   d.press('2 wait for you');
   d.press('1 workflow');
@@ -189,6 +198,39 @@ test('desk: questions of an engine are answered once, one dialog at a time', () 
   ask({ kind: 'tell', tone: 'info', text: 'Hi', actions: ['Open'] });
   d.state({});
   assert.deepEqual([d.all('.toast').length, d.said()], [0, []]);
+});
+
+test('desk: a question says which project it is from, and what holds up a workflow is counted and found', () => {
+  const d = openDesk();
+  const projects = [projectOf('shop'), projectOf('blog', { asks: 1 })];
+  d.state({ projects, front: { project: 'shop' } });
+  d.hear({ type: 'question', project: 'blog', id: 1, question: { kind: 'tell', tone: 'warning', text: 'May it run “ls”?', waits: true, actions: ['Allow', 'Deny'] } });
+  d.hear({ type: 'question', project: 'blog', id: 2, question: { kind: 'ask', tone: 'info', text: 'Delete it?', actions: ['Delete'] } });
+  assert.match(d.text('.toast'), /^blogMay it run/);
+  assert.match(d.text('dialog'), /^blogDelete it/);
+  d.press('Cancel');
+  d.press('1 waits for you');
+  assert.equal(d.document.activeElement.textContent, 'Allow');
+  d.said();
+  // With only one project, everything is from there.
+  d.state({ projects: [projectOf('blog')], front: { project: 'blog' } });
+  d.hear({ type: 'question', project: 'blog', id: 3, question: { kind: 'tell', tone: 'info', text: 'Done', actions: ['Open'] } });
+  assert.match(d.all('.toast').at(-1).textContent, /^Done/);
+});
+
+test('desk: it takes from a page in a frame only what that page may say', () => {
+  const d = openDesk();
+  d.state({ projects: [projectOf('shop', { chats: [chat('c1')] })], front: { project: 'shop', page: 'c1' } });
+  d.said();
+  const say = (data: object, source: unknown) => d.window.dispatchEvent(new d.window.MessageEvent('message', { data, source }));
+  const page = d.$('iframe').contentWindow;
+  say({ type: 'stop' }, page);
+  say({ openLink: 'https://example.com/' }, page);
+  say({ type: 'stop' }, d.window);
+  assert.deepEqual(d.said(), [
+    { type: 'page', project: 'shop', page: 'c1', command: { type: 'stop' } },
+    { type: 'openLink', url: 'https://example.com/' },
+  ]);
 });
 
 test('desk: a secret is hidden, and can only be sent once nothing is wrong with it', () => {

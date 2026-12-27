@@ -60,7 +60,8 @@ export function desktopHost({ start, settings, calls, questions, review, run }: 
     progress,
 
     openFile: (file, line) => calls.call('openFile', file, line),
-    showFolder: (dir) => calls.call('openPath', dir),
+    // Not opened: on the Mac, a folder can be a program.
+    showFolder: (dir) => calls.call('showInFinder', dir),
     showInFinder: (file) => calls.call('showInFinder', file),
     trash: (file) => calls.call('trash', file),
     watch: watchFolder,

@@ -42,3 +42,13 @@ export class JsonFile<T extends object> {
 
 export const isObject = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
 export const texts = (x: unknown): string[] => (Array.isArray(x) ? x.filter((t): t is string => typeof t === 'string') : []);
+
+/** What the Mac shows and doesn't run. The file itself is looked at, because a link named a.png can lead to a program. */
+export function shownAsPage(file: string): string | undefined {
+  try {
+    const real = fs.realpathSync(file);
+    return /\.(?:html?|svg|png|jpe?g|gif|webp|pdf)$/i.test(real) && fs.statSync(real).isFile() ? real : undefined;
+  } catch {
+    return undefined;
+  }
+}

@@ -170,10 +170,14 @@ test('engine: the chats from before the restart are back, with their titles, and
     ],
   });
   assert.deepEqual(e.states(), ['Fix the cart: ', 'x: '], 'at once, before their conversations are loaded');
+  // Whatever moment the app is closed at, nothing of this is forgotten.
+  const isWhole = () => e.of('chats').every((x) => x.kept.map((k) => k.session).join() === 's1,s2');
+  assert.ok(isWhole(), JSON.stringify(e.of('chats')));
   assert.equal(e.of('show').length, 0);
   const { id } = e.chats().find((c) => c.title === 'Fix the cart')!;
   e.say(id, { type: 'ready' });
   await until(() => e.of('chats').at(-1)!.kept[0].cwd, 'its conversation is known');
+  assert.ok(isWhole(), JSON.stringify(e.of('chats')));
   // It goes on in the conversation that is kept there, and not in a new one.
   e.say(id, { type: 'send', text: steps({ log: true }) });
   await until(() => e.text(id).includes('load'), 'the conversation is loaded');

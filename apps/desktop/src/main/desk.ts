@@ -49,13 +49,15 @@ export interface DeskHost {
   common: Pick<EngineStart, 'root' | 'storage' | 'language' | 'windowsPid'>;
   /** What an engine can ask for, besides what this file does itself. */
   calls: Omit<Calls, 'saveSetting' | 'openFolder' | 'openSettings'>;
+  /** Opens an address of the web in the browser. */
+  openLink(url: string): Promise<void>;
   /** For the page in the window. */
   send(event: DeskEvent): void;
   closeWindow(): void;
   chooseFolder(): Promise<string | undefined>;
   settingsChanged(changed: string[]): void;
-  /** `waiting` = how many chats wait for the user. `now` = one that has just begun to. */
-  waits(waiting: number, now?: { project: string; title: string }): void;
+  /** `waiting` = how many chats and workflows wait for the user. `now` = one that has just begun to, and `go` shows it. */
+  waits(waiting: number, now?: { project: string; title: string; go(): void }): void;
   log(text: string): void;
 }
 
@@ -65,7 +67,7 @@ interface Project {
   engine?: EngineProgram;
   pages?: { chat: string; hub: string };
   /** What an engine said about it last. */
-  shown: Omit<DeskProject, 'id' | 'name' | 'path'>;
+  shown: Omit<DeskProject, 'id' | 'name' | 'path' | 'asks'>;
   chats: KeptChat[];
   /** Which page was in front of it last. */
   page?: string;
@@ -80,15 +82,25 @@ const MAX_RECENT = 20;
 const LEAVE_MS = 8000;
 /** Those that an engine answers. */
 const FOR_ENGINE = new Set<string>(['page', 'openTab', 'newChat', 'closeChat', 'savedChats', 'answer', 'at', 'stopWork', 'status', 'review', 'openFile'] satisfies ForEngine['type'][]);
+/** What these show is in front, wherever the user pressed for it. */
+const SHOWS = new Set<string>(['openTab', 'newChat', 'savedChats', 'status'] satisfies ForEngine['type'][]);
 
 /** The app without its window: which projects are open, what is in front, and who hears what. */
 export class Desk {
   private projects: Project[] = [];
   private front: Front | undefined;
-  private trust: { folder: string; agent?: string } | undefined;
+  /** Folders that the user is asked about, one after the other. */
+  private trust: { folder: string; agent?: string }[] = [];
   private lastId = 0;
   private asking = 0;
   private ending = false;
+  private begun = false;
+  /** What was asked for before the app was ready. */
+  private early: DeskCommand[] = [];
+  /** Whether there is a window that hears what is said. */
+  private listens = false;
+  /** Chosen in the menu bar while there was none. */
+  private chosen: MenuCommand | undefined;
 
   constructor(private readonly host: DeskHost) {}
 
@@ -96,14 +108,17 @@ export class Desk {
 
   /** Opens again what was open when the app was closed. */
   begin(): void {
+    this.begun = true;
     const { open, front } = this.host.kept.now;
     for (const { folder, chats } of open) if (this.isTrusted(folder) && realFolder(folder)) this.add(folder, chats);
     const first = this.projects.find((p) => p.folder === front) ?? this.projects[0];
     if (first) this.front = { project: first.id };
     this.changed();
+    for (const command of this.early.splice(0)) void this.receive(command);
   }
 
   async receive(command: DeskCommand): Promise<void> {
+    if (!this.begun && command.type !== 'ready') return void this.early.push(command);
     try {
       await this.act(command);
     } catch (err) {
@@ -119,11 +134,14 @@ export class Desk {
       if (command.type === 'front') return this.goTo(project, command.page);
       const { project: _, ...rest } = command;
       if (command.type === 'answer') project.asks.delete(`question ${command.id}`);
+      if (SHOWS.has(command.type) && this.front?.project !== project.id) this.goTo(project);
+      if (command.type === 'answer') this.tellWaiting();
       if (FOR_ENGINE.has(command.type)) project.engine?.send(rest as ForEngine);
       return;
     }
     switch (command.type) {
       case 'ready':
+        this.listens = true;
         this.sendState();
         for (const p of this.projects) for (const event of p.asks.values()) this.host.send({ project: p.id, ...event });
         return;
@@ -136,15 +154,18 @@ export class Desk {
         return this.open(folder, command.agent);
       }
       case 'trust': {
-        const { trust } = this;
-        this.trust = undefined;
-        if (!trust || !command.yes) return this.changed();
-        this.remember(trust.folder);
-        return this.open(trust.folder, trust.agent);
+        // A yes counts only for the folder that the user was shown.
+        const asked = this.trust.find((x) => x.folder === command.folder);
+        this.trust = this.trust.filter((x) => x !== asked);
+        if (!asked || !command.yes) return this.changed();
+        this.remember(asked.folder);
+        return this.open(asked.folder, asked.agent);
       }
       case 'forget':
         this.host.kept.change({ recent: this.host.kept.now.recent.filter((f) => f !== command.folder) });
         return this.changed();
+      case 'openLink':
+        return this.host.openLink(command.url);
       case 'closeWindow':
         return this.host.closeWindow();
       case 'loadSettings':
@@ -156,7 +177,13 @@ export class Desk {
 
   /** From the menu bar of the Mac, which the page answers. */
   menu(does: MenuCommand): void {
-    this.host.send({ type: 'menu', does });
+    if (this.listens) return this.host.send({ type: 'menu', does });
+    // A window is on its way, and hears it once it can.
+    this.chosen = does;
+  }
+
+  windowClosed(): void {
+    this.listens = false;
   }
 
   /** The page of a chat, or the settings page of a project. The window asks for it by its address. */
@@ -187,7 +214,7 @@ export class Desk {
     }
     if (!this.isTrusted(real)) {
       if (!isEmpty(real)) {
-        this.trust = { folder: real, agent };
+        if (!this.trust.some((x) => x.folder === real)) this.trust.push({ folder: real, agent });
         return this.changed();
       }
       this.remember(real);
@@ -211,7 +238,6 @@ export class Desk {
     const { folder } = project;
     const { host } = this;
     project.shown = { state: 'opening', chats: [], status: [], work: [] };
-    project.asks.clear();
     const engine = host.start(
       folder,
       (event) => project.engine === engine && this.heard(project, event),
@@ -230,8 +256,12 @@ export class Desk {
     project.pages = undefined;
     project.left?.();
     if (this.ending) return;
+    // Nobody hears the answer any more, and the next engine counts its questions from 1 again.
+    for (const event of project.asks.values()) if (event.type === 'question') this.host.send({ project: project.id, type: 'questionGone', id: event.id });
+    project.asks.clear();
     project.shown = { state: 'ended', problem: why, chats: [], status: [], work: [] };
     this.changed();
+    this.tellWaiting();
   }
 
   private close(project: Project): void {
@@ -244,6 +274,7 @@ export class Desk {
     }
     this.keepOpen();
     this.changed();
+    this.tellWaiting();
   }
 
   /** Its runs are suspended and its agents stopped, which can take a few seconds. */
@@ -313,7 +344,7 @@ export class Desk {
         this.keepOpen();
         this.changed();
         const now = event.chats.find((c) => c.state === 'you' && before.get(c.id) !== 'you');
-        this.tellWaiting(now && { project: path.basename(project.folder), title: now.title });
+        this.tellWaiting(now && this.waitsIn(project, now.title, now.id));
         return;
       }
       case 'show':
@@ -344,7 +375,10 @@ export class Desk {
         return project.left?.();
       default:
         this.keepAsk(project, event);
-        return this.host.send({ project: project.id, ...event });
+        this.host.send({ project: project.id, ...event });
+        if (event.type === 'question') this.tellWaiting(waits(event) ? this.waitsIn(project, event.question.text) : undefined);
+        if (event.type === 'questionGone') this.tellWaiting();
+        return;
     }
   }
 
@@ -381,11 +415,17 @@ export class Desk {
     this.changed();
   }
 
-  private tellWaiting(now?: { project: string; title: string }): void {
-    const waiting = this.projects.flatMap((p) => p.shown.chats).filter((c) => c.state === 'you').length;
+  private waitsIn(project: Project, title: string, page?: string): Parameters<DeskHost['waits']>[1] {
+    const go = () => this.projects.includes(project) && this.goTo(project, project.shown.chats.some((c) => c.id === page) ? page : project.page);
+    return { project: path.basename(project.folder), title, go };
+  }
+
+  private tellWaiting(now?: Parameters<DeskHost['waits']>[1]): void {
+    const waiting = this.projects.reduce((n, p) => n + asksOf(p) + p.shown.chats.filter((c) => c.state === 'you').length, 0);
     if (waiting === this.asking && !now) return;
     this.asking = waiting;
     this.host.waits(waiting, now);
+    this.changed();
   }
 
   private keepOpen(): void {
@@ -408,14 +448,16 @@ export class Desk {
   }
 
   private sendState(): void {
-    const { projects, front, trust, host } = this;
+    if (!this.begun) return;
+    const { projects, front, host } = this;
+    const trust = this.trust[0];
     const names = namesOf(projects.map((p) => p.folder));
     const open = new Set(projects.map((p) => p.folder));
     const agents = new Map(projects.flatMap((p) => p.agents).map((a) => [a.id, a]));
     host.send({
       type: 'state',
       state: {
-        projects: projects.map(({ id, folder, shown }, i) => ({ id, name: names[i], path: tilde(folder), ...shown })),
+        projects: projects.map((p, i) => ({ id: p.id, name: names[i], path: tilde(p.folder), ...p.shown, asks: asksOf(p) })),
         recent: recentOf(host.kept.now.recent.filter((f) => !open.has(f))),
         ...(front && { front }),
         ...(trust && { trust: { folder: trust.folder, name: path.basename(trust.folder), path: tilde(trust.folder), brings: brings(trust.folder) } }),
@@ -423,8 +465,17 @@ export class Desk {
         agents: [...agents.values()],
       },
     });
+    const { chosen } = this;
+    if (!chosen || !this.listens) return;
+    this.chosen = undefined;
+    this.menu(chosen);
   }
 }
+
+type Asked = Extract<ForDesk, { type: 'question' }>;
+const waits = (e: ForDesk): e is Asked & { question: { text: string } } => e.type === 'question' && e.question.kind === 'tell' && !!e.question.waits;
+/** Questions of a project that stand in the way of something. */
+const asksOf = (p: Project): number => [...p.asks.values()].filter(waits).length;
 
 const sentence = (text: string) => `${text[0]?.toUpperCase()}${text.slice(1)}${/[.!?]$/.test(text) ? '' : '.'}`;
 
