@@ -124,8 +124,9 @@ export class Scheduler {
     if (mine.length)
       this.change((all) => {
         const now = all.filter(isSchedule);
-        const more = mine.filter((s) => !now.some((x) => x.id === s.id));
-        return [...all, ...more.map((s) => ({ ...s, created: created(s), name: freeName(s.name, now) }))];
+        const more: Schedule[] = [];
+        for (const s of mine) if (!now.some((x) => x.id === s.id)) more.push({ ...s, created: created(s), name: freeName(s.name, [...now, ...more]) });
+        return [...all, ...more];
       });
     memory.remember(MOVED, true);
   }
@@ -134,13 +135,14 @@ export class Scheduler {
   save(s: Omit<Schedule, 'id' | 'created' | 'cap' | 'on' | 'toRemote'> & Partial<Schedule>): Schedule {
     const problem = checkWhen(s.when) ?? checkWhat(s.what) ?? (!s.name.trim() ? 'a name' : undefined) ?? (s.cap === undefined ? undefined : checkCap(s.cap));
     if (problem) throw new Error(`a schedule needs ${problem}`);
-    const all = this.list();
-    const before = s.id ? all.find((x) => x.id === s.id) : undefined;
-    if (all.some((x) => x.id !== s.id && x.name.toLowerCase() === s.name.trim().toLowerCase())) throw new Error(`there is a schedule named ${s.name} already`);
+    const before = s.id ? this.list().find((x) => x.id === s.id) : undefined;
     const next: Schedule = { toRemote: false, cap: DEFAULT_CAP, on: true, ...before, ...s, name: s.name.trim(), id: before?.id ?? randomUUID(), created: before?.created ?? this.now() };
     // Otherwise one that is moved to an hour ago, or turned on again, would run at once, as if that time had been missed.
     if (before && ((next.on && !before.on) || JSON.stringify(next.when) !== JSON.stringify(before.when))) next.created = this.now();
-    this.change((now) => (now.some((x) => idOf(x) === next.id) ? now.map((x) => (idOf(x) === next.id ? next : x)) : [...now, next]));
+    this.change((now) => {
+      if (now.some((x) => isSchedule(x) && x.id !== next.id && x.name.toLowerCase() === next.name.toLowerCase())) throw new Error(`there is a schedule named ${next.name} already`);
+      return now.some((x) => idOf(x) === next.id) ? now.map((x) => (idOf(x) === next.id ? next : x)) : [...now, next];
+    });
     this.host.changed?.();
     return next;
   }
@@ -160,9 +162,19 @@ export class Scheduler {
     try {
       all = this.list();
     } catch {
-      return []; // the page and the log say what is wrong
+      return []; // `wrong` says why
     }
     return all.map((s) => ({ id: s.id, name: s.name, ...(s.on && { next: nextTime(s, now) }) }));
+  }
+
+  /** Why the list can't be read, if it can't. */
+  wrong(): string | undefined {
+    try {
+      if (this.host.enabled()) this.list();
+      return undefined;
+    } catch (err) {
+      return errMessage(err);
+    }
   }
 
   /** When it last ran, and what came of it. */
@@ -228,7 +240,12 @@ export class Scheduler {
     } catch (err) {
       text = `${s.name} could not run: ${errMessage(err)}`;
     }
-    this.record(s.id, answer === undefined ? { result: text } : { result: undefined, at: undefined, answer: shortened(answer), answered: this.now() });
+    try {
+      this.record(s.id, answer === undefined ? { result: text } : { result: undefined, at: undefined, answer: shortened(answer), answered: this.now() });
+    } catch (err) {
+      // It took minutes, and the user still wants to know.
+      this.host.problem?.(errMessage(err));
+    }
     const tell = () => this.host.tell(answer === undefined ? text.split('\n')[0] : `${s.name}: ${who} has answered. Read it on the Schedules page.`);
     if (s.toRemote) await this.host.post(text).catch(tell);
     else tell();

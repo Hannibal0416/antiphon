@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import { MaybePosted, taggedBy, type Message, type Messenger } from '@antiphon/shared/messengers/api';
-import { asksIn, REMOTE_VERSION, type LiveChat, type LiveWindow } from '../live/registry';
+import { asksIn, REMOTE_VERSION, type LiveChat, type LiveSchedule, type LiveWindow } from '../live/registry';
 import type { AskPlace } from '@antiphon/shared/workflows/api';
 import { isProjectName } from '../projects';
 import { commandsFor, HELP, numberIn, parseCommand, type Command } from './commands';
@@ -492,17 +492,26 @@ export class RemoteRouter {
         return send(holders[0].id, { kind: 'resume', run: [...ids][0], ...(c.with && { with: c.with }), from });
       }
       case 'schedules': {
-        const lines = windows.flatMap((w) => w.schedules.map((s) => `- ${nameOf(w)}: ${s.name}, ${s.next ? `next ${new Date(s.next).toLocaleString()}` : 'not again'}`));
+        const wrong = [...new Set(windows.flatMap((w) => (w.schedulesWrong ? [`${nameOf(w)}: ${w.schedulesWrong}`] : [])))];
+        const lines = windows.flatMap((w) =>
+          w.schedules.filter((s) => isFirst(windows, w, s)).map((s) => `- ${nameOf(w)}: ${s.name}, ${s.next ? `next ${new Date(s.next).toLocaleString()}` : 'not again'}`),
+        );
         return this.say(
           l,
           id,
-          lines.length ? `Schedules:\n${lines.join('\n')}\n\n/run name starts one now.` : 'There are no schedules, or the scheduler is off. Turn it on under Preferences on the Mac.',
+          [
+            ...wrong,
+            ...(lines.length ? [`Schedules:\n${lines.join('\n')}\n\n/run name starts one now.`] : []),
+            ...(lines.length || wrong.length ? [] : ['There are no schedules, or the scheduler is off. Turn it on under Preferences on the Mac.']),
+          ].join('\n\n'),
         );
       }
       case 'run': {
         const isIt = (s: { name: string }) => s.name.toLowerCase() === c.name.toLowerCase();
         const holders = windows.filter((w) => w.schedules.some(isIt));
-        if (holders.length === 1) return send(holders[0].id, { kind: 'schedule', schedule: holders[0].schedules.find(isIt)!.id, from });
+        // VS Code and another app with one project share its schedules, so either can start it.
+        const ids = new Set(holders.flatMap((w) => w.schedules.filter(isIt).map((s) => s.id)));
+        if (ids.size === 1) return send(lastUsed(holders)!.id, { kind: 'schedule', schedule: [...ids][0], from });
         if (!slashed) return undefined;
         return this.say(l, id, holders.length ? `More than one project has a schedule named ${c.name}.` : `There is no schedule named ${c.name}. /schedules lists them.`);
       }
@@ -610,6 +619,9 @@ function assistantsOf(windows: LiveWindow[]): ListedAssistant[] {
   const all = windows.flatMap((w) => w.assistants.map((name) => ({ window: w.id, name, project: w.project, folder: w.folder })));
   return all.filter((a, i) => all.findIndex((b) => b.name === a.name && b.folder === a.folder) === i);
 }
+
+/** Two apps with one project share its schedules. They are listed once. */
+const isFirst = (windows: LiveWindow[], w: LiveWindow, s: LiveSchedule): boolean => windows.find((x) => x.schedules.some((y) => y.id === s.id)) === w;
 
 /** Of several windows with one project, the one the user was in last. */
 const lastUsed = (windows: LiveWindow[]): LiveWindow | undefined => windows.reduce<LiveWindow | undefined>((a, b) => (a && (a.used ?? 0) >= (b.used ?? 0) ? a : b), undefined);

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { test } from 'node:test';
@@ -9,8 +10,10 @@ import { host } from '@antiphon/core/host';
 import { aboutApp } from '@antiphon/core/page';
 import { HELP } from '@antiphon/core/remote/commands';
 import { currentScreen, ownWindow, type ShareTarget } from '@antiphon/core/screen/screenShare';
+import { saveWorkflow } from '@antiphon/core/workflows/store';
 import type { AppHas } from '@antiphon/shared/app';
 import type { SessionMeta } from '@antiphon/shared/types';
+import { cleanWorkflow } from '@antiphon/shared/workflows/edit';
 import { otherApp, press } from '../helpers/app';
 import { openHub } from '../helpers/hub';
 import { openPanel } from '../helpers/panel';
@@ -155,6 +158,40 @@ test('schedules that the other app changes show here too, and a folder that canâ
   fs.writeFileSync(path.dirname(lists), 'in the way');
   start().dispose();
   assert.ok(lines.some((l) => /^Schedules: (ENOTDIR|EEXIST)/.test(l)));
+});
+
+test('two apps with one project: a workflow that starts by itself for an issue starts in one of them', async (t) => {
+  const { dir, project, start, hubView, window } = startWindow(t);
+  const issue = { number: 7, title: 'Broken', body: 'It breaks', user: { login: 'kim' }, author_association: 'OWNER', created_at: '2099-01-01T00:00:00Z', updated_at: '2099-01-01T00:00:00Z' };
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\necho '${JSON.stringify([issue])}'\n`, { mode: 0o755 });
+  process.env.PATH = `${bin}:${process.env.PATH}`;
+  process.env.FAKE_SAY = JSON.stringify({ decision: 'start', workflow: 'look', reason: 'It fits.' });
+  const git = (...args: string[]) => execFileSync('git', ['-C', project, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args]);
+  git('init', '-q');
+  git('commit', '-q', '--allow-empty', '-m', 'first');
+  const member = { agent: 'general-purpose', name: '', task: 'look' };
+  const step = { id: 'a', kind: 'agents', title: 'Look', instructions: 'look', members: [member] };
+  saveWorkflow({ cwd: project, configDir: path.join(dir, 'claude') }, { source: 'project', workflow: cleanWorkflow({ name: 'look', description: 'Looks', steps: [step] })! });
+
+  const other = start('storage of the other app');
+  t.after(() => other.dispose());
+  const settings = { kind: 'github', repo: 'acme/app', what: 'both', label: '', every: 5, auto: { workflows: ['look'], from: 'team', limit: 5 } };
+  const events = [];
+  for (const page of [hubView(window), hubView(other)]) {
+    await page.ask('inbox.saveConnector', { settings });
+    let event: { state: string; reason?: string; held?: string; workflow?: string } | undefined;
+    for (let i = 0; i < 200 && !['started', 'ignored'].includes(event?.state ?? ''); i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      event = (await page.ask('inbox.list')).events[0];
+    }
+    events.push([event?.state, event?.reason, event?.held]);
+  }
+  assert.deepEqual(events, [
+    ['started', 'It fits.', undefined],
+    ['ignored', 'Another window with this project took it.', undefined],
+  ]);
 });
 
 test('the help in the chat apps fits both apps', () => assert.doesNotMatch(HELP, /VS Code/));

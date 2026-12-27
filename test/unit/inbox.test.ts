@@ -8,7 +8,7 @@ import type { ConnectorSettings, InboxView, Item } from '@antiphon/shared/inbox/
 import { ChannelSource } from '@antiphon/core/inbox/channel';
 import { GitHubSource } from '@antiphon/core/inbox/github';
 import { checkSettings } from '@antiphon/core/inbox/settings';
-import { Claims, StartedWork } from '@antiphon/core/live/claims';
+import { Claims, StartedWork, type Taken } from '@antiphon/core/live/claims';
 import { Inbox } from '@antiphon/core/inbox/inbox';
 import { watchText } from '@antiphon/core/inbox/watch';
 import { InboxStore } from '@antiphon/core/inbox/store';
@@ -434,6 +434,25 @@ test('two connectors of one app each start their own work for an issue, and what
   other.inbox.save({ settings: { ...SETTINGS, label: 'ready', auto } });
   await tick(20);
   assert.deepEqual([(await inbox.list()).events.find((e) => e.title === 'Issue 2')!.held, await other.states()], ['It could not start: no sign-in', ['2 started']]);
+
+  // What this app started before stays its own, also if it can't start a second time.
+  s.startFails = '';
+  s.items = other.s.items = [item(3, { trusted: true })];
+  await inbox.checkAll();
+  s.startFails = 'no sign-in';
+  inbox.remove((await inbox.list()).connectors.find((c) => c.kind === 'github' && c.label === 'ready')!.id);
+  inbox.save({ settings: { ...SETTINGS, label: 'ready', auto } });
+  await tick(20);
+  await other.inbox.checkAll();
+  await tick(20);
+  assert.ok((await other.states()).includes('3 ignored'), String(await other.states()));
+  // Without the right to write there, it says so.
+  work.take = () => {
+    throw new Error('EACCES');
+  };
+  s.items = [item(4, { trusted: true })];
+  await inbox.checkAll();
+  assert.equal((await inbox.list()).events.find((e) => e.title === 'Issue 4')!.held, 'It could not start: EACCES');
 });
 
 test('switched off while triage thinks, nothing starts', async (t) => {
@@ -513,7 +532,7 @@ test('the status bar says what is watched', async (t) => {
 });
 
 /** An inbox with a channel whose messages start a workflow. */
-function channelInbox(t: TestContext, claim?: (job: string) => boolean, takenBy?: () => string | undefined) {
+function channelInbox(t: TestContext, claim?: (job: string) => boolean, takenBy?: () => string | undefined, take?: (work: string) => Taken | undefined) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inbox-'));
   t.after(() => fs.rmSync(dir, { recursive: true }));
   const s = {
@@ -561,6 +580,7 @@ function channelInbox(t: TestContext, claim?: (job: string) => boolean, takenBy?
     news: (n) => (s.news += n),
     now: () => s.now,
     claim,
+    take,
     takenBy,
     isRemote: (_on, channel) => channel === s.remote,
   });
@@ -669,6 +689,28 @@ test('two windows read the channel of a workflow, and only one starts it', async
   assert.equal(a.s.started.length + b.s.started.length, 1);
   assert.equal(a.s.posted.length + b.s.posted.length, 1);
   assert.deepEqual([...(await a.events()), ...(await b.events())].sort(), ['The button is dead ignored', 'The button is dead started']);
+});
+
+test('an app that was closed for days doesn’t start what a chat started in the other app', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claims-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const work = new StartedWork(dir);
+  // The claims of the windows are gone after a day.
+  const [a, b] = ['code', 'app'].map((app) =>
+    channelInbox(
+      t,
+      () => true,
+      undefined,
+      (what) => work.take('/p', what, app),
+    ),
+  );
+  for (const w of [a, b]) {
+    w.inbox.save({ settings: STARTS });
+    w.say('The button is dead');
+  }
+  await a.next();
+  await b.next();
+  assert.deepEqual([a.s.started.length, b.s.started.length, await b.events()], [1, 0, ['The button is dead ignored']]);
 });
 
 test('a chat has one job, also among projects: what is written to the agent never starts a workflow', async (t) => {

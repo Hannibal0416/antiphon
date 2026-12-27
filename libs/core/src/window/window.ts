@@ -368,7 +368,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
         return r ? `${r.owner}/${r.name}` : '';
       },
       claim: (job) => here?.claims.claimIn(folder, job, windowId) ?? true,
-      take: (work) => here?.started.take(folder, work, app.storage) ?? true,
+      take: (work) => (here ? here.started.take(folder, work, app.storage) : 'new'),
       giveBack: (work) => here?.started.giveBack(folder, work, app.storage),
       takenBy: (on, channel) => here?.workElsewhere(on, channel),
       isRemote: (on, channel) => !!here?.isRemote(on, channel),
@@ -721,6 +721,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
       return assistantNames.names;
     },
     schedules: () => scheduler?.live() ?? [],
+    schedulesWrong: () => scheduler?.wrong(),
     work: () =>
       inbox
         ?.starters()

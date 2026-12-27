@@ -108,11 +108,12 @@ export function startWindow(t: TestContext, o: { folder?: false; settings?: Reco
   const hubs: { page: HubPage; tab: TabId }[] = [];
   const lines: string[] = [];
   const log = { append: (text: string) => void lines.push(text), appendLine: (text: string) => void lines.push(text) };
-  const start = () =>
+  /** Another name for its storage makes it another app. */
+  const start = (storage = 'storage') =>
     openWindow({
       name: 'Test App',
       log,
-      storage: path.join(dir, 'storage'),
+      storage: path.join(dir, storage),
       memory: kept,
       status: { voice: item('voice'), sharing: item('sharing'), runs: item('runs'), watching: item('watching') },
       pages: { side: page(), tab: page('New chat') },
@@ -125,10 +126,10 @@ export function startWindow(t: TestContext, o: { folder?: false; settings?: Reco
     });
   const mine = (window = start());
   /** Asks the settings page's side for something, as the page does. */
-  const hubView = () => {
+  const hubView = (of = mine) => {
     const got: HubEvent[] = [];
     let id = 0;
-    const say = mine.hub.opened({ post: (e) => void got.push(e) });
+    const say = of.hub.opened({ post: (e) => void got.push(e) });
     say({ type: 'ready' });
     return {
       got,

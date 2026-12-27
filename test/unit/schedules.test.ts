@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as os from 'node:os';
@@ -7,6 +7,7 @@ import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { promisify } from 'node:util';
 import { Claims } from '@antiphon/core/live/claims';
+import { withLock } from '@antiphon/core/live/files';
 import { MAX_ANSWER, SCHEDULES, Scheduler, type SchedulerHost } from '@antiphon/core/schedules/scheduler';
 import { checkWhen, dayOf, describe, dueNow, nextTime, summaryOf, timesBetween } from '@antiphon/shared/schedules/times';
 
@@ -340,6 +341,7 @@ test('scheduler: a damaged or newer file of the schedules stops nothing and lose
   fs.writeFileSync(file, '[{"id"');
   for (const wrong of [() => s.list(), () => s.save({ name: 'D', ...task }), () => s.delete('x')]) assert.throws(wrong, /is damaged\. Repair or delete it/);
   assert.deepEqual([s.live(), fs.readFileSync(file, 'utf8')], [[], '[{"id"']);
+  assert.match(s.wrong()!, /is damaged/);
   host.memory.remember('schedules.moved', undefined);
   host.memory.remember(SCHEDULES, [{ id: 'old', name: 'Old', created: w.now, ...task }]);
   make();
@@ -394,4 +396,47 @@ test('scheduler: programs that change the list at the same moment lose nothing, 
   await Promise.all(['a', 'b', 'c'].map((who) => promisify(execFile)(process.execPath, [program, file, who])));
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).length, 121);
   assert.deepEqual(fs.readdirSync(lists), [path.basename(file)]);
+});
+
+test('withLock: a lock of a program that is gone, or from a clock that was set back, holds nobody up', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lock-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const file = path.join(dir, 'list.json');
+  const taken = (pid: number, seconds = 0) => {
+    fs.writeFileSync(`${file}.lock`, String(pid));
+    fs.utimesSync(`${file}.lock`, Date.now() / 1000 + seconds, Date.now() / 1000 + seconds);
+    const from = Date.now();
+    assert.equal(
+      withLock(file, () => 1),
+      1,
+    );
+    return Date.now() - from;
+  };
+  const gone = spawnSync(process.execPath, ['-e', '']).pid;
+  for (const ms of [taken(gone), taken(process.pid, 3600), taken(process.pid, -3600)]) assert.ok(ms < 500, `${ms} ms`);
+  // The one that would take the old lock away can crash too.
+  fs.writeFileSync(`${file}.lock.old`, String(gone));
+  assert.ok(taken(gone) < 500);
+  assert.throws(() =>
+    withLock(file, () => {
+      throw new Error('no');
+    }),
+  );
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+test('scheduler: an answer that took minutes is told, also if the list was damaged meanwhile', async (t) => {
+  const { host, make } = scheduler(t);
+  const lists = path.join(host.dir, 'lists');
+  const told: string[] = [];
+  host.tell = (text) => void told.push(text);
+  host.problem = () => {};
+  host.ask = async () => {
+    fs.writeFileSync(path.join(lists, fs.readdirSync(lists)[0]), '[');
+    return 'All is well';
+  };
+  const s = make();
+  const { id } = s.save({ name: 'Look', when: { kind: 'daily', at: '08:00' }, what: { kind: 'assistant', name: 'a', question: 'x' } });
+  assert.match(await s.runNow(id), /All is well/);
+  assert.equal(told.length, 1);
 });

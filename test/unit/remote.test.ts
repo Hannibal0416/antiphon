@@ -1062,6 +1062,22 @@ test('router: /resume goes to the window that knows the run, and /run to the win
   assert.deepEqual(r.sent.at(-1)!.letter, { kind: 'schedule', schedule: 's1', from: { on: 'telegram', channel: '13', person: '13' } });
 });
 
+test('router: two apps with one project share its schedules, which are listed once and started in the one used last', async (t) => {
+  const schedules = [{ id: 's1', name: 'Morning report' }];
+  const windows = [windowOf('antiphon', { schedules, used: 1 }), windowOf('other', { project: 'antiphon', schedules, used: 2 })];
+  const r = routing(t, windows);
+  await r.write('/schedules');
+  assert.equal(r.posted.at(-1)!.split('Morning report').length, 2);
+  await r.write('/run morning report');
+  assert.deepEqual([r.letters().at(-1)!.window, r.letters().at(-1)!.letter.kind], ['other', 'schedule']);
+  windows[1].schedules = [{ id: 's2', name: 'Morning report' }];
+  await r.write('/run morning report');
+  assert.match(r.posted.at(-1)!, /More than one project has a schedule named/);
+  for (const w of windows) Object.assign(w, { schedules: [], schedulesWrong: 'the file is damaged' });
+  await r.write('/schedules');
+  assert.equal(r.posted.at(-1), 'antiphon: the file is damaged');
+});
+
 test('router: a command for another bot is left to it, and a spoken message is never a command', async (t) => {
   const windows = [windowOf('antiphon', { chats: [chat('c1', 'Fix the tests')] })];
   const r = routing(t, windows);

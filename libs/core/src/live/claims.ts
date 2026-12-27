@@ -27,6 +27,8 @@ export class Claims {
   }
 }
 
+export type Taken = 'new' | 'mine';
+
 /** An app that was closed for weeks still finds work in GitHub that another one started, and must not start it again. */
 const STARTED_DAYS = 90;
 
@@ -37,12 +39,12 @@ const STARTED_DAYS = 90;
 export class StartedWork {
   constructor(private readonly dir: string) {}
 
-  /** False if another app has it. */
-  take(folder: string, work: string, by: string): boolean {
+  /** Undefined if another app has it. `mine` = this app took it before. */
+  take(folder: string, work: string, by: string): Taken | undefined {
     const file = this.file(folder, work);
-    if (!createOnce(file, { by, at: Date.now() })) return readJson<{ by: string }>(file)?.by === by;
+    if (!createOnce(file, { by, at: Date.now() })) return readJson<{ by: string }>(file)?.by === by ? 'mine' : undefined;
     prune(this.dir, STARTED_DAYS * DAY);
-    return true;
+    return 'new';
   }
 
   /** It could not be started, so another one may. */

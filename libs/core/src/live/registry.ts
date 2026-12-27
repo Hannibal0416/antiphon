@@ -81,6 +81,8 @@ export interface LiveWindow {
   asks: LiveAsk[];
   assistants: string[];
   schedules: LiveSchedule[];
+  /** Why they can't be read. */
+  schedulesWrong?: string;
   /** When the user was in it last, in ms. */
   used?: number;
   /** Channels whose messages start a workflow of its project. A channel has one job, also among projects. */

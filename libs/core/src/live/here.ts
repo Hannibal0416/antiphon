@@ -41,6 +41,7 @@ export interface HereOptions {
   runs(): LiveRun[];
   assistants(): string[];
   schedules(): LiveSchedule[];
+  schedulesWrong?(): string | undefined;
   /** The channels whose messages start its workflows. */
   work?(): { on: MessengerId; channel: string }[];
   ask: DeskHost['ask'];
@@ -85,6 +86,7 @@ export class Here {
       asks: safe(() => o.waiting(), []),
       assistants: safe(() => o.assistants(), []),
       schedules: safe(() => o.schedules(), []),
+      schedulesWrong: safe(() => o.schedulesWrong?.(), undefined),
       used: o.used(),
       work: safe(() => o.work?.() ?? [], []),
     }));

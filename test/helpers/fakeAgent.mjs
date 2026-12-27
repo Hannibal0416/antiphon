@@ -48,7 +48,7 @@ async function run(prompt) {
   } catch {
     // In a whole window, Antiphon adds notes of its own. The user's text is one line among them.
     const line = process.env.FAKE_WINDOW && prompt.flatMap((p) => p.text?.split('\n') ?? []).find((l) => l.startsWith('[{"'));
-    if (process.env.FAKE_WINDOW) steps = line ? JSON.parse(line) : [{ say: 'Done.' }];
+    if (process.env.FAKE_WINDOW) steps = line ? JSON.parse(line) : [{ say: process.env.FAKE_SAY ?? 'Done.' }];
     else steps = [{ say: JSON.stringify(prompt) }];
   }
   for (const s of steps) {
