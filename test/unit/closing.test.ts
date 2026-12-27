@@ -73,15 +73,15 @@ test('closing: the status bar shows how many run, and how many wait for you', ()
   assert.equal(runningStatus([]), undefined);
   assert.equal(runningStatus([run({ state: 'done', live: undefined }), run({ live: 'elsewhere' })]), undefined);
   const one = runningStatus([run({})]);
-  assert.equal(one?.text, '$(sync~spin) 1 workflow running');
+  assert.deepEqual([one?.icon, one?.text], ['sync~spin', '1 workflow running']);
   assert.match(one!.tooltip, /\[antiphon · \/fix-bug: Fix the login · 1a2b3c4d\] is working/);
   assert.match(one!.tooltip, /Closing or reloading this window suspends them/);
   const two = runningStatus([run({}), run({ id: 'ffff0000', workflow: '/review', title: 'Review', state: 'waiting' })]);
-  assert.equal(two?.text, '$(bell) 2 workflows running, 1 waits for you');
+  assert.deepEqual([two?.icon, two?.text], ['bell', '2 workflows running, 1 waits for you']);
   // Runs in line haven't begun, so they aren't called running.
-  assert.equal(runningStatus([run({}), run({ id: 'q1', state: 'queued' }), run({ id: 'q2', state: 'queued' })])?.text, '$(sync~spin) 1 workflow running, 2 in line');
+  assert.equal(runningStatus([run({}), run({ id: 'q1', state: 'queued' }), run({ id: 'q2', state: 'queued' })])?.text, '1 workflow running, 2 in line');
   const lined = runningStatus([run({ state: 'queued' })]);
-  assert.equal(lined?.text, '$(clock) 1 workflow in line');
+  assert.deepEqual([lined?.icon, lined?.text], ['clock', '1 workflow in line']);
   assert.match(lined!.tooltip, /is in line/);
   assert.match(two!.tooltip, /\/review: Review · ffff0000\] waits for you/);
   const many = runningStatus(Array.from({ length: 12 }, (_, i) => run({ id: `r${i}` })));

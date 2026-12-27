@@ -21,6 +21,10 @@ if (process.env.FAKE_GROUPS) for (const o of config) o.options = [{ name: 'All',
 let cancelled = false;
 /** What it was asked to do besides answering. A step `log` says it and empties it. */
 const log = [];
+if (process.argv.includes('--version')) {
+  console.log('Copilot CLI 1.2.3');
+  process.exit();
+}
 
 async function useTool(s) {
   const { write, ...tool } = s.tool;
@@ -40,7 +44,10 @@ async function run(prompt) {
   try {
     steps = JSON.parse(prompt[0].text);
   } catch {
-    steps = [{ say: JSON.stringify(prompt) }];
+    // In a whole window, Antiphon adds notes of its own. The user's text is one line among them.
+    const line = process.env.FAKE_WINDOW && prompt.flatMap((p) => p.text?.split('\n') ?? []).find((l) => l.startsWith('[{"'));
+    if (process.env.FAKE_WINDOW) steps = line ? JSON.parse(line) : [{ say: 'Done.' }];
+    else steps = [{ say: JSON.stringify(prompt) }];
   }
   for (const s of steps) {
     if (cancelled) break;

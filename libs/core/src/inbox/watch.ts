@@ -2,15 +2,10 @@ import { channelName, MESSENGERS } from '@antiphon/shared/messengers/api';
 import { host, pickOne } from '../host';
 import { errMessage } from '../util';
 import type { Connector } from '@antiphon/shared/inbox/api';
+import type { StatusItem } from '../window/app';
 import type { Inbox } from './inbox';
 
 const placeOf = (c: Connector) => (c.kind === 'github' ? `GitHub ${c.repo}` : `${MESSENGERS[c.kind]} ${channelName(c.kind, c.name)}`);
-
-/** One place in the status bar of the app, or whatever it has for that. */
-export interface StatusItem {
-  show(shown: { text: string; icon?: string; tooltip: string }): void;
-  hide(): void;
-}
 
 /** What the status bar says about the connectors of this project. Undefined if there is nothing to watch. */
 export function watchText({ connectors, paused }: { connectors: Connector[]; paused?: boolean }): { text: string; icon: string; tooltip: string } | undefined {

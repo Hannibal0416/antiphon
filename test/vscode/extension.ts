@@ -6,7 +6,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { runInTerminal } from '../../apps/vscode/src/accounts/terminal';
 import { agentsHandlers } from '@antiphon/core/library/handlers';
-import type { Hub } from '../../apps/vscode/src/hub/hub';
+import type { HubPage } from '@antiphon/core/hub/hubPage';
 import type { HubContext } from '@antiphon/core/hub/context';
 import { preferencesHandlers } from '@antiphon/core/preferences/handlers';
 import { antiphon, sleep, workspace, type Check } from '.';
@@ -98,8 +98,8 @@ async function chatTabs(check: Check): Promise<void> {
   check(chats.withSession('talk-1') === one && !chats.withSession('talk-1', one) && !chats.withSession(undefined), 'chats: a conversation is open in one chat only');
 
   // A click on an agent on the Runs page. Nothing really runs here.
-  const { hub } = (await antiphon().activate()) as { hub: Hub };
-  const showAgent = (id: string, agent?: string) => hub.page.handlers['runs.showAgent']({ id, agent }) as boolean;
+  const { hub } = (await antiphon().activate()) as { hub: HubPage };
+  const showAgent = (id: string, agent?: string) => hub.handlers['runs.showAgent']({ id, agent }) as boolean;
   const inside = one.conversation as any;
   inside.tracker.hold({ id: 'run-1', workflow: '/look', steps: [], at: 0, state: 'suspended', title: 'x', request: 'x', agent: 'claude', folder: workspace, agents: [], started: 1, updated: 1 });
   inside.ownTasks = [{ id: 'agent-1', kind: 'agent', title: 'x', status: 'completed', startedAt: 1, steps: [] }];
