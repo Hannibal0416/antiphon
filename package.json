@@ -2,7 +2,7 @@
   "name": "antiphon",
   "displayName": "Antiphon",
   "description": "Beta. Talk to your coding agents: Claude, Copilot, Codex, Antigravity and Grok, by voice or by text, alone or as a team.",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "preview": true,
   "icon": "media/logo.png",
   "publisher": "Hannibal0416",

@@ -1,6 +1,6 @@
 # Changelog
 
-## Next
+## 0.0.3 (beta)
 
 - **The same features with every agent:** Copilot, Codex, Antigravity and Grok now also rewind and fork, suggest and make workflows in the chat, write on the board and into a run's report, run commands in the background and stop them one by one, and stop one sub-agent. If your organization forbids MCP servers, workflows in the chat still work. None of your agents' settings are changed.
 - **Told when a limit stops sub-agents:** when sub-agents of a workflow hit a usage limit (429), or stop over a sign-in, a billing problem or an overloaded service, you now hear about it in VS Code and in your chat app, in one message for all of them. A run whose step has no result because of that has failed and can be continued, with another model too, and one that is called done anyway shows *Completed, work missing*, and you get a message about it. A part that is tried again counts once, and the lead can say that it did the work in another way. Before, nothing told you, and such a run could show *Working* forever.
