@@ -112,8 +112,8 @@ export class Chat implements Watched {
   private isLost = false;
   private titled = false;
   private isClosed = false;
-  /** Each press of the microphone, which can wait for macOS or a download. */
-  private starts = 0;
+  /** Counts up whenever a microphone that still waits, for macOS or a download, must not come on any more. */
+  private quiets = 0;
 
   constructor(
     private readonly host: ChatHost,
@@ -275,13 +275,13 @@ export class Chat implements Watched {
   async start(): Promise<void> {
     if (this.onlyThere('The microphone')) return;
     this.page.show();
-    const start = ++this.starts;
-    if (!(await checkPrerequisites()) || start !== this.starts) return;
+    const { quiets } = this;
+    if (!(await checkPrerequisites()) || quiets !== this.quiets) return;
     const c = this.conversation;
     // First start in this window: choose which conversation to talk in. A tab was opened for a new one.
     if (!c.hasSession && this.memory && app().app.picksToTalk && readConfig().sessionOnStart !== 'new') {
       const choice = await this.pick(readConfig().sessionOnStart === 'latest');
-      if (choice === undefined || start !== this.starts) return; // cancelled
+      if (choice === undefined || quiets !== this.quiets) return; // cancelled
     }
     this.host.silenceOthers(this);
     await c.start();
@@ -289,7 +289,7 @@ export class Chat implements Watched {
 
   /** Neither listens nor shows the screen from here on, also if it was only about to. */
   quiet(): void {
-    this.starts++;
+    this.quiets++;
     this.c?.stop();
   }
 
@@ -526,7 +526,7 @@ export class Chat implements Watched {
 
   dispose(): void {
     this.isClosed = true;
-    this.starts++;
+    this.quiets++;
     this.following?.leave();
     this.end();
   }

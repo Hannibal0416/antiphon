@@ -524,6 +524,11 @@ test('desktop: a picture of the window is only for a project that is in it alone
   assert.deepEqual([await isInFront(one), await isInFront(other)], [false, false]);
   await a.send({ type: 'setting', name: 'layout', value: 'tabs' });
   assert.equal(await isInFront(other), true);
+  // What another project asks lies over it.
+  one.say({ type: 'question', id: 7, question: { kind: 'tell', tone: 'warning', text: 'Claude wants to run rm', actions: ['Yes'] } });
+  assert.deepEqual([await isInFront(other), await isInFront(one)], [false, false]);
+  one.say({ type: 'questionGone', id: 7 });
+  assert.equal(await isInFront(other), true);
   a.desk.windowClosed();
   assert.equal(await isInFront(other), false);
 });

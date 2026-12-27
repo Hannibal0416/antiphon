@@ -621,6 +621,18 @@ test('engine: only the microphone turns the microphone on, and nothing that is c
   allow();
   await new Promise((r) => setTimeout(r, 300));
   assert.deepEqual([isOn(), recordings()], [false, 0]);
+  // Pressed twice while it waits, it comes on with the first answer.
+  const answers: (() => void)[] = [];
+  const waits = () => new Promise((r) => answers.push(() => r(true)));
+  for (let i = 1; i < 3; i++) {
+    e.answers.mayListen = waits();
+    e.say(id, { type: 'mic' });
+    await until(() => e.of('call').filter((c) => c.name === 'mayListen').length === i + 1, 'macOS asks again');
+  }
+  answers[0]();
+  await until(isOn, 'it is on');
+  answers[1]();
+  e.send({ type: 'voice', does: 'stop' });
   // The chat that is always there is closed while it listens.
   e.answers.mayListen = true;
   e.say(id, { type: 'mic' });

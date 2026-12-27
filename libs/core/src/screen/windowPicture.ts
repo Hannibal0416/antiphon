@@ -79,7 +79,7 @@ const taken = (app: string, project: string) => `The ${app} window of ${project}
 
 /** Of an app that has all projects in one window. The user can go to another project while the picture is taken. */
 async function pictureOfOnly(windows: AppWindow[], project: string, app: string, isInFront: () => Promise<boolean>, take: (id: number) => Promise<string>): Promise<Picture> {
-  const other = { text: `${app} doesn’t show ${project} alone now, so there is no screenshot: other projects could be in it. Go to ${project} there first. ${LEFT}` };
+  const other = { text: `${app} doesn’t show ${project} alone now, so there is no screenshot: another project could be in it. Go to ${project} there first, and answer what others ask. ${LEFT}` };
   const [window, ...more] = windows.filter((w) => w.onscreen);
   if (!window) return { text: `The ${app} window is closed, minimized or on another desktop, so there is no screenshot. ${LEFT}` };
   if (more.length || !(await isInFront())) return other;

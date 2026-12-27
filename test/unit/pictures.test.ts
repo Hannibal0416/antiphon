@@ -152,7 +152,7 @@ test('an app with all projects in one window sends a picture only while it shows
   const seen = { onscreen: true };
   const good = await shot([seen], true, true);
   assert.deepEqual([good.file, good.text.slice(0, 32)], [files[0], 'The Antiphon window of antiphon,']);
-  assert.match((await shot([seen], false)).text, /doesn’t show antiphon alone now.*Go to antiphon there first/);
+  assert.match((await shot([seen], false)).text, /doesn’t show antiphon alone now.*Go to antiphon there first, and answer/);
   assert.equal((await shot([seen, seen], true, true)).file, undefined);
   assert.match((await shot([{ onscreen: false }], true, true)).text, /is closed, minimized/);
   assert.equal(files.length, 1);

@@ -101,6 +101,9 @@ const ANYTIME = new Set<string>(['ready', 'closeWindow', 'loadSettings', 'settin
 /** What these show is in front, wherever the user pressed for it. */
 const SHOWS = new Set<string>(['openTab', 'newChat', 'follow', 'savedChats', 'status'] satisfies ForEngine['type'][]);
 
+/** Its question lies over the page of any project. */
+const isAsking = ({ asks }: Project) => [...asks.values()].some((e) => e.type === 'question');
+
 const isListening = ({ shown }: Project) => shown.status.some((s) => s.name === 'voice');
 
 /** The app without its window: which projects are open, what is in front, and who hears what. */
@@ -447,7 +450,8 @@ export class Desk {
       saveSetting: (setting, value) => this.set(setting, value),
       openFolder: (folder) => this.open(folder),
       openSettings: () => this.menu('settings'),
-      isInFront: () => this.listens && this.front?.project === project.id && this.host.settings.all.layout !== 'wall',
+      isInFront: () =>
+        this.listens && this.front?.project === project.id && this.host.settings.all.layout !== 'wall' && !this.projects.some((p) => p !== project && (isAsking(p) || p.shown.work.length)),
     };
     let result: { value?: unknown; error?: string };
     try {

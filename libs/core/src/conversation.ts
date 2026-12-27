@@ -153,7 +153,7 @@ export class Conversation extends EventEmitter {
   private config: VoiceConfig = readConfig();
   private interrupted = false;
   /** With whether it listens: that can change while the state stays, as when the agent works. */
-  private lastState = '';
+  private lastState = 'off false false';
   /** How Claude's replies are delivered: read aloud, or text in the panel only. */
   private replyMode: ReplyMode = 'voice';
   /** The reply mode Claude was last told about in this session. */
