@@ -148,6 +148,7 @@ export class PhoneLine {
         await shown.ready;
         const n = ++shown.last;
         return new Promise<void>((resolve, reject) => {
+          if (this.chats.get(keyOf(ref)) !== shown && (this.isOver || this.chats.has(keyOf(ref)))) return reject(new NotOpen('Open the chat again'));
           if (shown.isGone) return reject(new Error('That chat was just closed'));
           const timer = setTimeout(() => (shown.taking.delete(n), reject(new Unknown('The window on your Mac doesn’t answer'))), TAKES_MS);
           shown.taking.set(n, { done: () => (clearTimeout(timer), resolve()), failed: (err) => (clearTimeout(timer), reject(err)) });
@@ -172,8 +173,10 @@ export class PhoneLine {
   end(): void {
     if (this.isOver) return;
     this.isOver = true;
-    for (const { line } of this.chats.values()) line?.end();
+    // Forgotten first: then what waits in them is asked again, on the next line.
+    const all = [...this.chats.values()];
     this.chats.clear();
+    for (const { line } of all) line?.end();
     this.res?.end();
     this.res = undefined;
   }
@@ -197,8 +200,11 @@ export class PhoneLine {
     const gone = (why: string, soon?: boolean) => {
       if (shown.isGone) return;
       shown.isGone = true;
-      for (const t of shown.taking.values()) t.failed(new Error('The chat was closed on your Mac, and that may not have arrived'));
-      if (this.chats.get(keyOf(chat)) !== shown) return;
+      // It was closed on this side: by a door that moves, or because the page opened it again. The page asks once more.
+      const isOurs = this.chats.get(keyOf(chat)) !== shown;
+      const failed = isOurs ? new Unknown('The connection was lost') : new Error('The chat was closed on your Mac, and that may not have arrived');
+      for (const t of shown.taking.values()) t.failed(failed);
+      if (isOurs) return;
       this.chats.delete(keyOf(chat));
       this.send({ type: 'closed', chat, why, ...(soon && { soon }) });
     };

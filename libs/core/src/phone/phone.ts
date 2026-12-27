@@ -20,8 +20,11 @@ const TICK_MS = 2000;
 const CHECK = { soon: 5000, often: 60_000, again: 15_000 };
 /** The window that had the door lets go of the port within this time. */
 const LETS_GO_MS = 6000;
+/** It asks Tailscale again so often. In less time than another window waits for the port. */
+const LETS_AGAIN_MS = 4000;
 /** A window that closes waits so long for Tailscale. */
 const LEAVES_MS = 2500;
+const TRIES_MS = 60_000;
 /** A new window has this long to say that Antiphon runs in it. */
 const OPENS_MS = 60_000;
 
@@ -31,6 +34,8 @@ interface Plan {
   port: number;
   /** Ports for which Tailscale can still have our entry, and has to be told. */
   left?: number[];
+  /** A window tries now whether Tailscale leads to this one. If it is gone after that, the entry is left. */
+  tried?: { port: number; until: number };
 }
 
 /** What the window with the door tells the others. */
@@ -77,10 +82,13 @@ export class Phone {
   private isLeasing = false;
   private ticking: Promise<void> | undefined;
   private isOver = false;
+  private leaving: Promise<void> | undefined;
   /** When to ask Tailscale again. */
   private checkAt = 0;
   /** When to try again to take an entry away. */
   private takeAt = 0;
+  /** The same for the entry of the port that this window still has. */
+  private letAt = 0;
   private busySince: number | undefined;
   /** Why it could not be turned on here. */
   private failure: { problem: string; solve?: string } | undefined;
@@ -98,7 +106,11 @@ export class Phone {
   }
 
   /** Before the window closes: the entry goes first, then the port. The next window takes both. */
-  async leave(): Promise<void> {
+  leave(): Promise<void> {
+    return (this.leaving ??= this.goAway());
+  }
+
+  private async goAway(): Promise<void> {
     this.isOver = true;
     clearInterval(this.timer);
     this.quiet();
@@ -108,17 +120,23 @@ export class Phone {
       await this.shut();
     })();
     await Promise.race([gone, sleep(LEAVES_MS)]).catch((err: unknown) => this.o.problem(errMessage(err)));
+    if (this.port !== undefined) this.goNow();
     this.lease.release();
   }
 
-  /** At once, if nobody waited for `leave`. */
+  /** At once, unless it is leaving already: VS Code doesn't wait for that before it calls this. */
   dispose(): void {
+    if (this.leaving) return;
     this.isOver = true;
     clearInterval(this.timer);
+    this.goNow();
+    this.lease.release();
+  }
+
+  private goNow(): void {
     this.quiet();
     if (this.port !== undefined) this.tailscale.closeSoon(this.port);
     void this.shut();
-    this.lease.release();
   }
 
   // --------------------------------------------------------- for the user
@@ -172,13 +190,20 @@ export class Phone {
     const isHere = this.port === port;
     const server = isHere ? undefined : await holdPort(port, wait);
     if (!isHere && !server) return false;
+    const { plan } = this;
+    this.write({ on: false, port: plan?.port ?? port, ...(plan?.left && { left: plan.left }), tried: { port, until: Date.now() + TRIES_MS } });
     try {
       await this.tailscale.open(port);
       if ((await this.tailscale.at(name, port)) !== 'ours') throw new Error('Tailscale did not take the address. Look at “tailscale serve status” in a terminal');
       return true;
     } finally {
       if (server) {
-        await this.tailscale.takeOut(port).catch(() => {});
+        const isGone = await this.tailscale.takeOut(port).then(
+          () => true,
+          () => false,
+        );
+        const { tried: _, ...rest } = this.plan!;
+        this.write(isGone ? rest : { ...rest, left: [...new Set([...(rest.left ?? []), port])] });
         server.close();
       }
     }
@@ -196,6 +221,10 @@ export class Phone {
 
   /** What is left in Tailscale. Tries it again later if Tailscale is off now. */
   private async takeAway(): Promise<void> {
+    if (this.plan?.tried && Date.now() > this.plan.tried.until) {
+      const { tried, ...now } = this.plan;
+      this.write({ ...now, left: [...new Set([...(now.left ?? []), tried!.port])] });
+    }
     for (const port of this.plan?.left ?? []) {
       try {
         await this.tailscale.takeOut(port);
@@ -207,8 +236,10 @@ export class Phone {
       // The user can have turned it on or off meanwhile.
       const { plan } = this;
       if (!plan?.left) return;
-      const left = plan.left.filter((p) => p !== port);
-      this.write({ on: plan.on, port: plan.port, ...(left.length && { left }) });
+      const { left: before, ...rest } = plan;
+      const left = before!.filter((p) => p !== port);
+      this.write({ ...rest, ...(left.length && { left }) });
+      this.o.changed();
     }
   }
 
@@ -290,7 +321,8 @@ export class Phone {
   /** The port first, then the entry that leads to it. */
   private async hold(port: number): Promise<void> {
     if (!this.door && !(await this.listen(port))) return;
-    if (Date.now() < this.checkAt) return;
+    // It still has another port, which it could not let go of.
+    if (this.port !== port || Date.now() < this.checkAt) return;
     try {
       const isNew = !this.net;
       await this.check(port);
@@ -372,14 +404,14 @@ export class Phone {
   /** The entry first, then the port. */
   private async letGo(port: number): Promise<void> {
     this.quiet();
-    if (Date.now() < this.takeAt) return;
+    if (Date.now() < this.letAt) return;
     try {
       await this.tailscale.takeOut(port);
     } catch (err) {
       this.o.problem(errMessage(err));
-      // While Tailscale still leads here, this window stays there. If another window has the door now, that one does.
+      // While Tailscale still leads here, this window stays there. If another window is to have the door at this port, that one does.
       if (this.wanted !== port) {
-        this.takeAt = Date.now() + CHECK.often;
+        this.letAt = Date.now() + LETS_AGAIN_MS;
         return;
       }
     }

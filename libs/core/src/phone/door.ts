@@ -250,9 +250,11 @@ export class PhoneDoor {
 
   private pair(res: http.ServerResponse, { code, name, key }: { code?: unknown; name?: unknown; key?: unknown }): void {
     if (!keyFrom(key)) throw new Refused(400, 'This phone sent no key');
+    const before = new Set(this.o.devices.list().map((d) => d.id));
     const device = typeof code === 'string' && code.length <= 40 ? this.o.devices.add(code, typeof name === 'string' ? name.slice(0, 200) : '', key as PublicKey) : undefined;
     if (!device) throw new Refused(403, 'That code doesn’t count, or not any more. Press “Add a phone” on your Mac for a new one');
-    this.o.added(device);
+    // One that missed the answer asks again.
+    if (!before.has(device.id)) this.o.added(device);
     json(res, 200, { id: device.id, mac: this.o.desk.mac, device: device.name });
   }
 

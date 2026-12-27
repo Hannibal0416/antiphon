@@ -84,6 +84,19 @@ test('phone: a code adds one device, once, and the Mac keeps nothing that helps 
   assert.match(w.app.shown().at(-2)!, /iPhone 2 can use your chats now/);
 });
 
+test('phone: one that missed the answer may ask again with its code, and is there once', async (t) => {
+  const w = await door(t);
+  const p = await w.turnOn();
+  const { code } = await w.add();
+  const first = await p.pair(code);
+  const again = await p.pair(code);
+  assert.deepEqual([first.status, again.status], [200, 200]);
+  assert.equal(again.body.id, first.body.id);
+  assert.equal((await w.view()).devices.length, 1);
+  assert.equal(w.app.shown().filter((s) => /can use your chats now/.test(JSON.stringify(s))).length, 1);
+  assert.equal((await new PretendPhone(p.port).pair(code)).status, 403);
+});
+
 test('phone: of several devices that use one code at the same moment, one gets in', async (t) => {
   const w = await door(t);
   const { port } = await w.turnOn();

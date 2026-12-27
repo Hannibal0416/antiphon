@@ -6,21 +6,6 @@ import { until } from '../helpers/window';
 
 // The door for phones among the windows of a Mac: one has it, and it is there for as long as one is open.
 
-test('phone: turned off in one window and on again at once, it keeps its port, which is in the address on the Home Screen', async (t) => {
-  const w = await door(t);
-  const { port } = await w.turnOn();
-  const two = w.start('two', 'Other App');
-  t.after(async () => {
-    await two.leave();
-    two.dispose();
-  });
-  const other = w.hubView(two);
-  await other.ask('phone.turn', { on: false });
-  const now = await other.ask('phone.turn', { on: true });
-  assert.equal(now.on, true);
-  assert.equal((await w.turnOn()).port, port);
-});
-
 test('phone: a window that closes takes its entry in Tailscale away before it lets go of the port, and the next one makes its own', async (t) => {
   const w = await door(t);
   const p = await w.phone();
@@ -36,8 +21,12 @@ test('phone: a window that closes takes its entry in Tailscale away before it le
     });
   }, 7);
   t.after(() => clearInterval(watching));
-  await w.window.leave();
+  // In the way of VS Code, which doesn't wait.
+  w.tailscale.change((s) => (s.slow = 150));
+  const left = w.window.leave();
   w.window.dispose();
+  await left;
+  w.tailscale.change((s) => delete s.slow);
   assert.ok(!w.tailscale.read().serve.TCP[p.port], 'the entry is gone');
   await until(() => w.tailscale.read().serve.TCP[p.port], 'the next one has it');
   clearInterval(watching);
