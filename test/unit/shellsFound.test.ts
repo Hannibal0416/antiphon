@@ -6,7 +6,8 @@ import { runs, shells, tick, until } from '../helpers/shells';
 test('background: a command is followed and stopped after its text has changed, and nothing else is', async (t) => {
   const { s, seen, call } = shells();
   t.after(() => s.closed());
-  const commands = ['cd /tmp && sleep 35', 'FOO=1 sleep 36', 'cd / && node -e "setInterval(() => {}, 1000)"', 'cd / && sleep 35', 'cd / && sleep 35'];
+  // By itself, only a newer bash turns into the last program. That of macOS stays, with the program below it.
+  const commands = ['cd /tmp && exec sleep 35', 'FOO=1 sleep 36', 'cd / && node -e "setInterval(() => {}, 1000)"', 'cd / && sleep 35', 'cd / && sleep 35'];
   const other = await runs(t, 'exec -a cmake-server sleep 60 2>/dev/null || exec sleep 60');
   commands.forEach((c, i) => s.started(call(String(i), c)));
   const children: Awaited<ReturnType<typeof runs>>[] = [];
