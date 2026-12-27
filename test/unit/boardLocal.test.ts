@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import type { Board, Broken } from '../../src/board/api';
+import type { Board, Broken } from '@antiphon/shared/board/api';
 import { BOARD_FILE, LocalBoard } from '../../src/board/localBoard';
 
 function open(t: TestContext) {

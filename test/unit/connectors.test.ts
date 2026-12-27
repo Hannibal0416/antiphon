@@ -1,18 +1,18 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import type { Connector, InboxView, ListedConnector } from '../../src/inbox/api';
+import type { Connector, InboxView, ListedConnector } from '@antiphon/shared/inbox/api';
 import { checkSettings, readsOf } from '../../src/inbox/settings';
 import { ChannelSource } from '../../src/inbox/channel';
-import type { MessengerId } from '../../src/messengers/api';
+import type { MessengerId } from '@antiphon/shared/messengers/api';
 import { newAppUrl, Slack } from '../../src/messengers/slack';
 import { isSlackPost, reachFetch } from '../../src/messengers/reach';
 import { SlackSignIn } from '../../src/messengers/slackSignIn';
 import { requestOf } from '../../src/inbox/triage';
-import type { ListedRun } from '../../src/runs/api';
+import type { ListedRun } from '@antiphon/shared/runs/api';
 import { isAboutRun, isRunAnswer } from '../../src/runs/askOutside';
-import type { Api, Handlers } from '../../src/hub/messages';
-import type { RemoteView } from '../../src/remote/api';
-import type { Starter } from '../../src/workflows/api';
+import type { Api, Handlers } from '@antiphon/shared/hub/messages';
+import type { RemoteView } from '@antiphon/shared/remote/api';
+import type { Starter } from '@antiphon/shared/workflows/api';
 import { TEMPLATES } from '../helpers/templates';
 import { openHub } from '../helpers/hub';
 

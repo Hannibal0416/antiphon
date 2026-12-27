@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
-import type { AskView } from '../agents/common/asks';
-import type { AgentId } from '../agents/common/abilities';
+import type { AskView } from '@antiphon/shared/agents/common/asks';
+import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import type { Conversation } from '../conversation';
-import type { TaskInfo } from '../types';
+import type { TaskInfo } from '@antiphon/shared/types';
 import { errMessage } from '../util';
 import type { Lead } from '../workflows/teamChoice';
 import { titleOf } from '../board/workTracker';
-import type { ProjectCopy, Run, Talk } from './api';
+import type { ProjectCopy, Run, Talk } from '@antiphon/shared/runs/api';
 import type { Copies } from './copies';
 import { needsHandover } from './handover';
 import type { RunStore } from './store';

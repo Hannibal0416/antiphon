@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { toolEnv } from '../config';
 import type { LiveRun, LiveWindow } from '../live/registry';
-import { span } from '../runs/status';
+import { span } from '@antiphon/shared/runs/status';
 
 /** What the picture is made of, so that everything but the drawing itself can be tested anywhere. */
 export type Shape =

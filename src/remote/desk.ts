@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
-import { parseReply, type AskView } from '../agents/common/asks';
+import { parseReply, type AskView } from '@antiphon/shared/agents/common/asks';
 import type { Conversation } from '../conversation';
 import { heardText, judge, setHeard } from '../runs/spokenAnswer';
-import { MESSENGERS, type Messenger, type MessengerId } from '../messengers/api';
+import { MESSENGERS, type Messenger, type MessengerId } from '@antiphon/shared/messengers/api';
 import type { LiveChat } from '../live/registry';
 import { errMessage, sleep, tilde } from '../util';
-import type { AskPlace } from '../workflows/api';
+import type { AskPlace } from '@antiphon/shared/workflows/api';
 import { commandsFor } from './commands';
 import { endLetters, isOpening, openedChat, passOn, takeLetters, type From, type LedgerFile, type Listed, type Reopen, type Sent, type Tell } from './ledger';
 import { postWith, quoted } from './router';

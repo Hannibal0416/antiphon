@@ -1,10 +1,10 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { loadedPlugins, type Places } from '../library/store';
-import type { TeamItem } from './api';
+import type { TeamItem } from '@antiphon/shared/workflows/api';
 import type { Lead } from './teamChoice';
-import { DOES_IT_FIT, ON_THE_BOARD, PLAN_FIRST } from './brief';
-import { TEAM_PLUGIN } from './teamKeys';
+import { DOES_IT_FIT, ON_THE_BOARD, PLAN_FIRST } from '@antiphon/shared/workflows/brief';
+import { TEAM_PLUGIN } from '@antiphon/shared/workflows/teamKeys';
 
 /** For the board and the list of runs. Reviewing the plan and the code is part of planning and building. */
 const STEPS = [

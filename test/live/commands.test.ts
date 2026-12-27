@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { saveCommand } from '../../src/library/commands';
 import { copyPlaces } from '../../src/library/copies';
 import { Share } from '../../src/library/share';
-import type { AgentId } from '../../src/agents/common/abilities';
+import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import { AGENTS, liveSession, noAccount, project } from '../helpers/live';
 
 for (const { agent } of AGENTS) {

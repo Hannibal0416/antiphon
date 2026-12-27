@@ -5,10 +5,10 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { WorkTracker, type TrackedTeam } from '../../src/board/workTracker';
-import type { Run, RunFile } from '../../src/runs/api';
+import type { Run, RunFile } from '@antiphon/shared/runs/api';
 import { changedSince, lookBefore, mergeFiles } from '../../src/runs/changes';
 import { RunStore } from '../../src/runs/store';
-import type { TaskInfo } from '../../src/types';
+import type { TaskInfo } from '@antiphon/shared/types';
 import { tick } from '../helpers/conversation';
 
 function project(t: TestContext) {

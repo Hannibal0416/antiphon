@@ -5,8 +5,8 @@ import * as vscode from 'vscode';
 import { newDir } from '../library/places';
 import { installedPlugins } from '../agents/claude/plugins';
 import type { HubContext } from '../hub/context';
-import type { Handlers } from '../hub/messages';
-import type { Draft, WorkflowsApi } from './api';
+import type { Handlers } from '@antiphon/shared/hub/messages';
+import type { Draft, WorkflowsApi } from '@antiphon/shared/workflows/api';
 import { allPlaces, ASK_PROJECT, cleanChoice, cleanPlace, keepPlace, projectPlace } from './askPlaces';
 import { connectedOf } from '../messengers/handlers';
 import { workflowRequest } from './helper';
@@ -14,7 +14,7 @@ import { importPackage, packWorkflow, readPackage, viewPackage, writePackage, ty
 import { listReady, readReady } from './ready';
 import { listWorkflows, ownWorkflow, saveWorkflow } from './store';
 import { readTeam, setTeamValue } from './team';
-import { SCOPES, TEAM_PLUGIN } from './teamKeys';
+import { SCOPES, TEAM_PLUGIN } from '@antiphon/shared/workflows/teamKeys';
 
 const DRAFTS = 'workflows.drafts';
 /** On, unless it was switched off in this project. */

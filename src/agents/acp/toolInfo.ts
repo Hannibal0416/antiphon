@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 import type { PermissionRequest } from '../common/agent';
-import type { ToolCall } from '../../types';
+import type { ToolCall } from '@antiphon/shared/types';
 import { lineDiff } from './lineDiff';
 import type { ToolInfo } from './protocol';
 

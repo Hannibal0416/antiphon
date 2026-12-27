@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Board, Card } from '../../src/board/api';
-import { columnsOf, moved, putBack, staysPut } from '../../src/webview/hub/board/columns';
-import { matches, parseFilter } from '../../src/webview/hub/board/filter';
+import type { Board, Card } from '@antiphon/shared/board/api';
+import { columnsOf, moved, putBack, staysPut } from '@antiphon/ui/hub/board/columns';
+import { matches, parseFilter } from '@antiphon/ui/hub/board/filter';
 
 const options = ['a', 'b', 'c'].map((id) => ({ id, name: id.toUpperCase(), color: 'GRAY' as const, description: '' }));
 const status = { id: 'status', name: 'Status', options };

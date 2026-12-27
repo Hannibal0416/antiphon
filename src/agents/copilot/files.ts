@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { getList, setList, setText, type Frontmatter } from '../../library/frontmatter';
+import { getList, setList, setText, type Frontmatter } from '@antiphon/shared/library/frontmatter';
 import { instructions, markdown, onlyThese, rename, RUNS_WITH, unused, type CopyFiles, type HookFormat } from '../common/files';
 
 /** Copilot knows Claude's names for the built-in ones. */

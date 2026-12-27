@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { TaskList } from '../../src/agents/claude/taskList';
-import type { TaskInfo } from '../../src/types';
+import type { TaskInfo } from '@antiphon/shared/types';
 
 function list() {
   let latest: TaskInfo[] = [];

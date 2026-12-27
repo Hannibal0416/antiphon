@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import * as path from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
-import type { AskView } from '../../src/agents/common/asks';
+import type { AskView } from '@antiphon/shared/agents/common/asks';
 import { agents } from '../../src/agents';
 import { Conversation } from '../../src/conversation';
-import { emptyWorkflow, newMember } from '../../src/workflows/edit';
+import { emptyWorkflow, newMember } from '@antiphon/shared/workflows/edit';
 import { WorkflowHelper } from '../../src/workflows/helper';
 import { listWorkflows, saveWorkflow } from '../../src/workflows/store';
 import { TeamChoice } from '../../src/workflows/teamChoice';

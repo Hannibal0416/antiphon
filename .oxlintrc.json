@@ -24,6 +24,20 @@
   },
   "overrides": [
     {
+      "files": ["libs/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "vscode", "message": "The libs are for every app. Only the app itself may use it." },
+              { "name": "electron", "message": "The libs are for every app. Only the app itself may use it." }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["test/**"],
       "rules": {
         "eslint/no-unused-expressions": "off", // several short steps on one line

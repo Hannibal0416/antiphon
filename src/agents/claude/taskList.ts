@@ -1,6 +1,6 @@
 import type { SDKAssistantMessageError, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
-import type { Failure } from '../../runs/api';
-import type { TaskInfo } from '../../types';
+import type { Failure } from '@antiphon/shared/runs/api';
+import type { TaskInfo } from '@antiphon/shared/types';
 import { isOnlyNotice, missed } from '../common/notes';
 import { summarizeTool } from '../common/toolText';
 import { errorIn, KIND_OF_ERROR, modelIn } from './failures';

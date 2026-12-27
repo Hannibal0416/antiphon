@@ -8,10 +8,10 @@ import { ToolServer } from '../../src/agents/acp/toolServer';
 import { makerOf } from '../../src/library/chat';
 import { WorkflowHelper } from '../../src/workflows/helper';
 import { TeamChoice } from '../../src/workflows/teamChoice';
-import type { AgentId } from '../../src/agents/common/abilities';
+import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import { toolEnv } from '../../src/config';
 import { Conversation } from '../../src/conversation';
-import type { ToolCall, ToolOutput, ToolResult, TaskInfo } from '../../src/types';
+import type { ToolCall, ToolOutput, ToolResult, TaskInfo } from '@antiphon/shared/types';
 import { standInModel, type StandIn } from './standInModel';
 
 /** What each program calls its tools, for the scripts of the stand-in model. */

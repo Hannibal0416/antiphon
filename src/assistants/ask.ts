@@ -2,7 +2,7 @@ import type { CodingAgent } from '../agents/common/agent';
 import { HELPER_MARK } from '../agents/common/helpers';
 import type { VoiceConfig } from '../config';
 import { readOrders } from '../runs/manage';
-import type { Answer, Assistant } from './api';
+import type { Answer, Assistant } from '@antiphon/shared/assistants/api';
 import { cleanNotes, type AssistantStore } from './store';
 
 const MAX_MEMORY = 12_000;

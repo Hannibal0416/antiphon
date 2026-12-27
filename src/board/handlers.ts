@@ -1,8 +1,8 @@
 import * as vscode from 'vscode';
 import type { HubContext } from '../hub/context';
-import type { Handlers } from '../hub/messages';
+import type { Handlers } from '@antiphon/shared/hub/messages';
 import { host } from '../host';
-import type { BoardApi } from './api';
+import type { BoardApi } from '@antiphon/shared/board/api';
 import { boards } from './boards';
 import { runGh, runGit } from './gh';
 

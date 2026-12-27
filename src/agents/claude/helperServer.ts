@@ -1,7 +1,7 @@
 import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { OTHERS_THAN_CLAUDE } from '../common/abilities';
-import type { AgentInfo } from '../../library/api';
+import { OTHERS_THAN_CLAUDE } from '@antiphon/shared/agents/common/abilities';
+import type { AgentInfo } from '@antiphon/shared/library/api';
 import type { HelperTools } from '../common/helpers';
 import type { Sdk } from './ownServer';
 

@@ -1,11 +1,11 @@
-import type { Account } from '../common/abilities';
+import type { Account } from '@antiphon/shared/agents/common/abilities';
 import type { CodingAgent } from '../common/agent';
 import { claudeEnv, voiceConfigDir, type VoiceConfig } from '../../config';
 import { runProgram } from '../../runProgram';
 import { errMessage, tilde } from '../../util';
 import { askForKey, isPaidByUse, keyEnd, NO_PLAN, PLAN_ALLOWED, saveKey, signedInEnv } from './apiKey';
 import { ClaudeSession } from './claudeSession';
-import { CLAUDE_LEADS } from './leading';
+import { CLAUDE_LEADS } from '@antiphon/shared/agents/claude/leading';
 import { findClaude } from './program';
 import { savedConversations } from './sessions';
 

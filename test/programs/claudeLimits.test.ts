@@ -6,7 +6,7 @@ import { test, type TestContext } from 'node:test';
 import { agents } from '../../src/agents';
 import { Conversation } from '../../src/conversation';
 import { FailureNotices } from '../../src/runs/failureNotice';
-import { lostAgents } from '../../src/runs/lost';
+import { lostAgents } from '@antiphon/shared/runs/lost';
 import { RunStore } from '../../src/runs/store';
 import { claudeIsInstalled, standInClaude, type Answer } from '../helpers/standInClaude';
 import { until } from '../helpers/programs';

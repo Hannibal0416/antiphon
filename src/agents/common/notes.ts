@@ -1,4 +1,4 @@
-import type { TaskNote } from '../../types';
+import type { TaskNote } from '@antiphon/shared/types';
 
 /** For a subagent, about what the user wrote in the agent map. */
 export const noteForSubagent = (text: string): string =>

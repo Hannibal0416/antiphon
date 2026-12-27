@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import type { CodingAgent } from '../agents/common/agent';
 import type { VoiceConfig } from '../config';
-import type { TestResult } from './api';
+import type { TestResult } from '@antiphon/shared/accounts/api';
 
 /** Not every agent can delete a conversation, so tests are kept apart from the user's. */
 export const testFolder = () => path.join(fs.realpathSync(os.tmpdir()), 'antiphon-test');

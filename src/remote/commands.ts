@@ -1,4 +1,4 @@
-import type { MessengerId } from '../messengers/api';
+import type { MessengerId } from '@antiphon/shared/messengers/api';
 
 /** What the user can write in the remote chat. Anything else goes to the chat they picked. */
 export type Command =

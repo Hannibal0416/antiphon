@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import { getText, parseFrontmatter, type Frontmatter } from '../../library/frontmatter';
+import { getText, parseFrontmatter, type Frontmatter } from '@antiphon/shared/library/frontmatter';
 import { instructions, markdown, onlyThese, RUNS_WITH, unused, type CopyFiles } from '../common/files';
 
 /**

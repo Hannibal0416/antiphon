@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { agents } from '../../src/agents';
 import { Checkpoints } from '../../src/agents/acp/checkpoints';
-import type { AgentId } from '../../src/agents/common/abilities';
+import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import { readConfig } from '../../src/config';
 
 const OTHERS = ['copilot', 'codex', 'antigravity', 'grok'] as const;

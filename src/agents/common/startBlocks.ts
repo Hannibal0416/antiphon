@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { AssistantQuestion } from '../../assistants/inChat';
-import { START_FENCE } from './abilities';
+import { START_FENCE } from '@antiphon/shared/agents/common/abilities';
 import type { HelperTask } from './helpers';
 import type { TextCall } from './ourTools';
 

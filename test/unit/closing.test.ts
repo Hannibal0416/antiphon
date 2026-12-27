@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ListedRun } from '../../src/runs/api';
+import type { ListedRun } from '@antiphon/shared/runs/api';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -8,8 +8,8 @@ import * as vscode from 'vscode';
 import { CloseNotifier, closeNotices, postCloseNotices, READY_MS, runningHere, runningStatus, shutDown } from '../../src/runs/closing';
 import { RemotePlace } from '../../src/remote/place';
 import { chooseMainChat, offerMainChat } from '../../src/workflows/chooseMain';
-import type { Messenger, MessengerId } from '../../src/messengers/api';
-import type { AskPlace } from '../../src/workflows/api';
+import type { Messenger, MessengerId } from '@antiphon/shared/messengers/api';
+import type { AskPlace } from '@antiphon/shared/workflows/api';
 import { ASK_PLACES, ASK_PROJECT, placeFor } from '../../src/workflows/askPlaces';
 import { keepAsked, MAIN_ASKED, needsMainFor, shouldAskMain } from '../../src/workflows/mainChat';
 import { messengersHandlers } from '../../src/messengers/handlers';

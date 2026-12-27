@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { addField, AGENT_FIELDS, IGNORED_IN_PLUGINS, without } from '../../src/library/fields';
+import { addField, AGENT_FIELDS, IGNORED_IN_PLUGINS, without } from '@antiphon/shared/library/fields';
 import { readSettings } from '../../src/library/settingsText';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -8,7 +8,7 @@ import { SignedInAgents } from '../../src/accounts/signedIn';
 import { after, beforeEach, test } from 'node:test';
 import * as vscode from 'vscode';
 import { installPlugin } from '../helpers/plugin';
-import type { AgentInfo, AgentSettings } from '../../src/library/api';
+import type { AgentInfo, AgentSettings } from '@antiphon/shared/library/api';
 import { copyPlaces, listCopies } from '../../src/library/copies';
 import { agentsHandlers } from '../../src/library/handlers';
 import { editableAgent, listAgents, readAgentFile, saveAgent, type Places } from '../../src/library/store';

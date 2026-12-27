@@ -1,9 +1,9 @@
 import type { HubContext } from '../hub/context';
-import type { Handlers } from '../hub/messages';
-import { MaybePosted } from '../messengers/api';
+import type { Handlers } from '@antiphon/shared/hub/messages';
+import { MaybePosted } from '@antiphon/shared/messengers/api';
 import { askScreenAccess } from '../screen/windowPicture';
 import { cleanPlace } from '../workflows/askPlaces';
-import type { RemoteApi } from './api';
+import type { RemoteApi } from '@antiphon/shared/remote/api';
 import { commandsFor } from './commands';
 
 export function remoteHandlers(ctx: HubContext, askAccess = askScreenAccess): Handlers<RemoteApi> {

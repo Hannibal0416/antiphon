@@ -1,8 +1,8 @@
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { COLORS, LOCAL, type Board, type Broken, type Card, type CardChange, type Color, type Comment, type Details, type Option, type Work } from './api';
-import { reorder } from './order';
+import { COLORS, LOCAL, type Board, type Broken, type Card, type CardChange, type Color, type Comment, type Details, type Option, type Work } from '@antiphon/shared/board/api';
+import { reorder } from '@antiphon/shared/board/order';
 
 /** From the open folder. It can be committed, and Claude can read and edit it. */
 export const BOARD_FILE = '.agents/antiphon/board.json';

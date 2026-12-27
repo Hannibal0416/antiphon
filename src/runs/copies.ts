@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { run, type Ran } from '../board/gh';
 import { toolEnv } from '../config';
-import type { ProjectCopy } from './api';
+import type { ProjectCopy } from '@antiphon/shared/runs/api';
 
 /** What the agents read from the project, also if it isn't committed. */
 const SETUP = [

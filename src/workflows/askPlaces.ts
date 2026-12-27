@@ -1,5 +1,5 @@
-import { isChannel, type MessengerId } from '../messengers/api';
-import type { AskChoice, AskPlace } from './api';
+import { isChannel, type MessengerId } from '@antiphon/shared/messengers/api';
+import type { AskChoice, AskPlace } from '@antiphon/shared/workflows/api';
 
 /** Kept for this project on this Mac, by the name of the workflow; the key is from when there was only Slack. Its file can be shared or committed, and says nothing about where its user is asked. */
 export const ASK_PLACES = 'workflows.askInSlack';

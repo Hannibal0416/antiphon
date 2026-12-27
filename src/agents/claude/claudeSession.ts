@@ -15,11 +15,11 @@ import type {
   SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
 import type { AgentCommand, AgentModel, AgentSession, Failure, RewindResult, SessionEvents, SessionOptions } from '../common/agent';
-import type { UsageByModel } from '../../runs/api';
+import type { UsageByModel } from '@antiphon/shared/runs/api';
 import type { Picture } from '../../screen/screenShare';
-import type { CacheInfo, ContextInfo, EffortSetting, PermissionSetting, PlanLimit, ToolCall, ToolResult } from '../../types';
+import type { CacheInfo, ContextInfo, EffortSetting, PermissionSetting, PlanLimit, ToolCall, ToolResult } from '@antiphon/shared/types';
 import { checkAccount } from './apiKey';
-import { parseQuestions } from '../common/asks';
+import { parseQuestions } from '@antiphon/shared/agents/common/asks';
 import { describeAlways } from './claudeAsks';
 import { ASSISTANT_TOOLS, assistantServer } from './assistantServer';
 import { HELPER_TOOLS, helperServer, othersPrompt } from './helperServer';

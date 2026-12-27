@@ -7,10 +7,10 @@ import { test, type TestContext } from 'node:test';
 import { WorkTracker, type TrackedTeam } from '../../src/board/workTracker';
 import { LocalBoard } from '../../src/board/localBoard';
 import type { HubContext } from '../../src/hub/context';
-import type { ListedRun, Run, RunAgent } from '../../src/runs/api';
+import type { ListedRun, Run, RunAgent } from '@antiphon/shared/runs/api';
 import { runsHandlers } from '../../src/runs/handlers';
 import { RunStore } from '../../src/runs/store';
-import type { TaskInfo } from '../../src/types';
+import type { TaskInfo } from '@antiphon/shared/types';
 import { fakeConversation, tick } from '../helpers/conversation';
 import { openHub } from '../helpers/hub';
 

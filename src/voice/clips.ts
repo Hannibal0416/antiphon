@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { run } from '../board/gh';
 import { toolEnv, type VoiceConfig } from '../config';
 import { oggOf } from './ogg';
-import { SpeechChunker } from './speechText';
+import { SpeechChunker } from '@antiphon/shared/voice/speechText';
 import { transcribe } from './transcriber';
 
 /** About two minutes. Nobody listens to more, and the text comes along anyway. */

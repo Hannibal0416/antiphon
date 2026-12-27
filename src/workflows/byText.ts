@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import type { Maker } from '../library/chat';
 import { listAgents, saveAgent, type Places } from '../library/store';
-import { HELPER_AGENTS, type AgentId } from '../agents/common/abilities';
-import { EFFORTS, findErrors, missingAgents } from './edit';
+import { HELPER_AGENTS, type AgentId } from '@antiphon/shared/agents/common/abilities';
+import { EFFORTS, findErrors, missingAgents } from '@antiphon/shared/workflows/edit';
 import { workflowOf, type WorkflowHelper } from './helper';
 
 const BLOCK = /```antiphon-workflow\s*\n([\s\S]*?)\n\s*```/;

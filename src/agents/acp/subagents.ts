@@ -1,4 +1,4 @@
-import type { TaskInfo } from '../../types';
+import type { TaskInfo } from '@antiphon/shared/types';
 import { missed, noteForSubagent } from '../common/notes';
 import type { ChildUpdate, ToolInfo, Update } from './protocol';
 import { kindIn } from './failures';

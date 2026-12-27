@@ -1,4 +1,4 @@
-import type { Board, Card, Comment, Details, FieldValue, Person, Project, SelectField } from './api';
+import type { Board, Card, Comment, Details, FieldValue, Person, Project, SelectField } from '@antiphon/shared/board/api';
 import type { Ran, RunGh } from './gh';
 
 /** A GitHub project as a board, through the `gh` program. Changes are only made by move, add and comment. */

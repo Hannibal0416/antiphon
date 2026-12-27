@@ -1,4 +1,4 @@
-import type { AgentModel } from '../agents/common/abilities';
+import type { AgentModel } from '@antiphon/shared/agents/common/abilities';
 
 const squash = (text: string): string => text.toLowerCase().replace(/[\s\-_.·]+/g, '');
 

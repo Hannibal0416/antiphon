@@ -13,8 +13,8 @@ import { CODEX_LEADS } from '../../src/agents/codex/leading';
 import { codex } from '../../src/agents/codex/codex';
 import { codexSubagents } from '../../src/agents/codex/subagents';
 import { readConfig } from '../../src/config';
-import { leadBrief } from '../../src/workflows/brief';
-import { emptyWorkflow, newMember } from '../../src/workflows/edit';
+import { leadBrief } from '@antiphon/shared/workflows/brief';
+import { emptyWorkflow, newMember } from '@antiphon/shared/workflows/edit';
 import { start, watch } from '../helpers/acp';
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));

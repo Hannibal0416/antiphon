@@ -1,8 +1,8 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { freeName } from '../workflows/edit';
+import { freeName } from '@antiphon/shared/workflows/edit';
 import { readFile, writePackage } from '../workflows/package';
-import type { Assistant, PackedAssistant } from './api';
+import type { Assistant, PackedAssistant } from '@antiphon/shared/assistants/api';
 import { formatAssistant, MAX_NAME, parseAssistant } from './store';
 
 const FILE = 'assistant.md';

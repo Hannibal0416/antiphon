@@ -1,9 +1,9 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { parse } from 'yaml';
-import { parseFrontmatter } from './frontmatter';
+import { parseFrontmatter } from '@antiphon/shared/library/frontmatter';
 import { checkInside, writeWhole } from '../workflows/files';
-import type { HookGroup, HookInfo, HookPlace } from './api';
+import type { HookGroup, HookInfo, HookPlace } from '@antiphon/shared/library/api';
 import { hooksIn, matcherOf, pluginHooks, readJson, runOf } from './hookFiles';
 import { listSkills } from './skills';
 import { listAgents, loadedPlugins, type Places } from './store';

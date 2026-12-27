@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
-import { channelName, MESSENGERS } from '../messengers/api';
+import { channelName, MESSENGERS } from '@antiphon/shared/messengers/api';
 import { errMessage } from '../util';
-import type { Connector } from './api';
+import type { Connector } from '@antiphon/shared/inbox/api';
 import type { Inbox } from './inbox';
 
 const placeOf = (c: Connector) => (c.kind === 'github' ? `GitHub ${c.repo}` : `${MESSENGERS[c.kind]} ${channelName(c.kind, c.name)}`);

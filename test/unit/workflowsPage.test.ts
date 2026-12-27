@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import type { AgentInfo } from '../../src/library/api';
-import type { Api, Handlers } from '../../src/hub/messages';
-import type { AgentId } from '../../src/agents/common/abilities';
-import type { Draft, SavedWorkflow, TeamSettings } from '../../src/workflows/api';
+import type { AgentInfo } from '@antiphon/shared/library/api';
+import type { Api, Handlers } from '@antiphon/shared/hub/messages';
+import type { AgentId } from '@antiphon/shared/agents/common/abilities';
+import type { Draft, SavedWorkflow, TeamSettings } from '@antiphon/shared/workflows/api';
 import { TEMPLATES } from '../helpers/templates';
 import { readTeam } from '../../src/workflows/team';
 import { openHub } from '../helpers/hub';

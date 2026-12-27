@@ -1,5 +1,5 @@
-import { MESSENGERS } from '../messengers/api';
-import { messengerOf, type Item } from './api';
+import { MESSENGERS } from '@antiphon/shared/messengers/api';
+import { messengerOf, type Item } from '@antiphon/shared/inbox/api';
 
 export interface Choice {
   name: string;

@@ -1,5 +1,5 @@
-import type { Workflow } from '../../src/workflows/api';
-import { emptyWorkflow, newMember } from '../../src/workflows/edit';
+import type { Workflow } from '@antiphon/shared/workflows/api';
+import { emptyWorkflow, newMember } from '@antiphon/shared/workflows/edit';
 
 /** Workflows to test with. */
 export const TEMPLATES: { title: string; about: string; workflow: Workflow }[] = [

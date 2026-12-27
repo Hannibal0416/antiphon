@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { render } from '../../src/webview/markdown';
+import { render } from '@antiphon/ui/markdown';
 
 const has = (md: string, html: string) => assert.ok(render(md).includes(html), `${html} in ${render(md)}`);
 const hasNot = (md: string, html: string) => assert.ok(!render(md).includes(html), `no ${html} in ${render(md)}`);

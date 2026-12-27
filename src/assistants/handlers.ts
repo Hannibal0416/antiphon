@@ -1,8 +1,8 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { HubContext } from '../hub/context';
-import type { Handlers } from '../hub/messages';
-import type { AssistantsApi, PackedAssistant } from './api';
+import type { Handlers } from '@antiphon/shared/hub/messages';
+import type { AssistantsApi, PackedAssistant } from '@antiphon/shared/assistants/api';
 import { keepNotes } from './ask';
 import { exportAssistant, filesThere, readAssistant } from './package';
 import { listReady, readReady } from './ready';

@@ -1,9 +1,9 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { HELPER_AGENTS } from '../agents/common/abilities';
-import { formatFrontmatter, getText, parseFrontmatter, setText, type Frontmatter } from '../library/frontmatter';
+import { HELPER_AGENTS } from '@antiphon/shared/agents/common/abilities';
+import { formatFrontmatter, getText, parseFrontmatter, setText, type Frontmatter } from '@antiphon/shared/library/frontmatter';
 import { checkInside, isLink, writeWhole } from '../workflows/files';
-import type { Assistant, AssistantSettings } from './api';
+import type { Assistant, AssistantSettings } from '@antiphon/shared/assistants/api';
 
 export const MAX_NAME = 40;
 const NAME = new RegExp(`^[a-z0-9][a-z0-9-]{0,${MAX_NAME - 1}}$`);

@@ -1,4 +1,4 @@
-import type { AgentsApi, HookInfo } from './api';
+import type { AgentsApi, HookInfo } from '@antiphon/shared/library/api';
 
 /** How one is written that is kept in the folder of the agent it runs with. */
 export interface OwnFile {

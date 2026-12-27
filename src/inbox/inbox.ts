@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import type { Run, Where } from '../runs/api';
-import { doneText, lostAgents } from '../runs/lost';
+import type { Run, Where } from '@antiphon/shared/runs/api';
+import { doneText, lostAgents } from '@antiphon/shared/runs/lost';
 import { errMessage } from '../util';
-import type { Answer } from '../assistants/api';
-import { MaybePosted, type MessengerId } from '../messengers/api';
-import type { AskPlace, Starter } from '../workflows/api';
-import { DAY, messengerOf, type AutoStart, type Connector, type ConnectorSettings, type InboxEvent, type InboxView, type Item } from './api';
+import type { Answer } from '@antiphon/shared/assistants/api';
+import { MaybePosted, type MessengerId } from '@antiphon/shared/messengers/api';
+import type { AskPlace, Starter } from '@antiphon/shared/workflows/api';
+import { DAY, messengerOf, type AutoStart, type Connector, type ConnectorSettings, type InboxEvent, type InboxView, type Item } from '@antiphon/shared/inbox/api';
 import type { Source } from './github';
 import { checkSettings, readsOf } from './settings';
 import type { InboxStore, Saved } from './store';

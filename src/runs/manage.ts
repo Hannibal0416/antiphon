@@ -1,6 +1,6 @@
 import { errMessage } from '../util';
-import type { ListedRun, RunOrder, RunState } from './api';
-import { shortId } from './status';
+import type { ListedRun, RunOrder, RunState } from '@antiphon/shared/runs/api';
+import { shortId } from '@antiphon/shared/runs/status';
 
 const MAX_ORDERS = 10;
 const FROM: Record<RunOrder['do'], RunState[]> = {

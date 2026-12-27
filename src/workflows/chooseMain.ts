@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { MESSENGERS, type MessengerId } from '../messengers/api';
+import { MESSENGERS, type MessengerId } from '@antiphon/shared/messengers/api';
 import { connectedIds, pickChat, type Connectable } from '../messengers/pickChat';
 import type { RemotePlace } from '../remote/place';
 import { errMessage } from '../util';

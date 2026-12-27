@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { describe, test } from 'node:test';
 import { agents } from '../../src/agents';
 import { saveAgent } from '../../src/library/store';
-import type { AgentId } from '../../src/agents/common/abilities';
+import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import { AGENTS, liveSession, noAccount, project } from '../helpers/live';
 
 // Each agent finds what is kept only in its own folder, with every setting filled in, and starts it itself.

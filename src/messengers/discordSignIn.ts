@@ -1,4 +1,4 @@
-import type { MessengerAccount } from './api';
+import type { MessengerAccount } from '@antiphon/shared/messengers/api';
 import { Discord, inviteUrl, NEW_APP, type DiscordAccount } from './discord';
 import { SignIn } from './signIn';
 

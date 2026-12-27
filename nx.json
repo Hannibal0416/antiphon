@@ -1,0 +1,15 @@
+{
+  "$schema": "./node_modules/nx/schemas/nx-schema.json",
+  "analytics": false,
+  "neverConnectToCloud": true,
+  "cacheDirectory": ".nx/cache",
+  "useDaemonProcess": false,
+  "namedInputs": {
+    "default": ["{projectRoot}/**/*", "{workspaceRoot}/tsconfig.json", { "runtime": "node scripts/nxInputs.mjs" }]
+  },
+  "targetDefaults": {
+    "typecheck": { "cache": true, "dependsOn": ["^typecheck"], "inputs": ["default", "^default"] },
+    "lint": { "cache": true, "inputs": ["default", "^default"] },
+    "test": { "cache": true, "inputs": ["default", "^default", { "env": "TEST_NAME" }] }
+  }
+}

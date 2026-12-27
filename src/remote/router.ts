@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
-import { MaybePosted, taggedBy, type Message, type Messenger } from '../messengers/api';
+import { MaybePosted, taggedBy, type Message, type Messenger } from '@antiphon/shared/messengers/api';
 import { asksIn, REMOTE_VERSION, type LiveChat, type LiveWindow } from '../live/registry';
-import type { AskPlace } from '../workflows/api';
+import type { AskPlace } from '@antiphon/shared/workflows/api';
 import { isProjectName } from '../projects';
 import { commandsFor, HELP, numberIn, parseCommand, type Command } from './commands';
 import { empty, isOpening, loose, type From, type Kept, type Ledger, type LedgerFile, type Letter, type Listed, type ListedAssistant } from './ledger';

@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { HookInfo } from './api';
+import type { HookInfo } from '@antiphon/shared/library/api';
 
 /** They run commands by themselves, so the page shows them. */
 export function pluginHooks(dir: string): HookInfo[] {

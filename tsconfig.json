@@ -8,8 +8,11 @@
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    "paths": {
+      "@antiphon/shared/*": ["./libs/shared/src/*"],
+      "@antiphon/ui/*": ["./libs/ui/src/*"]
+    }
   },
-  "include": ["src", "test"],
-  "exclude": ["src/webview"]
+  "include": ["src", "test"]
 }

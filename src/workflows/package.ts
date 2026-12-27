@@ -1,14 +1,14 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { parse, stringify } from 'yaml';
-import { IGNORED_IN_PLUGINS } from '../library/fields';
+import { IGNORED_IN_PLUGINS } from '@antiphon/shared/library/fields';
 import { listSkills } from '../library/skills';
 import { folders, newDir } from '../library/places';
 import { agentText, asKept, byOf, listAgents, newAgentFile, put } from '../library/store';
-import { formatFrontmatter, getList, getText, parseFrontmatter, setList, setText } from '../library/frontmatter';
-import type { RunsWith } from '../agents/common/abilities';
-import type { PackageView, SavedWorkflow, Workflow } from './api';
-import { cleanWorkflow, findErrors, isName, missingAgents } from './edit';
+import { formatFrontmatter, getList, getText, parseFrontmatter, setList, setText } from '@antiphon/shared/library/frontmatter';
+import type { RunsWith } from '@antiphon/shared/agents/common/abilities';
+import type { PackageView, SavedWorkflow, Workflow } from '@antiphon/shared/workflows/api';
+import { cleanWorkflow, findErrors, isName, missingAgents } from '@antiphon/shared/workflows/edit';
 import { checkInside, writeWhole } from './files';
 import { checkNameIsFree, saveWorkflow, type Places } from './store';
 

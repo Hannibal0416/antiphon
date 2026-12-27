@@ -1,7 +1,7 @@
-import type { ListedRun } from './api';
-import type { AskPlace } from '../workflows/api';
-import type { Messenger, MessengerId } from '../messengers/api';
-import { labelOf } from './status';
+import type { ListedRun } from '@antiphon/shared/runs/api';
+import type { AskPlace } from '@antiphon/shared/workflows/api';
+import type { Messenger, MessengerId } from '@antiphon/shared/messengers/api';
+import { labelOf } from '@antiphon/shared/runs/status';
 
 /** VS Code gives an extension's deactivate only a few seconds, and more must happen in it. */
 export const CLOSE_POST_MS = 2_000;

@@ -1,8 +1,8 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { TeamSettings, TeamValue } from './api';
+import type { TeamSettings, TeamValue } from '@antiphon/shared/workflows/api';
 import { checkInside, isLink, writeWhole } from './files';
-import { SCOPES, TEAM_PLUGIN, THRESHOLD, allKeys, findKey, valueProblem, type TeamScope } from './teamKeys';
+import { SCOPES, TEAM_PLUGIN, THRESHOLD, allKeys, findKey, valueProblem, type TeamScope } from '@antiphon/shared/workflows/teamKeys';
 
 type Data = Record<string, unknown>;
 /** The plugin reads the user's file from ~/.claude, also when Claude Code uses another config folder. */

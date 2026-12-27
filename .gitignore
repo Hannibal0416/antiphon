@@ -6,6 +6,7 @@ dist/
 out/
 *.vsix
 *.tsbuildinfo
+.nx/
 *.map
 
 # Test downloads

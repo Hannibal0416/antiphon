@@ -1,4 +1,4 @@
-import type { ToolOutput } from '../../types';
+import type { ToolOutput } from '@antiphon/shared/types';
 
 /** A shell command that is still running. */
 interface RunningCommand {

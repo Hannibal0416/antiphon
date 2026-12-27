@@ -1,4 +1,4 @@
-import type { Account, AgentId } from '../agents/common/abilities';
+import type { Account, AgentId } from '@antiphon/shared/agents/common/abilities';
 
 /** Which agents can be used right now. Only those are offered; the Accounts page shows all of them. */
 export class SignedInAgents {

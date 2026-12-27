@@ -1,12 +1,12 @@
-import { parseReply, speakableQuestion, type AskView } from '../agents/common/asks';
+import { parseReply, speakableQuestion, type AskView } from '@antiphon/shared/agents/common/asks';
 import type { Conversation } from '../conversation';
-import { MaybePosted, MESSENGERS, MIN_TAG, taggedBy, type Messenger, type MessengerId, type Reply } from '../messengers/api';
+import { MaybePosted, MESSENGERS, MIN_TAG, taggedBy, type Messenger, type MessengerId, type Reply } from '@antiphon/shared/messengers/api';
 import { errMessage } from '../util';
-import type { AskPlace } from '../workflows/api';
+import type { AskPlace } from '@antiphon/shared/workflows/api';
 import type { LiveAsk } from '../live/registry';
-import type { ListedRun } from './api';
+import type { ListedRun } from '@antiphon/shared/runs/api';
 import { heardText, judge, setHeard } from './spokenAnswer';
-import { labelOf, shortId } from './status';
+import { labelOf, shortId } from '@antiphon/shared/runs/status';
 
 /** Whoever sits at the Mac answers there, and nothing is posted. */
 const AFTER_MS = 60_000;

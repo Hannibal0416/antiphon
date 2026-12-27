@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
-import type { EarlierTasks, TaskInfo } from '../../src/types';
+import type { EarlierTasks, TaskInfo } from '@antiphon/shared/types';
 import { fakeConversation } from '../helpers/conversation';
 
 test('the subagents of an agent stay in the map while the user talks to another one', async () => {

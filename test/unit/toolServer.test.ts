@@ -8,7 +8,7 @@ import { NOISE } from '../../src/agents/copilot/copilot';
 import type { ToolInfo } from '../../src/agents/acp/protocol';
 import { ToolServer } from '../../src/agents/acp/toolServer';
 import { askTool } from '../../src/assistants/askTool';
-import type { ToolCall } from '../../src/types';
+import type { ToolCall } from '@antiphon/shared/types';
 import { start } from '../helpers/acp';
 
 test('an agent reaches the tools through the helper, until the conversation is closed', async (t) => {

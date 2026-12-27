@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
-import type { Handlers } from '../hub/messages';
+import type { Handlers } from '@antiphon/shared/hub/messages';
 import { makeProjectsFolder, PROJECTS_FOLDER, projectsFolder } from '../projects';
-import type { Preferences, PreferencesApi } from './api';
+import type { Preferences, PreferencesApi } from '@antiphon/shared/preferences/api';
 
 const USUAL: Preferences = {
   look: 'map',

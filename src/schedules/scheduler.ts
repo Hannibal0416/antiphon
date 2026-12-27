@@ -3,8 +3,8 @@ import * as path from 'node:path';
 import { readJson, writeJson } from '../live/files';
 import type { LiveSchedule } from '../live/registry';
 import { errMessage } from '../util';
-import { DEFAULT_CAP, GRACE_MS, MAX_CAP, type Ran, type Schedule, type What } from './api';
-import { checkWhen, dayOf, dueNow, nextTime } from './times';
+import { DEFAULT_CAP, GRACE_MS, MAX_CAP, type Ran, type Schedule, type What } from '@antiphon/shared/schedules/api';
+import { checkWhen, dayOf, dueNow, nextTime } from '@antiphon/shared/schedules/times';
 
 /** Kept per project in VS Code's storage of the workspace, like the places where workflows ask, as they start work in the user's name. */
 export const SCHEDULES = 'schedules.list';

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatFrontmatter, getList, getText, parseFrontmatter, setList, setText } from '../../src/library/frontmatter';
+import { formatFrontmatter, getList, getText, parseFrontmatter, setList, setText } from '@antiphon/shared/library/frontmatter';
 
 const AGENT = `---
 name: reviewer

@@ -7,12 +7,12 @@ import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { agents } from '../../src/agents';
 import { Conversation } from '../../src/conversation';
-import type { Failure, ListedRun, Run } from '../../src/runs/api';
+import type { Failure, ListedRun, Run } from '@antiphon/shared/runs/api';
 import { Background } from '../../src/runs/background';
 import { handedOver } from '../../src/runs/handover';
 import { Copies } from '../../src/runs/copies';
 import { RunStore } from '../../src/runs/store';
-import type { TaskInfo } from '../../src/types';
+import type { TaskInfo } from '@antiphon/shared/types';
 import { tick } from '../helpers/conversation';
 import { openHub } from '../helpers/hub';
 

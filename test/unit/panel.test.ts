@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import type { PanelCommand, PanelEvent } from '../../src/panel/messages';
+import type { PanelCommand, PanelEvent } from '@antiphon/shared/panel/messages';
 import { VoicePanel } from '../../src/panel/panel';
-import type { SessionMeta, TaskInfo, VoiceState } from '../../src/types';
+import type { SessionMeta, TaskInfo, VoiceState } from '@antiphon/shared/types';
 import { openPanel } from '../helpers/panel';
 
 function panel(t: TestContext) {

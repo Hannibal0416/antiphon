@@ -1,10 +1,10 @@
 import * as vscode from 'vscode';
-import type { AskView } from '../agents/common/asks';
+import type { AskView } from '@antiphon/shared/agents/common/asks';
 import type { HistoryLine } from '../agents/common/agent';
 import { explainScreenAccess } from '../commands/shareScreen';
 import type { Conversation } from '../conversation';
 import type { Attachment } from '../editor/attachments';
-import type { EarlierTasks, CacheInfo, ContextInfo, SessionMeta, TaskInfo, ToolCall, ToolOutput, ToolResult, UsageInfo } from '../types';
+import type { EarlierTasks, CacheInfo, ContextInfo, SessionMeta, TaskInfo, ToolCall, ToolOutput, ToolResult, UsageInfo } from '@antiphon/shared/types';
 import { tilde } from '../util';
 import type { Chat } from './chat';
 

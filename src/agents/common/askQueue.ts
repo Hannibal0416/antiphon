@@ -1,5 +1,5 @@
 import type { PermissionReply, PermissionRequest } from './agent';
-import { parsePermission, parseReply, speakableQuestion, type Answers, type AskView, type PermissionAnswer, type Question } from './asks';
+import { parsePermission, parseReply, speakableQuestion, type Answers, type AskView, type PermissionAnswer, type Question } from '@antiphon/shared/agents/common/asks';
 
 /** Shows a non-voice way to answer a permission request (e.g. a notification). */
 export type PermissionUi = (message: string, detail: string, always?: string) => Promise<PermissionAnswer | undefined>;

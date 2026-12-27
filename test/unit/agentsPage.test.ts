@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import type { AgentInfo } from '../../src/library/api';
-import type { Api, Handlers } from '../../src/hub/messages';
+import type { AgentInfo } from '@antiphon/shared/library/api';
+import type { Api, Handlers } from '@antiphon/shared/hub/messages';
 import { openHub } from '../helpers/hub';
 
 const info = (a: Partial<AgentInfo>): AgentInfo => ({

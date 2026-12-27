@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import type { SignedInAgents } from '../accounts/signedIn';
 import { agents } from '../agents';
-import type { AgentId } from '../agents/common/abilities';
+import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import type { CodingAgent } from '../agents/common/agent';
 import { addFiles, addScreenshot, pasteImage } from '../commands/addFiles';
 import { openFile } from '../commands/openFile';
@@ -14,16 +14,16 @@ import type { Conversation } from '../conversation';
 import { ChangedFiles } from '../editor/changedFiles';
 import type { DiffReview } from '../editor/diffReview';
 import type { EditorShare } from '../editor/editorContext';
-import type { TabId } from '../hub/messages';
+import type { TabId } from '@antiphon/shared/hub/messages';
 import { makerOf } from '../library/chat';
 import type { Places } from '../library/store';
-import type { EffortSetting, MicMode, PermissionSetting } from '../types';
+import type { EffortSetting, MicMode, PermissionSetting } from '@antiphon/shared/types';
 import { errMessage, tilde, workspaceDir } from '../util';
 import { WorkflowByText } from '../workflows/byText';
 import { WorkflowHelper } from '../workflows/helper';
 import { listReady } from '../workflows/ready';
 import { TeamChoice } from '../workflows/teamChoice';
-import type { KeptChat, PanelCommand } from './messages';
+import type { KeptChat, PanelCommand } from '@antiphon/shared/panel/messages';
 import { ChatTab, VoicePanel, type ChatPage } from './panel';
 import { showConversation } from './showConversation';
 

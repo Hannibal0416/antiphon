@@ -3,12 +3,12 @@ import type { AssistantTools } from '../../assistants/inChat';
 import type { BoardTools } from '../../board/workTracker';
 import type { VoiceConfig } from '../../config';
 import type { Picture } from '../../screen/screenShare';
-import type { Failure, UsageByModel } from '../../runs/api';
-import type { CacheInfo, ContextInfo, EffortSetting, PermissionSetting, PlanLimit, TaskInfo, ToolCall, ToolOutput, ToolResult } from '../../types';
-import type { LeadWords } from '../../workflows/brief';
+import type { Failure, UsageByModel } from '@antiphon/shared/runs/api';
+import type { CacheInfo, ContextInfo, EffortSetting, PermissionSetting, PlanLimit, TaskInfo, ToolCall, ToolOutput, ToolResult } from '@antiphon/shared/types';
+import type { LeadWords } from '@antiphon/shared/workflows/brief';
 import type { WorkflowTools } from '../../workflows/helper';
-import type { Abilities, Account, AgentModel } from './abilities';
-import type { Answers, PermissionAnswer, Question } from './asks';
+import type { Abilities, Account, AgentModel } from '@antiphon/shared/agents/common/abilities';
+import type { Answers, PermissionAnswer, Question } from '@antiphon/shared/agents/common/asks';
 import type { HelperTools } from './helpers';
 
 export type { AgentModel };

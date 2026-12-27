@@ -1,4 +1,4 @@
-import type { MessengerId } from '../messengers/api';
+import type { MessengerId } from '@antiphon/shared/messengers/api';
 import { allPlaces, projectPlace } from './askPlaces';
 
 /**

@@ -1,6 +1,6 @@
-import { isChannel } from '../messengers/api';
+import { isChannel } from '@antiphon/shared/messengers/api';
 import { cleanPlace } from '../workflows/askPlaces';
-import { LIMITS, messengerOf, type AutoStart, type ConnectorSettings } from './api';
+import { LIMITS, messengerOf, type AutoStart, type ConnectorSettings } from '@antiphon/shared/inbox/api';
 
 /** Throws if it can't work. */
 export function checkSettings(s: ConnectorSettings): ConnectorSettings {

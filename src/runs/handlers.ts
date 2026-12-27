@@ -1,6 +1,6 @@
 import type { HubContext } from '../hub/context';
-import type { Handlers } from '../hub/messages';
-import type { ListedRun, Run, RunsApi, Where } from './api';
+import type { Handlers } from '@antiphon/shared/hub/messages';
+import type { ListedRun, Run, RunsApi, Where } from '@antiphon/shared/runs/api';
 import { handedOver } from './handover';
 
 /** Where a workflow was started last. */

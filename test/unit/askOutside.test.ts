@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { Slack } from '../../src/messengers/slack';
-import { MaybePosted, type MessengerId } from '../../src/messengers/api';
+import { MaybePosted, type MessengerId } from '@antiphon/shared/messengers/api';
 import { AskOutside } from '../../src/runs/askOutside';
-import type { AskChoice, AskPlace, SavedWorkflow } from '../../src/workflows/api';
+import type { AskChoice, AskPlace, SavedWorkflow } from '@antiphon/shared/workflows/api';
 import { allPlaces, ASK_PROJECT, cleanChoice, cleanPlace, keepPlace, placeFor } from '../../src/workflows/askPlaces';
 import { fakeConversation, tick } from '../helpers/conversation';
 import { openHub } from '../helpers/hub';

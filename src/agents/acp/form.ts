@@ -1,4 +1,4 @@
-import type { Answers, Question } from '../common/asks';
+import type { Answers, Question } from '@antiphon/shared/agents/common/asks';
 import type { Field, FormParams } from './protocol';
 
 interface Choice {

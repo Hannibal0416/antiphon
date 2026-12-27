@@ -1,9 +1,9 @@
 import * as path from 'node:path';
-import { getText, parseFrontmatter, setText } from './frontmatter';
-import { TAKEN } from '../workflows/edit';
+import { getText, parseFrontmatter, setText } from '@antiphon/shared/library/frontmatter';
+import { TAKEN } from '@antiphon/shared/workflows/edit';
 import { checkInside } from '../workflows/files';
 import { checkNameIsFree, readWorkflow } from '../workflows/store';
-import type { AgentsApi, CommandInfo, CommandSettings } from './api';
+import type { AgentsApi, CommandInfo, CommandSettings } from '@antiphon/shared/library/api';
 import { filesOf, folders, newDir, type Places } from './places';
 import { otherSettings, setOtherSettings } from './settingsText';
 import { isLink, loadedPlugins, markdownFiles, put, readRaw, write } from './store';

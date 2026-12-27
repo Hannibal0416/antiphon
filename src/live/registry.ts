@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { MessengerId } from '../messengers/api';
+import type { MessengerId } from '@antiphon/shared/messengers/api';
 import { isAlive, readJson, writeJson } from './files';
 
 /** How often a window says that it is there. */

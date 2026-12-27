@@ -3,9 +3,9 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import type { CopyItem, CopyRow } from '../../src/library/api';
+import type { CopyItem, CopyRow } from '@antiphon/shared/library/api';
 import { listCopies, makeCopies, removeCopy, type CopyPlaces, type Other } from '../../src/library/copies';
-import { parseFrontmatter, getText } from '../../src/library/frontmatter';
+import { parseFrontmatter, getText } from '@antiphon/shared/library/frontmatter';
 import { openHub } from '../helpers/hub';
 
 const ALL: Other[] = ['copilot', 'codex', 'antigravity'];

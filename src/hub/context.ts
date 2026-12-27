@@ -1,18 +1,18 @@
 import type { SignedInAgents } from '../accounts/signedIn';
 import type { Maker } from '../library/chat';
-import type { Answer } from '../assistants/api';
+import type { Answer } from '@antiphon/shared/assistants/api';
 import type { Question } from '../assistants/ask';
-import type { AgentId } from '../agents/common/abilities';
+import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import type { WorkflowByText } from '../workflows/byText';
 import type { Inbox } from '../inbox/inbox';
-import type { MessengerAccount, MessengerId } from '../messengers/api';
-import type { ProjectCopy, Run, Where } from '../runs/api';
+import type { MessengerAccount, MessengerId } from '@antiphon/shared/messengers/api';
+import type { ProjectCopy, Run, Where } from '@antiphon/shared/runs/api';
 import type { Background } from '../runs/background';
 import type { Copies } from '../runs/copies';
 import type { RunStore } from '../runs/store';
 import type { RemotePlace } from '../remote/place';
 import type { SchedulesSource } from '../schedules/scheduler';
-import type { Topic } from './messages';
+import type { Topic } from '@antiphon/shared/hub/messages';
 
 /** What the pages of the hub can do outside it. */
 export interface HubContext {

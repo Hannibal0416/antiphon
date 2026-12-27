@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { Connector, InboxEvent } from './api';
+import type { Connector, InboxEvent } from '@antiphon/shared/inbox/api';
 
 export interface Saved {
   connectors: Connector[];

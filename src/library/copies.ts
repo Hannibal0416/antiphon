@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { HELPER_AGENTS, type AgentId } from '../agents/common/abilities';
+import { HELPER_AGENTS, type AgentId } from '@antiphon/shared/agents/common/abilities';
 import { antigravityReads } from '../agents/antigravity/files';
 import { copyFiles } from '../agents/files';
-import { formatFrontmatter, getText, parseFrontmatter, setText, type Frontmatter } from './frontmatter';
+import { formatFrontmatter, getText, parseFrontmatter, setText, type Frontmatter } from '@antiphon/shared/library/frontmatter';
 import { checkInside, isLink, writeWhole } from '../workflows/files';
-import type { AgentInfo, CommandInfo, CopyItem, CopyRow, CopyState } from './api';
+import type { AgentInfo, CommandInfo, CopyItem, CopyRow, CopyState } from '@antiphon/shared/library/api';
 import { listCommands } from './commands';
 import { hookCopies } from './hookCopies';
 import { agentFolders, asMarkdown, type AgentFolder } from './homes';

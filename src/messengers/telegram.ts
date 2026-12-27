@@ -1,4 +1,17 @@
-import { MaybePosted, MAX_TEXT, partsOf, postParts, taggedBy, type Account, type Channel, type Message, type Messenger, type Person, type ReadOptions, type Reply } from './api';
+import {
+  MaybePosted,
+  MAX_TEXT,
+  partsOf,
+  postParts,
+  taggedBy,
+  type Account,
+  type Channel,
+  type Message,
+  type Messenger,
+  type Person,
+  type ReadOptions,
+  type Reply,
+} from '@antiphon/shared/messengers/api';
 import type { Clip, Clips } from '../voice/clips';
 import { formWith, hasWord, pictureFile, Spoken, voiceFile } from './spoken';
 import type { TakenUpdates } from './taken';

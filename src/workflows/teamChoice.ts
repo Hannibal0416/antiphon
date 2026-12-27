@@ -1,12 +1,12 @@
-import type { ProjectCopy, Run } from '../runs/api';
-import { lostAgents, lostText, NOT_DONE_SINCE } from '../runs/lost';
+import type { ProjectCopy, Run } from '@antiphon/shared/runs/api';
+import { lostAgents, lostText, NOT_DONE_SINCE } from '@antiphon/shared/runs/lost';
 import type { TrackedTeam } from '../board/workTracker';
 import { listAgents } from '../library/store';
-import { AUTO, type ReadyWorkflow, type TeamItem, type Workflow } from './api';
+import { AUTO, type ReadyWorkflow, type TeamItem, type Workflow } from '@antiphon/shared/workflows/api';
 import { autoBrief } from './auto';
-import { CLAUDE_LEADS } from '../agents/claude/leading';
-import { leadBrief, ownOf, type AgentFile, type LeadWords } from './brief';
-import { asInFile, COMPACT_AT } from './edit';
+import { CLAUDE_LEADS } from '@antiphon/shared/agents/claude/leading';
+import { leadBrief, ownOf, type AgentFile, type LeadWords } from '@antiphon/shared/workflows/brief';
+import { asInFile, COMPACT_AT } from '@antiphon/shared/workflows/edit';
 import { listWorkflows } from './store';
 import { openspecTeam } from './openspecTeam';
 

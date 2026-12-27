@@ -1,8 +1,8 @@
 import { agents } from '../agents';
-import type { AgentId } from '../agents/common/abilities';
-import type { ProjectCopy, Run, RunLead } from './api';
+import type { AgentId } from '@antiphon/shared/agents/common/abilities';
+import type { ProjectCopy, Run, RunLead } from '@antiphon/shared/runs/api';
 import { ask } from './copies';
-import { hasNoResult, lostAgents, lostText } from './lost';
+import { hasNoResult, lostAgents, lostText } from '@antiphon/shared/runs/lost';
 
 /** The diff is cut there; the rest of the files are named. */
 const MAX_DIFF = 20_000;

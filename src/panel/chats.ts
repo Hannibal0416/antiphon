@@ -1,8 +1,8 @@
 import * as vscode from 'vscode';
-import type { AgentId } from '../agents/common/abilities';
+import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import { CHAT_TAB } from '../editor/editorContext';
 import { Chat, type ChatHost } from './chat';
-import type { PanelEvent } from './messages';
+import type { PanelEvent } from '@antiphon/shared/panel/messages';
 import { ChatTab, VoicePanel } from './panel';
 
 type SharedHost = Omit<ChatHost, 'front' | 'silenceOthers' | 'newTab' | 'goTo' | 'isOpenElsewhere' | 'closed'>;

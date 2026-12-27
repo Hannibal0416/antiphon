@@ -2,9 +2,9 @@ import { chatRequest, CLAUDE_MAKES, hookRequest, type Maker } from '../library/c
 import { hooksFile } from '../library/hooks';
 import { newDir } from '../library/places';
 import { listAgents, type Places } from '../library/store';
-import type { SavedWorkflow, Step, Workflow } from './api';
-import { HELPER_AGENTS, type AgentId, type RunsWith } from '../agents/common/abilities';
-import { BUILT_IN, EFFORTS, MODELS, cleanWorkflow, emptyWorkflow, missingAgents } from './edit';
+import type { SavedWorkflow, Step, Workflow } from '@antiphon/shared/workflows/api';
+import { HELPER_AGENTS, type AgentId, type RunsWith } from '@antiphon/shared/agents/common/abilities';
+import { BUILT_IN, EFFORTS, MODELS, cleanWorkflow, emptyWorkflow, missingAgents } from '@antiphon/shared/workflows/edit';
 import { listWorkflows, saveWorkflow } from './store';
 import type { Team, TeamChoice } from './teamChoice';
 

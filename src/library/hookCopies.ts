@@ -1,9 +1,9 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { HELPER_AGENTS } from '../agents/common/abilities';
+import { HELPER_AGENTS } from '@antiphon/shared/agents/common/abilities';
 import { copyFiles } from '../agents/files';
 import { checkInside, writeWhole } from '../workflows/files';
-import type { CopyRow, HookPlace } from './api';
+import type { CopyRow, HookPlace } from '@antiphon/shared/library/api';
 import type { Other } from './copies';
 import { usualClaude, type CopyPlaces } from './places';
 import { matcherOf, readJson, runOf } from './hookFiles';
