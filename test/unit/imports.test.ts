@@ -5,14 +5,30 @@ import * as path from 'node:path';
 import { test } from 'node:test';
 
 // Another app than VS Code should be able to use most of this code. So this reads what every file imports, also
-// types, because a type from the wrong place ties two parts together just as much. What each part may use:
-//   libs/shared  nothing else, not even Node
-//   libs/ui      libs/shared, and the few packages in PAGES_USE
-//   src          libs/shared, and vscode only in the files of USES_VSCODE
+// types, because a type from the wrong place ties two parts together just as much. LIBS says what each lib may use. src may
+// use all of them but the pages, and vscode only in the files of USES_VSCODE.
+
+interface Lib {
+  /** Other libs. */
+  libs: string[];
+  /** Whether it may use Node. */
+  node: boolean;
+  /** Everything else, by the name it is imported with. */
+  packages: string[];
+}
+
+/** Every folder in libs/ has to be here, so that nobody can add one that no check looks at. */
+const LIBS: Record<string, Lib> = {
+  shared: { libs: [], node: false, packages: [] },
+  // The packages are built into the pages.
+  ui: { libs: ['shared'], node: false, packages: ['highlight.js/lib/common', 'markdown-it', 'three'] },
+  // The last two aren't packages: scripts for osascript load these parts of macOS.
+  core: { libs: ['shared'], node: true, packages: ['@anthropic-ai/claude-agent-sdk', 'yaml', 'zod', 'AppKit', 'CoreGraphics'] },
+};
 
 /**
  * The only files that may use `vscode`: what is about its editor, its windows and its dialogs. Everything else asks the
- * `Host` in src/host.ts. Take a file out when it no longer needs it, and think twice before you add one.
+ * `Host` in libs/core/src/host.ts. Take a file out when it no longer needs it, and think twice before you add one.
  */
 const USES_VSCODE = [
   'accounts/terminal.ts',
@@ -49,13 +65,13 @@ const USES_VSCODE = [
   'workflows/handlers.ts',
 ].map((f) => `src/${f}`);
 
-/** They are built into the pages. */
-const PAGES_USE = ['highlight.js/lib/common', 'markdown-it', 'three'];
-
-const [SRC, SHARED, UI] = ['src/', 'libs/shared/src/', 'libs/ui/src/'];
 const read = (file: string) => fs.readFileSync(path.resolve(file), 'utf8');
+/** What is really there. macOS leaves a .DS_Store in libs/, and after a change of branches the folder of a lib can stay without its files. */
+const libs = fs.readdirSync(path.resolve('libs')).filter((lib) => fs.existsSync(path.resolve('libs', lib, 'package.json')));
+const srcOf = (lib: string) => `libs/${lib}/src/`;
+const [SRC, UI] = ['src/', srcOf('ui')];
 const files = new Set(
-  [SRC, SHARED, UI].flatMap((part) =>
+  [SRC, ...libs.map(srcOf)].flatMap((part) =>
     fs
       .readdirSync(path.resolve(part), { recursive: true, encoding: 'utf8' })
       .map((f) => part + f.split(path.sep).join('/'))
@@ -109,7 +125,7 @@ test('the imports are found, however they are written', () => {
   assert.deepEqual(importsIn(text), ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen']);
   for (const [file, all] of imports) for (const to of all) assert.ok(!to.endsWith('(not TypeScript)') || to.includes('.css '), `${file} → ${to}`);
   const extension = imports.get('src/extension.ts')!;
-  for (const to of ['src/host.ts', 'libs/shared/src/types.ts', 'vscode']) assert.ok(extension.includes(to), to);
+  for (const to of ['libs/core/src/host.ts', 'libs/shared/src/types.ts', 'vscode']) assert.ok(extension.includes(to), to);
 });
 
 test('only the files that are about VS Code use it, also through another file', () => {
@@ -117,7 +133,7 @@ test('only the files that are about VS Code use it, also through another file', 
   for (const file of files) {
     if (allowed.has(file)) continue;
     const way = reached([file]).get('vscode');
-    assert.ok(!way, `${way?.join(' → ')}: ask host() in src/host.ts instead`);
+    assert.ok(!way, `${way?.join(' → ')}: ask host() in libs/core/src/host.ts instead`);
   }
   for (const file of USES_VSCODE) assert.ok(imports.get(file)?.includes('vscode'), `${file} doesn't use VS Code any more, so take it out of the list in this test`);
 });
@@ -126,7 +142,7 @@ test('esbuild finds no way to VS Code from the other files either', async () => 
   // It reads the code for real, so it also sees what is written in a way that the search above doesn't know. But it leaves types out.
   const { build } = createRequire(path.resolve('package.json'))('esbuild') as typeof import('esbuild');
   const { metafile } = await build({
-    entryPoints: [...inPart(SRC), ...inPart(SHARED)].filter((f) => !USES_VSCODE.includes(f)),
+    entryPoints: [...files].filter((f) => !f.startsWith(UI) && !USES_VSCODE.includes(f)),
     bundle: true,
     write: false,
     metafile: true,
@@ -154,14 +170,15 @@ test('a page reaches the app only through app.ts', () => {
   );
 });
 
-test('what is shared uses nothing else, so neither Node nor an editor nor a browser', () => {
-  assert.ok(inPart(SHARED).length > 20);
-  for (const file of inPart(SHARED)) for (const to of imports.get(file)!) assert.ok(to.startsWith(SHARED), `${file} → ${to}`);
-});
-
-test('the pages use only themselves, what is shared, and a few packages', () => {
-  assert.ok(inPart(UI).length > 50);
-  for (const file of inPart(UI)) for (const to of imports.get(file)!) assert.ok(to.startsWith(UI) || to.startsWith(SHARED) || PAGES_USE.includes(to), `${file} → ${to}: a page can't use that`);
+test('each lib uses only what it may', () => {
+  for (const lib of libs) {
+    const may = LIBS[lib];
+    assert.ok(may, `say in LIBS in this test what libs/${lib} may use`);
+    assert.ok(inPart(srcOf(lib)).length > 20, lib);
+    for (const file of inPart(srcOf(lib)))
+      for (const to of imports.get(file)!)
+        assert.ok([lib, ...may.libs].some((l) => to.startsWith(srcOf(l))) || (may.node && to.startsWith('node:')) || may.packages.includes(to), `${file} → ${to}: libs/${lib} can't use that`);
+  }
 });
 
 test('nothing but the pages uses the code of the pages', () => {
@@ -177,25 +194,31 @@ test('nothing but the pages uses the code of the pages', () => {
 test('a lib is asked for by its name, not by a path to its folder', () => {
   // A path would break when the folder moves, and Nx and the linter know a lib by its name.
   for (const file of files) for (const name of importsIn(read(file))) assert.doesNotMatch(name, /^\..*\blibs\//, `${file} → ${name}`);
-  for (const file of [...inPart(SHARED), ...inPart(UI)])
-    for (const name of importsIn(read(file))) if (name.startsWith('.')) assert.ok(path.posix.join(path.posix.dirname(file), name).startsWith(file.startsWith(UI) ? UI : SHARED), `${file} → ${name}`);
+  for (const part of libs.map(srcOf))
+    for (const file of inPart(part))
+      for (const name of importsIn(read(file))) if (name.startsWith('.')) assert.ok(path.posix.join(path.posix.dirname(file), name).startsWith(part), `${file} → ${name}`);
 });
 
-test('every lib is where esbuild and Nx look for it', () => {
+test('every lib is where esbuild, Nx and the type check look for it', () => {
   const { paths } = JSON.parse(read('tsconfig.json')).compilerOptions;
-  const { devDependencies } = JSON.parse(read('package.json'));
-  // macOS leaves a .DS_Store there, and after a change of branches the folder of a lib can stay without its files.
-  const libs = fs.readdirSync(path.resolve('libs')).filter((lib) => fs.existsSync(path.resolve('libs', lib, 'package.json')));
-  assert.ok(libs.length > 1);
+  const { devDependencies, scripts } = JSON.parse(read('package.json'));
+  assert.ok(libs.length > 2);
   for (const lib of libs) {
     // node_modules leads to the libs too. But a Git worktree inside the project has none of its own, and would build with the libs of the project around it.
     assert.deepEqual(paths[`@antiphon/${lib}/*`], [`./libs/${lib}/src/*`], `${lib} is missing under "paths" in tsconfig.json`);
     // Nx looks here for what uses a lib, not at the imports. Otherwise it takes old results after a change in the lib.
     assert.equal(devDependencies[`@antiphon/${lib}`], '*', `${lib} is missing in package.json`);
+    // The type check of the root reads only the files of a lib that something uses, and not with the settings of the lib.
+    assert.ok(scripts.typecheck.split(' && ').includes(`tsc --noEmit -p libs/${lib}`), `${lib} is missing in "typecheck" in package.json`);
+    const own = JSON.parse(read(`libs/${lib}/package.json`));
+    assert.equal(own.scripts?.typecheck, 'tsc --noEmit', `Nx finds no type check in libs/${lib}/package.json`);
+    const uses = LIBS[lib]?.libs.map((l) => `@antiphon/${l}`);
+    assert.deepEqual(Object.keys(own.dependencies ?? {}), uses, `libs/${lib}/package.json has to name the libs that it uses, for Nx`);
+    assert.ok(fs.existsSync(path.resolve('libs', lib, 'tsconfig.json')), `libs/${lib} has no tsconfig.json`);
   }
 });
 
 test('only the host knows where the files are that ship with Antiphon', () => {
   const knows = [...files].filter((f) => /\b(?:__dirname|__filename)\b|\bimport\.meta\b/.test(read(f)));
-  assert.deepEqual(knows, ['src/vscodeHost.ts'], 'use shipped() from src/host.ts');
+  assert.deepEqual(knows, ['src/vscodeHost.ts'], 'use shipped() from libs/core/src/host.ts');
 });

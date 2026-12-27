@@ -11,7 +11,7 @@ export function post(command: PanelCommand): void {
 /** VS Code gives it back when it opens the tab again. */
 export const keep = (chat: KeptChat): void => app.keep(chat);
 
-/** An element of the page, which is in src/panel/html.ts. */
+/** An element of the page, which is in libs/core/src/panel/html.ts. */
 export function $<T extends HTMLElement = HTMLElement>(id: string): T {
   return document.getElementById(id) as T;
 }

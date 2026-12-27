@@ -3,7 +3,7 @@ import { formatFrontmatter, setText, type Frontmatter } from '@antiphon/shared/l
 import type { CopyPlaces } from '../../library/places';
 
 /**
- * How an agent keeps its subagents and hooks. Each has this in its own folder, in files.ts; src/library
+ * How an agent keeps its subagents and hooks. Each has this in its own folder, in files.ts; library/
  * does the rest in the same way for all of them.
  */
 export interface AgentFiles {
