@@ -78,6 +78,7 @@ export class Alerts {
   private readonly since = new Map<string, number>();
   /** On its way to a phone, or to be tried again later. */
   private readonly sending = new Map<string, { failed: number; nextAt: number }>();
+  private readonly under = new Set<Promise<void>>();
   /** Since when a window isn't there. */
   private readonly missing = new Map<string, number>();
   /** Those that were just turned on. */
@@ -154,18 +155,18 @@ export class Alerts {
     if (sending) {
       if (at < sending.nextAt) return false;
       if (sending.failed < 0) return this.sending.delete(id);
-    } else {
-      const isHere = at - news.used < JUST_NOW_MS;
-      if (at - since < (isHere ? PATIENT_MS.here : PATIENT_MS.usual)) return false;
-      // The user was in its window after it had ended.
-      if (news.run && news.used >= since + NOTICED_MS) return true;
-      const saw = this.o.sawAt(device, news.chat);
-      if (saw >= since + NOTICED_MS) return true;
-      // It showed it when it came. It can be in a pocket by now, or say in a moment that it still does.
-      if (at - saw < SEES_MS) return false;
     }
+    const isHere = at - news.used < JUST_NOW_MS;
+    if (at - since < (isHere ? PATIENT_MS.here : PATIENT_MS.usual)) return false;
+    // The user was in its window after it had ended.
+    if (news.run && news.used >= since + NOTICED_MS) return true;
+    const saw = this.o.sawAt(device, news.chat);
+    if (saw >= since + NOTICED_MS) return true;
+    // It showed it when it came. It can be in a pocket by now, or say in a moment that it still does.
+    if (at - saw < SEES_MS) return false;
     if (news.run && at - since > OLD_MS) return true;
-    void this.deliver(id, news, device, sending?.failed ?? 0);
+    const way = this.deliver(id, news, device, sending?.failed ?? 0).finally(() => this.under.delete(way));
+    this.under.add(way);
     return false;
   }
 
@@ -173,8 +174,21 @@ export class Alerts {
   private async deliver(id: string, news: News, device: string, failed: number): Promise<void> {
     this.sending.set(id, { failed, nextAt: Infinity });
     const isDone = await this.send(device, news);
+    if (isDone) this.note(news.key, device);
     // Below 0: done, for the next look.
     this.sending.set(id, isDone ? { failed: -1, nextAt: 0 } : { failed: failed + 1, nextAt: this.now() + Math.min(AGAIN_MS.first * 2 ** failed, AGAIN_MS.most) });
+  }
+
+  /** At once, because this window can close before it looks again. */
+  private note(key: string, device: string): void {
+    const kept = readJson<Known>(this.file);
+    if (!isKnown(kept) || kept.told[key]?.includes(device)) return;
+    writeJson(this.file, { ...kept, told: { ...kept.told, [key]: [...(kept.told[key] ?? []), device] } } satisfies Known);
+  }
+
+  /** Once nothing is on its way any more. */
+  async quiet(): Promise<void> {
+    await Promise.all(this.under);
   }
 
   /** Right after the user turned them on: then they know what an alert looks like, and that it works. */
@@ -184,17 +198,20 @@ export class Alerts {
   }
 
   /** False if it should be tried again. */
-  private async send(device: string, { key, title, body, chat }: Pick<News, 'key' | 'title' | 'body' | 'chat'>): Promise<boolean> {
+  private async send(device: string, { key, title, body, chat, run }: Pick<News, 'key' | 'title' | 'body' | 'chat' | 'run'>): Promise<boolean> {
     // As it is now: the user can have turned it off, or removed the phone.
     const to = this.o.devices.alertsTo(device);
     if (!to) return true;
     const tag = createHash('sha256')
-      .update(chat ? `${chat.window} ${chat.chat}` : key)
+      // The end of a run doesn't take the place of a question in its chat.
+      .update(chat && !run ? `${chat.window} ${chat.chat}` : key)
       .digest('base64url')
       .slice(0, 32);
     const alert: PhoneAlert = { title: short(title), body, tag, ...(chat && { chat }) };
     try {
-      if ((await this.push.send(to, alert, { topic: tag, keeps: KEEPS_S })) === 'gone') this.o.devices.alert(device, undefined, to.endpoint);
+      const sent = await this.push.send(to, alert, { topic: tag, keeps: KEEPS_S });
+      if (sent === 'gone') this.o.devices.alert(device, undefined, to.endpoint);
+      if (sent === 'refused') this.o.problem('An alert for a phone was refused by the service of its browser');
       return true;
     } catch (err) {
       this.o.problem(`An alert for a phone: ${errMessage(err)}`);

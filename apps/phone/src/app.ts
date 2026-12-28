@@ -159,6 +159,7 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
         document.removeEventListener('visibilitychange', sees);
         clearInterval(seeing);
         endWorker();
+        alerts.end();
         void stopAlerts().catch(() => {});
         clearInterval(looking);
         drafts.end();

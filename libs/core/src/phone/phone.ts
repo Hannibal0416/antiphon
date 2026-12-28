@@ -125,6 +125,7 @@ export class Phone {
     const gone = (async () => {
       await this.ticking;
       if (this.port !== undefined) await this.tailscale.takeOut(this.port);
+      await this.alerts.quiet();
       await this.shut();
     })();
     await Promise.race([gone, sleep(LEAVES_MS)]).catch((err: unknown) => this.o.problem(errMessage(err)));
@@ -338,7 +339,8 @@ export class Phone {
     }
     if (this.port !== undefined && !this.isMine(this.port)) await this.letGo(this.port);
     if (port !== undefined && this.isMine(port)) await this.hold(port);
-    if (port !== undefined && this.net && this.isMine(port)) this.lookForAlerts();
+    // They don't need Tailscale.
+    if (port !== undefined && this.isMine(port)) this.lookForAlerts();
     if (Date.now() > this.takeAt) await this.takeAway();
   }
 

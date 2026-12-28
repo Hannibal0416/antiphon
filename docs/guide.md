@@ -499,7 +499,7 @@ The code counts once, and only for ten minutes and ten wrong tries. The Mac has 
 - **When:** a few seconds after an agent asks, so one that you answer at once makes no noise. While you work in that window on your Mac, half a minute after, and a run that ends before your eyes makes none. What the phone shows just now makes no alert.
 - **On an iPhone or iPad** they come only from the Home Screen, and need iOS 16.4 or newer.
 - **How they get there:** your Mac sends them to the service of the browser, such as Apple's for Safari. They are encrypted for your phone, so that service can't read them. They have the title of the chat and the name of the project and the agent, nothing of what was said. If the title may not be seen on a locked phone, turn off the previews in its settings.
-- **Your Mac has to be awake,** as for everything else here. Without a network, it tries again until the alert is out or no news any more. A phone that is off gets it within a day.
+- **Your Mac has to be awake,** as for everything else here. Without a network, it tries again until the alert is out or no news any more. A phone that is off gets it within a day, so it can be about something that you have answered since. After an update, reload the other windows: one with an older version doesn't say how its runs end.
 - **Turn alerts off** at the same place. Removing the phone on your Mac stops them too.
 
 **Slash commands:** your workflows, `/model` and `/effort` work from the phone. Everything else that begins with `/` goes to the agent as words, as in the [remote chat](#remote-chat).

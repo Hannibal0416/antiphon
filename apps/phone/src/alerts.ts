@@ -3,19 +3,22 @@ import { button, make } from '@antiphon/ui/elements';
 import type { Mac } from './mac';
 import { onHomeScreen, phoneName } from './phone';
 
-/** That the user wants them here. Also when the Mac doesn't know it any more. */
+/** That the user wants them here. Also when the Mac doesn't know it any more. Another page of this browser can change it. */
 const WANTED = 'alerts';
 const NO = 'This browser takes no alerts.';
 const READY_MS = 10_000;
 
+/** Only where the browser keeps nothing. */
+let wantsHere = false;
 const isWanted = (): boolean => {
   try {
     return localStorage.getItem(WANTED) === 'yes';
   } catch {
-    return false;
+    return wantsHere;
   }
 };
 const want = (is: boolean): void => {
+  wantsHere = is;
   try {
     if (is) localStorage.setItem(WANTED, 'yes');
     else localStorage.removeItem(WANTED);
@@ -68,12 +71,19 @@ export class AlertsPart {
   private now: PhoneAlerts | undefined;
   private problem = '';
   private isBusy = false;
-  /** Also where the browser can't keep that. */
-  private wants = isWanted();
 
   constructor(private readonly mac: Pick<Mac, 'do'>) {
     this.draw();
+    // The user changed it in another page.
+    window.addEventListener('storage', this.again);
   }
+
+  /** The phone was removed. */
+  end(): void {
+    window.removeEventListener('storage', this.again);
+  }
+
+  private readonly again = (): void => this.draw();
 
   /** What the Mac has of this phone. */
   heard(now: PhoneAlerts): void {
@@ -85,11 +95,11 @@ export class AlertsPart {
   /** What the Mac has and what this browser has can differ: the Mac was set up again, or the service took the address back. */
   private async mend(): Promise<void> {
     if (this.isBusy || !this.now || !canAlert()) return;
-    // The Mac wasn't there when the user turned them off.
-    if (!this.wants) return void (this.now.to && (await this.mac.do({ type: 'alerts', to: null })));
-    if (Notification.permission !== 'granted') return;
     const it = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
-    if (this.isBusy || !this.wants) return;
+    if (this.isBusy) return;
+    // The Mac wasn't there when the user turned them off.
+    if (!isWanted()) return void (this.now.to && !it && (await this.mac.do({ type: 'alerts', to: null })));
+    if (Notification.permission !== 'granted') return;
     const isRight = !!it && it.endpoint === this.now.to && text64(it.options.applicationServerKey) === this.now.key;
     if (!isRight) await this.turnOn(true);
   }
@@ -104,7 +114,7 @@ export class AlertsPart {
     } else if (Notification.permission === 'denied') {
       parts.push(make('p', 'dim', 'Alerts of Antiphon are off in the settings of this device.'));
     } else {
-      const isOn = this.wants && !!now.to;
+      const isOn = isWanted() && !!now.to;
       const go = isOn ? button('Turn alerts off', 'second', () => void this.turnOff()) : button('Alert me here', 'second', () => void this.turnOn(false));
       go.disabled = isBusy;
       parts.push(make('p', 'dim', isOn ? 'Your Mac alerts you here when a chat waits for you, or a run has ended.' : 'Your Mac can alert you here when a chat waits for you, or a run has ended.'), go);
@@ -132,13 +142,14 @@ export class AlertsPart {
     const asked = isAgain ? Promise.resolve('granted') : Notification.requestPermission();
     return this.does(async () => {
       if ((await asked) !== 'granted') return;
-      want((this.wants = true));
       await this.mac.do({ type: 'alerts', to: await address(this.now!.key, isAgain), ...(!isAgain && { isNew: true }) });
+      // Not before the Mac has it, or another page of this browser would mend what isn't broken.
+      want(true);
     });
   }
 
   private turnOff(): Promise<void> {
-    this.wants = false;
+    want(false);
     return this.does(async () => {
       // First here: then nothing comes any more, also if the Mac hears of it only later.
       await stopAlerts();

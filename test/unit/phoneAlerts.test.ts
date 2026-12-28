@@ -92,6 +92,37 @@ test('phone alerts: turned off without the Mac, nothing comes any more, and the 
   assert.deepEqual(a.alerts().slice(length), [{ type: 'alerts', to: null }]);
 });
 
+test('phone alerts: two pages of one browser agree', async (t) => {
+  const a = await ready(t);
+  const { AlertsPart } = await import('../../apps/phone/src/alerts');
+  let to: string | undefined;
+  let count = 0;
+  const parts: InstanceType<typeof AlertsPart>[] = [];
+  const say = () => parts.forEach((p) => p.heard({ key: KEY, ...(to && { to }) }));
+  const mac = {
+    do: async (what: { to?: { endpoint: string } | null }) => {
+      if (++count > 20) return undefined;
+      to = what.to?.endpoint;
+      // Both hear it.
+      setTimeout(say, 1);
+      return undefined;
+    },
+  };
+  for (let i = 0; i < 2; i++) parts.push(new AlertsPart(mac as never));
+  say();
+  const press = (n: number) => parts[n].element.querySelector('button')!.click();
+  press(1);
+  await wait(60);
+  assert.deepEqual([count, !!to], [1, true]);
+  a.window.dispatchEvent(new a.window.Event('storage'));
+  assert.match(parts[0].element.textContent!, /Turn alerts off/);
+  press(0);
+  await wait(60);
+  assert.deepEqual([count, to, a.push.sub], [2, undefined, null]);
+  assert.match(parts[1].element.textContent!, /Alert me here/);
+  for (const p of parts) p.end();
+});
+
 test('phone alerts: it mends itself when the Mac has a new key, or the browser lost its address', async (t) => {
   const a = await ready(t);
   a.button('Alert me here').click();

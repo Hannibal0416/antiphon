@@ -102,7 +102,9 @@ test('alerts: the service can check that they come from this Mac, and nobody els
   it.status = 410;
   assert.equal(await push.send(phone.to, {}, { topic: 'x', keeps: 60 }), 'gone');
   it.status = 403;
-  await assert.rejects(push.send(phone.to, {}, { topic: 'x', keeps: 60 }), /web.push.apple.com answered 403/);
+  assert.equal(await push.send(phone.to, {}, { topic: 'x', keeps: 60 }), 'refused');
+  it.status = 503;
+  await assert.rejects(push.send(phone.to, {}, { topic: 'x', keeps: 60 }), /web.push.apple.com answered 503/);
 });
 
 /** What `LiveWindow` has of runs that ended. */
@@ -369,5 +371,43 @@ test('alerts: a broken note of what was told is begun anew', async (t) => {
   assert.equal(m.told().length, 0);
   m.w.chats = [chat({ waiting: true, ask: 2 })];
   await m.goes(20);
+  assert.equal(m.told().length, 1);
+});
+
+test('alerts: the end of a run and a question in its chat don’t take each other’s place', async (t) => {
+  const m = mac(t);
+  m.w.chats = [chat({ run: 'r1' })];
+  m.w.runs = [run()];
+  await m.goes(4);
+  m.w.chats = [chat({ waiting: true, ask: 1 })];
+  ends(m.w, { r1: 'done' });
+  await m.goes(20);
+  const [a, b] = m.told();
+  assert.notEqual(a.tag, b.tag);
+  assert.deepEqual([a.chat.chat, b.chat.chat], ['c1', 'c1']);
+});
+
+test('alerts: one that could not be sent isn’t sent after the user has seen it', async (t) => {
+  const m = mac(t);
+  m.w.runs = [run()];
+  await m.goes(4);
+  m.it.status = 500;
+  ends(m.w, { r1: 'done' });
+  await m.goes(20);
+  m.w.used = m.now();
+  m.it.got.length = 0;
+  m.it.status = 201;
+  await m.goes(600);
+  assert.equal(m.told().length, 0);
+});
+
+test('alerts: a window that closes right after it sent one leaves a note for the next', async (t) => {
+  const m = mac(t);
+  m.w.chats = [chat()];
+  await m.goes(4);
+  m.w.chats = [chat({ waiting: true, ask: 1 })];
+  while (!m.it.got.length) await m.goes(2);
+  m.next();
+  await m.goes(30);
   assert.equal(m.told().length, 1);
 });
