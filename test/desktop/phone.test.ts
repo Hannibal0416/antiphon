@@ -58,7 +58,10 @@ test('the phone app: adding it, the list, a chat, permissions, a tunnel, a new c
     await phone.press('Use it in Safari');
     await phone.until('the list', `$('.row')`);
     assert.match(await phone.run('return document.body.innerText'), /Connected to .*shop.*Hello|Connected to[\s\S]*shop/);
+    // A real alert comes from the service of the browser’s maker, so only what shows it is tried here.
+    await phone.until('the button for alerts', `byText('Alert me here')`);
     await picture('list');
+    assert.equal(await phone.run(`return (await navigator.serviceWorker.ready).active.scriptURL.endsWith('/sw.js')`), true);
     await phone.run(`$('.row').click()`);
     await phone.until('what was said', `chat('.msg.assistant')?.textContent.includes('Hello from the Mac')`);
     // What only works on the Mac isn't there.

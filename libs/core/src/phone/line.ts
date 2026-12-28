@@ -7,7 +7,7 @@ import { DOOR_VERSION, type AskedEdit, type FromRunner, type FromWatcher, type P
 import { knock } from '../together/door';
 import type { Line } from '../together/line';
 import type { LiveWindow } from '../live/registry';
-import type { ChatRef, FromPhone, PhoneEdit, PhoneProject, ToPhone } from '@antiphon/shared/phone/messages';
+import type { AlertChat, ChatRef, FromPhone, PhoneAlerts, PhoneEdit, PhoneProject, PushAddress, ToPhone } from '@antiphon/shared/phone/messages';
 import { PHONE_VERSION } from '@antiphon/shared/phone/messages';
 import type { PanelEvent } from '@antiphon/shared/panel/messages';
 import type { PhoneDevice } from '@antiphon/shared/phone/api';
@@ -38,6 +38,9 @@ export interface PhoneDesk {
   projects(): PhoneProject[];
   /** Opens this project, which is made if it isn't there. Gives back its window. */
   openProject(name: string): Promise<string>;
+  /** Whether this phone gets alerts, and what its browser needs for that. */
+  alerts(device: string): PhoneAlerts;
+  setAlerts(device: string, to: PushAddress | null, isNew: boolean): void;
 }
 
 interface Shown {
@@ -68,7 +71,9 @@ export class PhoneLine {
   private last = 0;
   private list = '';
   private readonly chats = new Map<string, Shown>();
-  private mayAllow: boolean;
+  private may: string;
+  /** What the phone had in front, and when it said so. */
+  private sees: { what: 'list' | ChatRef | null; at: number } = { what: null, at: 0 };
   private aliveAt = 0;
   /** When nobody was there any more. */
   leftAt: number | undefined;
@@ -78,9 +83,22 @@ export class PhoneLine {
     readonly device: PhoneDevice,
     private readonly desk: PhoneDesk,
   ) {
-    this.mayAllow = device.mayAllow;
-    this.send({ type: 'hello', line: this.name, version: PHONE_VERSION, mac: desk.mac, device: device.name, mayAllow: device.mayAllow });
+    const may = this.mayNow(device);
+    this.may = JSON.stringify(may);
+    this.send({ type: 'hello', line: this.name, version: PHONE_VERSION, mac: desk.mac, device: device.name, ...may });
     this.look();
+  }
+
+  private mayNow({ id, mayAllow }: PhoneDevice): { mayAllow: boolean; alerts: PhoneAlerts } {
+    return { mayAllow, alerts: this.desk.alerts(id) };
+  }
+
+  /** When the phone last said that it shows this. The list shows all that waits, and all runs. */
+  sawAt(chat: AlertChat | undefined): number {
+    const { what, at } = this.sees;
+    if (!this.res || !what) return 0;
+    if (what === 'list' || (chat && keyOf(what) === keyOf(chat))) return at;
+    return 0;
   }
 
   /** Whether it still has all that came after this. */
@@ -120,9 +138,11 @@ export class PhoneLine {
       this.send({ type: 'removed' });
       return this.end();
     }
-    if (device.mayAllow !== this.mayAllow) {
-      this.mayAllow = device.mayAllow;
-      this.send({ type: 'may', mayAllow: this.mayAllow });
+    const may = this.mayNow(device);
+    const text = JSON.stringify(may);
+    if (text !== this.may) {
+      this.may = text;
+      this.send({ type: 'may', ...may });
     }
     if (this.last > 1 && !this.res) return;
     // So that both sides notice when the other one is gone without a word.
@@ -169,6 +189,11 @@ export class PhoneLine {
         const window = await this.desk.openProject(String(what.name));
         return { window, chat: await this.wish(window, { do: 'new' }, key) } satisfies ChatRef;
       }
+      case 'alerts':
+        return this.desk.setAlerts(device.id, what.to, what.isNew === true);
+      case 'sees':
+        this.sees = { what: what.what && what.what !== 'list' ? refOf(what.what) : what.what, at: Date.now() };
+        return undefined;
       case 'resume':
         return this.wish(String(what.window), { do: 'resume', run: String(what.run) }, key);
       default:

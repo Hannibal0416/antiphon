@@ -21,6 +21,10 @@ export interface LiveChat {
   busy: boolean;
   /** It waits for an answer to a question or a permission. */
   waiting: boolean;
+  /** Which question that is. It has another number than the one before. */
+  ask?: number;
+  /** The run that it works on. */
+  run?: string;
   /** Its conversation, once something was said in it. With it the chat is found again after a reload, or opened again. */
   session?: string;
   agentId?: string;

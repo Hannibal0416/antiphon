@@ -7,6 +7,8 @@ export interface PhoneDevice {
   seen?: number;
   /** It may allow a single command. */
   mayAllow: boolean;
+  /** It gets alerts. The user turns them on there. */
+  alerts?: boolean;
 }
 
 /** What the Mac says about its door for phones. */

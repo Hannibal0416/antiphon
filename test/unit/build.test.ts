@@ -24,6 +24,7 @@ function smallProject(t: TestContext) {
   write('apps/vscode/src/extension.ts', "console.log('is public:', ANTIPHON_PUBLIC);");
   for (const page of ['main.ts', 'hub/main.ts']) write(`libs/ui/src/${page}`, 'console.log(1);');
   write('apps/phone/src/main.ts', 'console.log(1);');
+  write('apps/phone/src/worker.ts', 'console.log(2);');
   for (const style of ['theme', 'phone']) write(`apps/phone/styles/${style}.css`, 'a { b: c }');
   for (const file of [
     'apps/phone/static/index.html',
@@ -75,6 +76,7 @@ const FILES = [
   'dist/phone/index.html',
   'dist/phone/phone.css',
   'dist/phone/phone.js',
+  'dist/phone/sw.js',
   'dist/phone/theme.css',
   'dist/styles/panel.css',
   'docs/guide.md',

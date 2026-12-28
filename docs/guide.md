@@ -494,6 +494,14 @@ The code counts once, and only for ten minutes and ten wrong tries. The Mac has 
 
 **In a chat that works without asking,** such as in *Bypass permissions*, an agent does what you write from the phone without asking either. So a phone that you add can have things done on your Mac, with or without that switch.
 
+**Alerts:** press **Alert me here** below the list of chats, on each device that should get them. Your Mac then alerts you when a chat waits for your answer, or a workflow run has finished or failed, also while the page is closed. A tap opens the chat.
+
+- **When:** a few seconds after an agent asks, so one that you answer at once makes no noise. While you use that window on your Mac, half a minute after. What the phone shows just now makes no alert.
+- **On an iPhone or iPad** they come only from the Home Screen, and need iOS 16.4 or newer.
+- **How they get there:** your Mac sends them to the service of the browser, such as Apple's for Safari. They are encrypted for your phone, so that service can't read them. They have the title of the chat and the name of the project and the agent, nothing of what was said. If the title may not be seen on a locked phone, turn off the previews in its settings.
+- **Your Mac has to be awake,** as for everything else here.
+- **Turn alerts off** at the same place. Removing the phone on your Mac stops them too.
+
 **Slash commands:** your workflows, `/model` and `/effort` work from the phone. Everything else that begins with `/` goes to the agent as words, as in the [remote chat](#remote-chat).
 
 **A lost phone:** press **Remove…** next to it. It is out at once. Remove it in Tailscale too. Until then, only the lock of the phone protects your Mac. One that wasn't used for half a year has to be added again.

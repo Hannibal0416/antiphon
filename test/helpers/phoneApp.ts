@@ -1,7 +1,7 @@
 import { type TestContext } from 'node:test';
 import { JSDOM } from 'jsdom';
 import type { PanelEvent } from '@antiphon/shared/panel/messages';
-import type { FromPhone, PhoneChat, PhoneProject, ToPhone } from '@antiphon/shared/phone/messages';
+import type { AlertChat, FromPhone, PhoneChat, PhoneProject, ToPhone } from '@antiphon/shared/phone/messages';
 
 export const CHAT: PhoneChat = { window: 'w1', chat: 'c1', session: 's1', title: 'Fix the cart', agent: 'Claude', model: 'Opus', state: 'you' };
 export const SHOP: PhoneProject = {
@@ -15,17 +15,28 @@ export const SHOP: PhoneProject = {
     { window: 'w1', id: 'r2', workflow: 'ship', title: 'Old', state: 'suspended' },
   ],
 };
+export const KEY = 'BKey';
 export const wait = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 
 /** The phone's page in a simulated browser, with a Mac that the test plays. */
-export async function app(t: TestContext) {
-  const dom = new JSDOM('<!doctype html><html data-app="Antiphon"><body><main id="app"></main></body></html>', { url: 'https://my-mac.ts.net:47610/' });
+export async function app(t: TestContext, { isWide = false, more = {} as Record<string, unknown>, first = undefined as AlertChat | undefined } = {}) {
+  const dom = new JSDOM('<!doctype html><html data-app="Antiphon"><body><main id="app"></main></body></html>', { url: 'https://my-mac.ts.net:47610/', pretendToBeVisual: true });
   const { window } = dom;
-  const wanted = { window, document: window.document, history: window.history, location: window.location, localStorage: window.localStorage };
+  const wanted = {
+    window,
+    document: window.document,
+    history: window.history,
+    location: window.location,
+    localStorage: window.localStorage,
+    matchMedia: (q: string) => window.matchMedia(q),
+    navigator: window.navigator,
+    ...more,
+  };
   const was = Object.keys(wanted).map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
   for (const [name, value] of Object.entries(wanted)) Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
   window.HTMLElement.prototype.scrollIntoView = () => {};
   window.scrollTo = () => {};
+  window.matchMedia = (query: string) => ({ matches: isWide && query.includes('min-width') }) as MediaQueryList;
   t.after(() => {
     heard({ type: 'removed' });
     window.close();
@@ -37,6 +48,8 @@ export async function app(t: TestContext) {
   let heard!: (m: ToPhone) => void;
   let connected!: (is: boolean) => void;
   const did: FromPhone[] = [];
+  /** What it said that the user has in front. */
+  const saw: unknown[] = [];
   /** What the Mac answers, by the type of the message. */
   const answers: Record<string, () => unknown> = {};
   let removed = 0;
@@ -44,11 +57,12 @@ export async function app(t: TestContext) {
     () => removed++,
     (on) => {
       [heard, connected] = [(m) => on.heard(m), (is) => on.connected(is)];
-      return { do: async (what) => (did.push(what), answers[what.type]?.()) };
+      return { do: async (what) => (what.type === 'sees' ? void saw.push(what.what) : (did.push(what), answers[what.type]?.())) };
     },
+    first,
   );
   connected(true);
-  heard({ type: 'hello', line: 'l', version: 1, mac: 'My Mac', device: 'iPhone', mayAllow: false });
+  heard({ type: 'hello', line: 'l', version: 1, mac: 'My Mac', device: 'iPhone', mayAllow: false, alerts: { key: KEY } });
   heard({ type: 'list', projects: [SHOP] });
   const { document } = window;
   const $ = (q: string): any => document.querySelector(q);
@@ -64,5 +78,5 @@ export async function app(t: TestContext) {
     await wait();
   };
   const text = (q = 'body') => $(q)?.textContent ?? '';
-  return { window, document, types, openApp, $, button, says, shown, did, answers, heard, connected, text, removed: () => removed };
+  return { window, document, types, openApp, $, button, says, shown, did, saw, answers, heard, connected, text, removed: () => removed };
 }

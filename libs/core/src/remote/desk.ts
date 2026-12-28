@@ -130,6 +130,8 @@ export class RemoteDesk {
       model: c.model,
       busy: !!c.opened?.busy,
       waiting: !!c.opened?.waitingForAnswer,
+      ...(c.opened?.openAsk && { ask: c.opened.openAsk.id }),
+      ...(c.opened?.run && { run: c.opened.run.id }),
       ...(session && { session, agentId: c.opened!.agent.id, cwd: c.opened!.workingDir }),
     };
   }

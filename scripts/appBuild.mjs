@@ -98,7 +98,16 @@ export const pages = (out, more = {}) => [
 
 /** The page for the user's phone, which the app shows from `dist/phone/`. */
 export const phonePage = (out) => [
-  { entryPoints: { phone: 'apps/phone/src/main.ts' }, bundle: true, minify: true, outdir: `${out}/dist/phone`, platform: 'browser', format: 'iife', target: 'es2022', logLevel: 'info' },
+  {
+    entryPoints: { phone: 'apps/phone/src/main.ts', sw: 'apps/phone/src/worker.ts' },
+    bundle: true,
+    minify: true,
+    outdir: `${out}/dist/phone`,
+    platform: 'browser',
+    format: 'iife',
+    target: 'es2022',
+    logLevel: 'info',
+  },
   copied(`${out}/dist/phone`, 'apps/phone/static', ['*']),
   // It looks like the desktop app. The door serves only plain names, so the fonts are next to it.
   {

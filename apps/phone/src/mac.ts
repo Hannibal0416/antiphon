@@ -225,7 +225,9 @@ export class Mac {
     let isUnknown = false;
     const starts = what.type === 'newChat' || what.type === 'newProject' || what.type === 'resume';
     const chat = what.type === 'do' ? what.chat : undefined;
-    for (const end = Date.now() + (starts ? START_TRIES_MS : TRIES_MS); ;) {
+    // What is in front now is no news later.
+    const triesMs = what.type === 'sees' ? 0 : starts ? START_TRIES_MS : TRIES_MS;
+    for (const end = Date.now() + triesMs; ;) {
       let answer: Answer | undefined;
       // The user opened it again meanwhile, or left it.
       if (what.type === 'leave' && this.open.has(keyOf(what.chat))) return undefined;
