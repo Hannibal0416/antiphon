@@ -291,8 +291,7 @@ const FEATURES = [
   },
 ];
 /**
- * What the review of PR #5 found, and the checks that show each fix. `untested`: fixed, but no check here can show it,
- * so the card says so instead of a count.
+ * What the review of PR #5 found, and the checks that show each fix.
  */
 const REVIEW = [
   {
@@ -418,7 +417,7 @@ function outputOf(file, script) {
 }
 
 /** The tests that a run reports, and whether it came to its end. If a test has steps, these count, as they go one by one. */
-function suite({ ok, out }) {
+function suite({ ok, out }, names = []) {
   const tests = [];
   let steps = [];
   let count = 0;
@@ -437,16 +436,18 @@ function suite({ ok, out }) {
     steps = [];
   }
   tests.push(...steps);
+  // Both must be there: the app, and the phone next to it.
+  const all = names.every((n) => out.includes(`# Subtest: ${n}`));
   const plan = /^1\.\.(\d+)\s*$/m.exec(out)?.[1];
   const failed = tests.some((t) => !t.passed);
   const none = /^# fail 0\s*$/m.test(out) && /^# cancelled 0\s*$/m.test(out);
-  return { tests, whole: count > 0 && Number(plan) === count && !steps.length && (failed || (ok && none)) };
+  return { tests, whole: all && count > 0 && Number(plan) === count && !steps.length && (failed || (ok && none)) };
 }
 
 const [given, givenDesktop] = process.argv.slice(2);
 const typecheck = run('npm', ['run', 'typecheck']);
 const unit = suite(outputOf(given, ['test']));
-const desktop = suite(given && !givenDesktop ? { ok: false, out: '' } : outputOf(givenDesktop, ['run', 'test:desktop']));
+const desktop = suite(given && !givenDesktop ? { ok: false, out: '' } : outputOf(givenDesktop, ['run', 'test:desktop']), ['the desktop app: ', 'the phone app: ']);
 const results = [...unit.tests, ...desktop.tests.map((t) => ({ ...t, name: `app: ${t.name}` }))];
 
 const groups = FEATURES.map((f) => ({ ...f, tests: results.filter((r) => f.match.some((m) => m.test(r.name))) }));
@@ -457,11 +458,13 @@ groups.push({ ...OLD, tests: results.filter((r) => !taken.has(r)) });
 const passed = results.filter((r) => r.passed && !r.skipped).length;
 const failed = results.filter((r) => !r.passed).length;
 const skipped = results.filter((r) => r.skipped).length;
-const empty = [...groups, ...fixes].filter((g) => !g.tests.length).length;
+const empty = [...groups, ...fixes].filter((g) => !g.tests.some((t) => !t.skipped)).length;
+// A test that was renamed or deleted, but whose card still tells about it.
+const gone = [...FEATURES, ...REVIEW].flatMap((g) => g.match.filter((m) => !results.some((t) => m.test(t.name))).map((m) => `No test has a name like ${m}, in “${g.title}”.`));
 const unfinished = [
   ...(unit.whole ? [] : ['The tests did not run to the end.']),
   ...(desktop.whole ? [] : ['The robot did not get to the end in the real app.']),
-  ...(empty ? [`For ${empty === 1 ? 'one card' : `${empty} cards`} below, nothing was checked.`] : []),
+  ...(empty ? [`For ${empty === 1 ? 'one card' : `${empty} cards`} below, nothing was checked.`] : gone.length ? ['Some tests that the cards tell about are gone.'] : []),
 ];
 const allGood = failed === 0 && typecheck.ok && !unfinished.length;
 const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -477,7 +480,7 @@ function countOf(g) {
   const not = g.tests.filter((t) => t.passed && t.skipped).length;
   const ran = g.tests.length - not;
   // The robot stops there, so the steps after it are not in the list.
-  const stopped = g.tests.some((t) => t.name.startsWith('app: ')) && !isGood(g) ? ' The robot stopped there, so what comes after it was not checked.' : '';
+  const stopped = g.tests.some((t) => t.name.startsWith('app: ')) && !isGood(g) ? ' The robot stopped there, so it may not have checked all the rest.' : '';
   if (!g.tests.length) return 'Nothing was checked for this.';
   if (bad) return `${bad} of ${g.tests.length} checks failed.${stopped}`;
   if (!ran) return 'Not checked: this computer can’t do it.';
@@ -573,7 +576,7 @@ ${fixCards}
 <h3>What we could not test here</h3>
 ${notTested.map(([t, w]) => `<div class="gap"><b>${esc(t)}</b>${esc(w)}</div>`).join('\n')}
 <details><summary>The type check said</summary><pre>${esc(typecheck.out.trim().slice(-3000))}</pre></details>
-<p class="foot">Made by scripts/testReport.mjs on ${esc(now)} UTC, for commit ${esc(commit)}, with npm run typecheck, npm test and npm run test:desktop.</p>
+<p class="foot">Made by scripts/testReport.mjs on ${esc(now)} UTC, for commit ${esc(commit)}, with npm run typecheck, npm test and npm run test:desktop${given ? ', from the results of an earlier run of the tests' : ''}.</p>
 </body>
 </html>
 `;
@@ -583,5 +586,5 @@ fs.writeFileSync(path.join(root, 'docs', 'test-report.html'), html);
 console.log(`docs/test-report.html: ${passed} passed, ${failed} failed, ${skipped} skipped, type check ${typecheck.ok ? 'ok' : 'failed'}`);
 for (const g of groups) console.log(`  ${isGood(g) ? 'ok ' : 'BAD'} ${g.title}: ${g.tests.length}`);
 for (const text of unfinished) console.log(`  ${text}`);
-for (const g of [...FEATURES, ...REVIEW]) for (const m of g.match) if (!results.some((t) => m.test(t.name))) console.log(`  No test has a name like ${m}, in “${g.title}”.`);
+if (!empty) for (const text of gone) console.log(`  ${text}`);
 process.exit(allGood ? 0 : 1);
