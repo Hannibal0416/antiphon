@@ -15,8 +15,8 @@ test('phone: its page adds itself with a key that can’t be taken out, opens a 
   await p.mac.do({ type: 'open', chat: { window, chat } });
   await until(() => p.events().some((e) => e.type === 'assistantEnd'), 'what was said');
   await p.mac.do({ type: 'do', chat: { window, chat }, command: { type: 'send', text: steps({ say: 'I heard you' }) } });
-  await until(() => textOf(p.events()).includes('I heard you'), 'the answer');
-  assert.equal(textOf(p.events()), textOf(here.got));
+  // What was asked for has these words too.
+  await until(() => textOf(p.events()).endsWith('\nI heard you') && textOf(p.events()) === textOf(here.got), 'the answer');
   await assert.rejects(p.mac.do({ type: 'do', chat: { window, chat }, command: { type: 'openSettings' } } as FromPhone), /only works on your Mac/);
 });
 
@@ -63,4 +63,26 @@ test('phone: its page opens its chats again when another window has the door, an
   await assert.rejects(p.mac.do({ type: 'open', chat: { window, chat } }), /doesn’t know|not on the list/);
   assert.equal(p.got.filter((m) => m.type === 'removed').length, 1);
   assert.ok(p.net.posts.length <= length + 1);
+});
+
+test('phone: a chat that is opened again right after it was left stays open, also when a request was lost on the way', async (t) => {
+  const w = await phone(t);
+  const { here } = await w.chat('Hello');
+  await until(w.chatNow, 'list');
+  const { window, chat } = w.chatNow()!;
+  const ref = { window, chat };
+  await w.mac.do({ type: 'open', chat: ref });
+  await until(() => w.events().some((e) => e.type === 'assistantEnd'), 'said');
+  // One request is lost on the way there.
+  w.net.isOff = true;
+  const leave = w.mac.do({ type: 'leave', chat: ref });
+  await new Promise((r) => setTimeout(r, 50));
+  w.net.isOff = false;
+  await w.mac.do({ type: 'open', chat: ref });
+  await leave;
+  w.got.length = 0;
+  here.say({ type: 'send', text: steps({ say: 'NEWS' }) });
+  await until(() => textOf(here.got).includes('NEWS'), 'on the Mac');
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.ok(textOf(w.events()).includes('NEWS'), `the phone got only: ${w.got.map((m) => m.type).join()}`);
 });

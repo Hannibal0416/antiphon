@@ -12,10 +12,13 @@ let shown: AskView | undefined;
 
 /** Shows what Claude is waiting for, if anything. */
 export function renderAsk(ask: AskView | undefined): void {
+  const isNew = ask?.id !== shown?.id;
   shown = ask;
   const box = $('ask');
   box.hidden = !ask;
   box.replaceChildren(...(!ask ? [] : ask.kind === 'question' ? question(ask) : has('mac') ? permission(ask) : permissionOnPhone(ask)));
+  // On the phone all of it scrolls, and the next command has to begin at its first line.
+  if (isNew) box.scrollTop = 0;
 }
 
 /** It can come before the question or after it. */

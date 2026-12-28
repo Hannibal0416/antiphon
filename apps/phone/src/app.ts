@@ -3,6 +3,7 @@ import type { ChatRef, PhoneChat, PhoneProject, PhoneRun, ToPhone } from '@antip
 import { mark } from '@antiphon/ui/desk/side';
 import { button, make } from '@antiphon/ui/elements';
 import { ChatPage } from './chat';
+import { Drafts } from './drafts';
 import { keyOf, type Mac, type MacEvents } from './mac';
 
 /** The chat that is shown, or was last shown. */
@@ -12,11 +13,14 @@ interface Shown {
   session?: string;
   title: string;
   page: ChatPage;
-  /** Since when its page is loading. */
+  /** Since when its page is loading, and how long it gets for that. */
   loadedAt: number;
+  loadsMs: number;
   /** Since when its window is gone, and when another one was asked for it. */
   lostAt?: number;
   triedAt?: number;
+  /** Which one the Mac is just asked for. */
+  asking?: string;
   /** Why it isn't shown any more. */
   closed?: string;
 }
@@ -27,7 +31,6 @@ const LOOKS_MS = 1000;
 const LOADS_MS = 10_000;
 const LOST = 'This chat was closed on your Mac. Looking for it in another window…';
 const AWAY = 'Your Mac isn’t there now. Is it awake, with VS Code or Antiphon open? Trying again…';
-const MOST_DRAFTS = 50;
 /** Only what takes longer than this is worth a word. */
 const SOON_MS = 1500;
 
@@ -44,8 +47,11 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
   let shown: Shown | undefined;
   /** What is on its way to the Mac, by chat, and what takes long there. */
   const under = new Map<string, number>();
-  const slow = new Set<object>();
+  const slow = new Set<{ chat: Shown }>();
   const making = new Set<string>();
+  const drafts = new Drafts();
+  /** Another one each time the user goes to a chat, or back. */
+  let visit = 0;
 
   // ------------------------------------------------------------ the page
 
@@ -80,7 +86,10 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
   fitKeyboard();
   history.replaceState({ list: true }, '');
   // A swipe from the edge, or the button at the top.
-  const wentBack = () => document.body.classList.toggle('inChat', history.state?.chat === true && !!shown);
+  const wentBack = () => {
+    visit++;
+    document.body.classList.toggle('inChat', history.state?.chat === true && !!shown);
+  };
   window.addEventListener('popstate', wentBack);
 
   // -------------------------------------------------------- what the Mac says
@@ -89,7 +98,11 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
     heard,
     connected: (is) => {
       isThere = is;
-      if (is) loadAgain();
+      if (is) {
+        loadAgain();
+        // Nobody could look for it meanwhile.
+        if (shown?.lostAt) shown.lostAt = Date.now();
+      }
       say();
     },
   });
@@ -110,8 +123,9 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
         return findAgain();
       case 'removed':
         window.removeEventListener('popstate', wentBack);
+        document.removeEventListener('visibilitychange', keepDraft);
         clearInterval(looking);
-        drafts.clear();
+        drafts.end();
         return removed();
     }
     // The rest is about one chat. Of another one, it was on its way when the user left it.
@@ -148,25 +162,32 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
     const all = (projects ?? []).flatMap((p) => p.chats);
     const same = all.filter((c) => (session ? c.session === session : keyOf(c) === keyOf(ref)));
     const next = same.find((c) => keyOf(c) !== keyOf(ref)) ?? same[0];
-    if (!next) return;
+    // One that is under way brings all of the chat, or says why not.
+    if (!next || shown.asking === keyOf(next)) return;
     shown.triedAt = Date.now();
     shown.ref = { window: next.window, chat: next.chat };
     askFor(shown);
   }
   const looking = setInterval(() => {
     findAgain();
-    if (shown && !shown.page.isReady && isThere && Date.now() - shown.loadedAt > LOADS_MS) loadAgain();
+    if (shown && !shown.page.isReady && isThere && Date.now() - shown.loadedAt > shown.loadsMs) loadAgain();
   }, LOOKS_MS);
 
   /** All of the chat comes then, with "open". */
   function askFor(chat: Shown): void {
-    mac.do({ type: 'open', chat: chat.ref }).catch((err: Error) => shown === chat && gone(err.message));
+    const asking = (chat.asking = keyOf(chat.ref));
+    void mac
+      .do({ type: 'open', chat: chat.ref })
+      .catch((err: Error) => shown === chat && chat.asking === asking && gone(err.message))
+      .finally(() => chat.asking === asking && (chat.asking = undefined));
   }
 
   /** Its page could not come through a tunnel. */
   function loadAgain(): void {
     if (!shown || shown.page.isReady) return;
     shown.loadedAt = Date.now();
+    // A slow one would never be there otherwise.
+    shown.loadsMs *= 2;
     shown.page.load();
   }
 
@@ -187,6 +208,7 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
   // ------------------------------------------------------------- the chat
 
   function openChat(chat: ChatRef & Partial<PhoneChat>): void {
+    visit++;
     if (shown && (keyOf(shown.ref) === keyOf(chat) || (chat.session && shown.session === chat.session))) {
       loadAgain();
       reopen();
@@ -195,14 +217,21 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
       const page: ChatPage = new ChatPage({
         ready: () => {
           page.show({ type: 'onPhone', mayAllow });
-          const draft = drafts.of(idOf(now));
+          const draft = drafts.of(namesOf(now));
           if (draft) page.show({ type: 'setInput', text: draft });
           askFor(now);
           drawNews();
         },
         command: (command) => void send(now, command),
       });
-      const now: Shown = { ref: { window: chat.window, chat: chat.chat }, title: chat.title ?? 'New chat', page, loadedAt: Date.now(), ...(chat.session && { session: chat.session }) };
+      const now: Shown = {
+        ref: { window: chat.window, chat: chat.chat },
+        title: chat.title ?? 'New chat',
+        page,
+        loadedAt: Date.now(),
+        loadsMs: LOADS_MS,
+        ...(chat.session && { session: chat.session }),
+      };
       shown = now;
       place.replaceChildren(page.element);
     }
@@ -214,7 +243,7 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
   }
 
   function leave(chat: Shown): void {
-    drafts.keep(idOf(chat), chat.page.draft);
+    keepDraft();
     chat.page.remove();
     // The Mac would refuse what is still on its way there.
     if (!under.get(keyOf(chat.ref))) forget(chat.ref);
@@ -226,23 +255,23 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
     const { ref } = chat;
     const key = keyOf(ref);
     under.set(key, (under.get(key) ?? 0) + 1);
-    const it = {};
+    const text = command.type === 'send' ? command.text : '';
+    const arrived = text ? drafts.sends(namesOf(chat), text) : undefined;
+    const it = { chat };
     const takesLong = setTimeout(() => (slow.add(it), drawNews()), SOON_MS);
     try {
       await mac.do({ type: 'do', chat: ref, command });
     } catch (err) {
       const why = (err as Error).message;
-      // So that it isn't lost.
-      const text = command.type === 'send' ? command.text : '';
-      if (shown === chat) {
-        chat.page.show({ type: 'error', text: why });
-        if (text) chat.page.show({ type: 'setInput', text, adds: true });
-      } else if (text) {
-        const id = idOf(chat);
-        drafts.keep(id, [drafts.of(id), text].filter(Boolean).join('\n\n'));
-        note(`“${chat.title}” didn’t get your message, so it is in its box again. ${why}`);
-      }
+      // So that it isn't lost. The user can have left the chat, and opened it again.
+      const here = shown && isSame(shown, chat) ? shown.page : undefined;
+      if (here?.isReady) {
+        here.show({ type: 'error', text: why });
+        if (text) here.show({ type: 'setInput', text, adds: true });
+      } else if (text) drafts.add(namesOf(chat), text);
+      if (text && !here) note(`“${chat.title}” didn’t get your message, so it is in its box again. ${why}`);
     } finally {
+      arrived?.();
       clearTimeout(takesLong);
       slow.delete(it);
       drawNews();
@@ -255,15 +284,21 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
     }
   }
 
+  /** A page that isn't there yet has nothing to say about it. */
+  function keepDraft(): void {
+    if (shown?.page.isReady) drafts.keep(namesOf(shown), shown.page.draft);
+  }
   // iOS can end the page without a word once it is in the background.
-  document.addEventListener('visibilitychange', () => document.hidden && shown && drafts.keep(idOf(shown), shown.page.draft));
+  document.addEventListener('visibilitychange', keepDraft);
+  if (drafts.recover()) note('Antiphon was closed here while it sent something. It is in the box of its chat again, but look first whether it arrived.');
 
   /** A line above the chat: the most important thing of now. */
   function drawNews(): void {
     if (!shown) return;
     const { closed, lostAt, page, loadedAt } = shown;
+    const isSlow = [...slow].some(({ chat }) => isSame(chat, shown!));
     const isLoading = !page.isReady && Date.now() - loadedAt > LOOKS_MS;
-    const text = !isThere ? AWAY : closed ? closed : lostAt ? LOST : isLoading ? 'Loading…' : slow.size ? 'Sending…' : '';
+    const text = !isThere ? AWAY : closed ? closed : lostAt ? LOST : isLoading ? 'Loading…' : isSlow ? 'Sending…' : '';
     if (news.firstChild?.textContent === text) return;
     news.replaceChildren(...(text ? [make('span', '', text)] : []), ...(text && text === closed ? [button('Open again', 'second', reopen)] : []));
     news.hidden = !text;
@@ -311,13 +346,13 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
 
   /** The projects in which a chat is being made. The list can be drawn again meanwhile. */
   async function newChat({ folder, window }: PhoneProject): Promise<void> {
-    const before = shown;
+    const before = visit;
     making.add(folder);
     drawList();
     await act(undefined, async () => {
       const chat = (await mac.do({ type: 'newChat', window })) as ChatRef;
       // The user can have opened another one meanwhile. This one is in the list.
-      if (shown === before) openChat(chat);
+      if (visit === before) openChat(chat);
     });
     making.delete(folder);
     drawList();
@@ -379,11 +414,13 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
     const go = button('Make it', '', () => {
       const text = name.value.trim();
       if (!text) return name.focus();
+      const before = visit;
       void act(go, async () => {
         const chat = (await mac.do({ type: 'newProject', name: text })) as ChatRef;
         name.value = '';
         box.open = false;
-        openChat(chat);
+        if (visit === before) openChat(chat);
+        else note(`${text} is open now, with a new chat.`);
       });
     });
     name.addEventListener('keydown', (e) => e.key === 'Enter' && !e.isComposing && go.click());
@@ -392,26 +429,9 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
   }
 }
 
-/** Which conversation it is, also in another window of the Mac. */
-const idOf = ({ session, ref }: Pick<Shown, 'session' | 'ref'>): string => session ?? keyOf(ref);
-
-/** What was typed in the chats and not sent. It stays when iOS ends the page. */
-const drafts = {
-  all(): Record<string, string> {
-    try {
-      return JSON.parse(localStorage.getItem('drafts') ?? '{}') as Record<string, string>;
-    } catch {
-      return {};
-    }
-  },
-  of: (id: string): string => drafts.all()[id] ?? '',
-  keep(id: string, text: string): void {
-    const { [id]: _, ...others } = drafts.all();
-    const all = Object.entries(others).slice(1 - MOST_DRAFTS);
-    localStorage.setItem('drafts', JSON.stringify(Object.fromEntries(text.trim() ? [...all, [id, text]] : all)));
-  },
-  clear: () => localStorage.removeItem('drafts'),
-};
+/** Which conversation it is, also in another window of the Mac. A new one has only the second name. */
+const namesOf = ({ session, ref }: Pick<Shown, 'session' | 'ref'>): string[] => [...(session ? [session] : []), keyOf(ref)];
+const isSame = (a: Shown, b: Shown): boolean => a === b || (a.session && b.session ? a.session === b.session : keyOf(a.ref) === keyOf(b.ref));
 
 /** iOS lays the keyboard over the page, without telling its size to the styles. */
 function fitKeyboard(): void {

@@ -95,6 +95,16 @@ test('the phone app: adding it, the list, a chat, permissions, a tunnel, a new c
     await phone.run(`[...inside.querySelectorAll('#ask button')].find((b) => b.textContent === 'Deny').click()`);
     await phone.until('it is answered', `chat('#ask').hidden`);
 
+    // When the next one comes at once, it begins at its first line again.
+    const asks = (id: number) => `inside.defaultView.postMessage(${JSON.stringify({ type: 'ask', ask: { kind: 'permission', id, title: `Ask ${id}`, command: long } })}, location.origin)`;
+    await phone.run(asks(98));
+    await phone.until('the first', `chat('#ask .askTitle')?.textContent === 'Ask 98'`);
+    assert.ok(await phone.run<boolean>(`chat('#ask').scrollTop = 9999; return chat('#ask').scrollTop > 100`));
+    await phone.run(asks(99));
+    await phone.until('the next one', `chat('#ask .askTitle')?.textContent === 'Ask 99'`);
+    assert.equal(await phone.run(`return chat('#ask').scrollTop`), 0);
+    await phone.run(`inside.defaultView.postMessage({ type: 'ask' }, location.origin)`);
+
     // An edit is shown, but allowed on the Mac.
     const file = path.join(shop, 'cart.ts');
     const edit = {
