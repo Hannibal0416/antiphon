@@ -1,7 +1,8 @@
 // Runs the static check, the unit tests and the real desktop app, and writes docs/test-report.html: a page that says in
 // plain words what was checked for each feature and whether it worked. The details are folded away at the bottom of each.
+// It is only green if all tests ran to the end and none failed.
 //   node scripts/testReport.mjs                      runs everything first
-//   node scripts/testReport.mjs out.tap desk.tap     uses the output of an earlier "npm test" and "npm run test:desktop"
+//   node scripts/testReport.mjs out.tap desk.tap     uses the output of an earlier "ANTIPHON_TAP=1 npm test" and "… npm run test:desktop"
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -13,50 +14,66 @@ const FEATURES = [
   {
     title: 'The real desktop app, used like you use it',
     plain:
-      'A robot opened the real app in a real window, and a real browser as big as an iPhone next to it. It opened projects, wrote to a pretend agent, pressed Allow, looked at every layout, made things crash, closed the app and opened it again. On the pretend phone it scanned the code, wrote, and went through a tunnel.',
+      'A robot opened the real app in a real window, and a real browser as big as an iPhone next to it. It opened projects, wrote to a pretend agent, pressed Allow, looked at every layout, made things crash, closed the app and opened it again. On the pretend phone it opened the link of the code, wrote, and lost the internet for a while, like in a tunnel.',
     match: [/^app: /],
   },
   {
     title: 'The desktop app',
     plain:
-      'One window for all your projects and chats, without VS Code. We checked that it asks before it trusts a folder, brings your chats back after a restart, keeps your keys secret, and that one project that crashes doesn’t hurt the others.',
+      'One window for all your projects and chats, without VS Code. We checked that it asks before it trusts a folder, brings your chats back after a restart, keeps your keys in a (pretend) keychain, and that one project that crashes doesn’t hurt the others.',
     match: [
       /^desktop: (?!only one project listens|a picture of the window|a new version)/,
       /^engine: (?!the user talks|the microphone|only the microphone)/,
       /^(?:settings: those of the extension|secrets:|questions:|watching: patterns|terminal:|pages: only what ships|files of the project:)/,
       /^the environment is that of the user/,
+      /^window: /,
+      /^the chat offers in VS Code what it always did/,
+      /^Preferences leaves out/,
+      /^the Claude key is asked for/,
+      /^the settings, the open folder and the shipped files/,
       /^desk: (?:without a project|a folder is opened|the list has|a chat that works or waits|the menu bar|questions of an engine|a question says|it takes from a page|a secret|a list can|changes stand|all settings|an engine that|what the user types never|whatever is pressed|a button that is gone|what is drawn again|chats and projects of VS Code)/,
     ],
   },
   {
     title: 'Four ways to lay out the app',
-    plain: 'Side bar, Tabs, Wall and Reading. We checked that every layout has all your chats, that switching loses nothing you typed, and that a chat that waits for you never hides.',
+    plain: 'Side bar, Tabs, Wall and Reading. We checked that every layout has all your chats, that switching loses nothing you typed, and that you always see how many chats wait for you.',
     match: [/^desk: (?:every layout|the layout is|tabs go|on the wall|the open list|a page that is there|the wall stays)/, /^wall:/],
   },
   {
-    title: 'Three looks: Two choirs, Choir walk and Ink walk',
+    title: 'The styles: Two choirs, Choir walk, Ink walk and Plain',
     plain:
-      'Your chats are singers, or houses at a road, and somebody walks to the one you open. We checked that all eight color pairs can be read, that the singers show what each chat does, and that nothing moves if you don’t want it.',
+      'Your chats are singers, or houses on a road, and somebody walks to the one you open. We checked that all eight color pairs can be read, that the singers show what each chat does, and that nothing moves if you don’t want it.',
     match: [
       /^(?:colors|style|choir|titles|chat): /,
-      /^Home(?: \(| in 3D|: the open chats|: in VS Code)/,
+      /^Home(?: \(| in 3D|: the open chats|: in VS Code|: the singers or the houses)/,
       /^desk: (?:the chats sing|the user walks|a page is told its style|with more chats|a style is chosen|in this style|in “?"?Ink walk)/,
     ],
   },
   {
     title: 'The same chat in VS Code and in the app',
     plain:
-      'Both windows show one chat, live. We closed windows at many bad moments, let programs die and let one stand still for minutes, and checked that no message is lost or sent twice, and that only one agent ever works in a chat.',
-    match: [/^(?:together|holds|one agent|keeper): /, /^two apps with one project/, /^VS Code and the app both read/, /^the rules catch it if a window/],
+      'Both windows show one chat, live. We closed windows at many bad moments, let programs die and let one freeze, and checked that no message is lost or sent twice, and that only one agent ever works in a chat.',
+    match: [
+      /^(?:together|holds|one agent|keeper): /,
+      /^two apps with one project/,
+      /^VS Code and the app both read/,
+      /^the rules catch it if a window/,
+      /^waiting: /,
+      /^a shared chat has one agent/,
+      /^a chat that runs in another window/,
+    ],
   },
   {
     title: 'Voice and screen sharing in the app',
-    plain: 'With a pretend microphone we checked that only one chat listens, that the window always says when the microphone is on, and that the app never sends a picture of another project.',
+    plain:
+      'With a pretend microphone we checked that only one project listens at a time, that the window always says when the microphone is on, and that the app never sends a picture of another project.',
     match: [
       /^engine: (?:the user talks|the microphone|only the microphone)/,
       /^desktop: (?:only one project listens|a picture of the window)/,
       /^desk: what is heard and seen/,
       /^an app with all projects in one window sends a picture/,
+      /^an agent hears where it runs/,
+      /^without a microphone, going to another/,
     ],
   },
   {
@@ -68,12 +85,13 @@ const FEATURES = [
     title: 'The door for your phone',
     plain:
       'It is shut until you open it. We tried to get in without a key, with an old code, with a copied request, as another person and as another program, and got nothing. A phone you remove is out at once.',
-    match: [/^phone: /],
+    match: [/^phone: (?!it allows a command only|it can say no|a yes from there)/],
   },
   {
     title: 'The app on your iPhone and iPad',
-    plain: 'We checked the list and the chat, that nothing you type is lost in a tunnel, that a phone may only allow a command that it shows whole, and that everything else waits for your Mac.',
-    match: [/^phone app: /, /^the phone’s page has nothing/, /^the package has the phone/],
+    plain:
+      'We checked the list and the chat, and that nothing you type is lost when the internet is away. The phone can always say No. It can say Yes only to a command, only if it shows the whole command, and only if you turned that on at your Mac. A change to a file needs your Yes at the Mac.',
+    match: [/^phone app: /, /^the phone’s page has nothing/, /^the package has the phone/, /^phone: (?:it allows a command only|it can say no|a yes from there)/, /^on a phone, the chat offers/],
   },
   {
     title: 'Alerts on your phone',
@@ -126,12 +144,11 @@ const FEATURES = [
     ],
   },
   {
-    title: 'Chat with VS Code from your phone',
+    title: 'Chat from Telegram, Slack or Discord',
     plain: 'We pretended to type /sessions, /use 2 and a message on a phone, and checked that the right chat got it and its answer came back to the phone.',
     match: [
       /^commands:/,
       /^router: \/sessions/,
-      /^router: without a pick/,
       /^router: only the chosen/,
       /^router: a picked chat/,
       /^router: each message/,
@@ -201,7 +218,7 @@ const FEATURES = [
     ],
   },
   {
-    title: 'Start a new project from your phone',
+    title: 'Start a new project from Telegram, Slack or Discord',
     plain:
       'We wrote /newcode shop on a pretend phone and checked that one window makes the folder, that nothing in a folder that was there already is touched, that tricky names and links can’t lead to other places, and that the next message goes to the new project. When the new window says nothing, the bot says what to do at the Mac. A real VS Code window was not opened.',
     match: [/^projects:/, /^\/newcode/],
@@ -332,13 +349,7 @@ const REVIEW = [
     title: 'Smaller items',
     plain:
       'A message whose writer is unknown is refused, old Telegram notes come along and are merged, a stopped job only suggests agents you have, and a schedule can’t pass its daily limit from two windows.',
-    match: [
-      /^review: many small journal files/,
-      /^review: when the Telegram reader moves/,
-      /^review: another agent is offered only/,
-      /^review: “run now” in two windows/,
-      /^router: a window that opens a new chat picks it/,
-    ],
+    match: [/^review: many small journal files/, /^review: when the Telegram reader moves/, /^review: another agent is offered only/, /^review: “run now” in two windows/],
   },
   {
     title: 'Second look: the phone chat could answer too early',
@@ -395,23 +406,48 @@ const REVIEW = [
 const OLD = { title: 'Everything that worked before still works', plain: 'All the older checks of Antiphon ran again, to make sure the new features broke nothing.' };
 
 function run(cmd, args) {
-  const r = spawnSync(cmd, args, { cwd: root, encoding: 'utf8', maxBuffer: 200 * 1024 * 1024 });
+  // Without ANTIPHON_TAP, newer versions of Node write the results in another form.
+  const r = spawnSync(cmd, args, { cwd: root, encoding: 'utf8', maxBuffer: 200 * 1024 * 1024, env: { ...process.env, ANTIPHON_TAP: '1' } });
   return { ok: r.status === 0, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
 }
 
-const [given, givenDesktop] = process.argv.slice(2);
-const typecheck = given ? { ok: true, out: '(not run again: an earlier test output was given)' } : run('npm', ['run', 'typecheck']);
-const tests = given ? { ok: true, out: fs.readFileSync(given, 'utf8') } : run('npm', ['test']);
-const desktop = given ? (givenDesktop ? fs.readFileSync(givenDesktop, 'utf8') : '') : run('npm', ['run', 'test:desktop']).out;
+/** What a run printed, from the file with an earlier one or a new one. What it says about the end is checked below. */
+function outputOf(file, script) {
+  if (!file) return run('npm', script);
+  return { ok: true, out: fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '' };
+}
 
-const resultsIn = (out, line) => [...out.matchAll(line)].map(([, status, name, skip]) => ({ name, passed: status === 'ok', skipped: !!skip }));
-const results = [
-  // Only the top level: each test file's tests are numbered in one list.
-  ...resultsIn(tests.out, /^(not ok|ok) \d+ - (.+?)(?: # (SKIP|TODO).*)?$/gm),
-  // The robot goes on from step to step, so each step counts, and the phone as one.
-  ...resultsIn(desktop, /^ {4}(not ok|ok) \d+ - (.+?)(?: # (SKIP|TODO).*)?$/gm).map((t) => ({ ...t, name: `app: ${t.name}` })),
-  ...resultsIn(desktop, /^(not ok|ok) \d+ - (the phone app: .+?)(?: # (SKIP|TODO).*)?$/gm).map((t) => ({ ...t, name: `app: ${t.name}` })),
-];
+/** The tests that a run reports, and whether it came to its end. If a test has steps, these count, as they go one by one. */
+function suite({ ok, out }) {
+  const tests = [];
+  let steps = [];
+  let count = 0;
+  for (const line of out.split('\n')) {
+    const [, inner, status, name, skip] = /^( {4})?(not ok|ok) \d+ - (.+?)(?: # (SKIP|TODO).*)?$/.exec(line.trimEnd()) ?? [];
+    if (!status) continue;
+    const test = { name, passed: status === 'ok', skipped: !!skip };
+    if (inner) {
+      steps.push(test);
+      continue;
+    }
+    count++;
+    tests.push(...steps);
+    // It can also fail before, between or after its steps.
+    if (!steps.length || (!test.passed && steps.every((t) => t.passed))) tests.push(test);
+    steps = [];
+  }
+  tests.push(...steps);
+  const plan = /^1\.\.(\d+)\s*$/m.exec(out)?.[1];
+  const failed = tests.some((t) => !t.passed);
+  const none = /^# fail 0\s*$/m.test(out) && /^# cancelled 0\s*$/m.test(out);
+  return { tests, whole: count > 0 && Number(plan) === count && !steps.length && (failed || (ok && none)) };
+}
+
+const [given, givenDesktop] = process.argv.slice(2);
+const typecheck = run('npm', ['run', 'typecheck']);
+const unit = suite(outputOf(given, ['test']));
+const desktop = suite(given && !givenDesktop ? { ok: false, out: '' } : outputOf(givenDesktop, ['run', 'test:desktop']));
+const results = [...unit.tests, ...desktop.tests.map((t) => ({ ...t, name: `app: ${t.name}` }))];
 
 const groups = FEATURES.map((f) => ({ ...f, tests: results.filter((r) => f.match.some((m) => m.test(r.name))) }));
 const fixes = REVIEW.map((f) => ({ ...f, tests: results.filter((r) => f.match.some((m) => m.test(r.name))) }));
@@ -421,36 +457,65 @@ groups.push({ ...OLD, tests: results.filter((r) => !taken.has(r)) });
 const passed = results.filter((r) => r.passed && !r.skipped).length;
 const failed = results.filter((r) => !r.passed).length;
 const skipped = results.filter((r) => r.skipped).length;
-const allGood = failed === 0 && typecheck.ok && results.length > 0;
+const empty = [...groups, ...fixes].filter((g) => !g.tests.length).length;
+const unfinished = [
+  ...(unit.whole ? [] : ['The tests did not run to the end.']),
+  ...(desktop.whole ? [] : ['The robot did not get to the end in the real app.']),
+  ...(empty ? [`For ${empty === 1 ? 'one card' : `${empty} cards`} below, nothing was checked.`] : []),
+];
+const allGood = failed === 0 && typecheck.ok && !unfinished.length;
 const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const now = new Date().toISOString().replace('T', ' ').slice(0, 16);
 const commit = run('git', ['rev-parse', '--short', 'HEAD']).out.trim();
 
-const cardOf = (g) => {
+const isGood = (g) => g.tests.some((t) => !t.skipped) && g.tests.every((t) => t.passed) && (desktop.whole || !g.tests.some((t) => t.name.startsWith('app: ')));
+const markOf = (t) => (!t.passed ? '✗' : t.skipped ? '–' : '✓');
+
+/** What the line in color says. */
+function countOf(g) {
   const bad = g.tests.filter((t) => !t.passed).length;
-  const good = !bad && g.tests.length > 0;
-  return `<section class="card ${good ? 'good' : 'bad'}">
-  <div class="mark">${good ? '✓' : '✗'}</div>
+  const not = g.tests.filter((t) => t.passed && t.skipped).length;
+  const ran = g.tests.length - not;
+  // The robot stops there, so the steps after it are not in the list.
+  const stopped = g.tests.some((t) => t.name.startsWith('app: ')) && !isGood(g) ? ' The robot stopped there, so what comes after it was not checked.' : '';
+  if (!g.tests.length) return 'Nothing was checked for this.';
+  if (bad) return `${bad} of ${g.tests.length} checks failed.${stopped}`;
+  if (!ran) return 'Not checked: this computer can’t do it.';
+  if (stopped) return `${ran} checks passed.${stopped}`;
+  if (not) return `${ran} checks passed. ${not} was not run, because this computer can’t do it.`.replace(/^1 checks/, '1 check').replace(/ (\d\d+|[2-9]) was/, ' $1 were');
+  return ran === 1 ? 'Its one check passed.' : `All ${ran} checks passed.`;
+}
+
+const cardOf = (g) => {
+  const kind = isGood(g) ? 'good' : g.tests.length && g.tests.every((t) => t.passed && t.skipped) ? 'none' : 'bad';
+  return `<section class="card ${kind}">
+  <div class="mark">${{ good: '✓', none: '–', bad: '✗' }[kind]}</div>
   <div class="body">
     <h2>${esc(g.title)}</h2>
     <p>${esc(g.plain)}</p>
-    <p class="count">${good ? (g.tests.length === 1 ? 'Its one check passed.' : `All ${g.tests.length} checks passed.`) : g.tests.length ? `${bad} of ${g.tests.length} checks failed.` : 'No checks were found for this.'}</p>
-    <details><summary>See the checks</summary><ul>${g.tests.map((t) => `<li class="${t.passed ? 'pass' : 'fail'}">${t.passed ? '✓' : '✗'} ${esc(t.name)}</li>`).join('')}</ul></details>
+    <p class="count">${countOf(g)}</p>
+    <details><summary>See the checks</summary><ul>${g.tests.map((t) => `<li class="${t.passed ? 'pass' : 'fail'}">${markOf(t)} ${esc(t.name)}${t.passed && t.skipped ? ' (not run here)' : ''}</li>`).join('')}</ul></details>
   </div>
 </section>`;
 };
 const cards = groups.map(cardOf).join('\n');
-const fixed = fixes.filter((g) => g.tests.length && g.tests.every((t) => t.passed)).length;
-const fixCards = fixes.map((g) => cardOf({ ...g, title: `${g.tests.length && g.tests.every((t) => t.passed) ? 'Fixed' : 'Not fixed yet'}: ${g.title}` })).join('\n');
+const fixed = fixes.filter(isGood).length;
+const fixCards = fixes.map((g) => cardOf({ ...g, title: `${isGood(g) ? 'Fixed' : 'Not shown'}: ${g.title}` })).join('\n');
 
 const notTested = [
   [
     'On your own Mac',
-    'GitHub’s Mac opens a real VS Code window and the real app for every change, with a pretend agent. Your Mac, with your settings, your extensions and your other apps, is only yours to try.',
+    'GitHub’s Mac opens a real VS Code window and the real app for every change, with a pretend agent. Your Mac has your settings, your extensions and your other apps, so only you can try it there.',
   ],
-  ['With real coding agents', 'npm run test:live talks to real agents and uses your limits, so it was not run. Pretend agents stood in for them.'],
+  ...(process.platform === 'darwin'
+    ? []
+    : [['The numbers on this page come from a Linux computer', 'The app is made for the Mac. GitHub’s Mac runs the same checks for every change, and its own numbers are on GitHub.']]),
+  ['VS Code next to the app', 'We checked the same chat in two windows with a pretend VS Code window next to the app, not with a real one.'],
+  ['The real keychain of the Mac', 'A pretend one kept the keys.'],
+  ['How it looks and moves in 3D on a real Mac', 'A program can check that something is drawn, but not that it is nice.'],
+  ['With real coding agents', 'npm run test:live talks to real agents and uses your limits, so it was not run. We used pretend agents.'],
   ['With a real microphone, a real screen and macOS asking you', 'Only a person at a Mac can say yes to macOS, and hear whether it sounds right.'],
-  ['On a real iPhone or iPad', 'A browser window of the same size stood in for them, and a pretend Tailscale. Safari, its keyboard, the Home Screen and a real alert need your phone.'],
+  ['On a real iPhone or iPad', 'We used a browser window of the same size, and a pretend Tailscale. Safari, its keyboard, the Home Screen and a real alert need your phone.'],
   ['With real Telegram, Slack or Discord', 'The checks use pretend messengers that answer like the real ones. Nothing was sent to a real chat.'],
   ['A real release of the app', 'Signing it and a real update need an Apple certificate, which only you can get.'],
   ['Two Macs with one bot', 'This is not built. Use one bot for each Mac in one Telegram group instead, as the guide says.'],
@@ -476,7 +541,7 @@ const html = `<!DOCTYPE html>
   .numbers b { display: block; font-size: 30px; }
   .card { display: flex; gap: 18px; border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; margin: 14px 0; }
   .mark { flex: none; width: 46px; height: 46px; border-radius: 50%; color: #fff; font-size: 28px; line-height: 46px; text-align: center; font-weight: 700; }
-  .good .mark { background: var(--good); } .bad .mark { background: var(--bad); }
+  .good .mark { background: var(--good); } .bad .mark { background: var(--bad); } .none .mark { background: var(--dim); }
   .card h2 { margin: 2px 0 4px; font-size: 21px; }
   .card p { margin: 4px 0; }
   .count { font-weight: 600; } .good .count { color: var(--good); } .bad .count { color: var(--bad); }
@@ -492,18 +557,18 @@ const html = `<!DOCTYPE html>
 </head>
 <body>
 <div class="hero">
-  <h1>${allGood ? '✓ Everything we checked works' : '✗ Some checks failed'}</h1>
-  <p>${allGood ? `All ${passed} checks passed, and the code has no type mistakes.` : `${failed} of ${results.length} checks failed${typecheck.ok ? '' : ', and the type check found mistakes'}. The red cards below say where.`}</p>
+  <h1>${allGood ? '✓ Everything we checked works' : failed || !typecheck.ok ? '✗ Some checks failed' : '✗ Not everything was checked'}</h1>
+  <p>${allGood ? `All ${passed} checks passed, and the code has no type mistakes.` : [failed ? `${failed} of ${results.length} checks failed. The red cards below say where.` : `${passed} checks passed.`, ...(typecheck.ok ? [] : ['The type check found mistakes.']), ...unfinished].map(esc).join(' ')}</p>
 </div>
 <div class="numbers">
   <div><b>${passed}</b>checks passed</div>
   <div><b>${failed}</b>checks failed</div>
-  <div><b>${skipped}</b>checks skipped</div>
+  <div><b>${skipped}</b>${process.platform === 'darwin' ? 'not run' : 'not run: only a Mac can'}</div>
   <div><b>${typecheck.ok ? 'OK' : 'Failed'}</b>type check</div>
 </div>
 ${cards}
-<h3>What the reviews of the phone chat found</h3>
-<p class="lead ${fixed === fixes.length ? 'okline' : 'badline'}">${fixed === fixes.length ? `Everything these reviews found is fixed, and checks show it.` : `${fixed} of ${fixes.length} things the review found are fixed so far.`}</p>
+<h3>What the reviews of the Telegram, Slack and Discord chat found</h3>
+<p class="lead ${fixed === fixes.length ? 'okline' : 'badline'}">${fixed === fixes.length ? `Everything these reviews found is fixed, and checks show it.` : `For ${fixed} of ${fixes.length} things that the reviews found, checks show that they are fixed.`}</p>
 ${fixCards}
 <h3>What we could not test here</h3>
 ${notTested.map(([t, w]) => `<div class="gap"><b>${esc(t)}</b>${esc(w)}</div>`).join('\n')}
@@ -516,5 +581,7 @@ ${notTested.map(([t, w]) => `<div class="gap"><b>${esc(t)}</b>${esc(w)}</div>`).
 fs.mkdirSync(path.join(root, 'docs'), { recursive: true });
 fs.writeFileSync(path.join(root, 'docs', 'test-report.html'), html);
 console.log(`docs/test-report.html: ${passed} passed, ${failed} failed, ${skipped} skipped, type check ${typecheck.ok ? 'ok' : 'failed'}`);
-for (const g of groups) console.log(`  ${g.tests.every((t) => t.passed) && g.tests.length ? 'ok ' : 'BAD'} ${g.title}: ${g.tests.length}`);
+for (const g of groups) console.log(`  ${isGood(g) ? 'ok ' : 'BAD'} ${g.title}: ${g.tests.length}`);
+for (const text of unfinished) console.log(`  ${text}`);
+for (const g of [...FEATURES, ...REVIEW]) for (const m of g.match) if (!results.some((t) => m.test(t.name))) console.log(`  No test has a name like ${m}, in “${g.title}”.`);
 process.exit(allGood ? 0 : 1);
