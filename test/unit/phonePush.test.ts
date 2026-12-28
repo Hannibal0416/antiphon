@@ -102,7 +102,7 @@ test('alerts: the service can check that they come from this Mac, and nobody els
   it.status = 410;
   assert.equal(await push.send(phone.to, {}, { topic: 'x', keeps: 60 }), 'gone');
   it.status = 403;
-  assert.equal(await push.send(phone.to, {}, { topic: 'x', keeps: 60 }), 'refused');
+  assert.deepEqual(await push.send(phone.to, {}, { topic: 'x', keeps: 60 }), { refused: 'web.push.apple.com answered 403: ' });
   it.status = 503;
   await assert.rejects(push.send(phone.to, {}, { topic: 'x', keeps: 60 }), /web.push.apple.com answered 503/);
 });

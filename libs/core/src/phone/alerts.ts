@@ -211,7 +211,7 @@ export class Alerts {
     try {
       const sent = await this.push.send(to, alert, { topic: tag, keeps: KEEPS_S });
       if (sent === 'gone') this.o.devices.alert(device, undefined, to.endpoint);
-      if (sent === 'refused') this.o.problem('An alert for a phone was refused by the service of its browser');
+      if (typeof sent === 'object') this.o.problem(`An alert for a phone was refused: ${sent.refused}`);
       return true;
     } catch (err) {
       this.o.problem(`An alert for a phone: ${errMessage(err)}`);

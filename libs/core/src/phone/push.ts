@@ -53,7 +53,7 @@ interface Keys {
 }
 
 /** How it went. gone: that browser wants no more alerts, or isn't there any more. refused: this one won't go out later either. */
-export type Sent = 'sent' | 'gone' | 'refused';
+export type Sent = 'sent' | 'gone' | { refused: string };
 
 /** Brings an alert to a phone through the service of its browser, for which this Mac has a key of its own. Nobody else runs anything for it. */
 export class Push {
@@ -103,8 +103,9 @@ export class Push {
       signal: AbortSignal.timeout(TAKES_MS),
     });
     if (res.status === 404 || res.status === 410) return 'gone';
-    if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) return 'refused';
-    if (!res.ok) throw new Error(`${new URL(to.endpoint).host} answered ${res.status}: ${(await res.text().catch(() => '')).slice(0, 200)}`);
-    return 'sent';
+    if (res.ok) return 'sent';
+    const why = `${new URL(to.endpoint).host} answered ${res.status}: ${(await res.text().catch(() => '')).slice(0, 200)}`;
+    if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) return { refused: why };
+    throw new Error(why);
   }
 }

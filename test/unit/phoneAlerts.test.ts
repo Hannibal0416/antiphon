@@ -92,6 +92,26 @@ test('phone alerts: turned off without the Mac, nothing comes any more, and the 
   assert.deepEqual(a.alerts().slice(length), [{ type: 'alerts', to: null }]);
 });
 
+test('phone alerts: the page says how it is, also when the browser or the way to the Mac failed on the way', async (t) => {
+  const a = await ready(t);
+  // The Mac has the address, but its answer was lost.
+  a.answers.alerts = () => Promise.reject(new Error('Your Mac doesn’t answer.'));
+  a.button('Alert me here').click();
+  await wait();
+  a.now('https://web.push.apple.com/1');
+  await wait();
+  assert.ok(a.button('Turn alerts off'));
+  // The browser doesn’t let go of the address, so the Mac has to.
+  delete a.answers.alerts;
+  Object.assign(a.push.sub!, { unsubscribe: () => Promise.reject(new Error('no')) });
+  a.button('Turn alerts off').click();
+  await wait();
+  assert.deepEqual(a.alerts().at(-1), { type: 'alerts', to: null });
+  a.now();
+  await wait();
+  assert.ok(a.button('Alert me here'));
+});
+
 test('phone alerts: two pages of one browser agree', async (t) => {
   const a = await ready(t);
   const { AlertsPart } = await import('../../apps/phone/src/alerts');
