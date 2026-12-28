@@ -68,6 +68,8 @@ export class AlertsPart {
   private now: PhoneAlerts | undefined;
   private problem = '';
   private isBusy = false;
+  /** Also where the browser can't keep that. */
+  private wants = isWanted();
 
   constructor(private readonly mac: Pick<Mac, 'do'>) {
     this.draw();
@@ -77,8 +79,19 @@ export class AlertsPart {
   heard(now: PhoneAlerts): void {
     this.now = now;
     this.draw();
-    // The Mac was set up again, or the service said that this address counts no more.
-    if (isWanted() && !this.isBusy && canAlert() && Notification.permission === 'granted' && !now.to) void this.turnOn(true);
+    void this.mend().catch(() => {});
+  }
+
+  /** What the Mac has and what this browser has can differ: the Mac was set up again, or the service took the address back. */
+  private async mend(): Promise<void> {
+    if (this.isBusy || !this.now || !canAlert()) return;
+    // The Mac wasn't there when the user turned them off.
+    if (!this.wants) return void (this.now.to && (await this.mac.do({ type: 'alerts', to: null })));
+    if (Notification.permission !== 'granted') return;
+    const it = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    if (this.isBusy || !this.wants) return;
+    const isRight = !!it && it.endpoint === this.now.to && text64(it.options.applicationServerKey) === this.now.key;
+    if (!isRight) await this.turnOn(true);
   }
 
   private draw(): void {
@@ -91,12 +104,10 @@ export class AlertsPart {
     } else if (Notification.permission === 'denied') {
       parts.push(make('p', 'dim', 'Alerts of Antiphon are off in the settings of this device.'));
     } else {
-      const go = now.to ? button('Turn alerts off', 'second', () => void this.turnOff()) : button('Alert me here', 'second', () => void this.turnOn(false));
+      const isOn = this.wants && !!now.to;
+      const go = isOn ? button('Turn alerts off', 'second', () => void this.turnOff()) : button('Alert me here', 'second', () => void this.turnOn(false));
       go.disabled = isBusy;
-      parts.push(
-        make('p', 'dim', now.to ? 'Your Mac alerts you here when a chat waits for you, or a run has ended.' : 'Your Mac can alert you here when a chat waits for you, or a run has ended.'),
-        go,
-      );
+      parts.push(make('p', 'dim', isOn ? 'Your Mac alerts you here when a chat waits for you, or a run has ended.' : 'Your Mac can alert you here when a chat waits for you, or a run has ended.'), go);
     }
     if (problem) parts.push(make('p', 'said', problem));
     this.element.replaceChildren(...parts);
@@ -121,16 +132,17 @@ export class AlertsPart {
     const asked = isAgain ? Promise.resolve('granted') : Notification.requestPermission();
     return this.does(async () => {
       if ((await asked) !== 'granted') return;
-      want(true);
+      want((this.wants = true));
       await this.mac.do({ type: 'alerts', to: await address(this.now!.key, isAgain), ...(!isAgain && { isNew: true }) });
     });
   }
 
   private turnOff(): Promise<void> {
-    want(false);
+    this.wants = false;
     return this.does(async () => {
-      await this.mac.do({ type: 'alerts', to: null });
+      // First here: then nothing comes any more, also if the Mac hears of it only later.
       await stopAlerts();
+      await this.mac.do({ type: 'alerts', to: null }).catch(() => {});
     });
   }
 }

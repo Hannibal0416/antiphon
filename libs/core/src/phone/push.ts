@@ -20,6 +20,14 @@ export function addressFrom(asked: unknown): PushAddress | undefined {
   if (typeof endpoint !== 'string' || typeof key !== 'string' || typeof secret !== 'string') return undefined;
   if (endpoint.length > 1000 || !SERVICES.test(endpoint) || key.length > 100 || secret.length > 40) return undefined;
   if (from64(key).length !== 65 || from64(key)[0] !== 4 || from64(secret).length !== 16) return undefined;
+  const mine = createECDH('prime256v1');
+  mine.generateKeys();
+  try {
+    mine.computeSecret(from64(key));
+  } catch {
+    // It isn't on the curve, so nothing could be encrypted for it.
+    return undefined;
+  }
   return { endpoint, key, secret };
 }
 

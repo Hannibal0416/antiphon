@@ -12,23 +12,33 @@ import { Push } from './push';
 const PATIENT_MS = { usual: 5000, /** The user is at the Mac just now, and sees it there. */ here: 30_000 };
 const JUST_NOW_MS = 60_000;
 /** A phone that shows something says so every 15 seconds. It can be in a pocket since then. */
-export const SEES_MS = 20_000;
-/** An alert that can't be brought for so long is no news any more, in seconds. */
-const KEEPS_S = 4 * 60 * 60;
-const TRIES = [0, 3000, 15_000];
+const SEES_MS = 20_000;
+/** Whoever still had it in front so long after it came has seen it. */
+const NOTICED_MS = 3000;
+/** For so long it is worth bringing to a phone that is off, in seconds. */
+const KEEPS_S = 24 * 60 * 60;
+/** The service can't be reached: tried again after this, and after twice of it, up to the second. */
+const AGAIN_MS = { first: 5000, most: 5 * 60_000 };
+/** A run that ended is told so long after it, if it didn't work before. */
+const OLD_MS = 4 * 60 * 60_000;
+/** A window that isn't there can be back soon: after the Mac slept, some come later than others. */
+const MISSING_MS = 5 * 60_000;
 /** The longest text that a phone shows is shorter. */
 const LONGEST = 120;
-
-const WORKS = new Set(['queued', 'working', 'waiting']);
 
 interface Run {
   title: string;
   workflow: string;
   project: string;
+  /** In which it works. */
+  chat?: AlertChat;
+  /** How it ended, until all phones know. */
+  how?: 'done' | 'failed';
 }
 
 /** What waits for the user, or happened, once for each. */
 interface News {
+  /** Begins with the window. */
   key: string;
   title: string;
   body: string;
@@ -41,11 +51,14 @@ interface News {
 
 /** What the window with the door knew. The next one goes on from there, so nothing is told twice, or not at all. */
 interface Known {
-  /** What waits, and was told or needn't be. */
-  told: string[];
+  /** Which phones know what there is, or needn't: by news, the ids of the phones. */
+  told: Record<string, string[]>;
   /** The runs that worked, by window and id. */
   runs: Record<string, Run>;
 }
+
+const isKnown = (it: Known | undefined): it is Known =>
+  !!it && typeof it === 'object' && !!it.told && typeof it.told === 'object' && Object.values(it.told).every(Array.isArray) && !!it.runs && typeof it.runs === 'object';
 
 export interface AlertsOptions {
   dir: string;
@@ -63,8 +76,12 @@ export class Alerts {
   private readonly now: () => number;
   /** Since when there is this news. */
   private readonly since = new Map<string, number>();
-  /** Which phone knows which news. */
-  private readonly knows = new Set<string>();
+  /** On its way to a phone, or to be tried again later. */
+  private readonly sending = new Map<string, { failed: number; nextAt: number }>();
+  /** Since when a window isn't there. */
+  private readonly missing = new Map<string, number>();
+  /** Those that were just turned on. */
+  private readonly fresh = new Set<string>();
 
   constructor(private readonly o: AlertsOptions) {
     this.push = new Push(path.join(o.dir, 'push.json'));
@@ -74,106 +91,154 @@ export class Alerts {
 
   /** From time to time, with the windows as they are now. */
   look(windows: LiveWindow[]): void {
-    const devices = this.o.devices.list().filter((d) => d.alerts);
-    // What is there when the user turns them on is no news.
-    if (!devices.length) return fs.rmSync(this.file, { force: true });
-    const before = readJson<Known>(this.file);
-    const waits = windows.flatMap(waiting);
+    const devices = this.o.devices.list().flatMap((d) => (d.alerts ? [d.id] : []));
+    if (!devices.length) return this.forget();
+    const kept = readJson<Known>(this.file);
+    const before = isKnown(kept) ? kept : undefined;
+    const isAway = this.awayFrom(windows);
     const runs: Known['runs'] = {};
-    for (const w of windows) for (const r of w.runs) if (WORKS.has(r.state) && r.steps) runs[`${w.id} ${r.id}`] = { title: r.title, workflow: r.workflow, project: projectName(w.folder) };
-    if (!before) return writeJson(this.file, { told: waits.map((n) => n.key), runs } satisfies Known);
-    const ends = Object.entries(before.runs).flatMap(([id, run]) => (runs[id] ? [] : ended(id, run, windows)));
-    const all = [...waits, ...ends];
-    const keys = new Set(all.map((n) => n.key));
-    for (const key of this.since.keys()) if (!keys.has(key)) this.since.delete(key);
-    for (const key of this.knows) if (!keys.has(key.slice(key.indexOf('\n') + 1))) this.knows.delete(key);
-    const told = before.told.filter((key) => keys.has(key));
-    for (const news of all) {
-      if (told.includes(news.key) || this.isDone(news, devices)) {
-        if (!news.run && !told.includes(news.key)) told.push(news.key);
-      } else if (news.run) runs[news.run] = before.runs[news.run];
+    for (const w of windows) for (const r of w.runs) if (r.steps) runs[`${w.id} ${r.id}`] = { title: r.title, workflow: r.workflow, project: projectName(w.folder), ...chatOf(w, r.id) };
+    const ends: News[] = [];
+    for (const [id, run] of Object.entries(before?.runs ?? {})) {
+      if (runs[id]) continue;
+      const how = run.how ?? endOf(id, windows);
+      if (how) ends.push(ended(id, run, how, windows));
+      if (how || isAway(id)) runs[id] = { ...run, ...(how && { how }) };
     }
-    const known: Known = { told, runs };
+    const all = [...windows.flatMap(waiting), ...ends];
+    const told: Known['told'] = {};
+    for (const [key, who] of Object.entries(before?.told ?? {})) if (isAway(key) || all.some((n) => n.key === key)) told[key] = who.filter((id) => devices.includes(id));
+    for (const news of all) {
+      // What is there when the user turns them on is no news.
+      const who = (told[news.key] ??= []);
+      for (const id of devices) if (!who.includes(id) && (!before || this.fresh.has(id) || this.isDone(news, id))) who.push(id);
+      if (news.run && devices.every((id) => who.includes(id))) delete runs[news.run];
+      if (news.run && !runs[news.run]) delete told[news.key];
+    }
+    this.fresh.clear();
+    this.tidy(all);
+    const known: Known = { told: Object.fromEntries(Object.entries(told).filter(([, who]) => who.length)), runs };
     if (JSON.stringify(known) !== JSON.stringify(before)) writeJson(this.file, known);
   }
 
-  /** Whether every phone has it now, or needn't. */
-  private isDone(news: News, devices: { id: string }[]): boolean {
+  /** What is there now is no news, once they are on again. */
+  forget(): void {
+    fs.rmSync(this.file, { force: true });
+  }
+
+  private awayFrom(windows: LiveWindow[]): (key: string) => boolean {
+    const at = this.now();
+    for (const { id } of windows) this.missing.delete(id);
+    return (key) => {
+      const id = key.slice(0, key.indexOf(' '));
+      if (windows.some((w) => w.id === id)) return false;
+      if (!this.missing.has(id)) this.missing.set(id, at);
+      return at - this.missing.get(id)! < MISSING_MS;
+    };
+  }
+
+  private tidy(all: News[]): void {
+    const keys = new Set(all.map((n) => n.key));
+    for (const key of this.since.keys()) if (!keys.has(key)) this.since.delete(key);
+    for (const [id, it] of this.sending) if (!keys.has(id.slice(id.indexOf('\n') + 1)) && it.nextAt !== Infinity) this.sending.delete(id);
+    for (const [id, at] of this.missing) if (this.now() - at > 2 * MISSING_MS) this.missing.delete(id);
+  }
+
+  /** Whether this phone has it now, or needn't. */
+  private isDone(news: News, device: string): boolean {
     const at = this.now();
     const since = this.since.get(news.key) ?? at;
     this.since.set(news.key, since);
-    const isHere = at - news.used < JUST_NOW_MS;
-    if (at - since < (isHere ? PATIENT_MS.here : PATIENT_MS.usual)) return false;
-    // The user was in its window after it had ended.
-    if (news.run && news.used > since) return true;
-    let isDone = true;
-    for (const { id } of devices) {
-      const mine = `${id}\n${news.key}`;
-      if (this.knows.has(mine)) continue;
-      const saw = this.o.sawAt(id, news.chat);
-      // It showed it just before. It can be in a pocket by now, or say in a moment that it still does.
-      if (saw < since && at - saw < SEES_MS) {
-        isDone = false;
-        continue;
-      }
-      this.knows.add(mine);
-      if (saw < since) void this.send(id, news);
+    const id = `${device}\n${news.key}`;
+    const sending = this.sending.get(id);
+    if (sending) {
+      if (at < sending.nextAt) return false;
+      if (sending.failed < 0) return this.sending.delete(id);
+    } else {
+      const isHere = at - news.used < JUST_NOW_MS;
+      if (at - since < (isHere ? PATIENT_MS.here : PATIENT_MS.usual)) return false;
+      // The user was in its window after it had ended.
+      if (news.run && news.used >= since + NOTICED_MS) return true;
+      const saw = this.o.sawAt(device, news.chat);
+      if (saw >= since + NOTICED_MS) return true;
+      // It showed it when it came. It can be in a pocket by now, or say in a moment that it still does.
+      if (at - saw < SEES_MS) return false;
     }
-    return isDone;
+    if (news.run && at - since > OLD_MS) return true;
+    void this.deliver(id, news, device, sending?.failed ?? 0);
+    return false;
+  }
+
+  /** It counts as told once it was brought, and not before. */
+  private async deliver(id: string, news: News, device: string, failed: number): Promise<void> {
+    this.sending.set(id, { failed, nextAt: Infinity });
+    const isDone = await this.send(device, news);
+    // Below 0: done, for the next look.
+    this.sending.set(id, isDone ? { failed: -1, nextAt: 0 } : { failed: failed + 1, nextAt: this.now() + Math.min(AGAIN_MS.first * 2 ** failed, AGAIN_MS.most) });
   }
 
   /** Right after the user turned them on: then they know what an alert looks like, and that it works. */
   greet(device: string): void {
+    this.fresh.add(device);
     void this.send(device, { key: 'hello', title: 'Alerts are on', body: 'This is how Antiphon tells you that a chat waits for you, or that a run has ended.' });
   }
 
-  private async send(device: string, { key, title, body, chat }: Pick<News, 'key' | 'title' | 'body' | 'chat'>): Promise<void> {
+  /** False if it should be tried again. */
+  private async send(device: string, { key, title, body, chat }: Pick<News, 'key' | 'title' | 'body' | 'chat'>): Promise<boolean> {
+    // As it is now: the user can have turned it off, or removed the phone.
+    const to = this.o.devices.alertsTo(device);
+    if (!to) return true;
     const tag = createHash('sha256')
       .update(chat ? `${chat.window} ${chat.chat}` : key)
       .digest('base64url')
       .slice(0, 32);
-    const alert: PhoneAlert = { title, body, tag, ...(chat && { chat }) };
-    for (const wait of TRIES) {
-      if (wait) await new Promise((r) => setTimeout(r, wait).unref());
-      // As it is now: the user can have turned it off, or removed the phone.
-      const to = this.o.devices.alertsTo(device);
-      if (!to) return;
-      try {
-        if ((await this.push.send(to, alert, { topic: tag, keeps: KEEPS_S })) === 'gone') this.o.devices.alert(device, undefined, to.endpoint);
-        return;
-      } catch (err) {
-        this.o.problem(`An alert for a phone: ${errMessage(err)}`);
-      }
+    const alert: PhoneAlert = { title: short(title), body, tag, ...(chat && { chat }) };
+    try {
+      if ((await this.push.send(to, alert, { topic: tag, keeps: KEEPS_S })) === 'gone') this.o.devices.alert(device, undefined, to.endpoint);
+      return true;
+    } catch (err) {
+      this.o.problem(`An alert for a phone: ${errMessage(err)}`);
+      return false;
     }
   }
 }
 
 const short = (text: string) => (text.length > LONGEST ? `${text.slice(0, LONGEST - 1)}…` : text);
+const refOf = (w: LiveWindow, c: LiveChat): AlertChat => ({ window: w.id, chat: c.id, ...(c.session && { session: c.session }) });
+const chatOf = (w: LiveWindow, run: string): { chat?: AlertChat } => {
+  const chat = w.chats.find((c) => c.run === run);
+  return chat ? { chat: refOf(w, chat) } : {};
+};
+const inProject = (project: string, text: string) => `${project ? `${project}: ` : ''}${text}`;
 
 function waiting(w: LiveWindow): News[] {
   const project = projectName(w.folder);
-  const where = project ? `${project}: ` : '';
   const used = w.used ?? 0;
   const ofChat = (c: LiveChat): News => ({
     // Another question of the same chat is news again.
     key: `${w.id} ${c.id} ${c.ask ?? ''}`,
-    title: short(c.title),
-    body: `${where}${c.agent} waits for your answer.`,
-    chat: { window: w.id, chat: c.id, ...(c.session && { session: c.session }) },
+    title: c.title,
+    body: inProject(project, `${c.agent} waits for your answer.`),
+    chat: refOf(w, c),
     used,
   });
+  // It has ended its turn on the way, such as to have a plan approved. One in the background has no chat.
+  const ofRun = (r: LiveRun): News => {
+    const at = chatOf(w, r.id);
+    return { key: `${w.id} ${r.id} run ${r.at ?? ''}`, title: r.title, body: inProject(project, `${r.workflow} waits for you${at.chat ? '' : ' on your Mac'}.`), ...at, used };
+  };
   const chats = w.chats.filter((c) => c.waiting);
-  // One that works in the background has no chat of its own.
-  const ofRun = (r: LiveRun): News => ({ key: `${w.id} ${r.id} run`, title: short(r.title), body: `${where}${r.workflow} waits for you on your Mac.`, used });
-  const isAlone = (r: LiveRun) => !w.chats.some((c) => c.run === r.id);
-  return [...chats.map(ofChat), ...w.runs.filter((r) => r.state === 'waiting' && isAlone(r)).map(ofRun)];
+  return [...chats.map(ofChat), ...w.runs.filter((r) => r.state === 'waiting' && !chats.some((c) => c.run === r.id)).map(ofRun)];
 }
 
-/** None if its window was closed, or the user stopped it: they know. */
-function ended(id: string, { title, workflow, project }: Run, windows: LiveWindow[]): News[] {
-  const [window, runId] = id.split(' ');
-  const w = windows.find((x) => x.id === window);
-  const state = w?.runs.find((r) => r.id === runId)?.state;
-  if (!w || state === 'suspended' || state === 'aborted') return [];
-  return [{ key: `${id} ended`, title: short(title), body: `${project ? `${project}: ` : ''}${workflow} ${state === 'failed' ? 'has failed.' : 'has finished.'}`, used: w.used ?? 0, run: id }];
+/** Undefined if its window is gone, or the user stopped it: they know. */
+function endOf(id: string, windows: LiveWindow[]): 'done' | 'failed' | undefined {
+  const [window, run] = id.split(' ');
+  const state = windows.find((w) => w.id === window)?.ended?.[run];
+  return state === 'done' || state === 'failed' ? state : undefined;
+}
+
+function ended(id: string, { title, workflow, project, chat }: Run, how: 'done' | 'failed', windows: LiveWindow[]): News {
+  const used = windows.find((w) => id.startsWith(`${w.id} `))?.used ?? 0;
+  return { key: `${id} ended`, title, body: inProject(project, `${workflow} ${how === 'failed' ? 'has failed.' : 'has finished.'}`), ...(chat && { chat }), used, run: id };
 }

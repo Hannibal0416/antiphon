@@ -186,6 +186,9 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
       case 'front':
         if (command.page) usedAt = Date.now();
         return pages.setFront(command.page);
+      case 'used':
+        usedAt = Date.now();
+        return;
       case 'openTab':
         window.hub.go(command.tab);
         return send({ type: 'show', page: HUB });

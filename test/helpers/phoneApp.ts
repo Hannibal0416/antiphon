@@ -61,8 +61,9 @@ export async function app(t: TestContext, { isWide = false, more = {} as Record<
     },
     first,
   );
-  connected(true);
   heard({ type: 'hello', line: 'l', version: 1, mac: 'My Mac', device: 'iPhone', mayAllow: false, alerts: { key: KEY } });
+  // As from the real one: it is there once something came.
+  connected(true);
   heard({ type: 'list', projects: [SHOP] });
   const { document } = window;
   const $ = (q: string): any => document.querySelector(q);

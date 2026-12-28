@@ -82,6 +82,8 @@ export interface LiveWindow {
   chats: LiveChat[];
   /** Live ones, and those of its project that can be resumed. */
   runs: LiveRun[];
+  /** How the runs that ended here in the last minutes ended, by their ids. */
+  ended?: Record<string, string>;
   asks: LiveAsk[];
   assistants: string[];
   schedules: LiveSchedule[];

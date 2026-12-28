@@ -213,6 +213,8 @@ export type ForEngine =
   | { type: 'page'; page: string; command: PanelCommand | HubRequest }
   /** The user went to this page, or to another project if it is missing. */
   | { type: 'front'; page?: string }
+  /** Said again and again while the user works in the app, for the project in front. */
+  | { type: 'used' }
   | { type: 'openTab'; tab: TabId }
   | { type: 'newChat'; agent?: string }
   | { type: 'closeChat'; page: string }

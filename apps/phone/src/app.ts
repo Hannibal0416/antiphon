@@ -113,6 +113,7 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
         loadAgain();
         // Nobody could look for it meanwhile.
         if (shown?.lostAt) shown.lostAt = Date.now();
+        sees();
       }
       say();
     },
@@ -142,7 +143,6 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
         mayAllow = message.mayAllow;
         shown?.page.show({ type: 'onPhone', mayAllow });
         alerts.heard(message.alerts);
-        sees();
         return say();
       case 'may':
         mayAllow = message.mayAllow;

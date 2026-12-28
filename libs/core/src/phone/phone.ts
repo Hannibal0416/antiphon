@@ -220,6 +220,7 @@ export class Phone {
   private async turnOff(): Promise<void> {
     const { plan } = this;
     this.devices.dropCode();
+    this.alerts.forget();
     if (!plan?.on) return;
     // From here on, the window with the door answers nobody.
     this.write({ on: false, port: plan.port, left: [...(plan.left ?? []), plan.port] });
@@ -337,8 +338,17 @@ export class Phone {
     }
     if (this.port !== undefined && !this.isMine(this.port)) await this.letGo(this.port);
     if (port !== undefined && this.isMine(port)) await this.hold(port);
-    if (port !== undefined && this.net && this.isMine(port)) this.alerts.look(this.o.windows());
+    if (port !== undefined && this.net && this.isMine(port)) this.lookForAlerts();
     if (Date.now() > this.takeAt) await this.takeAway();
+  }
+
+  /** Whatever goes wrong there, the door goes on. */
+  private lookForAlerts(): void {
+    try {
+      this.alerts.look(this.o.windows());
+    } catch (err) {
+      this.o.problem(`Alerts: ${errMessage(err)}`);
+    }
   }
 
   /** The port first, then the entry that leads to it. */

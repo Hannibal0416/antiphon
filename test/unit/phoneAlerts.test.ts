@@ -75,6 +75,40 @@ test('phone alerts: the user turns them on and off here, and a new address is se
   assert.ok(a.button('Alert me here'));
 });
 
+test('phone alerts: turned off without the Mac, nothing comes any more, and the Mac hears of it later', async (t) => {
+  const a = await ready(t);
+  a.button('Alert me here').click();
+  await wait();
+  a.now('https://web.push.apple.com/1');
+  a.answers.alerts = () => Promise.reject(new Error('Your Mac doesn’t answer.'));
+  a.button('Turn alerts off').click();
+  await wait();
+  assert.equal(a.push.sub, null);
+  assert.ok(a.button('Alert me here'));
+  delete a.answers.alerts;
+  const { length } = a.alerts();
+  a.now('https://web.push.apple.com/1');
+  await wait();
+  assert.deepEqual(a.alerts().slice(length), [{ type: 'alerts', to: null }]);
+});
+
+test('phone alerts: it mends itself when the Mac has a new key, or the browser lost its address', async (t) => {
+  const a = await ready(t);
+  a.button('Alert me here').click();
+  await wait();
+  a.now('https://web.push.apple.com/1');
+  a.heard({ type: 'may', mayAllow: false, alerts: { key: 'CKey', to: 'https://web.push.apple.com/1' } });
+  await wait();
+  assert.match(JSON.stringify(a.alerts().at(-1)), /apple.com\/2/);
+  a.heard({ type: 'may', mayAllow: false, alerts: { key: 'CKey', to: 'https://web.push.apple.com/2' } });
+  await wait();
+  assert.equal(a.alerts().length, 2);
+  a.push.sub = null;
+  a.heard({ type: 'may', mayAllow: true, alerts: { key: 'CKey', to: 'https://web.push.apple.com/2' } });
+  await wait();
+  assert.match(JSON.stringify(a.alerts().at(-1)), /apple.com\/3/);
+});
+
 test('phone alerts: a no of the user counts, and what goes wrong is said', async (t) => {
   const a = await ready(t);
   a.push.answer = 'default';
@@ -99,6 +133,15 @@ test('phone alerts: the Mac is told what the user has in front, so that none com
   Object.defineProperty(a.document, 'hidden', { value: true, configurable: true });
   a.document.dispatchEvent(new a.window.Event('visibilitychange'));
   assert.equal(a.saw.at(-1), null);
+});
+
+test('phone alerts: the Mac hears it at once when the connection is back', async (t) => {
+  const a = await ready(t);
+  a.connected(false);
+  a.saw.length = 0;
+  a.heard({ type: 'hello', line: 'l2', version: 1, mac: 'My Mac', device: 'iPhone', mayAllow: false, alerts: { key: KEY } });
+  a.connected(true);
+  assert.deepEqual(a.saw, ['list']);
 });
 
 test('phone alerts: an iPad has the list in front, too', async (t) => {
