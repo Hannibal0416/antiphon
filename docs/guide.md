@@ -482,7 +482,7 @@ Questions come to the remote chat for an hour after your last message. Permissio
 
 **What you need:** [Tailscale](https://tailscale.com) on this Mac and on your phone, signed in with the same account. It is free for personal use. It connects your own devices with each other and encrypts all of it, so nothing of Antiphon is on the internet, and nobody runs a server for it.
 
-1. Open the **Connectors** page and choose **Your iPhone and iPad**, or run **Antiphon: Add Your iPhone or iPad…**. Press **Turn on**. If Tailscale has to be told first that this Mac may show pages to your devices, Antiphon says so and opens its page for that.
+1. Open the **Connectors** page and choose **Your iPhone and iPad**, or run **Antiphon: Add Your iPhone or iPad…**. Press **Turn on**. If Tailscale has to be told first that this Mac may show pages to your devices, Antiphon says so, and **Open the page** leads you there.
 2. Press **Add a phone** and scan the picture with the camera of your iPhone or iPad. The page opens in Safari.
 3. There, press **Share**, then **Add to Home Screen**, and open Antiphon from the Home Screen. It adds itself. If it asks for the code, type the one that your Mac shows.
 

@@ -70,6 +70,8 @@ const args = [
   '--enable-source-maps',
   '--test',
   ...oneByOne,
+  // For the test report: newer versions of Node write something else into a file.
+  ...(process.env.ANTIPHON_TAP ? ['--test-reporter=tap'] : []),
   `--test-timeout=${kind === 'unit' ? 20_000 : 90_000}`,
   ...(process.env.TEST_NAME ? [`--test-name-pattern=${process.env.TEST_NAME}`] : []),
   ...bundles,

@@ -179,7 +179,7 @@ npm run typecheck
 npm run lint         # looks for likely bugs, such as a forgotten await
 npm run format       # lays out the code with Prettier
 npm test             # logic and the panel's page, about a minute
-npm run test:report  # runs the type check and npm test, and writes docs/test-report.html in plain words
+npm run test:report  # runs the type check, npm test and npm run test:desktop, and writes docs/test-report.html in plain words
 npm run test:vscode  # opens a real VS Code window that closes by itself
 npm run test:desktop # opens the real desktop app and uses it with a pretend agent
 npm run test:live    # talks to the real Claude Code, and to the other agents you are signed in to, which uses a little of your limits
