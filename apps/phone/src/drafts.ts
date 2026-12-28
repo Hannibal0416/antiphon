@@ -25,7 +25,10 @@ export class Drafts {
 
   of(names: string[]): string {
     const all = read<Record<string, string>>(DRAFTS, {});
-    return names.map((name) => all[name]).find(Boolean) ?? '';
+    return names
+      .map((name) => all[name])
+      .filter(Boolean)
+      .join('\n\n');
   }
 
   keep(names: string[], text: string): void {

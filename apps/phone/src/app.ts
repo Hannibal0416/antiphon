@@ -29,6 +29,7 @@ interface Shown {
 const MOVES_MS = 30_000;
 const LOOKS_MS = 1000;
 const LOADS_MS = 10_000;
+const LOADS_MOST_MS = 60_000;
 const LOST = 'This chat was closed on your Mac. Looking for it in another window…';
 const AWAY = 'Your Mac isn’t there now. Is it awake, with VS Code or Antiphon open? Trying again…';
 /** Only what takes longer than this is worth a word. */
@@ -170,7 +171,11 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
   }
   const looking = setInterval(() => {
     findAgain();
-    if (shown && !shown.page.isReady && isThere && Date.now() - shown.loadedAt > shown.loadsMs) loadAgain();
+    if (shown && !shown.page.isReady && isThere && Date.now() - shown.loadedAt > shown.loadsMs) {
+      // A slow one would never be there otherwise.
+      shown.loadsMs = Math.min(2 * shown.loadsMs, LOADS_MOST_MS);
+      loadAgain();
+    }
   }, LOOKS_MS);
 
   /** All of the chat comes then, with "open". */
@@ -186,8 +191,6 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
   function loadAgain(): void {
     if (!shown || shown.page.isReady) return;
     shown.loadedAt = Date.now();
-    // A slow one would never be there otherwise.
-    shown.loadsMs *= 2;
     shown.page.load();
   }
 
@@ -267,6 +270,9 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
       const here = shown && isSame(shown, chat) ? shown.page : undefined;
       if (here?.isReady) {
         here.show({ type: 'error', text: why });
+        // The phone can be locked by now, and iOS can end the page.
+        keepDraft();
+        if (text) drafts.add(namesOf(shown!), text);
         if (text) here.show({ type: 'setInput', text, adds: true });
       } else if (text) drafts.add(namesOf(chat), text);
       if (text && !here) note(`“${chat.title}” didn’t get your message, so it is in its box again. ${why}`);
