@@ -42,6 +42,8 @@ body.app > * { grid-area: 1 / 1; min-width: 0; min-height: 0; }
 .rowText .dim { font-size: 15px; font-weight: 400; }
 .app .row .dot { flex: none; }
 :root[data-style="choirs"] .app .row .dot[class] { width: 24px; height: 24px; }
+.alerts { margin: 0 4px 14px; font-size: 15px; }
+.alerts p { margin-bottom: 8px; }
 .newProject summary { min-height: 48px; padding: 12px 14px; font-weight: 700; }
 
 main.chat { display: none; grid-template-rows: auto auto minmax(0, 1fr); background: var(--vscode-editor-background); }

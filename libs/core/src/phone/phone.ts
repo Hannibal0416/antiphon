@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as path from 'node:path';
 import type { PhoneCode, PhoneDevice, PhoneView } from '@antiphon/shared/phone/api';
-import type { PhoneProject, PhoneRun } from '@antiphon/shared/phone/messages';
+import type { PhoneProject, PhoneRun, PushAddress } from '@antiphon/shared/phone/messages';
 import { host } from '../host';
 import { readJson, sharedDir, writeJson } from '../live/files';
 import { OwnerLease } from '../live/lease';
@@ -11,8 +11,10 @@ import { appOf, projectName, type LiveWindow } from '../live/registry';
 import { pageHtml } from '../panel/html';
 import { isSameFolder } from '../projects';
 import { errMessage, sleep, tilde } from '../util';
+import { Alerts } from './alerts';
 import { Devices } from './devices';
 import { PhoneDoor } from './door';
+import { addressFrom } from './push';
 import { Tailscale, TailscaleError, type Tailnet } from './tailscale';
 
 /** The first of these that is free. It stays the same, because the page on the phone's Home Screen has it in its address. */
@@ -80,6 +82,7 @@ export class Phone {
   private readonly ports = Array.from({ length: 10 }, (_, i) => (Number(process.env.ANTIPHON_PHONE_PORT) || FIRST_PORT) + i);
   private readonly lease: OwnerLease;
   private readonly tailscale = new Tailscale();
+  private readonly alerts: Alerts;
   private door: PhoneDoor | undefined;
   private net: Tailnet | undefined;
   private port: number | undefined;
@@ -100,6 +103,7 @@ export class Phone {
 
   constructor(private readonly o: PhoneOptions) {
     this.devices = new Devices(this.dir);
+    this.alerts = new Alerts({ dir: this.dir, devices: this.devices, sawAt: (device, chat) => this.door?.sawAt(device, chat) ?? 0, problem: (text) => o.problem(text) });
     this.lease = new OwnerLease(path.join(this.dir, 'owner'), o.window, { changed: () => void this.tick() });
   }
 
@@ -121,6 +125,7 @@ export class Phone {
     const gone = (async () => {
       await this.ticking;
       if (this.port !== undefined) await this.tailscale.takeOut(this.port);
+      await this.alerts.quiet();
       await this.shut();
     })();
     await Promise.race([gone, sleep(LEAVES_MS)]).catch((err: unknown) => this.o.problem(errMessage(err)));
@@ -216,6 +221,7 @@ export class Phone {
   private async turnOff(): Promise<void> {
     const { plan } = this;
     this.devices.dropCode();
+    this.alerts.forget();
     if (!plan?.on) return;
     // From here on, the window with the door answers nobody.
     this.write({ on: false, port: plan.port, left: [...(plan.left ?? []), plan.port] });
@@ -261,6 +267,20 @@ export class Phone {
 
   remove(id: string): void {
     this.devices.remove(id);
+    this.told();
+  }
+
+  private alertsOf(id: string): { key: string; to?: string } {
+    const to = this.devices.alertsTo(id)?.endpoint;
+    return { key: this.alerts.push.publicKey, ...(to && { to }) };
+  }
+
+  /** The user turned them on or off on the phone. */
+  private setAlerts(id: string, to: PushAddress | null, isNew: boolean): void {
+    const address = to ? addressFrom(to) : undefined;
+    if (to && !address) throw new Error('Antiphon can’t send alerts to this browser');
+    this.devices.alert(id, address);
+    if (address && isNew) this.alerts.greet(id);
     this.told();
   }
 
@@ -319,7 +339,18 @@ export class Phone {
     }
     if (this.port !== undefined && !this.isMine(this.port)) await this.letGo(this.port);
     if (port !== undefined && this.isMine(port)) await this.hold(port);
+    // They don't need Tailscale.
+    if (port !== undefined && this.isMine(port)) this.lookForAlerts();
     if (Date.now() > this.takeAt) await this.takeAway();
+  }
+
+  /** Whatever goes wrong there, the door goes on. */
+  private lookForAlerts(): void {
+    try {
+      this.alerts.look(this.o.windows());
+    } catch (err) {
+      this.o.problem(`Alerts: ${errMessage(err)}`);
+    }
   }
 
   /** The port first, then the entry that leads to it. */
@@ -342,7 +373,14 @@ export class Phone {
   private async listen(port: number): Promise<boolean> {
     const door = new PhoneDoor({
       devices: this.devices,
-      desk: { mac: this.o.mac, windows: () => this.o.windows(), projects: () => this.projects(), openProject: (name) => this.openProject(name) },
+      desk: {
+        mac: this.o.mac,
+        windows: () => this.o.windows(),
+        projects: () => this.projects(),
+        openProject: (name) => this.openProject(name),
+        alerts: (id) => this.alertsOf(id),
+        setAlerts: (id, to, isNew) => this.setAlerts(id, to, isNew),
+      },
       files: this.o.files(),
       chat: { html: chatHtml, files: this.o.chatFiles() },
       where: () => (this.net && this.wanted === port ? { host: `${this.net.name}:${port}`, login: this.net.login } : undefined),

@@ -76,7 +76,7 @@ function window(id: string, project: string, p: ReturnType<typeof phone>, chats:
     used: () => 0,
     messenger: async () => p.api,
     waiting: () => [],
-    runs: () => [],
+    runs: () => ({ runs: [], ended: {} }),
     assistants: () => [],
     schedules: () => [],
     ask: async () => ({ text: '', remember: [] }),

@@ -70,7 +70,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     openSettings: () => void vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${context.extension.id}`),
     openInClaudeCode: (session) => vscode.env.openExternal(vscode.Uri.parse(`${vscode.env.uriScheme}://anthropic.claude-code/open?session=${encodeURIComponent(session)}`)),
     listening: (now) => void vscode.commands.executeCommand('setContext', 'antiphon.active', now),
-    usedAt: () => used,
+    // While the user works in it, and not only when that begins or ends.
+    usedAt: () => (vscode.window.state.focused && vscode.window.state.active ? Date.now() : used),
   });
   open = window;
 

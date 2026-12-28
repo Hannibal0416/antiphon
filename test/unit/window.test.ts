@@ -102,6 +102,20 @@ test('window: a workflow runs in the background, and the page, the status and th
   await hub.ask('runs.end', { id: run.id, how: 'aborted' });
   await until(() => !shown.runs, 'the status is gone');
   assert.equal((await runs())[0].state, 'aborted');
+  // The window with the door for phones tells them how it ended.
+  const live = path.join(process.env.HOME!, '.antiphon/live');
+  const said = () =>
+    JSON.parse(
+      fs.readFileSync(
+        path.join(
+          live,
+          fs.readdirSync(live).find((f) => f.endsWith('.json'))!,
+        ),
+        'utf8',
+      ),
+    ) as { ended?: object };
+  await until(() => said().ended, 'the others can see it');
+  await until(() => JSON.stringify(said().ended) === JSON.stringify({ [run.id]: 'aborted' }), 'how it ended');
   window.commands.runs();
   assert.deepEqual([hubs[0].tab, hubs[0].page], ['runs', window.hub]);
 });

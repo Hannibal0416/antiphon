@@ -1,7 +1,8 @@
 import type { PanelCommand } from '@antiphon/shared/panel/messages';
-import type { ChatRef, PhoneChat, PhoneProject, PhoneRun, ToPhone } from '@antiphon/shared/phone/messages';
+import type { AlertChat, ChatRef, PhoneChat, PhoneProject, PhoneRun, ToPhone } from '@antiphon/shared/phone/messages';
 import { mark } from '@antiphon/ui/desk/side';
 import { button, make } from '@antiphon/ui/elements';
+import { AlertsPart, startWorker, stopAlerts } from './alerts';
 import { ChatPage } from './chat';
 import { Drafts } from './drafts';
 import { keyOf, type Mac, type MacEvents } from './mac';
@@ -28,10 +29,15 @@ interface Shown {
 /** So long a chat that moves to another window is waited for. */
 const MOVES_MS = 30_000;
 const LOOKS_MS = 1000;
+const WANTED_MS = 8000;
 const LOADS_MS = 10_000;
 const LOADS_MOST_MS = 60_000;
+/** The Mac takes it that the user still looks at it for a little longer than this. */
+const SEES_MS = 15_000;
 const LOST = 'This chat was closed on your Mac. Looking for it in another window…';
 const AWAY = 'Your Mac isn’t there now. Is it awake, with VS Code or Antiphon open? Trying again…';
+/** An iPad shows the list and a chat. The styles have the same number. */
+const BOTH = '(min-width: 760px)';
 /** Only what takes longer than this is worth a word. */
 const SOON_MS = 1500;
 
@@ -40,12 +46,15 @@ const RUN: Record<string, string> = { queued: 'Waits in line', working: 'Works',
 const CAN_RESUME = new Set(['suspended', 'failed', 'aborted']);
 
 /** The list of chats and one of them: next to each other on an iPad, one after the other on an iPhone. */
-export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Mac, 'do'>): void {
+/** `first`: of the alert that the user tapped to come here. */
+export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Mac, 'do'>, first?: AlertChat): void {
   let macName = '';
   let isThere = false;
   let mayAllow = false;
   let projects: PhoneProject[] | undefined;
   let shown: Shown | undefined;
+  /** Of an alert. It can take a moment until the list has it. */
+  let wanted = first && { chat: first, since: Date.now() };
   /** What is on its way to the Mac, by chat, and what takes long there. */
   const under = new Map<string, number>();
   const slow = new Set<{ chat: Shown }>();
@@ -90,6 +99,7 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
   const wentBack = () => {
     visit++;
     document.body.classList.toggle('inChat', history.state?.chat === true && !!shown);
+    sees();
   };
   window.addEventListener('popstate', wentBack);
 
@@ -103,10 +113,28 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
         loadAgain();
         // Nobody could look for it meanwhile.
         if (shown?.lostAt) shown.lostAt = Date.now();
+        sees();
       }
       say();
     },
   });
+
+  const alerts = new AlertsPart(mac);
+  newProject.before(alerts.element);
+  const endWorker = startWorker((chat) => {
+    if (chat) wanted = { chat, since: Date.now() };
+    goToWanted();
+  });
+
+  /** So that no alert comes about what the user has in front. */
+  function sees(): void {
+    if (!isThere) return;
+    const isList = matchMedia(BOTH).matches || !document.body.classList.contains('inChat');
+    const what = document.hidden ? null : isList ? 'list' : (shown?.ref ?? null);
+    void mac.do({ type: 'sees', what }).catch(() => {});
+  }
+  const seeing = setInterval(() => !document.hidden && sees(), SEES_MS);
+  document.addEventListener('visibilitychange', sees);
 
   function heard(message: ToPhone): void {
     switch (message.type) {
@@ -114,17 +142,25 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
         macName = message.mac;
         mayAllow = message.mayAllow;
         shown?.page.show({ type: 'onPhone', mayAllow });
+        alerts.heard(message.alerts);
         return say();
       case 'may':
         mayAllow = message.mayAllow;
+        alerts.heard(message.alerts);
         return shown?.page.show({ type: 'onPhone', mayAllow });
       case 'list':
         projects = message.projects;
         drawList();
+        goToWanted();
         return findAgain();
       case 'removed':
         window.removeEventListener('popstate', wentBack);
         document.removeEventListener('visibilitychange', keepDraft);
+        document.removeEventListener('visibilitychange', sees);
+        clearInterval(seeing);
+        endWorker();
+        alerts.end();
+        void stopAlerts().catch(() => {});
         clearInterval(looking);
         drafts.end();
         return removed();
@@ -151,6 +187,18 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
     }
   }
 
+  /** The user tapped an alert. The chat can be in another window of the Mac by now. */
+  function goToWanted(): void {
+    if (!wanted || !projects) return;
+    const { chat, since } = wanted;
+    const all = projects.flatMap((p) => p.chats);
+    const it = all.find((c) => keyOf(c) === keyOf(chat)) ?? all.find((c) => chat.session && c.session === chat.session);
+    if (it) openChat(it);
+    else if (Date.now() - since < WANTED_MS) return;
+    else note('The chat of that alert isn’t open on your Mac any more.');
+    wanted = undefined;
+  }
+
   /** The window that had the chat was closed, and another one can go on with it. */
   function findAgain(): void {
     drawHead();
@@ -171,6 +219,7 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
   }
   const looking = setInterval(() => {
     findAgain();
+    if (isThere) goToWanted();
     if (shown && !shown.page.isReady && isThere && Date.now() - shown.loadedAt > shown.loadsMs) {
       // A slow one would never be there otherwise.
       shown.loadsMs = Math.min(2 * shown.loadsMs, LOADS_MOST_MS);
@@ -243,6 +292,7 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
     drawList();
     if (!history.state?.chat) history.pushState({ chat: true }, '');
     document.body.classList.add('inChat');
+    sees();
   }
 
   function leave(chat: Shown): void {

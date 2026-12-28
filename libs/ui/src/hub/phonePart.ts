@@ -164,7 +164,7 @@ function device(d: PhoneDevice): HTMLElement {
   const el = make('li', 'box');
   const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { dateStyle: 'medium' });
   const text = make('div', 'about');
-  text.append(make('strong', '', d.name), make('span', 'dim', `Added ${day(d.added)}${d.seen ? `, used ${day(d.seen)}` : ''}`));
+  text.append(make('strong', '', d.name), make('span', 'dim', `Added ${day(d.added)}${d.seen ? `, used ${day(d.seen)}` : ''}${d.alerts ? ', gets alerts' : ''}`));
   const out = press('Remove…', 'secondary', `phone.remove.${d.id}`, () => void remove(d));
   el.append(
     text,

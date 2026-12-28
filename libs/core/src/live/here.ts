@@ -40,7 +40,7 @@ export interface HereOptions {
   messenger(on: MessengerId): Promise<Messenger>;
   /** What this window's runs and chats ask in messengers now. */
   waiting(): LiveAsk[];
-  runs(): LiveRun[];
+  runs(): { runs: LiveRun[]; ended: Record<string, string> };
   assistants(): string[];
   schedules(): LiveSchedule[];
   schedulesWrong?(): string | undefined;
@@ -84,7 +84,7 @@ export class Here {
       folder: o.folder,
       project: projectName(o.folder),
       chats: this.desk.chats(),
-      runs: safe(() => o.runs(), []),
+      ...safe(() => o.runs(), { runs: [], ended: {} }),
       asks: safe(() => o.waiting(), []),
       assistants: safe(() => o.assistants(), []),
       schedules: safe(() => o.schedules(), []),

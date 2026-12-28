@@ -109,6 +109,8 @@ export interface AntiphonWindow {
 
 /** Many changes of a chat are told to other windows once. */
 const BEAT_SOON_MS = 300;
+/** The other windows hear for so long that a run has ended here. */
+const ENDED_MS = 10 * 60_000;
 /** So long a window waits for its agents while it closes. */
 const STOP_MS = 3000;
 /** How often it looks for chats of other windows, where the app lists them. */
@@ -748,28 +750,30 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     open: () => chat.conversation,
     usedOutside: (isUsed) => chat.teams.suggest(isUsed),
   });
-  const liveRuns = (): LiveRun[] =>
-    openFolder
-      ? runs
-          .list(openFolder, isHere)
-          .filter((r) => r.live === 'here' || (r.thisProject && !r.live && ['suspended', 'failed', 'aborted'].includes(r.state)))
-          .slice(0, 30)
-          .map((r) => ({
-            id: r.id,
-            workflow: r.workflow,
-            title: r.title,
-            state: r.state,
-            agent: r.agent,
-            ...(r.model && { model: r.model }),
-            ...(r.live === 'here' && {
-              steps: r.steps.map((s) => s.title),
-              at: r.at,
-              started: r.started,
-              updated: r.updated,
-              working: [...new Set(r.agents.filter((a) => a.status === 'running').map((a) => a.name))].slice(0, 3),
-            }),
-          }))
-      : [];
+  const liveRuns = (): { runs: LiveRun[]; ended: Record<string, string> } => {
+    const all = openFolder ? runs.list(openFolder, isHere) : [];
+    const listed = all.filter((r) => r.live === 'here' || (r.thisProject && !r.live && ['suspended', 'failed', 'aborted'].includes(r.state)));
+    // Many old ones must not push out one that works.
+    const sorted = [...listed.filter((r) => r.live), ...listed.filter((r) => !r.live)];
+    return {
+      runs: sorted.slice(0, 30).map((r) => ({
+        id: r.id,
+        workflow: r.workflow,
+        title: r.title,
+        state: r.state,
+        agent: r.agent,
+        ...(r.model && { model: r.model }),
+        ...(r.live === 'here' && {
+          steps: r.steps.map((s) => s.title),
+          at: r.at,
+          started: r.started,
+          updated: r.updated,
+          working: [...new Set(r.agents.filter((a) => a.status === 'running').map((a) => a.name))].slice(0, 3),
+        }),
+      })),
+      ended: Object.fromEntries(all.filter((r) => !r.live && Date.now() - r.updated < ENDED_MS).map((r) => [r.id, r.state])),
+    };
+  };
   let assistantNames: { at: number; names: string[] } = { at: 0, names: [] };
   /** For /resume in the remote chat: "sonnet" is a model of its agent, "codex" or "codex gpt-5" another agent. */
   const remoteResume = async (id: string, withWhat?: string): Promise<string> => {

@@ -57,6 +57,9 @@ const NOT_UPDATED = '--not-updated';
 
 /** How often it looks which projects other apps have open. */
 const LOOK_AROUND_MS = 3000;
+/** While the user works in the app, its engine hears that so often. Without a key or a movement for so many seconds, they don't. */
+const USED_MS = 10_000;
+const IDLE_S = 60;
 
 const data = (name: string) => path.join(app.getPath('userData'), name);
 const send = (event: DeskEvent) => window?.webContents.send('desk', event);
@@ -374,6 +377,7 @@ function main(): void {
       );
     lookAround();
     setInterval(lookAround, LOOK_AROUND_MS);
+    setInterval(() => window?.isFocused() && powerMonitor.getSystemIdleTime() < IDLE_S && desk?.used(), USED_MS).unref();
   });
 }
 

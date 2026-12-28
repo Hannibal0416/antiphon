@@ -377,6 +377,11 @@ export class Desk {
 
   // ------------------------------------------------------- what is in front
 
+  /** The user works in the app just now. */
+  used(): void {
+    this.projects.find((p) => p.id === this.front?.project)?.engine?.send({ type: 'used' });
+  }
+
   private goTo(project: Project, page = project.page): void {
     if (project.shown.state === 'ended') this.start(project);
     const before = this.projects.find((p) => p.id === this.front?.project);

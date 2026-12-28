@@ -1,6 +1,7 @@
 import { createHash, createPublicKey, randomInt, randomUUID, timingSafeEqual, type KeyObject } from 'node:crypto';
 import * as path from 'node:path';
 import type { PhoneDevice } from '@antiphon/shared/phone/api';
+import type { PushAddress } from '@antiphon/shared/phone/messages';
 import { readJson, withLock, writeJson } from '../live/files';
 
 /** So long the code that adds a phone counts. */
@@ -25,6 +26,7 @@ export interface PublicKey {
 interface Kept extends PhoneDevice {
   /** The other half never leaves the device, so nothing here helps anybody to get in. */
   key: PublicKey;
+  push?: PushAddress;
 }
 
 interface Code {
@@ -70,12 +72,26 @@ export class Devices {
   }
 
   list(): PhoneDevice[] {
-    return this.read().map(({ key: _, ...device }) => device);
+    return this.read().map(({ key: _, push, ...device }) => ({ ...device, ...(push && { alerts: true }) }));
   }
 
   /** What the signatures of this one are checked with. */
   keyOf(id: string): KeyObject | undefined {
     return keyFrom(this.read().find((d) => d.id === id)?.key);
+  }
+
+  /** Where its alerts go, if it wants them. */
+  alertsTo(id: string): PushAddress | undefined {
+    return this.read().find((d) => d.id === id)?.push;
+  }
+
+  /** `only`: not if it has given another address since. */
+  alert(id: string, to: PushAddress | undefined, only?: string): void {
+    this.change(id, (d) => {
+      if (only !== undefined && d.push?.endpoint !== only) return;
+      if (to) d.push = to;
+      else delete d.push;
+    });
   }
 
   used(id: string): void {

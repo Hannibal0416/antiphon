@@ -1,3 +1,4 @@
+import type { AlertChat } from '@antiphon/shared/phone/messages';
 import { button, make } from '@antiphon/ui/elements';
 import { openApp } from './app';
 import { forgetMe, keepMe, readMe, type Me } from './key';
@@ -11,13 +12,24 @@ const show = (...all: HTMLElement[]) => root.replaceChildren(...all);
 const code = /^#([A-Z0-9]{1,20})$/i.exec(location.hash)?.[1].toUpperCase() ?? '';
 if (code) (document.getElementById('manifest') as HTMLLinkElement).href = `/app.webmanifest?code=${code}`;
 
+/** The user tapped an alert, and the page wasn't there. */
+const wanted = chatOf(/^#chat=(.+)$/.exec(location.hash)?.[1]);
+
 void begin();
+
+function chatOf(text: string | undefined): AlertChat | undefined {
+  try {
+    const { window, chat, session } = JSON.parse(decodeURIComponent(text ?? '')) as Partial<AlertChat>;
+    if (typeof window === 'string' && typeof chat === 'string') return { window, chat, ...(typeof session === 'string' && { session }) };
+  } catch {}
+  return undefined;
+}
 
 async function begin(): Promise<void> {
   const me = await readMe().catch(() => undefined);
   if (me) {
     // The code is used up.
-    if (code) history.replaceState(null, '', '/');
+    if (code || wanted) history.replaceState(null, '', '/');
     return connect(me);
   }
   if (code && onHomeScreen()) return add(code);
@@ -77,5 +89,5 @@ function connect(me: Me): void {
     document.body.replaceChildren(root);
     askCode('This phone is not on the list of your Mac any more.');
   };
-  openApp(removed, (on) => new Mac(me, on));
+  openApp(removed, (on) => new Mac(me, on), wanted);
 }

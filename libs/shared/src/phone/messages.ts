@@ -53,11 +53,39 @@ export interface PhoneEdit {
   isCut?: true;
 }
 
+/** Where the service of a phone's browser takes alerts for it, and what they are encrypted with. */
+export interface PushAddress {
+  endpoint: string;
+  key: string;
+  secret: string;
+}
+
+/** A chat, wherever it is open by now. */
+export type AlertChat = ChatRef & Pick<PhoneChat, 'session'>;
+
+/** What the phone shows while the page is closed, too. */
+export interface PhoneAlert {
+  title: string;
+  body: string;
+  /** A tap opens it. */
+  chat?: AlertChat;
+  /** A newer one about the same takes its place. */
+  tag: string;
+}
+
+export interface PhoneAlerts {
+  /** What a browser is told, so that it takes them only from this Mac. */
+  key: string;
+  /** Where they go for this phone, as the Mac has it. */
+  to?: string;
+}
+
 /** From the Mac to the phone, each with its number. */
 export type ToPhone =
   /** All of it begins here: what the page has from before counts no more. */
-  | { type: 'hello'; /** Its name, for going on with it. */ line: string; version: number; mac: string; device: string; mayAllow: boolean }
-  | { type: 'may'; mayAllow: boolean }
+  | { type: 'hello'; /** Its name, for going on with it. */ line: string; version: number; mac: string; device: string; mayAllow: boolean; alerts: PhoneAlerts }
+  /** What the user changed on the Mac. */
+  | { type: 'may'; mayAllow: boolean; alerts: PhoneAlerts }
   | { type: 'list'; projects: PhoneProject[] }
   /** The chat is open, and its events follow, first all of before. */
   | { type: 'open'; chat: ChatRef; agent: string; session?: string }
@@ -79,4 +107,8 @@ export type FromPhone =
   /** The folder is made if it isn't there. Gives back a `ChatRef` once it is open, which can take a minute. */
   | { type: 'newProject'; name: string }
   /** Gives back what was done, for the user. */
-  | { type: 'resume'; window: string; run: string };
+  | { type: 'resume'; window: string; run: string }
+  /** Where it takes alerts from now on. Null for nowhere. */
+  | { type: 'alerts'; to: PushAddress | null; /** The user has just turned them on, so the first one comes at once. */ isNew?: boolean }
+  /** What the user has in front now, so that no alert is about that: the list, or one chat. Null for nothing of it. */
+  | { type: 'sees'; what: 'list' | ChatRef | null };

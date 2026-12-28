@@ -27,7 +27,11 @@ test('phone app: the list has the projects with their chats and runs, and starts
   a.$('[aria-label="New chat in shop"]').click();
   await wait();
   assert.ok(a.$('iframe') && a.document.body.classList.contains('inChat'));
+  // What the user writes in a page that doesn’t listen yet would go nowhere.
+  const { style } = a.$('iframe') as HTMLElement;
+  assert.equal(style.visibility, 'hidden');
   await a.says({ type: 'ready' });
+  assert.equal(style.visibility, '');
   assert.deepEqual(a.did.at(-1), { type: 'open', chat: { window: 'w1', chat: 'c9' } });
   a.connected(false);
   assert.match(a.text('.state') + a.text('.news'), /isn’t there now.*isn’t there now/);
