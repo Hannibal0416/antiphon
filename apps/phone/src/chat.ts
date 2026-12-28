@@ -18,6 +18,8 @@ export class ChatPage {
   isReady = false;
 
   constructor(private readonly on: ChatPageHost) {
+    // Over a slow line it shows before it listens. What the user writes and sends then would go nowhere.
+    this.element.style.visibility = 'hidden';
     this.load();
     this.element.title = 'Chat';
     window.addEventListener('message', this.heard);
@@ -48,6 +50,7 @@ export class ChatPage {
     if ('type' in data) {
       if (data.type === 'ready') {
         this.isReady = true;
+        this.element.style.visibility = '';
         this.on.ready();
       } else if (!NOT_HERE.has(data.type)) this.on.command(data);
     } else if ('openLink' in data && typeof data.openLink === 'string' && /^(?:https?|mailto):/.test(data.openLink)) window.open(data.openLink, '_blank', 'noopener');

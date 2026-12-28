@@ -143,7 +143,10 @@ test('the phone app: adding it, the list, a chat, permissions, a tunnel, a new c
     // Back to the list, with a draft that stays, and another chat.
     await phone.run(`chat('#input').value = 'Not yet sent'; $('.back').click()`);
     await phone.until('the list', `!document.body.classList.contains('inChat')`);
+    // Over a slow line, its page is there before it can take a message.
+    phone.line.slow('/panel.js', 2500);
     await phone.run(`$('[aria-label="New chat in shop"]').click()`);
+    await phone.until('it says that it loads', `document.body.classList.contains('inChat') && !inside && $('.news').textContent.includes('Loading')`);
     await phone.until('a new chat', `document.body.classList.contains('inChat') && inside && !chat('.msg') && chat('#input')?.value === ''`);
     await phone.write(steps({ say: 'A second one' }));
     await phone.until('its answer', `chat('#log')?.textContent.includes('A second one')`);
