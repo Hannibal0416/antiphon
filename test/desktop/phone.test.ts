@@ -81,7 +81,19 @@ test('the phone app: adding it, the list, a chat, permissions, a tunnel, a new c
     await phone.until('it may now', `[...inside.querySelectorAll('#ask button')].some((b) => b.textContent === 'Allow')`);
     await picture('command');
     await phone.run(`[...inside.querySelectorAll('#ask button')].find((b) => b.textContent === 'Allow').click()`);
-    await phone.until('the agent went on', `chat('#log').textContent.includes('After the command') && chat('#ask').hidden`);
+    await phone.until('the agent went on', `chat('#ask').hidden && [...inside.querySelectorAll('.msg.assistant')].some((m) => m.textContent.includes('After the command'))`);
+
+    // Of a long one, Allow comes after its last line.
+    const long = Array.from({ length: 40 }, (_, i) => `echo ${i}`).join('\n');
+    await phone.write(steps({ tool: { ...command, toolCallId: 't9', rawInput: { command: long } } }));
+    await phone.until('the long one', `chat('#ask .askDetail')?.textContent.includes('echo 39')`);
+    const places = await phone.run(
+      `const [ask, text, b] = ['#ask', '#ask .askDetail', '#ask .actions'].map((q) => chat(q)); const seen = b.getBoundingClientRect().top < ask.getBoundingClientRect().bottom; return [text.scrollHeight <= text.clientHeight + 1, seen]`,
+    );
+    assert.deepEqual(places, [true, false]);
+    await picture('long');
+    await phone.run(`[...inside.querySelectorAll('#ask button')].find((b) => b.textContent === 'Deny').click()`);
+    await phone.until('it is answered', `chat('#ask').hidden`);
 
     // An edit is shown, but allowed on the Mac.
     const file = path.join(shop, 'cart.ts');
@@ -99,15 +111,20 @@ test('the phone app: adding it, the list, a chat, permissions, a tunnel, a new c
     assert.match(await phone.run(`return chat('#ask').innerText`), /cart\.ts[\s\S]*Allow this on your Mac/);
     await picture('edit');
     await phone.run(`[...inside.querySelectorAll('#ask button')].find((b) => b.textContent === 'Deny').click()`);
-    await phone.until('it is answered', `chat('#ask').hidden && chat('#log').textContent.includes('After the edit')`);
+    await phone.until('it is answered', `chat('#ask').hidden && [...inside.querySelectorAll('.msg.assistant')].some((m) => m.textContent.includes('After the edit'))`);
 
     // In a tunnel. What was written there arrives, once.
     phone.line.cut(true);
     await phone.until('it says so', `document.body.innerText.includes('Your Mac isn’t there now')`);
     await phone.write(steps({ say: 'Out of the tunnel' }));
     phone.line.cut(false);
-    await phone.until('it arrived', `chat('#log').textContent.includes('Out of the tunnel')`);
-    assert.equal(await phone.run(`return [...inside.querySelectorAll('.msg.assistant')].filter((m) => m.textContent.includes('Out of the tunnel')).length`), 1);
+    const said = (who: string) => phone.run<number>(`return [...inside.querySelectorAll('.msg.${who}')].filter((m) => m.textContent.includes('Out of the tunnel')).length`);
+    await phone.until(
+      'the answer',
+      `[...inside.querySelectorAll('.msg.assistant:not(.streaming)')].some((m) => m.textContent.includes('Out of the tunnel')) && inside.body.dataset.state !== 'thinking'`,
+    );
+    await new Promise((r) => setTimeout(r, 500));
+    assert.deepEqual([await said('user'), await said('assistant')], [1, 1]);
     await phone.until('the line is gone', `$('.news').hidden`);
 
     // Back to the list, with a draft that stays, and another chat.

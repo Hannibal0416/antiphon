@@ -13,7 +13,9 @@ html[data-without~="mac"] { overscroll-behavior: none; }
 [data-without~="mac"] #top button:disabled, [data-without~="mac"] #mode:disabled { opacity: 1; color: inherit; cursor: default; }
 [data-without~="mac"] #top button:disabled .arrow { display: none; }
 [data-style="choirs"][data-without~="mac"] .tab .msg.assistant { margin-right: 10px; padding-right: 16px; }
-[data-style="choirs"][data-without~="mac"] body.tab #ask { max-height: 60vh; overflow: auto; }
+/* It scrolls as a whole, so whoever comes to Allow has seen all of the command. */
+[data-style="choirs"][data-without~="mac"] body.tab #ask { flex-shrink: 1; min-height: 96px; max-height: 60vh; overflow: auto; }
+[data-without~="mac"] #ask .askDetail { max-height: none; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; }
 [data-without~="mac"] #ask .output { margin-left: 0; }
 /* Big enough for a finger */
 [data-without~="mac"] #form .bar { gap: 2px; }
@@ -27,3 +29,13 @@ html[data-without~="mac"] { overscroll-behavior: none; }
 [data-without~="mac"] .openFile { display: none; }
 [data-without~="mac"] :is(.copy, .toolCall summary) { min-height: 32px; }
 [data-without~="mac"] #toEnd { width: 40px; height: 40px; }
+/* With the keyboard on a small iPhone, or one that lies on its side: the box and the button come first. */
+@media (max-height: 480px) {
+  [data-without~="mac"] :is(#top, #mode, #status) { display: none; }
+  [data-style="choirs"][data-without~="mac"] body.tab #form { padding-block: 6px; }
+  [data-without~="mac"] #form .bar { flex-wrap: nowrap; padding-top: 4px; }
+  [data-without~="mac"] #form .bar::before { display: none; }
+  [data-without~="mac"] #form .bar > #send { order: 5; }
+  [data-without~="mac"] #model { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  [data-style="choirs"][data-without~="mac"] body.tab #ask { margin-block: 4px 6px; padding-block: 10px; }
+}

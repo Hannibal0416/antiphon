@@ -158,7 +158,7 @@ const MENUS: Record<MenuName, () => boolean | void> = {
       if (flows.length && list.length) heading(title);
       for (const c of list) row({ label: `/${c.name}${c.hint ? ` ${c.hint}` : ''}`, description: c.description }, () => pickCommand(c));
     }
-    if (!has('mac') && !flows.length) heading('No workflow of yours has this name');
+    if (!has('mac') && !flows.length) heading(teams.size ? 'No workflow of yours has this name' : 'You have no workflows yet. Make them on your Mac');
     return matches.length > 0;
   },
 };

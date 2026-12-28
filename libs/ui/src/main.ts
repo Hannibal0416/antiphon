@@ -105,6 +105,8 @@ function show(ev: PanelEvent): void {
       return note(`⚠ ${ev.text}`, 'error');
     case 'clear':
       clearTranscript();
+      // The numbers of the questions can begin again.
+      renderOnPhone({ edit: undefined });
       return forgetTools();
 
     // One-time requests

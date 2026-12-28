@@ -23,7 +23,7 @@ const wait = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 async function app(t: TestContext) {
   const dom = new JSDOM('<!doctype html><html data-app="Antiphon"><body><main id="app"></main></body></html>', { url: 'https://my-mac.ts.net:47610/' });
   const { window } = dom;
-  const wanted = { window, document: window.document, history: window.history, location: window.location };
+  const wanted = { window, document: window.document, history: window.history, location: window.location, localStorage: window.localStorage };
   const was = Object.keys(wanted).map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
   for (const [name, value] of Object.entries(wanted)) Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
   window.HTMLElement.prototype.scrollIntoView = () => {};
@@ -142,7 +142,7 @@ test('phone app: a chat that moves to another window is found again, and one tha
   a.heard({ type: 'open', chat: CHAT, agent: 'claude', session: 's1' });
   a.heard({ type: 'list', projects: [{ ...SHOP, chats: [] }] });
   a.heard({ type: 'closed', chat: CHAT, why: 'It was closed on your Mac.', soon: true });
-  assert.match(a.text('.news'), /moving to another window/);
+  assert.match(a.text('.news'), /Looking for it in another window/);
   const there = { ...CHAT, window: 'w2', chat: 'c7' };
   a.heard({ type: 'list', projects: [{ ...SHOP, window: 'w2', chats: [there] }] });
   await wait();
@@ -165,4 +165,73 @@ test('phone app: a chat that moves to another window is found again, and one tha
   assert.equal(a.text('.title'), 'Other');
   a.heard({ type: 'removed' });
   assert.equal(a.removed(), 1);
+});
+
+test('phone app: a message that doesn’t arrive after the user went to another chat is in the box of its chat', async (t) => {
+  const a = await app(t);
+  a.$('.row').click();
+  await a.says({ type: 'ready' });
+  let fail!: (err: Error) => void;
+  a.answers.do = () => new Promise((_, reject) => (fail = reject));
+  await a.says({ type: 'send', text: 'KEEP THIS' });
+  a.button('Other').click();
+  await wait();
+  // Or the Mac would refuse it, because the chat isn't open there any more.
+  assert.ok(!a.did.some((d) => d.type === 'leave'));
+  fail(new Error('Your Mac doesn’t answer.'));
+  await wait();
+  assert.deepEqual(a.did.at(-1), { type: 'leave', chat: { window: 'w1', chat: 'c1' } });
+  assert.match(a.text('.said'), /“Fix the cart” didn’t get your message, so it is in its box again/);
+  a.shown.length = 0;
+  a.button('Fix the cart').click();
+  await a.says({ type: 'ready' });
+  assert.ok(a.shown.some((e) => e.type === 'setInput' && e.text === 'KEEP THIS'));
+});
+
+test('phone app: a page that could not come through a tunnel is loaded again', async (t) => {
+  const a = await app(t);
+  a.connected(false);
+  a.$('.row').click();
+  const loads: string[] = [];
+  Object.defineProperty(a.$('iframe'), 'src', {
+    set(url: string) {
+      loads.push(url);
+    },
+  });
+  a.connected(true);
+  a.button('Fix the cart').click();
+  assert.deepEqual(loads, ['/chat.html', '/chat.html']);
+  await a.says({ type: 'ready' });
+  a.connected(false);
+  a.connected(true);
+  assert.equal(loads.length, 2, 'one that is there stays');
+  // A chat that was closed still says so after a tunnel, and a tap in the list opens it again.
+  a.heard({ type: 'closed', chat: CHAT, why: 'Gone.' });
+  a.connected(false);
+  a.connected(true);
+  assert.match(a.text('.news'), /Gone\./);
+  const { length } = a.did;
+  a.button('Fix the cart').click();
+  assert.deepEqual(a.did.slice(length), [{ type: 'open', chat: { window: 'w1', chat: 'c1' } }]);
+});
+
+test('phone app: a chat that is still closed is asked for once a second and not for ever, and + makes one chat', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1_000_000 });
+  const a = await app(t);
+  a.$('.row').click();
+  await a.says({ type: 'ready' });
+  const { length } = a.did;
+  a.answers.open = () => a.heard({ type: 'closed', chat: CHAT, why: 'It was closed on your Mac.', soon: true });
+  a.heard({ type: 'closed', chat: CHAT, why: 'It was closed on your Mac.', soon: true });
+  for (let s = 0; s < 40; s++) {
+    t.mock.timers.tick(1000);
+    a.heard({ type: 'list', projects: [SHOP] });
+  }
+  const tries = a.did.length - length;
+  assert.ok(tries > 20 && tries < 35, String(tries));
+  assert.match(a.text('.news'), /It was closed on your Mac/);
+  a.answers.newChat = () => new Promise(() => {});
+  a.$('[aria-label="New chat in shop"]').click();
+  a.heard({ type: 'list', projects: [SHOP] });
+  assert.equal(a.$('[aria-label="New chat in shop"]').disabled, true);
 });

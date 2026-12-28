@@ -14,12 +14,18 @@ const NOT_HERE = new Set<PanelCommand['type']>(['focus', 'copy']);
 /** The page of a chat, the same one as on the Mac, in a frame of its own. */
 export class ChatPage {
   readonly element = document.createElement('iframe');
-  private isReady = false;
+  /** It listens. */
+  isReady = false;
 
   constructor(private readonly on: ChatPageHost) {
-    this.element.src = '/chat.html';
+    this.load();
     this.element.title = 'Chat';
     window.addEventListener('message', this.heard);
+  }
+
+  /** Again, if it could not come. */
+  load(): void {
+    this.element.src = '/chat.html';
   }
 
   show(event: PanelEvent): void {

@@ -27,6 +27,7 @@ const WISH_MS = 90_000;
 const MOST_CHATS = 20;
 /** Of an edit. Nobody reads more on a phone. */
 const MOST_ROWS = 600;
+const LONGEST_ROW = 1000;
 
 const ALIVE_MS = 15_000;
 
@@ -281,9 +282,12 @@ export class PhoneLine {
 function editOf({ id, tool, input, cwd }: AskedEdit): PhoneEdit | undefined {
   const it = propose(tool, input, cwd);
   if (!it) return undefined;
-  const rows = diffRows(it.original ?? '', it.proposed);
+  const all = diffRows(it.original ?? '', it.proposed);
+  // A whole program can be on one line.
+  const rows = all.slice(0, MOST_ROWS).map((r) => (r.text.length > LONGEST_ROW ? { ...r, text: `${r.text.slice(0, LONGEST_ROW)}…` } : r));
+  const isCut = all.length > MOST_ROWS || all.some((r) => r.text.length > LONGEST_ROW);
   const below = path.relative(cwd, it.file);
-  return { id, file: below.startsWith('..') ? tilde(it.file) : below, rows: rows.slice(0, MOST_ROWS), ...(rows.length > MOST_ROWS && { isCut: true }) };
+  return { id, file: below.startsWith('..') ? tilde(it.file) : below, rows, ...(isCut && { isCut }) };
 }
 
 const refOf = (chat: ChatRef | undefined): ChatRef => ({ window: String(chat?.window), chat: String(chat?.chat) });

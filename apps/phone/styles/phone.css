@@ -65,4 +65,6 @@ main.chat { display: none; grid-template-rows: auto auto minmax(0, 1fr); backgro
   .app > .side, .inChat > .side { grid-area: 1 / 1; visibility: visible; }
   .chat .top .back { display: none; }
   .chat .top { padding-left: 18px; }
+  /* The list is at the edge there. */
+  .place { padding-left: 0; }
 }
