@@ -15,7 +15,7 @@ npm run typecheck      # tsc for the tests, then for each lib and the extension 
 npm run lint           # oxlint, which looks for likely bugs such as a forgotten await
 npm run format         # Prettier, for the code only
 npm test               # builds, then runs unit tests (about a minute) in test/unit
-npm run test:report    # typecheck and npm test, then docs/test-report.html: what each feature's tests check, in plain words
+npm run test:report    # typecheck, npm test and npm run test:desktop, then docs/test-report.html: what each feature's tests check, in plain words
 npm run test:vscode    # test/vscode inside a real VS Code window that opens and closes itself
 npm run desktop        # builds the desktop app into dist/desktop/ and opens it
 npm run test:desktop   # opens the real desktop app and uses it with a pretend agent (PICTURES=<folder> keeps pictures)

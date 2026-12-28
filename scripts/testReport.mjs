@@ -1,7 +1,7 @@
-// Runs the static check and the unit tests, and writes docs/test-report.html: a page that says in plain words what
-// was checked for each feature and whether it worked. The details are folded away at the bottom of each feature.
-//   node scripts/testReport.mjs            runs everything first
-//   node scripts/testReport.mjs out.tap    uses the output of an earlier "npm test" instead
+// Runs the static check, the unit tests and the real desktop app, and writes docs/test-report.html: a page that says in
+// plain words what was checked for each feature and whether it worked. The details are folded away at the bottom of each.
+//   node scripts/testReport.mjs                      runs everything first
+//   node scripts/testReport.mjs out.tap desk.tap     uses the output of an earlier "npm test" and "npm run test:desktop"
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -10,6 +10,77 @@ const root = path.resolve(import.meta.dirname, '..');
 
 /** Each feature, how a five-year-old would hear about it, and which tests belong to it, by the start of their names. */
 const FEATURES = [
+  {
+    title: 'The real desktop app, used like you use it',
+    plain:
+      'A robot opened the real app in a real window, and a real browser as big as an iPhone next to it. It opened projects, wrote to a pretend agent, pressed Allow, looked at every layout, made things crash, closed the app and opened it again. On the pretend phone it scanned the code, wrote, and went through a tunnel.',
+    match: [/^app: /],
+  },
+  {
+    title: 'The desktop app',
+    plain:
+      'One window for all your projects and chats, without VS Code. We checked that it asks before it trusts a folder, brings your chats back after a restart, keeps your keys secret, and that one project that crashes doesn’t hurt the others.',
+    match: [
+      /^desktop: (?!only one project listens|a picture of the window|a new version)/,
+      /^engine: (?!the user talks|the microphone|only the microphone)/,
+      /^(?:settings: those of the extension|secrets:|questions:|watching: patterns|terminal:|pages: only what ships|files of the project:)/,
+      /^the environment is that of the user/,
+      /^desk: (?:without a project|a folder is opened|the list has|a chat that works or waits|the menu bar|questions of an engine|a question says|it takes from a page|a secret|a list can|changes stand|all settings|an engine that|what the user types never|whatever is pressed|a button that is gone|what is drawn again|chats and projects of VS Code)/,
+    ],
+  },
+  {
+    title: 'Four ways to lay out the app',
+    plain: 'Side bar, Tabs, Wall and Reading. We checked that every layout has all your chats, that switching loses nothing you typed, and that a chat that waits for you never hides.',
+    match: [/^desk: (?:every layout|the layout is|tabs go|on the wall|the open list|a page that is there|the wall stays)/, /^wall:/],
+  },
+  {
+    title: 'Three looks: Two choirs, Choir walk and Ink walk',
+    plain:
+      'Your chats are singers, or houses at a road, and somebody walks to the one you open. We checked that all eight color pairs can be read, that the singers show what each chat does, and that nothing moves if you don’t want it.',
+    match: [
+      /^(?:colors|style|choir|titles|chat): /,
+      /^Home(?: \(| in 3D|: the open chats|: in VS Code)/,
+      /^desk: (?:the chats sing|the user walks|a page is told its style|with more chats|a style is chosen|in this style|in “?"?Ink walk)/,
+    ],
+  },
+  {
+    title: 'The same chat in VS Code and in the app',
+    plain:
+      'Both windows show one chat, live. We closed windows at many bad moments, let programs die and let one stand still for minutes, and checked that no message is lost or sent twice, and that only one agent ever works in a chat.',
+    match: [/^(?:together|holds|one agent|keeper): /, /^two apps with one project/, /^VS Code and the app both read/, /^the rules catch it if a window/],
+  },
+  {
+    title: 'Voice and screen sharing in the app',
+    plain: 'With a pretend microphone we checked that only one chat listens, that the window always says when the microphone is on, and that the app never sends a picture of another project.',
+    match: [
+      /^engine: (?:the user talks|the microphone|only the microphone)/,
+      /^desktop: (?:only one project listens|a picture of the window)/,
+      /^desk: what is heard and seen/,
+      /^an app with all projects in one window sends a picture/,
+    ],
+  },
+  {
+    title: 'The app updates itself',
+    plain: 'With a pretend GitHub we checked that the app finds the newest version, tells you once, and only starts again when you say so. A real update needs your Apple certificate first.',
+    match: [/^updates:/, /^desktop: a new version/, /^desk: a new version/, /^the icon of the app/],
+  },
+  {
+    title: 'The door for your phone',
+    plain:
+      'It is shut until you open it. We tried to get in without a key, with an old code, with a copied request, as another person and as another program, and got nothing. A phone you remove is out at once.',
+    match: [/^phone: /],
+  },
+  {
+    title: 'The app on your iPhone and iPad',
+    plain: 'We checked the list and the chat, that nothing you type is lost in a tunnel, that a phone may only allow a command that it shows whole, and that everything else waits for your Mac.',
+    match: [/^phone app: /, /^the phone’s page has nothing/, /^the package has the phone/],
+  },
+  {
+    title: 'Alerts on your phone',
+    plain:
+      'Your Mac tells your phone when a chat waits for you or a job is done. We checked that each alert comes once, not while you look at the chat, also after the internet was away, and that only your phone can read it.',
+    match: [/^alerts: /, /^phone alerts: /],
+  },
   {
     title: 'Every agent can do the same',
     plain:
@@ -328,12 +399,19 @@ function run(cmd, args) {
   return { ok: r.status === 0, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
 }
 
-const given = process.argv[2];
+const [given, givenDesktop] = process.argv.slice(2);
 const typecheck = given ? { ok: true, out: '(not run again: an earlier test output was given)' } : run('npm', ['run', 'typecheck']);
 const tests = given ? { ok: true, out: fs.readFileSync(given, 'utf8') } : run('npm', ['test']);
+const desktop = given ? (givenDesktop ? fs.readFileSync(givenDesktop, 'utf8') : '') : run('npm', ['run', 'test:desktop']).out;
 
-/** Only the top level: each test file's tests are numbered in one list. */
-const results = [...tests.out.matchAll(/^(not ok|ok) \d+ - (.+?)(?: # (SKIP|TODO).*)?$/gm)].map(([, status, name, skip]) => ({ name, passed: status === 'ok', skipped: !!skip }));
+const resultsIn = (out, line) => [...out.matchAll(line)].map(([, status, name, skip]) => ({ name, passed: status === 'ok', skipped: !!skip }));
+const results = [
+  // Only the top level: each test file's tests are numbered in one list.
+  ...resultsIn(tests.out, /^(not ok|ok) \d+ - (.+?)(?: # (SKIP|TODO).*)?$/gm),
+  // The robot goes on from step to step, so each step counts, and the phone as one.
+  ...resultsIn(desktop, /^ {4}(not ok|ok) \d+ - (.+?)(?: # (SKIP|TODO).*)?$/gm).map((t) => ({ ...t, name: `app: ${t.name}` })),
+  ...resultsIn(desktop, /^(not ok|ok) \d+ - (the phone app: .+?)(?: # (SKIP|TODO).*)?$/gm).map((t) => ({ ...t, name: `app: ${t.name}` })),
+];
 
 const groups = FEATURES.map((f) => ({ ...f, tests: results.filter((r) => f.match.some((m) => m.test(r.name))) }));
 const fixes = REVIEW.map((f) => ({ ...f, tests: results.filter((r) => f.match.some((m) => m.test(r.name))) }));
@@ -367,16 +445,15 @@ const fixCards = fixes.map((g) => cardOf({ ...g, title: `${g.tests.length && g.t
 
 const notTested = [
   [
-    'Inside a real VS Code window',
-    'The window tests (npm run test:vscode) need VS Code on a Mac. This test machine is Linux and can’t download VS Code, so they did not run. Please try the features on your Mac.',
+    'On your own Mac',
+    'GitHub’s Mac opens a real VS Code window and the real app for every change, with a pretend agent. Your Mac, with your settings, your extensions and your other apps, is only yours to try.',
   ],
-  ['With real Telegram, Slack or Discord', 'The checks use pretend messengers that answer like the real ones. Nothing was sent to a real chat.'],
   ['With real coding agents', 'npm run test:live talks to real agents and uses your limits, so it was not run. Pretend agents stood in for them.'],
+  ['With a real microphone, a real screen and macOS asking you', 'Only a person at a Mac can say yes to macOS, and hear whether it sounds right.'],
+  ['On a real iPhone or iPad', 'A browser window of the same size stood in for them, and a pretend Tailscale. Safari, its keyboard, the Home Screen and a real alert need your phone.'],
+  ['With real Telegram, Slack or Discord', 'The checks use pretend messengers that answer like the real ones. Nothing was sent to a real chat.'],
+  ['A real release of the app', 'Signing it and a real update need an Apple certificate, which only you can get.'],
   ['Two Macs with one bot', 'This is not built. Use one bot for each Mac in one Telegram group instead, as the guide says.'],
-  [
-    'The wiring inside VS Code',
-    'The parts are tested one by one and together, but the code that connects them to VS Code (extension.ts) only runs inside VS Code, so only the type check covers it here.',
-  ],
 ];
 
 const html = `<!DOCTYPE html>
@@ -385,7 +462,7 @@ const html = `<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Antiphon: test report</title>
-<meta name="claude:search" content="A test report for the Antiphon VS Code extension. A big summary says whether all checks passed, and a green or red card for each new feature says in plain words what was checked. The details of each check fold out, and a list says what could not be tested.">
+<meta name="claude:search" content="A test report for Antiphon: the VS Code extension, the desktop app and the phone app. A big summary says whether all checks passed, and a green or red card for each new feature says in plain words what was checked. The details of each check fold out, and a list says what could not be tested.">
 <style>
   :root { --good: #1a7f37; --bad: #cf222e; --soft: #f6f8fa; --line: #d0d7de; --text: #1f2328; --dim: #59636e; --bg: #ffffff; }
   @media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --good: #2ea043; --bad: #da3633; --soft: #161b22; --line: #30363d; --text: #e6edf3; --dim: #9198a1; --bg: #0d1117; } }
@@ -425,13 +502,13 @@ const html = `<!DOCTYPE html>
   <div><b>${typecheck.ok ? 'OK' : 'Failed'}</b>type check</div>
 </div>
 ${cards}
-<h3>Review fixes</h3>
-<p class="lead ${fixed === fixes.length ? 'okline' : 'badline'}">${fixed === fixes.length ? `Everything both reviews found is fixed, and checks show it.` : `${fixed} of ${fixes.length} things the review found are fixed so far.`}</p>
+<h3>What the reviews of the phone chat found</h3>
+<p class="lead ${fixed === fixes.length ? 'okline' : 'badline'}">${fixed === fixes.length ? `Everything these reviews found is fixed, and checks show it.` : `${fixed} of ${fixes.length} things the review found are fixed so far.`}</p>
 ${fixCards}
 <h3>What we could not test here</h3>
 ${notTested.map(([t, w]) => `<div class="gap"><b>${esc(t)}</b>${esc(w)}</div>`).join('\n')}
 <details><summary>The type check said</summary><pre>${esc(typecheck.out.trim().slice(-3000))}</pre></details>
-<p class="foot">Made by scripts/testReport.mjs on ${esc(now)} UTC, for commit ${esc(commit)}, with npm run typecheck and npm test (unit tests).</p>
+<p class="foot">Made by scripts/testReport.mjs on ${esc(now)} UTC, for commit ${esc(commit)}, with npm run typecheck, npm test and npm run test:desktop.</p>
 </body>
 </html>
 `;
