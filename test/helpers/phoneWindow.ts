@@ -12,8 +12,11 @@ const MAX_MS = 15_000;
 async function pretendTailscale(port: number) {
   const open = new Set<http.ClientRequest>();
   let isCut = false;
-  const server = http.createServer((req, res) => {
+  const slowly = new Map<string, number>();
+  const server = http.createServer(async (req, res) => {
     if (isCut) return void res.destroy();
+    const waits = slowly.get(req.url!);
+    if (waits) await new Promise((r) => setTimeout(r, waits));
     const { origin, ...headers } = req.headers;
     const to = http.request(
       {
@@ -43,6 +46,8 @@ async function pretendTailscale(port: number) {
       isCut = is;
       if (is) for (const r of open) r.destroy();
     },
+    /** From now on, this file takes so long. */
+    slow: (file: string, ms: number) => void slowly.set(file, ms),
     close: () => (server.closeAllConnections(), server.close()),
   };
 }
@@ -109,9 +114,9 @@ app.whenReady().then(() => new BrowserWindow({ width: ${width}, height: ${height
     });
   await call('Runtime.enable');
   await call('Log.enable');
-  /** In the page. `$` finds in it, and `chat` in the page of the chat that is open. */
+  /** In the page. `$` finds in it, and `chat` in the page of the chat that is open, once the user can see and use that. */
   const run = async <T = any>(code: string): Promise<T> => {
-    const expression = `(async () => { const $ = (q) => document.querySelector(q); const inside = document.querySelector('iframe')?.contentDocument; const chat = (q) => inside?.querySelector(q);
+    const expression = `(async () => { const $ = (q) => document.querySelector(q); const frame = document.querySelector('iframe'); const inside = frame && getComputedStyle(frame).visibility === 'visible' ? frame.contentDocument : undefined; const chat = (q) => inside?.querySelector(q);
       const byText = (t) => [...document.querySelectorAll('button, summary')].find((b) => b.textContent.includes(t)); ${code} })()`;
     const { result, exceptionDetails } = await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true });
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
