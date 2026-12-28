@@ -1,4 +1,5 @@
 import type { BackgroundRun, TaskInfo, TaskNote } from '@antiphon/shared/types';
+import { has } from './app';
 import { $, button, input, make, post } from './dom';
 import { ui } from './state';
 import { hasTool, showTool } from './tools';
@@ -123,6 +124,7 @@ function map(): HTMLElement[] {
 
 /** There they can be answered, written to and stopped. */
 function openRuns(): void {
+  if (!has('mac')) return;
   dialog.close();
   post({ type: 'openHub', tab: 'runs' });
 }
@@ -212,6 +214,7 @@ const writing = (() => {
         : t.writes === 'lead'
           ? `${ui.meta.agent.name}'s main agent passes it on. That interrupts it for a moment and uses a little of your plan.`
           : 'It reads this after its current step.';
+      if (!has('mac')) return false;
       return open || (!!t.writes && !!text.value.trim());
     },
   };
@@ -223,7 +226,9 @@ function details(t: TaskInfo): HTMLElement[] {
   if (t.tokens) head.append(make('span', 'dim', `${formatTokens(t.tokens)} tokens`));
   const actions = make('div', 'actions');
   const inRun = ui.background.some((r) => r.tasks.includes(t));
-  if (inRun) actions.append(button('Open Runs', 'secondary', openRuns));
+  if (!has('mac')) {
+    // Only the Mac can stop it or write to it.
+  } else if (inRun) actions.append(button('Open Runs', 'secondary', openRuns));
   else if (running(t) && (t.kind === 'shell' || ui.meta.agent.can.stopTasks) && !(t.by && t.parent)) actions.append(button('Stop', 'secondary', () => post({ type: 'stopTask', id: t.id })));
   const { toolId } = t;
   if (toolId && hasTool(toolId)) {

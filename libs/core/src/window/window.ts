@@ -862,6 +862,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     window: windowId,
     mac: macName(),
     files: () => shipped('dist', 'phone'),
+    chatFiles: () => ({ 'panel.js': shipped('dist', 'panel.js'), 'panel.css': shipped('dist', 'styles', 'panel.css') }),
     windows: () => here!.registry.list(),
     makeProject: (name) => makeProject(projectsFolder(host().settings('antiphon').get('projectsFolder', PROJECTS_FOLDER)), name),
     openFolder: async (folder) => app.openFolder(folder),

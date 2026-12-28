@@ -227,6 +227,9 @@ export class Mac {
     const chat = what.type === 'do' ? what.chat : undefined;
     for (const end = Date.now() + (starts ? START_TRIES_MS : TRIES_MS); ;) {
       let answer: Answer | undefined;
+      // The user opened it again meanwhile, or left it.
+      if (what.type === 'leave' && this.open.has(keyOf(what.chat))) return undefined;
+      if (what.type === 'open' && this.open.get(keyOf(what.chat)) !== what.chat) return undefined;
       if (chat) await this.opening.get(keyOf(chat));
       try {
         answer = await answerOf(await this.door.ask('/api/do', { page: this.page, key, what }, AbortSignal.timeout(starts ? STARTS_MS : ANSWERS_MS)));

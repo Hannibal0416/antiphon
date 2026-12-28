@@ -25,7 +25,7 @@ test('phone: it shows a chat with all that was said, and what it writes arrives 
   // The Mac says that the phone shows it.
   assert.deepEqual(lastOf(here.got, 'shared')?.alsoIn, ['iPhone']);
   // What belongs to the window stays there.
-  assert.ok(!p.events(ref).some((e) => ['keep', 'shared', 'editor', 'teams'].includes(e.type)));
+  assert.ok(!p.events(ref).some((e) => ['keep', 'shared', 'editor', 'agents'].includes(e.type)));
   await p.do({ type: 'leave', chat: ref });
   await until(() => !lastOf(here.got, 'shared')?.alsoIn.length, 'it left');
 });

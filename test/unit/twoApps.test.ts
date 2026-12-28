@@ -61,6 +61,68 @@ test('the chat offers in VS Code what it always did, and in an app only what tha
   assert.deepEqual([...code.p.errors, ...app.p.errors], []);
 });
 
+test('on a phone, the chat offers nothing that only works on the Mac, and says where it does', (t) => {
+  otherApp(t, {}, { ...NOTHING, mac: false });
+  const p = openPanel();
+  t.after(() => p.close());
+  const style = p.document.createElement('style');
+  style.textContent = fs.readFileSync(path.join(BUILT, 'dist/styles/panel.css'), 'utf8');
+  p.document.head.append(style);
+  const models = [{ value: 'a', label: 'A', description: '', efforts: ['low'] }];
+  const commands = [
+    { name: 'ship', description: 'A workflow', hint: '' },
+    { name: 'compact', description: '', hint: '' },
+  ];
+  p.post({ type: 'meta', meta: { ...META, models, commands } as SessionMeta });
+  p.post({ type: 'teams', items: [{ file: '/f', name: 'ship', description: '' } as never] });
+  const seen = (id: string) => p.window.getComputedStyle(p.$(id)).display !== 'none';
+  for (const id of ['#team', '#settings', '#add', '#changes', '#compact', '#screenshot', '.split']) assert.equal(seen(id), false, id);
+  assert.deepEqual([(p.$('#who') as HTMLButtonElement).disabled, (p.$('#mode') as HTMLButtonElement).disabled], [true, true]);
+  const rows = (id: string) => {
+    p.click(id);
+    const all = p.all('#menu .name').map((x) => x.textContent);
+    p.click(id);
+    return all;
+  };
+  assert.deepEqual(rows('#chat'), ['Agent map', 'Context and plan usage']);
+  assert.deepEqual(rows('#slash'), ['/ship']);
+  p.post({ type: 'user', text: 'Hi', id: 'u1' });
+  p.post({ type: 'sent', id: 'u1' });
+  p.post({ type: 'tool', id: 't', name: 'Bash', title: '', summary: 'sleep 9' } as never);
+  p.post({ type: 'toolOutput', id: 't', text: 'x', background: true } as never);
+  assert.equal(p.document.querySelector('.rewind'), null);
+  assert.equal(p.document.querySelector('.toolActions button'), null);
+
+  // A command needs all of it on the screen, and the user's yes on the Mac for this phone.
+  const buttons = () => p.all('#ask button').map((b) => b.textContent);
+  const text = () => p.$('#ask').textContent!;
+  const ask = { id: 4, kind: 'permission' as const, title: 'Run a command?', detail: 'List the files', always: 'allow ls' };
+  p.post({ type: 'ask', ask: { ...ask, command: 'ls -la' } });
+  assert.deepEqual(buttons(), ['Deny']);
+  assert.match(text(), /List the files.*ls -la.*may not allow commands/);
+  p.post({ type: 'onPhone', mayAllow: true });
+  assert.deepEqual(buttons(), ['Allow', 'Deny']);
+  p.post({ type: 'ask', ask });
+  assert.deepEqual(buttons(), ['Deny']);
+  assert.match(text(), /Allow this on your Mac/);
+  // What the edit does, whichever of the two comes first.
+  const rowsOf = [
+    { kind: 'gone', n: 1, text: 'a' },
+    { kind: 'added', n: 1, text: 'b' },
+  ] as const;
+  p.post({ type: 'proposal', id: 5, file: 'a.ts', rows: [...rowsOf], isCut: true });
+  assert.doesNotMatch(text(), /a\.ts/, 'that is about another question');
+  p.post({ type: 'ask', ask: { ...ask, id: 5, diff: true } });
+  assert.match(text(), /a\.ts-a\+bThere is more/);
+  assert.deepEqual(buttons(), ['Deny']);
+  // Return is a new line there.
+  const before = p.sent.length;
+  p.type('One line');
+  p.key('Enter');
+  assert.equal(p.sent.length, before);
+  assert.deepEqual(p.errors, []);
+});
+
 test('Preferences leaves out what the app has not got', async (t) => {
   const preferences = {
     'preferences.read': () =>

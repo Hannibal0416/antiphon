@@ -1,5 +1,5 @@
-import type { PhoneProject, ToPhone } from '@antiphon/shared/phone/messages';
 import { button, make } from '@antiphon/ui/elements';
+import { openApp } from './app';
 import { forgetMe, keepMe, readMe, type Me } from './key';
 import { addMe, Mac } from './mac';
 import { onHomeScreen, phoneName } from './phone';
@@ -39,7 +39,7 @@ function install(): void {
 }
 
 function askCode(problem = ''): void {
-  const box = make('input', '');
+  const box = make('input', 'code');
   box.autocapitalize = 'characters';
   box.autocomplete = 'off';
   box.spellcheck = false;
@@ -71,35 +71,11 @@ async function add(it: string): Promise<void> {
 }
 
 function connect(me: Me): void {
-  const state = make('p', 'dim', 'Connecting…');
-  const list = make('div', '');
-  let [mac, is] = ['', false];
-  const say = () => (state.textContent = is ? `Connected to ${mac || 'your Mac'}` : 'Your Mac isn’t there now. Is it awake, with VS Code or Antiphon open? Trying again…');
-  show(make('h1', '', 'Antiphon'), state, list);
-  const heard = (message: ToPhone) => {
-    if (message.type === 'hello') mac = message.mac;
-    if (message.type === 'list') list.replaceChildren(...message.projects.flatMap(project));
-    if (message.type !== 'removed') return void say();
+  const removed = () => {
     void forgetMe().catch(() => {});
+    document.body.className = '';
+    document.body.replaceChildren(root);
     askCode('This phone is not on the list of your Mac any more.');
   };
-  new Mac(me, {
-    heard,
-    connected: (now) => {
-      is = now;
-      say();
-    },
-  });
-}
-
-function project({ name, chats }: PhoneProject): HTMLElement[] {
-  const list = make('ul', '');
-  list.append(
-    ...chats.map((c) => {
-      const item = make('li', '');
-      item.append(make('strong', '', c.title), make('span', 'dim', [c.agent, c.state === 'you' ? 'waits for you' : c.state === 'live' ? 'works' : ''].filter(Boolean).join(' · ')));
-      return item;
-    }),
-  );
-  return [make('h2', '', name), chats.length ? list : make('p', 'dim', 'No open chats.')];
+  openApp(removed, (on) => new Mac(me, on));
 }

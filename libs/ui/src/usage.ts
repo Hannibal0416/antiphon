@@ -1,4 +1,5 @@
 import type { ContextInfo } from '@antiphon/shared/types';
+import { has } from './app';
 import { $, input, make, post } from './dom';
 import { closeMenu } from './menus';
 import { ui } from './state';
@@ -116,7 +117,7 @@ $('usageClose').addEventListener('click', () => dialog.close());
 dialog.addEventListener('click', (e) => {
   if (e.target === dialog) dialog.close(); // outside the box
 });
-dialog.addEventListener('close', () => input.focus());
+dialog.addEventListener('close', () => has('mac') && input.focus());
 $('compact').addEventListener('click', () => {
   dialog.close();
   post({ type: 'send', text: '/compact' });

@@ -73,6 +73,10 @@ const MENUS: Record<MenuName, () => boolean | void> = {
   },
   chat() {
     const { agent } = ui.meta;
+    if (!has('mac')) {
+      row({ label: 'Agent map', description: 'Subagents, and what they are doing' }, openMap);
+      return row({ label: 'Context and plan usage', description: 'How full the conversation is, and your limits' }, openUsage);
+    }
     row({ label: 'New conversation', description: 'Start fresh' }, () => post({ type: 'newSession' }));
     row({ label: 'New chat in a tab', description: has('editor') ? 'Next to this one, in the editor area' : 'Next to this one, in this project' }, () => post({ type: 'newTab' }));
     if (agent.can.rewind) row({ label: 'Rewind…', description: 'Go back to an earlier message. Or press Esc twice' }, () => post({ type: 'rewind' }));
@@ -142,7 +146,8 @@ const MENUS: Record<MenuName, () => boolean | void> = {
     const matches = commands.filter((c) => c.name.toLowerCase().includes(typed)).sort((a, b) => rank(a) - rank(b));
     const teams = new Set(ui.teams.map((t) => t.name.replace(/^\//, '')));
     const flows = matches.filter((c) => teams.has(c.name));
-    const others = matches.filter((c) => !teams.has(c.name));
+    // From a phone, the others are only words for the agent.
+    const others = has('mac') ? matches.filter((c) => !teams.has(c.name)) : [];
     // The first one is what Enter runs, so the group with the better match comes first.
     const groups: [string, typeof matches][] = [
       ['Workflows', flows],
@@ -153,6 +158,7 @@ const MENUS: Record<MenuName, () => boolean | void> = {
       if (flows.length && list.length) heading(title);
       for (const c of list) row({ label: `/${c.name}${c.hint ? ` ${c.hint}` : ''}`, description: c.description }, () => pickCommand(c));
     }
+    if (!has('mac') && !flows.length) heading(teams.size ? 'No workflow of yours has this name' : 'You have no workflows yet. Make them on your Mac');
     return matches.length > 0;
   },
 };
@@ -212,6 +218,11 @@ function select(i: number): void {
   rows[selected].scrollIntoView({ block: 'nearest' });
 }
 
+/** On a phone, that would open its keyboard. */
+function toInput(): void {
+  if (has('mac')) input.focus();
+}
+
 function accountsRow(): void {
   row({ label: 'Accounts…', description: 'Add another agent, sign in and test' }, () => post({ type: 'openHub', tab: 'accounts' }));
 }
@@ -223,7 +234,7 @@ function heading(text: string): void {
 function row(item: { label: string; description?: string; checked?: boolean }, run: () => void): void {
   const el = button('', `row${item.checked ? ' checked' : ''}`, () => {
     closeMenu();
-    input.focus();
+    toInput();
     run();
   });
   el.setAttribute('role', 'menuitem');
@@ -251,9 +262,11 @@ function menuButton(id: string, name: MenuName): void {
     showMenu(name);
     if (name === 'team') post({ type: 'loadTeams' }); // files may have changed
     if (name === 'who') post({ type: 'loadAgents' }); // one may be signed in now
-    input.focus();
+    toInput();
   });
 }
+// Who it is and what it may do without asking is changed on the Mac.
+if (!has('mac')) for (const id of ['who', 'mode']) $<HTMLButtonElement>(id).disabled = true;
 menuButton('add', 'add');
 menuButton('chat', 'chat');
 menuButton('who', 'who');

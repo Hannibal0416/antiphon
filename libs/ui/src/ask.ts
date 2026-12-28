@@ -1,18 +1,36 @@
 import type { AskView } from '@antiphon/shared/agents/common/asks';
+import type { PhoneEdit } from '@antiphon/shared/phone/messages';
+import { has } from './app';
 import { $, button, make, post } from './dom';
 
 type Permission = Extract<AskView, { kind: 'permission' }>;
 type Question = Extract<AskView, { kind: 'question' }>;
 
+/** What only a phone knows of it. */
+const phone: { mayAllow: boolean; edit?: PhoneEdit } = { mayAllow: false };
+let shown: AskView | undefined;
+
 /** Shows what Claude is waiting for, if anything. */
 export function renderAsk(ask: AskView | undefined): void {
+  const isNew = ask?.id !== shown?.id;
+  shown = ask;
   const box = $('ask');
   box.hidden = !ask;
-  box.replaceChildren(...(!ask ? [] : ask.kind === 'permission' ? permission(ask) : question(ask)));
+  box.replaceChildren(...(!ask ? [] : ask.kind === 'question' ? question(ask) : has('mac') ? permission(ask) : permissionOnPhone(ask)));
+  // On the phone all of it scrolls, and the next command has to begin at its first line.
+  if (isNew) box.scrollTop = 0;
 }
 
+/** It can come before the question or after it. */
+export function renderOnPhone(more: Partial<typeof phone>): void {
+  Object.assign(phone, more);
+  if (shown?.kind === 'permission') renderAsk(shown);
+}
+
+const answers = (ask: Permission) => (value: string) => () => post({ type: 'answerPermission', id: ask.id, answer: value });
+
 function permission(ask: Permission): HTMLElement[] {
-  const answer = (value: string) => () => post({ type: 'answerPermission', id: ask.id, answer: value });
+  const answer = answers(ask);
   const parts: HTMLElement[] = [make('div', 'askTitle', ask.title)];
   if (ask.detail) parts.push(make('pre', 'askDetail', ask.detail));
   const actions = make('div', 'actions');
@@ -24,6 +42,41 @@ function permission(ask: Permission): HTMLElement[] {
   if (ask.diff) parts.push(make('div', 'detail', 'You can edit the right side of the diff, or undo single changes there, before you allow it.'));
   if (ask.always) parts.push(make('div', 'detail', `“Don't ask again” will also ${ask.always}.`));
   return parts;
+}
+
+/** The phone may only allow a command, and only one that it shows whole. No is always possible. */
+function permissionOnPhone(ask: Permission): HTMLElement[] {
+  const answer = answers(ask);
+  const edit = phone.edit?.id === ask.id ? phone.edit : undefined;
+  const parts: HTMLElement[] = [make('div', 'askTitle', ask.title)];
+  if (ask.command !== undefined) {
+    // The agent's own words for it, which can say anything. The command is what counts.
+    if (ask.detail && ask.detail !== ask.command) parts.push(make('div', 'detail', ask.detail));
+    parts.push(make('pre', 'askDetail', ask.command));
+  } else if (edit) parts.push(...changeOf(edit));
+  else if (ask.detail) parts.push(make('pre', 'askDetail', ask.detail));
+  const actions = make('div', 'actions');
+  const mayAllow = ask.command !== undefined && phone.mayAllow;
+  if (mayAllow) actions.append(button('Allow', '', answer('yes')));
+  actions.append(button('Deny', 'secondary', answer('no')));
+  parts.push(actions);
+  if (!mayAllow)
+    parts.push(
+      make(
+        'div',
+        'detail',
+        ask.command === undefined ? 'Allow this on your Mac.' : 'This phone may not allow commands. You can switch that on for it on your Mac: on the Connectors page, under Your iPhone and iPad.',
+      ),
+    );
+  return parts;
+}
+
+function changeOf({ file, rows, isCut }: PhoneEdit): HTMLElement[] {
+  const pre = make('pre', 'askDetail output diff');
+  pre.tabIndex = 0;
+  const sign = { same: ' ', added: '+', gone: '-', gap: '' };
+  for (const r of rows) pre.append(make('span', { same: '', added: 'added', gone: 'removed', gap: 'gap' }[r.kind], r.kind === 'gap' ? '⋯' : sign[r.kind] + r.text));
+  return [make('div', 'detail', file), pre, ...(isCut ? [make('div', 'detail', 'There is more. Your Mac shows all of it.')] : [])];
 }
 
 function question(ask: Question): HTMLElement[] {
@@ -60,6 +113,6 @@ function question(ask: Question): HTMLElement[] {
     make('div', 'askTitle', ask.question),
     ...options,
     actions,
-    make('div', 'detail', 'Or answer in your own words, spoken or typed below.'),
+    make('div', 'detail', has('voice') ? 'Or answer in your own words, spoken or typed below.' : 'Or answer in your own words below.'),
   ];
 }

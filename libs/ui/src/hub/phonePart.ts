@@ -96,7 +96,7 @@ export function phonePart(): HTMLElement[] {
   if (view.solve) el.append(solve(view.solve));
   if (!view.on) {
     el.append(
-      make('p', '', `The chats that are open on this Mac, on your phone too. It works while this Mac is awake and ${appName} is open.`),
+      make('p', '', `The chats that are open on this Mac, on your phone too: read along, write, answer questions and start new ones. It works while this Mac is awake and ${appName} is open.`),
       make('p', '', 'It goes through Tailscale, which is free for personal use: only your own devices reach your Mac, and all of it is encrypted.'),
       steps([
         'Install Tailscale on this Mac and on your phone, and sign in on both with the same account.',

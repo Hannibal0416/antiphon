@@ -10,4 +10,6 @@ export interface AppHas {
   claudePanel: boolean;
   /** A page of its own where the user says which folders are trusted. */
   trustPage: boolean;
+  /** It is on the Mac itself. A phone shows a chat too, but not what changes the Mac or belongs to its windows. */
+  mac: boolean;
 }

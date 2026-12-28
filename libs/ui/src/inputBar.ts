@@ -61,6 +61,8 @@ input.addEventListener('keydown', (e) => {
   if (e.isComposing) return; // Enter is confirming Chinese/Japanese input, not sending
   if (menuKey(e)) return e.preventDefault();
   if (e.key !== 'Enter' || e.shiftKey) return;
+  // The keyboard of a phone has no other way to a new line. With one of its own, an iPad sends with Command.
+  if (!has('mac') && !e.metaKey) return;
   e.preventDefault();
   // Enter on an empty box shouldn't interrupt Claude; the stop button does that.
   if (input.value.trim()) form.requestSubmit();
@@ -68,7 +70,7 @@ input.addEventListener('keydown', (e) => {
 input.addEventListener('paste', (e) => {
   for (const item of e.clipboardData?.items ?? []) {
     const file = item.type.startsWith('image/') ? item.getAsFile() : null;
-    if (!file) continue;
+    if (!file || !has('mac')) continue;
     e.preventDefault();
     const reader = new FileReader();
     reader.onload = () => post({ type: 'pasteImage', mediaType: file.type, data: String(reader.result).split(',')[1] });
@@ -129,7 +131,7 @@ export function renderTeam(): void {
   const leads = agent.can.teams;
   const who = $('who');
   who.dataset.agent = agent.id;
-  who.title = `You are talking to ${agent.name}. Click to switch`;
+  who.title = `You are talking to ${agent.name}.${has('mac') ? ' Click to switch' : ''}`;
   who.setAttribute('aria-label', who.title);
   $('whoName').textContent = agent.name;
   $('hintName').textContent = agent.name;

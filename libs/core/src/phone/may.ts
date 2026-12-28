@@ -16,6 +16,7 @@ export function phoneCommand(asked: unknown): PanelCommand | undefined {
   switch (c.type) {
     case 'interrupt':
     case 'loadMeta':
+    case 'loadUsage':
       return { type: c.type };
     case 'send':
       return text(c.text, LONGEST) && c.text.trim() ? { type: 'send', text: c.text } : undefined;

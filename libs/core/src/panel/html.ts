@@ -1,4 +1,5 @@
-import { appName, host } from '../host';
+import type { AppHas } from '@antiphon/shared/app';
+import { host } from '../host';
 import { aboutApp, escaped } from '../page';
 
 export interface PageOptions {
@@ -10,12 +11,15 @@ export interface PageOptions {
   inTab: boolean;
   /** Colors for an app that gives its pages none. */
   theme?: string;
+  /** Where it is shown, if that isn't the app of this window. */
+  app?: { name: string; has: AppHas };
 }
 
 /** The panel's page. libs/ui/src fills it. */
 export function pageHtml(o: PageOptions): string {
+  const app = o.app ?? host().app;
   return `<!doctype html>
-<html lang="en" ${aboutApp()}>
+<html lang="en" ${aboutApp(app)}>
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${o.cspSource}; ${o.theme ? `font-src ${o.cspSource}; ` : ''}script-src 'nonce-${o.nonce}';">
@@ -34,9 +38,9 @@ ${o.theme ? `<link rel="stylesheet" href="${o.theme}">\n` : ''}<link rel="styles
     <span id="whoName">Claude</span>
     <svg class="arrow" viewBox="0 0 16 16"><path d="M5 6.5l3 3 3-3"/></svg></button>
   <span id="chatKind">Regular chat</span>
-  <button type="button" class="tool" id="team" title="Use an agent team instead of a regular chat" aria-label="Use an agent team instead of a regular chat" aria-haspopup="menu">
+  <button type="button" class="tool needsMac" id="team" title="Use an agent team instead of a regular chat" aria-label="Use an agent team instead of a regular chat" aria-haspopup="menu">
     <svg viewBox="0 0 16 16"><circle cx="8" cy="4.5" r="2"/><path d="M4.5 12.5v-1a3.5 3.5 0 0 1 7 0v1"/><circle cx="2.9" cy="6.6" r="1.4"/><circle cx="13.1" cy="6.6" r="1.4"/><path d="M1 12v-.6a2.2 2.2 0 0 1 2-2.2M15 12v-.6a2.2 2.2 0 0 0-2-2.2"/></svg></button>
-  <button type="button" class="tool" id="settings" title="Sub-agents, workflows, project board and settings" aria-label="Sub-agents, workflows, project board and settings" aria-haspopup="menu">
+  <button type="button" class="tool needsMac" id="settings" title="Sub-agents, workflows, project board and settings" aria-label="Sub-agents, workflows, project board and settings" aria-haspopup="menu">
     <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M6.9 1.5h2.2l.4 1.9 1.2.5 1.6-1.1 1.6 1.6-1.1 1.6.5 1.2 1.9.4v.8l-1.9.9-.5 1.2 1.1 1.6-1.6 1.6-1.6-1.1-1.2.5-.4 1.9H6.9l-.4-1.9-1.2-.5-1.6 1.1-1.6-1.6 1.1-1.6-.5-1.2-1.9-.4V6.9l1.9-.4.5-1.2-1.1-1.6 1.6-1.6 1.6 1.1 1.2-.5z"/></svg></button>
 </header>
 <main id="log">
@@ -51,12 +55,12 @@ ${o.theme ? `<link rel="stylesheet" href="${o.theme}">\n` : ''}<link rel="styles
   <div id="status" role="status" hidden><span id="dot"></span><span id="label"></span></div>
   <div id="shared" role="status" hidden></div>
   <div id="sharing" role="status" hidden><span class="live"></span><span id="sharingLabel"></span><button type="button" id="stopSharing">Stop sharing</button></div>
-  <div class="chips"><span id="editorChip"></span><span id="chips"></span><button type="button" id="changes" title="Compare the edited files with how they were before" hidden></button></div>
-  <textarea id="input" rows="1" placeholder="${host().app.has.voice ? 'Talk or type' : 'Type'}, / for commands" aria-label="Message"></textarea>
+  <div class="chips"><span id="editorChip"></span><span id="chips"></span><button type="button" class="needsMac" id="changes" title="Compare the edited files with how they were before" hidden></button></div>
+  <textarea id="input" rows="1" placeholder="${!app.has.mac ? 'Type, / for your workflows' : `${app.has.voice ? 'Talk or type' : 'Type'}, / for commands`}" aria-label="Message"></textarea>
   <div class="bar">
-    <button type="button" class="tool" id="add" title="Add files to your next message (spoken or typed)" aria-label="Add files" aria-haspopup="menu">
+    <button type="button" class="tool needsMac" id="add" title="Add files to your next message (spoken or typed)" aria-label="Add files" aria-haspopup="menu">
       <svg viewBox="0 0 16 16"><path d="M8 2.5v11M2.5 8h11"/></svg></button>
-    <button type="button" class="tool needsScreen" id="screenshot" title="Add a screenshot of this ${escaped(appName())} window to your next message" aria-label="Add a screenshot">
+    <button type="button" class="tool needsScreen" id="screenshot" title="Add a screenshot of this ${escaped(app.name)} window to your next message" aria-label="Add a screenshot">
       <svg viewBox="0 0 16 16"><path d="M1.5 5.5a1 1 0 0 1 1-1h2l1.2-2h4.6l1.2 2h2a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z"/><circle cx="8" cy="8.75" r="2.4"/></svg></button>
     <button type="button" class="tool needsScreen" id="share" title="Share a window or your screen" aria-label="Share a window or your screen">
       <svg viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="9" rx="1.5"/><path d="M5.5 14h5M8 9.5v-4M6.2 7.2L8 5.4l1.8 1.8"/></svg></button>
@@ -64,7 +68,7 @@ ${o.theme ? `<link rel="stylesheet" href="${o.theme}">\n` : ''}<link rel="styles
       <svg viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="13" height="13" rx="3"/><path d="M9.5 5l-3 6"/></svg></button>
     <button type="button" class="tool" id="usage" title="Context and plan usage" aria-label="Context and plan usage" aria-haspopup="dialog" hidden>
       <svg viewBox="0 0 16 16"><circle class="track" cx="8" cy="8" r="6"/><circle class="used" cx="8" cy="8" r="6" pathLength="100" transform="rotate(-90 8 8)"/></svg></button>
-    <button type="button" class="tool" id="chat" title="Conversation: new, switch, ${host().app.has.claudePanel ? 'or open in Claude Code' : 'rewind or fork'}" aria-label="Conversation" aria-haspopup="menu">
+    <button type="button" class="tool" id="chat" title="${!app.has.mac ? 'Agent map and usage' : `Conversation: new, switch, ${app.has.claudePanel ? 'or open in Claude Code' : 'rewind or fork'}`}" aria-label="Conversation" aria-haspopup="menu">
       <svg viewBox="0 0 16 16"><path d="M2 3.5h12v8H7.5L4.5 14v-2.5H2z"/></svg></button>
     <button type="button" class="tool" id="agents" aria-haspopup="dialog" hidden>
       <svg viewBox="0 0 16 16"><circle cx="2.2" cy="8" r="1.3"/><circle cx="8" cy="8" r="2.8"/><circle cx="13.8" cy="8" r="1.3"/></svg><span id="agentCount"></span></button>
@@ -91,7 +95,7 @@ ${o.theme ? `<link rel="stylesheet" href="${o.theme}">\n` : ''}<link rel="styles
     </div>
     <div class="summary">
       <div><div id="usageModel"></div><strong id="usageTotal">Loading…</strong></div>
-      <button type="button" id="compact" title="Summarize older messages to free up space">Compact</button>
+      <button type="button" class="needsMac" id="compact" title="Summarize older messages to free up space">Compact</button>
     </div>
     <div id="usageBar" aria-hidden="true"></div>
     <table>

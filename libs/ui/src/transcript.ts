@@ -1,3 +1,4 @@
+import { has } from './app';
 import { $, button, make, post } from './dom';
 import { ui } from './state';
 import { render } from './markdown';
@@ -103,7 +104,7 @@ function message(cls: string, who: string, body: HTMLElement): HTMLElement {
 
 /** Adds the button for going back to a message Claude has received. */
 export function rewindable(el: HTMLElement): void {
-  if (el.querySelector('.rewind')) return;
+  if (el.querySelector('.rewind') || !has('mac')) return;
   const b = button('↶', 'rewind', () => post({ type: 'rewind', id: el.dataset.id }));
   b.title = 'Rewind or fork from here';
   b.setAttribute('aria-label', b.title);
@@ -161,9 +162,12 @@ log.addEventListener('click', (e) => {
   const link = target.closest<HTMLElement>('a[data-file]');
   if (link) {
     e.preventDefault();
-    post({ type: 'openFile', path: link.dataset.file ?? '' });
+    // It is on the Mac.
+    if (has('mac')) post({ type: 'openFile', path: link.dataset.file ?? '' });
   } else if (target.classList.contains('copy')) {
-    post({ type: 'copy', text: target.closest('.code')?.querySelector('code')?.textContent ?? '' });
+    const text = target.closest('.code')?.querySelector('code')?.textContent ?? '';
+    if (has('mac')) post({ type: 'copy', text });
+    else void navigator.clipboard.writeText(text);
     target.textContent = 'Copied';
     setTimeout(() => (target.textContent = 'Copy'), 1500);
   }

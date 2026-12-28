@@ -24,8 +24,11 @@ function smallProject(t: TestContext) {
   write('apps/vscode/src/extension.ts', "console.log('is public:', ANTIPHON_PUBLIC);");
   for (const page of ['main.ts', 'hub/main.ts']) write(`libs/ui/src/${page}`, 'console.log(1);');
   write('apps/phone/src/main.ts', 'console.log(1);');
+  for (const style of ['theme', 'phone']) write(`apps/phone/styles/${style}.css`, 'a { b: c }');
   for (const file of [
     'apps/phone/static/index.html',
+    'apps/desktop/styles/fonts/BricolageGrotesque-LICENSE.txt',
+    'apps/desktop/styles/fonts/DelaGothicOne-LICENSE.txt',
     'apps/vscode/.vscodeignore',
     'libs/ui/styles/panel.css',
     'LICENSE',
@@ -67,8 +70,12 @@ const FILES = [
   'dist/extension.js.map',
   'dist/hub.js',
   'dist/panel.js',
+  'dist/phone/BricolageGrotesque-LICENSE.txt',
+  'dist/phone/DelaGothicOne-LICENSE.txt',
   'dist/phone/index.html',
+  'dist/phone/phone.css',
   'dist/phone/phone.js',
+  'dist/phone/theme.css',
   'dist/styles/panel.css',
   'docs/guide.md',
   'docs/images/a.gif',
