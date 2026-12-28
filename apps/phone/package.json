@@ -1,0 +1,14 @@
+{
+  "name": "antiphon-phone",
+  "description": "The page of Antiphon for an iPhone or iPad. The app on the Mac shows it.",
+  "version": "0.0.1",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@antiphon/shared": "*",
+    "@antiphon/ui": "*"
+  }
+}

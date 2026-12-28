@@ -10,6 +10,7 @@ import type { ListedRun, ProjectCopy, Run, Where } from '@antiphon/shared/runs/a
 import type { Background } from '../runs/background';
 import type { Copies } from '../runs/copies';
 import type { RunStore } from '../runs/store';
+import type { Phone } from '../phone/phone';
 import type { RemotePlace } from '../remote/place';
 import type { SchedulesSource } from '../schedules/scheduler';
 import type { HomeChat, Topic } from '@antiphon/shared/hub/messages';
@@ -74,6 +75,8 @@ export interface HubContext {
   messengers: Record<MessengerId, MessengerAccount>;
   /** The chat of a chat app in which the user talks to their agent, for all windows of this Mac. */
   remote(): RemotePlace | undefined;
+  /** The user's own phone, for all windows of this Mac. */
+  phone(): Phone | undefined;
   /** Has an assistant look into the project and answer. */
   askAssistant(name: string, question: Question): Promise<Answer>;
   /** In the browser. */

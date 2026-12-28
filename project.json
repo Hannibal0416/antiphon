@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/nx/schemas/project-schema.json",
   "name": "repo",
-  "implicitDependencies": ["antiphon", "antiphon-desktop"],
+  "implicitDependencies": ["antiphon", "antiphon-desktop", "antiphon-phone"],
   "targets": {
     "typecheck": { "command": "tsc --noEmit" }
   }

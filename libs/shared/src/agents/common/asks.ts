@@ -16,7 +16,15 @@ export type Answers = Record<string, string>;
 
 /** What the panel shows while the agent waits. `id` changes with every question, so an old click can't answer a new one. */
 export type AskView =
-  | { id: number; kind: 'permission'; title: string; detail: string; always?: string; /** A diff is open in the editor. */ diff?: boolean }
+  | {
+      id: number;
+      kind: 'permission';
+      title: string;
+      detail: string;
+      always?: string;
+      /** A diff is open in the editor. */ diff?: boolean;
+      /** Only for a shell command, and all of it: see `wholeCommand` in core. */ command?: string;
+    }
   | ({ id: number; kind: 'question'; number: number; total: number } & Question);
 
 export function normalize(text: string): string {

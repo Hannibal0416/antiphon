@@ -67,7 +67,10 @@ function start(t: TestContext, kept: { chats?: object[]; settings?: object; firs
   };
   e.send = engine((event) => {
     said.push(structuredClone(event));
-    if (event.type === 'call') setTimeout(async () => e.send({ type: 'result', id: event.id, value: await e.answers[event.name] }));
+    if (event.type === 'call') {
+      const answer = e.answers[event.name];
+      setTimeout(async () => e.send({ type: 'result', id: event.id, value: await answer }));
+    }
   });
   t.after(async () => {
     e.send({ type: 'leave' });

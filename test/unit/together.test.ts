@@ -4,6 +4,7 @@ import * as net from 'node:net';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import type { EditReviewer } from '@antiphon/core/agents/common/askQueue';
+import { DOOR_VERSION } from '@antiphon/core/together/messages';
 import type { ListedRun } from '@antiphon/shared/runs/api';
 import { infosOf, last, textOf, tool, twoPrograms, twoWindows } from '../helpers/together';
 import { steps, until } from '../helpers/window';
@@ -223,7 +224,7 @@ test('together: the door lets in only who speaks the same language, and only for
   assert.match(await knock('{"type":"do","n":1,"command":{"type":"send","text":"hi"}}'), /^\{"type":"no"/);
   assert.equal(await knock('nonsense'), '');
   // Someone who is in still can't do what only this window may.
-  const watch = JSON.stringify({ type: 'watch', version: 1, chat: there.chat, app: 'y' });
+  const watch = JSON.stringify({ type: 'watch', version: DOOR_VERSION, chat: there.chat, app: 'y' });
   const before = w.pages.length;
   const said = await knock(
     watch,
@@ -307,7 +308,7 @@ test('together: what can’t be understood ends the connection, and nothing else
   for (const bad of ['null', '7', '{"type":"attach"}', '{"type":"do","n":1,"command":{"type":"agent","value":"constructor"}}']) {
     const socket = net.connect(door!);
     socket.on('error', () => {}).on('data', () => {});
-    socket.write(`${JSON.stringify({ type: 'watch', version: 1, chat, app: 'x' })}\n${bad}\n`);
+    socket.write(`${JSON.stringify({ type: 'watch', version: DOOR_VERSION, chat, app: 'x' })}\n${bad}\n`);
     await new Promise((r) => setTimeout(r, 100));
     socket.end();
   }

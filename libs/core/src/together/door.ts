@@ -2,8 +2,9 @@ import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { errMessage } from '../util';
 import { Line } from './line';
-import { DOOR_VERSION, type FromRunner, type FromWatcher, type Refusal } from './messages';
+import { DOOR_VERSION, type FromRunner, type FromWatcher, type PhoneWish, type Refusal } from './messages';
 
 /** macOS allows 104 letters for the address of a socket, with one that ends it. */
 const LONGEST = 103;
@@ -19,9 +20,13 @@ export class Door {
   constructor(
     dir: string,
     window: string,
-    /** Lets the other window in, or says why not. */
-    private readonly letIn: (line: Line<FromRunner, FromWatcher>, chat: string, app: string) => Refusal | undefined,
-    problem: (text: string) => void,
+    private readonly o: {
+      /** Lets the other window in, or says why not. */
+      letIn(line: Line<FromRunner, FromWatcher>, chat: string, app: string, isPhone: boolean): Refusal | undefined;
+      /** Does what a phone wants. Fails in words for the user. */
+      wish(wish: PhoneWish, key: string): Promise<string>;
+      problem(text: string): void;
+    },
   ) {
     const usual = path.join(dir, window);
     this.at = Buffer.byteLength(usual) <= LONGEST ? usual : path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'antiphon-')), 'door');
@@ -30,7 +35,7 @@ export class Door {
     fs.chmodSync(path.dirname(this.at), 0o700);
     clearOld(path.dirname(this.at));
     this.server = net.createServer((socket) => this.knocked(socket));
-    this.server.on('error', (err) => problem(`Other windows can't show the chats of this one: ${err.message}`));
+    this.server.on('error', (err) => o.problem(`Other windows can't show the chats of this one: ${err.message}`));
     this.server.listen(this.at, () => fs.chmodSync(this.at, 0o600));
     this.server.unref();
   }
@@ -43,12 +48,25 @@ export class Door {
     line.onMessage((message) => {
       if (!isFirst) return;
       isFirst = false;
-      const isOther = message.type !== 'watch' || message.version !== DOOR_VERSION;
-      const refusal = isOther ? { why: 'it has another version of Antiphon. Restart both apps after an update' } : this.letIn(line, String(message.chat), String(message.app));
+      const isOther = (message.type !== 'watch' && message.type !== 'wish') || message.version !== DOOR_VERSION;
+      if (!isOther && message.type === 'wish') return void this.fulfil(line, message.wish, String(message.key));
+      const refusal =
+        isOther || message.type !== 'watch'
+          ? { why: 'it has another version of Antiphon. Restart both apps after an update' }
+          : this.o.letIn(line, String(message.chat), String(message.app), message.phone === true);
       if (!refusal) return;
       line.send({ type: 'no', ...refusal });
       line.end();
     });
+  }
+
+  private async fulfil(line: Line<FromRunner, FromWatcher>, wish: PhoneWish, key: string): Promise<void> {
+    try {
+      line.send({ type: 'wish', value: await this.o.wish(wish, key) });
+    } catch (err) {
+      line.send({ type: 'wish', error: errMessage(err) });
+    }
+    line.end();
   }
 
   dispose(): void {

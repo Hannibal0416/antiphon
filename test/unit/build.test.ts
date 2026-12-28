@@ -23,7 +23,9 @@ function smallProject(t: TestContext) {
   for (const file of [BUILD, 'scripts/appBuild.mjs']) write(file, fs.readFileSync(file, 'utf8'));
   write('apps/vscode/src/extension.ts', "console.log('is public:', ANTIPHON_PUBLIC);");
   for (const page of ['main.ts', 'hub/main.ts']) write(`libs/ui/src/${page}`, 'console.log(1);');
+  write('apps/phone/src/main.ts', 'console.log(1);');
   for (const file of [
+    'apps/phone/static/index.html',
     'apps/vscode/.vscodeignore',
     'libs/ui/styles/panel.css',
     'LICENSE',
@@ -65,6 +67,8 @@ const FILES = [
   'dist/extension.js.map',
   'dist/hub.js',
   'dist/panel.js',
+  'dist/phone/index.html',
+  'dist/phone/phone.js',
   'dist/styles/panel.css',
   'docs/guide.md',
   'docs/images/a.gif',

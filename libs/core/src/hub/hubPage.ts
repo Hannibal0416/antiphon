@@ -8,6 +8,7 @@ import { host } from '../host';
 import { inboxHandlers } from '../inbox/handlers';
 import { agentsHandlers } from '../library/handlers';
 import { messengersHandlers } from '../messengers/handlers';
+import { phoneHandlers } from '../phone/handlers';
 import { preferencesHandlers } from '../preferences/handlers';
 import { remoteHandlers } from '../remote/handlers';
 import { runsHandlers } from '../runs/handlers';
@@ -29,6 +30,8 @@ export class HubPage {
   /** Whether each has loaded. */
   private readonly views = new Map<HubView, boolean>();
   private tab: TabId = 'home';
+  /** For the next page that opens. */
+  private entry: string | undefined;
   readonly handlers: Handlers<Api>;
 
   constructor(context: Omit<HubContext, 'changed'>) {
@@ -45,6 +48,7 @@ export class HubPage {
       ...preferencesHandlers(),
       ...schedulesHandlers(ctx),
       ...remoteHandlers(ctx),
+      ...phoneHandlers(ctx),
       'chats.list': () => ctx.chats.list(),
       'chats.show': ({ id }) => ctx.chats.show(id),
       'hub.openFile': ({ path }) => openFile(path, ctx.cwd()),
@@ -60,10 +64,11 @@ export class HubPage {
     };
   }
 
-  /** Goes to this tab, also in a page that is still loading. */
-  go(tab: TabId): void {
+  /** Goes to this tab, and one thing on it, also in a page that is still loading. */
+  go(tab: TabId, entry?: string): void {
     this.tab = tab;
-    this.post({ type: 'show', tab });
+    this.entry = [...this.views.values()].includes(true) ? undefined : entry;
+    this.post({ type: 'show', tab, ...(entry && { entry }) });
   }
 
   /** Something was changed outside the page. */
@@ -88,7 +93,9 @@ export class HubPage {
   private async receive(view: HubView, m: HubRequest): Promise<void> {
     if (m.type === 'ready') {
       if (this.views.has(view)) this.views.set(view, true);
-      return view.post({ type: 'show', tab: this.tab });
+      const { entry } = this;
+      this.entry = undefined;
+      return view.post({ type: 'show', tab: this.tab, ...(entry && { entry }) });
     }
     // So that a page that loads again comes back to it.
     if (m.type === 'at') return void (this.tab = m.tab);

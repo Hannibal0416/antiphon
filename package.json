@@ -11,7 +11,7 @@
     "build:desktop": "node apps/desktop/esbuild.mjs",
     "desktop": "npm run build:desktop && electron dist/desktop",
     "watch": "node apps/vscode/esbuild.mjs --watch",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p libs/shared && tsc --noEmit -p libs/core && tsc --noEmit -p libs/ui && tsc --noEmit -p apps/vscode && tsc --noEmit -p apps/desktop",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p libs/shared && tsc --noEmit -p libs/core && tsc --noEmit -p libs/ui && tsc --noEmit -p apps/vscode && tsc --noEmit -p apps/desktop && tsc --noEmit -p apps/phone",
     "lint": "oxlint",
     "format": "prettier --write .",
     "prepare": "git config core.hooksPath .githooks || exit 0",

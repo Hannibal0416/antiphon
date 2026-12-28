@@ -20,6 +20,7 @@ Everything Antiphon can do, topic by topic. For a short start, see the [README](
 - [Agents, workflows and the board](#agents-workflows-and-the-board)
 - [Several VS Code windows](#several-vs-code-windows)
 - [Remote chat](#remote-chat)
+- [Your iPhone and iPad](#your-iphone-and-ipad)
 - [Schedules](#schedules)
 - [Sharing your screen](#sharing-your-screen)
 - [Text-only replies](#text-only-replies)
@@ -474,6 +475,30 @@ These are for more than that. Slack and Discord keep what begins with `/` for th
 - `/help` lists all of this.
 
 Questions come to the remote chat for an hour after your last message. Permissions are still only given in VS Code. In Telegram you can also reply to one of the bot's answers, and it goes to the chat; a reply to a question goes to the run that asked. A chat that is idle again 10 seconds after your message is answered, also if its turn failed. One window reads the remote chat for all of them, and only the person you chose counts. Anyone who has your phone or the bot's token could drive your agents, so keep the bot to yourself. Choose the same command again to switch it off.
+
+## Your iPhone and iPad
+
+<a id="phone"></a>A page of Antiphon's own on your phone, without a chat app in between. It is off until you turn it on. **In this version the page only shows your open chats and which of them wait for you.** Writing in them comes next.
+
+**What you need:** [Tailscale](https://tailscale.com) on this Mac and on your phone, signed in with the same account. It is free for personal use. It connects your own devices with each other and encrypts all of it, so nothing of Antiphon is on the internet, and nobody runs a server for it.
+
+1. Open the **Connectors** page and choose **Your iPhone and iPad**, or run **Antiphon: Add Your iPhone or iPad…**. Press **Turn on**. If Tailscale has to be told first that this Mac may show pages to your devices, Antiphon says so and opens its page for that.
+2. Press **Add a phone** and scan the picture with the camera of your iPhone or iPad. The page opens in Safari.
+3. There, press **Share**, then **Add to Home Screen**, and open Antiphon from the Home Screen. It adds itself. If it asks for the code, type the one that your Mac shows.
+
+The code counts once, and only for ten minutes and ten wrong tries. The Mac has to be awake, with VS Code or the desktop app open; one of them answers for all windows, and when it closes, the next one does.
+
+**What a phone may do:** see the open chats of all projects, write in them, stop a turn, answer questions, choose the model, start a chat or a project, and resume a run. **Only on the Mac:** adding a phone, the permission mode, *Don't ask again*, accounts and tokens, connectors, hooks, files and sharing the screen. A command that an agent wants to run is allowed on the Mac too, unless you switch on **May allow commands** for that phone. Then the phone shows the whole command, and your yes counts for that one time. Everything else that asks for permission, such as an edit, waits for the Mac, but you can always say no. A command that wants more than to run in the folder of the chat also waits for the Mac.
+
+**In a chat that works without asking,** such as in *Bypass permissions*, an agent does what you write from the phone without asking either. So a phone that you add can have things done on your Mac, with or without that switch.
+
+**Slash commands:** your workflows, `/model` and `/effort` work from the phone. Everything else that begins with `/` goes to the agent as words, as in the [remote chat](#remote-chat).
+
+**A lost phone:** press **Remove…** next to it. It is out at once. Remove it in Tailscale too. Until then, only the lock of the phone protects your Mac. One that wasn't used for half a year has to be added again.
+
+**The key of a phone** never leaves it, and can't be read there either. **If other people have an account on this Mac,** they can't get in with what is on it. But a program of theirs could take the place of Antiphon at its address and show your phone a page of its own, which could then act as your phone. So Tailscale leads there only while a window of Antiphon holds that place, and Antiphon says so if something else has it. A moment remains after a crash, or if Tailscale doesn't answer while Antiphon closes, until you open it again. If your phone ever shows a page that isn't Antiphon's, remove the phone on the Mac and delete Antiphon from the Home Screen.
+
+**Turning it off** takes away the one entry that Antiphon made in Tailscale. Your other entries there are never changed. For the page to be encrypted, Tailscale gets a certificate for this Mac, and the names in certificates are on a public list. So give the Mac a name in Tailscale that says no more than you like, before you turn this on.
 
 ## Schedules
 

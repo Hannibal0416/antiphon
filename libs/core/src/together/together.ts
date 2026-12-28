@@ -9,7 +9,7 @@ import { Door } from './door';
 import type { ElsewhereChat } from './following';
 import { Holds } from './holds';
 import type { Line } from './line';
-import type { FromRunner, FromWatcher, Refusal } from './messages';
+import type { FromRunner, FromWatcher, PhoneWish, Refusal } from './messages';
 
 export interface TogetherOptions {
   window: string;
@@ -17,18 +17,22 @@ export interface TogetherOptions {
   /** Not there until the window is ready. */
   registry(): LiveRegistry | undefined;
   /** Another window wants to show the chat with this id, or the one with this conversation. Gives back why it can't. */
-  letWatch(chat: { id: string } | { session: string }, line: Line<FromRunner, FromWatcher>, app: string): Refusal | undefined;
+  letWatch(chat: { id: string } | { session: string }, line: Line<FromRunner, FromWatcher>, app: string, isPhone: boolean): Refusal | undefined;
+  /** Does what the user wants from their phone, see `phone/`. */
+  wish(wish: PhoneWish): Promise<string>;
   /** The chats of other windows that this one shows. */
   shown(): ElsewhereChat[];
   problem(text: string): void;
 }
 
 const BY_SESSION = 'session:';
+const MOST_WISHES = 100;
 
 /** One chat in two windows of this Mac: one of them runs it, and the others show it and pass on what the user does. */
 export class Together {
   private readonly holds: Holds;
   private readonly door: Door | undefined;
+  private readonly wishes = new Map<string, Promise<string>>();
 
   constructor(private readonly o: TogetherOptions) {
     this.holds = new Holds(
@@ -41,15 +45,25 @@ export class Together {
           .some((w) => w.id === window),
     );
     try {
-      this.door = new Door(
-        sharedDir('live', 'doors'),
-        o.window,
-        (line, chat, app) => o.letWatch(chat.startsWith(BY_SESSION) ? { session: chat.slice(BY_SESSION.length) } : { id: chat }, line, app),
-        o.problem,
-      );
+      this.door = new Door(sharedDir('live', 'doors'), o.window, {
+        letIn: (line, chat, app, isPhone) => o.letWatch(chat.startsWith(BY_SESSION) ? { session: chat.slice(BY_SESSION.length) } : { id: chat }, line, app, isPhone),
+        wish: (wish, key) => this.wish(wish, key),
+        problem: o.problem,
+      });
     } catch (err) {
       o.problem(`Other windows can't show the chats of this one: ${(err as Error).message}`);
     }
+  }
+
+  /** A phone that didn't get the answer asks again with the same key, also through the door of another window. It is done once. */
+  private wish(wish: PhoneWish, key: string): Promise<string> {
+    const before = this.wishes.get(key);
+    if (before) return before;
+    const done = this.o.wish(wish);
+    this.wishes.set(key, done);
+    if (this.wishes.size > MOST_WISHES) this.wishes.delete(this.wishes.keys().next().value!);
+    done.catch(() => this.wishes.delete(key));
+    return done;
   }
 
   get doorAt(): string | undefined {

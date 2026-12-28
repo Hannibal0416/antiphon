@@ -45,9 +45,9 @@ const read = (file: string) => fs.readFileSync(path.resolve(file), 'utf8');
 /** What is really there. macOS leaves a .DS_Store in libs/, and after a change of branches the folder of a lib can stay without its files. */
 const libs = fs.readdirSync(path.resolve('libs')).filter((lib) => fs.existsSync(path.resolve('libs', lib, 'package.json')));
 const srcOf = (lib: string) => `libs/${lib}/src/`;
-const [SRC, DESKTOP, UI] = ['apps/vscode/src/', 'apps/desktop/src/', srcOf('ui')];
+const [SRC, DESKTOP, PHONE, UI] = ['apps/vscode/src/', 'apps/desktop/src/', 'apps/phone/src/', srcOf('ui')];
 const files = new Set(
-  [SRC, DESKTOP, ...libs.map(srcOf)].flatMap((part) =>
+  [SRC, DESKTOP, PHONE, ...libs.map(srcOf)].flatMap((part) =>
     fs
       .readdirSync(path.resolve(part), { recursive: true, encoding: 'utf8' })
       .map((f) => part + f.split(path.sep).join('/'))
@@ -132,8 +132,8 @@ test('only the files of the window use Electron, and an engine gets to none of t
   assert.ok(reached([`${DESKTOP}main/main.ts`]).has(`${DESKTOP}main/desk.ts`));
 });
 
-test('the two apps use nothing of each other', () => {
-  for (const [file, all] of imports) for (const to of all) for (const app of [SRC, DESKTOP]) assert.ok(!to.startsWith(app) || file.startsWith(app), `${file} → ${to}`);
+test('the apps use nothing of each other', () => {
+  for (const [file, all] of imports) for (const to of all) for (const app of [SRC, DESKTOP, PHONE]) assert.ok(!to.startsWith(app) || file.startsWith(app), `${file} → ${to}`);
 });
 
 test('the extension has only what is about VS Code', () => {
@@ -146,7 +146,7 @@ test('esbuild finds no way to VS Code from the other files either, and no packag
   // It reads the code for real, so it also sees what is written in a way that the search above doesn't know. But it leaves types out.
   const { build } = createRequire(path.resolve('package.json'))('esbuild') as typeof import('esbuild');
   const { metafile } = await build({
-    entryPoints: [...files].filter((f) => !f.startsWith(UI)),
+    entryPoints: [...files].filter((f) => !f.startsWith(UI) && !f.startsWith(PHONE)),
     bundle: true,
     write: false,
     metafile: true,
@@ -169,7 +169,7 @@ test('no other file uses a type that VS Code makes known everywhere', () => {
 
 test('an app uses no npm package that it does not name', () => {
   // It would work all the same, as npm puts everything into one folder, but possibly with another version.
-  for (const app of ['apps/vscode', 'apps/desktop']) {
+  for (const app of ['apps/vscode', 'apps/desktop', 'apps/phone']) {
     const named = Object.keys(JSON.parse(read(`${app}/package.json`)).devDependencies);
     for (const file of inPart(`${app}/src/`))
       for (const to of imports.get(file)!)
@@ -199,9 +199,13 @@ test('each lib uses only what it may', () => {
   }
 });
 
+test('the phone’s page has nothing of the Mac in it', () => {
+  for (const file of reached(inPart(PHONE)).keys()) assert.ok([PHONE, UI, srcOf('shared')].some((part) => file.startsWith(part)) || LIBS.ui.packages.includes(file), file);
+});
+
 test('nothing but the pages uses the code of the pages', () => {
   for (const [file, all] of imports)
-    if (!file.startsWith(UI))
+    if (!file.startsWith(UI) && !file.startsWith(PHONE))
       assert.deepEqual(
         all.filter((to) => to.startsWith(UI)),
         [],
@@ -249,14 +253,14 @@ test('every lib is where esbuild, Nx and the type check look for it', () => {
 
 test('each app is where Nx and the type check look for it', () => {
   const { devDependencies, scripts } = JSON.parse(read('package.json'));
-  const names = ['vscode', 'desktop'].map((app) => {
+  const names = ['vscode', 'desktop', 'phone'].map((app) => {
     const own = JSON.parse(read(`apps/${app}/package.json`));
     assert.ok(scripts.typecheck.split(' && ').includes(`tsc --noEmit -p apps/${app}`), 'the type check of the root reads only the files that a test uses');
     assert.equal(own.scripts?.typecheck, 'tsc --noEmit');
     // Under devDependencies, because all of them are built in. VS Code would look for the others.
     assert.equal(own.dependencies, undefined);
-    const uses = app === 'vscode' ? '@types/vscode' : 'electron';
-    assert.deepEqual(own.devDependencies, Object.fromEntries([...libs.map((lib) => `@antiphon/${lib}`), uses].map((name) => [name, devDependencies[name]])));
+    const uses = { vscode: [...libs, '@types/vscode'], desktop: [...libs, 'electron'], phone: ['shared', 'ui'] }[app]!.map((name) => (libs.includes(name) ? `@antiphon/${name}` : name));
+    assert.deepEqual(own.devDependencies, Object.fromEntries(uses.map((name) => [name, devDependencies[name]])));
     return own.name;
   });
   // The tests are in the root. Without this, Nx would take their old results after a change in an app.

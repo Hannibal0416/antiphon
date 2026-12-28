@@ -106,7 +106,7 @@ export function permissionRequest(asked: ToolInfo, call: ToolInfo | undefined, a
     ...lines.slice(0, MAX_PROPOSED),
     ...more,
   ];
-  return { tool: NAMES[t.kind ?? ''] ?? t.title ?? 'Tool', input: input(asked), action, detail: what.filter(Boolean).join('\n'), always };
+  return { tool: NAMES[t.kind ?? ''] ?? t.title ?? 'Tool', input: input(asked), action, detail: what.filter(Boolean).join('\n'), always, isCommand: t.kind === 'execute' && !about };
 }
 
 export function outputText(t: ToolInfo): string {

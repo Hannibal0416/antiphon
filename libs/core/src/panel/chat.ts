@@ -1,6 +1,7 @@
 import type { SignedInAgents } from '../accounts/signedIn';
 import { agents } from '../agents/index';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
+import type { AskView } from '@antiphon/shared/agents/common/asks';
 import type { CodingAgent } from '../agents/common/agent';
 import type { EditReviewer } from '../agents/common/askQueue';
 import { addFiles, addScreenshot, pasteImage } from '../commands/addFiles';
@@ -556,6 +557,18 @@ export class Chat implements Watched {
     return this.asked ? [this.asked] : [];
   }
 
+  get openAsk(): AskView | undefined {
+    return this.c?.openAsk;
+  }
+
+  isWorkflow(name: string): boolean {
+    return !!this.c?.agent.can.teams && !!this.c.workflow(name);
+  }
+
+  modelLabel(value: string): string {
+    return this.c?.meta.models?.find((m) => m.value === value)?.label ?? value;
+  }
+
   edited(id: number, input: Record<string, unknown>): void {
     if (this.asked?.id === id) this.changedThere = input;
   }
@@ -565,10 +578,10 @@ export class Chat implements Watched {
   }
 
   /** Another window wants to show this chat. Gives back why it can't. */
-  letWatch(line: Line<FromRunner, FromWatcher>, by: string): Refusal | undefined {
+  letWatch(line: Line<FromRunner, FromWatcher>, by: string, isPhone = false): Refusal | undefined {
     if (this.isClosed) return { why: 'it was just closed', soon: true };
     if (this.following) return { why: `it runs in ${this.following.target.app}` };
-    this.watchers.add(new Watcher(this, line, by));
+    this.watchers.add(new Watcher(this, line, by, isPhone));
     this.showShared();
     return undefined;
   }

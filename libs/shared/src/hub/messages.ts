@@ -5,13 +5,14 @@ import type { BoardApi } from '../board/api';
 import type { InboxApi } from '../inbox/api';
 import type { MessengersApi } from '../messengers/api';
 import type { RunsApi } from '../runs/api';
+import type { PhoneApi } from '../phone/api';
 import type { PreferencesApi } from '../preferences/api';
 import type { RemoteApi } from '../remote/api';
 import type { SchedulesApi } from '../schedules/api';
 import type { WorkflowsApi } from '../workflows/api';
 
 export type TabId = 'home' | 'agents' | 'skills' | 'commands' | 'hooks' | 'copies' | 'workflows' | 'runs' | 'connectors' | 'assistants' | 'inbox' | 'board' | 'schedules' | 'accounts' | 'preferences';
-export type Topic = 'agents' | 'workflows' | 'runs' | 'assistants' | 'inbox' | 'board' | 'accounts' | 'signedIn' | 'preferences' | 'schedules' | 'chats';
+export type Topic = 'agents' | 'workflows' | 'runs' | 'assistants' | 'inbox' | 'board' | 'accounts' | 'signedIn' | 'preferences' | 'schedules' | 'chats' | 'phone';
 
 /** An open chat, for a look of Home that shows them. */
 export interface HomeChat {
@@ -45,7 +46,7 @@ interface CommonApi {
 }
 
 /** Everything the page can ask the extension to do. */
-export type Api = AgentsApi & WorkflowsApi & RunsApi & InboxApi & MessengersApi & AssistantsApi & BoardApi & AccountsApi & PreferencesApi & SchedulesApi & RemoteApi & CommonApi;
+export type Api = AgentsApi & WorkflowsApi & RunsApi & InboxApi & MessengersApi & AssistantsApi & BoardApi & AccountsApi & PreferencesApi & SchedulesApi & RemoteApi & PhoneApi & CommonApi;
 
 type Fn = (...args: never[]) => unknown;
 /** The extension's side of an API; a function that throws shows its message on the page. */
@@ -61,4 +62,5 @@ export type HubRequest =
   | { type: 'call'; id: number; name: keyof Api; args: unknown[] };
 
 /** From the extension to the page. */
-export type HubEvent = { type: 'result'; id: number; value?: unknown; error?: string } | { type: 'show'; tab: TabId } | { type: 'changed'; topic: Topic };
+export type HubEvent =
+  { type: 'result'; id: number; value?: unknown; error?: string } | { type: 'show'; tab: TabId; /** One thing on that page. */ entry?: string } | { type: 'changed'; topic: Topic };

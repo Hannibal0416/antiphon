@@ -49,6 +49,8 @@ export function otherWindow(t: TestContext, home: string, project: string, name 
     leave: () => (send({ leave: true }), ended),
     /** It still has its door open, but does nothing any more. */
     freeze: () => void child.kill('SIGSTOP'),
+    /** And goes on after that. */
+    thaw: () => void child.kill('SIGCONT'),
     crash,
     /** How often its user was asked something. */
     asked: () => asked,

@@ -235,6 +235,11 @@
         "category": "Antiphon"
       },
       {
+        "command": "antiphon.addPhone",
+        "title": "Add Your iPhone or iPad…",
+        "category": "Antiphon"
+      },
+      {
         "command": "antiphon.remoteChat",
         "title": "Choose the Remote Chat",
         "category": "Antiphon"

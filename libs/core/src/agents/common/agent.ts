@@ -94,6 +94,8 @@ export interface PermissionRequest {
   action: string;
   /** Exactly what it would do, such as the command. Only shown. */
   detail: string;
+  /** It is about a shell command and nothing else, so that is all the user has to see: see `wholeCommand`. */
+  isCommand?: boolean;
   /** Who asks, if not the agent the user talks to. */
   by?: string;
   /** What "don't ask again" would allow; without it, that can't be chosen. */

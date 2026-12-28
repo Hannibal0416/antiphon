@@ -18,7 +18,7 @@ import type { ChatAssistants } from '../assistants/inChat';
 import { statusOf } from '@antiphon/shared/runs/status';
 import { AssistantStore } from '../assistants/store';
 import type { HubContext } from '../hub/context';
-import { appName, host, pickOne } from '../host';
+import { appName, host, pickOne, shipped } from '../host';
 import { HubPage } from '../hub/hubPage';
 import { runGh, runGit } from '../board/gh';
 import { repoOf } from '../board/github';
@@ -63,7 +63,8 @@ import { sharedDir } from '../live/files';
 import type { ElsewhereChat } from '../together/following';
 import { Keeper } from '../together/keeper';
 import { Together } from '../together/together';
-import { Here } from '../live/here';
+import { Here, macName } from '../live/here';
+import { Phone } from '../phone/phone';
 import { BotOwners } from '../live/lease';
 import { BEAT_MS, type LiveRun } from '../live/registry';
 import type { DeskChat } from '../remote/desk';
@@ -229,11 +230,18 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     window: windowId,
     folder: host().folder() ?? '',
     registry: () => here?.registry,
-    letWatch: (which, line, by) => {
+    letWatch: (which, line, by, isPhone) => {
       const chat = 'id' in which ? all.all.find((c) => !c.follows && here?.desk.idOf(c) === which.id) : all.withSession(which.session);
-      if (chat) return chat.letWatch(line, by);
+      if (chat) return chat.letWatch(line, by, isPhone);
       const isWork = 'session' in which && keeper.isUsed(which.session) && !leaving;
       return isWork ? { why: 'a workflow works on it there. See it on the Runs page' } : { why: 'it was just closed', soon: true };
+    },
+    wish: async (wish) => {
+      if (!here || leaving) throw new Error('the window is just closing');
+      if (wish.do === 'resume') return remoteResume(wish.run);
+      const chat = all.newTab();
+      here.registry.beat();
+      return here.desk.idOf(chat);
     },
     shown: () => all.all.flatMap((c) => (c.follows ? [{ ...c.follows, session: c.session }] : [])),
     problem: (text) => log.appendLine(text),
@@ -288,8 +296,8 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     if (picked) await follow(picked.chat).catch((err: unknown) => void host().tell('error', `The chat could not be opened: ${errMessage(err)}`));
   }
   const agentsName = (id: string) => (Object.hasOwn(agents, id) ? agents[id as AgentId].name : 'An agent');
-  function openHub(tab: TabId): void {
-    hub.go(tab);
+  function openHub(tab: TabId, entry?: string): void {
+    hub.go(tab, entry);
     app.showHub(hub, tab);
   }
   sharing.workflowsForClaude();
@@ -339,7 +347,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     c.newSession();
     await c.sendText(`/${workflow} ${request}`);
   }
-  const logOf = (id: MessengerId | 'asking' | 'remote') => (text: string) => log.appendLine(`[${id}] ${new Date().toLocaleTimeString()} ${text}`);
+  const logOf = (id: MessengerId | 'asking' | 'remote' | 'phone') => (text: string) => log.appendLine(`[${id}] ${new Date().toLocaleTimeString()} ${text}`);
   const voices = clips(readConfig);
   const slack = new SlackSignIn(host().secrets, logOf('slack'), { get: reachFetch(MESSENGERS.slack, isSlackPost, logOf('slack')), clips: voices });
   const discord = new DiscordSignIn(host().secrets, logOf('discord'), { get: reachFetch(MESSENGERS.discord, isDiscordPost, logOf('discord')), clips: voices });
@@ -356,6 +364,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   });
   /** What all windows share: set once the rest of this window is ready. */
   let here: Here | undefined;
+  let phone: Phone | undefined;
   /** The failure notices of this project, if a folder is open. */
   let notices: FailureNotices | undefined;
   const messengers = { slack, discord, telegram };
@@ -620,6 +629,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
       },
     messengers,
     remote: () => here?.remote,
+    phone: () => phone,
     askAssistant: (name, question) => askNamed(workspaceDir(), name, question),
     openUrl: async (url) => void (await host().openOutside(url)),
     openFolder: (folder) => void app.openFolder(folder),
@@ -848,6 +858,19 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     problem: logOf('remote'),
   });
   here.start();
+  phone = new Phone({
+    window: windowId,
+    mac: macName(),
+    files: () => shipped('dist', 'phone'),
+    windows: () => here!.registry.list(),
+    makeProject: (name) => makeProject(projectsFolder(host().settings('antiphon').get('projectsFolder', PROJECTS_FOLDER)), name),
+    openFolder: async (folder) => app.openFolder(folder),
+    added: ({ name }) => void host().tell('info', `${name} can use your chats now. If that was not you, remove it on the Connectors page.`),
+    changed: () => hub.changed('phone'),
+    problem: logOf('phone'),
+  });
+  phone.start();
+  ending.push(phone);
   ending.push({ dispose: () => (clearInterval(lookingAround), clearInterval(checking), clearTimeout(beating)) }, together, { dispose: () => here?.dispose() });
 
   share?.refresh();
@@ -994,6 +1017,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     newSession: () => all.current.newSession(),
     chooseVoice: () => chooseVoice(() => all.all.forEach((chat) => chat.opened?.reloadVoice())),
     chooseModel: () => all.current.chooseModel(),
+    addPhone: () => openHub('connectors', 'phone'),
     remoteChat: () => here && chooseRemoteChat(here.remote, messengers),
     mainChat: async () => {
       if (!openFolder) return void host().tell('info', 'Open a folder first: the main chat app belongs to a project.');
@@ -1035,6 +1059,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     const notifier = closing;
     closing = undefined;
     here?.leave();
+    const gone = phone.leave();
     await shutDown(notifier && (() => notifier.notify()), () => {
       try {
         all.dispose();
@@ -1043,6 +1068,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
       }
     });
     background?.dispose();
+    await gone;
     // Another window can go on with a conversation once its agent has stopped here.
     await keeper.allFree(STOP_MS);
   };

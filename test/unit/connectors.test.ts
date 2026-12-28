@@ -183,7 +183,7 @@ async function connectorsHub(t: TestContext, view: InboxView, more: Partial<Hand
     assert.deepEqual(p.errors, []);
     p.close();
   });
-  const reads = ['inbox.list', 'runs.places', 'remote.read', 'messengers.channels', 'messengers.members'];
+  const reads = ['inbox.list', 'runs.places', 'remote.read', 'phone.read', 'messengers.channels', 'messengers.members'];
   const click = async (key: string) => {
     p.$(`[data-key="${key}"]`).click();
     await p.settle(20);

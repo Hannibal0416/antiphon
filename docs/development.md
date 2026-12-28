@@ -94,6 +94,7 @@ apps/desktop/        the desktop app, built by its esbuild.mjs into dist/desktop
   src/preload.ts     the only thing the page can reach of the app
   styles/            its look
   package.mjs        makes an app of it for others, and sign.mjs signs that
+apps/phone/          the page for an iPhone or iPad, which the window with the door shows; both apps have it in dist/phone/
 libs/shared/src/     what the extension shares with its pages, and later with other apps: types, messages
                      and small rules, in folders named like those in libs/core/src/. It uses nothing else, not even Node
 libs/ui/src/         the panel's page: transcript, tool output, menus, input bar, agent map
@@ -127,6 +128,7 @@ libs/core/src/       the engine: everything that needs Node but no VS Code
   inbox/             connectors, the queue of what came in, and triage
   live/, remote/     what the windows on a Mac share, and the chat from a phone
   together/          one chat in two windows
+  phone/             the door for the user's phone, who may come in and what it may do, see below
   schedules/         the optional scheduler
   panel/, hub/       the chats and what is behind the two pages, wherever they are shown, and the HTML around them
 helpers/             small programs that the agents start, for every app
@@ -140,6 +142,19 @@ test/                see below
 `README.md`, `CHANGELOG.md`, `LICENSE`, `docs/` and `ready-made/` have to stay at the top. The page of a published version on the Marketplace takes its pictures and links from there on `main`, so moving them would break it until the next version.
 
 The extension and the libs are npm workspaces. Import one of the libs' files by its name, such as `@antiphon/shared/runs/api`. They have no build of their own, because esbuild takes their TypeScript. `test/unit/imports.test.ts` and the linter check what each part may use.
+
+## The door for a phone
+
+`libs/core/src/phone/` lets a phone in. It is off until the user turns it on, and then one window has it, by a lease in `~/.antiphon/phone/`. From there it goes the way of [one chat in two windows](guide.md#one-chat-in-two-windows): the window with the door is one more window that shows the chat, and the window that runs the chat knows that it is a phone.
+
+- **Who gets in** (`door.ts`): the server listens only on `127.0.0.1`. Tailscale brings the requests and says who sent them. Each needs the name of this Mac as its host, the user's own Tailscale login, and no sign of Tailscale Funnel, which is the open internet. All but the files of the page are also signed with the key of a device, and come from our own page. A page of a phone asks the door for something to sign, once (`/api/session`), and each request then carries a signature over that, a number that counts once, the address and the content. So whoever else sees a request can do nothing with it, such as another port of the same host. A program that shows the phone a page of its own at our address could have it sign anything, though, which is why the entry in Tailscale is handled as below. The phone's side is in `apps/phone/src/mac.ts` and `key.ts`.
+- **Adding a device** (`devices.ts`): ten letters with 50 bits, for one device, ten minutes and ten wrong tries. The Mac keeps only the hash of the code and the public half of each key. The private half is made on the phone and can't be taken out, not even by our page.
+- **What it may do** (`may.ts`): a list of commands with nothing in them but what belongs there. Both windows check it. A yes needs `mayAllow` of the device and a command that is shown exactly as it runs, with nothing else that is asked for, see `wholeCommand` in `agents/common/`: a field that it doesn't know means that only the Mac may allow it. What begins with a slash is words, but for workflows, the model and the effort (`watcher.ts`). While a permission waits, a message isn't sent, because in words it would be an answer to it.
+- **What the Mac would ask** (`host.ts`) while it does something for a phone is not asked: the phone hears that it works only on the Mac.
+- **The entry in Tailscale** (`tailscale.ts`, `phone.ts`): only the one with our port. It is there only while a window holds the port: it comes after the port is taken and goes before the port is let go, also when the door moves to another window. Only a crash, or a Tailscale that doesn't answer, leaves it behind, until the next window has the port or takes the entry away because something else has it.
+- **Nothing lost, nothing twice** (`line.ts`): all that the Mac says has a number, and the phone goes on after the last one it got. What the phone does has a key, and is done once for each.
+
+Try it without a phone: `test/helpers/phone.ts` has a pretend Tailscale and a pretend phone.
 
 ## Nx
 

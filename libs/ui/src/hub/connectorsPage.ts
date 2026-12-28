@@ -2,6 +2,7 @@ import { DAY, EVERY, LIMITS, type AutoStart, type ChannelSettings, type Connecto
 import { channelName, MESSENGERS, type Channel, type MessengerId, type Person } from '@antiphon/shared/messengers/api';
 import type { RemoteView } from '@antiphon/shared/remote/api';
 import { appName } from '../app';
+import { loadPhone, PHONE, phoneEntry, phonePart, usePhone } from './phonePart';
 import { button, make } from '../elements';
 import { choicesOf, IDS, inviteButton, WORDS, withChosen, type Connected } from './messengers';
 import { attempt, goTo, showProblem, type Page } from './page';
@@ -17,7 +18,11 @@ const CONNECT_MS = 65_000;
 
 /** Stops or resumes all of them. */
 const tools = make('div', 'watching');
-const split = new Split({ what: 'connectors', tools, show: (id) => (id === NEW ? newConnector(data!) : id === CHAT ? yourChat() : connector(data!.connectors.find((c) => c.id === id)!)) });
+const split = new Split({
+  what: 'connectors',
+  tools,
+  show: (id) => (id === NEW ? newConnector(data!) : id === CHAT ? yourChat() : id === PHONE ? phonePart() : connector(data!.connectors.find((c) => c.id === id)!)),
+});
 let data: InboxView | undefined;
 /** In place of the id of a connector: the chat in which the user talks to their agent. */
 const CHAT = 'chat';
@@ -89,7 +94,7 @@ const channelOf = (kind: MessengerId): ChannelSettings => ({ kind, channel: '', 
 export const connectorsPage: Page = {
   id: 'connectors',
   title: 'Connectors',
-  about: 'Talk to your agent from a chat app on your phone, and bring in issues and pull requests from GitHub.',
+  about: 'Talk to your agent from your phone, with a page of its own or a chat app, and bring in issues and pull requests from GitHub.',
   add: {
     label: 'New connector',
     run() {
@@ -99,6 +104,7 @@ export const connectorsPage: Page = {
   },
   open(root) {
     split.mount(root);
+    usePhone(draw, () => !root.hidden && split.key === PHONE);
     void load();
     // The chat is for all windows, so another one may have changed it.
     window.addEventListener('focus', () => !root.hidden && void load());
@@ -108,12 +114,13 @@ export const connectorsPage: Page = {
   select: (id) => split.open(id),
   changed(topic) {
     if (topic === 'inbox' || topic === 'assistants') void load();
+    if (topic === 'phone') void loadPhone().catch(() => {});
   },
 };
 
 async function load(): Promise<void> {
   try {
-    const [view, places, talk] = await Promise.all([call('inbox.list'), call('runs.places'), call('remote.read')]);
+    const [view, places, talk] = await Promise.all([call('inbox.list'), call('runs.places'), call('remote.read'), loadPhone()]);
     data = view;
     remote = talk;
     canCopy = places.copy;
@@ -152,7 +159,7 @@ function draw(): void {
     ),
   );
   const { place } = remote;
-  if (!place && split.key === CHAT) split.open(NEW);
+  if ((!place && split.key === CHAT) || (split.key !== PHONE && !place && !data.connectors.length)) split.open(NEW);
   split.draw([
     ...(place
       ? [
@@ -179,6 +186,7 @@ function draw(): void {
         ...(c.active && c.problem && { badge: make('span', 'warn', 'Problem') }),
       })),
     },
+    { key: 'phone', entries: [phoneEntry()] },
   ]);
 }
 
