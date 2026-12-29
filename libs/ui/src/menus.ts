@@ -169,7 +169,7 @@ export function showMenu(name: MenuName): void {
   closeMenu();
   open = name;
   menu.hidden = false;
-  // Not "top": the desktop app's header has that class, with its height and drag area.
+  // Not "top": the header of the desktop app's window has that class, and the styles that its pages share give it a height.
   menu.classList.toggle('fromTop', name === 'team' || name === 'settings' || name === 'who');
   menu.classList.toggle('atLeft', name === 'who');
   if (MENUS[name]() === false) return closeMenu();

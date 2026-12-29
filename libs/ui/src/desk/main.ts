@@ -110,7 +110,8 @@ function closeProject(project: DeskProject): void {
 /** The front that was drawn last, to know when the user went elsewhere. */
 let drawn = '';
 
-const isWall = () => state.layout === 'wall' && !isLarge && state.front?.page !== HUB && chatsOf(state).length > 0;
+const hasWall = () => state.layout === 'wall' && state.front?.page !== HUB && chatsOf(state).length > 0;
+const isWall = () => hasWall() && !isLarge;
 
 const host: BarHost = {
   send: (command) => app.send(command),
@@ -247,7 +248,8 @@ function replaced(old: HTMLElement, fresh: HTMLElement): void {
 function drawTop(): void {
   const project = projectOf(state);
   const here = chatOf(state);
-  const isAlone = state.layout === 'wall' && isLarge && !!here;
+  // Also when the large one was closed and its project has no other: the rest of the wall is still there.
+  const hidesWall = hasWall() && isLarge;
   const parts: (HTMLElement | SVGElement)[] = [];
   if (state.layout === 'read' && state.projects.length) parts.push(make('div', 'lights'), listButton(host));
   if (isWall()) {
@@ -281,7 +283,7 @@ function drawTop(): void {
           ),
         );
     }
-  } else if (isAlone) parts.push(button('All chats', 'secondary', toWall));
+  } else if (hidesWall) parts.push(button('All chats', 'secondary', toWall));
   if (!isWall() && project && (here || state.front?.page === HUB)) {
     const tab = frames.tabs.get(project.id);
     // The tab in front says it already.
@@ -335,11 +337,7 @@ function drawTop(): void {
       parts.push(eye);
     }
     // The arrows that made it large were on this side, so here the user looks for the way back.
-    if (isAlone) {
-      const smaller = named(iconButton('small', `Make ${here.chat.title} small again`, toWall), 'small');
-      smaller.title = 'Back to all chats';
-      parts.push(smaller);
-    }
+    if (hidesWall) parts.push(iconButton('small', 'Back to all chats', toWall));
     parts.push(layoutButton());
   }
   top.replaceChildren(...parts);

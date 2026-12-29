@@ -190,7 +190,18 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.press('Open Plant a tree large');
     await app.until('only this one', `all('.tile:not([hidden])').length === 1`);
     await app.page.until('it is large', `!document.body.classList.contains('small') && $('#top').offsetParent && window.stays`);
-    await app.press('Make Plant a tree small again');
+    // A long title gives way, and the button stays on one line.
+    await size(700);
+    for (const style of ['plain', 'walk', 'ink', 'choirs']) {
+      await app.run(`antiphonApp.send({ type: 'setting', name: 'style', value: '${style}' })`);
+      await app.until(style, `document.documentElement.dataset.style === '${style}'`);
+      const [lines, right] = await app.run<number[]>(`$('.top .title').textContent = 'Plant a tree and water it '.repeat(5);
+        const text = document.createRange(); text.selectNodeContents(byText('All chats'));
+        return [new Set([...text.getClientRects()].map((r) => Math.round(r.top))).size, $('.top .layout').getBoundingClientRect().right]`);
+      assert.ok(lines === 1 && right <= 720, `${style}: ${lines} lines, ${right}`);
+    }
+    await app.tools('Emulation.clearDeviceMetricsOverride', {});
+    await app.press('Back to all chats');
     await app.until('both again', `all('.tile:not([hidden])').length === 2`);
     await app.press('Layout');
     await app.press('Side bar');
