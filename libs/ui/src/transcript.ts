@@ -2,6 +2,7 @@ import { has } from './app';
 import { $, button, make, post } from './dom';
 import { ui } from './state';
 import { render } from './markdown';
+import { houseAlone } from './road/houses';
 import { headOf } from './road/people';
 import { watchRoom } from './room';
 
@@ -75,20 +76,32 @@ export function userMessage(text: string, id: string): HTMLElement {
   return el;
 }
 
-/** The face of the singer that stands for this chat, drawn once. */
-let head: { who: string; svg: SVGElement } | undefined;
+/** The singer or the house that stands for this chat, drawn once. */
+let drawn: { what: string; svg: SVGElement } | undefined;
+
+/** Draws who stands for this chat as the style has it. */
+function drawFace(face: HTMLElement): void {
+  const { singer, style } = document.documentElement.dataset;
+  const onRoad = style === 'walk' || style === 'ink';
+  // The road has colors of its own.
+  face.className = onRoad ? 'road face' : 'face';
+  if (!singer || !(onRoad || style === 'choirs')) return face.replaceChildren();
+  const what = `${style} ${singer}`;
+  if (drawn?.what !== what) drawn = { what, svg: style === 'ink' ? houseAlone(Number(singer)) : headOf(Number(singer), onRoad) };
+  face.replaceChildren(drawn.svg.cloneNode(true));
+}
+// The answers that are there already follow a new style too.
+new MutationObserver(() => log.querySelectorAll<HTMLElement>('.msg > .face').forEach(drawFace)).observe(document.documentElement, { attributeFilter: ['data-style'] });
 
 export function assistantMessage(text: string): HTMLElement {
   const body = make('span', 'body md');
   body.innerHTML = render(text);
   const el = message('assistant', ui.meta.agent.name, body);
-  // In the desktop app, the singer that stands for this chat. Only "Choir walk" shows it.
-  const { singer } = document.documentElement.dataset;
-  if (singer) {
-    const face = make('span', 'road face');
+  // Only the desktop app has somebody who stands for this chat.
+  if (document.documentElement.dataset.singer) {
+    const face = make('span', 'face');
     face.setAttribute('aria-hidden', 'true');
-    if (head?.who !== singer) head = { who: singer, svg: headOf(Number(singer)) };
-    face.append(head.svg.cloneNode(true));
+    drawFace(face);
     el.prepend(face);
   }
   return el;

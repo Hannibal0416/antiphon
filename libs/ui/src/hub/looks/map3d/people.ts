@@ -6,6 +6,7 @@ import {
   ConeGeometry,
   CylinderGeometry,
   DoubleSide,
+  EdgesGeometry,
   Euler,
   Float32BufferAttribute,
   Group,
@@ -84,16 +85,24 @@ export class Kit {
   private readonly pos: number[] = [];
   private readonly nor: number[] = [];
   private readonly tint: number[] = [];
+  private readonly edges: number[] = [];
 
-  /** `round`: how smooth its balls are. */
+  /** `round`: how smooth its balls are. `lines`: draws the edges of the solids, two points for each, where colors don't tell the parts apart. */
   constructor(
     private readonly colors: Colors,
     private readonly material: ShaderMaterial,
     private readonly round: number,
+    private readonly lines?: (edges: number[]) => Mesh,
   ) {}
 
-  add(geometry: BufferGeometry, color: string, m?: Matrix4, isLit = true): this {
+  add(geometry: BufferGeometry, color: string, m?: Matrix4, isLit = true, hasEdges = isLit): this {
     if (m) geometry.applyMatrix4(m);
+    if (this.lines && hasEdges) {
+      // The sides of a small ball are not edges.
+      const edges = new EdgesGeometry(geometry, 60);
+      for (const x of edges.attributes.position.array) this.edges.push(x);
+      edges.dispose();
+    }
     const g = geometry.index ? geometry.toNonIndexed() : geometry;
     const a = g.attributes.position.array;
     const b = g.attributes.normal.array;
@@ -120,7 +129,8 @@ export class Kit {
     const d = b.clone().sub(a);
     const long = d.length();
     const m = new Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), new Quaternion().setFromUnitVectors(v(0, 1), d.normalize()), v(1, 1, 1));
-    this.add(new CylinderGeometry(r, r, long, parts, 1, true), color, m);
+    // Its ends are inside of the balls.
+    this.add(new CylinderGeometry(r, r, long, parts, 1, true), color, m, true, false);
     return this.ball(a.x, a.y, a.z, r, color, 1, 1, 1, parts).ball(b.x, b.y, b.z, r, color, 1, 1, 1, parts);
   }
   plane(points: Rgb[], color: string): this {
@@ -136,7 +146,9 @@ export class Kit {
     g.setAttribute('position', new Float32BufferAttribute(this.pos, 3));
     g.setAttribute('normal', new Float32BufferAttribute(this.nor, 3));
     g.setAttribute('tint', new Float32BufferAttribute(this.tint, 3));
-    return new Mesh(g, this.material);
+    const all = new Mesh(g, this.material);
+    if (this.lines && this.edges.length) all.add(this.lines(this.edges));
+    return all;
   }
 }
 
@@ -214,7 +226,8 @@ export function headOf(k: Kit, [, , , skin, hair, color]: Role, state: Doing): M
   return k.mesh();
 }
 
-export function bodyOf(k: Kit, [robe, color, trim, skin]: Role, state: Doing): Mesh {
+/** `written`: the color of the question on the sign. */
+export function bodyOf(k: Kit, [robe, color, trim, skin]: Role, state: Doing, written = 'ink'): Mesh {
   const neck = NECK[robe];
   const sleeve = SLEEVES[color] ?? color;
   if (state === 'done') {
@@ -273,8 +286,10 @@ export function bodyOf(k: Kit, [robe, color, trim, skin]: Role, state: Doing): M
     hand(0.48, neck + 0.12, 0.1);
     k.limb(v(0.49, neck + 0.1, 0.1), v(0.49, neck + 0.3, 0.1), 0.02, 'white');
     k.add(new CylinderGeometry(0.185, 0.185, 0.035, 28), 'acc', turned(0.49, y, 0.1, Math.PI / 2));
-    k.add(new TorusGeometry(0.055, 0.02, 7, 14, 4.1), 'ink', turned(0.49, y + 0.045, 0.125, 0, 0, -1.2));
-    k.limb(v(0.49, y - 0.012, 0.125), v(0.49, y - 0.04, 0.125), 0.02, 'ink').ball(0.49, y - 0.1, 0.125, 0.026, 'ink');
+    // Without shade and lines: it is too small for them.
+    k.add(new TorusGeometry(0.055, 0.02, 7, 14, 4.1), written, turned(0.49, y + 0.045, 0.125, 0, 0, -1.2), false);
+    k.add(new CylinderGeometry(0.02, 0.02, 0.05, 7), written, at(0.49, y - 0.03, 0.125), false);
+    k.add(new SphereGeometry(0.026, 10, 7), written, at(0.49, y - 0.1, 0.125), false);
     arm(v(-wide, shoulder, 0.02), v(-wide - 0.1, shoulder - 0.24, 0.08));
     hand(-wide - 0.11, shoulder - 0.28, 0.09);
   } else {

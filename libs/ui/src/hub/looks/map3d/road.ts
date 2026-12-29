@@ -33,11 +33,11 @@ import { cast, lines } from '../../../choirs/cast';
 import type { Road } from '../../../road/stops';
 import { type OnStage, SAYS } from '../../../choirs/home';
 import { type Add, ball, buildHouse, cone, cube, type Ink, tube } from './houses';
-import { bodyOf, type Colors, flat, HEAD, headOf, Kit, NECK, plate, TURN, turned, v } from './people';
+import { bodyOf, type Colors, HEAD, headOf, Kit, NECK, plate, TURN, turned, v } from './people';
 import type { Play } from './stage';
 
 // The road of "Choir walk" and "Ink walk" with depth. The land and the houses are one ink on paper: shaders hatch them where there is shade, and the same solids
-// once more, a little larger and seen from behind, are the line around them. The singers have their colors, with the same line.
+// once more, a little larger and seen from behind, are the line around them. The singers are only paper with such lines.
 
 /** From one singer to the next. Every second one stands at the far side of the road. */
 const STEP = 4.9;
@@ -171,16 +171,27 @@ function inks(colors: Colors) {
         a = max(a, 1. - smoothstep(.12, .30, abs(fract(v) - .5) * 2. * (y + .35))); gl_FragColor = vec4(mix(uPaper, uInk, a), 1.);
       }`,
     ),
+    /** A singer: in the ink or the paper that it was made with. Where a part of it turns away from us is a line, so an arm can be seen in front of the robe. */
+    person: material(
+      `attribute vec3 tint; varying vec3 vT, vN, vE;
+      void main() { vT = tint; vN = mat3(modelViewMatrix) * normal; vec4 p = modelViewMatrix * vec4(position, 1.); vE = -p.xyz; gl_Position = projectionMatrix * p; }`,
+      `varying vec3 vT, vN, vE;
+      void main() {
+        float l = length(vN), to = abs(dot(vN / max(l, 1e-5), normalize(vE))), a = 1. - smoothstep(1.2, 2.2, to / max(fwidth(to), 1e-5));
+        gl_FragColor = vec4(mix(vT, uInk, l > .3 ? a : 0.), 1.);
+      }`,
+      { side: DoubleSide },
+    ),
     /** The line around a singer. */
     around: new ShaderMaterial({
       side: BackSide,
-      uniforms: { uRes: uniforms.uRes, uLine: { value: new Vector3(...colors.rgb('line')) } },
+      uniforms: { uRes: uniforms.uRes, uInk: uniforms.uInk },
       vertexShader: `uniform vec2 uRes;
       void main() {
         vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.); vec2 d = (projectionMatrix * modelViewMatrix * vec4(normal, 0.)).xy * uRes; float l = length(d);
         p.xy += (l > 0. ? d / l : d) * 5.4 * clamp(30. / p.w, .7, 1.3) / uRes * p.w; p.z += .0007 * p.w; gl_Position = p;
       }`,
-      fragmentShader: 'uniform vec3 uLine; void main() { gl_FragColor = vec4(uLine, 1.); }',
+      fragmentShader: 'uniform vec3 uInk; void main() { gl_FragColor = vec4(uInk, 1.); }',
     }),
   };
 }
@@ -507,8 +518,13 @@ export function road(chats: OnStage[], colors: Colors, font: string, kind: Road,
   scene.add(land);
 
   const [shop, leaves, strokes] = [new Workshop(), new Workshop(), new Strokes()];
-  const material = flat();
-  const kit = () => new Kit(colors, material, 0.75);
+  /** The edges of a singer: the hems of the robe, and where the hair ends. */
+  const edges = (ends: number[]) => {
+    const drawn = new Strokes();
+    for (let i = 0; i < ends.length; i += 6) drawn.add([[ends[i], ends[i + 1], ends[i + 2]], [ends[i + 3], ends[i + 4], ends[i + 5]]], 1.6); // prettier-ignore
+    return drawn.mesh(all);
+  };
+  const kit = () => new Kit(colors, all.person, 0.75, edges);
   /** With the line around it. */
   const solid = (k: Kit | Mesh): Group => {
     const mesh = k instanceof Kit ? k.mesh() : k;
@@ -525,7 +541,7 @@ export function road(chats: OnStage[], colors: Colors, font: string, kind: Road,
   const singing: { head: Group; y: number; i: number }[] = [];
   const sing = ({ who, state }: OnStage, x: number, z: number, i: number) => {
     const role = cast(who);
-    const [body, head, singer] = [solid(bodyOf(kit(), role, state)), solid(headOf(kit(), role, state)), new Group()];
+    const [body, head, singer] = [solid(bodyOf(kit(), role, state, 'sheet')), solid(headOf(kit(), role, state)), new Group()];
     head.position.y = state === 'done' ? 0.58 : NECK[role[0]] + HEAD;
     if (state === 'live') {
       head.rotation.set(-0.14, 0.3, -0.08);

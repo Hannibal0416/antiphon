@@ -57,11 +57,11 @@
 [data-style="choirs"] .pill.some { --vscode-charts-orange: var(--c-ink); border-color: var(--c-call); color: var(--c-ink); background: var(--c-call); }
 [data-style="choirs"] .pill.some:hover:enabled { background: var(--c-call2); }
 
-/* The singers above the chat. The same way as in walker() of libs/ui/src/choirs/band.ts */
-.band { flex: none; height: 72px; overflow: hidden; background: var(--c-day); }
+/* The singers above the chat. The same way as in walker() of libs/ui/src/choirs/band.ts, and as high as SHOWN_HEIGHT in trip.ts there */
+.band { --tall: 36px; flex: none; height: var(--tall); overflow: hidden; background: var(--c-day); }
 /* The chats on the wall need the room more. */
 @media (max-height: 640px) { .l-wall .band { display: none; } }
-.band > svg { display: block; width: 100%; height: 72px; }
+.band > svg { display: block; width: 100%; height: var(--tall); }
 .band .c-singer { cursor: pointer; }
 .band .c-singer:hover .c-one { translate: 0 -3px; }
 .band .c-singer:focus-visible { outline: 3px solid var(--c-acc); outline-offset: -3px; }
@@ -134,7 +134,7 @@
 [data-style="choirs"] body.tab #top { margin-right: calc(-1 * var(--edge)); padding: 6px 14px 4px 12px; background: var(--vscode-editor-background); }
 [data-style="choirs"] body.tab #who { font: 800 14px var(--c-font); }
 [data-style="choirs"] body.tab #log { padding: 16px var(--pad) 10px; overflow-x: hidden; }
-[data-style="choirs"] .tab .msg.assistant { margin: 0 34px 16px calc(-1 * var(--pad)); padding: 14px 24px 15px var(--pad); border-radius: 0 22px 22px 0; background: var(--box); }
+[data-style="choirs"] .tab .msg.assistant { --faceTop: 3px; --faceLeft: calc(var(--pad) - 44px); position: relative; margin: 0 34px 16px calc(-1 * var(--pad)); padding: 14px 24px 15px var(--pad); border-radius: 0 22px 22px 0; background: var(--box); }
 [data-style="choirs"] .tab .msg.assistant.streaming { background: none; }
 [data-style="choirs"] .tab .msg.assistant:empty { padding-block: 0; }
 [data-style="choirs"] .tab .msg.user { max-width: calc(86% + var(--pad)); margin: 0 calc(-1 * var(--pad)) 16px auto; padding: 11px var(--pad) 12px 22px; border: 0; border-radius: 22px 0 0 22px; font-weight: 500; color: var(--c-onDay); background: var(--c-day); }

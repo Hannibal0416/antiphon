@@ -103,11 +103,11 @@
 /* ------------------------------------------- the page of a chat */
 [data-pen] .tab .msg.user { padding: 8px 15px 9px; border: 1.5px solid var(--ink); border-radius: 19px 15px 4px 17px / 15px 19px 5px 16px; background: var(--sheet); }
 [data-pen] .tab .msg.assistant { position: relative; line-height: 1.55; }
-/* The singer of the chat beside its answers, where there is room */
+/* The singer or the house of the chat beside its answers, where there is room. "Two choirs" has it too, at a place of its own. */
 .msg .face { display: none; }
 @media (min-width: 900px) {
-  [data-style="walk"]:not([data-calm]) .tab:not(.small) .msg .face { display: block; position: absolute; top: -8px; left: -42px; }
-  [data-style="walk"] .msg .face svg { display: block; width: 32px; height: 36px; overflow: visible; fill: #000; stroke: none; stroke-width: 1px; }
+  :root:not([data-calm]) .tab:not(.small) .msg .face { display: block; position: absolute; top: var(--faceTop, -8px); left: var(--faceLeft, -42px); }
+  .msg .face svg { display: block; width: 32px; height: 36px; overflow: visible; fill: #000; stroke: none; stroke-width: 1px; }
 }
 [data-pen] :is(.output, .code, .askDetail) { border: 1.2px solid var(--ink); border-left-width: 4px; border-radius: 3px 9px 7px 3px; }
 [data-pen] body.tab #form { border: 1.7px solid var(--ink); border-radius: 17px 11px 15px 12px / 12px 17px 11px 15px; background: var(--sheet); }

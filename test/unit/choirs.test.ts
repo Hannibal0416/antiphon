@@ -110,7 +110,7 @@ test('desk: the user walks to the singer of the chat that is opened, and another
   const third = x();
   assert.ok(third > first + 100);
   assert.ok(Math.abs(third + from() - first) < 0.2, 'from where they stood');
-  await new Promise((r) => setTimeout(r, 200));
+  await new Promise((r) => setTimeout(r, 150));
   // Something else changes meanwhile: the same walk goes on.
   chats[1] = chat(2, 'you');
   show('chat3');

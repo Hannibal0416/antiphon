@@ -1,11 +1,12 @@
-/* The road of "Choir walk" and "Ink walk": one ink on paper, and only the singers have color. The desktop app has this file too, for the strip above the chat. */
+/* The road of "Choir walk" and "Ink walk": one ink on paper, also for the singers. The desktop app has this file too, for the strip above the chat. */
 .road {
   --inkc: 62, 34, 172; --ink: rgb(var(--inkc)); --paper: #f8f4f1; --written: #1a1333; --written2: #5b5474;
   --c-pen: var(--ink); --c-sheet: var(--paper);
-  --c-line: #3e22ac; --c-ink: #1c1640; --c-ink2: #2a1580; --c-coat: #3e22ac; --c-white: #fffdf7; --c-paper: #ffffff; --c-eye: #ffffff; --c-cream: #ffe9cf; --c-cream2: #e9d8bf; --c-sun: #ffcb2e; --c-acc: #ffcb2e;
-  --c-pink: #ff7fa8; --c-pink2: #f0648f; --c-mint: #6fe0bd; --c-mint2: #45c9a3; --c-lilac: #b8a0f7; --c-lilac2: #9a7ee8; --c-coral: #ff7350; --c-coral2: #ef5e3a; --c-sky: #9bd4f2; --c-sky2: #6fb9e0; --c-rose: #ffb9c8; --c-deep: #17687c; --c-deep2: #2f8791;
+  /* What has a color of its own in "Two choirs" is paper here, and the line around it is ink. */
+  --c-ink: var(--ink); --c-ink2: var(--ink); --c-coat: var(--ink); --c-acc: var(--ink);
+  --c-white: var(--paper); --c-paper: var(--paper); --c-eye: var(--paper); --c-cream: var(--paper); --c-cream2: var(--paper); --c-sun: var(--paper); --c-pink: var(--paper); --c-pink2: var(--paper); --c-mint: var(--paper); --c-mint2: var(--paper); --c-lilac: var(--paper); --c-lilac2: var(--paper); --c-coral: var(--paper); --c-coral2: var(--paper); --c-sky: var(--paper); --c-sky2: var(--paper); --c-rose: var(--paper); --c-deep: var(--paper); --c-deep2: var(--paper);
 }
-.vscode-dark .road, .vscode-high-contrast:not(.vscode-high-contrast-light) .road { --inkc: 203, 194, 255; --paper: #161039; --written: #ffffff; --written2: #aea7d2; --c-line: #0e0927; --c-coat: #cbc2ff; --c-ink2: #8f7fe6; }
+.vscode-dark .road, .vscode-high-contrast:not(.vscode-high-contrast-light) .road { --inkc: 203, 194, 255; --paper: #161039; --written: #ffffff; --written2: #aea7d2; }
 .road .ik-paper { fill: var(--paper); stroke: none; }
 .road .ik-back { fill: var(--paper); stroke: var(--paper); stroke-width: 7; stroke-linejoin: round; }
 .road .ik-ink0 { fill: var(--ink); stroke: none; }
@@ -28,6 +29,9 @@
 .road :is(.ik-lp, .ik-lp2, .ik-hp) { fill: none; stroke: var(--paper); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
 .road .ik-lp2 { stroke-width: 2.4; }
 .road .ik-tp { fill: var(--paper); }
+/* The question on a raised sign, and the eyes that look at you */
+.road .c-sign { --c-ink: var(--paper); }
+.road .c-look circle:first-child { stroke: var(--ink); stroke-width: 1.2; }
 .road .ik-hit { fill: transparent; stroke: none; }
 .road .ik-far { opacity: 0.5; }
 .road .c-singer { cursor: pointer; }
