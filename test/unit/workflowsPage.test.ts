@@ -540,3 +540,220 @@ test('the wizard builds a team step by step, with a new agent, and saves it', as
   assert.match(p.text('.main'), /check-links-docs/, 'it is shown');
   assert.equal(p.$('.wizard'), null);
 });
+
+/** The steps as they are inside of the conditions and loops: "dev [each: reviewer] [if: dev | ?]". */
+function arranged(list: any): string {
+  return [...list.children]
+    .flatMap((el: any) => {
+      if (el.matches('.step')) return el.matches('.approval') ? '?' : (el.querySelector('.memberOpen strong')?.textContent ?? '-');
+      if (!el.matches('.block')) return [];
+      const kind = ['if', 'until', 'each'].find((k) => el.classList.contains(k));
+      return `[${kind}: ${[...el.children]
+        .filter((x: any) => x.matches('.blockPart'))
+        .map(arranged)
+        .join(' | ')}]`;
+    })
+    .join(' ');
+}
+
+test('cards: steps go in and out of conditions and loops by dragging', async (t) => {
+  const p = await open(t);
+  p.button('Start with an empty one in the editor').click();
+  p.fill('[data-key=name]', 'my-flow');
+  const now = () => arranged(p.$('.flow'));
+  const gapIn = (part: number, at = 0) => [...p.all('.blockPart')[part].children].filter((x: any) => x.matches('.gap'))[at];
+  await p.drag(p.fromPalette('dev'), p.$('.gap'));
+  await p.drag(p.fromPalette('If / else'), p.all('.gap')[1]);
+  assert.equal(now(), 'dev [if:  | ]');
+  assert.match(p.text('.blockPart'), /Then.*No steps yet/);
+  await p.drag(p.fromPalette('reviewer'), gapIn(0));
+  await p.drag(p.fromPalette('Approval step'), gapIn(1));
+  await p.drag(p.fromPalette('Plan'), gapIn(0, 1));
+  assert.equal(now(), 'dev [if: reviewer Plan | ?]');
+  assert.deepEqual(
+    p.all('.stepNumber').map((n) => n.textContent),
+    ['1', '2', '3', '4'],
+  );
+  // A loop into the branch, and a step into the loop.
+  await p.drag(p.fromPalette('Repeat until'), gapIn(0, 1));
+  await p.drag(p.all('.step .handle')[2], p.$('.block.until .gap'));
+  assert.equal(now(), 'dev [if: reviewer [until: Plan] | ?]');
+  const handleOf = (kind: string) => p.$(`.block.${kind} > .cardHead .handle`);
+  assert.equal(await p.drag(handleOf('if'), p.$('.block.until .gap')), false, 'not into itself');
+  assert.equal(await p.drag(handleOf('until'), gapIn(0, 1)), false, 'its own place');
+  await p.drag(handleOf('until'), p.$('.gap'));
+  assert.equal(now(), '[until: Plan] dev [if: reviewer | ?]', 'with what is in it');
+
+  p.button('Save').click();
+  assert.match(p.text('.note.error'), /“Repeat until” has no condition[^]*“If” has no condition/);
+  p.fill('.block.until input', 'it works');
+  p.fill('.block.if input', 'it rains');
+  p.button('Save').click();
+  await p.settle(10);
+  const w = p.calls.find((c) => c.name === 'workflows.save')!.args[0].workflow;
+  assert.deepEqual(
+    w.flow.map((n: any) => [n.kind, n.condition, n.do?.length, n.else?.length]),
+    [
+      ['until', 'it works', 1, undefined],
+      [undefined, undefined, undefined, undefined],
+      ['if', 'it rains', 1, 1],
+    ],
+  );
+  assert.match(p.text('.roles.view'), /Step 4: Your approval. Otherwise, if not “it rains”/, 'it says so where it is only shown');
+});
+
+test('cards: a loop over the list of a step, without a mouse', async (t) => {
+  const p = await open(t, [savedOne('one')]);
+  const pick = (selector: string, value: string) => {
+    p.$(selector).value = value;
+    p.$(selector).dispatchEvent(new p.window.Event('change', { bubbles: true }));
+  };
+  const now = () => arranged(p.$('.flow'));
+  assert.equal(p.all('[data-key$=".makes"]').length, 0, 'nothing about lists without a loop');
+  p.button('+ For each').click();
+  p.$('[data-key="b1.do.+ Step"]').click();
+  assert.equal(now(), 'general-purpose general-purpose [each: -]');
+  pick('.block .addMember', 'dev');
+
+  // Move up goes through every place, into the loop and out of it.
+  const up = (title: string) => p.$(`[data-step="review"] [title="${title}"]`).click();
+  up('Move down');
+  assert.equal(now(), 'general-purpose [each: general-purpose dev]');
+  up('Move down');
+  up('Move down');
+  assert.equal(now(), 'general-purpose [each: dev] general-purpose');
+  assert.equal(p.$('[data-step="review"] [title="Move down"]').disabled, true);
+  p.$('[data-step="review"] [title="Remove step"]').click();
+
+  const list = () => p.$('[data-key="b1.list"]');
+  assert.deepEqual(
+    [...list().options].map((o: any) => o.textContent),
+    ['the one in your request', 'a new one that step 1: Build makes'],
+  );
+  p.fill('[data-key="b1.item"]', 'task');
+  assert.match(p.text('.block > .hint'), /\{task\} in the texts/);
+  pick('[data-key="b1.list"]', '+build');
+  assert.deepEqual([p.$('[data-key="build.makes"]').value, list().value], ['tasks', 'tasks']);
+  // Typing another name, also when it is empty for a moment.
+  p.fill('[data-key="build.makes"]', '');
+  p.fill('[data-key="build.makes"]', 'jobs');
+  assert.equal(list().selectedOptions[0].textContent, 'jobs, from step 1: Build');
+  p.button('Save').click();
+  await p.settle(10);
+  const w = p.calls.find((c) => c.name === 'workflows.save')!.args[0].workflow;
+  assert.deepEqual([w.steps[0].makes, w.flow[1].list, w.flow[1].item], ['jobs', 'jobs', 'task']);
+
+  // Without the loop its steps stay.
+  p.button('Edit').click();
+  p.$('.block [title="Remove, and keep its steps"]').click();
+  assert.equal(now(), 'general-purpose dev');
+});
+
+/** Stands in for Blockly: it keeps the blocks, and the test moves them. The real one is tried in test/desktop. */
+function pretendBlocks(p: Awaited<ReturnType<typeof open>>) {
+  const b = { state: undefined as any, told: undefined as any, groups: [] as string[], opened: 0, notes: [] as string[], loads: 0 };
+  p.window.antiphonBlocks = {
+    open(_el: unknown, state: any, groups: any[], told: any) {
+      Object.assign(b, { state: structuredClone(state), told, groups: groups.map((g) => g.title), opened: b.opened + 1 });
+      const lead = () => b.state.blocks.blocks[0];
+      return {
+        state: () => structuredClone(b.state),
+        load: (s: any) => Object.assign(b, { state: structuredClone(s), loads: b.loads + 1 }),
+        setData(change: any) {
+          for (let x = lead(); x; x = x.next?.block) {
+            const d = x.extraState;
+            x.extraState = change(d.kind === 'lead' ? { kind: 'lead' } : d.kind === 'step' ? { kind: 'step', id: d.step.id } : { kind: 'block', id: d.block.id }) ?? d;
+          }
+        },
+        setNotes(note: any) {
+          b.notes = [];
+          for (let x = lead().next?.block; x; x = x.next?.block) {
+            const d = x.extraState;
+            b.notes.push(Object.values(note(d.kind === 'step' ? { kind: 'step', id: d.step.id } : { kind: 'block', id: d.block.id }, d)).join(' '));
+          }
+        },
+        choose() {},
+        setGroups() {},
+        undo() {},
+        canUndo: () => false,
+        zoom() {},
+        resize() {},
+        close() {},
+      };
+    },
+  };
+  return b;
+}
+/** Nothing is loaded by the simulated browser. */
+const script = (p: Awaited<ReturnType<typeof open>>) => p.document.querySelector('head > script[src$="blocks.js"]')!;
+
+test('blocks: chosen with the switch, changed beside them, and saved', async (t) => {
+  const set: unknown[] = [];
+  const p = await open(t, [savedOne('one')], { 'preferences.set': ((c: unknown) => void set.push(c)) as never });
+  const b = pretendBlocks(p);
+  assert.ok(p.all('.flow .step').length > 1, 'the cards are what is there first');
+  p.button('Blocks').click();
+  await p.settle(10);
+  assert.deepEqual(set, [{ workflowEditor: 'blocks' }]);
+  assert.deepEqual([p.all('.flow').length, p.$('.palette').hidden, p.button('Blocks').getAttribute('aria-pressed')], [0, true, 'true']);
+  assert.equal(b.groups[0], 'Steps');
+  assert.equal(b.notes[0].split(' ')[0], '1');
+
+  // The settings beside the blocks change the block, and the blocks change the workflow.
+  const first = b.state.blocks.blocks[0].next.block;
+  b.told.chosen({ kind: 'step', id: first.extraState.step.id });
+  p.fill('.blocksDetails textarea', 'Be quick');
+  assert.equal(b.state.blocks.blocks[0].next.block.extraState.step.instructions, 'Be quick');
+  const rest = b.state.blocks.blocks[0].next;
+  b.state.blocks.blocks[0].next = {
+    block: { type: 'if', extraState: { kind: 'block', block: { id: 'b1', kind: 'if', condition: 'it rains', do: [], else: [] } }, inputs: { DO: rest } },
+  };
+  b.told.changed();
+  assert.equal(b.opened, 1);
+  p.button('Save').click();
+  await p.settle(10);
+  const w = p.calls.find((c) => c.name === 'workflows.save')!.args[0].workflow;
+  assert.equal(w.steps[0].instructions, 'Be quick');
+  assert.deepEqual([w.flow.length, w.flow[0].condition, w.flow[0].do.length], [1, 'it rains', w.steps.length]);
+});
+
+test('blocks: those that are not connected are never lost or left out without a word', async (t) => {
+  const p = await open(t, [savedOne('one'), savedOne('two')], { 'preferences.read': (() => ({ look: 'map', workflowEditor: 'blocks' })) as never, 'preferences.set': (() => {}) as never });
+  const b = pretendBlocks(p);
+  script(p).dispatchEvent(new p.window.Event('load'));
+  await p.settle(10);
+  // The last step is pulled off.
+  const pullOff = () => {
+    let last = b.state.blocks.blocks[0];
+    while (last.next.block.next) last = last.next.block;
+    b.state.blocks.blocks.push(last.next.block);
+    delete last.next;
+    b.told.changed();
+  };
+  pullOff();
+  assert.match(p.text('.note'), /One block is not connected to the team lead/);
+  p.button('Save').click();
+  await p.settle(10);
+  assert.equal(p.calls.filter((c) => c.name === 'workflows.save').length, 0);
+
+  // It is still there after a look at another workflow.
+  const entry = (name: string) => p.all('.entry').find((e) => e.textContent.startsWith(`/${name}`));
+  entry('two').click();
+  await p.settle(10);
+  entry('one').click();
+  await p.settle(10);
+  assert.deepEqual([b.opened > 1, b.state.blocks.blocks.length], [true, 2]);
+
+  p.button('Cards').click();
+  await p.settle(10);
+  assert.match(p.state.asked.at(-1)!, /Switch to the cards/);
+  assert.equal(p.all('.flow .step').length, TEMPLATES[1].workflow.steps.length - 1);
+});
+
+test('blocks: without their script, the cards are there, and say so', async (t) => {
+  const p = await open(t, [savedOne('one')], { 'preferences.read': (() => ({ look: 'map', workflowEditor: 'blocks' })) as never });
+  script(p).dispatchEvent(new p.window.Event('error'));
+  await p.settle(10);
+  assert.ok(p.all('.flow .step').length > 1);
+  assert.match(p.text('.page-workflows'), /The blocks can't be shown: its script could not be loaded. Here are the cards/);
+});

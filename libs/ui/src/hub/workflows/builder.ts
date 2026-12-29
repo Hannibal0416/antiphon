@@ -1,11 +1,13 @@
 import type { AgentInfo } from '@antiphon/shared/library/api';
 import type { EffortSetting } from '@antiphon/shared/types';
-import type { Member, Step, Workflow } from '@antiphon/shared/workflows/api';
+import type { Block, FlowNode, Member, Place, Step, Workflow } from '@antiphon/shared/workflows/api';
 import * as edit from '@antiphon/shared/workflows/edit';
+import * as order from '@antiphon/shared/workflows/flow';
 import { button, make } from '../../elements';
 import { draggable, dropZone, type Dragged } from './drag';
 import { EFFORT_NAMES, nameOf } from '../otherAgents';
-import { byField, byModelFields, byNote, agentSelect, capital, field, option, select, textArea, textInput } from './parts';
+import { BLOCK_NAMES } from './blockNames';
+import { agentSelect, byField, byModelFields, byNote, capital, field, numberInput, option, select, textArea, textInput } from './parts';
 
 export interface BuilderHost {
   workflow(): Workflow;
@@ -24,19 +26,179 @@ export function drawFlow(host: BuilderHost): HTMLElement {
   const w = host.workflow();
   const flow = make('div', 'flow');
   flow.append(lead(host, w));
-  w.steps.forEach((s, i) => flow.append(gap(host, i), step(host, w, s, i)));
-  flow.append(gap(host, w.steps.length));
-  const add = make('div', 'addStep');
-  add.append(
-    button('+ Step', 'secondary', () => host.change(edit.addStep(host.workflow(), host.workflow().steps.length, 'agents'))),
-    button('+ Approval step', 'secondary', () => host.change(edit.addStep(host.workflow(), host.workflow().steps.length, 'approval'))),
-  );
-  add.querySelectorAll('button').forEach((b) => (b.dataset.key = b.textContent ?? ''));
-  flow.append(add);
+  flow.append(...list(host, w, order.flowOf(w), { block: '', part: 'do' }));
   return flow;
 }
 
-function lead(host: BuilderHost, w: Workflow): HTMLElement {
+type Where = Omit<Place, 'at'>;
+
+/** Steps, conditions and loops one below the other, with the places between them and the buttons to add more. */
+function list(host: BuilderHost, w: Workflow, nodes: FlowNode[], where: Where): HTMLElement[] {
+  const parts = nodes.flatMap((n, at) => [
+    gap(host, { ...where, at }),
+    order.isBlock(n)
+      ? block(host, w, n)
+      : step(
+          host,
+          w,
+          w.steps.findIndex((s) => s.id === n.step),
+        ),
+  ]);
+  const last = gap(host, { ...where, at: nodes.length });
+  if (!nodes.length && where.block) {
+    last.classList.add('empty');
+    last.append(make('span', 'dim', where.part === 'else' ? 'Nothing: it goes on after this' : 'No steps yet'));
+  }
+  return [...parts, last, adding(host, where)];
+}
+
+function adding(host: BuilderHost, where: Where): HTMLElement {
+  const add = make('div', 'addStep');
+  const b = (label: string, change: (w: Workflow, end: Place) => Workflow) => {
+    const el = button(`+ ${label}`, 'secondary', () => {
+      const w = host.workflow();
+      host.change(change(w, { ...where, at: order.nodesAt(order.flowOf(w), where)?.length ?? 0 }));
+    });
+    el.dataset.key = `${where.block && `${where.block}.${where.part}.`}+ ${label}`;
+    add.append(el);
+  };
+  b('Step', (w, end) => edit.addStep(w, end, 'agents'));
+  b('Approval step', (w, end) => edit.addStep(w, end, 'approval'));
+  for (const kind of ['if', 'until', 'each'] as const) b(kind === 'if' ? 'If' : BLOCK_NAMES[kind], (w, end) => edit.addBlock(w, end, kind));
+  return add;
+}
+
+/** The buttons of a step, a condition or a loop. `what` says which one, for a screen reader. */
+function tools(host: BuilderHost, id: string, what: string, remove: [label: string, run: () => void]): HTMLElement[] {
+  const tool = (name: string, label: string, run: () => void, disabled = false) => {
+    const b = button(name, 'icon', run);
+    b.title = label;
+    b.setAttribute('aria-label', `${label} (${what})`);
+    b.dataset.key = `${id}.${label}`;
+    b.disabled = disabled;
+    return b;
+  };
+  const move = (way: -1 | 1) => {
+    const to = () => order.nextPlace(order.flowOf(host.workflow()), id, way);
+    const run = () => {
+      const place = to();
+      if (place) host.change(edit.moveStep(host.workflow(), id, place));
+    };
+    return tool(way < 0 ? '↑' : '↓', way < 0 ? 'Move up' : 'Move down', run, !to());
+  };
+  return [move(-1), move(1), tool('×', ...remove)];
+}
+
+/** A condition or loop: a frame around its steps. */
+function block(host: BuilderHost, w: Workflow, b: Block): HTMLElement {
+  const el = make('section', `block ${b.kind} box`);
+  el.dataset.block = b.id;
+  el.setAttribute('aria-label', order.blockText(b));
+  const head = make('div', 'cardHead');
+  const handle = make('span', 'handle', '⠿');
+  handle.title = 'Drag to move this with all that is in it';
+  draggable(handle, { kind: 'step', step: b.id }, el);
+  head.append(
+    handle,
+    make('strong', 'blockName', BLOCK_NAMES[b.kind]),
+    ...tools(host, b.id, order.blockText(b), ['Remove, and keep its steps', () => host.change(edit.removeBlock(host.workflow(), b.id))]),
+  );
+  el.append(head, ...blockFields(host, w, b));
+  for (const { part, nodes } of order.partsOf(b)) {
+    const inside = make('div', 'blockPart');
+    if (b.kind === 'if') inside.append(make('p', 'blockWhen', part === 'do' ? 'Then' : 'Otherwise'));
+    inside.append(...list(host, w, nodes, { block: b.id, part }));
+    el.append(inside);
+  }
+  return el;
+}
+
+/** What can be set of a condition or loop, also beside the blocks of the other editor. */
+export function blockFields(host: BuilderHost, w: Workflow, b: Block): HTMLElement[] {
+  const change = (c: edit.BlockSettings, draw = false) => host.change(edit.changeBlock(host.workflow(), b.id, c), draw);
+  const row = make('div', 'blockFields');
+  if (b.kind !== 'each') {
+    const text = textInput(`${b.id}.condition`, b.condition, b.kind === 'if' ? 'the bug can be reproduced' : 'the review has no findings', (condition) => change({ condition }));
+    row.append(field(b.kind === 'if' ? 'Condition' : 'Until', text));
+    if (b.kind === 'until')
+      row.append(
+        field(
+          'At most, in rounds',
+          numberInput(`${b.id}.max`, b.max, edit.MAX_ROUNDS, (max) => change({ max })),
+        ),
+      );
+    return [row, make('p', 'hint', 'The team lead judges this from what the agents report.')];
+  }
+  const about = make('p', 'hint', aboutItem(b.item));
+  const item = textInput(`${b.id}.item`, b.item, 'task', (name) => {
+    change({ item: name.trim() });
+    about.textContent = aboutItem(name.trim());
+  });
+  row.append(
+    field('One item is called', item),
+    field('In the list', listSelect(host, w, b)),
+    field(
+      'At most, in items',
+      numberInput(`${b.id}.max`, b.max, order.MAX_ITEMS, (max) => change({ max })),
+    ),
+  );
+  return [row, about];
+}
+
+const aboutItem = (name: string) => `One after the other. {${name || 'task'}} in the texts of these steps is the current one.`;
+
+/** The lists there are, and the steps before that could make one. */
+function listSelect(host: BuilderHost, w: Workflow, b: Extract<Block, { kind: 'each' }>): HTMLElement {
+  const before = order.sureBefore(w, b.id).filter((s) => s.kind === 'agents');
+  const el = select(`${b.id}.list`, [['', 'the one in your request']], '', (v) => {
+    const now = host.workflow();
+    if (!v.startsWith('+')) return host.change(edit.changeBlock(now, b.id, { list: v }));
+    // A step gets a list under the name of the items: "task" in "tasks".
+    const own = order.blocksIn(now.flow ?? []).find((x) => x.id === b.id);
+    const name = edit.freeName(
+      `${(own?.kind === 'each' && own.item) || 'item'}s`,
+      now.steps.flatMap((s) => s.makes ?? []),
+    );
+    host.change(edit.changeBlock(edit.changeStep(now, v.slice(1), { makes: name }), b.id, { list: name }));
+  });
+  for (const s of before) {
+    const n = w.steps.indexOf(s);
+    if (s.makes) {
+      const o = option(s.makes, fromStep(s.makes, w, n));
+      o.dataset.list = s.id;
+      el.append(o);
+    } else el.append(option(`+${s.id}`, `a new one that ${edit.stepName(w, n).replace('Step', 'step')} makes`));
+  }
+  if (b.list && !before.some((s) => s.makes === b.list)) el.append(option(b.list, `${b.list} (no step before makes it)`));
+  el.value = b.list;
+  return el;
+}
+const fromStep = (list: string, w: Workflow, n: number) => `${list}, from ${edit.stepName(w, n).replace('Step', 'step')}`;
+
+/** The list that a step gives. Only shown if there is a loop that could use it. */
+export function makesField(host: BuilderHost, w: Workflow, s: Step): HTMLElement[] {
+  const loops = order.blocksIn(w.flow ?? []).filter((b) => b.kind === 'each');
+  if (s.makes === undefined && !loops.some((b) => order.sureBefore(w, b.id).includes(s))) return [];
+  // They follow the name also after it was empty for a moment.
+  const users = loops.filter((b) => s.makes && b.list === s.makes);
+  const el = textInput(`${s.id}.makes`, s.makes ?? '', 'no list', (v) => {
+    const makes = v.trim();
+    const now = edit.changeStep(host.workflow(), s.id, { makes: makes || undefined });
+    host.change(makes ? users.reduce((all, b) => edit.changeBlock(all, b.id, { list: makes }), now) : now, false);
+    for (const o of document.querySelectorAll<HTMLOptionElement>(`.page-workflows option[data-list="${CSS.escape(s.id)}"]`)) {
+      if (!makes) continue;
+      o.value = makes;
+      o.textContent = fromStep(makes, host.workflow(), w.steps.indexOf(s));
+    }
+  });
+  const row = make('label', `makes${s.makes ? ' on' : ''}`);
+  row.title = 'For a “For each” that comes later. One of the agents of this step begins its report with the list.';
+  row.append(make('span', 'dim', 'Makes a list called'), el);
+  return [row];
+}
+
+/** `drops`: agents can be dragged onto it, which only the cards have. */
+export function lead(host: BuilderHost, w: Workflow, drops = true): HTMLElement {
   const setLead = (change: Partial<Workflow['lead']>, draw?: boolean) => {
     const now = host.workflow();
     host.change({ ...now, lead: { ...now.lead, ...change } }, draw);
@@ -48,7 +210,8 @@ function lead(host: BuilderHost, w: Workflow): HTMLElement {
   const who = agentSelect('lead.agent', host.agents(), 'No agent in particular', w.lead.agent, (agent) => setLead({ agent }));
   const text = textArea('lead.instructions', w.lead.instructions, 'What the lead should pay attention to (optional)', 2, (instructions) => setLead({ instructions }, false));
   text.setAttribute('aria-label', 'Instructions for the team lead');
-  el.append(head, field('Leads like', who, w.lead.agent ? 'The lead takes on the instructions of this agent.' : 'Drop an agent here to lead in its way.'), text);
+  el.append(head, field('Leads like', who, w.lead.agent ? 'The lead takes on the instructions of this agent.' : drops ? 'Drop an agent here to lead in its way.' : ''), text);
+  if (!drops) return el;
   dropZone(el, 'Lead with this agent', {
     accepts: (d) => d.kind === 'agent',
     drop: (d) => d.kind === 'agent' && setLead({ agent: d.agent }),
@@ -57,14 +220,12 @@ function lead(host: BuilderHost, w: Workflow): HTMLElement {
 }
 
 /** The line between two steps, where a new one can be dropped. */
-function gap(host: BuilderHost, at: number): HTMLElement {
+function gap(host: BuilderHost, at: Place): HTMLElement {
   const el = make('div', 'gap');
   el.append(make('span', 'gapLabel'));
   dropZone(el, 'Put it here', {
     accepts(d) {
-      if (d.kind !== 'step') return true;
-      const from = host.workflow().steps.findIndex((s) => s.id === d.step);
-      return at !== from && at !== from + 1;
+      return d.kind !== 'step' || order.canMove(order.flowOf(host.workflow()), d.step, at);
     },
     drop(d) {
       if (d.kind === 'member') selected = undefined;
@@ -74,12 +235,14 @@ function gap(host: BuilderHost, at: number): HTMLElement {
   return el;
 }
 
-export function putAt(w: Workflow, d: Dragged, at: number): Workflow {
+export function putAt(w: Workflow, d: Dragged, at: number | Place): Workflow {
   switch (d.kind) {
     case 'agent':
       return edit.addStep(w, at, 'agents', edit.newMember(d.agent));
     case 'approval':
       return edit.addStep(w, at, 'approval');
+    case 'block':
+      return edit.addBlock(w, at, d.block);
     case 'member':
       return edit.moveMemberToNewStep(w, d.step, d.index, at);
     case 'step':
@@ -87,7 +250,27 @@ export function putAt(w: Workflow, d: Dragged, at: number): Workflow {
   }
 }
 
-function step(host: BuilderHost, w: Workflow, s: Step, i: number): HTMLElement {
+/** What can be typed about a step, in the cards and beside the blocks. */
+export function stepTexts(host: BuilderHost, s: Step, i: number): { title: HTMLInputElement; instructions: HTMLTextAreaElement } {
+  const change = (c: Partial<Step>) => host.change(edit.changeStep(host.workflow(), s.id, c), false);
+  const title = textInput(`${s.id}.title`, s.title, s.kind === 'approval' ? 'Your approval' : 'Name of this step', (value) => {
+    change({ title: value });
+    // Other steps may offer to go back to this one.
+    for (const o of document.querySelectorAll<HTMLOptionElement>(`.page-workflows option[data-step="${CSS.escape(s.id)}"]`)) {
+      o.textContent = backTo(host.workflow(), i);
+    }
+  });
+  title.classList.add('stepTitle');
+  title.setAttribute('aria-label', `Name of step ${i + 1}`);
+  const instructions = textArea(`${s.id}.instructions`, s.instructions, s.kind === 'approval' ? 'What the lead should show or ask you (optional)' : 'What this step is about (optional)', 1, (value) =>
+    change({ instructions: value }),
+  );
+  instructions.setAttribute('aria-label', `Instructions for step ${i + 1}`);
+  return { title, instructions };
+}
+
+function step(host: BuilderHost, w: Workflow, i: number): HTMLElement {
+  const s = w.steps[i];
   const el = make('section', `card step ${s.kind} box`);
   el.dataset.step = s.id;
   el.setAttribute('aria-label', `Step ${i + 1}`);
@@ -97,38 +280,19 @@ function step(host: BuilderHost, w: Workflow, s: Step, i: number): HTMLElement {
   const handle = make('span', 'handle', '⠿');
   handle.title = 'Drag to move this step';
   draggable(handle, { kind: 'step', step: s.id }, el);
-  const title = textInput(`${s.id}.title`, s.title, s.kind === 'approval' ? 'Your approval' : 'Name of this step', (value) => {
-    change({ title: value }, false);
-    // Other steps may offer to go back to this one.
-    for (const o of document.querySelectorAll<HTMLOptionElement>(`.page-workflows option[data-step="${CSS.escape(s.id)}"]`)) {
-      o.textContent = backTo(host.workflow(), i);
-    }
-  });
-  title.classList.add('stepTitle');
-  title.setAttribute('aria-label', `Name of step ${i + 1}`);
-  const tool = (name: string, label: string, run: () => void, disabled = false) => {
-    const b = button(name, 'icon', run);
-    b.title = label;
-    b.setAttribute('aria-label', `${label} (step ${i + 1})`);
-    b.dataset.key = `${s.id}.${label}`;
-    b.disabled = disabled;
-    return b;
-  };
+  const { title, instructions } = stepTexts(host, s, i);
   head.append(
     handle,
     make('span', 'stepNumber', String(i + 1)),
     title,
-    tool('↑', 'Move up', () => host.change(edit.moveStep(host.workflow(), s.id, i - 1)), i === 0),
-    tool('↓', 'Move down', () => host.change(edit.moveStep(host.workflow(), s.id, i + 2)), i === w.steps.length - 1),
-    tool('×', 'Remove step', () => {
-      selected = undefined;
-      host.change(edit.removeStep(host.workflow(), s.id));
-    }),
+    ...tools(host, s.id, `step ${i + 1}`, [
+      'Remove step',
+      () => {
+        selected = undefined;
+        host.change(edit.removeStep(host.workflow(), s.id));
+      },
+    ]),
   );
-  const instructions = textArea(`${s.id}.instructions`, s.instructions, s.kind === 'approval' ? 'What the lead should show or ask you (optional)' : 'What this step is about (optional)', 1, (value) =>
-    change({ instructions: value }, false),
-  );
-  instructions.setAttribute('aria-label', `Instructions for step ${i + 1}`);
   el.append(head);
   if (s.kind === 'approval') el.append(make('p', 'hint', 'The team lead asks you, and goes on only if you say yes.'), instructions);
   else {
@@ -146,7 +310,8 @@ function step(host: BuilderHost, w: Workflow, s: Step, i: number): HTMLElement {
       },
     });
   }
-  if (i > 0) el.append(repeat(w, s, i, change));
+  if (s.kind === 'agents') el.append(...makesField(host, w, s));
+  el.append(...repeat(w, s, change));
   return el;
 }
 
@@ -197,7 +362,8 @@ function memberCard(host: BuilderHost, s: Step, m: Member, index: number): HTMLE
   return el;
 }
 
-function memberSettings(host: BuilderHost, w: Workflow, s: Step, m: Member, index: number): HTMLElement {
+/** `closes`: they are part of a card, and can be folded away. */
+export function memberSettings(host: BuilderHost, w: Workflow, s: Step, m: Member, index: number, closes = true): HTMLElement {
   const key = `${s.id}.${index}`;
   const change = (c: Partial<Member>, draw?: boolean) => host.change(edit.changeMember(host.workflow(), s.id, index, c), draw);
   const el = make('div', 'memberSettings');
@@ -229,9 +395,9 @@ function memberSettings(host: BuilderHost, w: Workflow, s: Step, m: Member, inde
   const places = w.steps.flatMap((x, i): [string, string][] => (x.kind === 'agents' && x.id !== s.id ? [[x.id, edit.stepName(w, i)]] : []));
   const move = select(`${key}.move`, [['', 'Move to…'], ...places, ['+', 'A new step after this one']], '', (to) => {
     const now = host.workflow();
-    const next = now.steps.findIndex((x) => x.id === s.id) + 1;
+    const here = order.placeOf(order.flowOf(now), s.id)!;
     selected = undefined;
-    host.change(to === '+' ? edit.moveMemberToNewStep(now, s.id, index, next) : edit.moveMember(now, s.id, index, to));
+    host.change(to === '+' ? edit.moveMemberToNewStep(now, s.id, index, { ...here, at: here.at + 1 }) : edit.moveMember(now, s.id, index, to));
   });
   move.setAttribute('aria-label', 'Move this agent to another step');
   const actions = make('div', 'actions');
@@ -241,28 +407,32 @@ function memberSettings(host: BuilderHost, w: Workflow, s: Step, m: Member, inde
       selected = undefined;
       host.change(edit.removeMember(host.workflow(), s.id, index));
     }),
-    button('Done', 'secondary', () => {
-      selected = undefined;
-      host.change(host.workflow());
-    }),
   );
+  const close = () => {
+    selected = undefined;
+    host.change(host.workflow());
+  };
+  if (closes) actions.append(button('Done', 'secondary', close));
   el.append(row, ...byNote(m, file), field('Task', task), actions);
   return el;
 }
 
 const backTo = (w: Workflow, i: number) => `go back to ${edit.stepName(w, i).replace('Step', 'step')}`;
 
-function repeat(w: Workflow, s: Step, i: number, change: (c: Partial<Step>, draw?: boolean) => void): HTMLElement {
+/** Nothing for a step that has none to go back to. */
+export function repeat(w: Workflow, s: Step, change: (c: Partial<Step>, draw?: boolean) => void): HTMLElement[] {
+  const targets = order.backTargets(w, s.id);
+  if (!targets.length && !s.repeat) return [];
   const el = make('div', 'repeat');
   const to = select(`${s.id}.repeat`, [['', s.kind === 'approval' ? 'the step before makes them' : 'go on']], '', (id) =>
     change({ repeat: id ? { step: id, maxRounds: s.repeat?.maxRounds ?? 3 } : undefined }),
   );
-  w.steps.slice(0, i).forEach((x, n) => {
-    const o = option(x.id, backTo(w, n));
+  for (const x of targets) {
+    const o = option(x.id, backTo(w, w.steps.indexOf(x)));
     o.dataset.step = x.id;
     to.append(o);
-  });
-  const known = !s.repeat || w.steps.slice(0, i).some((x) => x.id === s.repeat!.step);
+  }
+  const known = !s.repeat || targets.some((x) => x.id === s.repeat!.step);
   if (!known) to.append(option(s.repeat!.step, 'choose an earlier step'));
   to.value = s.repeat?.step ?? '';
   const label = s.kind === 'approval' ? 'If you want changes,' : 'If it finds problems,';
@@ -271,32 +441,36 @@ function repeat(w: Workflow, s: Step, i: number, change: (c: Partial<Step>, draw
   if (s.repeat) {
     const { step: id } = s.repeat;
     el.classList.add('on');
-    const rounds = textInput(`${s.id}.rounds`, String(s.repeat.maxRounds), '', (v) => change({ repeat: { step: id, maxRounds: Number(v) } }, false));
-    rounds.type = 'number';
-    rounds.min = '1';
-    rounds.max = String(edit.MAX_ROUNDS);
+    const rounds = numberInput(`${s.id}.rounds`, s.repeat.maxRounds, edit.MAX_ROUNDS, (maxRounds) => change({ repeat: { step: id, maxRounds } }, false));
     rounds.setAttribute('aria-label', 'Most rounds');
     el.append(make('span', 'dim', 'up to'), rounds, make('span', 'dim', 'times'));
   }
-  return el;
+  return [el];
 }
 
 /** Draws the lines that go back to an earlier step, left of the steps. Again whenever a card changes its height. */
 export function drawLoops(flow: HTMLElement, w: Workflow): void {
   flow.querySelectorAll('.loop').forEach((l) => l.remove());
   const card = (id: string) => flow.querySelector<HTMLElement>(`[data-step="${CSS.escape(id)}"].card`);
+  // Not offsetTop, which counts from the frame of a condition or loop.
+  const place = (el: HTMLElement) => {
+    const [r, all] = [el.getBoundingClientRect(), flow.getBoundingClientRect()];
+    return { top: r.top - all.top, bottom: r.bottom - all.top, left: r.left - all.left };
+  };
   let lane = 0;
   for (const s of w.steps) {
     const from = card(s.id);
-    const to = s.repeat && card(s.repeat.step);
-    if (!from || !to || to.offsetTop >= from.offsetTop) continue;
+    const target = s.repeat && card(s.repeat.step);
+    if (!from || !target) continue;
+    const to = place(target);
+    if (to.top >= place(from).top) continue;
     const line = make('div', 'loop');
-    const top = to.offsetTop + 20;
+    const top = to.top + 20;
     line.style.top = `${top}px`;
-    line.style.height = `${from.offsetTop + from.offsetHeight - 20 - top}px`;
+    line.style.height = `${place(from).bottom - 20 - top}px`;
     const left = 14 - (lane++ % 3) * 6;
     line.style.left = `${left}px`;
-    line.style.width = `${to.offsetLeft - left}px`;
+    line.style.width = `${to.left - left}px`;
     flow.append(line);
   }
 }

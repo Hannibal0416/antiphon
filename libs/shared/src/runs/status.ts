@@ -1,5 +1,6 @@
 import { HELPER_AGENTS } from '../agents/common/abilities';
 import type { ListedRun, RunState } from './api';
+import { isSkipped, itemPart } from './progress';
 import { lostAgents, lostText, NOT_DONE_SINCE } from './lost';
 
 /** Of a run's id, as an assistant reads and writes it. */
@@ -95,8 +96,9 @@ function detail(r: ListedRun, now: number, time: (at: number) => string, ids: bo
     `Started ${time(r.started)}${r.auto ? ' by a connector' : ''}; ${over ? `ended ${time(endOf(r))}, after ${span(endOf(r) - r.started)}` : `last change ${span(now - r.updated)} ago`}`,
     `Led by ${HELPER_AGENTS[r.agent] ?? r.agent}, ${r.background ? 'in the background' : 'in the chat'}`,
     `Asked for: ${short(r.request, 300)}`,
-    r.state !== 'done' && r.steps.length && (step ? `At step ${r.at + 1} of ${r.steps.length}: ${step.title}` : `At none of its ${r.steps.length} steps yet`),
-    r.steps.length && `Steps: ${r.steps.map((s, i) => `${i + 1}. ${s.title}${s.agents.length ? ` (${s.agents.join(', ')})` : ' (the user approves)'}`).join('; ')}`,
+    r.state !== 'done' && r.steps.length && (step ? `At step ${r.at + 1} of ${r.steps.length}: ${step.title}${itemPart(r)}` : `At none of its ${r.steps.length} steps yet`),
+    r.steps.length &&
+      `Steps: ${r.steps.map((s, i) => `${i + 1}. ${s.title}${s.agents.length ? ` (${s.agents.join(', ')})` : ' (the user approves)'}${isSkipped(r, i) ? ' (skipped)' : ''}`).join('; ')}`,
     ask && `It asks the user: ${short(ask.kind === 'permission' ? ask.title : ask.question, 300)}`,
     !over &&
       r.agents.length &&

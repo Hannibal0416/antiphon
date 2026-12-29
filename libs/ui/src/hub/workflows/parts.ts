@@ -21,6 +21,14 @@ export function textInput(key: string, value: string, placeholder: string, typed
   return prepare(el, key, value, placeholder, typed);
 }
 
+export function numberInput(key: string, value: number, most: number, typed: (value: number) => void): HTMLInputElement {
+  const el = textInput(key, String(value), '', (v) => typed(Number(v)));
+  el.type = 'number';
+  el.min = '1';
+  el.max = String(most);
+  return el;
+}
+
 export function textArea(key: string, value: string, placeholder: string, rows: number, typed: (value: string) => void): HTMLTextAreaElement {
   const el = make('textarea', '');
   el.rows = rows;

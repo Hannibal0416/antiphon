@@ -9,6 +9,8 @@
 - **Where 3D doesn't work,** Home and the steps of a workflow now show the flat picture instead of only a message.
 - **One chat in two windows:** open a chat of another VS Code window here too, with **Antiphon: Open a Chat of Another Window…** or from **Conversations…**. Both show it live, you can write and answer in either, and if the one that runs it closes, the other goes on. The desktop app will do the same with your chats in VS Code. No two windows open the same conversation apart from each other any more.
 - **Runs of the other app** that work or wait are on the **Runs** page too, and say where to go.
+- **Conditions and loops in workflows:** steps can be inside **If / else**, **Repeat until** and **For each**, also inside each other. A step can make a list, such as the tasks of a plan, and a loop does its steps for each of them. The team lead judges the conditions. A run shows the item it is at and which steps were skipped. Older versions of Antiphon don't show or import such a workflow.
+- **Workflows as blocks:** switch the editor from **Cards** to **Blocks**, and build a workflow from blocks that snap together, with undo and redo. The cards stay as they were, and can edit conditions and loops too.
 - **A chat is at its end** when you come back to it, also if its answer came while its tab was in the back.
 
 ## 0.0.3 (beta)

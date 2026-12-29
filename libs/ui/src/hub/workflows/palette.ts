@@ -1,6 +1,7 @@
 import type { AgentInfo } from '@antiphon/shared/library/api';
 import { button, make } from '../../elements';
 import { draggable, type Dragged } from './drag';
+import { BLOCK_ABOUT, BLOCK_NAMES } from './blockNames';
 import { agentGroups } from './parts';
 
 /** The agents to drag into the workflow. The search text survives new lists. */
@@ -30,15 +31,22 @@ export function createPalette(add: (what: Dragged) => void) {
     const text = make('div', 'paletteText');
     text.append(make('strong', '', name), make('span', 'dim', about));
     const plus = button('+', 'icon', () => add(what));
-    plus.title = 'Add as a new last step';
-    plus.setAttribute('aria-label', `Add ${name} as a new last step`);
+    const as = what.kind === 'block' ? 'at the end' : 'as a new last step';
+    plus.title = `Add ${as}`;
+    plus.setAttribute('aria-label', `Add ${name} ${as}`);
     box.append(text, plus);
     draggable(box, what);
     return box;
   }
 
   search.addEventListener('input', draw);
-  el.append(make('p', 'hint', 'Drag into a step, or between two steps.'), item('Approval step', 'The team lead asks you before going on.', { kind: 'approval' }), search, list);
+  el.append(
+    make('p', 'hint', 'Drag into a step, or between two steps.'),
+    item('Approval step', 'The team lead asks you before going on.', { kind: 'approval' }),
+    ...(['if', 'until', 'each'] as const).map((block) => item(BLOCK_NAMES[block], BLOCK_ABOUT[block], { kind: 'block', block })),
+    search,
+    list,
+  );
   draw();
   return {
     el,

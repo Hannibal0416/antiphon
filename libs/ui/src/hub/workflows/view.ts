@@ -1,6 +1,7 @@
 import type { AgentInfo } from '@antiphon/shared/library/api';
 import type { Member, SavedWorkflow, Step, TeamSettings } from '@antiphon/shared/workflows/api';
 import { asInFile, stepName } from '@antiphon/shared/workflows/edit';
+import { shortWhere, whereIs } from '@antiphon/shared/workflows/flow';
 import { ROLES, TEAM_PLUGIN } from '@antiphon/shared/workflows/teamKeys';
 import { make } from '../../elements';
 import { EFFORT_NAMES, nameOf } from '../otherAgents';
@@ -42,6 +43,8 @@ export function viewOf(saved: SavedWorkflow, agents: AgentInfo[] | undefined): W
     const times = s.repeat.maxRounds === 1 ? 'once' : `${s.repeat.maxRounds} times`;
     return `Back to ${stepName(w, to)} if there are ${s.kind === 'approval' ? 'changes' : 'problems'}, at most ${times}`;
   };
+  const where = (s: Step) => (w.flow ? whereIs(w.flow, s.id) : '');
+  const notes = (s: Step) => [where(s), s.makes && `Makes the list “${s.makes}”`, back(s)];
   const files = new Map<string, string>();
   return {
     title: `/${w.name}`,
@@ -54,9 +57,10 @@ export function viewOf(saved: SavedWorkflow, agents: AgentInfo[] | undefined): W
       steps: w.steps.map((s, i) => {
         const n = s.members.length;
         const to = w.steps.findIndex((x) => x.id === s.repeat?.step);
-        const about = s.repeat && to >= 0 ? `Or back to ${to + 1}` : s.kind === 'approval' ? 'Waits for you' : n > 1 ? `${n} at once` : '1 agent';
+        const what = s.repeat && to >= 0 ? `Or back to ${to + 1}` : s.kind === 'approval' ? 'Waits for you' : n > 1 ? `${n} at once` : '1 agent';
+        const about = [what, w.flow && shortWhere(w.flow, s.id)].filter(Boolean).join(' · ');
         return {
-          node: { key: `step.${i}`, name: `${i + 1}. ${s.title.trim() || (s.kind === 'approval' ? 'You approve' : 'Step')}`, about, more: back(s), state: 'ready' },
+          node: { key: `step.${i}`, name: `${i + 1}. ${s.title.trim() || (s.kind === 'approval' ? 'You approve' : 'Step')}`, about, more: notes(s).filter(Boolean).join('. '), state: 'ready' },
           agents:
             s.kind === 'approval'
               ? []
@@ -79,7 +83,7 @@ export function viewOf(saved: SavedWorkflow, agents: AgentInfo[] | undefined): W
         effort: SAME,
       },
       ...w.steps.flatMap((s, i): Row[] => {
-        const more = [stepName(w, i), back(s)].filter(Boolean).join('. ');
+        const more = [stepName(w, i), ...notes(s)].filter(Boolean).join('. ');
         if (s.kind === 'approval') return [{ who: 'You', does: s.instructions.trim() || 'Approve before it goes on', more, model: '', effort: '' }];
         return s.members.map((m) => ({
           who: short(m.agent),

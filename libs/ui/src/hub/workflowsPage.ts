@@ -13,6 +13,8 @@ import { attempt, goTo, showProblem, type Page } from './page';
 import { call } from './rpc';
 import { more } from './split';
 import { closeMember, drawFlow, drawLoops, putAt, type BuilderHost } from './workflows/builder';
+import { BlocksEditor } from './workflows/blocks/editor';
+import type { SavedBlocks } from './workflows/blocks/model';
 import { createPalette } from './workflows/palette';
 import { loadSignedIn } from './otherAgents';
 import { field, select, textInput, limitField, limitText, trackToggle } from './workflows/parts';
@@ -105,6 +107,14 @@ let status = make('div', '');
 let brief = make('pre', '');
 let flow: HTMLElement | undefined;
 let keepTimer: number | undefined;
+/** How a workflow is changed. */
+let style: 'cards' | 'blocks' = 'cards';
+/** Said above the cards when they are there in place of the blocks. */
+let noBlocks = '';
+/** The blocks that are on the page now. */
+let blocks: { of: Open; editor: BlocksEditor; head: HTMLElement } | undefined;
+/** How they were when the page showed something else, with those that aren't connected. */
+const blocksOf = new WeakMap<Open, SavedBlocks>();
 const sizes = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => flow && current && drawLoops(flow, current.workflow));
 
 export const workflowsPage: Page = {
@@ -151,6 +161,11 @@ export const workflowsPage: Page = {
         () => view === 'view' && !main.contains(document.activeElement) && draw(),
         () => {},
       );
+    if (topic === 'preferences') {
+      const was = style;
+      // The blocks that aren't connected would be lost without a word.
+      if (!blocks?.editor.loose) void loadStyle().then(() => style !== was && draw());
+    }
     if (topic === 'workflows') void attempt('Could not load the workflows', loadWorkflows);
     if (topic === 'signedIn') void together(loadSignedIn()).then(() => isTypingSetting() || main.contains(document.activeElement) || draw());
     if (topic === 'agents') void together(loadAgents(), loadTeams()).then(() => (isTypingSetting() ? drawSide() : draw()));
@@ -167,7 +182,7 @@ function openWanted(): void {
 }
 
 async function load(): Promise<void> {
-  await together(loadWorkflows(true), loadAgents(), loadSignedIn(), loadTeams(), loadReady(), runs.load());
+  await together(loadWorkflows(true), loadAgents(), loadSignedIn(), loadTeams(), loadReady(), runs.load(), loadStyle());
   draw();
   openWanted();
 }
@@ -195,6 +210,18 @@ async function loadWorkflows(first = false): Promise<void> {
     drawSide();
     drawStatus();
   } else draw();
+}
+
+/** Without an answer, the cards are there. */
+async function loadStyle(): Promise<void> {
+  const now = await call('preferences.read').then(
+    (p) => p.workflowEditor,
+    () => style,
+  );
+  const chosen = now === 'blocks' ? 'blocks' : 'cards';
+  if (chosen === style) return;
+  style = chosen;
+  noBlocks = '';
 }
 
 async function loadAsking(): Promise<void> {
@@ -316,8 +343,11 @@ function draw(): void {
   const focused = active?.dataset.key;
   const cursor = active?.matches('input[type=text], textarea') ? active.selectionStart : null;
   const { scrollTop } = main;
+  const asBlocks = view === 'builder' && isBlocks();
   root.classList.toggle('building', view === 'builder');
-  palette.el.hidden = view !== 'builder';
+  root.classList.toggle('withBlocks', asBlocks);
+  palette.el.hidden = view !== 'builder' || asBlocks;
+  if (blocks && !(asBlocks && blocks.of === current)) closeBlocks();
   sizes?.disconnect();
   flow = undefined;
   drawSide();
@@ -543,6 +573,77 @@ function briefOf(): HTMLElement {
   return details;
 }
 
+const isBlocks = () => style === 'blocks' && !noBlocks;
+
+function closeBlocks(): void {
+  if (!blocks) return;
+  const state = blocks.editor.close();
+  if (state) blocksOf.set(blocks.of, state);
+  blocks = undefined;
+}
+
+/** The blocks themselves stay in the page: they are only drawn again by Blockly. */
+function drawBlocks(o: Open, head: HTMLElement[]): void {
+  if (blocks) {
+    blocks.head.replaceChildren(...head);
+    blocks.editor.update();
+    drawStatus();
+    return;
+  }
+  const box = make('div', '');
+  box.append(...head);
+  status = make('div', 'status');
+  const editor = new BlocksEditor(
+    {
+      workflow: () => o.workflow,
+      agents: () => agents,
+      change: (w) => change(w, false),
+      looseChanged: drawStatus,
+      failed(err) {
+        noBlocks = `The blocks can't be shown: ${err.message.replace(/\.$/, '')}. Here are the cards.`;
+        draw();
+      },
+    },
+    blocksOf.get(o),
+  );
+  blocks = { of: o, editor, head: box };
+  main.replaceChildren(status, box, editor.el, briefOf());
+  drawStatus();
+}
+
+async function setStyle(to: typeof style): Promise<void> {
+  if (to === style && !noBlocks) return;
+  const n = to === 'cards' ? (blocks?.editor.loose ?? 0) : 0;
+  if (n && !(await confirm('Switch to the cards?', `${n === 1 ? 'One block is' : `${n} blocks are`} not connected to the team lead, so the cards don't have ${n === 1 ? 'it' : 'them'}.`, 'Switch')))
+    return;
+  blocks?.editor.flush();
+  if (current) {
+    closeBlocks();
+    if (n) blocksOf.delete(current);
+  }
+  style = to;
+  noBlocks = '';
+  draw();
+  await attempt('Could not keep the choice', () => call('preferences.set', { workflowEditor: to }));
+}
+
+/** Which editor it is. */
+function styleSwitch(): HTMLElement {
+  const el = make('div', 'styleSwitch');
+  el.setAttribute('role', 'group');
+  el.setAttribute('aria-label', 'Editor');
+  for (const [id, label, about] of [
+    ['cards', 'Cards', 'All steps with their fields, one below the other'],
+    ['blocks', 'Blocks', 'Blocks that snap together, with their settings beside them'],
+  ] as const) {
+    const b = tool(label, 'secondary', () => void setStyle(id));
+    b.setAttribute('aria-pressed', String((id === 'blocks') === isBlocks()));
+    b.title = about;
+    el.append(b);
+  }
+  return el;
+}
+
 function drawBuilder(o: Open): void {
   const host: BuilderHost = { workflow: () => o.workflow, agents: () => agents, change };
   const about = make('div', 'about');
@@ -582,9 +683,17 @@ function drawBuilder(o: Open): void {
     },
     draw: () => view === 'builder' && current === o && draw(),
   });
+  const starters = startersOf(o);
+  if (isBlocks()) {
+    // So that the blocks have the room.
+    const more = blocks?.head.querySelector('details') ?? make('details', 'moreSettings');
+    more.replaceChildren(make('summary', '', 'More settings'), track, limit, ask, starters);
+    drawBlocks(o, [about, more]);
+    return;
+  }
   status = make('div', 'status');
   flow = drawFlow(host);
-  main.replaceChildren(status, about, track, limit, ask, startersOf(o), flow, briefOf());
+  main.replaceChildren(status, about, track, limit, ask, starters, flow, briefOf());
   drawStatus();
   drawLoops(flow, o.workflow);
   flow.querySelectorAll('.card').forEach((c) => sizes?.observe(c));
@@ -711,6 +820,7 @@ function drawStatus(): void {
   );
   bar.append(tool(now ? 'Cancel' : 'Discard', 'secondary', () => void discard(o)));
   if (changed || !now) bar.append(make('span', 'dim', 'Not saved'));
+  bar.append(styleSwitch());
 
   const focused = status.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key : undefined;
   status.replaceChildren(bar, ...notesFor(o));
@@ -718,7 +828,13 @@ function drawStatus(): void {
   drawBrief();
 }
 
-const errorsOf = (o: Open): string[] => [...findErrors(o.workflow), askError(o.ask) ?? []].flat();
+const errorsOf = (o: Open): string[] => [...findErrors(o.workflow), askError(o.ask) ?? [], looseText(o) ?? []].flat();
+
+function looseText(o: Open): string | undefined {
+  const n = blocks?.of === o ? blocks.editor.loose : 0;
+  if (!n) return undefined;
+  return n === 1 ? 'One block is not connected to the team lead. Drag it into place, or delete it.' : `${n} blocks are not connected to the team lead. Drag them into place, or delete them.`;
+}
 
 /** What to know, or to fix before saving. */
 function notesFor(o: Open): HTMLElement[] {
@@ -731,6 +847,9 @@ function notesFor(o: Open): HTMLElement[] {
     list.append(...errors.map((e) => make('li', '', e)));
     notes.push(list);
   }
+  const loose = !errors.length && looseText(o);
+  if (loose) notes.push(make('p', 'note', loose));
+  if (noBlocks && view === 'builder') notes.push(make('p', 'note', noBlocks));
   if (now?.editedByHand) notes.push(make('p', 'note', 'The text of this command was changed by hand. Saving here replaces those changes.'));
   const missing = agents
     ? missingAgents(
@@ -752,6 +871,7 @@ const confirm = (message: string, detail: string, action: string) => call('hub.c
 
 /** False if it was not saved. */
 async function save(o: Open): Promise<boolean> {
+  if (blocks?.of === o) blocks.editor.flush();
   o.checked = true;
   if (errorsOf(o).length) {
     drawStatus();

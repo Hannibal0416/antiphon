@@ -78,12 +78,13 @@ export const copied = (out, from, files, allowed = []) => ({
 export const HELPERS = ['helpers/**/*', 'ready-made/**/*'];
 
 const map3d = 'libs/ui/src/hub/looks/map3d/scene.ts';
+const blocks = 'libs/ui/src/hub/workflows/blocks/scene.ts';
 
 /** The pages of ui with their styles, and what else of ui the app shows itself. */
 export const pages = (out, more = {}) => [
-  // The two pages: the panel, and the hub with its settings. The 3D map is loaded only if it is chosen, and only there if that look still is.
+  // The two pages: the panel, and the hub with its settings. The 3D map and the blocks are loaded only if they are chosen, and the map is only there if that look still is.
   {
-    entryPoints: { panel: 'libs/ui/src/main.ts', hub: 'libs/ui/src/hub/main.ts', ...(fs.existsSync(map3d) && { map3d }), ...more },
+    entryPoints: { panel: 'libs/ui/src/main.ts', hub: 'libs/ui/src/hub/main.ts', ...(fs.existsSync(blocks) && { blocks }), ...(fs.existsSync(map3d) && { map3d }), ...more },
     bundle: true,
     minify: true,
     outdir: `${out}/dist`,
@@ -94,6 +95,8 @@ export const pages = (out, more = {}) => [
   },
   // The styles as they are, so that the package needs no other folder of the pages.
   { entryPoints: ['libs/ui/styles/*.css'], loader: { '.css': 'copy' }, outdir: `${out}/dist/styles`, logLevel: 'info' },
+  // Blockly's license asks for a copy of it with each app.
+  ...(fs.existsSync(blocks) ? [{ ...copied(`${out}/dist`, 'node_modules/blockly', []), entryPoints: { 'blockly-LICENSE.txt': 'node_modules/blockly/LICENSE' } }] : []),
 ];
 
 /** The page for the user's phone, which the app shows from `dist/phone/`. */

@@ -1,7 +1,8 @@
 import { START_FENCE, type AgentId } from '../agents/common/abilities';
 import { CLAUDE_LEADS } from '../agents/claude/leading';
-import type { Member, Step, Workflow } from './api';
+import type { Block, FlowNode, Member, Step, Workflow } from './api';
 import { MODELS, stepName } from './edit';
+import { around, blocksIn, blockText, isBlock, whereIs } from './flow';
 
 /** How an agent leads: what its tools are called. */
 export interface LeadWords {
@@ -42,15 +43,16 @@ export function leadBrief(from: Workflow, words = CLAUDE_LEADS, files: AgentFile
   if (w.description.trim()) parts.push(`What this team is for: ${w.description.trim()}`);
   if (w.lead.agent) parts.push(leadAgent(w.lead.agent, leadFile));
   if (w.lead.instructions.trim()) parts.push(w.lead.instructions.trim());
-  const rules = rulesFor(words);
+  const rules = rulesFor(words, !!w.flow);
   if (files.length) rules.push(words.byFile ? agentFiles(files) : unknownAgents(files));
   if (!words.claudeTools && w.name)
     rules.push(`These instructions may also be offered as a skill or command called \`${w.name}\`. You already have them, so do not open it, and tell every agent not to either.`);
   if (!words.claudeTools && w.steps.some((s) => s.members.some((m) => m.by))) rules.push(otherAgentsByText(words));
   if (words.claudeTools && w.steps.some((s) => s.members.some((m) => m.by))) rules.push(OTHER_AGENTS + (w.steps.some((s) => s.members.some((m) => m.by && (m.model || m.effort))) ? OTHER_MODELS : ''));
   if (w.track && !words.numbered) rules.push(`Begin the \`description\` of every ${words.call} with the number of its step, such as "Step 2: review the report".`);
+  rules.push(...flowRules(w, words));
   rules.push(!w.track ? LAST_WORDS : words.claudeTools ? ON_THE_BOARD : onOurBoard);
-  parts.push(`## How to lead\n\n${rules.map((r) => `- ${r}`).join('\n')}`, '## Steps');
+  parts.push(`## How to lead\n\n${rules.map((r) => `- ${r}`).join('\n')}`, ...(w.flow ? [order(w, w.flow)] : []), '## Steps');
   w.steps.forEach((s, i) => parts.push(step(w, s, i, words)));
   return parts.join('\n\n');
 }
@@ -71,18 +73,57 @@ export const PLAN_FIRST =
 const NEW_TASK_NEW_AGENT =
   'Give every new task to a new agent, also when one with the same role has just finished, and also in another round of a step: put what it needs to know into its brief. Go back to a finished agent only with a short question about the work it just did.';
 
-const rulesFor = (words: LeadWords) => [
+const rulesFor = (words: LeadWords, hasFlow: boolean) => [
   doesItFit(words),
   PLAN_FIRST,
   words.start,
   'Agents do not see this conversation. Give each one a brief that stands on its own: the goal, what the user asked for, the files and decisions that matter, what earlier steps found, its own task, and what to report back.',
-  `Start all agents of one step at the same time, with several ${words.call}s in one message. Wait until every one of them has reported before you go on. Do the steps in order and skip none.`,
+  `Start all agents of one step at the same time, with several ${words.call}s in one message. Wait until every one of them has reported before you go on. ${hasFlow ? 'Go through the steps as “The order” below says, and leave out only what it lets you leave out.' : 'Do the steps in order and skip none.'}`,
   "Do not do an agent's work yourself. If one fails or its report is not usable, start a new one, once, with the same description and a better brief. If that fails too, tell the user.",
   NEW_TASK_NEW_AGENT,
   "If the user stops an agent, or tells you to stop one, only that one stops: the others go on. Leave it stopped, do not write to it, and do not start another one for the same task by yourself. A later task for its role goes to a new agent. If a step can't be finished without the work that was stopped, ask the user how to go on.",
   `When you need a decision from the user, ask with ${words.ask}.`,
   'At the end, give the user a short summary: what was done, how it was checked, and what is still open.',
 ];
+
+/** For what the workflow has of conditions and loops. */
+function flowRules(w: Workflow, words: LeadWords): string[] {
+  const blocks = blocksIn(w.flow ?? []);
+  const has = (kind: Block['kind']) => blocks.some((b) => b.kind === kind);
+  const rules: string[] = [];
+  if (has('if') || has('until'))
+    rules.push(
+      `You judge the conditions yourself, from what the agents reported, the files and the user's request. Say in one sentence what you decided and why, then go on. If you really cannot tell, ask with ${words.ask}.`,
+    );
+  if (has('if')) rules.push('Of an “If”, do only the steps of the branch that fits, and start no agent of the other one. Without a branch that fits, go on after it.');
+  if (has('until'))
+    rules.push(
+      'Do all steps of a “Repeat until”, then judge its condition. If it is not true yet, do them again, and pass on word for word what is still missing. If it is still not true after the most rounds, stop and ask the user how to go on.',
+    );
+  if (!has('each')) return rules;
+  const [each] = blocks.filter((b) => b.kind === 'each');
+  const name = each.item || 'item';
+  rules.push(
+    `A “For each” goes through its list in order, one item after the other: do all steps in it for one item before you begin the next. Before the first one, tell the user how many items there are. If there are more than it allows, ask which ones to do. If the list is empty, go on after the loop and say so. If the step that makes the list is done again, its new list counts, and the loop begins from its first item.`,
+    `Where a text of the steps in it says \`{${name}}\`, it means the current one: put in its number, its title and where its details are.`,
+    `In a “For each”, say which item it is right after the number of the step, for every ${words.call} and with the full count, such as "Step 3 (${name} 4 of 10): …"${words.numbered ? `, or \`step_3_${name.replace(/-/g, '_')}_4_of_10_…\` where only small letters are allowed` : ''}. In a loop inside another one, name both items, the outer one first.`,
+    'Keep your place in the list: tick off each item once it is done, in the file with the list if it has boxes for that, or else in a list of your own. After an interruption, look at the files and at git first, and do no item again that is done.',
+  );
+  return rules;
+}
+
+/** Which steps are in which condition or loop. The steps themselves follow with all their details. */
+function order(w: Workflow, flow: FlowNode[]): string {
+  const lines = (nodes: FlowNode[], indent: string): string[] =>
+    nodes.flatMap((n) => {
+      if (!isBlock(n)) return `${indent}- ${stepName(w, stepAt(w, n.step))}`;
+      const inside = lines(n.do, `${indent}  `);
+      return [`${indent}- ${blockText(n)}:`, ...inside, ...(n.kind === 'if' && n.else.length ? [`${indent}- Otherwise:`, ...lines(n.else, `${indent}  `)] : [])];
+    });
+  return `## The order\n\nWhat is indented belongs to the condition or loop above it.\n\n${lines(flow, '').join('\n')}`;
+}
+
+const stepAt = (w: Workflow, id: string) => w.steps.findIndex((s) => s.id === id);
 
 const OTHER_AGENTS =
   'Some agents below work with another program, such as Copilot. The user chose that, often for a second opinion. Do not use the Agent tool for them: start them with `mcp__team__start`, and pass the program as `with`. It returns at once, so start all agents of the step, then call `mcp__team__wait`, which returns their reports. ' +
@@ -129,6 +170,8 @@ function leadAgent(ref: string, file?: string): string {
 
 function step(w: Workflow, s: Step, index: number, words: LeadWords): string {
   const parts = [`### ${stepName(w, index)}`];
+  const where = w.flow && whereIs(w.flow, s.id);
+  if (where) parts.push(`Only as part of: ${where}.`);
   if (s.instructions.trim()) parts.push(s.instructions.trim());
   if (s.kind === 'approval') {
     parts.push(
@@ -139,20 +182,37 @@ function step(w: Workflow, s: Step, index: number, words: LeadWords): string {
   } else {
     const others = words.claudeTools ? [] : s.members.filter((m) => m.by);
     const own = s.members.filter((m) => !others.includes(m));
-    if (others.length) parts.push(startBlock(others, index, own.length > 0));
+    if (others.length) parts.push(startBlock(others, index, own.length > 0, itemsFor(w, s)));
     if (own.length) {
       const which = own.length === 1 ? 'this agent' : `these ${own.length} agents at the same time`;
       parts.push(`${others.length ? `With ${words.call}s, start ${which}, in the same turn` : `Start ${which}`}:\n\n${own.map((m) => member(m, words)).join('\n')}`);
     }
   }
+  if (s.makes)
+    parts.push(
+      `This step makes the list \`${s.makes}\`. Tell ${s.members.length > 1 ? 'one of its agents' : 'its agent'} to begin its report with that list: one line for each item, with a number, a short title, and where its details are, such as the file and the heading. Take the list from there as it is.`,
+    );
   if (s.repeat) parts.push(repeat(w, s, s.repeat, words));
   return parts.join('\n\n');
 }
 
+/** " (task <number> of <how many>)", for the description of an agent in a loop. */
+function itemsFor(w: Workflow, s: Step): string {
+  const names = (around(w.flow ?? [], s.id) ?? []).flatMap(({ block: b }) => (b.kind === 'each' ? [b.item] : []));
+  return names.length ? ` (${names.map((n) => `${n} <number> of <how many>`).join(', ')})` : '';
+}
+
 /** Ready to copy, because a small model often doesn't follow a description of it. */
-function startBlock(members: Member[], index: number, first: boolean): string {
+function startBlock(members: Member[], index: number, first: boolean, items: string): string {
   const entries = members.map((m) =>
-    JSON.stringify({ with: m.by, agent: m.agent, ...(m.model && { model: m.model }), ...(m.effort && { effort: m.effort }), description: `Step ${index + 1}: ${m.agent}`, prompt: '<your brief>' }),
+    JSON.stringify({
+      with: m.by,
+      agent: m.agent,
+      ...(m.model && { model: m.model }),
+      ...(m.effort && { effort: m.effort }),
+      description: `Step ${index + 1}${items}: ${m.agent}`,
+      prompt: '<your brief>',
+    }),
   );
   const tasks = members.filter((m) => m.task.trim()).map((m) => `- \`${m.agent}\` with ${m.by}: ${m.task.trim().replace(/\n/g, '\n  ')}`);
   return `${first ? 'First write' : 'Write'} this block into your reply, which starts ${members.length === 1 ? 'an agent' : `${members.length} agents`} of another program:\n\n${START_FENCE}\n[${entries.join(',\n ')}]\n\`\`\`${tasks.length ? `\n\nWhat it is for:\n\n${tasks.join('\n')}` : ''}`;

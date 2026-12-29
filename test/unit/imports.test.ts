@@ -25,7 +25,7 @@ interface Lib {
 const LIBS: Record<string, Lib> = {
   shared: { libs: [], node: false, packages: [], types: [], macOS: [] },
   // The packages are built into the pages.
-  ui: { libs: ['shared'], node: false, packages: ['highlight.js/lib/common', 'markdown-it', 'three'], types: [], macOS: [] },
+  ui: { libs: ['shared'], node: false, packages: ['blockly/core', 'blockly/msg/en', 'highlight.js/lib/common', 'markdown-it', 'three'], types: [], macOS: [] },
   // The Agent SDK is loaded when Claude is used; see libs/core/src/agents/claude/sdk.ts.
   core: { libs: ['shared'], node: true, packages: ['yaml', 'zod'], types: ['@anthropic-ai/claude-agent-sdk'], macOS: ['AppKit', 'CoreGraphics'] },
 };

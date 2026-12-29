@@ -16,8 +16,10 @@ import {
 } from '@antiphon/shared/runs/api';
 import { plus, since } from '@antiphon/shared/runs/usage';
 import { mergeFiles } from '../runs/changes';
+import { canBeOver, itemsOf, nextApproval } from '@antiphon/shared/runs/progress';
 import { cameToAHalt, failureOfLost, hasNoResult, lostAgents, lostText, notMadeUpFor } from '@antiphon/shared/runs/lost';
 import type { TaskInfo } from '@antiphon/shared/types';
+import type { FlowNode } from '@antiphon/shared/workflows/api';
 import type { Work } from '@antiphon/shared/board/api';
 import type { LocalBoard, Stage } from './localBoard';
 import { cardInMessage } from '@antiphon/shared/board/workMessage';
@@ -26,6 +28,8 @@ import { cardInMessage } from '@antiphon/shared/board/workMessage';
 export interface TrackedTeam {
   name: string;
   steps: RunStep[];
+  /** Its conditions and loops, if it has any. */
+  flow?: FlowNode[];
   /** Its work gets no card. */
   offBoard?: boolean;
 }
@@ -269,9 +273,8 @@ export class WorkTracker implements BoardTools {
     this.waitBegan();
     const run = this.job?.run;
     if (!run || run.state === 'done') return;
-    const next = run.steps[run.at + 1];
-    const approval = !this.running.length && next && !next.agents.length;
-    this.put({ state: 'waiting', ...(approval && { at: run.at + 1 }) });
+    const approval = this.running.length ? undefined : nextApproval(run);
+    this.put({ state: 'waiting', ...(approval !== undefined && { at: approval }) });
   }
 
   /** One question was answered, or given up. The run goes on once none waits any more. */
@@ -347,7 +350,7 @@ export class WorkTracker implements BoardTools {
   hold(run: Run): void {
     this.left();
     this.cameAt = Date.now();
-    this.request = { text: run.request, team: { name: run.workflow, steps: run.steps, offBoard: !run.card }, command: true, carded: true };
+    this.request = { text: run.request, team: { name: run.workflow, steps: run.steps, flow: run.flow, offBoard: !run.card }, command: true, carded: true };
     this.job = { run, request: this.request, begun: true };
   }
 
@@ -436,7 +439,8 @@ export class WorkTracker implements BoardTools {
       if (this.plan && !job.run.plan) this.put({ plan: cut(this.plan) });
     }
     job.begun = true;
-    this.put({ at: step, state: 'working', agents: [...job.run.agents, { ...agentOf(t), step }] });
+    const items = itemsOf(t.title, job.run, step);
+    this.put({ at: step, state: 'working', agents: [...job.run.agents, { ...agentOf(t), step, ...(items && { items }) }] });
   }
 
   private agentsChanged(tasks: TaskInfo[]): void {
@@ -448,7 +452,7 @@ export class WorkTracker implements BoardTools {
       if (!t) return a;
       // One that had failed can go on under the same ID, and why it failed can be known a little later.
       const isNews = t.status === 'running' ? active && a.status === 'failed' : a.status === 'running' || (a.status === 'failed' && (t.status !== 'failed' || (!!t.failure && !a.failure)));
-      return isNews ? { ...agentOf(t), step: a.step } : a;
+      return isNews ? { ...agentOf(t), step: a.step, ...(a.items && { items: a.items }) } : a;
     });
     if (agents.some((a, i) => a !== run.agents[i])) this.put({ agents });
   }
@@ -479,6 +483,7 @@ export class WorkTracker implements BoardTools {
       id: randomUUID(),
       workflow: team.name,
       steps: team.steps,
+      ...(team.flow && { flow: team.flow }),
       at: -1,
       state: 'working',
       title: chosen?.title ?? titleOf(title),
@@ -530,7 +535,6 @@ export class WorkTracker implements BoardTools {
   private settle(stopped = false, waited = false): void {
     const run = this.job?.run;
     if (this.busy || this.running.length || run?.state !== 'working') return;
-    const { at, steps } = run;
     const halt = this.trouble || stopped ? undefined : this.halted(run);
     if (halt?.failure && !waited) {
       // The news about its agents may still be on the way to the lead, which can start them again. A run in the
@@ -543,7 +547,7 @@ export class WorkTracker implements BoardTools {
     }
     const problem = halt?.failure ? halt.problem : this.trouble?.problem;
     const failure = halt?.failure ?? this.trouble?.failure;
-    const isLast = steps.length > 0 && at === steps.length - 1;
+    const isLast = canBeOver(run);
     this.put({
       // Only the lead can say that a step is done whose agents were stopped.
       state: failure ? 'failed' : stopped ? 'suspended' : isLast && !halt ? 'done' : 'waiting',
@@ -607,6 +611,7 @@ export class WorkTracker implements BoardTools {
       failsAt: state !== 'working' ? undefined : 'failsAt' in change ? change.failsAt : before.failsAt,
       nothingMissing: state === 'done' ? ('nothingMissing' in change ? change.nothingMissing : before.nothingMissing) : undefined,
     };
+    if (run.flow && run.at >= 0 && !run.seen?.includes(run.at)) run.seen = [...(run.seen ?? []), run.at];
     Object.assign(run, pauses(before, run, now));
     job.run = run;
     const work = workOf(run);

@@ -284,7 +284,33 @@ They don't commit or push unless you ask for it. The ideas behind them owe much 
 
 **New workflow** asks four things: what the team is for, which steps the work goes through (such as a plan, your approval, a review or tests), which agent does each step, and the name. You can write a new agent on the way, and nothing needs an AI. Or describe the team, and the agent you talk to makes it with you in the chat.
 
-Open a workflow to see its steps and who does what, with which model. Press **Edit** to change it. There you drag agents into steps under the **team lead**: agents in one step work at the same time, and an approval step waits for your yes. A step can go back to an earlier one while it finds problems. Each workflow is saved as a slash command in `.agents/commands`, with a link for Claude, so `/name what to do` also works in plain Claude Code. In the chat, the `/` list shows workflows in a group of their own.
+Open a workflow to see its steps and who does what, with which model. Press **Edit** to change it. There you drag agents into steps under the **team lead**: agents in one step work at the same time, and an approval step waits for your yes. A step can go back to an earlier one while it finds problems, and steps can be in [conditions and loops](#conditions-and-loops). Each workflow is saved as a slash command in `.agents/commands`, with a link for Claude, so `/name what to do` also works in plain Claude Code. In the chat, the `/` list shows workflows in a group of their own.
+
+<a id="cards-and-blocks"></a>**Cards or Blocks:** the switch at the top right changes how you edit a workflow. **Cards** show every step with its fields, one below the other. **Blocks** snap together like a puzzle: drag them from the list on the left, click one, and its settings are beside it. Both change the same workflow, and you can switch at any time. Antiphon remembers your choice, which is also under **Preferences**.
+
+- In Blocks, only what hangs below the **Team lead** is part of the workflow. A block beside it is faded, and has to be connected or deleted before you can save.
+- Undo, redo, copy, paste and delete work with the usual keys.
+
+<a id="conditions-and-loops"></a>**Conditions and loops** hold steps, and can be inside each other:
+
+| | Does |
+|---|---|
+| **If / else** | Its steps only if something is true, such as *the bug can be reproduced*. Otherwise those under *else*, if there are any |
+| **Repeat until** | Its steps again and again, until something is true, such as *all tests pass*, at most as many rounds as you say |
+| **For each** | Its steps once for each item of a list, one after the other, at most as many items as you say |
+
+- **The team lead decides** whether a condition is true, from what the agents reported. That is a judgment and not a test, so write conditions that a report can answer, and put an approval step where you want to decide yourself. If the lead can't tell, or a loop reaches its limit, it asks you.
+- **The list of For each** comes from an earlier step or from your request. For a step, write a name such as *tasks* under **Makes a list called**, then choose it in the loop. How many items there are is only known once that step is done. Write `{task}` in the texts inside the loop where you mean the current item, if you called it *task*.
+- **Every round starts agents again,** so a loop over 10 tasks with a developer and a reviewer is at least 20 agents. Keep the limits low.
+- **A run shows** the item it is at, such as *task 4 of 10*, and *Skipped* for the steps of a branch that wasn't taken. If it is suspended or another agent takes over, it goes on with the items that aren't done.
+
+**Example, with the [superpowers](https://github.com/obra/superpowers) plugin:** its skill `writing-plans` writes a plan file with one heading for each task.
+
+1. A step **Write the plan**: an agent uses `superpowers:writing-plans`, saves the file and stops there. The step makes the list *tasks*.
+2. **Your approval**, going back to step 1 if you want changes. The loop then uses the new list.
+3. **For each** *task* in *tasks*: a step **Build** with a developer (*Do {task} from the plan file*), then a step **Review**, which goes back to **Build** if it finds problems.
+
+Don't have an agent in it use `superpowers:subagent-driven-development` or `superpowers:executing-plans` as well. They go through all tasks by themselves, so the work would be done twice.
 
 **Share a workflow:** **Export…** saves it as a folder with a readable `workflow.yml`, the agents it uses and their skills. **Import…** reads such a folder and shows its steps, its agents, their skills and what is missing before anything is saved. Nothing you have is replaced. Hooks, MCP servers and permissions are left out, as they can run commands or hold keys, and skills with scripts don't come along. The format is described in [workflow-format.md](workflow-format.md) and laid out like GitHub's spec-kit; extensions made for spec-kit itself can't be imported.
 
@@ -595,6 +621,7 @@ Claude Code's "bypass permissions" mode is left out on purpose: a mis-heard sent
 | `antiphon.codexPath`, `antiphon.antigravityPath`, `antiphon.grokPath` | found by itself | Use a specific `codex-acp`, `agy` or `grok` executable |
 | `antiphon.effort` | model default | `low`, `medium`, `high`, `xhigh` or `max` |
 | `antiphon.backgroundAgent`, `antiphon.backgroundModel` | empty | Who sorts what connectors bring in and leads what they start. Empty: the agent of the chat |
+| `antiphon.workflowEditor` | `cards` | How you edit workflows: `cards` or `blocks`, see [Cards or Blocks](#cards-and-blocks) |
 | `antiphon.micMode` | `handsFree` | `tapToTalk`: tap the mic to start and to send |
 | `antiphon.shareEditor` | `true` | Share the open file's name and selected lines with each message |
 | `antiphon.configDir` | same as Claude Code | Claude Code config folder, which decides the account and sessions |

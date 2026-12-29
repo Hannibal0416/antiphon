@@ -1,3 +1,4 @@
+import { stepText } from '@antiphon/shared/runs/progress';
 import type { ListedRun, RunAgent, RunState, Where } from '@antiphon/shared/runs/api';
 import { button, make } from '../../elements';
 import { attempt } from '../page';
@@ -127,7 +128,15 @@ export class Runs {
 
   private details(r: ListedRun): HTMLElement[] {
     const el = make('div', 'runDetails');
-    const about = [r.workflow, r.app && `in ${r.app}`, r.background && 'in the background', r.auto && 'started by a connector', r.model && `with ${r.model}`, stepText(r), whenText(r)]
+    const about = [
+      r.workflow,
+      r.app && `in ${r.app}`,
+      r.background && 'in the background',
+      r.auto && 'started by a connector',
+      r.model && `with ${r.model}`,
+      r.state !== 'done' && stepText(r),
+      whenText(r),
+    ]
       .filter(Boolean)
       .join(' · ');
     const top = head(r.title, about, [this.badge(r)]);
@@ -477,11 +486,6 @@ export class Runs {
 
 const keyOf = (r: ListedRun, a: RunAgent) => `${r.id} ${a.id} ${a.started}`;
 const agentState = (a: RunAgent) => [AGENT_STATES[a.status], a.failure && FAILURES[a.failure.kind], a.ended && span(a.ended - a.started)].filter(Boolean).join(', ');
-
-function stepText(r: ListedRun): string {
-  if (r.state === 'done' || !r.steps[r.at]) return '';
-  return `Step ${r.at + 1} of ${r.steps.length}: ${r.steps[r.at].title}`;
-}
 
 function whenText(r: ListedRun): string {
   const d = new Date(r.started);

@@ -11,7 +11,7 @@ export const grokSubagents: SubagentRules = {
   ended: () => undefined,
   child({ title, description }) {
     const name = title?.trim() || 'Subagent';
-    const role = /^step \d+:\s*(.+)/i.exec(name)?.[1];
+    const role = /^step \d+(?:\s*\([^)]*\))?:\s*(.+)/i.exec(name)?.[1];
     return { title: name, type: role || description?.trim() || 'subagent' };
   },
   starts: ({ rawInput }) => typeof rawInput === 'object' && rawInput.variant === 'Task',

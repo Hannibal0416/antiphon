@@ -1,7 +1,8 @@
 import type { AgentInfo } from '../library/api';
 import { runsWith } from '../agents/common/abilities';
 import type { EffortSetting } from '../types';
-import type { Member, Step, Workflow } from './api';
+import type { Block, BlockKind, FlowNode, Member, Place, Step, Workflow } from './api';
+import { around, backTargets, blocksIn, blockText, changeNode, flowOf, insertNode, listsBefore, MAX_DEPTH, MAX_ITEMS, moveNode, newBlock, removeNode, stepsIn, unwrap, withFlow } from './flow';
 
 /**
  * Changes to a workflow. Each returns a new one and leaves the old one as it was.
@@ -42,30 +43,50 @@ export function stepName(w: Workflow, index: number): string {
   return `Step ${index + 1}${title && `: ${title}`}`;
 }
 
+/** A number counts the places outside of all conditions and loops. */
+const placed = (at: number | Place): Place => (typeof at === 'number' ? { block: '', part: 'do', at } : at);
+
 /** Adds a step at a place between the others: 0 is before the first one. */
-export function addStep(w: Workflow, at: number, kind: Step['kind'], ...members: Member[]): Workflow {
+export function addStep(w: Workflow, at: number | Place, kind: Step['kind'], ...members: Member[]): Workflow {
   const step: Step = { id: freeId(w), kind, title: kind === 'approval' ? 'Your approval' : '', instructions: '', members };
-  return { ...w, steps: [...w.steps.slice(0, at), step, ...w.steps.slice(at)] };
+  return withFlow({ ...w, steps: [...w.steps, step] }, insertNode(flowOf(w), placed(at), { step: step.id }));
 }
 
+/** A list that gets another name keeps it in the loops that use it. */
 export function changeStep(w: Workflow, id: string, change: Partial<Omit<Step, 'id'>>): Workflow {
-  return { ...w, steps: w.steps.map((s) => (s.id === id ? { ...s, ...change } : s)) };
+  const was = w.steps.find((s) => s.id === id)?.makes;
+  const now = { ...w, steps: w.steps.map((s) => (s.id === id ? { ...s, ...change } : s)) };
+  const isShared = w.steps.some((s) => s.id !== id && s.makes === was);
+  if (!w.flow || !was || !change.makes || isShared) return now;
+  const users = blocksIn(w.flow).filter((b) => b.kind === 'each' && b.list === was);
+  return { ...now, flow: users.reduce((flow, b) => changeNode(flow, b.id, (x) => ({ ...x, list: change.makes }) as Block), w.flow) };
 }
 
-/** `at` counts the places between the steps as they are now, so a step's own two places change nothing. */
-export function moveStep(w: Workflow, id: string, at: number): Workflow {
-  const from = w.steps.findIndex((s) => s.id === id);
-  if (from < 0 || at === from || at === from + 1) return w;
-  const steps = w.steps.filter((s) => s.id !== id);
-  steps.splice(at > from ? at - 1 : at, 0, w.steps[from]);
-  return { ...w, steps };
+/** Moves a step, or a condition or loop with all that is in it. `at` counts the places as they are now, so its own two places change nothing. */
+export function moveStep(w: Workflow, id: string, at: number | Place): Workflow {
+  const flow = flowOf(w);
+  const moved = moveNode(flow, id, placed(at));
+  return moved === flow ? w : withFlow(w, moved);
 }
 
 /** Steps that went back to it no longer go back. */
 export function removeStep(w: Workflow, id: string): Workflow {
-  const steps = w.steps.filter((s) => s.id !== id);
-  return { ...w, steps: steps.map((s) => (s.repeat?.step === id ? { ...s, repeat: undefined } : s)) };
+  const now = withFlow(w, removeNode(flowOf(w), id));
+  return { ...now, steps: now.steps.map((s) => (s.repeat?.step === id ? { ...s, repeat: undefined } : s)) };
 }
+
+export function addBlock(w: Workflow, at: number | Place, kind: BlockKind): Workflow {
+  return withFlow(w, insertNode(flowOf(w), placed(at), newBlock(kind, freeId(w, 'b'))));
+}
+
+/** What a user can set of a condition or loop, besides what is in it. */
+export type BlockSettings = Partial<{ condition: string; max: number; item: string; list: string }>;
+export function changeBlock(w: Workflow, id: string, change: BlockSettings): Workflow {
+  return { ...w, flow: changeNode(flowOf(w), id, (b) => ({ ...b, ...change }) as Block) };
+}
+
+/** Its steps stay. */
+export const removeBlock = (w: Workflow, id: string): Workflow => withFlow(w, unwrap(flowOf(w), id));
 
 export function addMember(w: Workflow, step: string, member: Member): Workflow {
   return withMembers(w, step, (list) => [...list, member]);
@@ -87,7 +108,7 @@ export function moveMember(w: Workflow, from: string, index: number, to: string)
 }
 
 /** Moves a member out of its step into a new one at a place between the steps. */
-export function moveMemberToNewStep(w: Workflow, from: string, index: number, at: number): Workflow {
+export function moveMemberToNewStep(w: Workflow, from: string, index: number, at: number | Place): Workflow {
   const member = w.steps.find((s) => s.id === from)?.members[index];
   return member ? addStep(removeMember(w, from, index), at, 'agents', member) : w;
 }
@@ -106,8 +127,13 @@ export function findErrors(w: Workflow): string[] {
   else if (!isName(w.name)) errors.push('The name can have lower case letters, digits and single dashes, such as "build-and-review", up to 64 in all.');
   else if (TAKEN.has(w.name)) errors.push(`Choose another name: /${w.name} is a command of Claude Code itself.`);
   if (!w.steps.some((s) => s.kind === 'agents')) errors.push('Add a step with at least one agent.');
+  const lists = w.steps.flatMap((s) => s.makes || []);
   w.steps.forEach((s, i) => {
     const name = stepName(w, i);
+    if (s.makes !== undefined && s.kind === 'agents') {
+      if (!isName(s.makes)) errors.push(`${name}: give its list a name in lower case, such as "tasks".`);
+      else if (lists.filter((l) => l === s.makes).length > 1) errors.push(`Two steps make a list called "${s.makes}". Give one of them another name.`);
+    }
     if (s.kind === 'agents' && !s.members.length) errors.push(`${name} has no agents. Add one, or remove the step.`);
     for (const m of s.members) {
       if (!m.agent) errors.push(`${name}: choose an agent for every place.`);
@@ -117,12 +143,41 @@ export function findErrors(w: Workflow): string[] {
     if (!s.repeat) return;
     const back = w.steps.findIndex((x) => x.id === s.repeat!.step);
     if (back < 0 || back >= i) errors.push(`${name} goes back to a step that does not come before it. Choose an earlier step.`);
+    else if (!backTargets(w, s.id).some((x) => x.id === s.repeat!.step)) errors.push(`${name} goes back into a condition or loop that it isn't in. Choose another step.`);
     const { maxRounds } = s.repeat;
     if (!Number.isInteger(maxRounds) || maxRounds < 1 || maxRounds > MAX_ROUNDS) errors.push(`${name}: choose 1 to ${MAX_ROUNDS} rounds.`);
   });
+  for (const b of blocksIn(w.flow ?? [])) errors.push(...blockErrors(w, b));
   if (w.lead.agent && !isAgent(w.lead.agent)) errors.push(`"${w.lead.agent}" is not the name of an agent.`);
   return [...new Set(errors)];
 }
+
+function blockErrors(w: Workflow, b: Block): string[] {
+  const errors: string[] = [];
+  const name = blockText(b);
+  const outer = around(w.flow!, b.id)!;
+  if (outer.length === MAX_DEPTH) errors.push(`${name}: at most ${MAX_DEPTH} conditions and loops can be inside each other.`);
+  if (!b.do.length) errors.push(`${name} has no steps${b.kind === 'if' && b.else.length ? ' for when it is true' : ''}. Add one, or remove it.`);
+  if (b.kind !== 'each') {
+    if (!oneLine(b.condition)) errors.push(b.kind === 'if' ? 'An “If” has no condition. Say when its steps are to be done.' : 'A “Repeat until” has no condition. Say what has to be true to go on.');
+    if (b.kind === 'until' && !isCount(b.max, MAX_ROUNDS)) errors.push(`${name}: choose 1 to ${MAX_ROUNDS} rounds.`);
+    return errors;
+  }
+  if (!isName(b.item)) errors.push(`${name}: call one item by a name in lower case, such as "task".`);
+  else if (outer.some((x) => x.block.kind === 'each' && x.block.item === b.item)) errors.push(`${name}: the loop around it calls its item "${b.item}" too. Choose another name.`);
+  if (!isCount(b.max, MAX_ITEMS)) errors.push(`${name}: choose 1 to ${MAX_ITEMS} items.`);
+  if (b.list && !listsBefore(w, b.id).includes(b.list)) {
+    const maker = w.steps.findIndex((s) => s.makes === b.list);
+    errors.push(
+      maker < 0
+        ? `${name}: no step makes a list called "${b.list}". Set it in the step that gives it, or choose another list.`
+        : `${name}: ${stepName(w, maker)} makes "${b.list}", but it comes later or may be skipped. It has to be done for sure before the loop.`,
+    );
+  }
+  return errors;
+}
+
+const isCount = (n: number, most: number) => Number.isInteger(n) && n >= 1 && n <= most;
 
 /** Agents that are used but not there (any more). `known` are the ones that were found. */
 export function missingAgents(w: Workflow, known: string[]): string[] {
@@ -147,21 +202,28 @@ const isAgent = (ref: string) => !/[`\r\n]/.test(ref);
 
 /** A workflow from a file or the page, with everything in place whatever was in it. Undefined if it isn't one. */
 export function cleanWorkflow(data: unknown): Workflow | undefined {
-  if (!isObject(data) || !Array.isArray(data.steps)) return undefined;
+  if (!isObject(data)) return undefined;
+  // Under another name in files with conditions and loops, see `kept`.
+  const listed = data.steps ?? data.flowSteps;
+  if (!Array.isArray(listed)) return undefined;
   const lead = isObject(data.lead) ? data.lead : {};
   const ids = new Set<string>();
-  const steps = data.steps.filter(isObject).map((s, i): Step => {
+  const steps = listed.filter(isObject).map((s, i): Step => {
     let id = text(s.id) || `s${i + 1}`;
     while (ids.has(id)) id += 'x';
     ids.add(id);
     const kind = s.kind === 'approval' ? 'approval' : 'agents';
     const members = kind === 'agents' && Array.isArray(s.members) ? s.members.filter(isObject).map(cleanMember) : [];
     const step: Step = { id, kind, title: text(s.title), instructions: text(s.instructions), members };
+    if (kind === 'agents' && typeof s.makes === 'string') step.makes = s.makes.trim();
     if (isObject(s.repeat)) step.repeat = { step: text(s.repeat.step), maxRounds: Number(s.repeat.maxRounds) || 1 };
     return step;
   });
   const compactAt = cleanLimit(data.compactAt);
-  return {
+  const flow = data.flow === undefined ? undefined : cleanFlow(data.flow, ids);
+  // Without its conditions, all branches would be done. So one that can't be understood is no workflow.
+  if (data.flow !== undefined && (!flow || stepsIn(flow).length !== steps.length || new Set(stepsIn(flow)).size !== steps.length || stepsIn(flow).some((id) => !ids.has(id)))) return undefined;
+  const w: Workflow = {
     name: text(data.name),
     description: oneLine(text(data.description)),
     track: data.track !== false, // workflows from before there was a choice don't say
@@ -169,6 +231,46 @@ export function cleanWorkflow(data: unknown): Workflow | undefined {
     steps,
     ...(compactAt !== undefined && { compactAt }),
   };
+  return flow ? withFlow(w, flow) : w;
+}
+
+/** `taken` = the ids of the steps, which a block must not have. Undefined if there is something in it that this version doesn't know. */
+function cleanFlow(data: unknown, taken: Set<string>): FlowNode[] | undefined {
+  const used = new Set(taken);
+  const freeOne = (id: string) => {
+    for (let n = 1; !id || used.has(id); n++) id = `b${n}`;
+    used.add(id);
+    return id;
+  };
+  const list = (nodes: unknown): FlowNode[] | undefined => {
+    if (!Array.isArray(nodes)) return undefined;
+    const clean = nodes.map(node);
+    return clean.every((n) => n !== undefined) ? (clean as FlowNode[]) : undefined;
+  };
+  const node = (n: unknown): FlowNode | undefined => {
+    if (!isObject(n)) return undefined;
+    if (n.kind === undefined) return typeof n.step === 'string' ? { step: n.step } : undefined;
+    const id = freeOne(text(n.id));
+    const inside = list(n.do);
+    if (!inside) return undefined;
+    if (n.kind === 'if') {
+      const other = list(n.else ?? []);
+      return other && { id, kind: 'if', condition: oneLine(text(n.condition)), do: inside, else: other };
+    }
+    if (n.kind === 'until') return { id, kind: 'until', condition: oneLine(text(n.condition)), max: Number(n.max) || 1, do: inside };
+    return n.kind === 'each' ? { id, kind: 'each', item: text(n.item).trim(), list: text(n.list).trim(), max: Number(n.max) || 1, do: inside } : undefined;
+  };
+  return list(data);
+}
+
+/**
+ * How it is written into a file. A version from before there were conditions doesn't know them and would have both branches
+ * done, so its steps have another name there: such a version then says that this is no workflow.
+ */
+export function kept(w: Workflow): object {
+  if (!w.flow) return w;
+  const { steps, ...rest } = w;
+  return { ...rest, flowSteps: steps };
 }
 
 /** The usual limit is left out, so workflows from before there was a choice stay as they are. */
@@ -188,10 +290,11 @@ function withMembers(w: Workflow, step: string, change: (list: Member[]) => Memb
   return { ...w, steps: w.steps.map((s) => (s.id === step && s.kind === 'agents' ? { ...s, members: change(s.members) } : s)) };
 }
 
-function freeId(w: Workflow): string {
-  let n = w.steps.length + 1;
-  while (w.steps.some((s) => s.id === `s${n}`)) n++;
-  return `s${n}`;
+function freeId(w: Workflow, letter = 's'): string {
+  const taken = new Set([...w.steps, ...blocksIn(w.flow ?? [])].map((x) => x.id));
+  let n = letter === 's' ? w.steps.length + 1 : 1;
+  while (taken.has(`${letter}${n}`)) n++;
+  return `${letter}${n}`;
 }
 
 const text = (v: unknown) => (typeof v === 'string' ? v : '');

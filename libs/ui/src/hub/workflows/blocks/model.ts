@@ -1,0 +1,154 @@
+import type { Block, FlowNode, Member, Step, Workflow } from '@antiphon/shared/workflows/api';
+import { flowOf, isBlock, newBlock, withFlow } from '@antiphon/shared/workflows/flow';
+
+/**
+ * A workflow as Blockly keeps it, and back. Without Blockly itself, so that it can be tested and is there before Blockly is loaded.
+ * Each block carries all that belongs to it as its data, and only the arrangement is Blockly's. So nothing can be lost on the way.
+ */
+
+/** What a block is about. The agents of a step, and the steps in a condition or loop, are the blocks inside of it. */
+export type BlockData = { kind: 'lead'; lead: Workflow['lead'] } | { kind: 'step'; step: Omit<Step, 'members'> } | { kind: 'member'; member: Member } | { kind: 'block'; block: Block };
+export type BlockType = 'lead' | 'step' | 'approval' | 'member' | Block['kind'];
+
+/** As Blockly saves a block. */
+export interface SavedBlock {
+  type: string;
+  id?: string;
+  x?: number;
+  y?: number;
+  extraState?: BlockData;
+  inputs?: Record<string, { block?: SavedBlock }>;
+  next?: { block?: SavedBlock };
+}
+export interface SavedBlocks {
+  blocks?: { languageVersion?: number; blocks: SavedBlock[] };
+}
+
+/** Where blocks can be inside of another one. */
+export const INSIDE = { members: 'MEMBERS', do: 'DO', else: 'ELSE' } as const;
+
+const typeOf = (d: BlockData): BlockType => (d.kind === 'step' ? (d.step.kind === 'approval' ? 'approval' : 'step') : d.kind === 'block' ? d.block.kind : d.kind);
+
+/** Without what is inside, which is not part of its data. */
+export const stepData = ({ members: _, ...step }: Step): BlockData => ({ kind: 'step', step });
+export const blockData = (b: Block): BlockData => ({ kind: 'block', block: b.kind === 'if' ? { ...b, do: [], else: [] } : { ...b, do: [] } });
+export const memberData = (member: Member): BlockData => ({ kind: 'member', member });
+
+/** One for the list of blocks to choose from. */
+export const saved = (data: BlockData, inputs?: SavedBlock['inputs']): SavedBlock => ({ type: typeOf(data), extraState: data, ...(inputs && Object.keys(inputs).length && { inputs }) });
+
+/** One below the other. */
+function chain(list: SavedBlock[]): { block?: SavedBlock } {
+  return list.reduceRight<{ block?: SavedBlock }>((next, b) => ({ block: { ...b, ...(next.block && { next }) } }), {});
+}
+const inside = (parts: Record<string, SavedBlock[]>) => Object.fromEntries(Object.entries(parts).flatMap(([name, list]) => (list.length ? [[name, chain(list)]] : [])));
+
+const LEAD_AT = { x: 24, y: 24 };
+
+/** `loose`: blocks that are not part of the workflow yet, and stay where they are. */
+export function toBlocks(w: Workflow, loose: SavedBlock[] = [], at: { x?: number; y?: number } = LEAD_AT): SavedBlocks {
+  const list = (nodes: FlowNode[]): SavedBlock[] =>
+    nodes.map((n) => {
+      if (isBlock(n)) return saved(blockData(n), inside({ [INSIDE.do]: list(n.do), ...(n.kind === 'if' && { [INSIDE.else]: list(n.else) }) }));
+      const s = w.steps.find((x) => x.id === n.step)!;
+      return saved(stepData(s), inside({ [INSIDE.members]: s.members.map((m) => saved(memberData(m))) }));
+    });
+  const [lead] = [chain([saved({ kind: 'lead', lead: w.lead }), ...list(flowOf(w))]).block!];
+  return { blocks: { languageVersion: 0, blocks: [{ ...lead, x: at.x, y: at.y }, ...loose] } };
+}
+
+const following = (first: SavedBlock | undefined): SavedBlock[] => {
+  const list: SavedBlock[] = [];
+  for (let b = first; b; b = b.next?.block) list.push(b);
+  return list;
+};
+const within = (b: SavedBlock, input: string) => following(b.inputs?.[input]?.block);
+
+export interface FromBlocks {
+  workflow: Workflow;
+  /** Blocks that are not connected to the team lead, each with all that hangs on it. */
+  loose: SavedBlock[];
+  lead?: SavedBlock;
+}
+
+/** `before` has what no block shows, such as the name. */
+export function fromBlocks(state: SavedBlocks, before: Workflow): FromBlocks {
+  const top = state.blocks?.blocks ?? [];
+  const lead = top.find((b) => b.extraState?.kind === 'lead');
+  const steps: Step[] = [];
+  const list = (blocks: SavedBlock[]): FlowNode[] =>
+    blocks.flatMap((b): FlowNode[] => {
+      const d = b.extraState;
+      if (d?.kind === 'step') {
+        const members = within(b, INSIDE.members).flatMap((m) => (m.extraState?.kind === 'member' ? [m.extraState.member] : []));
+        steps.push({ ...d.step, members });
+        return [{ step: d.step.id }];
+      }
+      if (d?.kind !== 'block') return [];
+      const done = list(within(b, INSIDE.do));
+      return [d.block.kind === 'if' ? { ...d.block, do: done, else: list(within(b, INSIDE.else)) } : { ...d.block, do: done }];
+    });
+  const flow = list(following(lead?.next?.block));
+  const team = lead?.extraState?.kind === 'lead' ? lead.extraState.lead : before.lead;
+  return { workflow: withFlow({ ...before, lead: team, steps }, flow), loose: top.filter((b) => b !== lead), ...(lead && { lead }) };
+}
+
+/** Whether both have the same blocks in the same places, so that only their data differs. */
+export function sameShape(a: Workflow, b: Workflow): boolean {
+  const shape = (w: Workflow) => {
+    const list = (nodes: FlowNode[]): unknown[] =>
+      nodes.map((n) => {
+        if (!isBlock(n)) return [n.step, w.steps.find((s) => s.id === n.step)?.members.length, w.steps.find((s) => s.id === n.step)?.kind];
+        return [n.id, n.kind, list(n.do), n.kind === 'if' ? list(n.else) : 0];
+      });
+    return JSON.stringify(list(flowOf(w)));
+  };
+  return shape(a) === shape(b);
+}
+
+/**
+ * Gives new blocks an id of their own: those from the list have none, and copies have that of the original. `isNew` says which
+ * ones came in just now. What copies say about each other, such as where to go back to, is then about the copies.
+ * Returns what changed, by the place in the list.
+ */
+export function freshIds(all: { data: BlockData; isNew: boolean }[]): Map<number, BlockData> {
+  const idOf = (d: BlockData) => (d.kind === 'step' ? d.step.id : d.kind === 'block' ? d.block.id : '');
+  const taken = new Set(all.flatMap((x) => (!x.isNew && idOf(x.data) ? [idOf(x.data)] : [])));
+  const lists = new Set(all.flatMap(({ data: d, isNew }) => (!isNew && d.kind === 'step' && d.step.makes ? [d.step.makes] : [])));
+  const free = (letter: string) => {
+    let n = 1;
+    while (taken.has(`${letter}${n}`)) n++;
+    return `${letter}${n}`;
+  };
+  const ids = new Map<string, string>();
+  const names = new Map<string, string>();
+  const fresh = new Map<number, BlockData>();
+  all.forEach(({ data: d, isNew }, i) => {
+    if (!isNew || (d.kind !== 'step' && d.kind !== 'block')) return;
+    const old = idOf(d);
+    const id = old && !taken.has(old) ? old : free(d.kind === 'step' ? 's' : 'b');
+    taken.add(id);
+    if (old && id !== old) ids.set(old, id);
+    if (d.kind === 'block') return void fresh.set(i, { ...d, block: { ...d.block, id } });
+    const { makes } = d.step;
+    let name = makes;
+    for (let n = 2; makes && lists.has(name!); n++) name = `${makes}-${n}`;
+    if (makes && name !== makes) names.set(makes, name!);
+    if (name) lists.add(name);
+    fresh.set(i, { ...d, step: { ...d.step, id, ...(name && { makes: name }) } });
+  });
+  for (const [i, d] of fresh) {
+    if (d.kind === 'step' && d.step.repeat && ids.has(d.step.repeat.step)) fresh.set(i, { ...d, step: { ...d.step, repeat: { ...d.step.repeat, step: ids.get(d.step.repeat.step)! } } });
+    if (d.kind === 'block' && d.block.kind === 'each' && names.has(d.block.list)) fresh.set(i, { ...d, block: { ...d.block, list: names.get(d.block.list)! } });
+    if (JSON.stringify(fresh.get(i)) === JSON.stringify(all[i].data)) fresh.delete(i);
+  }
+  return fresh;
+}
+
+export const NEW_BLOCKS = {
+  step: stepData({ id: '', kind: 'agents', title: '', instructions: '', members: [] }),
+  approval: stepData({ id: '', kind: 'approval', title: 'Your approval', instructions: '', members: [] }),
+  if: blockData(newBlock('if', '')),
+  until: blockData(newBlock('until', '')),
+  each: blockData(newBlock('each', '')),
+};

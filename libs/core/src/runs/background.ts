@@ -95,6 +95,7 @@ export class Background {
       id: randomUUID(),
       workflow: `/${workflow}`,
       steps: team.track.steps,
+      ...(team.track.flow && { flow: team.track.flow }),
       at: -1,
       state: 'queued',
       title: titleOf(request),

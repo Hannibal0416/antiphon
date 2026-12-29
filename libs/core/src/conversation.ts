@@ -480,7 +480,7 @@ export class Conversation extends EventEmitter {
   private afterCompact(): string | undefined {
     const brief = this.led()?.brief;
     const copy = this.run?.copy;
-    return [brief && compactedNote(brief), brief && copy && copyNote(copy)].filter(Boolean).join('\n') || undefined;
+    return [brief && compactedNote(brief, this.run), brief && copy && copyNote(copy)].filter(Boolean).join('\n') || undefined;
   }
 
   /** This extension's tools for an agent that isn't Claude, which has them in a way of its own. */

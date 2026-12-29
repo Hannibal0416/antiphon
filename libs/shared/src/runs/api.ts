@@ -1,6 +1,7 @@
 import type { AskView } from '../agents/common/asks';
 import type { AgentId } from '../agents/common/abilities';
 import type { TaskInfo } from '../types';
+import type { FlowNode } from '../workflows/api';
 
 /**
  * queued: in line until there is a place in the background. waiting: for the user. suspended: stopped on the way, by the user or because its conversation was left; it can go on.
@@ -13,6 +14,16 @@ export interface RunStep {
   title: string;
   /** Names of its agents; empty when the user approves. */
   agents: string[];
+  /** Only in a run with conditions and loops: what `flow` calls it, and the list it gives. */
+  id?: string;
+  makes?: string;
+}
+
+/** Which item of a loop an agent works on, such as task 4 of 10. */
+export interface RunItem {
+  name: string;
+  at: number;
+  of: number;
 }
 
 export interface RunAgent {
@@ -27,6 +38,8 @@ export interface RunAgent {
   report?: string;
   /** The step it works on, from 0. Missing in runs from before this was noted. */
   step?: number;
+  /** Of the loops around its step, the outermost first. Missing if the lead didn't say. */
+  items?: RunItem[];
   /** All its tokens, as one number. Missing when its coding agent reports none. */
   tokens?: number;
   /** Why it failed, if that is known, such as at a usage limit. */
@@ -116,6 +129,10 @@ export interface Run {
   workflow: string;
   /** As they were when it started. */
   steps: RunStep[];
+  /** How conditions and loops hold the steps. Missing = one after the other. */
+  flow?: FlowNode[];
+  /** With `flow`: the steps the work has come to so far. The others before `at` were skipped. */
+  seen?: number[];
   /** The step that is worked on, from 0; -1 before the first one. */
   at: number;
   state: RunState;

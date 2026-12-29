@@ -1,3 +1,4 @@
+import { itemPart } from '@antiphon/shared/runs/progress';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -764,7 +765,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
         agent: r.agent,
         ...(r.model && { model: r.model }),
         ...(r.live === 'here' && {
-          steps: r.steps.map((s) => s.title),
+          steps: r.steps.map((s, i) => (i === r.at ? s.title + itemPart(r) : s.title)),
           at: r.at,
           started: r.started,
           updated: r.updated,

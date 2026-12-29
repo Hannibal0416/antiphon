@@ -1,3 +1,4 @@
+import { loadLater } from '../../loadLater';
 import './look.css';
 import type { OnStage } from '../../../choirs/home';
 import { make } from '../../../elements';
@@ -57,22 +58,8 @@ declare global {
   }
 }
 
-let loading: Promise<Scene> | undefined;
 /** Only when it is shown for the first time. */
-export function scenes(): Promise<Scene> {
-  return (loading ??= new Promise<Scene>((resolve, reject) => {
-    const own = document.querySelector<HTMLScriptElement>('script[data-dist]');
-    const script = document.createElement('script');
-    script.nonce = own?.nonce ?? '';
-    script.src = `${own?.dataset.dist}/map3d.js`;
-    script.onload = () => (window.antiphonMap3d ? resolve(window.antiphonMap3d) : reject(new Error('its script is empty')));
-    script.onerror = () => reject(new Error('its script could not be loaded'));
-    document.head.append(script);
-  }).catch((err) => {
-    loading = undefined;
-    throw err;
-  }));
-}
+export const scenes = (): Promise<Scene> => loadLater<Scene>('map3d', 'antiphonMap3d');
 
 /** Shows it as soon as the 3D library is there. Where 3D doesn't work, or stops working, the flat picture is there instead. */
 function showScene<T>(host: HTMLElement, first: T, toPicture: (now: T) => Picture, open: (id: string, now: T) => void, flat: (host: HTMLElement) => Shown<T>): Shown<T> {

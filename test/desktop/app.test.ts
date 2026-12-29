@@ -76,9 +76,9 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     // Only the window may say what is shown.
     await app.page.run(`window.postMessage({ type: 'assistantText', text: 'false words' }, '*')`);
     assert.equal(await app.run(`return typeof window.require`), 'undefined');
-    // Neither GitHub's Macs nor Linux have the programs that listen.
+    // Neither GitHub's Macs nor Linux have the programs that listen. A Mac that has them still needs the model, as this home is new.
     await app.page.run(`document.getElementById('mic').click()`);
-    await app.until('what is missing', `/needs sox and whisper-cpp|supports macOS only/.test($('.toast')?.textContent ?? '')`);
+    await app.until('what is missing', `/needs sox and whisper-cpp|supports macOS only|speech model isn't downloaded/.test($('.toast')?.textContent ?? '')`);
     await app.run(`$('.toast .close, .toast button[aria-label]')?.click()`);
   });
 
@@ -163,6 +163,77 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
       await app.page.until(name, `$('.page-${tab}:not([hidden])')`);
     }
     assert.equal(await app.page.run(`return !!$('#menu').offsetParent`), false, 'the menu is in the side bar only');
+  });
+
+  await step('a workflow gets a condition by dragging blocks, and is saved with it', async () => {
+    await app.press('Workflows');
+    await app.page.until('the ready-made ones', `$('.page-workflows:not([hidden]) [data-key="ready.fix-bug"]')`);
+    await app.page.run(`window.refused = []; document.addEventListener('securitypolicyviolation', (e) => refused.push(e.violatedDirective + ' ' + e.blockedURI));
+      $('[data-key="ready.fix-bug"]').click()`);
+    await app.page.press('Add');
+    await app.page.press('Edit');
+    await app.page.until('the cards', `$('.flow .step')`);
+    await app.page.press('Blocks');
+    await app.page.until('the blocks', `$('.blocklyBlockCanvas .is-lead') && $('.blocklyBlockCanvas .is-step .is-member')`);
+    // Blockly's own styles count, though the page allows none that are written into it.
+    assert.deepEqual(await app.page.run(`return [refused, getComputedStyle($('.blocklySvg')).position, all('.blocksPlace style').length]`), [[], 'absolute', 0]);
+
+    /** Not those in the list of new blocks, which stay in the page when it is closed. */
+    const block = (kind: string) => `all('${kind}').find((b) => !b.closest('.blocklyFlyout'))`;
+    /** The mouse is that of the window, and the page is in a frame. */
+    const mouse = async (type: string, [x, y]: number[], buttons = 1) => app.tools('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons, clickCount: 1 });
+    const place = async (what: string, dx: number, dy: number) => {
+      const [left, top] = await app.run<number[]>(`const r = ($('.tile.front iframe') ?? $('.tile:not([hidden]) iframe')).getBoundingClientRect(); return [r.left, r.top]`);
+      const [x, y, height] = await app.page.run<number[]>(`const r = (${what}).getBoundingClientRect(); return [r.left, r.top, r.height]`);
+      return [left + x + dx, top + y + (dy < 0 ? height - dy : dy)];
+    };
+    const press = async (at: number[]) => {
+      await mouse('mouseMoved', at, 0);
+      await mouse('mousePressed', at);
+    };
+    /** Drags a new block from the list. `to` has to be read once the list is open, as the blocks may move for it. */
+    const drag = async (kind: string, to: () => Promise<number[]>) => {
+      const list = await place(`$('.blocklyToolboxCategory')`, 8, 8);
+      await press(list);
+      await mouse('mouseReleased', list, 0);
+      await app.page.until('the list', `$('.blocklyFlyout .is-${kind} .blocklyPath')?.getBoundingClientRect().width`);
+      const start = await place(`$('.blocklyFlyout .is-${kind} .blocklyPath')`, 6, 10);
+      const end = await to();
+      await press(start);
+      for (let i = 1; i <= 12; i++)
+        await mouse(
+          'mouseMoved',
+          [0, 1].map((k) => start[k] + ((end[k] - start[k]) * i) / 12),
+        );
+      await mouse('mouseReleased', end, 0);
+    };
+    // Just below the first step.
+    await drag('if', () => place(block('.is-step .blocklyPath'), 8, -4));
+    await app.page.until('its settings', `$('.blocksDetails [data-key$=".condition"]')`);
+    // Nothing is in it yet.
+    await app.page.press('Save');
+    await app.page.until('what is missing', `$('.page-workflows .note')`);
+    await app.page.press('Undo');
+    await app.page.until('it is gone', `!${block('.is-if')}`);
+    await app.page.press('Redo');
+    await app.page.until('it is back', block('.is-if'));
+
+    await drag('approval', () => place(block('.is-if .blocklyPath'), 30, 40));
+    await app.page.until('it is in the condition', block('.is-if .is-approval'));
+    const at = await place(block('.is-if .blocklyPath'), 6, 10);
+    await press(at);
+    await mouse('mouseReleased', at, 0);
+    const condition = `$('.blocksDetails [data-key$=".condition"]')`;
+    await app.page.until('its settings', condition);
+    await app.page.run(`const i = ${condition}; i.value = 'the cause is not sure'; i.dispatchEvent(new Event('input', { bubbles: true }))`);
+    await app.page.press('Save');
+    await app.page.until('it is saved', `byText('Edit')`);
+    const garden = path.join(home, 'projects/garden');
+    const files = fs.readdirSync(garden, { recursive: true, encoding: 'utf8' }).filter((f) => /fix-bug[^/]*\.md$/.test(f) || /fix-bug\/SKILL\.md$/.test(f));
+    const text = files.map((f) => fs.readFileSync(path.join(garden, f), 'utf8')).join('\n');
+    assert.match(text, /If “the cause is not sure”/, files.join());
+    assert.match(text, /"flowSteps"/);
+    assert.deepEqual(await app.page.run(`return refused`), []);
   });
 
   await step('a row at the top of a card or a form is as high as its words, in every style', async () => {

@@ -5,6 +5,7 @@ import { HELPER_AGENTS } from '@antiphon/shared/agents/common/abilities';
 import type { HomeChat, TabId } from '@antiphon/shared/hub/messages';
 import type { InboxView } from '@antiphon/shared/inbox/api';
 import type { ListedRun } from '@antiphon/shared/runs/api';
+import { itemPart } from '@antiphon/shared/runs/progress';
 import type { SavedWorkflow } from '@antiphon/shared/workflows/api';
 import { asInFile } from '@antiphon/shared/workflows/edit';
 
@@ -104,7 +105,13 @@ export function graphOf(d: HomeData): Graph {
       id,
       column: 2,
       name: `/${w.name}`,
-      about: !run ? `${w.steps.length} ${w.steps.length === 1 ? 'step' : 'steps'}` : run.state === 'waiting' ? 'Waits for you' : run.at < 0 ? 'Starting' : `Step ${run.at + 1} of ${run.steps.length}`,
+      about: !run
+        ? `${w.steps.length} ${w.steps.length === 1 ? 'step' : 'steps'}`
+        : run.state === 'waiting'
+          ? 'Waits for you'
+          : run.at < 0
+            ? 'Starting'
+            : `Step ${run.at + 1} of ${run.steps.length}${itemPart(run)}`,
       state: !run ? 'ready' : run.state === 'waiting' ? 'you' : 'live',
       tab: run ? 'runs' : 'workflows',
       key: run ? run.id : w.file,

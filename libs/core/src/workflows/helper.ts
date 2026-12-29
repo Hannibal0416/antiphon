@@ -5,6 +5,8 @@ import { listAgents, type Places } from '../library/store';
 import type { SavedWorkflow, Step, Workflow } from '@antiphon/shared/workflows/api';
 import { HELPER_AGENTS, type AgentId, type RunsWith } from '@antiphon/shared/agents/common/abilities';
 import { BUILT_IN, EFFORTS, MODELS, cleanWorkflow, emptyWorkflow, missingAgents } from '@antiphon/shared/workflows/edit';
+import { flowText } from '@antiphon/shared/workflows/flow';
+import { ABOUT_BLOCKS, arrange, type AroundSteps } from './arrange';
 import { listWorkflows, saveWorkflow } from './store';
 import type { Team, TeamChoice } from './teamChoice';
 
@@ -20,7 +22,10 @@ export interface WorkflowIdea {
     agents?: { agent: string; task: string; model?: string; effort?: string; with?: string }[];
     back_to?: number;
     max_rounds?: number;
+    makes?: string;
   }[];
+  /** Conditions and loops around them. */
+  blocks?: AroundSteps[];
   personal?: boolean;
 }
 export type Creatable = 'agent' | 'skill' | 'hook';
@@ -63,7 +68,7 @@ export class WorkflowHelper implements WorkflowTools {
     const own = new Map(this.own().map((w) => [w.file, w]));
     const workflows = state.items.map((i) => {
       const w = own.get(i.file);
-      const steps = w?.steps.map((s) => (s.kind === 'approval' ? 'the user approves' : `${s.title || 'step'} (${s.members.map((m) => m.agent).join(', ')})`)).join(' → ');
+      const steps = w && flowText(w, (s) => (s.kind === 'approval' ? 'the user approves' : `${s.title || 'step'} (${s.members.map((m) => m.agent).join(', ')})`));
       return `- ${i.name}${i.file === state.active ? ' (in use now)' : ''}: ${i.description || 'no description'}${steps ? `. ${steps}` : ''}`;
     });
     const agents = listAgents(this.host.places()).filter((a) => !a.hidden && !a.problem);
@@ -127,10 +132,15 @@ export function workflowOf(idea: WorkflowIdea): Workflow {
       title: s.title,
       instructions: s.instructions ?? '',
       members: (s.approval ? [] : (s.agents ?? [])).map((m) => ({ agent: m.agent, task: m.task, model: m.model ?? '', effort: (m.effort ?? '') as '', by: m.with as AgentId })),
+      ...(s.makes && { makes: s.makes }),
       ...(s.back_to && { repeat: { step: `s${s.back_to}`, maxRounds: s.max_rounds ?? 3 } }),
     };
   });
-  return cleanWorkflow({ ...emptyWorkflow(), name: idea.name, description: idea.description, lead: { agent: '', instructions: idea.lead ?? '' }, steps })!;
+  const flow = arrange(
+    steps.map((s) => s.id),
+    idea.blocks ?? [],
+  );
+  return cleanWorkflow({ ...emptyWorkflow(), name: idea.name, description: idea.description, lead: { agent: '', instructions: idea.lead ?? '' }, steps, ...(flow && { flow }) })!;
 }
 
 /** Also given when the user starts from the Workflows page. */
@@ -138,6 +148,7 @@ const howTo = (claude: boolean) =>
   [
     'A workflow is for a kind of work, not for one request, so leave the details of this request out of it.',
     "Keep it small: usually two to five steps. Agents that do not need each other's results go in one step and work at the same time. Let another agent check the result, and send problems back to the step that can fix them (`back_to`). Add an approval where a wrong turn would be costly.",
+    ABOUT_BLOCKS,
     'Use agents from the list above where they fit. `general-purpose` with a clear task is often enough. Make a new agent only for a role that needs instructions of its own; a skill for knowledge or a way of working that several agents or conversations need; a hook for something that must happen every time without anyone thinking of it, such as formatting. Most workflows need no new skills or hooks: suggest one only if you can say what it is good for here.',
     'Show the user the steps, who does what, and what would be new, and get their OK. For each new agent, skill or hook, call `how_to_create` and follow it, before you save the workflow. Then call `save`.',
     ...(claude

@@ -134,6 +134,7 @@ test('nothing is on top of something else or outside, however wide the page is',
 });
 
 const PREFERENCES: Preferences = {
+  workflowEditor: 'cards',
   look: 'gone',
   agent: '',
   permissionMode: 'ask',

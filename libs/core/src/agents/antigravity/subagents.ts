@@ -18,7 +18,7 @@ export const antigravitySubagents: SubagentRules = {
     const { TypeName, Role, Prompt } = rawInput;
     if (!text(TypeName) || !text(Prompt)) return undefined;
     // The lead of a workflow is told to write "Step 2: name of the agent".
-    const role = text(Role).replace(/^step \d+:\s*/i, '');
+    const role = text(Role).replace(/^step \d+(?:\s*\([^)]*\))?:\s*/i, '');
     return { title: text(Role) || undefined, type: role && role !== Role ? role : text(TypeName), prompt: text(Prompt) };
   },
   relay: {

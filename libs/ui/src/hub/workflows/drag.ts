@@ -1,5 +1,7 @@
-/** Drag and drop in the builder: what is being dragged, and where it can go. */
-export type Dragged = { kind: 'agent'; agent: string } | { kind: 'approval' } | { kind: 'member'; step: string; index: number } | { kind: 'step'; step: string };
+import type { BlockKind } from '@antiphon/shared/workflows/api';
+
+/** Drag and drop in the builder: what is being dragged, and where it can go. `step` is also the id of a condition or loop, which moves with all that is in it. */
+export type Dragged = { kind: 'agent'; agent: string } | { kind: 'approval' } | { kind: 'block'; block: BlockKind } | { kind: 'member'; step: string; index: number } | { kind: 'step'; step: string };
 
 interface Zone {
   accepts(d: Dragged): boolean;

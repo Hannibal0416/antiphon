@@ -1,5 +1,6 @@
-import type { PackageView, PackedView, SavedWorkflow } from '@antiphon/shared/workflows/api';
+import type { FlowNode, PackageView, PackedView, SavedWorkflow } from '@antiphon/shared/workflows/api';
 import { stepName } from '@antiphon/shared/workflows/edit';
+import { blockText, flowOf, isBlock } from '@antiphon/shared/workflows/flow';
 import { button, make } from '../../elements';
 import { nameOf } from '../otherAgents';
 import { field, select, textInput } from './parts';
@@ -40,11 +41,27 @@ export function drawImport(i: Importing, host: { draw(): void; run(): void; canc
       ),
     ),
   );
-  const steps = make('ol', '');
-  for (const [n, s] of w.steps.entries()) {
-    const who = s.kind === 'approval' ? 'you' : s.members.map((m) => m.agent + (m.by ? ` (${nameOf(m.by, m.model)})` : '')).join(', ');
-    steps.append(make('li', '', [stepName(w, n).replace(/^Step \d+(: )?/, ''), who].filter(Boolean).join(' · ')));
-  }
+  // Conditions and loops around their steps, which keep counting through all of them.
+  const listOf = (nodes: FlowNode[]) => {
+    const list = make('ol', '');
+    for (const node of nodes) {
+      const li = make('li', '');
+      list.append(li);
+      if (isBlock(node)) {
+        li.className = 'importBlock';
+        li.append(`${blockText(node)}:`, listOf(node.do));
+        if (node.kind === 'if' && node.else.length) li.append('Otherwise:', listOf(node.else));
+        continue;
+      }
+      const n = w.steps.findIndex((s) => s.id === node.step);
+      const s = w.steps[n];
+      const who = s.kind === 'approval' ? 'you' : s.members.map((m) => m.agent + (m.by ? ` (${nameOf(m.by, m.model)})` : '')).join(', ');
+      if (w.flow) li.value = n + 1;
+      li.append([stepName(w, n).replace(/^Step \d+(: )?/, ''), who].filter(Boolean).join(' · '));
+    }
+    return list;
+  };
+  const steps = listOf(flowOf(w));
   const list = (all: (PackedView & { by?: PackageView['agents'][number]['by'] })[]) => {
     const ul = make('ul', '');
     for (const a of all) ul.append(entry(a));

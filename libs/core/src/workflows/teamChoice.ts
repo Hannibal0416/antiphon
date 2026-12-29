@@ -1,5 +1,6 @@
 import type { ProjectCopy, Run } from '@antiphon/shared/runs/api';
 import { lostAgents, lostText, NOT_DONE_SINCE } from '@antiphon/shared/runs/lost';
+import { loopNote } from '@antiphon/shared/runs/progress';
 import type { TrackedTeam } from '../board/workTracker';
 import { listAgents } from '../library/store';
 import { AUTO, type ReadyWorkflow, type TeamItem, type Workflow } from '@antiphon/shared/workflows/api';
@@ -26,8 +27,8 @@ export interface Team extends Partial<Lead> {
 }
 
 function trackedTeam(w: Workflow): TrackedTeam {
-  const steps = w.steps.map((s, i) => ({ title: s.title.trim() || `Step ${i + 1}`, agents: s.members.map((m) => m.agent) }));
-  return { name: `/${w.name}`, steps, offBoard: !w.track };
+  const steps = w.steps.map((s, i) => ({ title: s.title.trim() || `Step ${i + 1}`, agents: s.members.map((m) => m.agent), ...(w.flow && { id: s.id, ...(s.makes && { makes: s.makes }) }) }));
+  return { name: `/${w.name}`, steps, ...(w.flow && { flow: w.flow }), offBoard: !w.track };
 }
 
 const knownOf = (x: TeamItem & Lead) => ({ name: x.name, description: x.description, steps: x.track.steps.map((s) => s.title) });
@@ -48,9 +49,10 @@ export function commandNote(brief: string): string {
 }
 
 /** Right after the conversation was summarized, which can be in the middle of the work. */
-export function compactedNote(brief: string): string {
+export function compactedNote(brief: string, run?: Run): string {
+  const loops = run && loopNote(run);
   return tagged(
-    `This conversation was just summarized to save space. These are your team instructions again, in full. If the work they were for is not finished, go on from where it is: do not repeat what is done.\n\n${brief}`,
+    `This conversation was just summarized to save space. These are your team instructions again, in full. If the work they were for is not finished, go on from where it is: do not repeat what is done.${loops ? `\n\n${loops}` : ''}\n\n${brief}`,
   );
 }
 
@@ -71,9 +73,10 @@ function lostNote(run: Run): string {
 
 export function resumeNote(run: Run): string {
   const { steps, at, request } = run;
+  const loops = loopNote(run);
   const where = steps[at] ? `It stopped at step ${at + 1} of ${steps.length}, ${JSON.stringify(steps[at].title)}.` : 'It stopped before the first step.';
   return tagged(
-    `The user resumes the workflow's work on this request: ${JSON.stringify(request)}\n\n${where} Agents that had not reported by then were stopped.${lostNote(run)} See what is already there, start again what is missing, and go on from that step. Don't repeat what is done.`,
+    `The user resumes the workflow's work on this request: ${JSON.stringify(request)}\n\n${where} Agents that had not reported by then were stopped.${lostNote(run)}${loops ? `\n\n${loops}\n\n` : ' '}See what is already there, start again what is missing, and go on from that step. Don't repeat what is done.`,
   );
 }
 

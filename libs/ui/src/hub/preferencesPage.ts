@@ -48,7 +48,15 @@ async function set(changed: Partial<Preferences>): Promise<void> {
 function draw(p: Preferences): void {
   keepFocus(root, () =>
     root.replaceChildren(
-      section('Look', 'How Home shows what goes on, and workflows their steps.', lookChoices(p)),
+      section(
+        'Look',
+        'How Home shows what goes on, and workflows their steps.',
+        lookChoices(p),
+        choice(p, 'workflowEditor', 'Change workflows with', [
+          ['cards', 'Cards, one below the other with all their fields'],
+          ['blocks', 'Blocks that snap together, with their settings beside them'],
+        ]),
+      ),
       section(
         'Agent',
         '',

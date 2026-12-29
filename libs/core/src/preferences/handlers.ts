@@ -5,6 +5,7 @@ import type { Preferences, PreferencesApi } from '@antiphon/shared/preferences/a
 
 const USUAL: Preferences = {
   look: 'map',
+  workflowEditor: 'cards',
   agent: '',
   permissionMode: 'ask',
   sessionOnStart: 'ask',

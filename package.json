@@ -36,6 +36,7 @@
     "@types/vscode": "^1.90.0",
     "@typescript/native": "npm:typescript@^7.1.2",
     "@vscode/vsce": "^4.1.1",
+    "blockly": "13.5.1",
     "electron": "45.8.2",
     "esbuild": "^0.28.2",
     "highlight.js": "^11.13.0",

@@ -3,6 +3,7 @@ import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import type { ProjectCopy, Run, RunLead } from '@antiphon/shared/runs/api';
 import { ask } from './copies';
 import { hasNoResult, lostAgents, lostText } from '@antiphon/shared/runs/lost';
+import { isSkipped, loopNote } from '@antiphon/shared/runs/progress';
 
 /** The diff is cut there; the rest of the files are named. */
 const MAX_DIFF = 20_000;
@@ -63,7 +64,7 @@ export function handoverNote(run: Run, diff: string): string {
   const lost = lostAgents(run);
   const steps = run.steps
     .map((s, i) => {
-      const past = hasNoResult(run, i, lost) ? 'NOT done: its agents were stopped' : lost.some((a) => a.step === i) ? 'done, but part of it is missing' : 'done';
+      const past = isSkipped(run, i) ? 'skipped' : hasNoResult(run, i, lost) ? 'NOT done: its agents were stopped' : lost.some((a) => a.step === i) ? 'done, but part of it is missing' : 'done';
       return `${i + 1}. ${s.title}${i < run.at ? ` (${past})` : i === run.at ? ' (it stopped here)' : ''}`;
     })
     .join('\n');
@@ -76,6 +77,7 @@ export function handoverNote(run: Run, diff: string): string {
       `The request: ${JSON.stringify(run.request)}`,
       run.plan && `The plan:\n${run.plan}`,
       steps && `The steps:\n${steps}`,
+      loopNote(run),
       lost.length && `Work that is missing, as ${lostText(lost)}:\n${lost.map((a) => `- ${a.name}, ${a.title}`).join('\n')}`,
       reports.length && `What its agents reported:\n${reports.join('\n')}`,
       files.length && `Files it changed:\n${files.join('\n')}`,
