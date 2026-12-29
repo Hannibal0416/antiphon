@@ -153,7 +153,7 @@
 [data-style="choirs"] body.tab #input:focus-visible { outline: 3px solid var(--vscode-focusBorder); outline-offset: 0; }
 [data-style="choirs"] #form .bar { padding-top: 8px; }
 [data-style="choirs"] #form #menu { border-width: 2px; border-radius: 18px; padding: 7px; }
-[data-style="choirs"] #form #menu:not(.top) { right: var(--pad); left: var(--pad); }
+[data-style="choirs"] #form #menu:not(.fromTop) { right: var(--pad); left: var(--pad); }
 [data-style="choirs"] #form #menu .heading { color: inherit; opacity: 0.8; }
 [data-style="choirs"] #menu .row { border-radius: 12px; }
 [data-style="choirs"] #form #send { padding: 8px; border-radius: 50%; }

@@ -52,6 +52,15 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.page.until('its page', `$('#input')`);
   });
 
+  await step('the menus at the top of a chat show what they have, not one row of it', async () => {
+    for (const id of ['who', 'team', 'settings']) {
+      const shown = `const b = document.getElementById('${id}'); b.click(); const m = $('#menu');
+        const fits = m.scrollHeight <= m.clientHeight + 1 || m.clientHeight > innerHeight / 2;
+        const rows = all('#menu .row').length; b.click(); return [fits, rows > 1, m.hidden]`;
+      assert.deepEqual(await app.page.run(shown), [true, true, true], id);
+    }
+  });
+
   await step('the page of a chat has the colors of the app, and the microphone says what it still needs', async () => {
     const color = 'getComputedStyle(document.body).backgroundColor';
     assert.deepEqual(await app.page.run(`const seen = (id) => !!document.getElementById(id).offsetParent; return [${color}, seen('mic'), seen('share'), seen('model')]`), [

@@ -227,10 +227,10 @@ button.caret { padding: 4px 0; }
 #chatKind { flex: 1; min-width: 0; padding-left: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vscode-descriptionForeground); }
 #team.on { color: var(--vscode-textLink-foreground, #3794ff); }
 /* Opened from the top row, so it hangs below its icons. */
-#menu.top { position: fixed; top: 36px; right: 8px; bottom: auto; left: auto; box-sizing: border-box; width: min(360px, calc(100% - 12px)); max-height: 80vh; }
-#menu.top.left { right: auto; left: 6px; }
-#menu.top .row { flex-direction: column; gap: 1px; }
-#menu.top .desc { max-width: 100%; font-size: 0.9em; white-space: normal; }
+#menu.fromTop { position: fixed; top: 36px; right: 8px; bottom: auto; left: auto; box-sizing: border-box; width: min(360px, calc(100% - 12px)); max-height: 80vh; }
+#menu.fromTop.atLeft { right: auto; left: 6px; }
+#menu.fromTop .row { flex-direction: column; gap: 1px; }
+#menu.fromTop .desc { max-width: 100%; font-size: 0.9em; white-space: normal; }
 #menu .heading { padding: 6px 8px 4px; font-size: 0.85em; color: var(--vscode-descriptionForeground); }
 #menu .row {
   display: flex;
