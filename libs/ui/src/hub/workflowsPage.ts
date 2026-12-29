@@ -21,6 +21,7 @@ import { field, select, textInput, limitField, limitText, trackToggle } from './
 import type { Connected } from './messengers';
 import { askError, askFields, askProjectFields, askText, forgetMessengers } from './workflows/askFields';
 import { drawImport, type Importing } from './workflows/importView';
+import { chooseReady } from './workflows/readyDialog';
 import { askRequest } from './workflows/runDialog';
 import { runs, showRuns } from './runsPage';
 import { drawTeam, savedIn } from './workflows/teamPage';
@@ -100,7 +101,8 @@ let scope: TeamScope = 'user';
 let opened: Open[] = [];
 /** view and builder show `current`; team and teamSettings the one of the plugin. */
 let importing: Importing | undefined;
-let view: 'all' | 'new' | 'import' | 'asking' | 'view' | 'builder' | 'team' | 'teamSettings' = 'all';
+/** new asks how to start; questions and describe are two of its answers. */
+let view: 'all' | 'new' | 'questions' | 'describe' | 'import' | 'asking' | 'view' | 'builder' | 'team' | 'teamSettings' = 'all';
 let current: Open | undefined;
 /** Parts of the builder that change while typing, without drawing the fields again. */
 let status = make('div', '');
@@ -108,7 +110,7 @@ let brief = make('pre', '');
 let flow: HTMLElement | undefined;
 let keepTimer: number | undefined;
 /** How a workflow is changed. */
-let style: 'cards' | 'blocks' = 'cards';
+let style: 'cards' | 'blocks' = 'blocks';
 /** Said above the cards when they are there in place of the blocks. */
 let noBlocks = '';
 /** The blocks that are on the page now. */
@@ -212,13 +214,13 @@ async function loadWorkflows(first = false): Promise<void> {
   } else draw();
 }
 
-/** Without an answer, the cards are there. */
+/** Without an answer, it stays as it is. */
 async function loadStyle(): Promise<void> {
   const now = await call('preferences.read').then(
     (p) => p.workflowEditor,
     () => style,
   );
-  const chosen = now === 'blocks' ? 'blocks' : 'cards';
+  const chosen = now === 'cards' ? 'cards' : 'blocks';
   if (chosen === style) return;
   style = chosen;
   noBlocks = '';
@@ -292,7 +294,7 @@ function show(o: Open): void {
   draw();
 }
 
-function go(to: 'all' | 'new' | 'import' | 'asking' | 'team' | 'teamSettings'): void {
+function go(to: 'all' | 'new' | 'questions' | 'describe' | 'import' | 'asking' | 'team' | 'teamSettings'): void {
   leave();
   view = to;
   main.scrollTop = 0;
@@ -368,8 +370,10 @@ function draw(): void {
   else if (view === 'asking') main.replaceChildren(...drawAsking());
   else if (view === 'import' && importing) {
     const i = importing;
-    main.replaceChildren(...drawImport(i, { draw, run: () => void runImport(i), cancel: () => go('all') }));
-  } else main.replaceChildren(...(view === 'all' && everyWorkflow().length ? overview() : newWorkflow()));
+    main.replaceChildren(...drawImport(i, { draw, run: () => void runImport(i), cancel: () => (i.ready ? void browse() : go('all')) }));
+  } else if (view === 'questions') main.replaceChildren(...oneWay('Answer a few questions', wizard.view()));
+  else if (view === 'describe') main.replaceChildren(...oneWay('Describe it in the chat', ...describe()));
+  else main.replaceChildren(...(view === 'all' && everyWorkflow().length ? overview() : newWorkflow()));
   main.scrollTop = scrollTop;
   if (!focused) return;
   const again = root.querySelector<HTMLInputElement>(`[data-key="${CSS.escape(focused)}"]`);
@@ -446,30 +450,39 @@ function overview(): HTMLElement[] {
     b.append(make('strong', '', w.name || 'No name yet'), make('span', 'dim', w.about), make('span', 'from dim', w.changed ? `${w.from} · Not saved` : w.from));
     cards.append(b);
   }
-  return [cards, ...readyMade()];
+  if (ready.length) cards.append(choice('ready', 'Ready-made…', `${ready.length} teams that work as they are. Add one, and change it as you like.`, () => void browse()));
+  return [cards];
 }
 
-/** Those that come with the extension. A click shows what is in it first. */
-function readyMade(): HTMLElement[] {
-  if (!ready.length) return [];
-  const cards = make('div', 'templates');
-  for (const r of ready) {
-    const b = button('', 'template box', () => void preview(() => call('workflows.readReady', { id: r.id }), true));
-    b.dataset.key = `ready.${r.id}`;
-    b.append(make('strong', '', r.id), make('span', 'dim', r.description), make('span', 'from dim', r.steps.join(' → ')));
-    cards.append(b);
-  }
-  return [make('h3', '', 'Ready-made'), make('p', 'hint', 'Teams that work as they are. Add one, and change it as you like.'), cards];
+/** A way to get a new workflow. */
+function choice(key: string, title: string, about: string, run: () => void): HTMLElement {
+  const b = button('', 'template way box', run);
+  b.dataset.key = `way.${key}`;
+  b.append(make('strong', '', title), make('span', 'dim', about));
+  return b;
+}
+
+/** What was searched for among the ready-made ones. */
+let searched = '';
+/** Shows those that come with the extension. A click on one shows what is in it, before anything is saved. */
+async function browse(): Promise<void> {
+  // Back from looking at one, it is over the page that it was opened from.
+  if (view === 'import') go(importing?.from ?? 'all');
+  const from = view === 'all' ? 'all' : 'new';
+  const { id, text } = await chooseReady(root, ready, (r) => saved.some((w) => w.name === r), searched);
+  searched = text;
+  if (id) await preview(() => call('workflows.readReady', { id }), from);
 }
 
 /** Lets the user choose a folder, and shows what is in it before anything is saved. */
 const readPackage = () => preview(() => call('workflows.readPackage'));
 
-async function preview(read: () => Promise<PackageView | undefined>, ready = false): Promise<void> {
+/** `from`: it is a ready-made one, chosen on this page. */
+async function preview(read: () => Promise<PackageView | undefined>, from?: 'all' | 'new'): Promise<void> {
   const found = await attempt('Could not import the workflow', read);
   if (!found) return;
   const { name } = found.workflow;
-  importing = { view: found, name: ready ? freeName(name, names()) : name, source: 'project', ready };
+  importing = { view: found, name: from ? freeName(name, names()) : name, source: 'project', ready: !!from, from };
   go('import');
 }
 
@@ -482,15 +495,26 @@ async function runImport(i: Importing): Promise<void> {
   if (there) show(openSaved(there));
 }
 
+/** Only asks how to start, so that there is one thing to decide at a time. */
 function newWorkflow(): HTMLElement[] {
-  const parts = [make('h2', '', 'New workflow'), make('p', 'hint', 'Answer four short questions, or describe it in the chat.'), wizard.view()];
-  if (!wizard.first) return parts;
-  parts.splice(1, 0, ...readyMade(), ...(ready.length ? [make('h3', '', 'Make your own')] : []));
-  const empty = tool('Start with an empty one in the editor', 'secondary', () => openNew(emptyWorkflow(), 'project', true));
-  const about = 'The agent you talk to asks what it needs to know and makes the workflow with you, also with new sub-agents if it needs them.';
-  const other = make('section', 'otherWays');
-  other.append(make('p', 'hint', about), idea.el, field('Save for', ideaPlace), empty);
-  return [...parts, make('h3', '', 'Other ways to make one'), other];
+  const ways = make('div', 'templates ways');
+  if (ready.length) ways.append(choice('ready', 'Choose a ready-made one', `${ready.length} teams that work as they are. The fastest way, and you can change it afterwards.`, () => void browse()));
+  ways.append(
+    choice('questions', 'Answer a few questions', 'What it is for, its steps, and who does each. You get a workflow that fits, without an AI.', () => go('questions')),
+    choice('describe', 'Describe it in the chat', 'Say what you need. The agent you talk to asks what is missing and makes it with you, also with new sub-agents.', () => go('describe')),
+    choice('empty', 'Start with an empty one', 'Build it yourself in the editor, step by step.', () => openNew(emptyWorkflow(), 'project', true)),
+  );
+  return [make('h2', '', 'New workflow'), make('p', 'hint', 'How do you want to start?'), ways];
+}
+
+function oneWay(title: string, ...parts: HTMLElement[]): HTMLElement[] {
+  return [tool('‹ Other ways to start', 'link', () => go('new')), make('h2', '', title), ...parts];
+}
+
+function describe(): HTMLElement[] {
+  const el = make('section', 'otherWays');
+  el.append(idea.el, field('Save for', ideaPlace));
+  return [make('p', 'hint', 'The agent you talk to asks what it needs to know and makes the workflow with you.'), el];
 }
 
 const USE_IT = 'To work with a workflow, choose it with the people icon in the Antiphon panel.';

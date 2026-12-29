@@ -14,6 +14,8 @@ export interface Importing {
   source: Source;
   /** It comes with the extension. */
   ready?: boolean;
+  /** The page on which that one was chosen. */
+  from?: 'all' | 'new';
 }
 
 /** Shows what comes in, so that nothing is a surprise. */
@@ -88,7 +90,7 @@ export function drawImport(i: Importing, host: { draw(): void; run(): void; canc
   const bar = make('div', 'toolbar importBar');
   const go = button(i.ready ? 'Add' : 'Import', '', host.run);
   go.dataset.key = 'import.run';
-  bar.append(go, button('Cancel', 'secondary', host.cancel));
+  bar.append(go, button(i.ready ? 'Back to the list' : 'Cancel', 'secondary', host.cancel));
   const hint = i.ready
     ? 'You get a copy of your own, so you can change its steps, agents and skills afterwards.'
     : 'Its instructions were written by someone else. Read them before you use it: open the workflow, then “What the team lead is told”, and look at its agents and skills under Building blocks.';

@@ -43,6 +43,8 @@ async function open(t: TestContext, files: SavedWorkflow[] = [], more: Partial<H
     'workflows.teamSettings': () => [],
     'workflows.asking': () => ({ connected: {}, places: {} }),
     'workflows.ready': () => [],
+    // Most of these tests are about the cards.
+    'preferences.read': () => ({ look: 'map', workflowEditor: 'cards' }) as any,
     'workflows.teamTrack': () => true,
     'runs.list': () => [],
     'runs.places': () => ({ copy: true, last: 'copy' }),
@@ -93,7 +95,7 @@ async function open(t: TestContext, files: SavedWorkflow[] = [], more: Partial<H
 
 test('builds a workflow by dragging, and saves it', async (t) => {
   const p = await open(t);
-  p.button('Start with an empty one in the editor').click();
+  p.button('Start with an empty one').click();
   p.fill('[data-key=name]', 'my-flow');
   await p.drag(p.fromPalette('dev'), p.$('.gap'));
   await p.drag(p.fromPalette('reviewer'), p.all('.gap')[1]);
@@ -212,7 +214,7 @@ test('says what is missing instead of saving, and names lost agents', async (t) 
   const p = await open(t, [lost]);
   assert.match(p.text('.note'), /Not found: gone/);
   p.button('New workflow').click();
-  p.button('Start with an empty one in the editor').click();
+  p.button('Start with an empty one').click();
   p.button('Save').click();
   assert.match(p.text('.note.error'), /Give the workflow a name.*at least one agent/);
   p.fill('[data-key=name]', 'x');
@@ -299,7 +301,7 @@ test('Run saves first and sends the command; Delete asks', async (t) => {
   p.button('Delete').click();
   await p.settle(10);
   assert.equal(p.state.files.length, 0);
-  assert.ok(p.$('.wizard'));
+  assert.ok(p.$('.ways'));
 });
 
 test('shows the plugin team, and where each value comes from', async (t) => {
@@ -450,7 +452,7 @@ test('tracking on the board is on for a new workflow, and can be switched with E
   assert.equal(p.$('.page-workflows').classList.contains('building'), false);
   assert.equal(p.$('[data-key="track"]').checked, true);
   p.button('New workflow').click();
-  p.button('Start with an empty one in the editor').click();
+  p.button('Start with an empty one').click();
   assert.equal(p.$('[data-key="track"]').checked, true);
 });
 
@@ -477,6 +479,7 @@ test('the conversation of the lead has a limit, which can be changed with Edit',
 test('describing a new workflow starts a chat with Claude', async (t) => {
   const p = await open(t, [], { 'workflows.chat': () => {} });
   p.button('New workflow').click();
+  p.button('Describe it in the chat').click();
   p.fill('[data-key=idea]', 'Research and check');
   p.button('Chat about it').click();
   await p.settle(10);
@@ -490,6 +493,7 @@ test('the wizard builds a team step by step, with a new agent, and saves it', as
     'agents.list': () => ({ agents, projectDir: '', userDir: '' }),
     'agents.save': ({ settings }) => (agents.push(agent(settings.name)), agents.at(-1)!),
   });
+  p.button('Answer a few questions').click();
   const next = () => p.$('[data-key="wizard.next"]').click();
   next();
   assert.match(p.text('.wizard .note'), /what the team should do/);
@@ -558,7 +562,7 @@ function arranged(list: any): string {
 
 test('cards: steps go in and out of conditions and loops by dragging', async (t) => {
   const p = await open(t);
-  p.button('Start with an empty one in the editor').click();
+  p.button('Start with an empty one').click();
   p.fill('[data-key=name]', 'my-flow');
   const now = () => arranged(p.$('.flow'));
   const gapIn = (part: number, at = 0) => [...p.all('.blockPart')[part].children].filter((x: any) => x.matches('.gap'))[at];
@@ -750,8 +754,8 @@ test('blocks: those that are not connected are never lost or left out without a 
   assert.equal(p.all('.flow .step').length, TEMPLATES[1].workflow.steps.length - 1);
 });
 
-test('blocks: without their script, the cards are there, and say so', async (t) => {
-  const p = await open(t, [savedOne('one')], { 'preferences.read': (() => ({ look: 'map', workflowEditor: 'blocks' })) as never });
+test('blocks: they are what is there without a choice, and without their script the cards are, and say so', async (t) => {
+  const p = await open(t, [savedOne('one')], { 'preferences.read': (() => Promise.reject(new Error('no answer'))) as never });
   script(p).dispatchEvent(new p.window.Event('error'));
   await p.settle(10);
   assert.ok(p.all('.flow .step').length > 1);

@@ -167,13 +167,11 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
 
   await step('a workflow gets a condition by dragging blocks, and is saved with it', async () => {
     await app.press('Workflows');
-    await app.page.until('the ready-made ones', `$('.page-workflows:not([hidden]) [data-key="ready.fix-bug"]')`);
+    await app.page.until('the ways to start', `$('.page-workflows:not([hidden]) [data-key="way.ready"]')`);
     await app.page.run(`window.refused = []; document.addEventListener('securitypolicyviolation', (e) => refused.push(e.violatedDirective + ' ' + e.blockedURI));
-      $('[data-key="ready.fix-bug"]').click()`);
+      $('[data-key="way.ready"]').click(); $('[data-key="ready.fix-bug"]').click()`);
     await app.page.press('Add');
     await app.page.press('Edit');
-    await app.page.until('the cards', `$('.flow .step')`);
-    await app.page.press('Blocks');
     await app.page.until('the blocks', `$('.blocklyBlockCanvas .is-lead') && $('.blocklyBlockCanvas .is-step .is-member')`);
     // Blockly's own styles count, though the page allows none that are written into it.
     assert.deepEqual(await app.page.run(`return [refused, getComputedStyle($('.blocklySvg')).position, all('.blocksPlace style').length]`), [[], 'absolute', 0]);

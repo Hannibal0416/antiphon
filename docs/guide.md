@@ -268,7 +268,14 @@ A workflow can still use it whoever leads, because Antiphon starts the agent it 
 
 Grok looks for your personal ones only in `~/.claude`, so with another config folder for Claude they are copied for it too. Skills and commands go to `.agents/skills`, which all four read, so one copy is enough, and skills in `.agents` need none. A copy of something in `.claude` does not follow later changes by itself: the page says when it is older, and **Update** renews it. If you delete the original, you are asked whether its copies should go too. A file that is not a copy, or that you changed, is never replaced. Claude's model names are left out, and so are limits on tools for Codex and Antigravity; a sub-agent that may change nothing is told so in its instructions instead. Hooks run commands without asking, so they are copied one by one. Antigravity can't start a sub-agent in `.agents` whose `tools` are written as a YAML list; write them in one line, separated by commas.
 
-**Workflows** puts agents to work as a team. <a id="ready-made-workflows"></a>**Ready-made** ones are on the page from the start. They need no plugin or other program, and any agent can lead them. Click one to see its steps, agents and skills, then **Add** saves a copy of your own that you can change.
+**Workflows** puts agents to work as a team. <a id="ready-made-workflows"></a>**New workflow** asks how you want to start:
+
+- **Choose a ready-made one:** a list opens, in which you search by name, by what a workflow does, or by a step. They need no plugin or other program, and any agent can lead them. Click one to see its steps, agents and skills, then **Add** saves a copy of your own that you can change. **Ready-made…** below your workflows opens the same list.
+- **Answer a few questions:** what the team is for, which steps the work goes through (such as a plan, your approval, a review or tests), which agent does each step, and the name. You can write a new agent on the way, and nothing needs an AI.
+- **Describe it in the chat:** the agent you talk to asks what is missing and makes it with you.
+- **Start with an empty one:** build it in the editor.
+
+These come ready-made:
 
 | Workflow | What the team does |
 |---|---|
@@ -282,11 +289,9 @@ Their agents share three skills, which come along and are yours to change: **tes
 
 They don't commit or push unless you ask for it. The ideas behind them owe much to [Superpowers](https://github.com/obra/superpowers) and [OpenSpec](https://github.com/Fission-AI/OpenSpec).
 
-**New workflow** asks four things: what the team is for, which steps the work goes through (such as a plan, your approval, a review or tests), which agent does each step, and the name. You can write a new agent on the way, and nothing needs an AI. Or describe the team, and the agent you talk to makes it with you in the chat.
+Open a workflow to see its steps and who does what, with which model. Press **Edit** to change it, as [blocks or cards](#cards-and-blocks). There you drag agents into steps under the **team lead**: agents in one step work at the same time, and an approval step waits for your yes. A step can go back to an earlier one while it finds problems, and steps can be in [conditions and loops](#conditions-and-loops). Each workflow is saved as a slash command in `.agents/commands`, with a link for Claude, so `/name what to do` also works in plain Claude Code. In the chat, the `/` list shows workflows in a group of their own.
 
-Open a workflow to see its steps and who does what, with which model. Press **Edit** to change it. There you drag agents into steps under the **team lead**: agents in one step work at the same time, and an approval step waits for your yes. A step can go back to an earlier one while it finds problems, and steps can be in [conditions and loops](#conditions-and-loops). Each workflow is saved as a slash command in `.agents/commands`, with a link for Claude, so `/name what to do` also works in plain Claude Code. In the chat, the `/` list shows workflows in a group of their own.
-
-<a id="cards-and-blocks"></a>**Cards or Blocks:** the switch at the top right changes how you edit a workflow. **Cards** show every step with its fields, one below the other. **Blocks** snap together like a puzzle: drag them from the list on the left, click one, and its settings are beside it. Both change the same workflow, and you can switch at any time. Antiphon remembers your choice, which is also under **Preferences**.
+<a id="cards-and-blocks"></a>**Blocks or Cards:** the switch at the top right changes how you edit a workflow. **Blocks**, which are there from the start, snap together like a puzzle: drag them from the list on the left, click one, and its settings are beside it. **Cards** show every step with its fields, one below the other. Both change the same workflow, and you can switch at any time. Antiphon remembers your choice, which is also under **Preferences**.
 
 - In Blocks, only what hangs below the **Team lead** is part of the workflow. A block beside it is faded, and has to be connected or deleted before you can save.
 - Undo, redo, copy, paste and delete work with the usual keys.
@@ -621,7 +626,7 @@ Claude Code's "bypass permissions" mode is left out on purpose: a mis-heard sent
 | `antiphon.codexPath`, `antiphon.antigravityPath`, `antiphon.grokPath` | found by itself | Use a specific `codex-acp`, `agy` or `grok` executable |
 | `antiphon.effort` | model default | `low`, `medium`, `high`, `xhigh` or `max` |
 | `antiphon.backgroundAgent`, `antiphon.backgroundModel` | empty | Who sorts what connectors bring in and leads what they start. Empty: the agent of the chat |
-| `antiphon.workflowEditor` | `cards` | How you edit workflows: `cards` or `blocks`, see [Cards or Blocks](#cards-and-blocks) |
+| `antiphon.workflowEditor` | `blocks` | How you edit workflows: `blocks` or `cards`, see [Blocks or Cards](#cards-and-blocks) |
 | `antiphon.micMode` | `handsFree` | `tapToTalk`: tap the mic to start and to send |
 | `antiphon.shareEditor` | `true` | Share the open file's name and selected lines with each message |
 | `antiphon.configDir` | same as Claude Code | Claude Code config folder, which decides the account and sessions |

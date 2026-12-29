@@ -42,10 +42,6 @@ export class Wizard {
 
   constructor(private readonly host: WizardHost) {}
 
-  get first(): boolean {
-    return this.page === 0;
-  }
-
   view(): HTMLElement {
     const el = make('section', 'wizard box');
     const steps = make('ol', 'wizardPages');

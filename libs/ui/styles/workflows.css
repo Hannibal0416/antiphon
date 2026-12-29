@@ -20,6 +20,9 @@
 
 .page-workflows .templates { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; margin-top: 16px; }
 .page-workflows .template { display: grid; align-content: start; gap: 4px; padding: 12px; text-align: left; color: var(--vscode-foreground); border-color: var(--vscode-panel-border); }
+.page-workflows .ways { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); max-width: 760px; }
+.page-workflows .ways .way { padding: 16px; }
+.page-workflows .main > .link { margin-top: 16px; }
 .page-workflows .template .from { margin-top: 4px; font-size: 0.85em; }
 .page-workflows .template:hover { border-color: var(--vscode-focusBorder); background: var(--vscode-list-hoverBackground); }
 
@@ -178,6 +181,21 @@
 .page-workflows .runDialog { width: min(520px, calc(100vw - 40px)); padding: 16px; border: 1px solid var(--vscode-panel-border); border-radius: 6px; color: var(--vscode-foreground); background: var(--vscode-editorWidget-background); }
 .page-workflows .runDialog::backdrop { background: rgba(0, 0, 0, 0.4); }
 .page-workflows .runDialog .actions { margin-top: 12px; }
+/* As high whatever is found, so that it doesn't jump while typing. */
+.page-workflows .readyDialog { width: min(720px, calc(100vw - 32px)); height: min(640px, calc(100vh - 48px)); padding: 0; overflow: hidden; border: 1px solid var(--vscode-panel-border); border-radius: 6px; color: var(--vscode-foreground); background: var(--vscode-editorWidget-background); }
+.page-workflows .readyDialog::backdrop { background: rgba(0, 0, 0, 0.4); }
+.page-workflows .readyBody { display: flex; flex-direction: column; box-sizing: border-box; height: 100%; padding: 14px 16px 0; }
+.page-workflows .readyHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.page-workflows .readyHead h2 { margin: 0; font-size: 1.15em; }
+.page-workflows .readyBody > input { flex: none; width: 100%; }
+.page-workflows .readyBody > .hint { margin: 6px 0; }
+.page-workflows .readyList { flex: 1; min-height: 0; margin: 0 -16px; padding: 0; overflow-y: auto; list-style: none; border-top: 1px solid var(--vscode-panel-border); }
+.page-workflows .readyRow { display: grid; gap: 3px; width: 100%; padding: 10px 16px; text-align: left; color: var(--vscode-foreground); background: none; border: 0; border-radius: 0; }
+.page-workflows .readyRow:hover, .page-workflows .readyRow:focus-visible { background: var(--vscode-list-hoverBackground); }
+.page-workflows .readyRow:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.page-workflows .readyRow > .dim { overflow: hidden; font-size: 0.9em; text-overflow: ellipsis; white-space: nowrap; }
+.page-workflows .readyName { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.page-workflows .readyAdded { flex: none; padding: 0 8px; border: 1px solid var(--vscode-panel-border); border-radius: 9px; font-size: 0.85em; }
 
 .page-workflows .teamHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin-top: 16px; }
 .page-workflows .scopes { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }

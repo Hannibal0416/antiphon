@@ -10,7 +10,8 @@
 - **One chat in two windows:** open a chat of another VS Code window here too, with **Antiphon: Open a Chat of Another Window…** or from **Conversations…**. Both show it live, you can write and answer in either, and if the one that runs it closes, the other goes on. The desktop app will do the same with your chats in VS Code. No two windows open the same conversation apart from each other any more.
 - **Runs of the other app** that work or wait are on the **Runs** page too, and say where to go.
 - **Conditions and loops in workflows:** steps can be inside **If / else**, **Repeat until** and **For each**, also inside each other. A step can make a list, such as the tasks of a plan, and a loop does its steps for each of them. The team lead judges the conditions. A run shows the item it is at and which steps were skipped. Older versions of Antiphon don't show or import such a workflow.
-- **Workflows as blocks:** switch the editor from **Cards** to **Blocks**, and build a workflow from blocks that snap together, with undo and redo. The cards stay as they were, and can edit conditions and loops too.
+- **Workflows as blocks:** the editor now shows a workflow as blocks that snap together, with undo and redo. The switch at its top brings back the **Cards** you know, which can edit conditions and loops too, and Antiphon remembers your choice.
+- **An easier start for a new workflow:** **New workflow** asks one thing first: choose a ready-made one, answer a few questions, describe it in the chat, or start with an empty one. The ready-made ones are in a list that you can search.
 - **A chat is at its end** when you come back to it, also if its answer came while its tab was in the back.
 
 ## 0.0.3 (beta)

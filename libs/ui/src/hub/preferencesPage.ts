@@ -53,8 +53,8 @@ function draw(p: Preferences): void {
         'How Home shows what goes on, and workflows their steps.',
         lookChoices(p),
         choice(p, 'workflowEditor', 'Change workflows with', [
-          ['cards', 'Cards, one below the other with all their fields'],
           ['blocks', 'Blocks that snap together, with their settings beside them'],
+          ['cards', 'Cards, one below the other with all their fields'],
         ]),
       ),
       section(

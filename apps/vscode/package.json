@@ -659,7 +659,7 @@
             "Cards: the steps one below the other, with all their fields.",
             "Blocks: they snap together, with the settings of the chosen one beside them."
           ],
-          "default": "cards",
+          "default": "blocks",
           "description": "How workflows are changed on the Workflows page. You can also switch there."
         }
       }
