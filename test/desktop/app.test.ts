@@ -52,6 +52,15 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.page.until('its page', `$('#input')`);
   });
 
+  await step('the menus at the top of a chat show what they have, not one row of it', async () => {
+    for (const id of ['who', 'team', 'settings']) {
+      const shown = `const b = document.getElementById('${id}'); b.click(); const m = $('#menu');
+        const fits = m.scrollHeight <= m.clientHeight + 1 || m.clientHeight > innerHeight / 2;
+        const rows = all('#menu .row').length; b.click(); return [fits, rows > 1, m.hidden]`;
+      assert.deepEqual(await app.page.run(shown), [true, true, true], id);
+    }
+  });
+
   await step('the page of a chat has the colors of the app, and the microphone says what it still needs', async () => {
     const color = 'getComputedStyle(document.body).backgroundColor';
     assert.deepEqual(await app.page.run(`const seen = (id) => !!document.getElementById(id).offsetParent; return [${color}, seen('mic'), seen('share'), seen('model')]`), [
@@ -181,6 +190,19 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.press('Open Plant a tree large');
     await app.until('only this one', `all('.tile:not([hidden])').length === 1`);
     await app.page.until('it is large', `!document.body.classList.contains('small') && $('#top').offsetParent && window.stays`);
+    // A long title gives way, and the button stays on one line.
+    await size(700);
+    for (const style of ['plain', 'walk', 'ink', 'choirs']) {
+      await app.run(`antiphonApp.send({ type: 'setting', name: 'style', value: '${style}' })`);
+      await app.until(style, `document.documentElement.dataset.style === '${style}'`);
+      const [lines, right] = await app.run<number[]>(`$('.top .title').textContent = 'Plant a tree and water it '.repeat(5);
+        const text = document.createRange(); text.selectNodeContents(byText('All chats'));
+        return [new Set([...text.getClientRects()].map((r) => Math.round(r.top))).size, $('.top .layout').getBoundingClientRect().right]`);
+      assert.ok(lines === 1 && right <= 720, `${style}: ${lines} lines, ${right}`);
+    }
+    await app.tools('Emulation.clearDeviceMetricsOverride', {});
+    await app.press('Back to all chats');
+    await app.until('both again', `all('.tile:not([hidden])').length === 2`);
     await app.press('Layout');
     await app.press('Side bar');
     await app.until('the side bar', `$('.side') && !$('.frames.wall')`);

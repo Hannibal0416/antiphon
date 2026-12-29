@@ -169,8 +169,9 @@ export function showMenu(name: MenuName): void {
   closeMenu();
   open = name;
   menu.hidden = false;
-  menu.classList.toggle('top', name === 'team' || name === 'settings' || name === 'who');
-  menu.classList.toggle('left', name === 'who');
+  // Not "top": the header of the desktop app's window has that class, and the styles that its pages share give it a height.
+  menu.classList.toggle('fromTop', name === 'team' || name === 'settings' || name === 'who');
+  menu.classList.toggle('atLeft', name === 'who');
   if (MENUS[name]() === false) return closeMenu();
   const checked = name === 'slash' || name === 'add' ? 0 : rows.findIndex((r) => r.classList.contains('checked'));
   select(Math.max(0, checked));

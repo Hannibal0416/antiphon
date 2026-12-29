@@ -580,6 +580,10 @@ test('desk: on the wall four chats are seen, each says when the user is in it, a
   assert.deepEqual(d.said().at(-1), { type: 'front', project: 'shop', page: 'c3' });
   at('c3');
   assert.deepEqual(tiles(), ['Chat c3']);
+  // The way back is also on the side where the arrows were that made it large.
+  d.press('Back to all chats');
+  assert.deepEqual([tiles().length, d.$('.top [aria-label="Back to all chats"]')], [4, null]);
+  d.press('Open Chat c3 large');
   // From a page of the settings, the sign with the bubble goes back to all chats.
   at('hub');
   d.said();
@@ -666,6 +670,21 @@ test('desk: a page that is there gets its size, and the cursor only if the user 
   at('c2', 'side');
   at('c2', 'wall');
   assert.equal(d.all('.tile:not([hidden])').length, 2);
+  assert.deepEqual(d.errors, []);
+});
+
+test('desk: a large chat that is closed leaves a way back to the wall, also when its project has no other', () => {
+  const d = openDesk();
+  const at = (blog: DeskChat[], of: string, page?: string) =>
+    d.state({ projects: [projectOf('shop', { chats: [chat('c1'), chat('c2')] }), projectOf('blog', { chats: blog })], front: { project: of, ...(page && { page }) }, layout: 'wall' });
+  for (const back of ['All chats', 'Back to all chats']) {
+    at([chat('b1')], 'blog', 'b1');
+    d.press('Open Chat b1 large');
+    at([], 'blog');
+    d.said();
+    d.press(back);
+    assert.deepEqual([d.said(), d.all('.tile:not([hidden])').length], [[{ type: 'front', project: 'shop', page: 'c1' }], 2], back);
+  }
   assert.deepEqual(d.errors, []);
 });
 
