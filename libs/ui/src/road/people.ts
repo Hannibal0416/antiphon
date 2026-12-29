@@ -28,11 +28,12 @@ function inked(el: SVGElement, wide = 3.6): SVGElement {
 
 /** A singer, with the feet on x y. `to`: where the face looks, 1 = right. */
 export const singerAt = (x: number, y: number, size: number, who: number, state: Doing, to: 1 | -1): SVGElement => placed(x, y, size, false, inked(singer(who, state, to)));
-/** Only the head, 32 pixels wide. */
-export function headOf(who: number): SVGElement {
+/** Only the head. `outlined`: with the ink of the road around it. */
+export function headOf(who: number, outlined: boolean): SVGElement {
   const y = ROBES[cast(who)[0]].head;
-  const svg = draw('svg', { viewBox: `-36 ${y - 52} 72 80`, width: 32, height: 36 });
-  svg.append(inked(singer(who, '')).querySelector('.c-head')!);
+  const svg = draw('svg', { viewBox: `-36 ${y - 52} 72 80` });
+  const all = singer(who, '');
+  svg.append((outlined ? inked(all) : all).querySelector('.c-head')!);
   return svg;
 }
 /** How far above the feet the mouth is, for a singer of size 1. */

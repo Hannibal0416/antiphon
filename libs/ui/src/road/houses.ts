@@ -1,5 +1,6 @@
 import type { Doing } from '../choirs/cast';
-import { arc, box, curve, hatch, line, path, placed, type Point, strokes } from './pen';
+import { draw } from '../svg';
+import { arc, begin, box, curve, hatch, line, path, placed, type Point, strokes } from './pen';
 
 // The houses at the road, one for each singer. The foot of each is at 0 0, up is minus.
 
@@ -103,4 +104,15 @@ export function house(i: number, how: How, size: number, flip: boolean): { el: S
     if (hatched && (how === 'works' || (waits && kind === 'h'))) out.push(path(strokes(hatch(points, hatched[0], hatched[1] / Math.max(0.62, Math.min(1, size * 1.1)))), waits ? 'ik-hp' : 'ik-h'));
   }
   return { el: placed(0, 0, size, flip, out), w, top, voice };
+}
+
+/** Only the house that stands for a chat, in a picture of its own. */
+export function houseAlone(who: number): SVGElement {
+  // The same house looks the same beside every answer.
+  begin(41);
+  const { el, w, top } = house(who, 'clean', 1, false);
+  const high = Math.max(130, 6 - top[1]);
+  const svg = draw('svg', { viewBox: `${-w - 4} ${-high} ${2 * w + 8} ${high + 4}`, preserveAspectRatio: 'xMidYMax meet' });
+  svg.append(el);
+  return svg;
 }

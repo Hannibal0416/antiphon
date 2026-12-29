@@ -102,7 +102,7 @@ test('desk: in "Ink walk" the chats are houses at the road, and how a house is d
   assert.deepEqual(d.errors, []);
 });
 
-test('chat: the singer that stands for a chat is beside its answers, and a page is told when another one does', (t) => {
+test('chat: the singer or the house that stands for a chat is beside its answers in every style but the plain one, and a page is told when another one does', async (t) => {
   const d = openDesk();
   const show = (singer: number) => d.state({ projects: [projectOf('p1', { chats: [{ ...chat(1), singer }] })], front: { project: 'p1', page: 'chat1' }, style: WALK });
   show(3);
@@ -126,6 +126,17 @@ test('chat: the singer that stands for a chat is beside its answers, and a page 
     const answer = p.$('.msg.assistant');
     assert.equal(!!answer.querySelector('.face[aria-hidden] svg .c-head'), inDesktop, 'in VS Code there is no such style');
     assert.match(answer.textContent, /^Claude\s*Here it is\.\s*$/, 'and it adds no words');
+    // An answer that is there already follows a new style.
+    const shown = async (style: (typeof STYLE)['style']) => {
+      say({ type: 'style', style: { ...WALK, style }, singer: 3 });
+      await new Promise((r) => setTimeout(r, 10));
+      const face = answer.querySelector('.face');
+      return face && [face.classList.contains('road'), ...['.c-head', '.ik-shape'].map((kind) => !!face.querySelector(kind))];
+    };
+    assert.deepEqual(await shown('choirs'), inDesktop ? [false, true, false] : null);
+    assert.deepEqual(await shown('ink'), inDesktop ? [true, false, true] : null);
+    assert.deepEqual(await shown('plain'), inDesktop ? [false, false, false] : null);
+    assert.deepEqual(await shown('walk'), inDesktop ? [true, true, false] : null);
     assert.deepEqual(p.errors, []);
   }
 });

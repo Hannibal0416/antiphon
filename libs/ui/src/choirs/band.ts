@@ -1,9 +1,8 @@
 import { draw } from '../svg';
 import { box, cast, disc, fill, g, num, path, pen, rings, ROBES, s, singer, star, you } from './cast';
-import { walkTo } from './trip';
+import { BAND_HEIGHT, BAND_SCALE, walkTo } from './trip';
 import { pressable, SAYS, type OnStage } from './home';
 
-const BAND_HEIGHT = 72;
 /** The top of the wall that the singers look over. */
 const WALL = 60;
 
@@ -47,7 +46,8 @@ function walker(x: number, y: number, size: number, width: number, home: number)
 }
 
 /** A strip above the chat: all chats as singers behind a wall. The user walks to the one that is open. `front` = its number. */
-export function band(chats: OnStage[], front: number | undefined, open: (chat: number) => void, width: number): SVGElement {
+export function band(chats: OnStage[], front: number | undefined, open: (chat: number) => void, shownWidth: number): SVGElement {
+  const width = Math.round(shownWidth * BAND_SCALE);
   const v = s('svg', { viewBox: `0 0 ${width} ${BAND_HEIGHT}`, preserveAspectRatio: 'xMidYMid slice', role: 'group', 'aria-label': 'Your chats, as singers behind a wall' });
   const { seam, first, gap, home } = places(width, chats.length);
   const at = (i: number) => first + i * gap;

@@ -1,6 +1,13 @@
 import { nothingMoves } from '../motion';
 import { num } from './cast';
 
+/** How high the strip above the chat is drawn. */
+export const BAND_HEIGHT = 72;
+/** How high it is in the window, as in choirs.css. It is drawn larger and shown smaller, so all in it keeps its proportions. */
+const SHOWN_HEIGHT = 36;
+/** How much larger it is drawn than shown. */
+export const BAND_SCALE = BAND_HEIGHT / SHOWN_HEIGHT;
+
 /** The way that the user goes now in the strip above the chat, or went last. `width` is that of the strip then. */
 const trip = { width: 0, from: 0, to: 0, began: 0, ms: 1 };
 
@@ -27,7 +34,7 @@ export function walkTo(x: number, width: number): { away: number; style: string 
     trip.from += (trip.to - trip.from) * walked(gone);
     trip.to = x;
     trip.began = now;
-    trip.ms = nothingMoves() ? 1 : Math.max(480, Math.min(2400, 300 + Math.abs(x - trip.from) * 2.3));
+    trip.ms = nothingMoves() ? 1 : Math.max(480, Math.min(2400, 300 + (Math.abs(x - trip.from) / BAND_SCALE) * 2.3));
   }
   const goes = now - trip.began < trip.ms && trip.ms > 1;
   const away = trip.from - x;
