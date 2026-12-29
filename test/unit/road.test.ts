@@ -20,6 +20,8 @@ const ROADS = ['walk', 'ink'] as const;
 const WALK = { ...STYLE, style: 'walk' as const };
 const chat = (n: number, state: DeskChat['state'] = ''): DeskChat => ({ id: `chat${n}`, title: `Chat ${n}`, agent: 'claude', state, singer: n - 1 });
 const STATES = ['', 'you', 'live', 'done'] as const;
+/** The colors that the road has for what is drawn there. One that is missing would be black, or gray in 3D. */
+const COLORS = new Set(Array.from(fs.readFileSync('libs/ui/src/road/road.css', 'utf8').matchAll(/--c-(\w+):/g), ([, name]) => name));
 /** So many chats, with each state among them. */
 const some = (n: number): OnStage[] =>
   Array.from({ length: n }, (_, i) => ({ title: ['Fix the total', '修正購物車的總金額', 'A long title that needs two lines'][i % 3], state: STATES[i % 4], who: i }));
@@ -55,6 +57,10 @@ test('colors: every text can be read on its ground, and Home has the same ones w
     assert.ok(contrast(value(all, 'vscode-errorForeground'), all['vscode-inputValidation-errorBackground']) >= 4.5);
   }
   for (const all of [day, night]) for (const text of ['written', 'written2']) assert.ok(contrast(all[text], all.paper) >= 4.5, text);
+
+  // The singers have no colors of their own here: all that "Two choirs" gives one is ink or paper.
+  const theirs = (all: Record<string, string>) => Object.entries(all).filter(([name]) => name.startsWith('c-'));
+  for (const all of [day, night]) for (const [name, is] of theirs(all)) assert.match(is, /^var\(--(ink|paper)\)$/, name);
 });
 
 test('desk: in this style the chats sing at a road above the one that is open, and the user walks to it', () => {
@@ -178,6 +184,7 @@ for (const kind of ROADS) {
       assert.equal(names.length + Number(/and (\d+) more/.exec(p.text('.road'))?.[1] ?? 0), n);
       assert.ok(names.some((name) => name!.endsWith('waits for you')) || n < 2);
       assert.doesNotMatch(p.$('.road').innerHTML, /NaN|undefined/, `${n} chats`);
+      for (const [, name] of p.$('.road > div').innerHTML.matchAll(/var\(--c-(\w+)\)/g)) assert.ok(COLORS.has(name), name);
     }
     assert.deepEqual(p.errors, []);
   });
@@ -330,10 +337,12 @@ for (const kind of ROADS) {
 test('Home in 3D: every house and every singer can be drawn, in every state', (t) => {
   const { host } = openStage(t);
   const sizes = new Map<string, number>();
+  const colors = colorsOf(host);
+  const known = (name: string) => (assert.ok(COLORS.has(name), name), name);
   for (const [kind, state] of ROADS.flatMap((k) => STATES.map((s) => [k, s] as const))) {
     const { scene } = road(
       some(16).map((c) => ({ ...c, state })),
-      colorsOf(host),
+      { css: (name) => colors.css(known(name)), rgb: (name) => colors.rgb(known(name)) },
       'x',
       kind,
     );

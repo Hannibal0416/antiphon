@@ -2,9 +2,9 @@ import { cast, type Doing, g, ROBES, singer, you } from '../choirs/cast';
 import { draw } from '../svg';
 import { placed } from './pen';
 
-// The singers of "Two choirs" on the road. They are all that has color there, and the same pen draws their outline.
+// The singers of "Two choirs" on the road. The pen of the road draws them too: they are lines on paper, without colors (road.css).
 
-/** Goes around every colored shape with the ink of the road. */
+/** Goes around every shape with the ink of the road. */
 function inked(el: SVGElement, wide = 3.6): SVGElement {
   for (const e of el.querySelectorAll<SVGElement>('path, circle, rect')) {
     const { fill, stroke, strokeWidth, strokeLinecap } = e.style;
@@ -12,13 +12,19 @@ function inked(el: SVGElement, wide = 3.6): SVGElement {
     if (e.closest('.c-face') || (!fill && !stroke)) continue;
     if (fill === 'none') {
       const width = Number.parseFloat(strokeWidth);
-      if (strokeLinecap === 'butt' || stroke.includes('--c-ink') || width < 4) continue;
+      if (stroke.includes('--c-ink') || width < 4) continue;
+      // A band on a robe is a thin line here.
+      if (strokeLinecap === 'butt') {
+        e.style.stroke = 'var(--ink)';
+        e.style.strokeWidth = `${wide * 0.7}px`;
+        continue;
+      }
       const around = e.cloneNode(true) as SVGElement;
-      around.style.stroke = 'var(--c-line)';
+      around.style.stroke = 'var(--ink)';
       around.style.strokeWidth = `${width + wide * 1.7}px`;
       e.before(around);
     } else if (!fill.includes('--c-ink)')) {
-      e.style.stroke = 'var(--c-line)';
+      e.style.stroke = 'var(--ink)';
       e.style.strokeWidth = `${wide}px`;
       e.style.strokeLinejoin = 'round';
     }
