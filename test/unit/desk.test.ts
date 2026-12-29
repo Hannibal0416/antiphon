@@ -580,6 +580,10 @@ test('desk: on the wall four chats are seen, each says when the user is in it, a
   assert.deepEqual(d.said().at(-1), { type: 'front', project: 'shop', page: 'c3' });
   at('c3');
   assert.deepEqual(tiles(), ['Chat c3']);
+  // The way back is also on the side where the arrows were that made it large.
+  d.press('Make Chat c3 small again');
+  assert.deepEqual([tiles().length, d.$('.top [data-name="small"]')], [4, null]);
+  d.press('Open Chat c3 large');
   // From a page of the settings, the sign with the bubble goes back to all chats.
   at('hub');
   d.said();

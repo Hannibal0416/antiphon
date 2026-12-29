@@ -190,6 +190,8 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.press('Open Plant a tree large');
     await app.until('only this one', `all('.tile:not([hidden])').length === 1`);
     await app.page.until('it is large', `!document.body.classList.contains('small') && $('#top').offsetParent && window.stays`);
+    await app.press('Make Plant a tree small again');
+    await app.until('both again', `all('.tile:not([hidden])').length === 2`);
     await app.press('Layout');
     await app.press('Side bar');
     await app.until('the side bar', `$('.side') && !$('.frames.wall')`);

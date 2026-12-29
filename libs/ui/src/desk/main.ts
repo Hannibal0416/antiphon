@@ -247,6 +247,7 @@ function replaced(old: HTMLElement, fresh: HTMLElement): void {
 function drawTop(): void {
   const project = projectOf(state);
   const here = chatOf(state);
+  const isAlone = state.layout === 'wall' && isLarge && !!here;
   const parts: (HTMLElement | SVGElement)[] = [];
   if (state.layout === 'read' && state.projects.length) parts.push(make('div', 'lights'), listButton(host));
   if (isWall()) {
@@ -280,7 +281,7 @@ function drawTop(): void {
           ),
         );
     }
-  } else if (state.layout === 'wall' && isLarge && here) parts.push(button('All chats', 'secondary', toWall));
+  } else if (isAlone) parts.push(button('All chats', 'secondary', toWall));
   if (!isWall() && project && (here || state.front?.page === HUB)) {
     const tab = frames.tabs.get(project.id);
     // The tab in front says it already.
@@ -332,6 +333,12 @@ function drawTop(): void {
       eye.title = calm ? `Show ${who}` : `Hide ${who}, and all that moves`;
       eye.setAttribute('aria-pressed', String(!calm));
       parts.push(eye);
+    }
+    // The arrows that made it large were on this side, so here the user looks for the way back.
+    if (isAlone) {
+      const smaller = named(iconButton('small', `Make ${here.chat.title} small again`, toWall), 'small');
+      smaller.title = 'Back to all chats';
+      parts.push(smaller);
     }
     parts.push(layoutButton());
   }
