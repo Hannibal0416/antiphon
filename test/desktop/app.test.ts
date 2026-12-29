@@ -165,6 +165,26 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     assert.equal(await app.page.run(`return !!$('#menu').offsetParent`), false, 'the menu is in the side bar only');
   });
 
+  await step('a row at the top of a card or a form is as high as its words, in every style', async () => {
+    /** Such a row has the same class as the header of the window. */
+    const looks = async (row: string) => {
+      await app.page.until(row, `$('${row}')?.offsetHeight`);
+      for (const style of ['plain', 'walk', 'ink', 'choirs']) {
+        await app.run(`antiphonApp.send({ type: 'setting', name: 'style', value: '${style}' })`);
+        await app.page.until(style, `document.documentElement.dataset.style === '${style}'`);
+        const [height, line] = await app.page.run<[number, string]>(`const row = $('${row}'); return [row.offsetHeight, getComputedStyle(row).borderBottomWidth]`);
+        assert.ok(height < 40 && line === '0px', `${row} in ${style}: ${height} high, with a line of ${line}`);
+        assert.ok(await app.run(`return $('body > main > .top').offsetHeight >= 44`), `the header of the window in ${style}`);
+      }
+    };
+    await app.press('Connections');
+    await app.press('Accounts');
+    await looks('.page-accounts:not([hidden]) .card .top');
+    await app.press('Sub-agents');
+    await app.page.press('New sub-agent');
+    await looks('.page-agents:not([hidden]) header .top');
+  });
+
   await step('+ of a project in the back shows what was chosen there', async () => {
     await app.run(`all('.projectHead .tool')[0].click()`);
     await app.press('Schedule…');
