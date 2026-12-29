@@ -47,7 +47,7 @@
 [data-pen] h2 { font-size: 18px; }
 [data-pen] :is(.top .title, .changes header h2) { font-size: 18px; line-height: 1.2; }
 [data-pen] :is(body > .side, .rail) { padding-right: 14px; border-right: 1.5px solid var(--ink); background: var(--dense) 100% 0 / 6px 100% no-repeat, var(--vscode-sideBar-background); }
-[data-pen] :is(.top, .strip, .changes header, .tile header) { border-bottom: 1.5px solid var(--ink); }
+[data-pen] :is(.top:where(header), .strip, .changes header, .tile header) { border-bottom: 1.5px solid var(--ink); }
 [data-pen] .projectHead { min-height: 36px; margin-bottom: 3px; border: 1.5px solid var(--ink); border-radius: var(--small); background: var(--sheet); }
 [data-pen] .projectHead h2 { font-size: 16px; }
 [data-pen] :is(.part h3, .pagesOf, .part > .row[aria-expanded]) { font-size: 14px; color: var(--ink); }
@@ -64,7 +64,7 @@
 [data-pen] .dot.live { width: 11px; height: 11px; background: repeating-linear-gradient(-45deg, var(--ink) 0, var(--ink) 1px, transparent 1px, transparent 3px); }
 [data-pen] .dot.done { width: 6px; height: 11px; margin: -4px 3px 0 1px; border: solid var(--ink); border-width: 0 2px 2px 0; border-radius: 0 0 2px; transform: rotate(42deg); }
 
-[data-pen] .top { height: 48px; }
+[data-pen] .top:where(header) { height: 48px; }
 [data-pen] .pill { border: 1.5px solid var(--line); border-radius: 16px 13px 17px 12px / 13px 17px 12px 16px; }
 [data-pen] .pill.some { border-color: var(--ink); color: var(--onInk); background: var(--ink); }
 [data-pen] .pill.some:hover:enabled { background: var(--vscode-button-hoverBackground); }
