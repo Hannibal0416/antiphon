@@ -137,11 +137,11 @@ test('Preferences leaves out what the app has not got', async (t) => {
     return { p, titles: p.all('.prefs h2').map((x) => x.textContent) };
   };
   const code = await titles();
-  assert.deepEqual(code.titles, ['Look', 'Agent', 'Background work', 'Scheduler', 'New projects from your phone', 'Voice']);
+  assert.deepEqual(code.titles, ['Look', 'Agent', 'Workflows', 'Background work', 'Scheduler', 'New projects from your phone', 'Voice']);
   assert.ok(code.p.$('[data-key=trustProjects]') && code.p.$('[data-key=shareEditor]'));
   otherApp(t, {}, NOTHING);
   const app = await titles();
-  assert.deepEqual(app.titles, ['Look', 'Agent', 'Background work', 'Scheduler', 'New projects']);
+  assert.deepEqual(app.titles, ['Look', 'Agent', 'Workflows', 'Background work', 'Scheduler', 'New projects']);
   assert.equal(app.p.$('[data-key=trustProjects]') ?? app.p.$('[data-key=shareEditor]'), null);
   assert.match(app.p.button('All settings').textContent, /in Test App$/);
   assert.doesNotMatch(app.p.document.body.textContent, /VS Code/);

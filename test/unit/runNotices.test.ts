@@ -67,6 +67,9 @@ function setup(t: TestContext) {
     /** The chat of the run is busy, as far as the test says. */
     busy: false,
     /** The notifications of VS Code that are shown and not answered yet. */
+    /** Runs go on by themselves after a limit. Off, so that the other tests are about the question. */
+    alone: false,
+    alerts: [] as string[],
     askers: [] as { text: string; resolve: (yes: boolean | undefined) => void }[],
     resumed: [] as string[],
     /** The model of each resume, if another one was asked for. */
@@ -129,6 +132,8 @@ function setup(t: TestContext) {
         },
       }),
       ask: (text) => (world.askError ? Promise.reject(world.askError) : new Promise((resolve) => world.askers.push({ text, resolve }))),
+      goesOnAlone: () => world.alone,
+      alert: (text) => world.alerts.push(text),
       resume: async (id, model, agent) => {
         if (world.resumeError) throw world.resumeError;
         await world.resumeGate;
@@ -2091,4 +2096,143 @@ test('a voice channel only hears that a run is completed, not its whole summary'
   world.now = at(70);
   await window.tick();
   assert.equal(world.posts[0].aloud, 'build: Add a login.\n\nCompleted after 10 min.');
+});
+
+/** A run that failed at a limit, in a window that lets it go on by itself, with its failure posted. */
+async function alone(t: TestContext, over: Partial<Run> = {}) {
+  const s = setup(t);
+  s.world.alone = true;
+  // Its chat is here, so its failure is posted after a minute.
+  s.world.chats.add('r1');
+  s.store.save(run({ failure: LIMIT, ...over }));
+  const window = s.open();
+  s.world.now = at(60);
+  await window.tick();
+  return { ...s, window };
+}
+const WENT_ON = 'The token limit has reset, so it goes on in VS Code.';
+const ALONE = 'It resets on Sat 26 Dec at 14:00. It goes on by itself then. Reply no to leave it stopped.';
+
+test('after the reset a run goes on by itself, once, and the user is told instead of asked', async (t) => {
+  const { store, world, window, open } = await alone(t);
+  assert.equal(world.posts[0].text, FAILED_TEXT('It failed: the token limit is reached (429).', ALONE));
+  world.now = ASK - 1;
+  await window.tick();
+  assert.deepEqual(world.resumed, [], 'not before a minute after the reset');
+  world.now = ASK;
+  await window.tick();
+  // The store still says failed, as it does until the agent has started: also another window must not resume it again.
+  await window.tick();
+  window.dispose();
+  await open().tick();
+  assert.deepEqual([world.resumed, world.models, world.askers.length], [['r1'], [undefined], 0]);
+  assert.deepEqual(world.tells, ['The token limit has reset, so /build: Add a login goes on.']);
+  assert.deepEqual([world.posts.length, world.posts[1].text, world.posts[1].thread], [2, WENT_ON, world.posts[0].ts]);
+  assert.equal(store.list(PROJECT, () => false).length, 1);
+});
+
+test('without a channel a run goes on by itself too', async (t) => {
+  const s = setup(t);
+  s.world.alone = true;
+  s.world.place = undefined;
+  s.store.save(run({ failure: LIMIT }));
+  s.world.now = ASK;
+  await s.open().tick();
+  assert.deepEqual([s.world.resumed, s.world.posts.length], [['r1'], 0]);
+});
+
+test('a no before the reset leaves the run stopped, and anything unclear says how', async (t) => {
+  const { world, window, say } = await alone(t);
+  say('hm');
+  world.now = at(70);
+  await window.tick();
+  assert.equal(world.posts[1].text, `The limit has not reset yet. It goes on by itself then. Reply no to leave it stopped. ${WITH_ANOTHER}`);
+  say('no');
+  world.now = at(80);
+  await window.tick();
+  assert.equal(world.posts[2].text, STAYS);
+  world.now = ASK;
+  await window.tick();
+  assert.deepEqual([world.resumed, world.askers.length], [[], 0]);
+});
+
+test('a run that the user gave up or resumed before the reset does not go on by itself', async (t) => {
+  for (const state of ['aborted', 'working'] as const) {
+    const { store, world, window } = await alone(t);
+    store.save(run({ state, failure: undefined }));
+    world.now = ASK;
+    await window.tick();
+    assert.deepEqual([world.resumed, world.askers.length], [[], 0], state);
+  }
+});
+
+test('while its chat is busy a run waits, and a no still counts', async (t) => {
+  for (const no of [false, true]) {
+    const { world, window, say } = await alone(t, { background: undefined });
+    world.busy = true;
+    world.now = ASK;
+    await window.tick();
+    assert.deepEqual([world.resumed, world.askers.length, world.posts.length], [[], 0, 1]);
+    if (no) say('no');
+    world.now = ASK + MINUTE;
+    await window.tick();
+    world.busy = false;
+    world.now = ASK + 2 * MINUTE;
+    await window.tick();
+    assert.deepEqual([world.resumed, world.posts[1].text], no ? [[], STAYS] : [['r1'], WENT_ON]);
+  }
+});
+
+test('a day after the reset, or without a reset time, no run goes on by itself', async (t) => {
+  const late = await alone(t);
+  late.world.now = RESET + DAY;
+  await late.window.tick();
+  assert.deepEqual([late.world.resumed, late.world.askers.length], [[], 1]);
+  // The question is open now, so its answer counts, whatever the clock says.
+  late.world.now = ASK;
+  await late.window.tick();
+  assert.deepEqual(late.world.resumed, []);
+  const unknown = await alone(t, { failure: { kind: 'limit' } });
+  assert.equal(unknown.world.posts[0].text, FAILED_TEXT('It failed: the token limit is reached (429).'));
+  unknown.world.now = ASK;
+  await unknown.window.tick();
+  assert.deepEqual([unknown.world.resumed, unknown.world.askers.length], [[], 0]);
+});
+
+test('a run that cannot go on by itself is told in VS Code and in the thread, and not tried again', async (t) => {
+  const { world, window } = await alone(t);
+  world.resumeError = new Error('its conversation was not saved');
+  world.now = ASK;
+  await window.tick();
+  world.resumeError = undefined;
+  await window.tick();
+  assert.deepEqual([world.resumed, world.tells, world.alerts], [[], [], ['The token limit has reset, but /build: Add a login could not be continued.']]);
+  assert.deepEqual([world.posts[1].text, world.problems], [NOT_CONTINUED, ['/build: its conversation was not saved']]);
+});
+
+test('a run that hits a limit right after it went on, three times in a row, is asked about', async (t) => {
+  const { store, world, window } = await alone(t);
+  let reset = RESET;
+  /** It fails again so long after it went on, at a limit that resets an hour later. */
+  const again = async (after: number) => {
+    const ended = world.now + after;
+    reset = ended + 60 * MINUTE;
+    store.save(run({ failure: { kind: 'limit', resetsAt: reset }, ended }));
+    world.now = ended + MINUTE;
+    await window.tick();
+    world.now = reset + MINUTE;
+    await window.tick();
+  };
+  world.now = ASK;
+  await window.tick();
+  await again(MINUTE);
+  await again(MINUTE);
+  // It worked for an hour, so the count begins anew.
+  await again(60 * MINUTE);
+  await again(MINUTE);
+  await again(MINUTE);
+  assert.deepEqual([world.resumed.length, world.askers.length], [6, 0]);
+  await again(MINUTE);
+  assert.deepEqual([world.resumed.length, world.askers.length], [6, 1]);
+  assert.match(world.posts.at(-2)!.text, /I will ask you then whether to continue\./);
 });

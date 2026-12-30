@@ -15,6 +15,7 @@
 - **Skills and hooks in workflows:** give an agent a skill for one workflow only, and have a command such as `npm test` run each time a step is done. Antiphon runs it itself. If it fails, the step gets the output and fixes it, or Antiphon asks you, or it only notes it. You allow each command once. Both are in Blocks and in Cards, and agents that make a workflow with you can use them.
 - **An easier start for a new workflow:** **New workflow** asks one thing first: choose a ready-made one, answer a few questions, describe it in the chat, or start with an empty one. The ready-made ones are in a list that you can search.
 - **Told when a workflow is completed:** the chat app you chose under **Where to ask me** now also gets a message when a run is done, with what came out, not only when it failed.
+- **Workflows go on after a usage limit:** a run that stopped at a limit (429) now resumes by itself once the limit has reset, if the reset time is known and the project is open. Reply *no* to its message or press **Abort** to leave it stopped. To be asked first, as before, turn off **Resume after a usage limit** under **Preferences**.
 - **One chat app is enough to be asked:** with only Slack, Discord or Telegram connected, Antiphon now asks once whether to use it for the project, when a workflow starts. Before, nothing was posted until you found **Where to ask me** yourself.
 - **A chat is at its end** when you come back to it, also if its answer came while its tab was in the back.
 

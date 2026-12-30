@@ -663,6 +663,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
         const choice = await host().tell('info', text, 'Continue', 'Not now');
         return choice === undefined ? undefined : choice === 'Continue';
       },
+      goesOnAlone: () => host().settings('antiphon').get('resumeAfterLimit', true),
       // The same handler as Resume on the Runs page. A failed resume rejects, so that the notices can report it.
       resume: async (id, model, agent) => {
         const { 'runs.resume': resume } = runsHandlers({ ...hubContext, changed: (topic) => hub.changed(topic) });
