@@ -3,7 +3,7 @@ import { allPlaces, projectPlace } from './askPlaces';
 
 /**
  * The chat apps that were connected when the user was last asked to choose the main one of this project.
- * The main one is the project's channel of `askPlaces.ts`: questions, failure notices and the close notice go there.
+ * The main one is the project's channel of `askPlaces.ts`: questions, what became of runs, and the close notice go there.
  */
 export const MAIN_ASKED = 'workflows.mainChatAsked';
 
@@ -13,11 +13,12 @@ interface Memory {
 }
 
 /**
- * With more than one chat app connected and no channel for the project, Antiphon can't tell which one to talk to the user in.
+ * With a chat app connected and no channel for the project, Antiphon can't tell where to talk to the user, also if it is only one:
+ * connecting it says nothing about the chat, or that this project may post there. Without the question, the user would wait for messages that never come.
  * It asks once, and again only when another chat app is connected since: GitHub is no chat app, so it is never part of this.
  */
 export function shouldAskMain(m: Pick<Memory, 'recall'>, connected: MessengerId[]): boolean {
-  if (connected.length < 2 || projectPlace(m)) return false;
+  if (!connected.length || projectPlace(m)) return false;
   const asked = m.recall<unknown>(MAIN_ASKED);
   const before = Array.isArray(asked) ? asked : [];
   return connected.some((id) => !before.includes(id));

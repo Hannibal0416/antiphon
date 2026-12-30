@@ -5,7 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { Failure, Run } from '@antiphon/shared/runs/api';
-import { FailureNotices, type Notice } from '@antiphon/core/runs/failureNotice';
+import { RunNotices, type Notice } from '@antiphon/core/runs/runNotices';
 import { matchModel } from '@antiphon/core/runs/models';
 import type { AgentModel } from '@antiphon/shared/agents/common/abilities';
 import { RunStore } from '@antiphon/core/runs/store';
@@ -80,6 +80,9 @@ function setup(t: TestContext) {
     resumeGate: undefined as Promise<void> | undefined,
     /** VS Code cannot show a question, as when its notifications are off. */
     askError: undefined as Error | undefined,
+    /** The result of a run is told in the chat app in another way. */
+    answered: false,
+    heard: false,
     tellError: undefined as Error | undefined,
     tells: [] as string[],
     attempts: [] as string[],
@@ -100,10 +103,10 @@ function setup(t: TestContext) {
     const last = world.posts.at(-1)!;
     world.replies.push({ channel: last.channel, thread: last.thread ?? last.ts, person: o.person ?? 'U1', text, spoken: o.spoken, problem: o.problem, ts: String(++counter) });
   }
-  const windows: FailureNotices[] = [];
+  const windows: RunNotices[] = [];
   /** One window of this Mac. Two of them stand for two VS Code windows on one project. */
-  function open(): FailureNotices {
-    const window = new FailureNotices({
+  function open(): RunNotices {
+    const window = new RunNotices({
       dir: notices,
       runs: () => store.list(PROJECT, (id) => world.here.has(id)),
       isInChat: (id) => world.chats.has(id),
@@ -141,6 +144,8 @@ function setup(t: TestContext) {
         if (world.tellError) throw world.tellError;
         world.tells.push(text);
       },
+      answered: () => world.answered,
+      heard: () => world.heard,
       problem: (text) => world.problems.push(text),
       now: () => world.now,
     });
@@ -1117,7 +1122,7 @@ test('a wait is not followed by a question', async (t) => {
 });
 
 /** A yes or no sent as a reply in the thread. The reply itself is not tested here, so decide is called directly. */
-async function replied(window: FailureNotices, store: RunStore, notices: string, yes: boolean) {
+async function replied(window: RunNotices, store: RunStore, notices: string, yes: boolean) {
   await (window as any).decide(store.list(PROJECT, () => false)[0], noticeOf(notices), yes, 'reply', PLACE);
 }
 
@@ -1692,7 +1697,7 @@ test('a reply in a channel that is no longer the place of the workflow is not re
  * Starts a tick `sec` after the question, and holds its look for a reply. The test changes what it needs, then calls `finish`,
  * which lets the look go on and waits for the tick.
  */
-async function lookDuring(s: ReturnType<typeof setup>, window: FailureNotices, sec: number) {
+async function lookDuring(s: ReturnType<typeof setup>, window: RunNotices, sec: number) {
   let release!: () => void;
   s.world.lookGate = new Promise((resolve) => (release = resolve));
   const looks = s.world.looks.length;
@@ -1949,4 +1954,141 @@ test('review: another agent is offered only when the user is signed in to one', 
   await window.tick();
   assert.ok(!world.posts[0].text.includes('Another agent can take over'), world.posts[0].text);
   assert.match(world.posts[0].text, /continue with sonnet/);
+});
+
+/** A run that is done, ten minutes after it began. */
+const done = (over: Partial<Run> = {}) => run({ state: 'done', failure: undefined, summary: 'The login works.', ended: at(10), updated: at(10), ...over });
+const COMPLETED = `${LABEL()}\n\nCompleted after 10 min.\n\nThe login works.\n\nOpen Runs in VS Code for the rest.`;
+
+test('a completed run is posted once, a minute after it ended, with its time and what the lead said', async (t) => {
+  const { store, world, open } = setup(t);
+  const window = open();
+  await window.tick();
+  store.save(done());
+  world.now = at(69);
+  await window.tick();
+  assert.equal(world.posts.length, 0);
+  world.now = at(70);
+  await window.tick();
+  await window.tick();
+  window.dispose();
+  await open().tick();
+  assert.deepEqual(
+    world.posts.map((p) => [p.channel, p.to, p.text]),
+    [['C1', 'U1', COMPLETED]],
+  );
+});
+
+test('a completed run says which checks failed, what to look at first, and how many files changed', async (t) => {
+  const { store, world, open } = setup(t);
+  await open().tick();
+  store.save(
+    done({
+      summary: 'x'.repeat(5000),
+      // Stopped for eight of its ten minutes.
+      paused: 8 * 60_000,
+      files: [{ path: 'a.ts', made: true }],
+      report: {
+        checks: [
+          { name: 'npm test', result: 'failed' },
+          { name: 'lint', result: 'passed' },
+        ],
+        look: [
+          { title: 'The token is not encrypted', why: '', severity: 'high' },
+          { title: 'A long name', why: '', severity: 'low' },
+        ],
+      },
+    }),
+  );
+  world.now = at(70);
+  await open().tick();
+  const [, head, summary, ...rest] = world.posts[0].text.split('\n\n');
+  assert.equal(head, 'Completed after 2 min. 1 file changed.');
+  assert.equal(summary, `${'x'.repeat(1500)}…`);
+  assert.deepEqual(rest, ['Checks that failed: npm test', 'Look at this first: The token is not encrypted', 'Open Runs in VS Code for the rest.']);
+});
+
+test('runs that were completed before Antiphon told about them are not posted, nor those of more than a day ago', async (t) => {
+  const { store, world, open } = setup(t);
+  store.save(done({ id: 'old', ended: START - 3600_000 }));
+  const window = open();
+  await window.tick();
+  assert.deepEqual(world.posts, []);
+  store.save(done({ id: 'missed' }));
+  world.now = at(10) + DAY;
+  await window.tick();
+  assert.deepEqual(world.posts, []);
+});
+
+test('a run completed just before its window closed is posted by the next one', async (t) => {
+  const { store, world, open } = setup(t);
+  const window = open();
+  await window.tick();
+  store.save(done());
+  window.dispose();
+  world.now = at(3600);
+  await open().tick();
+  assert.equal(world.posts.length, 1);
+});
+
+test('two windows post a completed run once', async (t) => {
+  const { store, world, open } = setup(t);
+  const [a, b] = [open(), open()];
+  await a.tick();
+  store.save(done());
+  world.now = at(70);
+  await Promise.all([a.tick(), b.tick()]);
+  assert.equal(world.posts.length, 1);
+});
+
+test('a completed run whose result comes in another way, or that has no channel, is not posted, also not later', async (t) => {
+  const { store, world, open } = setup(t);
+  const window = open();
+  await window.tick();
+  store.save(done());
+  store.save(done({ id: 'r2' }));
+  world.now = at(70);
+  world.answered = true;
+  await window.tick();
+  world.answered = false;
+  world.heard = true;
+  store.save(done({ id: 'r4' }));
+  await window.tick();
+  world.heard = false;
+  store.save(done({ id: 'r3' }));
+  world.place = undefined;
+  await window.tick();
+  world.place = PLACE;
+  await window.tick();
+  assert.deepEqual(world.posts, []);
+});
+
+test('a completed run is tried again while the chat app cannot be reached, but not if the post may have arrived', async (t) => {
+  const { store, world, open } = setup(t);
+  const window = open();
+  await window.tick();
+  store.save(done());
+  world.offline = new Error('offline');
+  world.now = at(70);
+  await window.tick();
+  await window.tick();
+  assert.equal(world.attempts.length, 1);
+  world.offline = new MaybePosted('maybe');
+  world.now = at(100);
+  await window.tick();
+  world.offline = undefined;
+  world.now = at(200);
+  await window.tick();
+  assert.deepEqual([world.attempts.length, world.posts.length], [2, 0]);
+});
+
+test('a voice channel only hears that a run is completed, not its whole summary', async (t) => {
+  const { store, world, open } = setup(t);
+  world.place = { ...PLACE, aloud: true };
+  const window = open();
+  await window.tick();
+  store.save(done());
+  world.now = at(70);
+  await window.tick();
+  assert.equal(world.posts[0].aloud, 'build: Add a login.\n\nCompleted after 10 min.');
 });

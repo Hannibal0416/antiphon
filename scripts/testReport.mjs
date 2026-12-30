@@ -286,8 +286,14 @@ const FEATURES = [
   {
     title: 'One main chat app for each project',
     plain:
-      'With Slack and Telegram both connected, we checked that Antiphon asks once which one this project uses, asks again only when a new chat app is connected, and that every job then talks to you there.',
+      'With one chat app connected we checked that Antiphon asks once whether to use it, and with Slack and Telegram both connected which one this project uses, that it asks again only when a new chat app is connected, and that every job then talks to you there.',
     match: [/^main chat:/],
+  },
+  {
+    title: 'Your phone hears when a job is done',
+    plain:
+      'We finished pretend jobs and checked that the chat app gets one message for each, with what came out and what to look at, also when two windows are open, the network was gone for a while or the window closed in between. Old jobs, and those whose answer is there already, are not told again.',
+    match: [/^(?:a|two windows post a) completed run/, /^a run completed just before/, /^runs that were completed before/, /^a voice channel only hears/],
   },
 ];
 /**
