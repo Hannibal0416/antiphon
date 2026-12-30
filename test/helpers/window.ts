@@ -3,6 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import type { TestContext } from 'node:test';
 import type { HubPage } from '@antiphon/core/hub/hubPage';
+import { TOLD_NO_GIT } from '@antiphon/core/runs/copies';
 import { ChatPage, type NewPage, type PageEvents, type PageView } from '@antiphon/core/panel/page';
 import type { Memory, StatusItem, WindowApp } from '@antiphon/core/window/app';
 import { openWindow, type AntiphonWindow } from '@antiphon/core/window/window';
@@ -67,7 +68,14 @@ const memory = (kept = new Map<string, unknown>()): Memory & { kept: Map<string,
 /** A whole window of an app that isn't VS Code, whose only agent is test/helpers/fakeAgent.mjs in place of Copilot. */
 export function startWindow(
   t: TestContext,
-  o: { folder?: false; settings?: Record<string, unknown>; has?: Partial<AppHas>; name?: string; /** Another window has made these already. */ at?: { home: string; project: string } } = {},
+  o: {
+    folder?: false;
+    toldNoGit?: false;
+    settings?: Record<string, unknown>;
+    has?: Partial<AppHas>;
+    name?: string;
+    /** Another window has made these already. */ at?: { home: string; project: string };
+  } = {},
 ) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'window-')));
   const project = o.at?.project ?? path.join(dir, 'project');
@@ -106,7 +114,8 @@ export function startWindow(
       pages.push(p);
       return p;
     };
-  const kept = { everywhere: memory(), project: memory() };
+  // Most of these projects have no git, and only one test is about being told so.
+  const kept = { everywhere: memory(), project: memory(new Map(o.toldNoGit === false ? [] : [[TOLD_NO_GIT, true]])) };
   const listened: boolean[] = [];
   const opened: string[] = [];
   const hubs: { page: HubPage; tab: TabId }[] = [];

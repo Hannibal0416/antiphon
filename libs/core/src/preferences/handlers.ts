@@ -20,6 +20,7 @@ const USUAL: Preferences = {
   silenceSeconds: 2,
   language: 'auto',
   maxBackgroundRuns: 3,
+  worktrees: true,
   backgroundAgent: '',
   backgroundModel: '',
   schedules: false,

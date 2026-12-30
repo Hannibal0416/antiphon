@@ -285,7 +285,7 @@ function whatFields(d: Draft, key: Key, typed: Change): HTMLElement[] {
   }
   return isWorkflow
     ? [
-        field('Workflow', who, 'It works in the background, in a copy of the project of its own.'),
+        field('Workflow', who, 'It works in the background, in a copy of the project of its own, or in the project folder if git worktrees are off under Preferences.'),
         field(
           'What it should work on each time',
           textArea(key('request'), d.request, 'For example: run the tests and fix what fails', 3, (v) => typed({ request: v })),

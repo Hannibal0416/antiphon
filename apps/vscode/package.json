@@ -593,6 +593,11 @@
           "default": false,
           "description": "Turn on the scheduler: schedules then start workflows or ask assistants at set times while VS Code is open. Each run uses your limits."
         },
+        "antiphon.worktrees": {
+          "type": "boolean",
+          "default": true,
+          "description": "Let workflows in the background work in a git worktree, a copy of the project of their own. While this is off, they work in the project folder, one at a time, and those that start by themselves ask before each edit."
+        },
         "antiphon.resumeAfterLimit": {
           "type": "boolean",
           "default": true,

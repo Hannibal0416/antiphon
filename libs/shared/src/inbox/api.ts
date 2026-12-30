@@ -1,7 +1,7 @@
 import { MESSENGERS, type MessengerId } from '../messengers/api';
 import type { RunState, Where } from '../runs/api';
 
-/** When a connector may start workflows without asking. They always work in a copy of the project. */
+/** When a connector may start workflows without asking. They work in a copy of the project, unless worktrees are off. */
 export interface AutoStart {
   /** Only these. */
   workflows: string[];

@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { run, type Ran } from '../board/gh';
 import { toolEnv } from '../config';
+import { host } from '../host';
 import type { ProjectCopy } from '@antiphon/shared/runs/api';
 
 /** What the agents read from the project, also if it isn't committed. */
@@ -12,6 +13,25 @@ const SETUP = [
   '.codex/agents',
   '.grok/agents',
 ];
+
+/** Whether work in the background may get a worktree. If not, it works in the project folder, one at a time. */
+export const usesWorktrees = (): boolean => host().settings('antiphon').get('worktrees', true);
+
+const NO_GIT = 'This project has no git repository with a commit, so it can’t get a copy to work in. Make a first commit, or turn off “Use git worktrees” under Preferences';
+
+/** Remembered for a project once its user was told. */
+export const TOLD_NO_GIT = 'worktrees.toldNoGit';
+
+/** Says once for a project that its workflows can't get copies. Otherwise the user would only hear of it when one fails, maybe at night. */
+export async function warnWithoutGit(folder: string, copies: Pick<Copies, 'possible'>, memory: { recall<T>(key: string): T | undefined; remember(key: string, value: unknown): void }): Promise<void> {
+  if (!usesWorktrees() || memory.recall(TOLD_NO_GIT) || (await copies.possible(folder))) return;
+  memory.remember(TOLD_NO_GIT, true);
+  const inFolder = 'Use the Project Folder';
+  const text =
+    'This project has no git repository with a commit. Workflows in the background can’t work in a copy of their own, so scheduled ones will fail. ' +
+    'Make a first commit, or let them work in the project folder, which then counts for all your projects.';
+  if ((await host().tell('warning', text, inFolder, 'Not Now')) === inFolder) await host().saveSetting('worktrees', false, true);
+}
 
 export async function git(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}): Promise<Ran> {
   const ran = await run('git', args, { cwd, env: { ...toolEnv(), LC_ALL: 'C', ...env } });
@@ -37,7 +57,12 @@ export class Copies {
 
   /** From the last commit. `cwd` is the place in the copy that `folder` has in the repository. */
   async make(folder: string, id: string): Promise<{ copy: ProjectCopy; cwd: string }> {
-    const line = async (...args: string[]) => (await ask(folder, ['rev-parse', ...args])).replace(/\n$/, '');
+    const line = async (...args: string[]) => {
+      const ran = await git(folder, ['rev-parse', ...args]);
+      if (/not a git repository|unknown revision/.test(ran.stderr)) throw new Error(NO_GIT);
+      if (ran.code !== 0) throw new Error(`git rev-parse failed: ${ran.stderr.trim().split('\n').at(-1) || ran.code}`);
+      return ran.stdout.replace(/\n$/, '');
+    };
     const [repo, prefix, base] = [await line('--show-toplevel'), await line('--show-prefix'), await line('HEAD')];
     fs.mkdirSync(this.dir, { recursive: true });
     const root = path.join(fs.realpathSync(this.dir), `${path.basename(repo).replace(/[^\w.-]/g, '_')}-${id.slice(0, 8)}`);

@@ -255,7 +255,7 @@ test('a new issue is sorted, starts its workflow and is finished without anybody
     workflows: () => [{ name: 'fix-typo', description: 'Corrects spelling mistakes in text files', steps: ['Fix'] }],
     ask: (q) => askOnce(q, readConfig('claude')),
     start: async (workflow, request, where, auto) => b.start(workflow, request, where as 'copy', auto),
-    canCopy: () => copies.possible(cwd),
+    canStart: () => copies.possible(cwd),
     started: () => {},
     runs: list,
     repo: async () => '',

@@ -1,3 +1,4 @@
+import { placeText } from '@antiphon/shared/git';
 import type { PanelEvent } from '@antiphon/shared/panel/messages';
 import type { VoiceState } from '@antiphon/shared/types';
 import { AUTO } from '@antiphon/shared/workflows/api';
@@ -171,6 +172,15 @@ export function renderEditor(item: Event<'editor'>['item']): void {
   const el = chip(item.label, `Shared with your next message: ${item.title}`, () => post({ type: 'dismissEditor' }));
   el.classList.add(item.selection ? 'selection' : 'file');
   $('editorChip').replaceChildren(el);
+}
+
+export function renderBranch(place: Event<'branch'>['place']): void {
+  const el = $('branch');
+  el.hidden = !place;
+  if (!place) return;
+  const { branch, commit, worktree } = place;
+  $('branchName').textContent = placeText(place);
+  el.title = `The agent works ${branch ? `on the git branch ${branch}` : `at the commit ${commit}, on no branch`}${worktree ? `, in the worktree ${worktree}` : ''}`;
 }
 
 /** One chat in two windows of this Mac. */

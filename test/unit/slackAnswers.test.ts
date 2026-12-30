@@ -62,7 +62,7 @@ function start(t: TestContext) {
       await s.post();
     },
     start: async () => {},
-    canCopy: async () => false,
+    canStart: async () => false,
     started: () => {},
     runs: () => s.runs,
     repo: async () => '',

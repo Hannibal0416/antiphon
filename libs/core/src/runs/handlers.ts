@@ -1,6 +1,7 @@
 import type { HubContext } from '../hub/context';
 import type { Handlers } from '@antiphon/shared/hub/messages';
 import type { ListedRun, Run, RunsApi, Where } from '@antiphon/shared/runs/api';
+import { usesWorktrees } from './copies';
 import { handedOver } from './handover';
 
 /** Where a workflow was started last. */
@@ -38,9 +39,11 @@ export function runsHandlers(ctx: HubContext): Handlers<RunsApi> {
   return {
     'runs.list': () => list().map((r) => ({ ...r, since: undefined })), // long, and of no use to the page
     'runs.places': async () => {
-      const copy = !!background() && (await copies.possible(ctx.cwd()));
       const last = ctx.recall<Where>(LAST_PLACE) ?? 'copy';
-      return { copy, last: !background() || (last === 'copy' && !copy) ? 'chat' : last };
+      if (!background()) return { copy: false, last: 'chat' };
+      if (!usesWorktrees()) return { copy: false, noWorktrees: true, last: last === 'copy' ? 'project' : last };
+      const copy = await copies.possible(ctx.cwd());
+      return { copy, last: last === 'copy' && !copy ? 'chat' : last };
     },
     'runs.start': async ({ workflow, request, where }) => {
       if (!request.trim()) throw new Error('say what to work on');

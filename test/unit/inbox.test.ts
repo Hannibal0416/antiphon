@@ -73,7 +73,7 @@ function start(t: TestContext, work?: StartedWork, app = 'code') {
       if (s.startFails) throw new Error(s.startFails);
       s.started.push(p.map(String));
     },
-    canCopy: async () => s.canCopy,
+    canStart: async () => s.canCopy,
     started: (e) => s.byItself.push(e.title),
     runs: () => s.runs,
     repo: async () => 'acme/app',
@@ -572,7 +572,7 @@ function channelInbox(t: TestContext, claim?: (job: string) => boolean, takenBy?
       if (s.startFails) throw new Error(s.startFails);
       s.started.push(p.map(String));
     },
-    canCopy: async () => s.canCopy,
+    canStart: async () => s.canCopy,
     started: () => {},
     runs: () => s.runs,
     repo: async () => '',

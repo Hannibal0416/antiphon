@@ -31,6 +31,7 @@ import { installedClaude } from './program';
 import { loadSdk } from './sdk';
 import { voicePrompt } from './prompts';
 import { RunningCommands, type CommandText } from './runningCommands';
+import { placeApart } from '../../branch';
 import { TaskList } from './taskList';
 import { WORKFLOW_TOOLS, workflowServer } from './workflowServer';
 import { fileEdit, permissionRequest, resultText, summarizeTool } from '../common/toolText';
@@ -170,7 +171,8 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
       hooks: {
         PostToolUse: [{ matcher: 'Write|Edit|MultiEdit', hooks: [this.agentEdited] }, { hooks: [this.betweenSteps] }],
         PostToolUseFailure: [{ hooks: [this.betweenSteps] }],
-        SubagentStop: [{ hooks: [this.beforeEnd] }],
+        SubagentStart: [{ hooks: [this.whereItWorks] }],
+        SubagentStop: [{ hooks: [this.whereItWorks] }, { hooks: [this.beforeEnd] }],
         Stop: [{ hooks: [this.beforeEnd] }],
         ...(this.opts.afterCompact && { SessionStart: [{ matcher: 'compact', hooks: [this.summarized] }] }),
         ...(this.opts.helpers && { PreToolUse: [{ matcher: 'Agent|Task', hooks: [this.runsElsewhere] }] }),
@@ -592,6 +594,14 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
     const reason = this.written(agent);
     if (reason) return { decision: 'block', reason };
     if (agent) this.taskList.reported(agent, input.last_assistant_message ?? '');
+    return {};
+  };
+
+  /** Looked at again at the end, as it may have switched the branch. Later the worktree can be gone. */
+  private readonly whereItWorks: HookCallback = async (input) => {
+    if (input.hook_event_name !== 'SubagentStart' && input.hook_event_name !== 'SubagentStop') return {};
+    const place = await placeApart(input.cwd, this.opts.cwd).catch(() => undefined);
+    if (place) this.taskList.worksIn(input.agent_id, place);
     return {};
   };
 

@@ -150,6 +150,7 @@ const PREFERENCES: Preferences = {
   silenceSeconds: 1.5,
   language: 'auto',
   maxBackgroundRuns: 3,
+  worktrees: true,
   backgroundAgent: '',
   backgroundModel: '',
   schedules: false,

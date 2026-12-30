@@ -50,6 +50,9 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.press('Trust and open');
     await app.until('a chat', `$('.chat [aria-current]')`);
     await app.page.until('its page', `$('#input')`);
+    await app.until('what it says without git', `$('.toast')?.textContent.includes('no git repository with a commit')`);
+    await app.press('Not Now');
+    await app.until('it is gone', `!$('.toast')`);
   });
 
   await step('the menus at the top of a chat show what they have, not one row of it', async () => {

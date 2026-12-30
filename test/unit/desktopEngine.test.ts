@@ -5,6 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { host } from '@antiphon/core/host';
+import { TOLD_NO_GIT } from '@antiphon/core/runs/copies';
 import type { Answer, DeskChat, EngineCommand, EngineEvent } from '@antiphon/shared/desk/messages';
 import { engine } from '../../apps/desktop/src/engine/engine';
 import { projectFiles } from '../../apps/desktop/src/engine/files';
@@ -88,7 +89,8 @@ function start(t: TestContext, kept: { chats?: object[]; settings?: object; firs
       language: 'en',
       windowsPid: 42,
       settings: { ...none, copilotPath: program, agent: 'copilot', ...kept.settings },
-      memory: { everywhere: {}, project: {} },
+      // It has no git, and was told so before.
+      memory: { everywhere: {}, project: { [TOLD_NO_GIT]: true } },
       chats: (kept.chats ?? []) as never,
       firstSinger: kept.firstSinger ?? 0,
     },

@@ -56,7 +56,8 @@ import { whenReset } from '../agents/common/limits';
 import { runsHandlers } from '../runs/handlers';
 import { carryOut } from '../runs/manage';
 import { Background } from '../runs/background';
-import { Copies } from '../runs/copies';
+import { readBranch } from '../branch';
+import { Copies, usesWorktrees, warnWithoutGit } from '../runs/copies';
 import { changedSince, lookBefore } from '../runs/changes';
 import { RunStore } from '../runs/store';
 import { errMessage, tilde, workspaceDir } from '../util';
@@ -343,7 +344,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   async function startWork(workflow: string, request: string, where: Where, auto = false): Promise<void> {
     if (where !== 'chat') {
       if (!background) throw new Error('open a folder first');
-      return background.start(workflow, request, where, auto);
+      return background.start(workflow, request, where === 'copy' && !usesWorktrees() ? 'project' : where, auto);
     }
     const { page, conversation: c } = all.mine;
     if (c.waitingForAnswer) throw new Error(`${c.agent.name} is waiting for your answer in the chat. Answer that first`);
@@ -455,7 +456,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
         return agent === 'claude' ? askOnce(question, config, model || undefined) : askAgent(agents[agent], question, config);
       },
       start: startWork,
-      canCopy: () => copies.possible(folder),
+      canStart: async () => !usesWorktrees() || (await copies.possible(folder)),
       started: async (event) => {
         const open = 'Open Runs';
         if ((await host().tell('info', `/${event.workflow} started by itself: ${event.title}`, open)) === open) openHub('runs');
@@ -504,7 +505,8 @@ export function openWindow(app: WindowApp): AntiphonWindow {
           if (run.model) c.useModel(run.model);
           c.setReplyMode('text');
           // What a stranger wrote may have started it: it may edit its copy, and asks for the rest, also if the chat needs no asking.
-          void c.setPermissionMode(run.auto ? 'acceptEdits' : (all.current.opened?.meta.permissionMode ?? readConfig().permissionMode));
+          // Without a copy, it would edit the user's own files, so it asks for that too.
+          void c.setPermissionMode(run.auto ? (run.background === 'copy' ? 'acceptEdits' : 'ask') : (all.current.opened?.meta.permissionMode ?? readConfig().permissionMode));
           c.on('error', (message: string) => log.appendLine(`${name}: ${message}`));
           return c;
         },
@@ -521,6 +523,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     watching.refresh();
     void inbox?.tick().catch((err: unknown) => log.appendLine(`Inbox: ${errMessage(err)}`));
   };
+  if (openFolder) void warnWithoutGit(openFolder, copies, memory.project).catch((err: unknown) => log.appendLine(`Git: ${errMessage(err)}`));
   const ticking = setInterval(tick, 60_000);
   const firstTick = setTimeout(tick, 5000);
   const homeChats = (): HomeChat[] =>
@@ -720,7 +723,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
         folder: openFolder,
         dir: sharedDir('schedules'),
         claim: (key) => here?.claims.claim(key, windowId) ?? false,
-        // As connectors start workflows: in its own copy, so it can't change the files the user works on.
+        // As connectors start workflows: in its own copy, so it can't change the files the user works on, unless worktrees are off.
         startWorkflow: (workflow, request) => startWork(workflow, request, 'copy', true),
         ask: async (name, question) => (await askNamed(openFolder, name, { text: question }, undefined, false)).text,
         post: async (text) => {
@@ -970,7 +973,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     c.roles = () => roles().filter((a) => !a.problem);
     c.saveRun = (run) => runs.save(run);
     c.addToRun = (id, change) => runs.patch(id, change);
-    c.followChanges = { before: lookBefore, since: changedSince };
+    c.followChanges = { before: lookBefore, since: changedSince, place: async (folder) => (await readBranch(folder))?.place };
     c.workflow = (command) => teams().command(command);
     c.allowCommands = (list, workflow) => allowCommands(memory.project, list, workflow);
     // Without an open folder there is no project, so no board either.
