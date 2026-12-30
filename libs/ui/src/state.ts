@@ -31,6 +31,8 @@ export const ui = {
   earlier: [] as EarlierTasks[],
   /** Workflows in the background. */
   background: [] as BackgroundRun[],
+  /** What the user could answer. */
+  suggestion: undefined as string | undefined,
   /** The app of the window that runs this chat, if it isn't this one. */
   runsIn: undefined as string | undefined,
 };

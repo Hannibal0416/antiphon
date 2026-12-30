@@ -3,7 +3,7 @@ import { renderMap, showInMap } from './agentMap';
 import { has } from './app';
 import { renderAsk, renderOnPhone } from './ask';
 import { input, keep, placesCursor, post } from './dom';
-import { renderAttachments, renderBar, renderBranch, renderCache, renderChanges, renderEditor, renderShared, renderSharing, renderTeam, setInput } from './inputBar';
+import { renderAttachments, renderBar, renderBranch, renderCache, renderChanges, renderEditor, renderShared, renderSharing, renderSuggestion, renderTeam, setInput } from './inputBar';
 import { refreshMenu, showMenu } from './menus';
 import { ui } from './state';
 import { forgetTools, toolFinished, toolOutput, toolStarted } from './tools';
@@ -43,6 +43,9 @@ function show(ev: PanelEvent): void {
     case 'ask':
       if (ev.ask) endReply();
       return renderAsk(ev.ask);
+    case 'suggestion':
+      ui.suggestion = ev.text;
+      return renderSuggestion();
     case 'sharing':
       return renderSharing(ev.label);
     case 'branch':

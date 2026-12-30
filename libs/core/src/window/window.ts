@@ -186,7 +186,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
             ),
             () => chat.teams,
           ),
-          { assistants: chatAssistants },
+          { assistants: chatAssistants, suggests: true },
         ),
       trackPlugin: () => memory.project.recall<boolean>(TRACK_PLUGIN) !== false,
       opened: (chat) => {

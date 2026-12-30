@@ -49,11 +49,18 @@ interface Other {
 }
 const MAX_SHOWN = 40;
 
+/** Claude Code makes suggestions itself. The others write one down, and `StartBlocks` takes it out of the reply. */
+export const SUGGEST_REPLY = [
+  'When you end your turn with a question to the user, or need their go-ahead, also suggest the answer they are most likely to give. Write this block at the very end of your reply, as normal text. The user does not see the block, only the answer in their text box, which they can send or ignore:',
+  `${START_FENCE}\n{"suggest": "<the answer in the user's words and language, a short sentence>"}\n\`\`\``,
+  'Your reply has to make sense without it, so do not mention it. Leave it out if you ask nothing, or if only the user can know the answer. Never suggest one that gives up data or safety without a warning in your reply.',
+].join('\n\n');
+
 /**
  * What an agent other than Claude is told about the tools, in the first message and whenever this changes. `server` is
  * the MCP server that has them. `others` can be started with a block in the reply, as in the brief of a workflow.
  */
-export function toolsNote(tools: AgentTool[], ask: string, server: string | undefined, others: Other[]): string {
+export function toolsNote(tools: AgentTool[], ask: string, server: string | undefined, others: Other[], suggests = false): string {
   // Assistants have a note of their own.
   const shown = tools.filter((t) => t.name !== 'ask');
   const parts: string[] = [];
@@ -86,6 +93,7 @@ export function toolsNote(tools: AgentTool[], ask: string, server: string | unde
       `The user also has these agents, which work with another program. When the user names one, or a task fits its description, start it by writing its line as a block into your reply, and end your turn. You get its report as the next message. Do not use another agent in its place.\n\n${START_FENCE}\n<the line of the agent, with your brief>\n\`\`\`\n\n${list.join('\n')}`,
     );
   }
+  if (suggests) parts.push(SUGGEST_REPLY);
   return parts.length ? tagged(parts.join('\n\n')) : '';
 }
 

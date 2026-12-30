@@ -73,6 +73,8 @@ export interface SessionOptions {
   assistants?: AssistantTools;
   /** It works for a team lead, so nobody talks with it. */
   helper?: boolean;
+  /** The user reads along, so it may suggest what they could answer. */
+  suggests?: boolean;
   /** Only for a test or a question about the agent itself. Nobody sees its commands and subagents. */
   brief?: boolean;
   /** For a question about text from strangers. Agents that can't be started without tools ignore it. */
@@ -143,6 +145,8 @@ export interface SessionEvents {
   edited: [file: string, original: string | null];
   /** The agent finished answering. `isReply`: the error's text was already given as the reply. */
   turnEnd: [info: { error?: string; failure?: Failure; isReply?: boolean }];
+  /** What the user could say next. It comes after the end of a turn. */
+  suggestion: [text: string];
   /** The turn waits for a usage limit to reset (ms), and then goes on by itself. */
   limitWait: [resetsAt: number];
   /** What the conversation has used in all so far, subagents included, sent at the end of each turn. Only agents that report it. */

@@ -62,6 +62,7 @@ export function showConversation(c: Conversation, chat: Chat, output: Log, shari
     if (ask?.kind === 'question') void askThere(chat); // permissions also have a notification
     panel.post({ type: 'ask', ask });
   });
+  c.on('suggestion', (text?: string) => panel.post({ type: 'suggestion', text }));
   c.on('openMenu', (menu: 'model') => chat.tellAsker({ type: 'openMenu', menu }));
   c.on('history', (line: HistoryLine) => panel.post({ type: 'history', role: line.role, text: line.text, id: line.id }));
   // Remember choices for next time (also when switched by voice).
