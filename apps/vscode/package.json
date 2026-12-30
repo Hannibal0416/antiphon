@@ -593,6 +593,11 @@
           "default": false,
           "description": "Turn on the scheduler: schedules then start workflows or ask assistants at set times while VS Code is open. Each run uses your limits."
         },
+        "antiphon.resumeAfterLimit": {
+          "type": "boolean",
+          "default": true,
+          "description": "Resume a workflow that stopped at a usage limit by itself once the limit has reset, if the reset time is known. While this is off, you are asked first."
+        },
         "antiphon.projectsFolder": {
           "type": "string",
           "default": "~/workspace",

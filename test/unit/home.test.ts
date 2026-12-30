@@ -141,6 +141,7 @@ const PREFERENCES: Preferences = {
   sessionOnStart: 'ask',
   shareEditor: true,
   askAssistants: true,
+  resumeAfterLimit: true,
   micMode: 'handsFree',
   replyMode: 'voice',
   bargeIn: true,

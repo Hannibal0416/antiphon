@@ -1,13 +1,11 @@
 import type { ContextInfo } from '@antiphon/shared/types';
 import { has } from './app';
 import { $, input, make, post } from './dom';
+import { level, limitBars } from './limits';
 import { closeMenu } from './menus';
 import { ui } from './state';
 
 const dialog = $<HTMLDialogElement>('usageDialog');
-
-/** Colour for how much is left, in percent. */
-const level = (left: number) => (left <= 10 ? 'critical' : left <= 25 ? 'low' : '');
 
 export function formatTokens(n: number): string {
   return n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
@@ -16,13 +14,6 @@ export function formatTokens(n: number): string {
 function share(part: number, whole: number): string {
   const p = whole > 0 ? (part / whole) * 100 : 0;
   return p > 0 && p < 0.1 ? '<0.1%' : `${p.toFixed(1)}%`;
-}
-
-function when(iso: string): string {
-  const d = new Date(iso);
-  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  const today = d.toDateString() === new Date().toDateString();
-  return today ? `at ${time}` : `${d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}, ${time}`;
 }
 
 /** The ring in the input bar. Like in Claude Code, it is only there once half of the context is used. */
@@ -99,17 +90,7 @@ function renderLimits(): void {
     box.replaceChildren(make('div', 'detail', text));
     return;
   }
-  box.replaceChildren(
-    ...usage.limits.flatMap((l) => {
-      const line = make('div', 'meterLine');
-      line.append(make('span', '', l.label), make('span', 'dim', `${l.percentUsed}% used`));
-      const track = make('div', `meter ${level(100 - l.percentUsed)}`);
-      const fill = make('div', '');
-      fill.style.width = `${Math.min(100, Math.max(0, l.percentUsed))}%`;
-      track.append(fill);
-      return l.resetsAt ? [line, track, make('div', 'detail', `Resets ${when(l.resetsAt)}`)] : [line, track];
-    }),
-  );
+  box.replaceChildren(...limitBars(usage.limits));
 }
 
 $('usage').addEventListener('click', openUsage);

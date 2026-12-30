@@ -30,6 +30,12 @@ const HOUR_MS = 60 * MINUTE_MS;
 const SAME_WAIT_MS = 5 * MINUTE_MS;
 /** A run that is about to fail has failed at the latest this long after the time it was to. */
 const LATE_MS = 10_000;
+/** A run that fails at a limit again so soon after it went on by itself got nowhere. */
+const NOWHERE_MS = 10 * MINUTE_MS;
+/** After a longer wait than a week, as for a limit of a month, the project has moved on, so the user is asked. */
+const MAX_WAIT_MS = 8 * DAY_MS;
+/** After so many of those in a row the user is asked, as the reset times can't be right, or another limit holds it up. */
+const MAX_NOWHERE = 3;
 /** An owner file that cannot be read is kept this long, as another window may still be writing it. */
 const WRITING_MS = 10_000;
 
@@ -49,9 +55,11 @@ const BUSY = 'The chat is busy. It goes on as soon as the chat is free.';
 const notContinued = () => `It could not be continued. Open Runs in ${appName()}.`;
 const noAnswer = () => `No answer, so it stays stopped. Resume it under Runs in ${appName()}.`;
 const continuing = () => `Continuing. It goes on in ${appName()}.`;
+const goesOn = () => `The token limit has reset, so it goes on in ${appName()}.`;
 const continuingWith = (label: string) => `Continuing with ${label}. It goes on in ${appName()}.`;
 const stays = () => `OK, it stays stopped. You can resume it under Runs in ${appName()}.`;
 const ASK_AGAIN = 'Reply yes to continue it, or no to leave it.';
+const OR_NO = 'Reply no to leave it stopped.';
 const NOT_HEARD = 'I could not understand that. Say it again, or write it.';
 const heard = (text: string) => `I heard: “${text}”. Is that right?`;
 
@@ -84,6 +92,10 @@ export interface Notice {
   early?: string;
   /** A post before the reset may have arrived without its id known, so nothing more is read before the reset. */
   deaf?: boolean;
+  /** When the run last went on by itself after a limit, and how often in a row that got nowhere. */
+  auto?: { at: number; nowhere: number };
+  /** When the limits reset (ms), looked up as the failure didn't say it for all of them. Null = not known for one of them. */
+  resetsAt?: number | null;
   /** Nothing more is asked or done for it. */
   over?: boolean;
   /** The `limitUntil` of the last wait that was posted (ms). */
@@ -103,6 +115,7 @@ interface Owner {
 
 /**
  * Tells the messenger channel of a workflow that its run is completed or why it failed, and that a wait for a usage limit goes on by itself.
+ * A run that failed at a limit is resumed once that has reset, or the user is asked, as they prefer.
  * Every window of the project ticks this, so a notice is held by one window at a time, the one whose owner file is there.
  */
 export class RunNotices {
@@ -136,6 +149,10 @@ export class RunNotices {
       place(workflow: string, request?: string): AskPlace | undefined;
       messenger(id: MessengerId): Promise<Pick<Messenger, 'post' | 'replyBy'>>;
       ask(text: string): Promise<boolean | undefined>;
+      /** Whether a run goes on by itself once its limit has reset. Without this, the user is asked. */
+      goesOnAlone?(): boolean;
+      /** When the limit that stopped this agent resets (ms), from the limits of its plan. Undefined if they don't say. */
+      resetOf?(agent: AgentId): Promise<number | undefined>;
       /** `model`: another model of the run's agent, for this run only. */
       resume(id: string, model?: string, agent?: AgentId): Promise<void>;
       /** The model of the run's agent that the user named, and the names of those it has. Without this, no model can be named. */
@@ -231,9 +248,10 @@ export class RunNotices {
     const run = this.fresh(listed.id, () => true);
     if (!run) return;
     if (run.state === 'failed' && run.failure && run.ended !== undefined) {
-      const { failure, ended } = run;
+      const { ended } = run;
+      const failure = withReset(run.failure, ended, this.read(run.id));
       await this.dealt(run, ended);
-      if (this.fresh(run.id, (r) => r.state === 'failed' && r.ended === ended)) return this.failed(run, failure, ended);
+      if (this.fresh(run.id, (r) => r.state === 'failed' && r.ended === ended)) return this.failed({ ...run, failure }, failure, ended);
       return;
     }
     await this.dealt(run, undefined);
@@ -284,15 +302,66 @@ export class RunNotices {
     // A wait that was posted before keeps its reset time, whatever failed since.
     // This message is about its agents too, so they are not told again once the run goes on. Those that are stopped then are news.
     const base: Notice = { ...(notice.ended === ended ? notice : { waited: notice.waited, alerted: notice.alerted }), ...this.toldNow(lostAgents(run), notice, 0) };
+    // Only a failure right after it went on by itself counts, so one that works for hours between two limits goes on each time.
+    if (notice.ended !== ended && notice.auto && ended - notice.auto.at < NOWHERE_MS) base.auto = { ...notice.auto, nowhere: notice.auto.nowhere + 1 };
     const place = this.host.place(run.workflow, run.request);
+    const isPosted = !!place && now - ended < DAY_MS;
+    if (isPosted && (now - ended < MINUTE_MS || (this.retryAt.get(id) ?? 0) > now)) return;
+    const programs = failure.kind === 'limit' && now - ended < DAY_MS ? untimed(run, failure) : [];
+    if (programs.length) {
+      const resetsAt = await this.lookUp(programs, failure);
+      // It took a while, and the user may have resumed it.
+      if (this.gone || !this.fresh(id, (r) => r.state === 'failed' && r.ended === ended)) return;
+      base.resetsAt = resetsAt ?? null;
+      failure = withReset(failure, ended, { ...base, ended });
+      run = { ...run, failure };
+    }
     // Nothing is posted here, so the question can go on at once.
-    if (!place || now - ended >= DAY_MS) {
+    if (!isPosted) {
       this.write(id, { ...base, ended, told: true });
       return this.question(run, failure, ended);
     }
-    if (now - ended < MINUTE_MS || (this.retryAt.get(id) ?? 0) > now) return;
-    const sent = await this.send(run, place, failureText(run, failure, now, this.other(run)));
+    const sent = await this.send(run, place, failureText(run, failure, now, this.goesOnAlone(failure, base, ended), this.other(run)));
     if (sent) this.write(id, { ...base, ended, place, told: true, thread: sent.ts });
+  }
+
+  /**
+   * When the last limit of these programs resets, and what the failure says. Only some say it in the failure. Undefined if
+   * one can't be found out: that is no problem to tell, as the user can resume the run.
+   */
+  private async lookUp(programs: AgentId[], failure: Failure): Promise<number | undefined> {
+    const times = await Promise.all(programs.map(async (p) => this.host.resetOf?.(p)).map((x) => x.catch(() => undefined)));
+    return times.every((at) => at !== undefined) ? Math.max(failure.resetsAt ?? 0, ...times) : undefined;
+  }
+
+  /**
+   * Whether the run goes on by itself once its limit has reset. Not a day after that, as when the Mac was off: the
+   * project may have moved on by then. And not once the user was asked, as their answer counts.
+   */
+  private goesOnAlone(failure: Failure, notice: Notice, ended: number): boolean {
+    if (failure.kind !== 'limit' || failure.resetsAt === undefined || !this.host.goesOnAlone?.()) return false;
+    if (failure.resetsAt - ended > MAX_WAIT_MS) return false;
+    return notice.asked === undefined && this.now() < failure.resetsAt + DAY_MS && (notice.auto?.nowhere ?? 0) < MAX_NOWHERE;
+  }
+
+  /** The limit has reset, and nobody has to say yes. It is set over first, as in `decide`, so that it goes on only once. */
+  private async goOn(run: ListedRun, notice: Notice, place: AskPlace | undefined): Promise<void> {
+    this.write(run.id, { ...notice, over: true, auto: { at: this.now(), nowhere: notice.auto?.nowhere ?? 0 } });
+    try {
+      await this.host.resume(run.id);
+    } catch (err) {
+      this.host.problem(`${run.workflow}: ${errMessage(err)}`);
+      // Nobody pressed anything, so it has to be told in both places.
+      this.host.alert?.(`The token limit has reset, but ${titleOf(run)} could not be continued.`);
+      return this.note(run, place, notice, notContinued());
+    }
+    this.host.tell(`The token limit has reset, so ${titleOf(run)} goes on.`);
+    return this.note(run, place, notice, goesOn());
+  }
+
+  /** A run with a background copy only waits for its own chat; any other run waits for a busy chat. */
+  private hasToWait(run: ListedRun): boolean {
+    return (!run.background || this.host.isInChat(run.id)) && this.host.chatBusy(run);
   }
 
   /**
@@ -315,6 +384,11 @@ export class RunNotices {
       return this.note(run, place, notice, noAnswer());
     }
     if (notice.yes) return this.decide(run, notice, true, notice.yes, place, notice.model);
+    if (this.goesOnAlone(failure, notice, ended)) {
+      // Until the chat is free, the user can still say no, or name another model.
+      if (this.hasToWait(run)) return this.hear(run, place, true);
+      return this.goOn(run, notice, place);
+    }
     const key = `${id}\n${ended}`;
     if (!this.asking.has(key)) {
       this.asking.add(key);
@@ -383,7 +457,7 @@ export class RunNotices {
     const nowPlace = this.host.place(run.workflow, run.request);
     if (this.gone || !this.mine.has(id) || !nowPlace || !samePlace(nowPlace, notice.place) || !this.fresh(id, (r) => r.state === 'failed' && r.ended === current.ended)) return;
     const said = normalize(reply.text);
-    const again = early ? earlyHint(run, this.other(run)) : ASK_AGAIN;
+    const again = early ? this.earlyHint(run, current) : ASK_AGAIN;
     if (current.heard !== undefined && CONFIRMS.has(said)) return this.choose(run, current, current.heard, nowPlace, early, true);
     if (current.heard !== undefined && DENIES.has(said)) return this.replyPost(run, nowPlace, current, early ? again : questionOf(run, nowPlace), { heard: undefined }, early);
     // Before the reset only a model is an answer, so what was heard is only confirmed if it names one.
@@ -412,9 +486,20 @@ export class RunNotices {
     }
     const said = normalize(text);
     if (confirmed || (!early && CONFIRMS.has(said)))
-      return early ? this.replyPost(run, place, notice, earlyHint(run, this.other(run)), { heard: undefined }, early) : this.decide(run, notice, true, 'reply', place);
+      return early ? this.replyPost(run, place, notice, this.earlyHint(run, notice), { heard: undefined }, early) : this.decide(run, notice, true, 'reply', place);
     if (DENIES.has(said)) return this.decide(run, notice, false, 'reply', place);
-    return this.replyPost(run, place, notice, early ? earlyHint(run, this.other(run)) : ASK_AGAIN, { heard: undefined }, early);
+    return this.replyPost(run, place, notice, early ? this.earlyHint(run, notice) : ASK_AGAIN, { heard: undefined }, early);
+  }
+
+  private earlyHint(run: ListedRun, notice: Notice): string {
+    const alone = !!run.failure && this.goesOnAlone(run.failure, notice, run.ended ?? 0);
+    const resetsAt = run.failure?.resetsAt;
+    const start = !alone
+      ? 'The limit has not reset yet.'
+      : resetsAt !== undefined && this.now() >= resetsAt + MINUTE_MS
+        ? `The limit has reset, and it goes on by itself as soon as the chat is free. ${OR_NO}`
+        : `The limit has not reset yet. It goes on by itself then. ${OR_NO}`;
+    return `${start} ${withAnother(run, this.other(run))}`;
   }
 
   /** Posts an answer to a reply in the thread. The reply counts as read only once the post is out, so a failed post is tried again. */
@@ -474,8 +559,7 @@ export class RunNotices {
       this.write(id, { ...notice, over: true });
       return this.note(run, place, notice, by === 'reply' ? stays() : dealt());
     }
-    // A run with a background copy only waits for its own chat; any other run waits for a busy chat.
-    if ((!run.background || this.host.isInChat(id)) && this.host.chatBusy(run)) {
+    if (this.hasToWait(run)) {
       // Said once: the yes is only kept after that.
       if (notice.yes === undefined) await this.yesNote(run, place, notice, BUSY, by);
       this.write(id, { ...notice, yes: by, ...(model && { model }) });
@@ -844,19 +928,41 @@ function doneRest(run: Run): string {
     .join('');
 }
 
+/** With the reset time that was looked up for this failure, if it was. */
+function withReset(failure: Failure, ended: number, notice: Notice): Failure {
+  if (notice.ended !== ended || notice.resetsAt === undefined || failure.kind !== 'limit') return failure;
+  const { resetsAt: _said, ...rest } = failure;
+  return notice.resetsAt === null ? rest : { ...rest, resetsAt: notice.resetsAt };
+}
+
+/** The programs whose limit was reached without saying when it resets: the lead's, or those that its stopped agents ran with. */
+function untimed(run: Run, failure: Failure): AgentId[] {
+  if (!failure.agents) return failure.resetsAt === undefined ? [run.agent] : [];
+  // The last ones are those the run failed over. Others may be left from before it was resumed.
+  const stopped = lostAgents(run)
+    .filter((a) => a.step === run.at && a.failure?.kind === 'limit')
+    .sort((a, b) => (b.ended ?? 0) - (a.ended ?? 0))
+    .slice(0, failure.agents);
+  const nameOf = (a: RunAgent) => a.by ?? HELPER_AGENTS[run.agent];
+  const timed = new Set(stopped.filter((a) => a.failure!.resetsAt !== undefined).map(nameOf));
+  // The run has a time, but not from whom, so there is nothing to compare it with.
+  if (failure.resetsAt !== undefined && !timed.size) return [];
+  return (Object.keys(HELPER_AGENTS) as AgentId[]).filter((id) => !timed.has(HELPER_AGENTS[id]) && stopped.some((a) => nameOf(a) === HELPER_AGENTS[id]));
+}
+
 /** Only agents of another program were stopped, so another model of the lead changes nothing for them. */
 function byOthers(run: Run, failure: Failure): boolean {
   const here = failure.agents ? lostAgents(run).filter((a) => a.step === run.at) : [];
   return here.length > 0 && here.every((a) => a.by && a.by !== HELPER_AGENTS[run.agent]);
 }
 
-function failureText(run: Run, failure: Failure, now: number, other?: string): string {
+function failureText(run: Run, failure: Failure, now: number, alone: boolean, other?: string): string {
   const resetsAt = failure.kind === 'limit' ? failure.resetsAt : undefined;
   const ending = !resetsAt
     ? `Open Runs in ${appName()} to read more and to resume it.`
     : resetsAt > now
-      ? `It resets on ${when(resetsAt)}. I will ask you then whether to continue.`
-      : 'It should have reset by now, so I will ask you whether to continue.';
+      ? `It resets on ${when(resetsAt)}. ${alone ? `It goes on by itself then. ${OR_NO}` : 'I will ask you then whether to continue.'}`
+      : `It should have reset by now, so ${alone ? 'it goes on by itself in a moment' : 'I will ask you whether to continue'}.`;
   // Most limits are of one model, so another one of the same agent can go on with the same conversation at once.
   const atOnce = failure.kind === 'limit' && !byOthers(run, failure) ? `\n\n${withAnother(run, other)}` : '';
   return `${labelOf(run.workflow, run)}\n\n${reasonOf(run, failure)}\n\n${ending}${atOnce}`;
@@ -866,16 +972,12 @@ function waitText(run: Run, until: number): string {
   return `${labelOf(run.workflow, run)}\n\nThe token limit is reached (429). It waits, and goes on by itself on ${when(until)}.`;
 }
 
-/** How to continue now with another model, or another agent. Antiphon never swaps by itself: another agent gets the project. */
+/** How to continue now with another model, or another agent. Antiphon never swaps by itself, also when a run goes on alone: another agent gets the project. */
 /** `other`: an agent the user is signed in to besides the run's own; without one, no other agent is offered. */
 function withAnother(run: Run, other?: string): string {
   const agent = HELPER_AGENTS[run.agent] ?? run.agent;
   const swap = other ? ` Another agent can take over too, such as “continue with ${other}”, for this run only.` : '';
   return `To continue now with another ${agent} model, reply “continue with” and its name${run.agent === 'claude' ? ', such as “continue with sonnet”' : ''}.${swap}${byId(run, 'that')}`;
-}
-
-function earlyHint(run: Run, other?: string): string {
-  return `The limit has not reset yet. ${withAnother(run, other)}`;
 }
 
 function unknownModel(run: Run, word: string, known: string[]): string {

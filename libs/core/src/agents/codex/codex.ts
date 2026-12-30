@@ -9,6 +9,7 @@ import type { CodingAgent } from '../common/agent';
 import { toolEnv, type VoiceConfig } from '../../config';
 import { runProgram } from '../../runProgram';
 import { CODEX_LEADS } from './leading';
+import { codexLimits } from './limits';
 import { codexSubagents } from './subagents';
 
 /**
@@ -24,7 +25,7 @@ function profile(config: VoiceConfig): Profile {
   // Until the panel's mode is set, and whatever is set for other editors.
   env.INITIAL_AGENT_MODE = 'read-only';
   delete env.CODEX_ACP_EXTERNAL_SANDBOX;
-  return {
+  const p: Profile = {
     id: 'codex',
     name: 'Codex',
     command: { file: config.codexPath || 'codex-acp', args: [], env },
@@ -55,6 +56,8 @@ function profile(config: VoiceConfig): Profile {
       return sessionFork(request, id, cwd, end && { cursorId: end.cursor });
     },
   };
+  p.limits = () => codexLimits(p, os.tmpdir());
+  return p;
 }
 
 async function account(config: VoiceConfig): Promise<Account> {
@@ -76,6 +79,7 @@ export const codex: CodingAgent = {
   session: (options, config) => new AcpSession(options, profile(config)),
   saved: (config) => acpConversations(profile(config)),
   account,
+  limits: async (config) => profile(config).limits?.(),
   setup: (config) => ({
     install: { line: 'brew install codex-acp', url: 'https://github.com/agentclientprotocol/codex-acp#readme' },
     signIn: [{ label: 'Sign in with ChatGPT', about: 'Needs a ChatGPT plan with Codex. An API key in OPENAI_API_KEY works too.', program: { ...profile(config).command, args: ['login'] } }],

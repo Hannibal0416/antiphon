@@ -421,7 +421,8 @@ export class Runs {
     if (r.session && !(r.talk && (r.state === 'working' || r.talk.ask)))
       add(inChat ? 'Answer in the chat' : r.talk ? 'Move to the chat' : 'Open chat', inChat ? '' : 'secondary', () => void this.act('Could not open the chat', () => call('runs.open', { id })));
     if (r.state === 'working' || r.state === 'queued') add('Suspend', 'secondary', () => void this.act('Could not suspend it', () => call('runs.end', { id, how: 'suspended' })));
-    if (r.live || r.state === 'suspended') add('Abort', 'secondary', () => void this.act('Could not abort it', () => call('runs.end', { id, how: 'aborted' })));
+    // One that failed may go on by itself after a limit, so it can be given up too.
+    if (r.live || r.state === 'suspended' || r.state === 'failed') add('Abort', 'secondary', () => void this.act('Could not abort it', () => call('runs.end', { id, how: 'aborted' })));
     if (!r.live) add('Delete…', 'secondary', () => void this.remove([r]));
     return bar;
   }

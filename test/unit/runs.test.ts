@@ -290,6 +290,15 @@ test('the page shows runs by state, workflow and project', async (t) => {
   assert.deepEqual([p.titles(), p.$('[data-tab=runs] .count')], [['Run b', 'Run d'], null], 'it follows by itself');
 });
 
+test('a failed run can be given up, as it may go on by itself after a limit', async (t) => {
+  const p = await page(t, [run('a', { state: 'failed', failure: { kind: 'limit' } })]);
+  p.show('a');
+  assert.deepEqual(
+    p.all('.runDetails .toolbar button').map((b) => b.textContent),
+    ['Resume', 'Open chat', 'Abort', 'Delete…'],
+  );
+});
+
 test('a run has the buttons that make sense for its state, and history can be deleted', async (t) => {
   const p = await page(t, [run('a', { state: 'working', live: 'here' }), run('b', { state: 'suspended' }), run('c'), run('d', { state: 'waiting', live: 'elsewhere' })]);
   const buttons = ['a', 'b', 'c', 'd'].map((id) => (p.show(id), p.all('.runDetails .toolbar button').map((b) => b.textContent)));

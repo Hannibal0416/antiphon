@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { AgentCommand, AgentModel, AgentSession, Failure, PermissionReply, PermissionRequest, RewindResult, SessionEvents, SessionOptions } from '../common/agent';
 import type { Picture } from '../../screen/screenShare';
-import type { ContextInfo, EffortSetting, PermissionSetting, TaskInfo, ToolCall } from '@antiphon/shared/types';
+import type { ContextInfo, EffortSetting, PermissionSetting, PlanLimit, TaskInfo, ToolCall } from '@antiphon/shared/types';
 import { errMessage } from '../../util';
 import { bytes, Checkpoints, dropOldCheckpoints } from './checkpoints';
 import { undone } from './undone';
@@ -142,6 +142,8 @@ export interface Profile {
   childSession?(sessionId: string, which: { title: string; later: number }): string | undefined;
   /** How it runs commands in the background. */
   shells?(request: Request, sessionId: string): ShellRules;
+  /** How much of the plan is used, asked outside of any conversation. Undefined if the account has no limits. */
+  limits?(): Promise<PlanLimit[] | undefined>;
   /** A way to reach it beside the protocol, which not every conversation gets. It is opened before the program starts. */
   side?: Side;
 }
@@ -1133,7 +1135,9 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     return true;
   }
 
-  async planLimits(): Promise<undefined> {}
+  async planLimits(): Promise<PlanLimit[] | undefined> {
+    return this.profile.limits?.();
+  }
 
   // ------------------------------------------------ not part of the protocol
 

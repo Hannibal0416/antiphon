@@ -4,7 +4,8 @@ import { readConfig, toolEnv } from '../config';
 import type { HubContext } from '../hub/context';
 import type { Handlers } from '@antiphon/shared/hub/messages';
 import type { AccountsApi } from '@antiphon/shared/accounts/api';
-import { modelsOf, withSetting } from './models';
+import type { PlanLimit } from '@antiphon/shared/types';
+import { limitsOf, modelsOf, withSetting } from './models';
 import { tryAgent } from './tryAgent';
 
 /** Runs a program where the user can see and answer it. Resolves when it has ended. */
@@ -12,6 +13,8 @@ export type Terminal = (name: string, program: Program) => Promise<void>;
 
 /** The Accounts page. Each agent signs in with its own program or asks for a key itself, so no password or key passes through here. */
 const MODELS_FOR_MS = 60_000;
+/** The page asks each time the window gets the focus, and each answer starts a program. */
+const LIMITS_FOR_MS = 5 * 60_000;
 
 export function accountsHandlers(ctx: HubContext, agents: Record<AgentId, CodingAgent>, terminal: Terminal): Handlers<AccountsApi> {
   const agent = (id: AgentId) => {
@@ -19,8 +22,13 @@ export function accountsHandlers(ctx: HubContext, agents: Record<AgentId, Coding
     return agents[id];
   };
   const models = new Map<AgentId, { at: number; list: Promise<AgentModel[]> }>();
+  const limits = new Map<AgentId, { at: number; list: Promise<PlanLimit[]> }>();
+  const users = new Map<AgentId, string | undefined>();
   const check = async (id: AgentId): Promise<Account> => {
     const account = await agent(id).account(readConfig(id));
+    // Another account has its own limits, also when the user changed it in a terminal.
+    if (users.has(id) && users.get(id) !== account.who) limits.delete(id);
+    users.set(id, account.who);
     ctx.signedIn.note(id, account);
     return account;
   };
@@ -32,6 +40,7 @@ export function accountsHandlers(ctx: HubContext, agents: Record<AgentId, Coding
       const was = await before;
       await work();
       models.delete(id); // another account can have others
+      limits.delete(id);
       const now = await check(id).catch(() => undefined);
       // A running agent keeps the account it was started with.
       if (now?.state === 'ready' && (was?.state !== 'ready' || was.who !== now.who)) ctx.accountChanged(id);
@@ -58,6 +67,14 @@ export function accountsHandlers(ctx: HubContext, agents: Record<AgentId, Coding
       return withSetting(await found.list, readConfig(id).model);
     },
     'accounts.check': ({ id }) => check(id),
+    'accounts.limits': ({ id, fresh }) => {
+      const known = limits.get(id);
+      if (known && !fresh && known.at >= Date.now() - LIMITS_FOR_MS) return known.list;
+      const asked = { at: Date.now(), list: limitsOf(agent(id), readConfig(id)) };
+      limits.set(id, asked);
+      asked.list.catch(() => limits.get(id) === asked && limits.delete(id));
+      return asked.list;
+    },
     'accounts.install': ({ id }) => {
       const { install } = agent(id).setup(readConfig(id));
       if (!install) throw new Error('there is nothing to install');

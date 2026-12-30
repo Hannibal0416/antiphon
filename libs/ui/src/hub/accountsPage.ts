@@ -1,6 +1,8 @@
 import type { AgentCard } from '@antiphon/shared/accounts/api';
 import type { Abilities, Account } from '@antiphon/shared/agents/common/abilities';
+import type { PlanLimit } from '@antiphon/shared/types';
 import { button, make } from '../elements';
+import { limitBars } from '../limits';
 import { attempt, showProblem, type Page } from './page';
 import { call } from './rpc';
 import { head, Split } from './split';
@@ -23,6 +25,10 @@ let cards: AgentCard[] = [];
 /** What each check found: the account, or why it couldn't be read. */
 const found = new Map<string, Account | string>();
 const tests = new Map<string, Outcome | 'running'>();
+/** How much of each plan is used, or why that couldn't be read. */
+const limits = new Map<string, PlanLimit[] | string>();
+/** Those that are asked now. */
+const asking = new Set<string>();
 let loads = 0;
 
 /** Installing, signing in and testing each agent. */
@@ -56,28 +62,48 @@ async function load(): Promise<void> {
       const result = await call('accounts.check', { id }).catch((err: Error) => err.message);
       if (mine !== loads) return; // a newer check is under way
       const before = found.get(id);
-      if (JSON.stringify(before) === JSON.stringify(result)) return;
-      // An old test says nothing about a new account.
-      if (before && tests.get(id) !== 'running') tests.delete(id);
-      found.set(id, result);
-      draw();
+      if (JSON.stringify(before) !== JSON.stringify(result)) {
+        // An old test says nothing about a new account.
+        if (before && tests.get(id) !== 'running') tests.delete(id);
+        limits.delete(id);
+        found.set(id, result);
+        draw();
+      }
+      if (typeof result === 'object' && result.state === 'ready') await loadLimits(id);
     }),
   );
+}
+
+async function loadLimits(id: AgentCard['id'], fresh = false): Promise<void> {
+  asking.add(id);
+  draw();
+  const account = found.get(id);
+  const result = await call('accounts.limits', { id, ...(fresh && { fresh }) }).catch((err: Error) => err.message);
+  asking.delete(id);
+  // Someone else may have signed in meanwhile.
+  if (found.get(id) === account) limits.set(id, result);
+  draw();
 }
 
 let drawn = '';
 /** Keeps the page as it is, with the focus, if nothing has changed. */
 function draw(): void {
-  const now = JSON.stringify([cards, [...found], [...tests]]);
+  const now = JSON.stringify([cards, [...found], [...tests], [...limits], [...asking], limits.size && Math.floor(Date.now() / 60_000)]); // the time left changes
   if (now === drawn) return;
   drawn = now;
-  split.draw([{ key: 'all', entries: cards.map((a) => ({ key: a.id, name: a.name, badge: stateOf(a), about: a.current ? '· you talk to this one' : '' })) }]);
+  split.draw([{ key: 'all', entries: cards.map((a) => ({ key: a.id, name: a.name, badge: stateOf(a), about: [a.current && '· you talk to this one', fullest(a)].filter(Boolean).join(' ') })) }]);
 }
 
 const accountOf = (a: AgentCard) => {
   const result = found.get(a.id);
   return typeof result === 'object' ? result : undefined;
 };
+
+/** The limit that is reached first, so that the list compares the agents. */
+function fullest(a: AgentCard): string {
+  const list = limits.get(a.id);
+  return Array.isArray(list) && list.length ? `· ${Math.max(...list.map((l) => l.percentUsed))}% used` : '';
+}
 
 function stateOf(a: AgentCard): HTMLElement {
   const account = accountOf(a);
@@ -97,9 +123,24 @@ function card(a: AgentCard): HTMLElement[] {
   if (account?.problem) el.append(make('p', 'note', account.problem));
   if (account?.state === 'missing' && !account.problem && a.install) el.append(...installing(a, a.install));
   if (account?.state === 'signedOut') el.append(...signingIn(a));
-  if (account?.state === 'ready') el.append(...ready(a));
+  if (account?.state === 'ready') el.append(planOf(a), ...ready(a));
   el.append(abilities(a));
   return [el];
+}
+
+function planOf(a: AgentCard): HTMLElement {
+  const el = make('div', 'limits');
+  const list = limits.get(a.id);
+  const top = make('div', 'limitsHead');
+  const again = action(a, asking.has(a.id) ? 'Loading…' : 'Refresh', 'link', () => void loadLimits(a.id, true));
+  again.disabled = asking.has(a.id);
+  again.dataset.key = `${a.id} limits`;
+  top.append(make('h3', '', 'Plan limits'), again);
+  el.append(top);
+  if (typeof list === 'string') el.append(make('p', 'note', `Couldn't read them: ${list}`));
+  else if (list?.length) el.append(...limitBars(list));
+  else if (list) el.append(make('p', 'hint', 'This account has no plan limits to show.'));
+  return el;
 }
 
 function action(a: AgentCard, label: string, cls: string, run: () => void): HTMLButtonElement {

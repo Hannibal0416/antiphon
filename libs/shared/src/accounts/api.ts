@@ -1,4 +1,5 @@
 import type { Abilities, Account, AgentId, AgentModel } from '../agents/common/abilities';
+import type { PlanLimit } from '../types';
 
 /** An agent on the Accounts page, before it is known whether it can be used. */
 export interface AgentCard {
@@ -26,6 +27,8 @@ export interface AccountsApi {
   /** The models it offers. Takes a few seconds the first time, because it has to be started. */
   'accounts.models'(p: { id: AgentId }): AgentModel[];
   'accounts.check'(p: { id: AgentId }): Account;
+  /** How much of its plan is used; empty if the account has no limits. Kept for a few minutes, unless `fresh`. */
+  'accounts.limits'(p: { id: AgentId; fresh?: boolean }): PlanLimit[];
   /** Opens a terminal that installs it. */
   'accounts.install'(p: { id: AgentId }): void;
   /** Opens a terminal in which the agent signs in by itself, or asks for a key; `way` is the index in `signIn`. */

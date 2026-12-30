@@ -88,6 +88,16 @@ function draw(p: Preferences): void {
         ),
       ),
       section(
+        'Workflows',
+        '',
+        onOff(
+          p,
+          'resumeAfterLimit',
+          'Resume after a usage limit',
+          `A workflow that stopped at a usage limit goes on by itself once that has reset, if the reset time is known and ${appName} is open. While this is off, you are asked first.`,
+        ),
+      ),
+      section(
         'Background work',
         'Sorting what connectors bring in, the workflows they start, and assistants without an agent of their own.',
         ...background(p),
@@ -227,7 +237,8 @@ function number(p: Preferences, key: 'maxBackgroundRuns' | 'speechRate' | 'silen
   );
 }
 
-const onOff = (p: Preferences, key: 'bargeIn' | 'shareEditor' | 'askAssistants' | 'schedules', label: string, hint: string) => toggle(key, label, hint, p[key], (on) => void set({ [key]: on }));
+const onOff = (p: Preferences, key: 'bargeIn' | 'shareEditor' | 'askAssistants' | 'schedules' | 'resumeAfterLimit', label: string, hint: string) =>
+  toggle(key, label, hint, p[key], (on) => void set({ [key]: on }));
 
 function language(p: Preferences): HTMLElement {
   const box = textInput('language', p.language, 'auto', () => {});

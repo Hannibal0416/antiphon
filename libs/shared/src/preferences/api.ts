@@ -12,6 +12,8 @@ export interface Preferences {
   shareEditor: boolean;
   /** The agent in the chat asks the user's assistants by itself. */
   askAssistants: boolean;
+  /** A run that failed at a usage limit goes on by itself once that has reset. */
+  resumeAfterLimit: boolean;
   micMode: string;
   replyMode: string;
   bargeIn: boolean;

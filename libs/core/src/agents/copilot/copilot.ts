@@ -10,6 +10,7 @@ import { toolEnv, type VoiceConfig } from '../../config';
 import { runProgram } from '../../runProgram';
 import { copyConversation } from './copy';
 import { COPILOT_LEADS } from './leading';
+import { copilotLimits } from './limits';
 import { voiceNote } from '../acp/voiceNote';
 import { CopilotTasks, copilotMoved } from './tasks';
 import { copilotSubagents } from './subagents';
@@ -62,6 +63,7 @@ function profile(config: VoiceConfig, { helper, noTools, onlyFiles, brief, cwd }
       return tool ? { server, tool, input: rawInput } : undefined;
     },
     copy: (_request, id, cwd, end) => copyConversation({ file: config.copilotPath || 'copilot', args: [], env }, id, cwd, end),
+    limits: () => copilotLimits({ file: config.copilotPath || 'copilot', args: [], env }, os.tmpdir()),
   };
 }
 
@@ -98,6 +100,7 @@ export const copilot: CodingAgent = {
   session: (options, config) => new AcpSession(options, profile(config, options)),
   saved: (config) => acpConversations(profile(config)),
   account,
+  limits: async (config) => profile(config).limits?.(),
   setup: (config) => ({
     install: { line: 'brew install --cask copilot-cli', url: 'https://docs.github.com/copilot/how-tos/set-up/install-copilot-cli' },
     signIn: [{ label: 'Sign in with GitHub', about: 'Needs a GitHub account with a Copilot plan.', program: { ...profile(config).command, args: ['login'] } }],

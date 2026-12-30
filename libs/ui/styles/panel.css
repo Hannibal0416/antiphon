@@ -309,7 +309,8 @@ button.caret { padding: 4px 0; }
 #usageDialog :is(th, td):first-child { padding-left: 18px; }
 #compact:disabled { opacity: 0.5; cursor: default; }
 
-.detail { padding-bottom: 6px; font-size: 0.9em; color: var(--vscode-descriptionForeground); }
+.limitGroup { margin: 12px 0 4px; font-size: 1em; }
+.detail, .resets { padding-bottom: 6px; font-size: 0.9em; color: var(--vscode-descriptionForeground); }
 .meter { height: 4px; margin: 4px 0; border-radius: 2px; overflow: hidden; background: var(--vscode-editorWidget-border, var(--vscode-panel-border)); }
 .meter div { height: 100%; background: var(--vscode-progressBar-background, #0e70c0); }
 .meter.low div { background: var(--vscode-editorWarning-foreground, #d29922); }
