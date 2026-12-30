@@ -1,4 +1,5 @@
 import type { AskView } from '../agents/common/asks';
+import type { GitPlace } from '../git';
 import type { TabId } from '../hub/messages';
 import type { PhoneEdit } from '../phone/messages';
 import type { TeamItem } from '../workflows/api';
@@ -28,6 +29,8 @@ export type PanelEvent =
   | { type: 'editor'; enabled: boolean; item?: { label: string; title: string; selection: boolean } }
   | { type: 'ask'; ask?: AskView }
   | { type: 'sharing'; label?: string }
+  /** Without a place, its folder is in no git repository. */
+  | { type: 'branch'; place?: GitPlace }
   /** Workflows that can be the team; `active` is the chosen one's file, or nothing for a regular chat. */
   /** Those that are signed in. */
   | { type: 'agents'; items: { id: string; name: string }[] }

@@ -3,7 +3,7 @@
 /** When it runs. A plain choice, no cron syntax. `at` is "HH:MM" in the Mac's own time. */
 export type When = { kind: 'daily'; at: string } | { kind: 'weekdays'; days: number[]; at: string } | { kind: 'hours'; every: number };
 
-/** What it does: start a workflow in the background in a copy of its own, or ask an assistant. */
+/** What it does: start a workflow in the background, or ask an assistant. */
 export type What = { kind: 'workflow'; workflow: string; request: string } | { kind: 'assistant'; name: string; question: string };
 
 export interface Schedule {

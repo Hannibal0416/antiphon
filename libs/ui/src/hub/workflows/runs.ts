@@ -1,3 +1,4 @@
+import { placeText } from '@antiphon/shared/git';
 import { stepText } from '@antiphon/shared/runs/progress';
 import type { ListedRun, RunAgent, RunState, Where } from '@antiphon/shared/runs/api';
 import { button, make } from '../../elements';
@@ -134,6 +135,7 @@ export class Runs {
       r.background && 'in the background',
       r.auto && 'started by a connector',
       r.model && `with ${r.model}`,
+      gitText(r),
       r.state !== 'done' && stepText(r),
       whenText(r),
     ]
@@ -501,6 +503,13 @@ function whenText(r: ListedRun): string {
   const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
   const day = d.toDateString() === new Date().toDateString() ? 'Today' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
   return `${day} ${time}`;
+}
+
+/** Where it began in git, and its own worktree. Older runs only know that. */
+function gitText({ from, copy }: ListedRun): string {
+  const worktree = copy?.root.split('/').at(-1);
+  if (!from) return worktree ? `worktree ${worktree}` : '';
+  return copy ? `from ${placeText({ ...from, worktree })}` : `started on ${placeText(from)}`;
 }
 
 const PLACES: Record<Where, string> = { copy: 'In the background, in its own copy', project: 'In the background, in the project folder', chat: 'In the chat' };

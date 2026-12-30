@@ -1,3 +1,4 @@
+import { placeText } from '@antiphon/shared/git';
 import type { BackgroundRun, TaskInfo, TaskNote } from '@antiphon/shared/types';
 import { has } from './app';
 import { $, button, input, make, post } from './dom';
@@ -145,7 +146,7 @@ function tree(agents: TaskInfo[]): HTMLElement[] {
 
 function taskBox(t: TaskInfo): HTMLElement {
   const kind = t.kind === 'agent' ? (running(t) ? t.now : undefined) : t.kind === 'shell' ? 'shell' : undefined;
-  const about = t.kind === 'agent' ? [t.by, t.model, kind ?? STATUS[t.status]].filter(Boolean).join(' · ') : [kind, STATUS[t.status]].filter(Boolean).join(' · ');
+  const about = t.kind === 'agent' ? [t.by, t.model, t.place?.worktree && 'own worktree', kind ?? STATUS[t.status]].filter(Boolean).join(' · ') : [kind, STATUS[t.status]].filter(Boolean).join(' · ');
   return box({ key: t.id, status: t.status, title: t.title, about, task: t }, () => {
     detail = t.id;
     body.scrollTop = 0;
@@ -240,7 +241,7 @@ function details(t: TaskInfo): HTMLElement[] {
     );
   }
   actions.querySelectorAll('button').forEach((b) => (b.dataset.key = b.textContent ?? ''));
-  const parts: HTMLElement[] = [head, actions];
+  const parts: HTMLElement[] = [head, ...(t.place ? [make('p', 'agentPlace dim', `Works on ${placeText(t.place)}`)] : []), actions];
   if (!inRun && writing.show(t)) parts.push(writing.form);
   const section = (title: string, text: string | undefined) => {
     if (text) parts.push(make('h3', '', title), make('pre', 'output', text));

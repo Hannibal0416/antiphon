@@ -70,7 +70,7 @@ export const inboxPage: Page = {
     if (data) draw();
   },
   changed(topic) {
-    if (topic === 'inbox' || topic === 'runs' || topic === 'workflows' || topic === 'assistants') void load();
+    if (topic === 'inbox' || topic === 'runs' || topic === 'workflows' || topic === 'assistants' || topic === 'preferences') void load();
   },
 };
 

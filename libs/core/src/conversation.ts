@@ -127,7 +127,11 @@ export class Conversation extends EventEmitter {
   });
   private readonly tracker: WorkTracker = new WorkTracker({
     hooks: this.hooks,
-    changes: { before: async (folder) => this.followChanges?.before(folder), since: async (folder, since) => this.followChanges?.since(folder, since) },
+    changes: {
+      before: async (folder) => this.followChanges?.before(folder),
+      since: async (folder, since) => this.followChanges?.since(folder, since),
+      place: async (folder) => this.followChanges?.place?.(folder),
+    },
     late: (id, change) => this.addToRun(id, change),
     board: () => {
       const folder = this.boardFolder();

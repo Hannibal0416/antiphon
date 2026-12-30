@@ -31,8 +31,8 @@ export interface InboxHost {
   ask(question: Ask): Promise<unknown>;
   /** `auto`: nobody asked for it, so it gets no more rights than it needs. */
   start(workflow: string, request: string, where: Where, auto?: boolean): Promise<void>;
-  /** Whether a copy of the project can be made. */
-  canCopy(): Promise<boolean>;
+  /** Whether work can begin in the background: a copy of the project can be made, or none is wanted. */
+  canStart(): Promise<boolean>;
   /** One was started without asking. */
   started(event: InboxEvent): void;
   /** The latest first. */
@@ -445,7 +445,7 @@ export class Inbox {
       ? 'There is no text in it, such as only a picture, or a voice message that could not be understood.'
       : !this.host.workflows().some((w) => w.name === workflow)
         ? `There is no workflow /${workflow} any more.`
-        : !(await this.host.canCopy().catch(() => false))
+        : !(await this.host.canStart().catch(() => false))
           ? 'No copy of the project can be made. That needs a git repository with a commit.'
           : undefined;
     const tell = (text: string) => this.host.post(e, text, false).catch(() => {});
@@ -497,7 +497,7 @@ export class Inbox {
 
   /** Starts it without asking, if its connector may. Otherwise it says why not and waits for the user. */
   private async startByItself(id: string): Promise<boolean> {
-    const canCopy = await this.host.canCopy().catch(() => false);
+    const canStart = await this.host.canStart().catch(() => false);
     let event: InboxEvent | undefined;
     let elsewhere = false;
     let work = '';
@@ -509,7 +509,7 @@ export class Inbox {
       if (!e || !c?.active || !c.auto) return;
       if (paused) return void (e.held = 'The connectors were paused.');
       const recent = (c.starts ?? []).filter((at) => this.now - at < DAY);
-      e.held = whyNot(e, c.auto, recent.length, canCopy);
+      e.held = whyNot(e, c.auto, recent.length, canStart);
       if (e.held) return;
       // VS Code and the app can both have this project open, each with an inbox of its own. The workflow isn't in the name, as they may have chosen different ones.
       // Two connectors of one app may start different ones for the same issue, so what they read is in it.
@@ -584,12 +584,12 @@ export class Inbox {
   }
 }
 
-function whyNot(e: InboxEvent, auto: AutoStart, recent: number, canCopy: boolean): string | undefined {
+function whyNot(e: InboxEvent, auto: AutoStart, recent: number, canStart: boolean): string | undefined {
   if (!auto.workflows.includes(e.workflow!)) return `/${e.workflow} may not start by itself.`;
   if (e.old) return 'It was there before the connector.';
   if (auto.from === 'team' && !e.trusted) return `${e.author} is not known to be on your team.`;
   if (recent >= auto.limit) return `The limit of ${auto.limit} in 24 hours is reached.`;
-  return canCopy ? undefined : 'No copy of the project can be made. That needs a git repository with a commit.';
+  return canStart ? undefined : 'No copy of the project can be made. That needs a git repository with a commit.';
 }
 
 const ELSEWHERE = 'Another window with this project took it.';

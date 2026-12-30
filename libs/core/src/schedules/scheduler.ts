@@ -31,7 +31,7 @@ export interface SchedulerHost {
   dir: string;
   /** Only one window starts a due time: the one that claims it first. */
   claim(key: string): boolean;
-  /** In the background, in a copy of its own, as connectors start workflows: it can't change your files while you work. */
+  /** In the background, as connectors start workflows: in a copy of its own, so it can't change your files while you work, unless worktrees are off. */
   startWorkflow(workflow: string, request: string): Promise<void>;
   ask(name: string, question: string): Promise<string>;
   /** Posts to the remote chat. Rejects if there is none. */

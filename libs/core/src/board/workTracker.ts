@@ -22,6 +22,7 @@ import { canBeOver, itemsOf, nextApproval } from '@antiphon/shared/runs/progress
 import { cameToAHalt, failureOfLost, hasNoResult, lostAgents, lostText, notMadeUpFor } from '@antiphon/shared/runs/lost';
 import type { TaskInfo } from '@antiphon/shared/types';
 import type { FlowNode } from '@antiphon/shared/workflows/api';
+import type { GitPlace } from '@antiphon/shared/git';
 import type { Work } from '@antiphon/shared/board/api';
 import type { LocalBoard, Stage } from './localBoard';
 import { cardInMessage } from '@antiphon/shared/board/workMessage';
@@ -47,6 +48,8 @@ export interface BoardTools {
 export interface FollowChanges {
   before(folder: string): Promise<Since | undefined>;
   since(folder: string, since: Since): Promise<RunFile[] | undefined>;
+  /** On which branch it is. */
+  place?(folder: string): Promise<GitPlace | undefined>;
 }
 
 interface Host {
@@ -136,6 +139,8 @@ export class WorkTracker implements BoardTools {
   private trouble: { problem: string; failure: Failure } | undefined;
   /** How the files were when the run began to work, or went on. */
   private before: { id: string; since: Promise<Since | undefined> } | undefined;
+  /** The run that went on here after it had stopped. Where it began isn't known any more. */
+  private resumed: string | undefined;
   /** One after the other, so the last one counts. */
   private comparing = Promise.resolve();
 
@@ -367,6 +372,7 @@ export class WorkTracker implements BoardTools {
   hold(run: Run): void {
     this.left();
     this.cameAt = Date.now();
+    this.resumed = run.id;
     this.request = { text: run.request, team: { name: run.workflow, steps: run.steps, flow: run.flow, offBoard: !run.card }, command: true, carded: true };
     this.job = { run, request: this.request, begun: true };
   }
@@ -658,6 +664,12 @@ export class WorkTracker implements BoardTools {
     const before = { id: run.id, since: run.since ? Promise.resolve(run.since) : changes.before(run.cwd ?? run.folder).catch(() => undefined) };
     this.before = before;
     if (!run.since) void before.since.then((since) => since && this.before === before && this.job?.run.id === run.id && this.put({ since }));
+    // One with a copy has it already, from when the copy was made.
+    if (run.from || run.copy || this.resumed === run.id) return;
+    void changes
+      .place?.(run.cwd ?? run.folder)
+      .then((from) => from && this.job?.run.id === run.id && this.put({ from }))
+      .catch(() => {}); // it is only for the user to see
   }
 
   /** Finds out what changed. That takes a moment, and by then something else may be going on here. */

@@ -1,5 +1,6 @@
 import type { SDKAssistantMessageError, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { Failure } from '@antiphon/shared/runs/api';
+import type { GitPlace } from '@antiphon/shared/git';
 import type { TaskInfo } from '@antiphon/shared/types';
 import { isOnlyNotice, missed } from '../common/notes';
 import { summarizeTool } from '../common/toolText';
@@ -24,6 +25,8 @@ export class TaskList {
   private tasks = new Map<string, Task>();
   /** Commands by tool call, until we know whether they run in the background. */
   private readonly commands = new Map<string, string>();
+  /** By subagent. It can be known before the news that the subagent started. */
+  private readonly places = new Map<string, GitPlace>();
   private timer: NodeJS.Timeout | undefined;
 
   constructor(
@@ -57,6 +60,7 @@ export class TaskList {
           steps: before?.steps ?? [],
           writes: kind === 'agent' ? 'direct' : undefined,
           notes: before?.notes,
+          place: this.places.get(msg.task_id),
           listed: kind !== 'shell' || msg.is_backgrounded === true,
         });
         this.dropOldest();
@@ -112,6 +116,15 @@ export class TaskList {
     const t = this.tasks.get(id);
     if (t?.kind !== 'agent' || t.status !== 'running' || !text.trim()) return;
     t.report = cut(text.trim(), 20_000);
+    this.changed();
+  }
+
+  /** A subagent has a git worktree of its own. */
+  worksIn(id: string, place: GitPlace): void {
+    this.places.set(id, place);
+    const t = this.tasks.get(id);
+    if (!t) return;
+    t.place = place;
     this.changed();
   }
 

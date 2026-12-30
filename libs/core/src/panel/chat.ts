@@ -34,6 +34,7 @@ import type { Line } from '../together/line';
 import type { AskedEdit, ChatNow, FileToAdd, FromRunner, FromWatcher, Refusal } from '../together/messages';
 import { Watcher, type Watched } from '../together/watcher';
 import type { ChatPage, NewPage } from './page';
+import { BranchSign } from './branch';
 import { askThere, showConversation, type Log } from './showConversation';
 
 /** Shows the edits that an agent proposes. */
@@ -93,6 +94,7 @@ export class Chat implements Watched {
   readonly teams: TeamChoice;
   readonly byText: WorkflowByText;
   readonly changes: ChangedFiles;
+  private readonly branch: BranchSign;
   private readonly helper: WorkflowHelper;
   private c: Conversation | undefined;
   private kept = '';
@@ -146,6 +148,7 @@ export class Chat implements Watched {
     });
     this.byText = new WorkflowByText({ places: () => host.places(), helper: this.helper, signedIn: () => host.signedIn.ids });
     this.changes = new ChangedFiles();
+    this.branch = new BranchSign((place) => this.page.post({ type: 'branch', place }));
     this.page = newPage({ receive: (cmd) => this.receive(cmd), front: () => host.front(this), changed: () => host.changed(this), closed: () => host.closed(this) });
   }
 
@@ -224,6 +227,8 @@ export class Chat implements Watched {
     });
     for (const event of ['state', 'session']) c.on(event, () => host.changed(this));
     c.on('lost', () => void this.lost());
+    // The folder can be another one after the first, and a git repository only since the last.
+    for (const event of ['session', 'newConversation', 'assistantEnd']) c.on(event, () => this.showBranch());
     for (const event of ['state', 'meta', 'sent', 'assistantEnd', 'newConversation', 'session']) c.on(event, () => this.keep());
     showConversation(c, this, host.output, (label) => host.sharing(this, label));
     c.on('assistantEnd', () => host.replied(this));
@@ -238,6 +243,15 @@ export class Chat implements Watched {
     } catch (err) {
       this.page.post({ type: 'error', text: `The workflow was not saved: ${errMessage(err)}. Ask ${this.agent.name} to correct that and write it again.` });
     }
+  }
+
+  private showBranch(): void {
+    // Another window says it for a chat that runs there.
+    if (this.isClosed || this.following) return;
+    // The conversation says that it is another one just before it changes its folder.
+    setImmediate(() => {
+      if (!this.isClosed && !this.following) void this.branch.look(this.c?.workingDir ?? workspaceDir());
+    });
   }
 
   showTeams(): void {
@@ -535,6 +549,7 @@ export class Chat implements Watched {
   /** Those who watch are told last, when the agent has stopped: one of them can go on with the conversation then. */
   private end(): void {
     const { c } = this;
+    this.branch.stop();
     const watchers = [...this.watchers];
     for (const w of watchers) w.closing();
     // A closed chat keeps the one it had: whoever still asks for it must not begin another one.
@@ -644,6 +659,7 @@ export class Chat implements Watched {
     if (this.isClosed) return following.leave();
     this.end();
     this.page.post({ type: 'clear' });
+    this.page.post({ type: 'branch' });
     this.following = following;
     this.showShared();
     following.begin({
@@ -695,6 +711,7 @@ export class Chat implements Watched {
     this.titled = !!session;
     this.keep();
     host.opened(this);
+    this.showBranch();
     this.showTeams();
     page.post({ type: 'changes', count: 0 });
     page.post({ type: 'attachments', items: [] });
@@ -782,6 +799,7 @@ export class Chat implements Watched {
       case 'ready':
         page.post({ type: 'meta', meta: this.conversation.meta });
         host.opened(this);
+        this.showBranch();
         return this.showTeams();
       case 'loadAgents':
         return void host.signedIn.refresh();

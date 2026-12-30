@@ -1,3 +1,4 @@
+import type { GitPlace } from '../git';
 import type { AskView } from '../agents/common/asks';
 import type { AgentId } from '../agents/common/abilities';
 import type { TaskInfo } from '../types';
@@ -175,6 +176,8 @@ export interface Run {
   /** It isn't in the chat. */
   background?: 'copy' | 'project';
   copy?: ProjectCopy;
+  /** Where in git the project was when the work began. Missing without git, and in older runs. */
+  from?: GitPlace;
   /** A connector started it, not the user. */
   auto?: boolean;
   /** The team lead's plan, in Markdown. */
@@ -251,8 +254,8 @@ export interface ListedRun extends Run {
 }
 
 export interface RunsApi {
-  /** Where a workflow can work, and what was chosen last. */
-  'runs.places'(): { copy: boolean; last: Where };
+  /** Where a workflow can work, and what was chosen last. `noWorktrees`: the user turned them off, so what would get a copy works in the project folder. */
+  'runs.places'(): { copy: boolean; last: Where; noWorktrees?: boolean };
   'runs.start'(p: { workflow: string; request: string; where: Where }): void;
   /** The latest first. */
   'runs.list'(): ListedRun[];

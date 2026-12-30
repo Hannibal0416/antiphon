@@ -49,8 +49,9 @@ let onlyChat = false;
 let lookingAgain = 0;
 /** How a chat gets into the list is only told on request. */
 let help = false;
-/** Workflows can only start by themselves in a copy of the project. */
+/** Workflows start by themselves in a copy of the project, or in its folder if the user turned worktrees off. */
 let canCopy = false;
+let noWorktrees = false;
 /** A messenger that is being connected: how to get a token is shown. */
 let connecting: { on: MessengerId; token: string; busy?: boolean; problem?: string } | undefined;
 const checking = new Set<string>();
@@ -113,7 +114,7 @@ export const connectorsPage: Page = {
   },
   select: (id) => split.open(id),
   changed(topic) {
-    if (topic === 'inbox' || topic === 'assistants') void load();
+    if (topic === 'inbox' || topic === 'assistants' || topic === 'preferences') void load();
     if (topic === 'phone') void loadPhone().catch(() => {});
   },
 };
@@ -124,6 +125,7 @@ async function load(): Promise<void> {
     data = view;
     remote = talk;
     canCopy = places.copy;
+    noWorktrees = !!places.noWorktrees;
   } catch (err) {
     return showProblem('Could not read the connectors', err);
   }
@@ -623,12 +625,12 @@ function autoPart(c: ListedConnector): HTMLElement[] {
       autoEdit = undefined;
     });
   const change = () => redraw(() => (autoEdit = { id: c.id, settings: { ...settingsOf(c), auto: c.auto ? structuredClone(c.auto) : { workflows: [], from: 'team', limit: 3 } } }));
-  const start = toggle('form.auto', 'Start workflows by itself', canCopy ? AUTO : NO_COPY, !!c.auto || !!edit, (on) => {
+  const start = toggle('form.auto', 'Start workflows by itself', noWorktrees ? AUTO_IN_FOLDER : canCopy ? AUTO : NO_COPY, !!c.auto || !!edit, (on) => {
     if (on) return change();
     if (c.auto) return void save({ ...settingsOf(c), auto: undefined });
     redraw(() => (autoEdit = undefined));
   });
-  if (!edit && !c.auto && !canCopy) start.querySelector('input')!.disabled = true;
+  if (!edit && !c.auto && !canCopy && !noWorktrees) start.querySelector('input')!.disabled = true;
   if (!edit) return [start, ...(c.auto ? [make('p', '', autoText(c.auto, c.starts)), bar(keyed(button('Change', 'secondary', change), 'auto.change'))] : [])];
   return [
     start,
@@ -695,7 +697,7 @@ const PRIVACY = {
 const ANSWERS =
   'Each message there is a question to the assistant, which looks into the project for an answer and uses the limits of its agent, at most 30 times in 24 hours. The answer waits in the Inbox until you send it.';
 
-const STARTS = `Each message that you write there starts the workflow in a copy of the project, one run for each message. It asks you in the channel if something is unclear, and posts its result there. Messages of others start nothing. Permissions are still given only in ${appName}. This is kept for you and this project, and doesn’t go along when you share the workflow.`;
+const STARTS = `Each message that you write there starts the workflow in a copy of the project, or in the project folder if git worktrees are off under Preferences, one run for each message. It asks you in the channel if something is unclear, and posts its result there. Messages of others start nothing. Permissions are still given only in ${appName}. This is kept for you and this project, and doesn’t go along when you share the workflow.`;
 
 /** Kept in `form`, so drawing again loses nothing. */
 function formOf(f: NonNullable<typeof form>): HTMLElement {
@@ -728,7 +730,7 @@ function formOf(f: NonNullable<typeof form>): HTMLElement {
   }
   el.append(
     make('p', 'hint', s.kind === 'github' ? PRIVACY.github : s.workflow ? STARTS : s.assistant ? ANSWERS : PRIVACY.channel),
-    ...(s.kind !== 'github' && s.workflow && !canCopy ? [make('p', 'note', NO_COPY)] : []),
+    ...(s.kind !== 'github' && s.workflow && !canCopy && !noWorktrees ? [make('p', 'note', NO_COPY)] : []),
     bar(
       keyed(
         button(f.id ? 'Save' : 'Add', '', () => void save()),
@@ -744,6 +746,7 @@ function formOf(f: NonNullable<typeof form>): HTMLElement {
 }
 
 const NO_COPY = 'Needs a git repository with at least one commit, because this work is done in a copy of the project.';
+const AUTO_IN_FOLDER = 'Works in the project folder, because git worktrees are off under Preferences. Each edit, command and everything else waits for your yes under Runs.';
 const AUTO = 'Works in a copy of the project. It may edit there without asking; commands and everything else still wait for your yes under Runs.';
 
 /** What the connector may start without asking. */

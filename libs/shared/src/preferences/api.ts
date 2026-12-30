@@ -22,6 +22,8 @@ export interface Preferences {
   silenceSeconds: number;
   language: string;
   maxBackgroundRuns: number;
+  /** Work in the background can get a git worktree of its own. */
+  worktrees: boolean;
   /** Empty = the agent of the chat. */
   backgroundAgent: string;
   /** One of that agent's; empty = its usual one. */

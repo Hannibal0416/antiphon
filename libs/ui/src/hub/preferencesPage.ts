@@ -102,6 +102,12 @@ function draw(p: Preferences): void {
         'Sorting what connectors bring in, the workflows they start, and assistants without an agent of their own.',
         ...background(p),
         number(p, 'maxBackgroundRuns', 'Workflows at once in the background', [1, 2, 3, 5, 8]),
+        onOff(
+          p,
+          'worktrees',
+          'Use git worktrees',
+          'Workflows in the background can work in a copy of the project of their own, and several at once. While this is off, they all work in the project folder, one at a time, and can change files you are editing. Those that start by themselves then ask before each edit.',
+        ),
       ),
       section(
         'Scheduler',
@@ -237,7 +243,7 @@ function number(p: Preferences, key: 'maxBackgroundRuns' | 'speechRate' | 'silen
   );
 }
 
-const onOff = (p: Preferences, key: 'bargeIn' | 'shareEditor' | 'askAssistants' | 'schedules' | 'resumeAfterLimit', label: string, hint: string) =>
+const onOff = (p: Preferences, key: 'bargeIn' | 'shareEditor' | 'askAssistants' | 'schedules' | 'resumeAfterLimit' | 'worktrees', label: string, hint: string) =>
   toggle(key, label, hint, p[key], (on) => void set({ [key]: on }));
 
 function language(p: Preferences): HTMLElement {

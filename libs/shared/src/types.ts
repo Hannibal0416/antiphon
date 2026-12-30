@@ -1,3 +1,4 @@
+import type { GitPlace } from './git';
 import type { Failure } from './runs/api';
 
 /** Plain types that both the extension and the panel's page use. */
@@ -122,6 +123,8 @@ export interface TaskInfo {
   now?: string;
   /** The tools a subagent used, oldest first. */
   steps: string[];
+  /** Where a subagent works, if it has a git worktree of its own. */
+  place?: GitPlace;
   /** What a subagent reported back. */
   report?: string;
   /** Why a subagent failed, if that is known, such as at a usage limit. */

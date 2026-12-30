@@ -182,7 +182,10 @@ button.caret { padding: 4px 0; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .chips > span { display: contents; }
-.chips:has(.chip) { margin-bottom: 6px; }
+.chips:has(.chip, #branch:not([hidden])) { margin-bottom: 6px; }
+#branch { display: inline-flex; align-items: center; gap: 3px; max-width: 100%; padding: 1px 4px 1px 0; font-size: 0.9em; color: var(--vscode-descriptionForeground); cursor: default; }
+#branch svg { flex: none; width: 13px; height: 13px; }
+#branchName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The automatic chip looks lighter than files you added yourself. */
 #editorChip .chip { border-style: dashed; }
 #editorChip .chip.selection span::before { content: "☰ "; }
@@ -523,6 +526,7 @@ button.link:hover { background: transparent; color: var(--vscode-textLink-active
 .branch:has(+ .branch)::after { content: ""; position: absolute; top: 0; bottom: 0; left: 8px; border-left: 1px solid var(--vscode-panel-border); }
 .mapLine { margin: 6px 0 12px; border-top: 1px solid var(--vscode-panel-border); }
 .agentHead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.agentPlace { margin: 0 0 10px; overflow-wrap: anywhere; }
 
 /* In the editor area: its colour, and lines that don't get too long. */
 body.tab { background: var(--vscode-editor-background); }

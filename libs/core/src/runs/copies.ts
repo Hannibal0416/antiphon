@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { run, type Ran } from '../board/gh';
 import { toolEnv } from '../config';
+import { host } from '../host';
 import type { ProjectCopy } from '@antiphon/shared/runs/api';
 
 /** What the agents read from the project, also if it isn't committed. */
@@ -12,6 +13,9 @@ const SETUP = [
   '.codex/agents',
   '.grok/agents',
 ];
+
+/** Whether work in the background may get a worktree. If not, it works in the project folder, one at a time. */
+export const usesWorktrees = (): boolean => host().settings('antiphon').get('worktrees', true);
 
 export async function git(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}): Promise<Ran> {
   const ran = await run('git', args, { cwd, env: { ...toolEnv(), LC_ALL: 'C', ...env } });

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import type { AskView } from '@antiphon/shared/agents/common/asks';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
+import { readBranch } from '../branch';
 import type { Conversation } from '../conversation';
 import type { TaskInfo } from '@antiphon/shared/types';
 import { errMessage } from '../util';
@@ -196,8 +197,9 @@ export class Background {
     const isWanted = () => this.jobs.get(id) === job;
     try {
       if (job.run.background === 'copy' && !job.run.copy) {
-        const { copy, cwd } = await host.copies.make(host.folder, id);
-        job.run = { ...job.run, copy, cwd };
+        // The branch is only for the user to see, so nothing waits for it that can go on.
+        const [{ copy, cwd }, branch] = await Promise.all([host.copies.make(host.folder, id), readBranch(host.folder).catch(() => undefined)]);
+        job.run = { ...job.run, copy, cwd, ...(branch && { from: branch.place }) };
         // Also if it was stopped meanwhile, so that the copy can be deleted with it.
         host.store.save(job.run);
       }
