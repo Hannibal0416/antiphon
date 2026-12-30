@@ -57,7 +57,7 @@ import { runsHandlers } from '../runs/handlers';
 import { carryOut } from '../runs/manage';
 import { Background } from '../runs/background';
 import { readBranch } from '../branch';
-import { Copies, usesWorktrees } from '../runs/copies';
+import { Copies, usesWorktrees, warnWithoutGit } from '../runs/copies';
 import { changedSince, lookBefore } from '../runs/changes';
 import { RunStore } from '../runs/store';
 import { errMessage, tilde, workspaceDir } from '../util';
@@ -523,6 +523,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     watching.refresh();
     void inbox?.tick().catch((err: unknown) => log.appendLine(`Inbox: ${errMessage(err)}`));
   };
+  if (openFolder) void warnWithoutGit(openFolder, copies, memory.project).catch((err: unknown) => log.appendLine(`Git: ${errMessage(err)}`));
   const ticking = setInterval(tick, 60_000);
   const firstTick = setTimeout(tick, 5000);
   const homeChats = (): HomeChat[] =>

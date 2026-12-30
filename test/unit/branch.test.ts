@@ -6,6 +6,7 @@ import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { Conversation } from '@antiphon/core/conversation';
 import { ClaudeSession } from '@antiphon/core/agents/claude/claudeSession';
+import { Copies, TOLD_NO_GIT, warnWithoutGit } from '@antiphon/core/runs/copies';
 import { readBranch } from '@antiphon/core/branch';
 import { BranchSign } from '@antiphon/core/panel/branch';
 import type { GitPlace } from '@antiphon/shared/git';
@@ -202,4 +203,35 @@ test('branch: a run says where it began, and older ones only what they know', as
   assert.match(await about('B'), /started on next · worktree other/);
   assert.match(await about('C'), /· worktree shop-1a2b/);
   assert.doesNotMatch(await about('D'), /worktree|started on/);
+});
+
+test('worktrees: a project without a commit is told once that its workflows get no copies', async (t) => {
+  const { app, kept } = startWindow(t, { toldNoGit: false });
+  const asked = () => app.asked.filter((a) => 'text' in a && /no git repository with a commit/.test(String(a.text)));
+  app.answers = [press('Use the Project Folder')];
+  await until(() => app.did.length, 'the answer is saved');
+  assert.deepEqual(app.did, [['saveSetting', 'worktrees', false]]);
+  assert.equal(asked().length, 1);
+  assert.equal(kept.project.kept.get(TOLD_NO_GIT), true);
+});
+
+test('worktrees: nobody is told with a commit, or with worktrees off, or twice', async (t) => {
+  const repo = folder(t);
+  const copies = new Copies(path.join(repo, '..', 'copies'));
+  const kept = new Map<string, unknown>();
+  const memory = { recall: <T>(key: string) => kept.get(key) as T | undefined, remember: (key: string, value: unknown) => void kept.set(key, value) };
+  const off = otherApp(t, { antiphon: { worktrees: false } });
+  await warnWithoutGit(repo, copies, memory);
+  assert.deepEqual([off.asked.length, kept.size], [0, 0]);
+  const app = otherApp(t);
+  git(repo, 'init', '-q', '-b', 'main');
+  await assert.rejects(copies.make(repo, '12345678-x'), /no git repository with a commit.*Use git worktrees/, 'also before the first commit');
+  await warnWithoutGit(repo, copies, memory);
+  await warnWithoutGit(repo, copies, memory);
+  assert.equal(app.asked.length, 1);
+  assert.deepEqual(app.did, [], 'without an answer nothing changes');
+  kept.clear();
+  git(repo, 'commit', '-q', '--allow-empty', '-m', 'x');
+  await warnWithoutGit(repo, copies, memory);
+  assert.equal(app.asked.length, 1);
 });
