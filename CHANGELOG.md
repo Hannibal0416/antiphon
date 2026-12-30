@@ -16,6 +16,7 @@
 - **An easier start for a new workflow:** **New workflow** asks one thing first: choose a ready-made one, answer a few questions, describe it in the chat, or start with an empty one. The ready-made ones are in a list that you can search.
 - **Told when a workflow is completed:** the chat app you chose under **Where to ask me** now also gets a message when a run is done, with what came out, not only when it failed.
 - **Workflows go on after a usage limit:** a run that stopped at a limit (429) now resumes by itself once the limit has reset, if the reset time is known and the project is open. Reply *no* to its message or press **Abort** to leave it stopped. To be asked first, as before, turn off **Resume after a usage limit** under **Preferences**.
+- **Plan limits of every agent:** the **Accounts** page shows how much of each agent's plan is used and when it resets, for Claude, Copilot, Codex, Antigravity and Grok. The usage window of a chat now shows them for all of these too, not only for Claude.
 - **One chat app is enough to be asked:** with only Slack, Discord or Telegram connected, Antiphon now asks once whether to use it for the project, when a workflow starts. Before, nothing was posted until you found **Where to ask me** yourself.
 - **A chat is at its end** when you come back to it, also if its answer came while its tab was in the back.
 

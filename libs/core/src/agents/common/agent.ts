@@ -34,6 +34,8 @@ export interface CodingAgent {
   saved(config: VoiceConfig): SavedConversations;
   /** Whether it can be used, found out without asking a model anything. */
   account(config: VoiceConfig): Promise<Account>;
+  /** How much of the plan is used, without a conversation. Undefined if the account has no limits. Without this, a session is started and asked. */
+  limits?(config: VoiceConfig): Promise<PlanLimit[] | undefined>;
   setup(config: VoiceConfig): Setup;
 }
 

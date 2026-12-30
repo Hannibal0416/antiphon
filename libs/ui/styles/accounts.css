@@ -13,3 +13,13 @@
 .page-accounts .abilities { display: grid; gap: 4px; margin: 0; padding: 10px 0 0; border-top: 1px solid var(--vscode-panel-border); list-style: none; font-size: 0.95em; }
 .page-accounts .abilities .no { color: var(--vscode-descriptionForeground); }
 .page-accounts .sign { display: inline-block; width: 18px; }
+/* As in the usage pop-up of the chat. */
+.page-accounts .limits { display: grid; gap: 4px; max-width: 460px; }
+.page-accounts .limits h3 { margin: 0; font-size: 1em; }
+.page-accounts .limitsHead, .page-accounts .meterLine { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.page-accounts .limitGroup { margin: 8px 0 0; font-size: 0.95em; }
+.page-accounts .meter { height: 6px; border-radius: 3px; overflow: hidden; background: var(--vscode-editorWidget-border, var(--vscode-panel-border)); }
+.page-accounts .meter div { height: 100%; background: var(--vscode-progressBar-background, #0e70c0); }
+.page-accounts .meter.low div { background: var(--vscode-editorWarning-foreground, #d29922); }
+.page-accounts .meter.critical div { background: var(--vscode-errorForeground, #f85149); }
+.page-accounts .resets { margin-bottom: 6px; font-size: 0.9em; color: var(--vscode-descriptionForeground); }

@@ -46,6 +46,7 @@ async function page(t: TestContext, accounts: Partial<Record<AgentId, Account>>,
   const p = await openHub('accounts', {
     'accounts.list': () => CARDS,
     'accounts.check': ({ id }) => accounts[id]!,
+    'accounts.limits': () => [],
     'accounts.install': () => {},
     'accounts.signIn': () => {},
     'accounts.use': () => {},
@@ -56,7 +57,7 @@ async function page(t: TestContext, accounts: Partial<Record<AgentId, Account>>,
   t.after(() => p.close());
   const show = (id: AgentId) => p.$(`[data-key="open.${id}"]`).click();
   const card = (id: AgentId) => (show(id), p.text('.detail'));
-  const asked = () => p.calls.filter((c) => !['accounts.list', 'accounts.check', 'inbox.list', 'runs.list'].includes(c.name));
+  const asked = () => p.calls.filter((c) => !['accounts.list', 'accounts.check', 'accounts.limits', 'inbox.list', 'runs.list'].includes(c.name));
   return { p, card, show, asked };
 }
 
@@ -106,6 +107,42 @@ test('tests an agent, and forgets the result for a new account', async (t) => {
   await p.settle(10);
   assert.match(card('claude'), /ben/);
   assert.doesNotMatch(card('claude'), /didn't work/);
+});
+
+test('shows how much of each plan is used, and asks again on Refresh', async (t) => {
+  const ready: Account = { state: 'ready', who: 'anna' };
+  const accounts: Partial<Record<AgentId, Account>> = { claude: ready, copilot: ready };
+  let week = 23;
+  const { p, show, card } = await page(t, accounts, {
+    'accounts.limits': ({ id }: { id: AgentId }) => {
+      if (id === 'copilot') throw new Error('it is offline');
+      return [
+        { group: 'Gemini Models', label: 'Week', percentUsed: week, resetsAt: new Date(Date.now() + ((4 * 24 + 21) * 60 + 33) * 60_000 - 1000).toISOString() },
+        { group: 'Gemini Models', label: 'Session (5 hours)', percentUsed: 0 },
+        { group: 'Claude and GPT models', label: 'Week', percentUsed: 92, amount: '460 of 500' },
+      ];
+    },
+  });
+  show('claude');
+  assert.deepEqual(
+    p.all('.limitGroup').map((e) => e.textContent),
+    ['Gemini Models', 'Claude and GPT models'],
+    'each group once',
+  );
+  assert.match(p.text('.limits'), /Week23% used ?Resets in 4d 21h 33m · .*Session \(5 hours\)0% used.*Week460 of 500 · 92% used/);
+  assert.equal(p.all('.meter.critical').length, 1);
+  assert.match(p.text('[data-key="open.claude"]'), /92% used/, 'the list has the fullest one');
+  week = 95;
+  p.button('Refresh').click();
+  await p.settle(10);
+  assert.match(p.text('[data-key="open.claude"]'), /95% used/);
+  assert.deepEqual(p.calls.filter((c) => c.name === 'accounts.limits').at(-1)!.args, [{ id: 'claude', fresh: true }]);
+  assert.match(card('copilot'), /Couldn't read them: it is offline/);
+  accounts.copilot = { state: 'signedOut' };
+  p.window.dispatchEvent(new p.window.Event('focus'));
+  await p.settle(10);
+  assert.doesNotMatch(card('copilot'), /Plan limits/);
+  assert.deepEqual(p.errors, []);
 });
 
 test('asks before it replaces an account', async (t) => {

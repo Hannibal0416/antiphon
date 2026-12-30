@@ -9,6 +9,7 @@ import type { CodingAgent } from '../common/agent';
 import { toolEnv, type VoiceConfig } from '../../config';
 import { runProgram } from '../../runProgram';
 import { ANTIGRAVITY_LEADS } from './leading';
+import { antigravityLimits } from './limits';
 import { antigravitySubagents, childOf } from './subagents';
 
 const HOW = 'Click Antigravity in the upper left of the chat and choose Accounts';
@@ -25,10 +26,11 @@ function profile(config: VoiceConfig): Profile {
   // Where Google's own installer puts it.
   env.PATH = `${env.PATH}:${path.join(os.homedir(), '.local', 'bin')}`;
   env.TMPDIR = ownTemp();
+  const file = config.antigravityPath || 'agy';
   return {
     id: 'antigravity',
     name: 'Antigravity',
-    command: { file: config.antigravityPath || 'agy', args: ['acp'], env },
+    command: { file, args: ['acp'], env },
     install: HOW,
     signIn: HOW,
     // It has the key, but doesn't use it before it is told to.
@@ -52,6 +54,12 @@ function profile(config: VoiceConfig): Profile {
     },
     home: path.join(os.homedir(), '.gemini'),
     subagents: antigravitySubagents,
+    limits: async () => {
+      // A key is paid by use.
+      if (env.GEMINI_API_KEY) return undefined;
+      const said = await runProgram({ file, args: ['usage', '--output-format', 'json'], env });
+      return said && antigravityLimits(said.output);
+    },
     childSession: (sessionId, which) => childOf(path.join(os.homedir(), '.gemini'), sessionId, which),
     // It copies up to a message of its own, so a message of the user that it never answered is left out too.
     copy: (request, id, cwd, end) => {
@@ -84,6 +92,7 @@ export const antigravity: CodingAgent = {
   session: (options, config) => new AcpSession(options, profile(config)),
   saved: (config) => acpConversations(profile(config)),
   account,
+  limits: async (config) => profile(config).limits?.(),
   setup: (config) => ({
     install: { line: 'brew install --cask antigravity-cli', url: 'https://antigravity.google/docs/cli' },
     signIn: [{ label: 'Sign in with Google', about: 'Needs a Google account with Antigravity.', program: { ...profile(config).command, args: ['login'] } }],

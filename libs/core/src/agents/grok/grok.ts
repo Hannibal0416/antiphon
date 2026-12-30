@@ -11,6 +11,7 @@ import { shipped } from '../../host';
 import { runProgram } from '../../runProgram';
 import { grokAnswer, grokAsked, grokNews } from './extensions';
 import { GROK_LEADS } from './leading';
+import { grokLimits } from './limits';
 import { grokShells } from './shells';
 import { grokSubagents } from './subagents';
 
@@ -41,7 +42,7 @@ function profile(config: VoiceConfig, { helper, noTools, onlyFiles }: Pick<Sessi
   // Where xAI's own installer puts it.
   env.ANTIPHON_NODE = process.execPath; // runs the hook
   env.PATH = `${env.PATH}:${path.join(home, 'bin')}:${path.join(os.homedir(), '.local', 'bin')}`;
-  return {
+  const p: Profile = {
     id: 'grok',
     name: 'Grok',
     // Another Grok that is open must not share its process with this one, which has other permissions.
@@ -88,6 +89,9 @@ function profile(config: VoiceConfig, { helper, noTools, onlyFiles }: Pick<Sessi
     steer: '_x.ai/interject',
     stopSubagent: (sessionId, subagentId) => ({ method: '_x.ai/subagent/cancel', params: { sessionId, subagentId } }),
   };
+  // A key is paid by use.
+  p.limits = async () => (env.XAI_API_KEY ? undefined : grokLimits(p, os.tmpdir()));
+  return p;
 }
 
 async function account(config: VoiceConfig): Promise<Account> {
@@ -110,6 +114,7 @@ export const grok: CodingAgent = {
   session: (options, config) => new AcpSession(options, profile(config, options)),
   saved: (config) => acpConversations(profile(config)),
   account,
+  limits: async (config) => profile(config).limits?.(),
   setup: (config) => ({
     install: { line: 'curl -fsSL https://x.ai/cli/unified/install.sh | bash', url: 'https://docs.grok.com/build/overview' },
     signIn: [{ label: 'Sign in with xAI', about: 'Needs an xAI account with Grok Build. An API key in XAI_API_KEY works too.', program: { ...profile(config).command, args: ['login'] } }],

@@ -49,10 +49,15 @@ export interface ContextInfo {
   categories: { id: string; name: string; kind: 'used' | 'free' | 'buffer'; tokens: number }[];
 }
 
-/** One claude.ai plan limit, such as the 5-hour session. */
+/** One limit of the plan an agent is used with, such as the 5-hour session. */
 export interface PlanLimit {
+  /** The models that share it, if it isn't for all. */
+  group?: string;
   label: string;
   percentUsed: number;
+  /** What was used of it, if it is counted, such as "290 of 500". */
+  amount?: string;
+  /** An ISO 8601 time. */
   resetsAt?: string;
 }
 
