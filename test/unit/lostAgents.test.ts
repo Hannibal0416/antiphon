@@ -15,7 +15,7 @@ import { grokNews } from '@antiphon/core/agents/grok/extensions';
 import { Helpers } from '@antiphon/core/agents/common/helpers';
 import { WorkTracker, type TrackedTeam } from '@antiphon/core/board/workTracker';
 import type { Failure, ListedRun, Run, RunAgent } from '@antiphon/shared/runs/api';
-import { FailureNotices } from '@antiphon/core/runs/failureNotice';
+import { RunNotices } from '@antiphon/core/runs/runNotices';
 import { handoverNote } from '@antiphon/core/runs/handover';
 import { doneText, failureOfLost, hasNoResult, lostAgents, lostText, newsOf, notMadeUpFor } from '@antiphon/shared/runs/lost';
 import { statusOf } from '@antiphon/shared/runs/status';
@@ -383,7 +383,7 @@ function mac(t: TestContext) {
     live: 'here' as ListedRun['live'],
   };
   const open = () => {
-    const w = new FailureNotices({
+    const w = new RunNotices({
       dir: path.join(dir, 'notices'),
       runs: () => store.list('/projects/app', () => true).map((r) => ({ ...r, live: world.live })),
       isInChat: () => true,

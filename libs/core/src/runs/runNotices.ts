@@ -14,7 +14,7 @@ import { CONFIRMS, DENIES } from './spokenAnswer';
 import { continueWith } from './models';
 import type { LiveAsk } from '../live/registry';
 import { failureOfLost, hasNoResult, lostAgents, lostText, NOT_DONE_SINCE, WHY } from '@antiphon/shared/runs/lost';
-import { labelOf, shortId } from '@antiphon/shared/runs/status';
+import { labelOf, shortId, span } from '@antiphon/shared/runs/status';
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * 60_000;
@@ -55,7 +55,7 @@ const ASK_AGAIN = 'Reply yes to continue it, or no to leave it.';
 const NOT_HEARD = 'I could not understand that. Say it again, or write it.';
 const heard = (text: string) => `I heard: “${text}”. Is that right?`;
 
-/** What is kept per failed run or wait, so that nothing is said twice. */
+/** What is kept per run that failed, waits or is done, so that nothing is said twice. */
 export interface Notice {
   /** The failure it is about: `run.ended`. */
   ended?: number;
@@ -90,7 +90,7 @@ export interface Notice {
   waited?: number;
   /** When it was last told that agents were stopped while the run went on, and until when that covers more of them. */
   lost?: Partial<Record<Failure['kind'], { at: number; until: number }>>;
-  /** The end of the run (`run.ended`) that was told with work missing. */
+  /** The end of the run (`run.ended`) that was told as done, or needn't be. */
   done?: number;
   /** What was shown in VS Code last. The post in the channel may still be tried again then, also after a reload. */
   alerted?: string;
@@ -102,14 +102,15 @@ interface Owner {
 }
 
 /**
- * Tells the messenger channel of a workflow why its run failed, and that a wait for a usage limit goes on by itself.
+ * Tells the messenger channel of a workflow that its run is completed or why it failed, and that a wait for a usage limit goes on by itself.
  * Every window of the project ticks this, so a notice is held by one window at a time, the one whose owner file is there.
  */
-export class FailureNotices {
+export class RunNotices {
   /** Two windows in one process have the same pid, so the owner is told apart by this id. */
   private readonly id = randomUUID();
   /** The runs whose notice this window holds. */
   private readonly mine = new Set<string>();
+  private since?: number;
   /** A tick that is still running is not started again. */
   private busy = false;
   private gone = false;
@@ -146,6 +147,8 @@ export class FailureNotices {
       alert?(text: string): void;
       /** Whether the result of the run goes to the chat it was started from anyway, with what is missing. */
       answered?(run: Run): boolean;
+      /** Whether the user leads it from that same chat, and so has read there what its lead said. That may not name what is missing. */
+      heard?(run: Run): boolean;
       problem(text: string): void;
       now?(): number;
     },
@@ -194,6 +197,7 @@ export class FailureNotices {
 
   private async pass(): Promise<void> {
     fs.mkdirSync(this.host.dir, { recursive: true });
+    this.doneSince();
     const runs = this.host.runs();
     for (const run of runs) {
       if (this.gone) return;
@@ -234,7 +238,8 @@ export class FailureNotices {
     }
     await this.dealt(run, undefined);
     if (run.live === 'here' && run.limitUntil !== undefined) await this.waiting(run, run.limitUntil);
-    return this.agentsLost(run);
+    await this.agentsLost(run);
+    return this.completed(run);
   }
 
   /** The run as the store has it now, if it is this project's and `want` accepts it. */
@@ -256,7 +261,7 @@ export class FailureNotices {
       return !notice.over && failure.kind === 'limit';
     }
     if (notice.asked !== undefined && !notice.over && notice.ended !== undefined) return true;
-    if (this.untold(run, notice).length) return true;
+    if (this.untold(run, notice).length || this.isNewlyDone(run, notice)) return true;
     return run.live === 'here' && run.limitUntil !== undefined && run.limitUntil > this.now() && isNewWait(run.limitUntil, notice);
   }
 
@@ -543,6 +548,48 @@ export class FailureNotices {
     this.write(id, { ...current, ...(isDone && { done: run.ended }), ...this.toldNow(lost, current, HOUR_MS) });
   }
 
+  /** Its end is news: the lead has had a moment to say more, and it is not from before Antiphon told about this. */
+  private isNewlyDone(run: ListedRun, notice: Notice): boolean {
+    const { ended } = run;
+    if (run.state !== 'done' || run.live === 'elsewhere' || ended === undefined || ended === notice.done) return false;
+    const ago = this.now() - ended;
+    return ago >= MINUTE_MS && ago < DAY_MS && ended >= this.doneSince();
+  }
+
+  /** A run that is done is posted once. In VS Code, the chat or the news of the background says it already. */
+  private async completed(listed: ListedRun): Promise<void> {
+    const { id } = listed;
+    if (!this.isNewlyDone(listed, this.read(id)) || (this.retryAt.get(id) ?? 0) > this.now() || !this.take(id)) return;
+    const run = this.fresh(id, (r) => this.isNewlyDone(r, this.read(id)));
+    // With work missing, `agentsLost` says that it is done.
+    if (!run || lostAgents(run).length) return;
+    const place = this.host.answered?.(run) || this.host.heard?.(run) ? undefined : this.host.place(run.workflow, run.request);
+    if (place) {
+      const head = `${labelOf(run.workflow, run)}\n\n${doneHead(run)}`;
+      if (!(await this.send(run, place, `${head}${doneRest(run)}`, undefined, head))) return;
+    }
+    // Also without a place, so that a channel that is chosen later doesn't get old news.
+    this.write(id, { ...this.read(id), done: run.ended });
+  }
+
+  /**
+   * Since when completed runs are told: the first time that a version which does so looked at them. Otherwise an update
+   * would post all runs of the last day at once. It is next to the notices, as each file among them belongs to a run.
+   */
+  private doneSince(): number {
+    if (this.since !== undefined) return this.since;
+    const file = `${this.host.dir}-done-since`;
+    try {
+      fs.writeFileSync(file, String(this.now()), { flag: 'wx' });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+    }
+    const since = Number(fs.readFileSync(file, 'utf8'));
+    // Empty while another window is still writing it, so it is read again.
+    if (!since) return Infinity;
+    return (this.since = since);
+  }
+
   private alertOnce(id: string, key: string, text: string): void {
     const notice = this.read(id);
     if (notice.alerted === key) return;
@@ -623,11 +670,12 @@ export class FailureNotices {
   /**
    * Returns what was posted, or nothing when the post should be tried again.
    * A post that may have arrived is not tried again by itself, so it has no id but is not nothing.
+   * `spoken`: what a voice message says of it, if not all.
    */
-  private async send(run: { id: string; workflow?: string }, place: AskPlace, text: string, thread?: string): Promise<{ ts?: string } | undefined> {
+  private async send(run: { id: string; workflow?: string }, place: AskPlace, text: string, thread?: string, spoken = text): Promise<{ ts?: string } | undefined> {
     try {
       const post = await this.host.messenger(place.on);
-      const ts = await post.post(place.channel, text, { thread, to: place.person, ...(place.aloud && { aloud: aloudOf(text, run.workflow) }) });
+      const ts = await post.post(place.channel, text, { thread, to: place.person, ...(place.aloud && { aloud: aloudOf(spoken, run.workflow) }) });
       return { ts };
     } catch (err) {
       this.problem(run, place.on, err);
@@ -763,6 +811,37 @@ function lostNews(run: ListedRun, lost: RunAgent[], now: number): string {
       ? 'The run is marked as done, so check what they were to do before you rely on it.'
       : `The run ${run.state === 'waiting' ? 'waits for you now' : 'goes on'}. If it has to stop because of this, I tell you here how to continue it.`;
   return `${labelOf(run.workflow, run)}\n\n${lostText(lost, ofIts)}, and ${NOT_DONE_SINCE}: ${names.join(', ')}${more ? ` and ${more} more` : ''}.\n\n${resets}${goes}`;
+}
+
+/** Of what the lead said at the end. The rest is under Runs. */
+const MAX_SUMMARY = 1500;
+const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}…` : text);
+
+/** Without the time it was stopped, as over a night. */
+function doneHead(run: Run): string {
+  const files = run.files?.length ?? 0;
+  const took = Math.max(0, (run.ended ?? run.updated) - run.started - (run.paused ?? 0));
+  return `Completed after ${span(took)}.${files ? ` ${files} ${files === 1 ? 'file' : 'files'} changed.` : ''}`;
+}
+
+function doneRest(run: Run): string {
+  const named = (list: string[]) =>
+    `${list
+      .slice(0, MAX_NAMED)
+      .map((x) => cut(x, MAX_NAME))
+      .join('; ')}${list.length > MAX_NAMED ? ` and ${list.length - MAX_NAMED} more` : ''}`;
+  const bad = run.report?.checks?.filter((c) => c.result === 'failed').map((c) => c.name) ?? [];
+  const look = run.report?.look?.filter((l) => l.severity === 'high').map((l) => l.title) ?? [];
+  const parts = [
+    cut(run.summary?.trim() ?? '', MAX_SUMMARY),
+    bad.length && `Checks that failed: ${named(bad)}`,
+    look.length && `Look at this first: ${named(look)}`,
+    `Open Runs in ${appName()} for the rest.`,
+  ];
+  return parts
+    .filter(Boolean)
+    .map((p) => `\n\n${p}`)
+    .join('');
 }
 
 /** Only agents of another program were stopped, so another model of the lead changes nothing for them. */

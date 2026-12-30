@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { agents } from '@antiphon/core/agents/index';
 import { Conversation } from '@antiphon/core/conversation';
-import { FailureNotices } from '@antiphon/core/runs/failureNotice';
+import { RunNotices } from '@antiphon/core/runs/runNotices';
 import { lostAgents } from '@antiphon/shared/runs/lost';
 import { RunStore } from '@antiphon/core/runs/store';
 import { claudeIsInstalled, standInClaude, type Answer } from '../helpers/standInClaude';
@@ -40,7 +40,7 @@ async function work(t: TestContext, count: number, answer: (agent: number, time:
   const errors: string[] = [];
   c.on('error', (e) => errors.push(e));
   const world = { later: 0, posts: [] as string[], alerts: [] as string[] };
-  const notices = new FailureNotices({
+  const notices = new RunNotices({
     dir: path.join(dir, 'notices'),
     runs: () => store.list(dir, () => true),
     isInChat: () => true,

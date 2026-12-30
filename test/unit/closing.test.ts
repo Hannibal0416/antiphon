@@ -140,9 +140,9 @@ test('closing: all chats get their message at once, and a slow or broken one nev
   assert.equal(await postCloseNotices([], async () => apis.slack), 0);
 });
 
-test('main chat: asked only with two or more chat apps and no channel for the project', () => {
+test('main chat: asked only with a chat app and no channel for the project', () => {
   assert.equal(shouldAskMain(memory(), []), false);
-  assert.equal(shouldAskMain(memory(), ['telegram']), false);
+  assert.equal(shouldAskMain(memory(), ['telegram']), true);
   assert.equal(shouldAskMain(memory(), ['slack', 'telegram']), true);
   assert.equal(shouldAskMain(memory(), ['slack', 'discord', 'telegram']), true);
   assert.equal(shouldAskMain(memory({ [ASK_PROJECT]: PLACES.discord }), ['slack', 'telegram']), false);
@@ -339,10 +339,24 @@ test('main chat: Not now, or closing the question, counts as an answer, and two 
   scriptUI([() => undefined]);
   assert.equal(await offerMainChat(closed, messengersOf(['slack', 'discord']), remoteIn()), false);
   assert.deepEqual(closed.kept[MAIN_ASKED], ['discord', 'slack']);
-  // One chat app is nothing to choose from.
-  const one = scriptUI([]);
-  assert.equal(await offerMainChat(memory(), messengersOf(['telegram']), remoteIn()), false);
-  assert.deepEqual(one.shown, []);
+  // Without a chat app there is nothing to ask.
+  const none = scriptUI([]);
+  assert.equal(await offerMainChat(memory(), messengersOf([]), remoteIn()), false);
+  assert.deepEqual(none.shown, []);
+});
+
+test('main chat: with one chat app, it asks once whether to use it', async () => {
+  const m = memory();
+  const ui = scriptUI([press('Choose Chat…'), press('Han'), press('No')]);
+  assert.equal(await offerMainChat(m, messengersOf(['telegram']), remoteIn()), true);
+  assert.deepEqual(m.kept[ASK_PROJECT], PLACES.telegram);
+  assert.match(ui.shown[0], /^info: Telegram is connected\. Should Antiphon use it to talk to you about this project\? \[Choose Chat… \| Not now\]$/);
+  const no = memory();
+  scriptUI([press('Not now')]);
+  assert.equal(await offerMainChat(no, messengersOf(['telegram']), remoteIn()), false);
+  const again = scriptUI([]);
+  assert.equal(await offerMainChat(no, messengersOf(['telegram']), remoteIn()), false);
+  assert.deepEqual([no.kept[ASK_PROJECT], again.shown], [undefined, []]);
 });
 
 test('main chat: Use it makes it the remote chat too, but a remote chat that is chosen is never replaced', async () => {

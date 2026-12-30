@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { pasteImage } from '@antiphon/core/commands/addFiles';
 import { Inbox } from '@antiphon/core/inbox/inbox';
 import { Here } from '@antiphon/core/live/here';
-import { FailureNotices } from '@antiphon/core/runs/failureNotice';
+import { RunNotices } from '@antiphon/core/runs/runNotices';
 import { Scheduler } from '@antiphon/core/schedules/scheduler';
 import { ASK_PROJECT } from '@antiphon/core/workflows/askPlaces';
 import type { ListedRun } from '@antiphon/shared/runs/api';
@@ -254,7 +254,7 @@ test('window: the inbox, the schedules and the notices are looked at now and the
   const count = { inbox: 0, schedules: 0, notices: 0 };
   t.mock.method(Inbox.prototype, 'tick', async () => void count.inbox++);
   t.mock.method(Scheduler.prototype, 'tick', async () => void count.schedules++);
-  t.mock.method(FailureNotices.prototype, 'tick', async () => void count.notices++);
+  t.mock.method(RunNotices.prototype, 'tick', async () => void count.notices++);
   t.mock.timers.enable({ apis: ['setInterval'] });
   const { window } = startWindow(t);
   t.mock.timers.tick(60_000);

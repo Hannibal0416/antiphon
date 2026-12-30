@@ -48,7 +48,7 @@ import type { PanelEvent } from '@antiphon/shared/panel/messages';
 import type { VoiceState } from '@antiphon/shared/types';
 import type { Run, Where } from '@antiphon/shared/runs/api';
 import { AskOutside, isAboutRun, isRunAnswer } from '../runs/askOutside';
-import { FailureNotices } from '../runs/failureNotice';
+import { RunNotices } from '../runs/runNotices';
 import { newsOf } from '@antiphon/shared/runs/lost';
 import { matchModel } from '../runs/models';
 import { modelsOf } from '../accounts/models';
@@ -369,10 +369,10 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   /** What all windows share: set once the rest of this window is ready. */
   let here: Here | undefined;
   let phone: Phone | undefined;
-  /** The failure notices of this project, if a folder is open. */
-  let notices: FailureNotices | undefined;
+  /** What tells the chat app about the runs of this project, if a folder is open. */
+  let notices: RunNotices | undefined;
   const messengers = { slack, discord, telegram };
-  // Shared by AskOutside and FailureNotices, so both ask in the same place.
+  // Shared by AskOutside and RunNotices, so both ask in the same place.
   // A run that began in the channel of its workflow goes on there.
   const askPlace = (workflow: string, request?: string): AskPlace | undefined => inbox?.channelOf(request) ?? placeFor(memory.project, workflow);
   const askMessenger = (id: MessengerId) => messengers[id].api();
@@ -645,7 +645,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   const hub = new HubPage(hubContext);
   // Only with a folder: the notices are for the runs of that project. They are created after the hub, as resume uses it.
   if (openFolder) {
-    notices = new FailureNotices({
+    notices = new RunNotices({
       dir: storage('notices'),
       runs: () => runs.list(openFolder, isHere),
       isInChat: (id) => !!all.withRun(id),
@@ -687,6 +687,13 @@ export function openWindow(app: WindowApp): AntiphonWindow {
       tell: (text) => void host().tell('info', text),
       // A run that a message in its workflow's channel started is answered there.
       answered: (run) => !!inbox?.channelOf(run.request),
+      // The remote chat gets what its lead says.
+      heard: (run) => {
+        const chat = all.withRun(run.id)?.opened;
+        const from = chat && here?.chatPlace(chat);
+        const place = askPlace(run.workflow, run.request);
+        return !!from && from.on === place?.on && from.channel === place.channel;
+      },
       alert: async (text) => {
         const open = 'Open Runs';
         if ((await host().tell('warning', text, open)) === open) openHub('runs');

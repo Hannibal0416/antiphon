@@ -12,10 +12,11 @@ interface Memory {
 }
 
 const NOT_NOW = 'Not now';
+const CHOOSE = 'Choose Chat…';
 const onlyHere = () => `Only in ${appName()}`;
 
 /**
- * Asks once, when more than one chat app is connected and the project has no channel yet.
+ * Asks once, when a chat app is connected and the project has no channel yet.
  * Without the user's choice nothing is posted anywhere, as before.
  */
 /** One question at a time: a run that starts while the user still chooses doesn't ask again. */
@@ -33,16 +34,19 @@ async function offer(m: Memory, messengers: Connectable, remote: RemotePlace | u
   // Before the question, so that Not now, or closing it, counts as an answer.
   keepAsked(m, connected);
   const names = connected.map((id) => MESSENGERS[id]);
+  const only = connected.length === 1;
   const pick = await host().tell(
     'info',
     {
-      text: `${names.join(' and ')} are connected. Which one should Antiphon use to talk to you about this project?`,
-      detail: `Questions of workflows, notices about failed runs, and runs suspended when ${appName()} closes go there. A workflow can still choose another channel under Edit.`,
+      text: only
+        ? `${names[0]} is connected. Should Antiphon use it to talk to you about this project?`
+        : `${names.join(' and ')} are connected. Which one should Antiphon use to talk to you about this project?`,
+      detail: `Questions of workflows, notices about completed and failed runs, and runs suspended when ${appName()} closes go there. A workflow can still choose another channel under Edit.`,
     },
-    ...names,
+    ...(only ? [CHOOSE] : names),
     NOT_NOW,
   );
-  const id = connected.find((c) => MESSENGERS[c] === pick);
+  const id = only && pick === CHOOSE ? connected[0] : connected.find((c) => MESSENGERS[c] === pick);
   return id ? chooseFor(m, messengers, remote, id) : false;
 }
 
