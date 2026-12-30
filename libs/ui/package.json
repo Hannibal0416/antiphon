@@ -12,6 +12,7 @@
     "@antiphon/shared": "*"
   },
   "devDependencies": {
+    "blockly": "13.5.1",
     "highlight.js": "^11.13.0",
     "markdown-it": "^15.2.0",
     "three": "0.187.0"

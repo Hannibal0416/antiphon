@@ -369,6 +369,7 @@ const scenes = {
     caption('', 'Build a team of agents. No code, just four questions');
     await wait(1000);
     await click('New workflow', () => caption('1', 'What is the team for?'));
+    await click('Answer a few questions');
     await click('[data-key="wizard.goal"]');
     await type('[data-key="wizard.goal"]', 'Build a new feature, with a plan and a review');
     await wait(400);

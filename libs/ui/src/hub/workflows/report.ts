@@ -1,5 +1,6 @@
-import { MAX_FILES, type ListedRun, type ModelTokens, type RunAgent, type RunReport } from '@antiphon/shared/runs/api';
+import { MAX_FILES, type ListedRun, type ModelTokens, type RunAgent, type RunHook, type RunReport } from '@antiphon/shared/runs/api';
 import { lostAgents } from '@antiphon/shared/runs/lost';
+import { isSkipped, itemText, lastHooks, loopsOf, withoutStep, type LoopProgress } from '@antiphon/shared/runs/progress';
 import { span } from '@antiphon/shared/runs/status';
 import { cacheShare, total } from '@antiphon/shared/runs/usage';
 import { make } from '../../elements';
@@ -48,7 +49,9 @@ export function reportView(r: ListedRun, link: (path: string) => HTMLElement): H
         }),
       ),
     );
+  if (r.hooks?.length) section('Commands after the steps', hooksView(r));
   if (r.steps.length) section('Steps', steps(r));
+  for (const l of loopsOf(r)) section(`Items of “For each ${l.item}”`, items(l));
   const time = timeline(r);
   if (time) section('Time', time);
   section('Cost and tokens', ...usage(r));
@@ -58,6 +61,28 @@ export function reportView(r: ListedRun, link: (path: string) => HTMLElement): H
     section('Next steps', list);
   }
   return parts;
+}
+
+const HOOKS: Record<RunHook['state'], [cls: string, label: string]> = {
+  running: ['working', 'Running'],
+  passed: ['done', 'Passed'],
+  failed: ['failed', 'Failed'],
+  refused: ['', 'Not allowed'],
+  stopped: ['', 'Stopped'],
+};
+
+/** What Antiphon ran itself, so this is measured and not said by an agent. */
+export function hooksView(r: ListedRun): HTMLElement {
+  return table(
+    ['Command', 'After', 'Result', 'Detail'],
+    (r.hooks ?? []).map((h) => {
+      const [cls, label] = HOOKS[h.state];
+      const detail = h.output && h.state === 'failed' ? make('details', '') : make('span', '', h.problem ?? (h.ended && h.state === 'passed' ? span(h.ended - h.started) : ''));
+      if (detail instanceof HTMLDetailsElement) detail.append(make('summary', '', h.problem || 'Output'), make('pre', 'hookOutput', h.output));
+      const step = r.steps[h.step];
+      return [make('code', '', h.command), `${h.step + 1}. ${step?.title ?? ''}${h.items ? `, ${itemText(h.items)}` : ''}`, make('span', `runState ${cls}`, label), detail];
+    }),
+  );
 }
 
 /** The numbers at the top. */
@@ -84,6 +109,8 @@ function tiles(r: ListedRun): HTMLElement {
     const passed = ran.filter((c) => c.result === 'passed').length;
     tile('Checks passed', `${passed} of ${ran.length}`, passed < ran.length ? 'bad' : '');
   }
+  const last = lastHooks(r).filter((h) => h.state === 'failed').length;
+  if (last) tile('Commands that still fail', String(last), 'bad');
   if (look.length) tile('To look at', String(look.length));
   return el;
 }
@@ -203,7 +230,7 @@ function steps(r: ListedRun): HTMLElement {
   return table(
     ['Step', 'Who', 'Rounds', 'Agents worked'],
     r.steps.map((s, i) => {
-      if (!agents[i].length) return [`${i + 1}. ${s.title}`, s.agents.length ? 'Nobody' : 'You', '', ''];
+      if (!agents[i].length) return [`${i + 1}. ${s.title}`, isSkipped(r, i) ? 'Skipped' : s.agents.length ? 'Nobody' : 'You', '', ''];
       const time = make('div', 'reportTime');
       const track = make('span', 'reportTrack');
       const bar = make('span', 'reportBar');
@@ -211,7 +238,26 @@ function steps(r: ListedRun): HTMLElement {
       track.append(bar);
       track.setAttribute('aria-hidden', 'true');
       time.append(make('span', '', times[i] ? span(times[i]) : ''), track);
-      return [`${i + 1}. ${s.title}`, who(r, agents[i]), String(rounds[i]), time];
+      return [`${i + 1}. ${s.title}`, who(r, agents[i]), roundsText(agents[i], rounds[i]), time];
+    }),
+  );
+}
+
+/** In a loop over a list, each item is at least one round. */
+function roundsText(agents: RunAgent[], rounds: number): string {
+  const n = new Set(agents.flatMap((a) => (a.items ? [JSON.stringify(a.items)] : []))).size;
+  return n ? [count(n, 'item'), rounds > n && count(rounds, 'round')].filter(Boolean).join(', ') : String(rounds);
+}
+
+/** What became of each item of a loop. */
+function items(l: LoopProgress): HTMLElement {
+  return table(
+    [`${l.item[0].toUpperCase()}${l.item.slice(1)}`, 'What', 'Result', 'Agents worked'],
+    Array.from({ length: l.of }, (_, i) => {
+      const own = l.agents.filter((a) => a.items!.some((x) => x.name === l.item && x.at === i + 1));
+      const [cls, label] = l.missing.includes(i + 1) ? ['failed', 'Part of it is missing'] : l.done.includes(i + 1) ? ['done', 'Done'] : ['', l.now === i + 1 ? 'Not finished' : 'Not done'];
+      const time = worked(sorted(own));
+      return [String(i + 1), own[0] ? withoutStep(own[0].title) : '', make('span', `runState ${cls}`, label), time ? span(time) : ''];
     }),
   );
 }

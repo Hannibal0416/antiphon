@@ -190,7 +190,7 @@ test('a folder from anyone can not reach other files, and says what is wrong', (
   assert.throws(() => readPackage(path.join(root, 'x')), /link to a place outside/);
   assert.throws(read('workflow: [\n'), /can't be read/);
   assert.throws(read(`${head}steps: []\n`), /at least one agent/);
-  assert.throws(read(`schema_version: "2.0"\nworkflow: { id: a }\n${steps}`), /format version 2\.0/);
+  assert.throws(read(`schema_version: "3.0"\nworkflow: { id: a }\n${steps}`), /format version 3\.0/);
   assert.throws(read(`${head}steps:\n  - id: a\n    command: speckit.plan\n`), /for spec-kit/);
   add('ext/extension.yml', 'x: 1');
   assert.throws(() => readPackage(path.join(root, 'ext')), /extension for spec-kit/);

@@ -20,12 +20,14 @@ export const NOT_DONE_SINCE = 'no other agent has done their work since';
 
 const short = (name: string) => name.split(':').at(-1)!.toLowerCase();
 const words = (title: string) => title.trim().toLowerCase();
+/** Not of two items of a loop. The lead may not have said which one it is. */
+const sameItem = (a: RunAgent, b: RunAgent) => !a.items || !b.items || JSON.stringify(a.items) === JSON.stringify(b.items);
 const sameWork = (a: RunAgent, b: RunAgent) => a.id === b.id || (short(a.name) === short(b.name) && words(a.title) === words(b.title));
 
 /**
  * Of agents that belong together, the pieces of work that agents failed at for a known reason and that nobody did later,
  * each as the last agent that tried it. An agent with the same role and title that starts after one has failed tries the
- * same piece again. A later agent makes up for the piece of its title, whatever its role is, or else for one piece of
+ * same piece again, but never of another item in a loop. A later agent makes up for the piece of its title, whatever its role is, or else for one piece of
  * its role, also while it still works.
  */
 export function notMadeUpFor(agents: RunAgent[]): RunAgent[] {
@@ -34,7 +36,7 @@ export function notMadeUpFor(agents: RunAgent[]): RunAgent[] {
   const pieces: RunAgent[] = [];
   for (const a of inOrder) {
     if (a.status !== 'failed' || !a.failure) continue;
-    const again = pieces.findIndex((f) => sameWork(a, f) && after(a, f));
+    const again = pieces.findIndex((f) => sameItem(a, f) && sameWork(a, f) && after(a, f));
     if (again < 0) pieces.push(a);
     else pieces[again] = a;
   }
@@ -44,7 +46,7 @@ export function notMadeUpFor(agents: RunAgent[]): RunAgent[] {
   return fits.reduce(
     (missing, isIt) =>
       missing.filter((f) => {
-        const found = [...free].find((a) => after(a, f) && isIt(a, f));
+        const found = [...free].find((a) => after(a, f) && sameItem(a, f) && isIt(a, f));
         if (found) free.delete(found);
         return !found;
       }),
@@ -68,7 +70,10 @@ export function hasNoResult(run: Agents, step: number, lost = lostAgents(run)): 
 
 /** Whether a step came to a halt: agents of it are lost, and none of it has finished since they began. */
 export function cameToAHalt(run: Agents, step: number, lost = lostAgents(run)): boolean {
-  const here = lost.filter((a) => a.step === step);
+  const all = lost.filter((a) => a.step === step);
+  // Of a loop, only the item it is at now: it went on after the others.
+  const last = all.reduce<RunAgent | undefined>((l, a) => (l && l.started > a.started ? l : a), undefined);
+  const here = all.filter((a) => sameItem(a, last!));
   if (!here.length) return false;
   const began = Math.min(...here.map((a) => a.started));
   return !run.agents.some((a) => a.step === step && a.status === 'completed' && (a.ended ?? a.started) >= began);

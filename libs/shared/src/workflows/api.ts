@@ -13,6 +13,21 @@ export interface Member {
   by?: AgentId;
   /** What this one does here, besides the instructions of the step. */
   task: string;
+  /** Skills that it uses here, besides those in its own file: "tdd", or "plugin:tdd". */
+  skills?: string[];
+}
+
+/** What becomes of a run when the command of a hook fails. fix: the step's agents get its output, and it runs again. */
+export type OnFail = 'fix' | 'ask' | 'note';
+/**
+ * A command that Antiphon itself runs each time the agents of a step are done, whatever the lead decides. A workflow can come
+ * from someone else, so the user allows each command once.
+ */
+export interface StepHook {
+  command: string;
+  onFail: OnFail;
+  /** With fix: how often the step tries, before the user is asked. */
+  maxRounds?: number;
 }
 
 export interface Step {
@@ -26,6 +41,28 @@ export interface Step {
   members: Member[];
   /** Go back to an earlier step while this one finds problems. */
   repeat?: { step: string; maxRounds: number };
+  /** The name of the list that this step gives, such as "tasks", for a loop that comes later. */
+  makes?: string;
+  /** In this order, once its agents are done. */
+  hooks?: StepHook[];
+}
+
+/** A condition or a loop around steps. The team lead judges conditions; nothing here is run by itself. */
+export type Block =
+  | { id: string; kind: 'if'; condition: string; do: FlowNode[]; else: FlowNode[] }
+  /** Its steps are done at least once, and the condition is judged after each round. */
+  | { id: string; kind: 'until'; condition: string; max: number; do: FlowNode[] }
+  /** One item after the other. `item` is what the current one is called, such as "task". `list` is what a step before `makes`, or empty for a list in the user's request. */
+  | { id: string; kind: 'each'; item: string; list: string; max: number; do: FlowNode[] };
+export type BlockKind = Block['kind'];
+/** `step` is its id. */
+export type FlowNode = { step: string } | Block;
+
+/** A place between the steps: in a block, or in none (`block` is empty). `at` counts from 0, which is before the first one there. */
+export interface Place {
+  block: string;
+  part: 'do' | 'else';
+  at: number;
 }
 
 /** A team and how it works. Saved as a slash command, so it also works in plain Claude Code. */
@@ -41,7 +78,10 @@ export interface Workflow {
     agent: string;
     instructions: string;
   };
+  /** All of them, in the order in which they are read. Runs and the board count them by their place here. */
   steps: Step[];
+  /** How conditions and loops hold the steps, each of which is in it once and in the same order. Missing = one after the other. */
+  flow?: FlowNode[];
   /** How many tokens the conversation of the lead may take before it is summarized. Missing = COMPACT_AT, 0 = the agent decides. Only Claude can be told. */
   compactAt?: number;
 }

@@ -68,7 +68,7 @@ steps:
 
 | Field | |
 |---|---|
-| `schema_version` | `"1.0"`. Required. A later `1.x` can be read too. |
+| `schema_version` | Required. `"1.0"`, or `"2.0"` if there are [conditions or loops](#conditions-and-loops). A later `1.x` or `2.x` can be read too. Versions of Antiphon that don't know conditions and loops refuse `2.0`, so that they don't do every branch. |
 | `workflow.id` | Name of its slash command: lower case letters, digits and single dashes. Another one can be chosen on import. |
 | `workflow.description` | What the team is for. Triage and the team lead use it to see whether a request fits. |
 | `workflow.track_on_board` | Each request gets a card on the board. On unless it is `false`. |
@@ -87,11 +87,67 @@ steps:
 | `id` | Unique in the workflow. Needed if another step goes back to this one. |
 | `title` | |
 | `instructions` | For all agents of the step. |
-| `agents` | They work at the same time. Each has an `agent`, and may have a `task`, a `model` (`haiku`, `sonnet`, `opus`, `fable`), an `effort` (`low` to `max`) and `runs_with` (`claude`, `copilot`, `codex`, `antigravity`, `grok`). With `runs_with`, the `model` is one of that agent's, or left out for its usual one. Just the name of the agent is enough, too. |
+| `agents` | They work at the same time. Each has an `agent`, and may have a `task`, a `model` (`haiku`, `sonnet`, `opus`, `fable`), an `effort` (`low` to `max`) and `runs_with` (`claude`, `copilot`, `codex`, `antigravity`, `grok`). With `runs_with`, the `model` is one of that agent's, or left out for its usual one. `skills` is a list of skills that it uses in this workflow, besides those in its own file. Just the name of the agent is enough, too. |
 | `repeat` | Go back to the step `from` while this one finds problems, at most `max_rounds` times (1 to 10). |
+| `makes` | The name of a list that this step gives, such as `tasks`, for a `for-each` after it: lower case letters, digits and single dashes. |
 | `type: gate` | The lead asks the user before going on. It has a `message` in place of `instructions`, and no agents. |
 
 `Explore`, `Plan` and `general-purpose` come with Claude Code and need no file. Agents of a plugin are written `plugin:agent`. They are never included: the other person needs the plugin.
+
+### Conditions and loops
+
+With `schema_version: "2.0"`, steps can be inside conditions and loops, and these inside each other, at most 5 deep.
+
+```yaml
+steps:
+  - id: plan
+    title: Break down the plan
+    makes: tasks
+    agents:
+      - agent: Plan
+        task: Split the plan into tasks that can be tested one by one.
+
+  - type: for-each
+    item: task
+    list: tasks
+    max_items: 20
+    steps:
+      - id: build
+        title: Build it
+        agents:
+          - agent: general-purpose
+            task: Do {task}, and nothing of the others.
+
+      - type: until
+        condition: the review has no findings
+        max_rounds: 3
+        steps:
+          - id: review
+            title: Review and repair
+            agents: [code-reviewer]
+
+  - type: if
+    condition: the change can be seen by users
+    then:
+      - id: docs
+        title: Update the docs
+        agents: [general-purpose]
+    else:
+      - id: note
+        type: gate
+        title: Nothing to document
+        message: Say why the docs stay as they are.
+```
+
+| `type` | Fields |
+|---|---|
+| `if` | `condition`, the steps in `then`, and those in `else`, which can be left out. |
+| `until` | Does its `steps`, then looks at the `condition`, and does them again until it is true, at most `max_rounds` times (1 to 10). |
+| `for-each` | Does its `steps` once for each `item` of the `list`, one after the other, at most `max_items` times (1 to 50). `{task}` in a text inside it means the current item, if `item` is `task`. |
+
+- **Conditions are words,** and the team lead judges them from what the agents reported. Nothing checks its judgment.
+- **`list`** is the name from `makes` of a step before the loop, which has to be done in any case, so not one inside an `if`. Without `list`, the lead takes the list from the request.
+- **`repeat`** can only go back to a step in the same condition or loop, or in one around it.
 
 ## Agents
 
@@ -110,6 +166,8 @@ You fix one bug at a time. Find the cause before you change anything, and change
 For Antiphon it may also have `runs-with`, `runs-with-model` and `runs-with-effort`, to have another agent do its work wherever it is used.
 
 `hooks`, `mcpServers`, `permissionMode` and `initialPrompt` are left out, both on export and on import. They can run commands by themselves, give more rights, or hold keys.
+
+The commands that Antiphon runs after a step are left out too. There is no field for them, and one that is there anyway is ignored.
 
 ## Skills
 

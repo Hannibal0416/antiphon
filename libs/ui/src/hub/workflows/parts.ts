@@ -21,6 +21,14 @@ export function textInput(key: string, value: string, placeholder: string, typed
   return prepare(el, key, value, placeholder, typed);
 }
 
+export function numberInput(key: string, value: number, most: number, typed: (value: number) => void): HTMLInputElement {
+  const el = textInput(key, String(value), '', (v) => typed(Number(v)));
+  el.type = 'number';
+  el.min = '1';
+  el.max = String(most);
+  return el;
+}
+
 export function textArea(key: string, value: string, placeholder: string, rows: number, typed: (value: string) => void): HTMLTextAreaElement {
   const el = make('textarea', '');
   el.rows = rows;
@@ -123,25 +131,42 @@ export function option(value: string, label: string): HTMLOptionElement {
   return el;
 }
 
+/** What every button and menu says that makes one. */
+export const NEW_AGENT = 'New sub-agent…';
+const NEW = ' new';
+
 export interface AgentGroup {
   title: string;
   agents: { ref: string; description: string }[];
 }
 
+/** By where they can be used, which says it more clearly than where their files are. */
 export function agentGroups(agents: AgentInfo[]): AgentGroup[] {
   const from = (source: AgentInfo['source']) => agents.filter((a) => a.source === source);
   const plugins = [...new Set(from('plugin').map((a) => a.plugin ?? ''))];
   return [
-    { title: 'This project', agents: from('project') },
-    { title: 'Personal', agents: from('user') },
-    ...plugins.map((p) => ({ title: p || 'Plugins', agents: from('plugin').filter((a) => (a.plugin ?? '') === p) })),
-    { title: 'Built in', agents: BUILT_IN },
+    { title: 'In this project', agents: from('project') },
+    { title: 'Personal, in all projects', agents: from('user') },
+    ...plugins.map((p) => ({ title: p ? `From the plugin ${p}` : 'From plugins', agents: from('plugin').filter((a) => (a.plugin ?? '') === p) })),
+    { title: 'Always there', agents: BUILT_IN },
   ].filter((g) => g.agents.length);
 }
 
-/** Every agent, to choose one without dragging. `agents` is undefined while they are not known. */
-export function agentSelect(key: string, agents: AgentInfo[] | undefined, empty: string, value: string, picked: (ref: string) => void): HTMLSelectElement {
-  const el = select(key, [['', empty]], '', picked);
+/** Every agent, to choose one without dragging. `agents` is undefined while they are not known. `create` makes one that isn't there yet. */
+export function agentSelect(key: string, agents: AgentInfo[] | undefined, empty: string, value: string, picked: (ref: string) => void, create: () => Promise<string | undefined>): HTMLSelectElement {
+  const el = select(
+    key,
+    [
+      ['', empty],
+      [NEW, NEW_AGENT],
+    ],
+    '',
+    (ref) => {
+      if (ref !== NEW) return picked(ref);
+      el.value = value;
+      void create().then((made) => made && picked(made));
+    },
+  );
   const groups = agentGroups(agents ?? []);
   for (const g of groups) {
     const group = make('optgroup', '');

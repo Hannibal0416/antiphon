@@ -16,6 +16,7 @@ import type { PackageView } from '@antiphon/shared/workflows/api';
 import { leadBrief } from '@antiphon/shared/workflows/brief';
 import { importPackage, viewPackage } from '@antiphon/core/workflows/package';
 import { listReady, readReady } from '@antiphon/core/workflows/ready';
+import { searchReady } from '@antiphon/ui/hub/workflows/readyDialog';
 import { openHub } from '../helpers/hub';
 
 /** An empty project of someone who has nothing yet. */
@@ -158,25 +159,67 @@ test('the page offers them, shows what is in one, and adds it', async (t) => {
     p.close();
   });
   await p.settle(10);
-  // Someone without workflows sees them first, and can still make one.
-  assert.match(p.text('.main'), /Ready-made.*fix-bug.*Find the cause → You approve the fix.*Make your own.*What should the team do/s);
+  // Someone without workflows is asked how to start, and sees one thing at a time.
+  const ways = () => p.all('.way strong').map((e) => e.textContent);
+  assert.deepEqual(ways(), ['Choose a ready-made one', 'Answer a few questions', 'Describe it in the chat', 'Start with an empty one']);
+  p.button('Answer a few questions').click();
+  assert.match(p.text('.main'), /What should the team do/);
+  p.button('‹ Other ways to start').click();
+  assert.equal(ways().length, 4);
   const add = async () => {
+    p.$('[data-key="way.ready"]').click();
     p.$('[data-key="ready.fix-bug"]').click();
     await p.settle(10);
   };
   await add();
   assert.match(p.text('.main'), /Add a ready-made workflow.*bug-investigator · new.*Skills.*root-cause · new.*a copy of your own/s);
   assert.doesNotMatch(p.text('.main'), /someone else/);
+
+  // Back in the list, the search is still there. Enter takes the first one.
+  const type = (text: string) => p.fill('[data-key="ready.search"]', text);
+  const found = () => p.all('.readyRow strong').map((e) => e.textContent);
+  const press = (key: string) => p.document.activeElement!.dispatchEvent(new p.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  p.button('Back to the list').click();
+  assert.equal(ways().length, 4, 'over the page it was opened from');
+  assert.equal(found().length, listReady().length);
+  type('nothing like this');
+  assert.match(p.text('.readyDialog [role=status]'), /Nothing found/);
+  type('bug fi');
+  assert.deepEqual(found()[0], 'fix-bug');
+  press('ArrowDown');
+  assert.equal(p.document.activeElement!.getAttribute('data-key'), 'ready.fix-bug');
+  press('ArrowUp');
+  press('Enter');
+  await p.settle(10);
+  assert.equal(p.$('dialog'), null);
+  p.button('Back to the list').click();
+  assert.equal(p.$('[data-key="ready.search"]').value, 'bug fi');
+  press('Enter');
+  await p.settle(10);
   p.$('[data-key="import.run"]').click();
   await p.settle(20);
   assert.match(p.text('.main h2'), /\/fix-bug/);
 
   // A second one gets a name that is free.
   p.$('[data-key="all"]').click();
-  await add();
+  p.$('[data-key="way.ready"]').click();
+  assert.match(p.text('[data-key="ready.fix-bug"]'), /Added/);
+  p.$('[data-key="ready.fix-bug"]').click();
+  await p.settle(10);
   assert.equal(p.$('[data-key="import.name"]').value, 'fix-bug-2');
   assert.deepEqual(
     p.calls.filter((c) => /readReady|import/.test(c.name)).map((c) => c.args[0]),
-    [{ id: 'fix-bug' }, { name: 'fix-bug', source: 'project' }, { id: 'fix-bug' }],
+    [{ id: 'fix-bug' }, { id: 'fix-bug' }, { id: 'fix-bug' }, { name: 'fix-bug', source: 'project' }, { id: 'fix-bug' }],
   );
+});
+
+test('ready-made workflows are found by any of their words, those with them in the name first', () => {
+  const one = (id: string, description: string, ...steps: string[]) => ({ id, description, steps });
+  const all = [one('spec-driven', 'Builds a feature', 'Review the code'), one('write-docs', 'Writes a review of the docs'), one('review-change', 'Looks at a change', 'Check')];
+  const ids = (text: string) => searchReady(all, text).map((r) => r.id);
+  assert.deepEqual(ids('  '), ['spec-driven', 'write-docs', 'review-change']);
+  assert.deepEqual(ids('Review'), ['review-change', 'write-docs', 'spec-driven']);
+  assert.deepEqual(ids('change review'), ['review-change'], 'in any order');
+  assert.deepEqual(ids('review-ch'), ['review-change']);
+  assert.deepEqual(ids('bug'), []);
 });

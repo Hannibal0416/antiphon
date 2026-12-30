@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import type { AgentInfo } from '@antiphon/shared/library/api';
+import type { AgentInfo, SkillInfo } from '@antiphon/shared/library/api';
 import type { Api, Handlers } from '@antiphon/shared/hub/messages';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import type { Draft, SavedWorkflow, TeamSettings } from '@antiphon/shared/workflows/api';
@@ -22,6 +22,15 @@ const agent = (name: string, source: AgentInfo['source'] = 'project'): AgentInfo
   color: '',
   prompt: '',
 });
+const skill = (name: string, plugin?: string): SkillInfo => ({
+  name,
+  description: `How to ${name}`,
+  settings: '',
+  file: `/p/${name}/SKILL.md`,
+  source: plugin ? 'plugin' : 'project',
+  plugin,
+  editable: !plugin,
+});
 const savedOne = (name: string, change: Partial<SavedWorkflow> = {}): SavedWorkflow => ({
   ...structuredClone(TEMPLATES[1].workflow),
   name,
@@ -38,11 +47,14 @@ async function open(t: TestContext, files: SavedWorkflow[] = [], more: Partial<H
   const p = await openHub('workflows', {
     'accounts.signedIn': () => [],
     'agents.list': () => ({ agents: [agent('dev'), agent('reviewer', 'user')], projectDir: '', userDir: '' }),
+    'skills.list': () => ({ skills: [skill('tdd'), skill('style', 'crew')], sources: ['project'] }),
     'workflows.list': () => ({ workflows: state.files, projectDir: '', userDir: '', drafts }),
     'workflows.keepDrafts': () => {},
     'workflows.teamSettings': () => [],
     'workflows.asking': () => ({ connected: {}, places: {} }),
     'workflows.ready': () => [],
+    // Most of these tests are about the cards.
+    'preferences.read': () => ({ look: 'map', workflowEditor: 'cards' }) as any,
     'workflows.teamTrack': () => true,
     'runs.list': () => [],
     'runs.places': () => ({ copy: true, last: 'copy' }),
@@ -93,7 +105,7 @@ async function open(t: TestContext, files: SavedWorkflow[] = [], more: Partial<H
 
 test('builds a workflow by dragging, and saves it', async (t) => {
   const p = await open(t);
-  p.button('Start with an empty one in the editor').click();
+  p.button('Start with an empty one').click();
   p.fill('[data-key=name]', 'my-flow');
   await p.drag(p.fromPalette('dev'), p.$('.gap'));
   await p.drag(p.fromPalette('reviewer'), p.all('.gap')[1]);
@@ -212,7 +224,7 @@ test('says what is missing instead of saving, and names lost agents', async (t) 
   const p = await open(t, [lost]);
   assert.match(p.text('.note'), /Not found: gone/);
   p.button('New workflow').click();
-  p.button('Start with an empty one in the editor').click();
+  p.button('Start with an empty one').click();
   p.button('Save').click();
   assert.match(p.text('.note.error'), /Give the workflow a name.*at least one agent/);
   p.fill('[data-key=name]', 'x');
@@ -299,7 +311,7 @@ test('Run saves first and sends the command; Delete asks', async (t) => {
   p.button('Delete').click();
   await p.settle(10);
   assert.equal(p.state.files.length, 0);
-  assert.ok(p.$('.wizard'));
+  assert.ok(p.$('.ways'));
 });
 
 test('shows the plugin team, and where each value comes from', async (t) => {
@@ -450,7 +462,7 @@ test('tracking on the board is on for a new workflow, and can be switched with E
   assert.equal(p.$('.page-workflows').classList.contains('building'), false);
   assert.equal(p.$('[data-key="track"]').checked, true);
   p.button('New workflow').click();
-  p.button('Start with an empty one in the editor').click();
+  p.button('Start with an empty one').click();
   assert.equal(p.$('[data-key="track"]').checked, true);
 });
 
@@ -477,6 +489,7 @@ test('the conversation of the lead has a limit, which can be changed with Edit',
 test('describing a new workflow starts a chat with Claude', async (t) => {
   const p = await open(t, [], { 'workflows.chat': () => {} });
   p.button('New workflow').click();
+  p.button('Describe it in the chat').click();
   p.fill('[data-key=idea]', 'Research and check');
   p.button('Chat about it').click();
   await p.settle(10);
@@ -490,6 +503,7 @@ test('the wizard builds a team step by step, with a new agent, and saves it', as
     'agents.list': () => ({ agents, projectDir: '', userDir: '' }),
     'agents.save': ({ settings }) => (agents.push(agent(settings.name)), agents.at(-1)!),
   });
+  p.button('Answer a few questions').click();
   const next = () => p.$('[data-key="wizard.next"]').click();
   next();
   assert.match(p.text('.wizard .note'), /what the team should do/);
@@ -507,15 +521,13 @@ test('the wizard builds a team step by step, with a new agent, and saves it', as
   p.fill('[data-key="wizard.work.0.model"]', 'opus');
   p.$('[data-key="wizard.review.add"]').click();
   p.fill('[data-key="wizard.review.1.agent"]', ' new');
-  next();
-  assert.match(p.text('.wizard .note'), /Create the new agent first/);
-  p.fill('[data-key="wizard.new.name"]', 'Bad Name');
-  p.button('Create agent').click();
-  assert.match(p.text('.wizard .note'), /lower case/);
-  p.fill('[data-key="wizard.new.name"]', 'link-checker');
-  p.fill('[data-key="wizard.new.about"]', 'Checks links');
-  p.fill('[data-key="wizard.new.prompt"]', 'Open every link.');
-  p.button('Create agent').click();
+  p.fill('[data-key="newAgent.name"]', 'Bad Name');
+  p.button('Create').click();
+  assert.match(p.text('.newAgent .note'), /lower case/);
+  p.fill('[data-key="newAgent.name"]', 'link-checker');
+  p.fill('[data-key="newAgent.about"]', 'Checks links');
+  p.fill('[data-key="newAgent.prompt"]', 'Open every link.');
+  p.button('Create').click();
   await p.settle(20);
   assert.equal(p.$('[data-key="wizard.review.1.agent"]').value, 'link-checker');
   p.$('[data-key="wizard.back"]').click();
@@ -539,4 +551,332 @@ test('the wizard builds a team step by step, with a new agent, and saves it', as
   );
   assert.match(p.text('.main'), /check-links-docs/, 'it is shown');
   assert.equal(p.$('.wizard'), null);
+});
+
+/** The steps as they are inside of the conditions and loops: "dev [each: reviewer] [if: dev | ?]". */
+function arranged(list: any): string {
+  return [...list.children]
+    .flatMap((el: any) => {
+      if (el.matches('.step')) return el.matches('.approval') ? '?' : (el.querySelector('.memberOpen strong')?.textContent ?? '-');
+      if (!el.matches('.block')) return [];
+      const kind = ['if', 'until', 'each'].find((k) => el.classList.contains(k));
+      return `[${kind}: ${[...el.children]
+        .filter((x: any) => x.matches('.blockPart'))
+        .map(arranged)
+        .join(' | ')}]`;
+    })
+    .join(' ');
+}
+
+test('cards: steps go in and out of conditions and loops by dragging', async (t) => {
+  const p = await open(t);
+  p.button('Start with an empty one').click();
+  p.fill('[data-key=name]', 'my-flow');
+  const now = () => arranged(p.$('.flow'));
+  const gapIn = (part: number, at = 0) => [...p.all('.blockPart')[part].children].filter((x: any) => x.matches('.gap'))[at];
+  await p.drag(p.fromPalette('dev'), p.$('.gap'));
+  await p.drag(p.fromPalette('If / else'), p.all('.gap')[1]);
+  assert.equal(now(), 'dev [if:  | ]');
+  assert.match(p.text('.blockPart'), /Then.*No steps yet/);
+  await p.drag(p.fromPalette('reviewer'), gapIn(0));
+  await p.drag(p.fromPalette('Approval step'), gapIn(1));
+  await p.drag(p.fromPalette('Plan'), gapIn(0, 1));
+  assert.equal(now(), 'dev [if: reviewer Plan | ?]');
+  assert.deepEqual(
+    p.all('.stepNumber').map((n) => n.textContent),
+    ['1', '2', '3', '4'],
+  );
+  // A loop into the branch, and a step into the loop.
+  await p.drag(p.fromPalette('Repeat until'), gapIn(0, 1));
+  await p.drag(p.all('.step .handle')[2], p.$('.block.until .gap'));
+  assert.equal(now(), 'dev [if: reviewer [until: Plan] | ?]');
+  const handleOf = (kind: string) => p.$(`.block.${kind} > .cardHead .handle`);
+  assert.equal(await p.drag(handleOf('if'), p.$('.block.until .gap')), false, 'not into itself');
+  assert.equal(await p.drag(handleOf('until'), gapIn(0, 1)), false, 'its own place');
+  await p.drag(handleOf('until'), p.$('.gap'));
+  assert.equal(now(), '[until: Plan] dev [if: reviewer | ?]', 'with what is in it');
+
+  p.button('Save').click();
+  assert.match(p.text('.note.error'), /“Repeat until” has no condition[^]*“If” has no condition/);
+  p.fill('.block.until input', 'it works');
+  p.fill('.block.if input', 'it rains');
+  p.button('Save').click();
+  await p.settle(10);
+  const w = p.calls.find((c) => c.name === 'workflows.save')!.args[0].workflow;
+  assert.deepEqual(
+    w.flow.map((n: any) => [n.kind, n.condition, n.do?.length, n.else?.length]),
+    [
+      ['until', 'it works', 1, undefined],
+      [undefined, undefined, undefined, undefined],
+      ['if', 'it rains', 1, 1],
+    ],
+  );
+  assert.match(p.text('.roles.view'), /Step 4: Your approval. Otherwise, if not “it rains”/, 'it says so where it is only shown');
+});
+
+test('cards: a loop over the list of a step, without a mouse', async (t) => {
+  const p = await open(t, [savedOne('one')]);
+  const pick = (selector: string, value: string) => {
+    p.$(selector).value = value;
+    p.$(selector).dispatchEvent(new p.window.Event('change', { bubbles: true }));
+  };
+  const now = () => arranged(p.$('.flow'));
+  assert.equal(p.all('[data-key$=".makes"]').length, 0, 'nothing about lists without a loop');
+  p.button('+ For each').click();
+  p.$('[data-key="b1.do.+ Step"]').click();
+  assert.equal(now(), 'general-purpose general-purpose [each: -]');
+  pick('.block .addMember', 'dev');
+
+  // Move up goes through every place, into the loop and out of it.
+  const up = (title: string) => p.$(`[data-step="review"] [title="${title}"]`).click();
+  up('Move down');
+  assert.equal(now(), 'general-purpose [each: general-purpose dev]');
+  up('Move down');
+  up('Move down');
+  assert.equal(now(), 'general-purpose [each: dev] general-purpose');
+  assert.equal(p.$('[data-step="review"] [title="Move down"]').disabled, true);
+  p.$('[data-step="review"] [title="Remove step"]').click();
+
+  const list = () => p.$('[data-key="b1.list"]');
+  assert.deepEqual(
+    [...list().options].map((o: any) => o.textContent),
+    ['the one in your request', 'a new one that step 1: Build makes'],
+  );
+  p.fill('[data-key="b1.item"]', 'task');
+  assert.match(p.text('.block > .hint'), /\{task\} in the texts/);
+  pick('[data-key="b1.list"]', '+build');
+  assert.deepEqual([p.$('[data-key="build.makes"]').value, list().value], ['tasks', 'tasks']);
+  // Typing another name, also when it is empty for a moment.
+  p.fill('[data-key="build.makes"]', '');
+  p.fill('[data-key="build.makes"]', 'jobs');
+  assert.equal(list().selectedOptions[0].textContent, 'jobs, from step 1: Build');
+  p.button('Save').click();
+  await p.settle(10);
+  const w = p.calls.find((c) => c.name === 'workflows.save')!.args[0].workflow;
+  assert.deepEqual([w.steps[0].makes, w.flow[1].list, w.flow[1].item], ['jobs', 'jobs', 'task']);
+
+  // Without the loop its steps stay.
+  p.button('Edit').click();
+  p.$('.block [title="Remove, and keep its steps"]').click();
+  assert.equal(now(), 'general-purpose dev');
+});
+
+/** Stands in for Blockly: it keeps the blocks, and the test moves them. The real one is tried in test/desktop. */
+function pretendBlocks(p: Awaited<ReturnType<typeof open>>) {
+  const b = { state: undefined as any, told: undefined as any, groups: [] as string[], opened: 0, notes: [] as string[], loads: 0, list: [] as any[], openedGroup: '' };
+  p.window.antiphonBlocks = {
+    open(_el: unknown, state: any, groups: any[], told: any) {
+      Object.assign(b, { state: structuredClone(state), told, groups: groups.map((g) => g.title), list: groups, opened: b.opened + 1 });
+      const lead = () => b.state.blocks.blocks[0];
+      return {
+        state: () => structuredClone(b.state),
+        load: (s: any) => Object.assign(b, { state: structuredClone(s), loads: b.loads + 1 }),
+        setData(change: any) {
+          for (let x = lead(); x; x = x.next?.block) {
+            const d = x.extraState;
+            x.extraState = change(d.kind === 'lead' ? { kind: 'lead' } : d.kind === 'step' ? { kind: 'step', id: d.step.id } : { kind: 'block', id: d.block.id }) ?? d;
+          }
+        },
+        setNotes(note: any) {
+          b.notes = [];
+          for (let x = lead().next?.block; x; x = x.next?.block) {
+            const d = x.extraState;
+            b.notes.push(Object.values(note(d.kind === 'step' ? { kind: 'step', id: d.step.id } : { kind: 'block', id: d.block.id }, d)).join(' '));
+          }
+        },
+        choose() {},
+        setGroups: (now: any[]) => void (b.list = now),
+        openGroup: (at: number) => void (b.list[at] && (b.openedGroup = b.list[at].title)),
+        undo() {},
+        canUndo: () => false,
+        zoom() {},
+        resize() {},
+        close() {},
+      };
+    },
+  };
+  return b;
+}
+/** Nothing is loaded by the simulated browser. */
+const script = (p: Awaited<ReturnType<typeof open>>) => p.document.querySelector('head > script[src$="blocks.js"]')!;
+
+test('blocks: chosen with the switch, changed beside them, and saved', async (t) => {
+  const set: unknown[] = [];
+  const p = await open(t, [savedOne('one')], { 'preferences.set': ((c: unknown) => void set.push(c)) as never });
+  const b = pretendBlocks(p);
+  assert.ok(p.all('.flow .step').length > 1, 'the cards are what is there first');
+  p.button('Blocks').click();
+  await p.settle(10);
+  assert.deepEqual(set, [{ workflowEditor: 'blocks' }]);
+  assert.deepEqual([p.all('.flow').length, p.$('.palette').hidden, p.button('Blocks').getAttribute('aria-pressed')], [0, true, 'true']);
+  assert.deepEqual([...b.groups], ['Steps', 'Sub-agents', 'Skills', 'Hooks']);
+  assert.equal(b.notes[0].split(' ')[0], '1');
+
+  // The settings beside the blocks change the block, and the blocks change the workflow.
+  const first = b.state.blocks.blocks[0].next.block;
+  b.told.chosen({ kind: 'step', id: first.extraState.step.id });
+  p.fill('.blocksDetails textarea', 'Be quick');
+  assert.equal(b.state.blocks.blocks[0].next.block.extraState.step.instructions, 'Be quick');
+  const rest = b.state.blocks.blocks[0].next;
+  b.state.blocks.blocks[0].next = {
+    block: { type: 'if', extraState: { kind: 'block', block: { id: 'b1', kind: 'if', condition: 'it rains', do: [], else: [] } }, inputs: { DO: rest } },
+  };
+  b.told.changed();
+  assert.equal(b.opened, 1);
+  p.button('Save').click();
+  await p.settle(10);
+  const w = p.calls.find((c) => c.name === 'workflows.save')!.args[0].workflow;
+  assert.equal(w.steps[0].instructions, 'Be quick');
+  assert.deepEqual([w.flow.length, w.flow[0].condition, w.flow[0].do.length], [1, 'it rains', w.steps.length]);
+});
+
+test('blocks: those that are not connected are never lost or left out without a word', async (t) => {
+  const p = await open(t, [savedOne('one'), savedOne('two')], { 'preferences.read': (() => ({ look: 'map', workflowEditor: 'blocks' })) as never, 'preferences.set': (() => {}) as never });
+  const b = pretendBlocks(p);
+  script(p).dispatchEvent(new p.window.Event('load'));
+  await p.settle(10);
+  // The last step is pulled off.
+  const pullOff = () => {
+    let last = b.state.blocks.blocks[0];
+    while (last.next.block.next) last = last.next.block;
+    b.state.blocks.blocks.push(last.next.block);
+    delete last.next;
+    b.told.changed();
+  };
+  pullOff();
+  assert.match(p.text('.note'), /One block is not connected to the team lead/);
+  p.button('Save').click();
+  await p.settle(10);
+  assert.equal(p.calls.filter((c) => c.name === 'workflows.save').length, 0);
+
+  // It is still there after a look at another workflow.
+  const entry = (name: string) => p.all('.entry').find((e) => e.textContent.startsWith(`/${name}`));
+  entry('two').click();
+  await p.settle(10);
+  entry('one').click();
+  await p.settle(10);
+  assert.deepEqual([b.opened > 1, b.state.blocks.blocks.length], [true, 2]);
+
+  p.button('Cards').click();
+  await p.settle(10);
+  assert.match(p.state.asked.at(-1)!, /Switch to the cards/);
+  assert.equal(p.all('.flow .step').length, TEMPLATES[1].workflow.steps.length - 1);
+});
+
+test('blocks: they are what is there without a choice, and without their script the cards are, and say so', async (t) => {
+  const p = await open(t, [savedOne('one')], { 'preferences.read': (() => Promise.reject(new Error('no answer'))) as never });
+  script(p).dispatchEvent(new p.window.Event('error'));
+  await p.settle(10);
+  assert.ok(p.all('.flow .step').length > 1);
+  assert.match(p.text('.page-workflows'), /The blocks can't be shown: its script could not be loaded. Here are the cards/);
+});
+
+test('a new sub-agent is made in the editor, for where the workflow works, and what was typed stays after a problem', async (t) => {
+  const agents = [agent('dev'), agent('mine', 'user')];
+  let problem = 'there is one with this name';
+  const p = await open(t, [savedOne('one', { source: 'user' })], {
+    'preferences.read': (() => ({ look: 'map', workflowEditor: 'blocks' })) as never,
+    'agents.list': () => ({ agents, projectDir: '', userDir: '' }),
+    'agents.save': ({ settings, source }) => {
+      if (problem) throw new Error(problem);
+      agents.push(agent(settings.name, source));
+      return agents.at(-1)!;
+    },
+  });
+  const b = pretendBlocks(p);
+  script(p).dispatchEvent(new p.window.Event('load'));
+  await p.settle(10);
+  assert.deepEqual([...b.list[1].parts.map((x: any) => x.label)], ['In this project', 'Personal, in all projects', 'Always there']);
+  assert.equal(b.list[1].parts[0].blocks[0].fields.NOTE, 'About dev');
+
+  b.told.create();
+  assert.equal(p.$('[data-key="newAgent.source"]').value, 'user');
+  p.fill('[data-key="newAgent.name"]', 'link-checker');
+  p.fill('[data-key="newAgent.about"]', 'Checks links');
+  p.fill('[data-key="newAgent.prompt"]', 'Open every link.');
+  p.button('Create').click();
+  await p.settle(10);
+  assert.match(p.text('.newAgent .note'), /there is one with this name/);
+  assert.equal(p.$('[data-key="newAgent.name"]').value, 'link-checker');
+  problem = '';
+  p.button('Create').click();
+  await p.settle(20);
+  assert.equal(p.$('.newAgent'), null);
+  const names = (label: string) => [...b.list[1].parts.find((x: any) => x.label === label).blocks.map((x: any) => x.extraState.member.agent)];
+  assert.deepEqual([names('Personal, in all projects'), b.openedGroup], [['mine', 'link-checker'], 'Sub-agents']);
+
+  // The menu of a step has it too, and puts the new one there.
+  const step = b.state.blocks.blocks[0].next.block.extraState.step.id;
+  b.told.chosen({ kind: 'step', id: step });
+  p.fill(`[data-key="${step}.add"]`, ' new');
+  p.fill('[data-key="newAgent.name"]', 'second');
+  p.fill('[data-key="newAgent.about"]', 'x');
+  p.fill('[data-key="newAgent.prompt"]', 'x');
+  p.button('Create').click();
+  await p.settle(20);
+  assert.match(JSON.stringify(b.state), /"agent":"second"/);
+});
+
+test('cards: an agent gets a skill for this workflow, and a step a command', async (t) => {
+  let sent: any;
+  const p = await open(t, [savedOne('build')], {
+    'workflows.save': (o) => {
+      sent = o.workflow;
+      return savedOne('build', o.workflow);
+    },
+  });
+  const pick = (el: HTMLSelectElement, value: string) => {
+    el.value = value;
+    el.dispatchEvent(new p.window.Event('change', { bubbles: true }));
+  };
+  p.$('.member .memberOpen').click();
+  const menu = p.$('[data-key$=".0.skills"]') as HTMLSelectElement;
+  assert.deepEqual(
+    [...menu.querySelectorAll('optgroup')].map((g) => [g.label, g.textContent]),
+    [
+      ['In this project', 'tdd'],
+      ['From the plugin crew', 'crew:style'],
+    ],
+  );
+  pick(menu, 'crew:style');
+  assert.match(p.$('.member').textContent!, /Skills: crew:style/);
+  p.$('[data-key$=".addHook"]').click();
+  p.button('Save').click();
+  await p.settle(5);
+  assert.equal(sent, undefined);
+  assert.match(p.text('.main'), /a hook has no command/);
+  const command = p.$('[data-key$=".hook0.command"]') as HTMLInputElement;
+  command.value = 'npm test';
+  command.dispatchEvent(new p.window.Event('input', { bubbles: true }));
+  pick(p.$('[data-key$=".hook0.onFail"]') as HTMLSelectElement, 'ask');
+  p.button('Save').click();
+  await p.settle(5);
+  // From the page, which has classes of its own.
+  assert.deepEqual(structuredClone([sent!.steps[0].members[0].skills, sent!.steps[0].hooks]), [['crew:style'], [{ command: 'npm test', onFail: 'ask' }]]);
+});
+
+test('blocks: skills and hooks can be dragged in, and have their settings beside the blocks', async (t) => {
+  const one = savedOne('build');
+  one.steps[0].hooks = [{ command: 'npm test', onFail: 'fix', maxRounds: 2 }];
+  one.steps[0].members[0].skills = ['tdd', 'gone'];
+  const p = await open(t, [], {
+    'workflows.list': () => ({ workflows: [one], projectDir: '', userDir: '', drafts: [] }),
+    'preferences.read': () => ({ look: 'map', workflowEditor: 'blocks' }) as any,
+  });
+  const b = pretendBlocks(p);
+  p.$('.main .template').click();
+  p.button('Edit').click();
+  script(p)?.dispatchEvent(new p.window.Event('load'));
+  await p.settle(10);
+  assert.deepEqual([...b.groups], ['Steps', 'Sub-agents', 'Skills', 'Hooks']);
+  assert.deepEqual(
+    [...b.list[2].parts].map((x: any) => `${x.label}: ${x.blocks.map((y: any) => y.extraState.skill).join()}`),
+    ['In this project: tdd', 'From the plugin crew: crew:style'],
+  );
+  const step = one.steps[0].id;
+  b.told.chosen({ kind: 'hook', step, index: 0 });
+  assert.equal((p.$('.blocksDetails [data-key$=".command"]') as HTMLInputElement).value, 'npm test');
+  assert.match(p.$('.blocksDetails').textContent!, /asks you once/);
+  b.told.chosen({ kind: 'skill', step, member: 0, index: 1 });
+  assert.match(p.$('.blocksDetails').textContent!, /gone[\s\S]*was not found/);
 });

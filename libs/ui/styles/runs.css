@@ -37,6 +37,7 @@
 .reportTag { font-size: 0.9em; color: var(--vscode-descriptionForeground); }
 .reportLook .link { overflow-wrap: anywhere; text-align: left; }
 .reportTable { overflow-x: auto; }
+.hookOutput { max-height: 260px; margin: 6px 0 0; overflow: auto; white-space: pre-wrap; }
 .reportTable table { width: 100%; border-collapse: collapse; }
 .reportTable :is(th, td) { padding: 6px 10px; border-bottom: 1px solid var(--vscode-panel-border); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
 .reportTable th { font-weight: normal; white-space: nowrap; color: var(--vscode-descriptionForeground); }

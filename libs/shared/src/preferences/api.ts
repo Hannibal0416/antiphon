@@ -4,6 +4,8 @@
 export interface Preferences {
   /** How Home looks, by the ID of a look. One that is not there (any more) becomes the usual one. */
   look: string;
+  /** How workflows are changed: "cards" or "blocks". */
+  workflowEditor: string;
   agent: string;
   permissionMode: string;
   sessionOnStart: string;

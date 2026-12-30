@@ -1,6 +1,7 @@
 import type { AskView } from '../agents/common/asks';
 import type { AgentId } from '../agents/common/abilities';
 import type { TaskInfo } from '../types';
+import type { FlowNode, StepHook } from '../workflows/api';
 
 /**
  * queued: in line until there is a place in the background. waiting: for the user. suspended: stopped on the way, by the user or because its conversation was left; it can go on.
@@ -13,6 +14,34 @@ export interface RunStep {
   title: string;
   /** Names of its agents; empty when the user approves. */
   agents: string[];
+  /** Only in a run with conditions and loops: what `flow` calls it, and the list it gives. */
+  id?: string;
+  makes?: string;
+  /** What Antiphon runs when its agents are done. */
+  hooks?: StepHook[];
+}
+
+/** One time that the command of a hook was run. */
+export interface RunHook {
+  step: number;
+  /** Of the loops around its step, as its agents had them. */
+  items?: RunItem[];
+  command: string;
+  /** refused: the user didn't allow it. stopped: before it was done. */
+  state: 'running' | 'passed' | 'failed' | 'refused' | 'stopped';
+  /** Why it failed, such as "exit code 1". */
+  problem?: string;
+  /** The end of what it wrote. */
+  output?: string;
+  started: number;
+  ended?: number;
+}
+
+/** Which item of a loop an agent works on, such as task 4 of 10. */
+export interface RunItem {
+  name: string;
+  at: number;
+  of: number;
 }
 
 export interface RunAgent {
@@ -27,6 +56,8 @@ export interface RunAgent {
   report?: string;
   /** The step it works on, from 0. Missing in runs from before this was noted. */
   step?: number;
+  /** Of the loops around its step, the outermost first. Missing if the lead didn't say. */
+  items?: RunItem[];
   /** All its tokens, as one number. Missing when its coding agent reports none. */
   tokens?: number;
   /** Why it failed, if that is known, such as at a usage limit. */
@@ -116,6 +147,10 @@ export interface Run {
   workflow: string;
   /** As they were when it started. */
   steps: RunStep[];
+  /** How conditions and loops hold the steps. Missing = one after the other. */
+  flow?: FlowNode[];
+  /** With `flow`: the steps the work has come to so far. The others before `at` were skipped. */
+  seen?: number[];
   /** The step that is worked on, from 0; -1 before the first one. */
   at: number;
   state: RunState;
@@ -162,6 +197,8 @@ export interface Run {
   /** Its card on the project's board. */
   card?: string;
   agents: RunAgent[];
+  /** The commands that were run after its steps, the first one first. */
+  hooks?: RunHook[];
   /** Agents of no step, such as those that its agents started: only the ones that failed for a known reason, while nobody made up for them. */
   others?: RunAgent[];
   /** While it works: it fails at this time (ms), as the agents of its step were stopped, unless its lead goes on by then. */

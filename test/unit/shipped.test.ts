@@ -39,6 +39,11 @@ test('the package has the files of both pages, in the only folders from which th
   }
   // The hub loads it later, and only if that look is chosen.
   if (fs.existsSync('libs/ui/src/hub/looks/map3d/scene.ts')) there('dist/map3d.js');
+  // So are the blocks, only for the one who chose them.
+  for (const file of ['dist/blocks.js', 'dist/blockly-LICENSE.txt']) there(file);
+  // VS Code lets a page connect to it only once, and the hub's own script did.
+  for (const file of ['blocks.js', 'map3d.js'].filter((f) => fs.existsSync(path.join(BUILT, 'dist', f))))
+    assert.doesNotMatch(fs.readFileSync(path.join(BUILT, 'dist', file), 'utf8'), /acquireVsCodeApi/, file);
 });
 
 test('the package has the helpers and all that comes with Antiphon, and nothing else', async () => {
@@ -60,7 +65,7 @@ test('the package has the helpers and all that comes with Antiphon, and nothing 
     packed.filter(
       (file) =>
         !top.includes(file) &&
-        !/^(dist\/([\w-]+\.(js|css)|voice-io|styles\/\w+\.css|phone\/([\w-]+\.(html|js|css|png|woff2)|\w+-LICENSE\.txt))|docs\/(images\/\w+\.gif|[\w-]+\.(md|html))|helpers\/.+|media\/\w+\.(svg|png)|ready-made\/.+)$/.test(
+        !/^(dist\/([\w-]+\.(js|css)|blockly-LICENSE\.txt|voice-io|styles\/\w+\.css|phone\/([\w-]+\.(html|js|css|png|woff2)|\w+-LICENSE\.txt))|docs\/(images\/\w+\.gif|[\w-]+\.(md|html))|helpers\/.+|media\/\w+\.(svg|png)|ready-made\/.+)$/.test(
           file,
         ),
     ),

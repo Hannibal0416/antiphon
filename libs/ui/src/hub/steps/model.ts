@@ -1,5 +1,6 @@
 import type { ListedRun, RunAgent, RunState } from '@antiphon/shared/runs/api';
 import { hasNoResult, lostAgents } from '@antiphon/shared/runs/lost';
+import { isSkipped, itemText } from '@antiphon/shared/runs/progress';
 
 /** ready: nothing runs, it is only shown. next: its turn comes. live: works now. you: waits for the user. */
 export type StepState = 'ready' | 'next' | 'live' | 'you' | 'done' | 'stopped' | 'failed';
@@ -37,6 +38,7 @@ interface Words {
   /** Without an agent it is about the lead. */
   opens(a?: RunAgent): boolean;
 }
+const sameItem = (a: RunAgent, b: RunAgent) => JSON.stringify(a.items) === JSON.stringify(b.items);
 export const agentKey = (a: RunAgent) => `${a.id} ${a.started}`;
 
 /** The number of the step an agent worked on, or -1. */
@@ -52,7 +54,8 @@ export function runModel(r: ListedRun, words: Words): StepsModel {
     if (!list) continue;
     // Sent back to do it again, unlike two at the same time.
     const before = list.findIndex((x) => same(x.agent.name, agent.name) && x.agent.by === agent.by && x.agent.ended !== undefined && x.agent.ended <= agent.started);
-    if (before >= 0) list[before] = { agent, times: list[before].times + 1 };
+    // The next item of a loop isn't the same work again.
+    if (before >= 0) list[before] = { agent, times: sameItem(agent, list[before].agent) ? list[before].times + 1 : 1 };
     else list.push({ agent, times: 1 });
   }
   const lost = lostAgents(r);
@@ -63,11 +66,12 @@ export function runModel(r: ListedRun, words: Words): StepsModel {
       const over = r.state === 'done' || i < r.at;
       // The lead went on without it, which doesn't make it done.
       const empty = over && hasNoResult(r, i, lost);
-      const state = empty ? 'failed' : over ? 'done' : i === r.at ? NOW[r.state] : 'next';
+      const skipped = isSkipped(r, i);
+      const state = skipped ? 'next' : empty ? 'failed' : over ? 'done' : i === r.at ? NOW[r.state] : 'next';
       const agents = found[i].map(({ agent: a, times }): StepNode => ({
         key: agentKey(a),
         name: shortName(a.name),
-        about: [a.by, words.agent(a), times > 1 && `${times}×`].filter(Boolean).join(' · '),
+        about: [a.by, a.items && itemText(a.items), words.agent(a), times > 1 && `${times}×`].filter(Boolean).join(' · '),
         more: a.title,
         state: AGENT[a.status],
         opens: words.opens(a),
@@ -80,7 +84,19 @@ export function runModel(r: ListedRun, words: Words): StepsModel {
           else agents.push({ key: `${i}.${n}`, name: shortName(name), about: 'Not started', state: 'next' });
         });
       }
-      const about = empty ? 'No result' : over ? (lost.some((a) => a.step === i) ? 'Part of it is missing' : 'Done') : i === r.at ? words.now : s.agents.length ? 'Next' : 'Next, by you';
+      const about = skipped
+        ? 'Skipped'
+        : empty
+          ? 'No result'
+          : over
+            ? lost.some((a) => a.step === i)
+              ? 'Part of it is missing'
+              : 'Done'
+            : i === r.at
+              ? words.now
+              : s.agents.length
+                ? 'Next'
+                : 'Next, by you';
       return { node: { key: `step.${i}`, name: `${i + 1}. ${s.title}`, about, state }, agents };
     }),
   };

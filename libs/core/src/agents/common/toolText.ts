@@ -48,7 +48,12 @@ function workflowText(input: Record<string, unknown>): string {
     const agents = Array.isArray(s?.agents) ? s.agents.map((a: { agent?: string; task?: string }) => `${a?.agent}: ${a?.task}`).join('; ') : '';
     return `${i + 1}. ${s?.title}${s?.approval ? ' (you approve)' : agents && ` (${agents})`}`;
   });
-  return [`/${input.name}: ${input.description}`, ...lines].join('\n');
+  const blocks = Array.isArray(input.blocks) ? input.blocks : [];
+  const around = blocks.map((b) => {
+    const what = b?.kind === 'if' ? `only if “${b.condition}”` : b?.kind === 'for_each' ? `for each ${b.item ?? 'item'} in ${b.list || 'your request'}` : `again until “${b?.condition}”`;
+    return `Steps ${b?.first} to ${b?.last}: ${what}${b?.else_from ? `, otherwise from step ${b.else_from} on` : ''}`;
+  });
+  return [`/${input.name}: ${input.description}`, ...lines, ...around].join('\n');
 }
 
 /** What the user is asked to allow. */

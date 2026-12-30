@@ -10,6 +10,7 @@ import { FailureNotices } from '@antiphon/core/runs/failureNotice';
 import { Scheduler } from '@antiphon/core/schedules/scheduler';
 import { ASK_PROJECT } from '@antiphon/core/workflows/askPlaces';
 import type { ListedRun } from '@antiphon/shared/runs/api';
+import { newMember } from '@antiphon/shared/workflows/edit';
 import { TEMPLATES } from '../helpers/templates';
 import { press } from '../helpers/app';
 import { startWindow, steps, until } from '../helpers/window';
@@ -118,6 +119,41 @@ test('window: a workflow runs in the background, and the page, the status and th
   await until(() => JSON.stringify(said().ended) === JSON.stringify({ [run.id]: 'aborted' }), 'how it ended');
   window.commands.runs();
   assert.deepEqual([hubs[0].tab, hubs[0].page], ['runs', window.hub]);
+});
+
+test('window: a command after a step is allowed once, runs by itself, and the run is over only after the lead heard of it', async (t) => {
+  const { hubView, app } = startWindow(t);
+  const hub = hubView();
+  const one = flow('checked');
+  const [step] = one.steps.filter((s) => s.kind === 'agents');
+  // Fails the first time, as a test does before the fix.
+  const command = 'echo "ran in $PWD"; [ -e again ] || { touch again; exit 3; }';
+  const workflow = { ...one, steps: [{ ...step, repeat: undefined, members: [newMember('general-purpose')], hooks: [{ command, onFail: 'note' as const }] }] };
+  app.answers = [press('Allow')];
+  await hub.ask('workflows.save', { source: 'project', workflow });
+  await until(() => app.asked.some((a) => 'detail' in a && a.detail?.includes(command)), 'the question about the command');
+
+  const start = {
+    sessionUpdate: 'tool_call',
+    toolCallId: 'a1',
+    title: 'Step 1: build',
+    kind: 'other',
+    status: 'pending',
+    rawInput: { description: 'Step 1: build', agent_type: 'general-purpose', prompt: 'Build' },
+  };
+  const end = { sessionUpdate: 'tool_call_update', toolCallId: 'a1', status: 'completed', rawOutput: { content: 'Built' } };
+  await hub.ask('runs.start', { workflow: 'checked', request: steps({ update: start }, { sleep: 50 }, { update: end }, { say: 'The commands run now' }), where: 'project' });
+  const run = async () => ((await hub.ask('runs.list')) as ListedRun[])[0];
+  let now = await run();
+  for (const last = Date.now() + 15_000; now.state !== 'done' && Date.now() < last; now = await run()) await new Promise((r) => setTimeout(r, 30));
+  assert.equal(now.state, 'done', JSON.stringify([now.problem, now.hooks, now.agents]));
+  assert.deepEqual(
+    now.hooks?.map((h) => [h.step, h.state, h.problem]),
+    [[0, 'failed', 'exit code 3']],
+  );
+  assert.equal(now.hooks![0].output, `ran in ${fs.realpathSync(now.folder)}`);
+  assert.equal(now.summary, 'Done.', 'what the lead said after it heard of the result');
+  assert.equal(app.asked.filter((a) => 'detail' in a && a.detail?.includes(command)).length, 1, 'asked only once');
 });
 
 test('window: closing it suspends its runs, and a new one has them', async (t) => {

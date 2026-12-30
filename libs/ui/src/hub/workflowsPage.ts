@@ -1,4 +1,4 @@
-import type { AgentInfo } from '@antiphon/shared/library/api';
+import type { AgentInfo, SkillInfo } from '@antiphon/shared/library/api';
 import type { AskChoice, AskPlace, Draft, PackageView, ReadyWorkflow, SavedWorkflow, Starter, TeamSettings, Workflow } from '@antiphon/shared/workflows/api';
 import { leadBrief } from '@antiphon/shared/workflows/brief';
 import { cleanWorkflow, emptyWorkflow, findErrors, freeName, missingAgents } from '@antiphon/shared/workflows/edit';
@@ -13,12 +13,16 @@ import { attempt, goTo, showProblem, type Page } from './page';
 import { call } from './rpc';
 import { more } from './split';
 import { closeMember, drawFlow, drawLoops, putAt, type BuilderHost } from './workflows/builder';
+import { BlocksEditor } from './workflows/blocks/editor';
+import type { SavedBlocks } from './workflows/blocks/model';
 import { createPalette } from './workflows/palette';
 import { loadSignedIn } from './otherAgents';
 import { field, select, textInput, limitField, limitText, trackToggle } from './workflows/parts';
 import type { Connected } from './messengers';
 import { askError, askFields, askProjectFields, askText, forgetMessengers } from './workflows/askFields';
 import { drawImport, type Importing } from './workflows/importView';
+import { askNewAgent } from './workflows/newAgentDialog';
+import { chooseReady } from './workflows/readyDialog';
 import { askRequest } from './workflows/runDialog';
 import { runs, showRuns } from './runsPage';
 import { drawTeam, savedIn } from './workflows/teamPage';
@@ -76,17 +80,17 @@ const wizard = new Wizard({
     return false;
   },
   edit: (workflow, source) => openNew(workflow, source),
-  async makeAgent(settings, source) {
-    const made = await attempt("Couldn't create the agent", () => call('agents.save', { source, settings }));
-    if (made) await attempt('Could not load the agents', loadAgents);
-    return made?.ref;
-  },
+  newAgent,
 });
-const palette = createPalette((what) => current && change(putAt(current.workflow, what, current.workflow.steps.length)));
+const palette = createPalette(
+  (what) => current && change(putAt(current.workflow, what, current.workflow.steps.length)),
+  () => newAgent(),
+);
 
 let saved: SavedWorkflow[] = [];
 let dirs = { projectDir: '', userDir: '' };
 let agents: AgentInfo[] | undefined;
+let skills: SkillInfo[] | undefined;
 let teams: TeamSettings[] = [];
 let ready: ReadyWorkflow[] = [];
 let teamTrack = true;
@@ -98,13 +102,22 @@ let scope: TeamScope = 'user';
 let opened: Open[] = [];
 /** view and builder show `current`; team and teamSettings the one of the plugin. */
 let importing: Importing | undefined;
-let view: 'all' | 'new' | 'import' | 'asking' | 'view' | 'builder' | 'team' | 'teamSettings' = 'all';
+/** new asks how to start; questions and describe are two of its answers. */
+let view: 'all' | 'new' | 'questions' | 'describe' | 'import' | 'asking' | 'view' | 'builder' | 'team' | 'teamSettings' = 'all';
 let current: Open | undefined;
 /** Parts of the builder that change while typing, without drawing the fields again. */
 let status = make('div', '');
 let brief = make('pre', '');
 let flow: HTMLElement | undefined;
 let keepTimer: number | undefined;
+/** How a workflow is changed. */
+let style: 'cards' | 'blocks' = 'blocks';
+/** Said above the cards when they are there in place of the blocks. */
+let noBlocks = '';
+/** The blocks that are on the page now. */
+let blocks: { of: Open; editor: BlocksEditor; head: HTMLElement } | undefined;
+/** How they were when the page showed something else, with those that aren't connected. */
+const blocksOf = new WeakMap<Open, SavedBlocks>();
 const sizes = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => flow && current && drawLoops(flow, current.workflow));
 
 export const workflowsPage: Page = {
@@ -151,9 +164,14 @@ export const workflowsPage: Page = {
         () => view === 'view' && !main.contains(document.activeElement) && draw(),
         () => {},
       );
+    if (topic === 'preferences') {
+      const was = style;
+      // The blocks that aren't connected would be lost without a word.
+      if (!blocks?.editor.loose) void loadStyle().then(() => style !== was && draw());
+    }
     if (topic === 'workflows') void attempt('Could not load the workflows', loadWorkflows);
     if (topic === 'signedIn') void together(loadSignedIn()).then(() => isTypingSetting() || main.contains(document.activeElement) || draw());
-    if (topic === 'agents') void together(loadAgents(), loadTeams()).then(() => (isTypingSetting() ? drawSide() : draw()));
+    if (topic === 'agents') void together(loadAgents(), loadSkills(), loadTeams()).then(() => (isTypingSetting() ? drawSide() : draw()));
   },
 };
 
@@ -167,7 +185,7 @@ function openWanted(): void {
 }
 
 async function load(): Promise<void> {
-  await together(loadWorkflows(true), loadAgents(), loadSignedIn(), loadTeams(), loadReady(), runs.load());
+  await together(loadWorkflows(true), loadAgents(), loadSkills(), loadSignedIn(), loadTeams(), loadReady(), runs.load(), loadStyle());
   draw();
   openWanted();
 }
@@ -197,14 +215,40 @@ async function loadWorkflows(first = false): Promise<void> {
   } else draw();
 }
 
+/** Without an answer, it stays as it is. */
+async function loadStyle(): Promise<void> {
+  const now = await call('preferences.read').then(
+    (p) => p.workflowEditor,
+    () => style,
+  );
+  const chosen = now === 'cards' ? 'cards' : 'blocks';
+  if (chosen === style) return;
+  style = chosen;
+  noBlocks = '';
+}
+
 async function loadAsking(): Promise<void> {
   asking = await call('workflows.asking');
+}
+
+/** A workflow of the user works in every project, so its agents should too. */
+async function newAgent(source = current?.source ?? 'project'): Promise<string | undefined> {
+  // With the home folder open, both are the same.
+  const places: Draft['source'][] = dirs.projectDir && dirs.projectDir === dirs.userDir ? ['user'] : ['project', 'user'];
+  const made = await askNewAgent(root, { places, source, save: async (settings, to) => (await call('agents.save', { source: to, settings })).ref });
+  if (!made) return undefined;
+  await attempt('Could not load the agents', loadAgents);
+  return made;
 }
 
 async function loadAgents(): Promise<void> {
   // Until there is a list, or without one, the built-in agents can still be used.
   agents = (await call('agents.list')).agents;
   palette.show(agents);
+}
+
+async function loadSkills(): Promise<void> {
+  skills = (await call('skills.list')).skills;
 }
 
 async function loadTeams(): Promise<void> {
@@ -265,7 +309,7 @@ function show(o: Open): void {
   draw();
 }
 
-function go(to: 'all' | 'new' | 'import' | 'asking' | 'team' | 'teamSettings'): void {
+function go(to: 'all' | 'new' | 'questions' | 'describe' | 'import' | 'asking' | 'team' | 'teamSettings'): void {
   leave();
   view = to;
   main.scrollTop = 0;
@@ -316,8 +360,11 @@ function draw(): void {
   const focused = active?.dataset.key;
   const cursor = active?.matches('input[type=text], textarea') ? active.selectionStart : null;
   const { scrollTop } = main;
+  const asBlocks = view === 'builder' && isBlocks();
   root.classList.toggle('building', view === 'builder');
-  palette.el.hidden = view !== 'builder';
+  root.classList.toggle('withBlocks', asBlocks);
+  palette.el.hidden = view !== 'builder' || asBlocks;
+  if (blocks && !(asBlocks && blocks.of === current)) closeBlocks();
   sizes?.disconnect();
   flow = undefined;
   drawSide();
@@ -338,8 +385,10 @@ function draw(): void {
   else if (view === 'asking') main.replaceChildren(...drawAsking());
   else if (view === 'import' && importing) {
     const i = importing;
-    main.replaceChildren(...drawImport(i, { draw, run: () => void runImport(i), cancel: () => go('all') }));
-  } else main.replaceChildren(...(view === 'all' && everyWorkflow().length ? overview() : newWorkflow()));
+    main.replaceChildren(...drawImport(i, { draw, run: () => void runImport(i), cancel: () => (i.ready ? void browse() : go('all')) }));
+  } else if (view === 'questions') main.replaceChildren(...oneWay('Answer a few questions', wizard.view()));
+  else if (view === 'describe') main.replaceChildren(...oneWay('Describe it in the chat', ...describe()));
+  else main.replaceChildren(...(view === 'all' && everyWorkflow().length ? overview() : newWorkflow()));
   main.scrollTop = scrollTop;
   if (!focused) return;
   const again = root.querySelector<HTMLInputElement>(`[data-key="${CSS.escape(focused)}"]`);
@@ -416,30 +465,39 @@ function overview(): HTMLElement[] {
     b.append(make('strong', '', w.name || 'No name yet'), make('span', 'dim', w.about), make('span', 'from dim', w.changed ? `${w.from} · Not saved` : w.from));
     cards.append(b);
   }
-  return [cards, ...readyMade()];
+  if (ready.length) cards.append(choice('ready', 'Ready-made…', `${ready.length} teams that work as they are. Add one, and change it as you like.`, () => void browse()));
+  return [cards];
 }
 
-/** Those that come with the extension. A click shows what is in it first. */
-function readyMade(): HTMLElement[] {
-  if (!ready.length) return [];
-  const cards = make('div', 'templates');
-  for (const r of ready) {
-    const b = button('', 'template box', () => void preview(() => call('workflows.readReady', { id: r.id }), true));
-    b.dataset.key = `ready.${r.id}`;
-    b.append(make('strong', '', r.id), make('span', 'dim', r.description), make('span', 'from dim', r.steps.join(' → ')));
-    cards.append(b);
-  }
-  return [make('h3', '', 'Ready-made'), make('p', 'hint', 'Teams that work as they are. Add one, and change it as you like.'), cards];
+/** A way to get a new workflow. */
+function choice(key: string, title: string, about: string, run: () => void): HTMLElement {
+  const b = button('', 'template way box', run);
+  b.dataset.key = `way.${key}`;
+  b.append(make('strong', '', title), make('span', 'dim', about));
+  return b;
+}
+
+/** What was searched for among the ready-made ones. */
+let searched = '';
+/** Shows those that come with the extension. A click on one shows what is in it, before anything is saved. */
+async function browse(): Promise<void> {
+  // Back from looking at one, it is over the page that it was opened from.
+  if (view === 'import') go(importing?.from ?? 'all');
+  const from = view === 'all' ? 'all' : 'new';
+  const { id, text } = await chooseReady(root, ready, (r) => saved.some((w) => w.name === r), searched);
+  searched = text;
+  if (id) await preview(() => call('workflows.readReady', { id }), from);
 }
 
 /** Lets the user choose a folder, and shows what is in it before anything is saved. */
 const readPackage = () => preview(() => call('workflows.readPackage'));
 
-async function preview(read: () => Promise<PackageView | undefined>, ready = false): Promise<void> {
+/** `from`: it is a ready-made one, chosen on this page. */
+async function preview(read: () => Promise<PackageView | undefined>, from?: 'all' | 'new'): Promise<void> {
   const found = await attempt('Could not import the workflow', read);
   if (!found) return;
   const { name } = found.workflow;
-  importing = { view: found, name: ready ? freeName(name, names()) : name, source: 'project', ready };
+  importing = { view: found, name: from ? freeName(name, names()) : name, source: 'project', ready: !!from, from };
   go('import');
 }
 
@@ -447,20 +505,31 @@ async function runImport(i: Importing): Promise<void> {
   const now = await attempt('Could not import the workflow', () => call('workflows.import', { name: i.name, source: i.source }));
   if (!now) return;
   importing = undefined;
-  await together(loadWorkflows(), loadAgents());
+  await together(loadWorkflows(), loadAgents(), loadSkills());
   const there = find(now.file);
   if (there) show(openSaved(there));
 }
 
+/** Only asks how to start, so that there is one thing to decide at a time. */
 function newWorkflow(): HTMLElement[] {
-  const parts = [make('h2', '', 'New workflow'), make('p', 'hint', 'Answer four short questions, or describe it in the chat.'), wizard.view()];
-  if (!wizard.first) return parts;
-  parts.splice(1, 0, ...readyMade(), ...(ready.length ? [make('h3', '', 'Make your own')] : []));
-  const empty = tool('Start with an empty one in the editor', 'secondary', () => openNew(emptyWorkflow(), 'project', true));
-  const about = 'The agent you talk to asks what it needs to know and makes the workflow with you, also with new sub-agents if it needs them.';
-  const other = make('section', 'otherWays');
-  other.append(make('p', 'hint', about), idea.el, field('Save for', ideaPlace), empty);
-  return [...parts, make('h3', '', 'Other ways to make one'), other];
+  const ways = make('div', 'templates ways');
+  if (ready.length) ways.append(choice('ready', 'Choose a ready-made one', `${ready.length} teams that work as they are. The fastest way, and you can change it afterwards.`, () => void browse()));
+  ways.append(
+    choice('questions', 'Answer a few questions', 'What it is for, its steps, and who does each. You get a workflow that fits, without an AI.', () => go('questions')),
+    choice('describe', 'Describe it in the chat', 'Say what you need. The agent you talk to asks what is missing and makes it with you, also with new sub-agents.', () => go('describe')),
+    choice('empty', 'Start with an empty one', 'Build it yourself in the editor, step by step.', () => openNew(emptyWorkflow(), 'project', true)),
+  );
+  return [make('h2', '', 'New workflow'), make('p', 'hint', 'How do you want to start?'), ways];
+}
+
+function oneWay(title: string, ...parts: HTMLElement[]): HTMLElement[] {
+  return [tool('‹ Other ways to start', 'link', () => go('new')), make('h2', '', title), ...parts];
+}
+
+function describe(): HTMLElement[] {
+  const el = make('section', 'otherWays');
+  el.append(idea.el, field('Save for', ideaPlace));
+  return [make('p', 'hint', 'The agent you talk to asks what it needs to know and makes the workflow with you.'), el];
 }
 
 const USE_IT = 'To work with a workflow, choose it with the people icon in the Antiphon panel.';
@@ -543,8 +612,81 @@ function briefOf(): HTMLElement {
   return details;
 }
 
+const isBlocks = () => style === 'blocks' && !noBlocks;
+
+function closeBlocks(): void {
+  if (!blocks) return;
+  const state = blocks.editor.close();
+  if (state) blocksOf.set(blocks.of, state);
+  blocks = undefined;
+}
+
+/** The blocks themselves stay in the page: they are only drawn again by Blockly. */
+function drawBlocks(o: Open, head: HTMLElement[]): void {
+  if (blocks) {
+    blocks.head.replaceChildren(...head);
+    blocks.editor.update();
+    drawStatus();
+    return;
+  }
+  const box = make('div', '');
+  box.append(...head);
+  status = make('div', 'status');
+  const editor = new BlocksEditor(
+    {
+      workflow: () => o.workflow,
+      agents: () => agents,
+      skills: () => skills,
+      newAgent: () => newAgent(o.source),
+      change: (w) => change(w, false),
+      looseChanged: drawStatus,
+      failed(err) {
+        noBlocks = `The blocks can't be shown: ${err.message.replace(/\.$/, '')}. Here are the cards.`;
+        draw();
+      },
+    },
+    blocksOf.get(o),
+  );
+  blocks = { of: o, editor, head: box };
+  main.replaceChildren(status, box, editor.el, briefOf());
+  drawStatus();
+}
+
+async function setStyle(to: typeof style): Promise<void> {
+  if (to === style && !noBlocks) return;
+  const n = to === 'cards' ? (blocks?.editor.loose ?? 0) : 0;
+  if (n && !(await confirm('Switch to the cards?', `${n === 1 ? 'One block is' : `${n} blocks are`} not connected to the team lead, so the cards don't have ${n === 1 ? 'it' : 'them'}.`, 'Switch')))
+    return;
+  blocks?.editor.flush();
+  if (current) {
+    closeBlocks();
+    if (n) blocksOf.delete(current);
+  }
+  style = to;
+  noBlocks = '';
+  draw();
+  await attempt('Could not keep the choice', () => call('preferences.set', { workflowEditor: to }));
+}
+
+/** Which editor it is. */
+function styleSwitch(): HTMLElement {
+  const el = make('div', 'styleSwitch');
+  el.setAttribute('role', 'group');
+  el.setAttribute('aria-label', 'Editor');
+  for (const [id, label, about] of [
+    ['cards', 'Cards', 'All steps with their fields, one below the other'],
+    ['blocks', 'Blocks', 'Blocks that snap together, with their settings beside them'],
+  ] as const) {
+    const b = tool(label, 'secondary', () => void setStyle(id));
+    b.setAttribute('aria-pressed', String((id === 'blocks') === isBlocks()));
+    b.title = about;
+    el.append(b);
+  }
+  return el;
+}
+
 function drawBuilder(o: Open): void {
-  const host: BuilderHost = { workflow: () => o.workflow, agents: () => agents, change };
+  const host: BuilderHost = { workflow: () => o.workflow, agents: () => agents, skills: () => skills, change, newAgent: () => newAgent(o.source) };
   const about = make('div', 'about');
   const name = textInput('name', o.workflow.name, 'build-and-review', (v) => change({ ...o.workflow, name: v.trim() }, false));
   name.spellcheck = false;
@@ -582,9 +724,17 @@ function drawBuilder(o: Open): void {
     },
     draw: () => view === 'builder' && current === o && draw(),
   });
+  const starters = startersOf(o);
+  if (isBlocks()) {
+    // So that the blocks have the room.
+    const more = blocks?.head.querySelector('details') ?? make('details', 'moreSettings');
+    more.replaceChildren(make('summary', '', 'More settings'), track, limit, ask, starters);
+    drawBlocks(o, [about, more]);
+    return;
+  }
   status = make('div', 'status');
   flow = drawFlow(host);
-  main.replaceChildren(status, about, track, limit, ask, startersOf(o), flow, briefOf());
+  main.replaceChildren(status, about, track, limit, ask, starters, flow, briefOf());
   drawStatus();
   drawLoops(flow, o.workflow);
   flow.querySelectorAll('.card').forEach((c) => sizes?.observe(c));
@@ -711,6 +861,7 @@ function drawStatus(): void {
   );
   bar.append(tool(now ? 'Cancel' : 'Discard', 'secondary', () => void discard(o)));
   if (changed || !now) bar.append(make('span', 'dim', 'Not saved'));
+  bar.append(styleSwitch());
 
   const focused = status.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key : undefined;
   status.replaceChildren(bar, ...notesFor(o));
@@ -718,7 +869,13 @@ function drawStatus(): void {
   drawBrief();
 }
 
-const errorsOf = (o: Open): string[] => [...findErrors(o.workflow), askError(o.ask) ?? []].flat();
+const errorsOf = (o: Open): string[] => [...findErrors(o.workflow), askError(o.ask) ?? [], looseText(o) ?? []].flat();
+
+function looseText(o: Open): string | undefined {
+  const n = blocks?.of === o ? blocks.editor.loose : 0;
+  if (!n) return undefined;
+  return n === 1 ? 'One block is not connected to the team lead. Drag it into place, or delete it.' : `${n} blocks are not connected to the team lead. Drag them into place, or delete them.`;
+}
 
 /** What to know, or to fix before saving. */
 function notesFor(o: Open): HTMLElement[] {
@@ -731,6 +888,9 @@ function notesFor(o: Open): HTMLElement[] {
     list.append(...errors.map((e) => make('li', '', e)));
     notes.push(list);
   }
+  const loose = !errors.length && looseText(o);
+  if (loose) notes.push(make('p', 'note', loose));
+  if (noBlocks && view === 'builder') notes.push(make('p', 'note', noBlocks));
   if (now?.editedByHand) notes.push(make('p', 'note', 'The text of this command was changed by hand. Saving here replaces those changes.'));
   const missing = agents
     ? missingAgents(
@@ -752,6 +912,7 @@ const confirm = (message: string, detail: string, action: string) => call('hub.c
 
 /** False if it was not saved. */
 async function save(o: Open): Promise<boolean> {
+  if (blocks?.of === o) blocks.editor.flush();
   o.checked = true;
   if (errorsOf(o).length) {
     drawStatus();

@@ -20,6 +20,9 @@
 
 .page-workflows .templates { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; margin-top: 16px; }
 .page-workflows .template { display: grid; align-content: start; gap: 4px; padding: 12px; text-align: left; color: var(--vscode-foreground); border-color: var(--vscode-panel-border); }
+.page-workflows .ways { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); max-width: 760px; }
+.page-workflows .ways .way { padding: 16px; }
+.page-workflows .main > .link { margin-top: 16px; }
 .page-workflows .template .from { margin-top: 4px; font-size: 0.85em; }
 .page-workflows .template:hover { border-color: var(--vscode-focusBorder); background: var(--vscode-list-hoverBackground); }
 
@@ -61,12 +64,109 @@
 .page-workflows .repeat select { width: auto; max-width: 100%; }
 .page-workflows .repeat input { width: 54px; }
 .page-workflows .repeat:not(.on) select { border-color: transparent; background: transparent; }
+.page-workflows .makes { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.page-workflows .makes input { width: 180px; }
+.page-workflows .makes:not(.on) input:not(:hover, :focus) { border-color: transparent; background: transparent; }
 .page-workflows .loop { position: absolute; border: 2px solid var(--vscode-focusBorder); border-right: 0; border-radius: 8px 0 0 8px; opacity: 0.8; pointer-events: none; }
 .page-workflows .loop::before { content: ""; position: absolute; top: -6px; right: -1px; border: 5px solid transparent; border-left-color: var(--vscode-focusBorder); border-right: 0; }
-.page-workflows .addStep { display: flex; justify-content: center; gap: 8px; }
+.page-workflows .addStep { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+
+/* A condition or loop is a frame around its steps. */
+.page-workflows .block { position: relative; padding: 10px 12px 12px; border-left: 3px solid var(--vscode-charts-purple, var(--vscode-focusBorder)); }
+.page-workflows .block.if { border-left-color: var(--vscode-charts-yellow, var(--vscode-focusBorder)); }
+.page-workflows .block > .cardHead { margin-bottom: 4px; }
+.page-workflows .block > .hint { margin: 0; }
+.page-workflows .blockName { flex: 1; min-width: 0; }
+.page-workflows .blockFields { display: flex; flex-wrap: wrap; gap: 0 10px; }
+.page-workflows .blockFields .field { flex: 1 1 150px; min-width: 0; margin-bottom: 6px; }
+.page-workflows .blockFields .field:first-child { flex-grow: 2; }
+.page-workflows .blockFields .field:has(input[type=number]) { flex: 0 1 130px; }
+.page-workflows .blockPart + .blockPart { margin-top: 10px; border-top: 1px dashed var(--vscode-panel-border); }
+.page-workflows .blockWhen { margin: 8px 0 0; font-weight: 600; }
+.page-workflows .block .gap { height: 24px; }
+.page-workflows .block .gap.empty { height: 40px; margin: 6px 0; border: 1px dashed var(--vscode-panel-border); }
+.page-workflows .gap.empty::before, .page-workflows .gap.empty.dropHere > .dim { display: none; }
+.page-workflows .block .addStep button { padding-block: 1px; font-size: 0.9em; }
 .page-workflows .brief { max-width: 760px; margin: 24px auto 0; padding-left: 26px; }
 .page-workflows .brief summary { cursor: pointer; }
 .page-workflows .brief pre { padding: 10px; border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size); background: var(--vscode-textCodeBlock-background); }
+
+/* The blocks, with the settings of the chosen one beside them. */
+.page-workflows .styleSwitch { display: flex; margin-left: auto; }
+.page-workflows .styleSwitch button { border-radius: 0; }
+.page-workflows .styleSwitch button:first-child { border-radius: 4px 0 0 4px; }
+.page-workflows .styleSwitch button:last-child { border-radius: 0 4px 4px 0; }
+.page-workflows .styleSwitch [aria-pressed="true"] { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+/* Its buttons have no color of their own there. */
+.vscode-high-contrast .page-workflows .styleSwitch [aria-pressed="true"] { outline: 2px solid var(--vscode-contrastActiveBorder); outline-offset: -3px; }
+.page-workflows.building.withBlocks { grid-template-columns: 250px minmax(0, 1fr); }
+.page-workflows.building.withBlocks.noSide { grid-template-columns: minmax(0, 1fr); }
+.page-workflows.withBlocks .main { display: flex; flex-direction: column; container-type: inline-size; }
+.page-workflows.withBlocks .main > * { flex: none; }
+.page-workflows .moreSettings { margin-bottom: 10px; }
+.page-workflows .moreSettings > summary { cursor: pointer; }
+.page-workflows .moreSettings[open] > summary { margin-bottom: 8px; }
+.page-workflows.withBlocks .main > div > .about { display: grid; grid-template-columns: 1fr 1fr 2fr; gap: 0 12px; margin-top: 4px; }
+.page-workflows.withBlocks .main > .blocksEditor { display: grid; flex: 1 0 460px; grid-template-columns: minmax(0, 1fr) 290px; gap: 12px; }
+.page-workflows .blocksBox { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.page-workflows.withBlocks .main > .brief { margin: 16px 0 0; padding-left: 0; }
+.page-workflows .blocksBar button { width: auto; }
+.page-workflows .blocksBar { display: flex; gap: 2px; padding: 4px 6px; border-bottom: 1px solid var(--vscode-panel-border); }
+.page-workflows .blocksPlace { position: relative; flex: 1; min-height: 0; }
+.page-workflows .blocksPlace > .hint { padding: 12px; }
+.page-workflows .blocksPlace > .injectionDiv { position: absolute; inset: 0; }
+.page-workflows .blocksDetails { min-width: 0; overflow: auto; }
+.page-workflows .blocksDetails .memberSettings { margin: 0; padding: 0; border: 0; }
+.page-workflows .blocksDetails textarea { display: block; }
+.page-workflows .detailsHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin-bottom: 8px; }
+.page-workflows .detailsHead h3 { margin: 0; font-size: 1.05em; color: var(--vscode-foreground); }
+@container (max-width: 700px) {
+  .page-workflows.withBlocks .main > .blocksEditor { flex-basis: auto; grid-template: 460px auto / minmax(0, 1fr); }
+  .page-workflows.withBlocks .main > div > .about { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Blockly writes colors as attributes, which these replace, so the blocks have the colors of the theme. */
+.page-workflows .blocksPlace .blocklySvg { background: var(--vscode-editor-background); font-family: var(--vscode-font-family); }
+.page-workflows .blocksPlace .blocklyMainBackground { fill: var(--vscode-editor-background); stroke: none; }
+.page-workflows .antiphonBlock { --block: var(--vscode-charts-blue, #3794ff); }
+.page-workflows .antiphonBlock.is-lead { --block: var(--vscode-focusBorder); }
+.page-workflows .antiphonBlock.is-approval { --block: var(--vscode-charts-orange, #d18616); }
+.page-workflows .antiphonBlock.is-member { --block: var(--vscode-charts-green, #89d185); }
+.page-workflows .antiphonBlock.is-skill { --block: var(--vscode-terminal-ansiCyan, #11a8cd); }
+.page-workflows .antiphonBlock.is-hook { --block: var(--vscode-terminal-ansiBrightMagenta, #d670d6); }
+.page-workflows .antiphonBlock.is-if { --block: var(--vscode-charts-yellow, #cca700); }
+.page-workflows .antiphonBlock:is(.is-until, .is-each) { --block: var(--vscode-charts-purple, #b180d7); }
+.page-workflows .antiphonBlock.warns { --block: var(--vscode-editorWarning-foreground, #bf8803); }
+.page-workflows .antiphonBlock > .blocklyPath { fill: color-mix(in srgb, var(--block) 24%, var(--vscode-editor-background)); stroke: var(--block); stroke-width: 1px; }
+.page-workflows .antiphonBlock.chosen > .blocklyPath, .page-workflows .antiphonBlock.blocklySelected > .blocklyPath { stroke: var(--vscode-foreground); stroke-width: 2px; }
+.page-workflows .antiphonBlock.loose { opacity: 0.5; }
+.page-workflows .blocksPlace .antiphonBlock .blocklyText { fill: var(--vscode-foreground); }
+.page-workflows .antiphonBlock .blockTitle { font-weight: 600; }
+.page-workflows .blocksPlace .antiphonBlock .blocklyText.blockNote { fill: var(--vscode-descriptionForeground); font-size: 0.85em; }
+.page-workflows .blocksPlace .antiphonBlock .blocklyField > .blocklyFieldRect { fill: var(--vscode-input-background); fill-opacity: 1; stroke: var(--vscode-input-border, var(--vscode-panel-border)); }
+.page-workflows .blocksPlace .blocklyInsertionMarker > .blocklyPath { fill: var(--vscode-foreground); fill-opacity: 0.25; stroke: none; }
+.page-workflows .blocksPlace .blocklyToolbox { width: 130px; color: var(--vscode-foreground); border-right: 1px solid var(--vscode-panel-border); background: var(--vscode-editor-background); }
+.page-workflows .blocksPlace .blocklyToolboxCategory { height: auto; padding: 5px 8px; border-left-width: 0; cursor: pointer; }
+.page-workflows .blocksPlace .blocklyToolboxCategoryIcon { display: none; }
+.page-workflows .blocksPlace .blocklyToolboxCategoryLabel { font: inherit; overflow-wrap: anywhere; white-space: normal; }
+.page-workflows .blocksPlace .blocklyToolboxCategory:not(.blocklyToolboxSelected):hover { background: var(--vscode-list-hoverBackground); }
+.page-workflows .blocksPlace .blocklyToolboxSelected { color: var(--vscode-list-activeSelectionForeground); background: var(--vscode-list-activeSelectionBackground) !important; }
+.page-workflows .blocksPlace .blocklyToolboxSelected .blocklyToolboxCategoryLabel { color: inherit; }
+.page-workflows .blocksPlace .blocklyFlyoutBackground { fill: var(--vscode-editorWidget-background, var(--vscode-editor-background)); fill-opacity: 1; stroke: var(--vscode-panel-border); }
+.page-workflows .blocksPlace .blocklyFlyoutButton { cursor: pointer; }
+.page-workflows .blocksPlace .blocklyFlyoutButton > .blocklyFlyoutButtonShadow { fill: none; }
+.page-workflows .blocksPlace .blocklyFlyoutButton > .blocklyFlyoutButtonBackground { fill: var(--vscode-button-background); stroke: var(--vscode-contrastBorder, none); }
+.page-workflows .blocksPlace .blocklyFlyoutButton:hover > .blocklyFlyoutButtonBackground { fill: var(--vscode-button-hoverBackground); }
+.page-workflows .blocksPlace .blocklyFlyoutButton > .blocklyText { fill: var(--vscode-button-foreground); }
+.page-workflows .blocksPlace .blocklyFlyout .blocklyFlyoutLabel > .blocklyFlyoutLabelText { fill: var(--vscode-descriptionForeground); font-weight: 600; }
+.page-workflows .blocksPlace .blocklyScrollbarHandle { fill: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4)); }
+.page-workflows .blocksPlace .blocklyScrollbarBackground { stroke: none; fill: transparent; }
+/* What Blockly opens over the page: the field that is typed into, and the menu. */
+.blocklyWidgetDiv .blocklyHtmlInput { color: var(--vscode-input-foreground); background: var(--vscode-input-background); }
+.blocklyWidgetDiv .blocklyMenu { color: var(--vscode-menu-foreground, var(--vscode-foreground)); border: 1px solid var(--vscode-panel-border); background: var(--vscode-menu-background, var(--vscode-editorWidget-background)); }
+.blocklyWidgetDiv .blocklyMenuItem { color: inherit; }
+.blocklyWidgetDiv .blocklyMenuItemHighlight { color: var(--vscode-list-activeSelectionForeground); background: var(--vscode-list-activeSelectionBackground); }
+.blocklyTooltipDiv { color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)); border-color: var(--vscode-panel-border); background: var(--vscode-editorHoverWidget-background, var(--vscode-editorWidget-background)); opacity: 1; }
 
 /* Where something that is being dragged can go, and where it would go now. */
 .page-workflows .canDrop { outline: 1px dashed var(--vscode-focusBorder); outline-offset: -1px; }
@@ -80,6 +180,8 @@
 
 .page-workflows .palette { padding: 16px 12px; border-left: 1px solid var(--vscode-panel-border); }
 .page-workflows .palette > * { margin-bottom: 8px; }
+.page-workflows .palette h3 { margin: 14px 0 6px; font-size: 1em; color: var(--vscode-foreground); }
+.page-workflows .paletteList h4 { margin: 12px 0 6px; font-size: 0.9em; font-weight: 600; color: var(--vscode-descriptionForeground); }
 .page-workflows .paletteItem { display: flex; align-items: flex-start; gap: 4px; margin-bottom: 6px; padding: 5px 4px 5px 9px; cursor: grab; }
 .page-workflows .paletteItem:hover { border-color: var(--vscode-focusBorder); }
 .page-workflows .paletteText { flex: 1; min-width: 0; }
@@ -89,6 +191,21 @@
 .page-workflows .runDialog { width: min(520px, calc(100vw - 40px)); padding: 16px; border: 1px solid var(--vscode-panel-border); border-radius: 6px; color: var(--vscode-foreground); background: var(--vscode-editorWidget-background); }
 .page-workflows .runDialog::backdrop { background: rgba(0, 0, 0, 0.4); }
 .page-workflows .runDialog .actions { margin-top: 12px; }
+/* As high whatever is found, so that it doesn't jump while typing. */
+.page-workflows .readyDialog { width: min(720px, calc(100vw - 32px)); height: min(640px, calc(100vh - 48px)); padding: 0; overflow: hidden; border: 1px solid var(--vscode-panel-border); border-radius: 6px; color: var(--vscode-foreground); background: var(--vscode-editorWidget-background); }
+.page-workflows .readyDialog::backdrop { background: rgba(0, 0, 0, 0.4); }
+.page-workflows .readyBody { display: flex; flex-direction: column; box-sizing: border-box; height: 100%; padding: 14px 16px 0; }
+.page-workflows .readyHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.page-workflows .readyHead h2 { margin: 0; font-size: 1.15em; }
+.page-workflows .readyBody > input { flex: none; width: 100%; }
+.page-workflows .readyBody > .hint { margin: 6px 0; }
+.page-workflows .readyList { flex: 1; min-height: 0; margin: 0 -16px; padding: 0; overflow-y: auto; list-style: none; border-top: 1px solid var(--vscode-panel-border); }
+.page-workflows .readyRow { display: grid; gap: 3px; width: 100%; padding: 10px 16px; text-align: left; color: var(--vscode-foreground); background: none; border: 0; border-radius: 0; }
+.page-workflows .readyRow:hover, .page-workflows .readyRow:focus-visible { background: var(--vscode-list-hoverBackground); }
+.page-workflows .readyRow:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.page-workflows .readyRow > .dim { overflow: hidden; font-size: 0.9em; text-overflow: ellipsis; white-space: nowrap; }
+.page-workflows .readyName { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.page-workflows .readyAdded { flex: none; padding: 0 8px; border: 1px solid var(--vscode-panel-border); border-radius: 9px; font-size: 0.85em; }
 
 .page-workflows .teamHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin-top: 16px; }
 .page-workflows .scopes { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
@@ -120,6 +237,7 @@
   .page-workflows.building .main { padding: 0 12px 24px; }
   .page-workflows.building .main > .about { grid-template-columns: minmax(0, 1fr); }
   .page-workflows.building { grid-template-columns: minmax(0, 1fr) 170px; }
+  .page-workflows.building.withBlocks { grid-template-columns: minmax(0, 1fr); }
   .page-workflows .palette { padding: 12px 8px; }
 }
 @media (max-width: 620px) {
@@ -160,10 +278,21 @@
 .page-workflows .wizardMember { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 10px; }
 .page-workflows .wizardMember .field { flex: 1 1 170px; min-width: 0; margin-bottom: 8px; }
 .page-workflows .wizardMember > button { margin-bottom: 8px; }
-.page-workflows .newAgent { margin-bottom: 10px; padding: 12px; }
+.page-workflows .newAgent h2 { margin: 0; font-size: 1.15em; }
+.page-workflows .newAgent > * + * { margin-top: 10px; }
 .page-workflows .wizardSummary { display: grid; gap: 6px; margin: 0; padding-left: 20px; }
 .page-workflows .wizardSummary .dim { display: block; }
 .page-workflows .otherWays { max-width: 720px; }
 .page-workflows .otherWays > * + * { margin-top: 10px; }
 .page-workflows .byHint { margin-bottom: 8px; }
 .page-workflows .importBar { margin-top: 12px; }
+.page-workflows .importBlock { list-style: none; }
+
+/* Skills of an agent, and commands after a step. */
+.page-workflows .extras { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 8px 0; }
+.page-workflows .extrasTitle { font-weight: 600; }
+.page-workflows .extra { display: flex; align-items: center; gap: 8px; max-width: 100%; }
+.page-workflows .hooks .extra { align-items: center; width: 100%; }
+.page-workflows .hooks .extra > .blockFields { flex: 1; min-width: 0; }
+.page-workflows .extra .warn { color: var(--vscode-editorWarning-foreground, #bf8803); }
+.page-workflows input.command { font-family: var(--vscode-editor-font-family, monospace); }

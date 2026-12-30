@@ -7,8 +7,9 @@ import { folders, newDir } from '../library/places';
 import { agentText, asKept, byOf, listAgents, newAgentFile, put } from '../library/store';
 import { formatFrontmatter, getList, getText, parseFrontmatter, setList, setText } from '@antiphon/shared/library/frontmatter';
 import type { RunsWith } from '@antiphon/shared/agents/common/abilities';
-import type { PackageView, SavedWorkflow, Workflow } from '@antiphon/shared/workflows/api';
-import { cleanWorkflow, findErrors, isName, missingAgents } from '@antiphon/shared/workflows/edit';
+import type { FlowNode, PackageView, SavedWorkflow, Step, Workflow } from '@antiphon/shared/workflows/api';
+import { cleanWorkflow, commandsOf, findErrors, isName, missingAgents } from '@antiphon/shared/workflows/edit';
+import { flowOf, isBlock, MAX_DEPTH } from '@antiphon/shared/workflows/flow';
 import { checkInside, writeWhole } from './files';
 import { checkNameIsFree, saveWorkflow, type Places } from './store';
 
@@ -18,6 +19,8 @@ import { checkNameIsFree, saveWorkflow, type Places } from './store';
  */
 export const MANIFEST = 'workflow.yml';
 const VERSION = '1.0';
+/** Of one with conditions and loops, so that a version of Antiphon that doesn't know them refuses it, and doesn't do both branches. */
+const FLOW_VERSION = '2.0';
 const MAX_BYTES = 500_000;
 const MAX_AGENTS = 50;
 /** All other settings of a skill are left out: they can run commands, or allow tools without asking. */
@@ -55,7 +58,7 @@ export function packWorkflow(places: Places, w: Workflow): { files: Map<string, 
     w,
     own.map((a) => a.ref),
   );
-  const wanted = [...new Set(packed.flatMap((a) => a.skills))];
+  const wanted = [...new Set([...packed.flatMap((a) => a.skills), ...skillsIn(w)])];
   const skills = wanted.flatMap((name) => ownSkill(places, name) ?? []);
   const others = wanted.filter((name) => !skills.some((s) => s.name === name));
   const requires = { ...(needs.length && { agents: needs }), ...(others.length && { skills: others }) };
@@ -64,26 +67,43 @@ export function packWorkflow(places: Places, w: Workflow): { files: Map<string, 
     ...(skills.length && { skills: skills.map((s) => ({ name: s.name, file: `skills/${s.name}/SKILL.md`, description: s.description })) }),
   };
   const manifest = {
-    schema_version: VERSION,
+    schema_version: w.flow ? FLOW_VERSION : VERSION,
     workflow: { id: w.name, description: w.description, track_on_board: w.track, ...(w.compactAt !== undefined && { compact_at: w.compactAt || 'auto' }) },
     ...(Object.keys(requires).length && { requires }),
     ...(Object.keys(provides).length && { provides }),
     ...((w.lead.agent || w.lead.instructions) && { lead: filled({ agent: w.lead.agent, instructions: w.lead.instructions }) }),
-    steps: w.steps.map((s) => ({
-      id: s.id,
-      ...(s.kind === 'approval' && { type: 'gate' }),
-      ...filled({ title: s.title, [s.kind === 'approval' ? 'message' : 'instructions']: s.instructions }),
-      ...(s.kind === 'agents' && { agents: s.members.map((m) => filled({ agent: m.agent, model: m.model, effort: m.effort, runs_with: m.by ?? '', task: m.task })) }),
-      ...(s.repeat && { repeat: { from: s.repeat.step, max_rounds: s.repeat.maxRounds } }),
-    })),
+    steps: writtenSteps(w, flowOf(w)),
   };
   const files = new Map([
     [MANIFEST, stringify(manifest, { lineWidth: 0 })],
     ...packed.map((a): [string, string] => [`agents/${a.name}.md`, a.text]),
     ...skills.map((s): [string, string] => [`skills/${s.name}/SKILL.md`, s.text]),
   ]);
-  return { files, dropped: [...packed, ...skills].flatMap((a) => a.dropped.map((d) => `${d} of ${a.name}`)), needs: [...needs, ...others.map((s) => `the skill ${s}`)] };
+  const commands = commandsOf(w.steps).map((c) => `the command "${c}"`);
+  return { files, dropped: [...[...packed, ...skills].flatMap((a) => a.dropped.map((d) => `${d} of ${a.name}`)), ...commands], needs: [...needs, ...others.map((s) => `the skill ${s}`)] };
 }
+
+/** Conditions and loops have their steps inside of them, as in spec-kit. */
+const writtenSteps = (w: Workflow, nodes: FlowNode[]): object[] =>
+  nodes.map((n) => {
+    if (!isBlock(n)) return writtenStep(w.steps.find((s) => s.id === n.step)!);
+    const steps = writtenSteps(w, n.do);
+    // oxlint-disable-next-line unicorn/no-thenable -- the name in the file, as in spec-kit, and never a function
+    if (n.kind === 'if') return { id: n.id, type: 'if', condition: n.condition, then: steps, ...(n.else.length && { else: writtenSteps(w, n.else) }) };
+    if (n.kind === 'until') return { id: n.id, type: 'until', condition: n.condition, max_rounds: n.max, steps };
+    return { id: n.id, type: 'for-each', item: n.item, ...(n.list && { list: n.list }), max_items: n.max, steps };
+  });
+
+const writtenStep = (s: Step) => ({
+  id: s.id,
+  ...(s.kind === 'approval' && { type: 'gate' }),
+  ...filled({ title: s.title, [s.kind === 'approval' ? 'message' : 'instructions']: s.instructions }),
+  ...(s.kind === 'agents' && {
+    agents: s.members.map((m) => ({ ...filled({ agent: m.agent, model: m.model, effort: m.effort, runs_with: m.by ?? '', task: m.task }), ...(m.skills?.length && { skills: m.skills }) })),
+  }),
+  ...(s.makes && { makes: s.makes }),
+  ...(s.repeat && { repeat: { from: s.repeat.step, max_rounds: s.repeat.maxRounds } }),
+});
 
 /** Other files in the folder stay. */
 export function writePackage(dir: string, files: Map<string, string>): void {
@@ -94,6 +114,8 @@ export function writePackage(dir: string, files: Map<string, string>): void {
 
 const filled = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v.trim()));
 const usedAgents = (w: Workflow) => [w.lead.agent, ...w.steps.flatMap((s) => s.members.map((m) => m.agent))];
+
+const skillsIn = (w: Workflow) => w.steps.flatMap((s) => s.members.flatMap((m) => m.skills ?? []));
 
 /** Without what runs by itself, gives more rights or may hold a key. */
 function agentOf(text: string): Omit<PackedAgent, 'name'> & { name: string } {
@@ -138,12 +160,10 @@ export function readPackage(chosen: string): Package {
     throw new Error(`${MANIFEST} can't be read: ${(err as Error).message.split('\n')[0]}`);
   }
   if (!isObject(data) || !isObject(data.workflow) || !Array.isArray(data.steps)) throw new Error(`${MANIFEST} needs "workflow" and "steps"`);
-  const steps = data.steps.filter(isObject);
-  if (steps.some((s) => s.command || s.run || (s.type && s.type !== 'gate'))) {
-    throw new Error('this workflow is for spec-kit: its steps run commands. Here each step names the agents that do it');
-  }
   const version = String(data.schema_version ?? '');
-  if (version.split('.')[0] !== '1') throw new Error(`it has the format version ${version || '(none)'}, and this version of Antiphon reads ${VERSION}`);
+  const major = version.split('.')[0];
+  const { steps, flow } = readSteps(data.steps as unknown[], major === FLOW_VERSION.split('.')[0]);
+  if (major !== '1' && major !== '2') throw new Error(`it has the format version ${version || '(none)'}, and this version of Antiphon reads ${VERSION} and ${FLOW_VERSION}`);
 
   const workflow = cleanWorkflow({
     name: data.workflow.id,
@@ -151,14 +171,8 @@ export function readPackage(chosen: string): Package {
     track: data.workflow.track_on_board,
     compactAt: data.workflow.compact_at,
     lead: data.lead,
-    steps: steps.map((s) => ({
-      id: s.id,
-      kind: s.type === 'gate' ? 'approval' : 'agents',
-      title: s.title,
-      instructions: s.type === 'gate' ? s.message : s.instructions,
-      members: Array.isArray(s.agents) ? s.agents.map((m: any) => (isObject(m) ? { ...m, by: m.runs_with } : { agent: m })) : [],
-      repeat: isObject(s.repeat) ? { step: s.repeat.from, maxRounds: s.repeat.max_rounds } : undefined,
-    })),
+    steps,
+    ...(flow && { flow }),
   })!;
   const listed = (kind: 'agents' | 'skills') => {
     const all = isObject(data.provides) && Array.isArray(data.provides[kind]) ? data.provides[kind].filter(isObject) : [];
@@ -185,6 +199,52 @@ export function readPackage(chosen: string): Package {
   if (errors.length) throw new Error(errors[0]);
   return { workflow, agents, skills };
 }
+
+/** The steps, one after the other, and how conditions and loops hold them if there are any. */
+function readSteps(listed: unknown[], withBlocks: boolean): { steps: object[]; flow?: object[] } {
+  const steps: object[] = [];
+  const ids = new Set<string>();
+  let hasBlocks = false;
+  const idOf = (id: unknown) => {
+    let own = typeof id === 'string' && id ? id : `s${ids.size + 1}`;
+    while (ids.has(own)) own += 'x';
+    ids.add(own);
+    return own;
+  };
+  const inside = (list: unknown, depth: number) => {
+    // A file can also be inside of itself, with an alias.
+    if (depth > MAX_DEPTH) throw new Error(`at most ${MAX_DEPTH} conditions and loops can be inside each other`);
+    return read(Array.isArray(list) ? list : [], depth);
+  };
+  const read = (list: unknown[], depth: number): object[] =>
+    list.filter(isObject).map((s) => {
+      const block = withBlocks && !s.command && !s.run && ['if', 'until', 'for-each'].includes(s.type);
+      if (!block && (s.command || s.run || (s.type && s.type !== 'gate'))) {
+        throw new Error('this workflow is for spec-kit: its steps run commands. Here each step names the agents that do it');
+      }
+      const id = idOf(s.id);
+      if (block) {
+        hasBlocks = true;
+        if (s.type === 'if') return { id, kind: 'if', condition: s.condition, do: inside(s.then, depth + 1), else: inside(s.else, depth + 1) };
+        if (s.type === 'until') return { id, kind: 'until', condition: s.condition, max: s.max_rounds, do: inside(s.steps, depth + 1) };
+        return { id, kind: 'each', item: s.item, list: s.list, max: s.max_items, do: inside(s.steps, depth + 1) };
+      }
+      steps.push(readStep(s, id));
+      return { step: id };
+    });
+  const flow = read(listed, 0);
+  return { steps, flow: hasBlocks ? flow : undefined };
+}
+
+const readStep = (s: Record<string, any>, id: string) => ({
+  id,
+  kind: s.type === 'gate' ? 'approval' : 'agents',
+  title: s.title,
+  instructions: s.type === 'gate' ? s.message : s.instructions,
+  members: Array.isArray(s.agents) ? s.agents.map((m: any) => (isObject(m) ? { ...m, by: m.runs_with } : { agent: m })) : [],
+  makes: s.makes,
+  repeat: isObject(s.repeat) ? { step: s.repeat.from, maxRounds: s.repeat.max_rounds } : undefined,
+});
 
 /** Only files of the package itself, also through links. */
 export function readFile(dir: string, file: string): string {
@@ -216,12 +276,7 @@ export function viewPackage(places: Places, p: Package): PackageView {
     skills: p.skills.map(({ name, description, dropped }) => ({ name, description, dropped, as: as('skills', name) })),
     needs: [
       ...missingAgents(p.workflow, known).map((a) => `the agent ${a}`),
-      ...new Set(
-        p.agents
-          .flatMap((a) => a.skills)
-          .filter((s) => !skills.has(s))
-          .map((s) => `the skill ${s}`),
-      ),
+      ...new Set([...p.agents.flatMap((a) => a.skills), ...skillsIn(p.workflow)].filter((s) => !skills.has(s)).map((s) => `the skill ${s}`)),
     ],
   };
 }
@@ -304,7 +359,7 @@ export function importPackage(places: Places, p: Package, o: { name: string; sou
   const workflow: Workflow = {
     ...named,
     lead: { ...named.lead, agent: to(named.lead.agent) },
-    steps: named.steps.map((s) => ({ ...s, members: s.members.map((m) => ({ ...m, agent: to(m.agent) })) })),
+    steps: named.steps.map((s) => ({ ...s, members: s.members.map((m) => ({ ...m, agent: to(m.agent), ...(m.skills && { skills: m.skills.map((x) => plan.skills.get(x)?.name ?? x) }) })) })),
   };
   const written: string[] = [];
   try {

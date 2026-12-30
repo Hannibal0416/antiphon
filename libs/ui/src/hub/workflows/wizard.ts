@@ -1,10 +1,10 @@
-import type { AgentInfo, AgentSettings } from '@antiphon/shared/library/api';
+import type { AgentInfo } from '@antiphon/shared/library/api';
 import type { Draft, Member, Workflow } from '@antiphon/shared/workflows/api';
-import { asInFile, fileOf, findErrors, isName, MAX_ROUNDS, MODELS, newMember } from '@antiphon/shared/workflows/edit';
+import { asInFile, fileOf, findErrors, MAX_ROUNDS, MODELS, newMember } from '@antiphon/shared/workflows/edit';
 import { chosenSteps, firstAnswers, KINDS, startOf, suggestName, wizardWorkflow, type Answers, type KindId, type WizardStep } from '@antiphon/shared/workflows/wizard';
 import { button, make } from '../../elements';
 import { nameOf } from '../otherAgents';
-import { agentSelect, byField, byModelFields, byNote, capital, field, select, textArea, textInput, toggle, trackToggle } from './parts';
+import { agentSelect, byField, byModelFields, byNote, capital, field, NEW_AGENT, select, textArea, textInput, toggle, trackToggle } from './parts';
 
 export interface WizardHost {
   /** Undefined while they are not known. */
@@ -16,35 +16,19 @@ export interface WizardHost {
   save(workflow: Workflow, source: Draft['source']): Promise<boolean>;
   /** Opens it in the editor, without saving. */
   edit(workflow: Workflow, source: Draft['source']): void;
-  /** Its name, or undefined if it was not saved. */
-  makeAgent(settings: AgentSettings, source: Draft['source']): Promise<string | undefined>;
+  /** Asks for a new sub-agent, and gives back what it is called. */
+  newAgent(source: Draft['source']): Promise<string | undefined>;
 }
 
 const PAGES = ['What it is for', 'Steps', 'Agents', 'Name and save'];
-const NEW = ' new';
-
-/** An agent that is being written for one place in the workflow. */
-interface NewAgent {
-  step: string;
-  index: number;
-  name: string;
-  description: string;
-  prompt: string;
-}
-
 /** Builds a workflow by asking one thing after the other. What was answered stays until it is saved. */
 export class Wizard {
   private a: Answers = firstAnswers();
   private page = 0;
-  private making: NewAgent | undefined;
   private problem = '';
   private busy = false;
 
   constructor(private readonly host: WizardHost) {}
-
-  get first(): boolean {
-    return this.page === 0;
-  }
 
   view(): HTMLElement {
     const el = make('section', 'wizard box');
@@ -105,7 +89,6 @@ export class Wizard {
       radio.checked = this.a.kind === id;
       radio.addEventListener('change', () => {
         this.a = { ...this.a, ...startOf(id) };
-        this.making = undefined;
         this.host.draw();
       });
       const text = make('span', '');
@@ -153,18 +136,17 @@ export class Wizard {
       const key = `wizard.${s.id}.${i}`;
       const change = (c: Partial<Member>) => Object.assign(m, c);
       const row = make('div', 'wizardMember');
-      const who = agentSelect(`${key}.agent`, this.host.agents(), 'Choose an agent', m.agent, (agent) => {
-        if (agent === NEW) this.making = { step: s.id, index: i, name: '', description: '', prompt: '' };
-        else {
+      const who = agentSelect(
+        `${key}.agent`,
+        this.host.agents(),
+        'Choose an agent',
+        m.agent,
+        (agent) => {
           change({ agent });
-          if (this.isMaking(s.id, i)) this.making = undefined;
-        }
-        this.host.draw();
-      });
-      const add = make('option', '', 'New agent…');
-      add.value = NEW;
-      who.append(add);
-      if (this.isMaking(s.id, i)) who.value = NEW;
+          this.host.draw();
+        },
+        () => this.host.newAgent(this.a.source),
+      );
       const file = fileOf(m.agent, this.host.agents())?.by;
       const model = select(`${key}.model`, [['', 'Its usual model'], ...MODELS.map((x): [string, string] => [x, capital(x)])], m.model, (v) => {
         change({ model: v });
@@ -181,7 +163,6 @@ export class Wizard {
         const remove = this.key(
           button('Remove', 'secondary', () => {
             members.splice(i, 1);
-            this.making = undefined;
             this.host.draw();
           }),
           `${key}.remove`,
@@ -191,7 +172,6 @@ export class Wizard {
       }
       el.append(row);
       el.append(...byNote(m, file));
-      if (this.isMaking(s.id, i)) el.append(this.newAgent());
       el.append(
         field(
           'Task',
@@ -207,42 +187,21 @@ export class Wizard {
         }),
         `wizard.${s.id}.add`,
       ),
-    );
-    return el;
-  }
-
-  private newAgent(): HTMLElement {
-    const n = this.making!;
-    const el = make('section', 'newAgent box');
-    const name = textInput('wizard.new.name', n.name, 'fact-checker', (v) => (n.name = v.trim()));
-    name.spellcheck = false;
-    el.append(
-      field('Name', name, 'Lower case letters, digits and dashes.'),
-      field(
-        'What it is good at',
-        textInput('wizard.new.about', n.description, 'Checks claims against their sources', (v) => (n.description = v)),
-      ),
-      field(
-        'Instructions',
-        textArea('wizard.new.prompt', n.prompt, 'You check facts. For every claim, find the source and say whether it supports the claim…', 4, (v) => (n.prompt = v)),
-      ),
-    );
-    const actions = make('div', 'actions');
-    actions.append(
+      ' ',
       this.key(
-        button('Create agent', '', () => void this.create()),
-        'wizard.new.create',
-      ),
-      this.key(
-        button('Cancel', 'secondary', () => {
-          this.making = undefined;
-          this.say('');
-        }),
-        'wizard.new.cancel',
+        button(
+          NEW_AGENT,
+          'secondary',
+          () =>
+            void this.host.newAgent(this.a.source).then((agent) => {
+              if (!agent) return;
+              members.push(newMember(agent));
+              this.host.draw();
+            }),
+        ),
+        `wizard.${s.id}.new`,
       ),
     );
-    actions.querySelectorAll('button').forEach((b) => (b.disabled = this.busy));
-    el.append(actions);
     return el;
   }
 
@@ -284,7 +243,6 @@ export class Wizard {
 
   private next(): void {
     if (this.page === 0 && !this.a.goal.trim()) return this.say('Say in a few words what the team should do.', 'wizard.goal');
-    if (this.making) return this.say('Create the new agent first, or cancel it.', 'wizard.new.name');
     const empty = this.page === 2 && chosenSteps(this.a).find((s) => this.a.members[s.id].some((m) => !m.agent));
     if (empty) return this.say(`Choose an agent for every place in “${empty.title}”.`);
     this.turn(this.page + 1);
@@ -292,7 +250,6 @@ export class Wizard {
 
   private turn(to: number): void {
     this.page = to;
-    this.making = undefined;
     this.say('');
     document.querySelector<HTMLElement>('.wizardBody :is(textarea, input:not([type=radio], :disabled), select)')?.focus();
   }
@@ -301,19 +258,6 @@ export class Wizard {
     this.problem = problem;
     this.host.draw();
     if (focus) document.querySelector<HTMLElement>(`[data-key="${focus}"]`)?.focus();
-  }
-
-  private async create(): Promise<void> {
-    const n = this.making!;
-    if (!isName(n.name)) return this.say('Give the new agent a name of lower case letters, digits and dashes, such as "fact-checker".', 'wizard.new.name');
-    if (!n.description.trim() || !n.prompt.trim()) return this.say('Say what the new agent is good at, and how it should work.', n.description.trim() ? 'wizard.new.prompt' : 'wizard.new.about');
-    const settings: AgentSettings = { name: n.name, description: n.description.trim(), model: '', effort: '', tools: undefined, skills: [], color: '', prompt: n.prompt.trim(), extra: '' };
-    await this.working(async () => {
-      const ref = await this.host.makeAgent(settings, this.a.source);
-      if (!ref) return;
-      this.a.members[n.step][n.index].agent = ref;
-      if (this.making === n) this.making = undefined;
-    });
   }
 
   private async save(): Promise<void> {
@@ -352,10 +296,6 @@ export class Wizard {
     this.a = firstAnswers();
     this.page = 0;
     this.problem = '';
-  }
-
-  private isMaking(step: string, index: number): boolean {
-    return this.making?.step === step && this.making.index === index;
   }
 
   private key<T extends HTMLElement>(el: T, key: string): T {

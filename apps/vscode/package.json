@@ -648,6 +648,19 @@
           "type": "string",
           "default": "map",
           "description": "How Home shows what goes on, and workflows their steps: map, simple, 3d or choirs. The Preferences page shows a picture of each."
+        },
+        "antiphon.workflowEditor": {
+          "type": "string",
+          "enum": [
+            "cards",
+            "blocks"
+          ],
+          "enumDescriptions": [
+            "Cards: the steps one below the other, with all their fields.",
+            "Blocks: they snap together, with the settings of the chosen one beside them."
+          ],
+          "default": "blocks",
+          "description": "How workflows are changed on the Workflows page. You can also switch there."
         }
       }
     }

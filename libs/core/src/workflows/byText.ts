@@ -3,6 +3,7 @@ import type { Maker } from '../library/chat';
 import { listAgents, saveAgent, type Places } from '../library/store';
 import { HELPER_AGENTS, type AgentId } from '@antiphon/shared/agents/common/abilities';
 import { EFFORTS, findErrors, missingAgents } from '@antiphon/shared/workflows/edit';
+import { ABOUT_BLOCKS, AroundSteps } from './arrange';
 import { workflowOf, type WorkflowHelper } from './helper';
 
 const BLOCK = /```antiphon-workflow\s*\n([\s\S]*?)\n\s*```/;
@@ -35,9 +36,11 @@ const Idea = z.object({
           .optional(),
         back_to: z.number().int().optional(),
         max_rounds: z.number().int().optional(),
+        makes: z.string().optional(),
       }),
     )
     .min(1),
+  blocks: z.array(AroundSteps).optional(),
 });
 
 const EXAMPLE = {
@@ -51,6 +54,12 @@ const EXAMPLE = {
     { title: 'Check', agents: [{ agent: 'fact-checker', task: 'What it does in this step' }], back_to: 1, max_rounds: 3 },
   ],
 };
+
+const BLOCK_EXAMPLES: AroundSteps[] = [
+  { kind: 'if', condition: 'the bug can be reproduced', first: 2, last: 4, else_from: 4 },
+  { kind: 'repeat_until', condition: 'all tests pass', first: 2, last: 3, max: 5 },
+  { kind: 'for_each', item: 'task', list: 'tasks', first: 3, last: 4, max: 20 },
+];
 
 /** Making a workflow in the chat with an agent that can't be given tools: it writes the workflow as a block of text, which is saved here. */
 export class WorkflowByText {
@@ -67,6 +76,7 @@ export class WorkflowByText {
       [
         'A workflow is for a kind of work, not for one request, so leave the details of this request out of it.',
         "Keep it small: usually two to five steps. Agents that do not need each other's results go in one step and work at the same time. Let another agent check the result, and go back to the step that can fix the problems (`back_to`, counted from 1). Add an approval where a wrong turn would be costly; such a step has no agents.",
+        `${ABOUT_BLOCKS} Such a block is one of ${BLOCK_EXAMPLES.map((b) => `\`${JSON.stringify(b)}\``).join(', ')}, in a list \`blocks\` next to \`steps\`.`,
         'Use agents from the list where they fit; `general-purpose` with a clear task is often enough. Describe a new one under `new_agents` only for a role that needs instructions of its own.',
         ...this.choice(),
         `Ask what you need to know with ${maker.ask}, a few short questions at a time, and skip what is already clear.`,

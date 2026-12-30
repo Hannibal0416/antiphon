@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { HELPER_AGENTS, OTHERS_THAN_CLAUDE, type AgentId } from '@antiphon/shared/agents/common/abilities';
 import type { AgentTool } from '../agents/common/tools';
+import { AroundSteps, MAKES } from './arrange';
 import type { WorkflowTools } from './helper';
 
 /** Lets an agent suggest a workflow, make one with the user, and switch to it. `lead` is that agent. */
@@ -19,6 +20,12 @@ export function workflowTools(t: WorkflowTools, lead: AgentId): AgentTool[] {
       .enum(others)
       .optional()
       .describe(claude ? 'Works with this program instead of Claude; only if the user wants that' : 'Works with this program, whoever leads; only if the user wants that'),
+    skills: z.array(z.string()).optional().describe('Skills that it uses in this workflow, besides its own, exactly as in the list'),
+  });
+  const command = z.object({
+    command: z.string().describe('In the shell of the user, such as "npm test"'),
+    if_it_fails: z.enum(['fix', 'ask', 'note']).optional().describe('fix: the agents of the step get its output, and it runs again. ask: the user decides. note: it goes on. fix if left out'),
+    max_rounds: z.number().int().optional().describe('For fix: how often, 1 to 10'),
   });
   const step = z.object({
     title: z.string().describe('Two or three words'),
@@ -27,6 +34,8 @@ export function workflowTools(t: WorkflowTools, lead: AgentId): AgentTool[] {
     agents: z.array(agent).optional().describe('They work at the same time'),
     back_to: z.number().int().optional().describe('Number of the earlier step to go back to while there are problems; the first step is 1'),
     max_rounds: z.number().int().optional().describe('How often, 1 to 10'),
+    makes: z.string().optional().describe(MAKES),
+    run_after: z.array(command).optional().describe('Commands that Antiphon runs by itself each time the agents of this step are done, such as the tests. The user has to allow each one'),
   });
   const personal = z.boolean().optional().describe('For all projects of the user, instead of only this one');
   const howTo = z.object({ what: z.enum(['agent', 'skill', 'hook']), personal });
@@ -35,6 +44,7 @@ export function workflowTools(t: WorkflowTools, lead: AgentId): AgentTool[] {
     description: z.string().describe('What kind of work it is for, in one sentence'),
     lead: z.string().optional().describe('What the team lead should pay attention to'),
     steps: z.array(step).min(1),
+    blocks: z.array(AroundSteps).optional().describe('Conditions and loops around some of the steps. Without them, the steps are done one after the other'),
     personal,
   });
   const wanted = z.object({ name: z.string(), request: z.string().optional().describe('What the user asked for, in a sentence or two') });

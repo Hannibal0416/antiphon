@@ -5,7 +5,7 @@ import { formatFrontmatter, setText, type Frontmatter } from '@antiphon/shared/l
 import { COPY_MARK, filesOf, folders, newDir, type Places } from '../library/places';
 import type { SavedWorkflow, Workflow } from '@antiphon/shared/workflows/api';
 import { leadBrief } from '@antiphon/shared/workflows/brief';
-import { cleanWorkflow, findErrors } from '@antiphon/shared/workflows/edit';
+import { cleanWorkflow, findErrors, kept } from '@antiphon/shared/workflows/edit';
 import { checkInside, isLink, writeWhole } from './files';
 
 export { leadBrief, type Places };
@@ -73,7 +73,7 @@ export function commandText(w: Workflow): string {
 function comment(w: Workflow, sum: string): string {
   // Inside the JSON these can only be in text, where \u003e means the same. So "-->" can't end the
   // comment, and nothing in it means something to Claude Code.
-  const json = JSON.stringify(w, null, 1).replace(/[<>$@!`]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  const json = JSON.stringify(kept(w), null, 1).replace(/[<>$@!`]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
   return `<!-- antiphon-workflow ${sum || '0'}\n${json}\n-->`;
 }
 

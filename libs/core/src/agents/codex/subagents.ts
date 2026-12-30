@@ -13,6 +13,8 @@ export const codexSubagents: SubagentRules = {
     const name = title?.trim() || 'Subagent';
     const role = name
       .replace(/^step \d+\s*/i, '')
+      // The items of the loops it is in, such as "task 4 of 10".
+      .replace(/^(?:[a-z][a-z0-9 ]*? \d+ of \d+\s*)+/i, '')
       .replace(/\s+\d+$/, '')
       .trim()
       .toLowerCase()
