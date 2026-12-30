@@ -51,7 +51,8 @@ import { AskOutside, isAboutRun, isRunAnswer } from '../runs/askOutside';
 import { RunNotices } from '../runs/runNotices';
 import { newsOf } from '@antiphon/shared/runs/lost';
 import { matchModel } from '../runs/models';
-import { modelsOf } from '../accounts/models';
+import { limitsOf, modelsOf } from '../accounts/models';
+import { whenReset } from '../agents/common/limits';
 import { runsHandlers } from '../runs/handlers';
 import { carryOut } from '../runs/manage';
 import { Background } from '../runs/background';
@@ -663,6 +664,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
         const choice = await host().tell('info', text, 'Continue', 'Not now');
         return choice === undefined ? undefined : choice === 'Continue';
       },
+      resetOf: async (id) => whenReset(await limitsOf(agents[id], readConfig(id))),
       goesOnAlone: () => host().settings('antiphon').get('resumeAfterLimit', true),
       // The same handler as Resume on the Runs page. A failed resume rejects, so that the notices can report it.
       resume: async (id, model, agent) => {

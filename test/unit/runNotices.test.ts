@@ -70,6 +70,9 @@ function setup(t: TestContext) {
     /** Runs go on by themselves after a limit. Off, so that the other tests are about the question. */
     alone: false,
     alerts: [] as string[],
+    /** When the limit of an agent resets, as its plan says, and who was asked for it. */
+    reset: undefined as number | Error | undefined,
+    resetAsked: [] as string[],
     askers: [] as { text: string; resolve: (yes: boolean | undefined) => void }[],
     resumed: [] as string[],
     /** The model of each resume, if another one was asked for. */
@@ -133,6 +136,11 @@ function setup(t: TestContext) {
       }),
       ask: (text) => (world.askError ? Promise.reject(world.askError) : new Promise((resolve) => world.askers.push({ text, resolve }))),
       goesOnAlone: () => world.alone,
+      resetOf: async (agent) => {
+        world.resetAsked.push(agent);
+        if (world.reset instanceof Error) throw world.reset;
+        return world.reset;
+      },
       alert: (text) => world.alerts.push(text),
       resume: async (id, model, agent) => {
         if (world.resumeError) throw world.resumeError;
@@ -2235,4 +2243,147 @@ test('a run that hits a limit right after it went on, three times in a row, is a
   await again(MINUTE);
   assert.deepEqual([world.resumed.length, world.askers.length], [6, 1]);
   assert.match(world.posts.at(-2)!.text, /I will ask you then whether to continue\./);
+});
+
+/** A run of Copilot that failed at a limit without saying when it resets. */
+function untimed(t: TestContext, reset: number | Error | undefined, over: Partial<Run> = {}) {
+  const s = setup(t);
+  s.world.alone = true;
+  s.world.reset = reset;
+  s.world.chats.add('r1');
+  s.store.save(run({ agent: 'copilot', failure: { kind: 'limit' }, ...over }));
+  s.world.now = at(60);
+  return s;
+}
+
+test('a reset time that the failure does not say is looked up once, and the run goes on then, also in a new window', async (t) => {
+  for (const place of [PLACE, undefined]) {
+    const { world, open } = untimed(t, RESET);
+    world.place = place;
+    const window = open();
+    await window.tick();
+    if (place) assert.match(world.posts[0].text, /It resets on Sat 26 Dec at 14:00\. It goes on by itself then\./);
+    await window.tick();
+    window.dispose();
+    world.now = ASK - 1;
+    const next = open();
+    await next.tick();
+    assert.deepEqual(world.resumed, []);
+    world.now = ASK;
+    await next.tick();
+    assert.deepEqual([world.resumed, world.resetAsked, world.askers.length], [['r1'], ['copilot'], 0]);
+  }
+});
+
+test('without a reset time in the plan either, or if it cannot be read, the run stays stopped', async (t) => {
+  for (const reset of [undefined, new Error('offline')]) {
+    const { world, open } = untimed(t, reset);
+    const window = open();
+    await window.tick();
+    assert.match(world.posts[0].text, /Open Runs in VS Code to read more and to resume it\./);
+    world.now = ASK;
+    await window.tick();
+    assert.deepEqual([world.resumed, world.askers.length, world.problems], [[], 0, []]);
+  }
+});
+
+test('nothing is looked up for another failure, or if the failure says the time itself', async (t) => {
+  for (const failure of [{ kind: 'billing' }, LIMIT] as Failure[]) {
+    const { world, open } = untimed(t, at(3600), { failure });
+    await open().tick();
+    assert.deepEqual([world.posts.length, world.resetAsked], [1, []]);
+  }
+});
+
+test('a time that was looked up counts only for that failure', async (t) => {
+  const { store, world, open } = untimed(t, at(3600));
+  const window = open();
+  await window.tick();
+  world.now = at(3660);
+  await window.tick();
+  assert.equal(world.resumed.length, 1);
+  world.reset = undefined;
+  store.save(run({ agent: 'copilot', failure: { kind: 'limit' }, ended: at(9000) }));
+  world.now = at(9060);
+  await window.tick();
+  world.now = ASK;
+  await window.tick();
+  assert.deepEqual([world.resumed.length, world.resetAsked.length], [1, 2]);
+});
+
+test('a run resumed while its reset time is looked up is not posted', async (t) => {
+  const { store, world, open } = untimed(t, RESET);
+  const window = open();
+  (window as any).host.resetOf = async () => {
+    store.save(run({ agent: 'copilot', state: 'working', failure: undefined, ended: undefined }));
+    return RESET;
+  };
+  await window.tick();
+  assert.deepEqual(world.posts, []);
+});
+
+test('after a limit of a month the user is asked', async (t) => {
+  const reset = START + 20 * DAY;
+  const { world, open } = untimed(t, reset);
+  const window = open();
+  await window.tick();
+  assert.match(world.posts[0].text, /I will ask you then whether to continue\./);
+  world.now = reset + MINUTE;
+  await window.tick();
+  assert.deepEqual([world.resumed, world.askers.length], [[], 1]);
+});
+
+/** An agent of the first step that a limit stopped. */
+const stopped = (id: string, by?: string, more: object = {}) => ({
+  id,
+  name: 'dev',
+  title: id,
+  step: 0,
+  status: 'failed' as const,
+  started: START - 1000,
+  ended: START,
+  failure: { kind: 'limit' as const },
+  ...(by && { by }),
+  ...more,
+});
+
+test('the limits of all programs that the stopped sub-agents ran with are looked up', async (t) => {
+  const look = async (agents: ReturnType<typeof stopped>[], failure: Partial<Failure> = {}) => {
+    const { world, open } = untimed(t, RESET, { agent: 'claude', at: 0, failure: { kind: 'limit', agents: agents.length, ...failure }, agents });
+    await open().tick();
+    return world.resetAsked;
+  };
+  assert.deepEqual(await look([stopped('a', 'Antigravity'), stopped('b', 'Antigravity')]), ['antigravity']);
+  assert.deepEqual(await look([stopped('a')]), ['claude']);
+  assert.deepEqual(await look([stopped('a', 'Antigravity'), stopped('b', 'Codex'), stopped('c')]), ['claude', 'codex', 'antigravity']);
+  const timed = { failure: LIMIT };
+  assert.deepEqual(await look([stopped('a', undefined, timed), stopped('b', 'Codex')], { resetsAt: RESET }), ['codex'], 'Claude said it itself');
+  assert.deepEqual(await look([stopped('a', undefined, timed)], { resetsAt: RESET }), []);
+  const old = stopped('b', 'Codex', { started: START - 9000, ended: START - 8000 });
+  assert.deepEqual(await look([stopped('a', 'Antigravity'), old], { agents: 1 }), ['antigravity'], 'the run did not fail over the old one');
+});
+
+test('with several programs a run goes on after the last reset, and not if one is unknown', async (t) => {
+  const HOUR = 60 * MINUTE;
+  // Claude said its time itself. Codex resets later, earlier, or doesn't say.
+  for (const [codex, goesOn] of [
+    [RESET + HOUR, RESET + HOUR + MINUTE],
+    [RESET - HOUR, ASK],
+    [undefined, undefined],
+  ]) {
+    const { world, open } = untimed(t, codex, {
+      agent: 'claude',
+      at: 0,
+      failure: { kind: 'limit', resetsAt: RESET, agents: 2 },
+      agents: [stopped('a', undefined, { failure: LIMIT }), stopped('b', 'Codex')],
+    });
+    const window = open();
+    await window.tick();
+    world.now = (goesOn ?? RESET + 3 * HOUR) - 1;
+    await window.tick();
+    assert.deepEqual([world.resumed, world.askers.length], [[], 0]);
+    world.now++;
+    await window.tick();
+    assert.deepEqual(world.resumed, goesOn ? ['r1'] : []);
+  }
 });

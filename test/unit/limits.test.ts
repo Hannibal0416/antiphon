@@ -6,7 +6,7 @@ import { test, type TestContext } from 'node:test';
 import { accountsHandlers } from '@antiphon/core/accounts/handlers';
 import { agents } from '@antiphon/core/agents/index';
 import type { CodingAgent } from '@antiphon/core/agents/common/agent';
-import { percent } from '@antiphon/core/agents/common/limits';
+import { percent, whenReset } from '@antiphon/core/agents/common/limits';
 import { readConfig } from '@antiphon/core/config';
 import type { HubContext } from '@antiphon/core/hub/context';
 import type { Account, AgentId } from '@antiphon/shared/agents/common/abilities';
@@ -175,4 +175,19 @@ test('says how long until a reset, and never 100% or 0% too early', () => {
   assert.match(at(60), /^Resets in 1h · /);
   assert.equal(at(-1), 'Should have reset by now');
   assert.deepEqual([0, 0.2, 58, 99.7, 100, 130, -5].map(percent), [0, 1, 58, 99, 100, 100, 0]);
+});
+
+test('an agent can go on once all limits that are used up have reset', () => {
+  const now = Date.parse('2027-01-01T00:00:00Z');
+  const l = (percentUsed: number, day?: number) => ({ label: 'x', percentUsed, ...(day && { resetsAt: `2027-01-0${day}T00:00:00Z` }) });
+  const day = (...limits: ReturnType<typeof l>[]) => {
+    const at = whenReset(limits, now);
+    return at && new Date(at).getUTCDate();
+  };
+  assert.equal(day(l(100, 2), l(100, 4), l(60, 7)), 4, 'the last of them');
+  assert.equal(day(l(100, 2), l(99, 7)), 2, 'one that is nearly used up did not stop it');
+  assert.equal(day(l(99, 3), l(10, 7)), 3);
+  assert.equal(day(l(60, 3)), undefined, 'too many requests in a minute');
+  assert.equal(day(l(100, 2), l(100)), undefined, 'one does not say when');
+  assert.equal(whenReset([], now), undefined);
 });

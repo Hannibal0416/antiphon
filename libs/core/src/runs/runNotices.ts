@@ -32,6 +32,8 @@ const SAME_WAIT_MS = 5 * MINUTE_MS;
 const LATE_MS = 10_000;
 /** A run that fails at a limit again so soon after it went on by itself got nowhere. */
 const NOWHERE_MS = 10 * MINUTE_MS;
+/** After a longer wait than a week, as for a limit of a month, the project has moved on, so the user is asked. */
+const MAX_WAIT_MS = 8 * DAY_MS;
 /** After so many of those in a row the user is asked, as the reset times can't be right, or another limit holds it up. */
 const MAX_NOWHERE = 3;
 /** An owner file that cannot be read is kept this long, as another window may still be writing it. */
@@ -92,6 +94,8 @@ export interface Notice {
   deaf?: boolean;
   /** When the run last went on by itself after a limit, and how often in a row that got nowhere. */
   auto?: { at: number; nowhere: number };
+  /** When the limits reset (ms), looked up as the failure didn't say it for all of them. Null = not known for one of them. */
+  resetsAt?: number | null;
   /** Nothing more is asked or done for it. */
   over?: boolean;
   /** The `limitUntil` of the last wait that was posted (ms). */
@@ -147,6 +151,8 @@ export class RunNotices {
       ask(text: string): Promise<boolean | undefined>;
       /** Whether a run goes on by itself once its limit has reset. Without this, the user is asked. */
       goesOnAlone?(): boolean;
+      /** When the limit that stopped this agent resets (ms), from the limits of its plan. Undefined if they don't say. */
+      resetOf?(agent: AgentId): Promise<number | undefined>;
       /** `model`: another model of the run's agent, for this run only. */
       resume(id: string, model?: string, agent?: AgentId): Promise<void>;
       /** The model of the run's agent that the user named, and the names of those it has. Without this, no model can be named. */
@@ -242,9 +248,10 @@ export class RunNotices {
     const run = this.fresh(listed.id, () => true);
     if (!run) return;
     if (run.state === 'failed' && run.failure && run.ended !== undefined) {
-      const { failure, ended } = run;
+      const { ended } = run;
+      const failure = withReset(run.failure, ended, this.read(run.id));
       await this.dealt(run, ended);
-      if (this.fresh(run.id, (r) => r.state === 'failed' && r.ended === ended)) return this.failed(run, failure, ended);
+      if (this.fresh(run.id, (r) => r.state === 'failed' && r.ended === ended)) return this.failed({ ...run, failure }, failure, ended);
       return;
     }
     await this.dealt(run, undefined);
@@ -298,22 +305,42 @@ export class RunNotices {
     // Only a failure right after it went on by itself counts, so one that works for hours between two limits goes on each time.
     if (notice.ended !== ended && notice.auto && ended - notice.auto.at < NOWHERE_MS) base.auto = { ...notice.auto, nowhere: notice.auto.nowhere + 1 };
     const place = this.host.place(run.workflow, run.request);
+    const isPosted = !!place && now - ended < DAY_MS;
+    if (isPosted && (now - ended < MINUTE_MS || (this.retryAt.get(id) ?? 0) > now)) return;
+    const programs = failure.kind === 'limit' && now - ended < DAY_MS ? untimed(run, failure) : [];
+    if (programs.length) {
+      const resetsAt = await this.lookUp(programs, failure);
+      // It took a while, and the user may have resumed it.
+      if (this.gone || !this.fresh(id, (r) => r.state === 'failed' && r.ended === ended)) return;
+      base.resetsAt = resetsAt ?? null;
+      failure = withReset(failure, ended, { ...base, ended });
+      run = { ...run, failure };
+    }
     // Nothing is posted here, so the question can go on at once.
-    if (!place || now - ended >= DAY_MS) {
+    if (!isPosted) {
       this.write(id, { ...base, ended, told: true });
       return this.question(run, failure, ended);
     }
-    if (now - ended < MINUTE_MS || (this.retryAt.get(id) ?? 0) > now) return;
-    const sent = await this.send(run, place, failureText(run, failure, now, this.goesOnAlone(failure, base), this.other(run)));
+    const sent = await this.send(run, place, failureText(run, failure, now, this.goesOnAlone(failure, base, ended), this.other(run)));
     if (sent) this.write(id, { ...base, ended, place, told: true, thread: sent.ts });
+  }
+
+  /**
+   * When the last limit of these programs resets, and what the failure says. Only some say it in the failure. Undefined if
+   * one can't be found out: that is no problem to tell, as the user can resume the run.
+   */
+  private async lookUp(programs: AgentId[], failure: Failure): Promise<number | undefined> {
+    const times = await Promise.all(programs.map(async (p) => this.host.resetOf?.(p)).map((x) => x.catch(() => undefined)));
+    return times.every((at) => at !== undefined) ? Math.max(failure.resetsAt ?? 0, ...times) : undefined;
   }
 
   /**
    * Whether the run goes on by itself once its limit has reset. Not a day after that, as when the Mac was off: the
    * project may have moved on by then. And not once the user was asked, as their answer counts.
    */
-  private goesOnAlone(failure: Failure, notice: Notice): boolean {
+  private goesOnAlone(failure: Failure, notice: Notice, ended: number): boolean {
     if (failure.kind !== 'limit' || failure.resetsAt === undefined || !this.host.goesOnAlone?.()) return false;
+    if (failure.resetsAt - ended > MAX_WAIT_MS) return false;
     return notice.asked === undefined && this.now() < failure.resetsAt + DAY_MS && (notice.auto?.nowhere ?? 0) < MAX_NOWHERE;
   }
 
@@ -357,7 +384,7 @@ export class RunNotices {
       return this.note(run, place, notice, noAnswer());
     }
     if (notice.yes) return this.decide(run, notice, true, notice.yes, place, notice.model);
-    if (this.goesOnAlone(failure, notice)) {
+    if (this.goesOnAlone(failure, notice, ended)) {
       // Until the chat is free, the user can still say no, or name another model.
       if (this.hasToWait(run)) return this.hear(run, place, true);
       return this.goOn(run, notice, place);
@@ -465,7 +492,7 @@ export class RunNotices {
   }
 
   private earlyHint(run: ListedRun, notice: Notice): string {
-    const alone = !!run.failure && this.goesOnAlone(run.failure, notice);
+    const alone = !!run.failure && this.goesOnAlone(run.failure, notice, run.ended ?? 0);
     const resetsAt = run.failure?.resetsAt;
     const start = !alone
       ? 'The limit has not reset yet.'
@@ -899,6 +926,28 @@ function doneRest(run: Run): string {
     .filter(Boolean)
     .map((p) => `\n\n${p}`)
     .join('');
+}
+
+/** With the reset time that was looked up for this failure, if it was. */
+function withReset(failure: Failure, ended: number, notice: Notice): Failure {
+  if (notice.ended !== ended || notice.resetsAt === undefined || failure.kind !== 'limit') return failure;
+  const { resetsAt: _said, ...rest } = failure;
+  return notice.resetsAt === null ? rest : { ...rest, resetsAt: notice.resetsAt };
+}
+
+/** The programs whose limit was reached without saying when it resets: the lead's, or those that its stopped agents ran with. */
+function untimed(run: Run, failure: Failure): AgentId[] {
+  if (!failure.agents) return failure.resetsAt === undefined ? [run.agent] : [];
+  // The last ones are those the run failed over. Others may be left from before it was resumed.
+  const stopped = lostAgents(run)
+    .filter((a) => a.step === run.at && a.failure?.kind === 'limit')
+    .sort((a, b) => (b.ended ?? 0) - (a.ended ?? 0))
+    .slice(0, failure.agents);
+  const nameOf = (a: RunAgent) => a.by ?? HELPER_AGENTS[run.agent];
+  const timed = new Set(stopped.filter((a) => a.failure!.resetsAt !== undefined).map(nameOf));
+  // The run has a time, but not from whom, so there is nothing to compare it with.
+  if (failure.resetsAt !== undefined && !timed.size) return [];
+  return (Object.keys(HELPER_AGENTS) as AgentId[]).filter((id) => !timed.has(HELPER_AGENTS[id]) && stopped.some((a) => nameOf(a) === HELPER_AGENTS[id]));
 }
 
 /** Only agents of another program were stopped, so another model of the lead changes nothing for them. */
