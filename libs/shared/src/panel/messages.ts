@@ -28,6 +28,8 @@ export type PanelEvent =
   | { type: 'attachments'; items: { id: number; label: string; title: string }[] }
   | { type: 'editor'; enabled: boolean; item?: { label: string; title: string; selection: boolean } }
   | { type: 'ask'; ask?: AskView }
+  /** What the user could answer, to take over into the box. Without a text, there is nothing to suggest any more. */
+  | { type: 'suggestion'; text?: string }
   | { type: 'sharing'; label?: string }
   /** Without a place, its folder is in no git repository. */
   | { type: 'branch'; place?: GitPlace }

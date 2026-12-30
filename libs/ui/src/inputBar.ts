@@ -28,7 +28,29 @@ export function setInput(text: string): void {
   resize();
 }
 
+/** What the box says while there is nothing to suggest. */
+let hint = input.placeholder;
+
+/** The suggested answer is there in gray, as long as the box is empty. */
+export function renderSuggestion(): void {
+  const text = busy() ? undefined : ui.suggestion;
+  input.placeholder = text ?? hint;
+  $('write').classList.toggle('suggests', !!text);
+  resize();
+}
+
+function takeSuggestion(): void {
+  setInput(input.placeholder);
+  input.setSelectionRange(input.value.length, input.value.length);
+}
+$('take').addEventListener('click', () => {
+  takeSuggestion();
+  // On a phone, that would open its keyboard.
+  if (has('mac')) input.focus();
+});
+
 function resize(): void {
+  $('take').hidden = !!input.value || !$('write').classList.contains('suggests');
   input.style.height = 'auto';
   input.style.height = `${Math.min(input.scrollHeight, 200)}px`;
   input.style.overflowY = input.scrollHeight > 200 ? 'auto' : 'hidden';
@@ -50,6 +72,8 @@ form.addEventListener('submit', (e) => {
     return;
   }
   closeMenu();
+  ui.suggestion = undefined;
+  renderSuggestion();
   setInput('');
   post({ type: 'send', text });
 });
@@ -61,6 +85,11 @@ input.addEventListener('input', () => {
 input.addEventListener('keydown', (e) => {
   if (e.isComposing) return; // Enter is confirming Chinese/Japanese input, not sending
   if (menuKey(e)) return e.preventDefault();
+  // Only then: at all other times, Tab goes to the next button.
+  if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !$('take').hidden) {
+    e.preventDefault();
+    return takeSuggestion();
+  }
   if (e.key !== 'Enter' || e.shiftKey) return;
   // The keyboard of a phone has no other way to a new line. With one of its own, an iPad sends with Command.
   if (!has('mac') && !e.metaKey) return;
@@ -95,7 +124,7 @@ export function renderBar(): void {
   $('modelName').textContent = meta.modelLabel;
   $('effortName').textContent = meta.effort ? EFFORTS[meta.effort] : '';
   $('mode').textContent = MODES.find((m) => m.value === meta.permissionMode)?.label ?? meta.permissionMode;
-  renderSend();
+  renderSuggestion();
 }
 
 export function renderCache(): void {
@@ -188,7 +217,8 @@ export function renderShared({ runsIn, alsoIn }: Event<'shared'>): void {
   ui.runsIn = runsIn;
   // The microphone, the screen and the editor are those of the window that runs it.
   document.body.classList.toggle('runsElsewhere', !!runsIn);
-  input.placeholder = `${has('voice') && !runsIn ? 'Talk or type' : 'Type'}, / for commands`;
+  hint = `${has('voice') && !runsIn ? 'Talk or type' : 'Type'}, / for commands`;
+  renderSuggestion();
   const el = $('shared');
   const text = runsIn ? `Runs in ${runsIn}` : alsoIn.length ? `Also open in ${alsoIn.join(' and ')}` : '';
   el.hidden = !text;

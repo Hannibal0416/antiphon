@@ -11,6 +11,7 @@ const CURRENT = new Set<PanelEvent['type']>([
   'attachments',
   'editor',
   'ask',
+  'suggestion',
   'sharing',
   'branch',
   'changes',

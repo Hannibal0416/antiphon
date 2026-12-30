@@ -35,6 +35,8 @@ import type { WorkflowTools } from './workflows/helper';
 import { autoNote, commandNote, compactedNote, copyNote, commandsNote, reportNote, resumeNote, TEAM_OFF, teamNote, type Lead, type Team } from './workflows/teamChoice';
 
 const MAX_EARLIER = 50;
+/** A longer one is no short answer that the user takes in at a glance. */
+const MAX_SUGGESTION = 300;
 /** An agent that hangs while it starts is given up after this. Its program was killed long before. */
 const STOPS_MS = 10_000;
 const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
@@ -74,6 +76,7 @@ function failureSpeech(error: string, failure: Failure | undefined, isReply: boo
  *  'sharing'       (label?: string)             what Claude can see, or nothing
  *  'screenDenied'  ()                           macOS doesn't allow screen capture yet
  *  'ask'           (ask?: AskView)              what Claude is waiting for you to answer
+ *  'suggestion'    (text?: string)              what the user could answer, or nothing any more
  *  'openMenu'      ('model')                      show the model and effort menu
  *  'error'         (message: string)
  */
@@ -105,6 +108,8 @@ export class Conversation extends EventEmitter {
   workflowTools: WorkflowTools | undefined;
   /** Those the agent can ask by itself. Nothing in the background, where nobody asks questions. */
   assistants: ChatAssistants | undefined;
+  /** The user reads along, so the agent may suggest what they could answer. Not in the background. */
+  suggests = false;
   /** Asks the user whether these commands of a workflow may run by themselves. */
   allowCommands: (commands: string[], workflow: string) => Promise<string[]> = async () => [];
   /** Runs the commands after the steps of a workflow. */
@@ -178,6 +183,8 @@ export class Conversation extends EventEmitter {
   private chunker = new SpeechChunker();
   private config: VoiceConfig = readConfig();
   private interrupted = false;
+  /** The session whose suggestion is shown. */
+  private suggestionOf: AgentSession | undefined;
   /** With whether it listens: that can change while the state stays, as when the agent works. */
   private lastState = 'off false false';
   /** How Claude's replies are delivered: read aloud, or text in the panel only. */
@@ -516,10 +523,23 @@ export class Conversation extends EventEmitter {
     return ourTools({ board: this.tracker, workflows: this.workflowTools, assistants: this.assistants && this.asking }, this.agent.id as AgentId);
   }
 
+  private showSuggestion(session: AgentSession, suggestion: string): void {
+    const text = suggestion.replace(/\s+/g, ' ').trim();
+    if (!text || text.length > MAX_SUGGESTION || session !== this.session || !this.waitsForUser) return;
+    this.suggestionOf = session;
+    this.emit('suggestion', text);
+  }
+
+  /** Nothing is at work that goes on by itself, so what comes next is up to the user. */
+  private get waitsForUser(): boolean {
+    const goesOn = this.session?.busy || this.asking.busy || this.textCalls.busy || this.helpers.unread || this.hooks.busy;
+    return !goesOn && !this.asks.pending;
+  }
+
   /** What to tell the agent if the tools, or the way to call them, changed since its last message. */
   private toolsChange(session: AgentSession): string | undefined {
     const tools = this.ourTools;
-    const now = tools.length ? toolsNote(tools, this.agent.leads.ask, session.toolServer, this.helpers.others(this.agent.id as AgentId)) : '';
+    const now = tools.length ? toolsNote(tools, this.agent.leads.ask, session.toolServer, this.helpers.others(this.agent.id as AgentId), this.suggests) : '';
     if (now === this.toldTools) return undefined;
     this.toldTools = now;
     return now || undefined;
@@ -1382,10 +1402,12 @@ export class Conversation extends EventEmitter {
       assistants: this.assistants ? this.asking : undefined,
       compactAt,
       afterCompact: () => this.afterCompact(),
+      suggests: this.suggests,
       resume: this.resumeId,
     };
     const session = this.agent.session(options, this.config);
     let chosen: WorkflowUse | undefined;
+    let suggested = '';
     // Claude has a tool for this.
     const blocks =
       this.agent.can.teams && !this.agent.leads.claudeTools
@@ -1394,6 +1416,7 @@ export class Conversation extends EventEmitter {
             (workflow) => (chosen = workflow),
             (q) => this.asking.askLater(q),
             (call) => this.textCalls.call(call),
+            (reply) => (suggested = reply),
           )
         : undefined;
     const showText = (delta: string, speak: boolean) => {
@@ -1465,8 +1488,10 @@ export class Conversation extends EventEmitter {
     });
     session.on('turnEnd', ({ error, failure, isReply }) => {
       if (session !== this.session) return;
-      if (this.interrupted) blocks?.forget();
-      else if (blocks) showText(blocks.end(), true);
+      if (this.interrupted) {
+        blocks?.forget();
+        suggested = '';
+      } else if (blocks) showText(blocks.end(), true);
       this.finishSentence();
       this.tracker.turnEnded(this.interrupted || !!error, this.interrupted ? undefined : error, this.interrupted ? undefined : failure);
       const shown = this.interrupted ? undefined : error;
@@ -1482,9 +1507,13 @@ export class Conversation extends EventEmitter {
       if (use) void this.passOnWorkflow(session, use);
       if (shown) this.speakReply(failureSpeech(shown, failure, isReply));
       this.interrupted = false;
+      const reply = shown || use ? '' : suggested;
+      suggested = '';
       this.changed();
+      this.showSuggestion(session, reply);
       void this.refreshContext(session);
     });
+    session.on('suggestion', (text) => this.showSuggestion(session, text));
     session.on('error', (err) => this.emit('error', `${this.agent.name} session error: ${err.message}`));
     session.on('closed', () => {
       if (this.session === session) {
@@ -1617,6 +1646,10 @@ export class Conversation extends EventEmitter {
   private changed(): void {
     this.listener.wake();
     this.noteSession();
+    if (this.suggestionOf && (this.suggestionOf !== this.session || !this.waitsForUser)) {
+      this.suggestionOf = undefined;
+      this.emit('suggestion', undefined);
+    }
     const s = this.state;
     const now = `${s} ${this.active} ${this.isMuted}`;
     if (now !== this.lastState) {

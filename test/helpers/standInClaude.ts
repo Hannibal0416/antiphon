@@ -18,9 +18,9 @@ const textOf = (c: unknown): string => (typeof c === 'string' ? c : Array.isArra
  * Stands in for Anthropic's API, so that the real Claude Code can be tried without an account. The lead starts all its
  * agents at once, and says `last` when it has heard of them. While `rounds` is higher than how often it did that, it
  * starts them all again instead. Each agent gets what `answer` says, by its number (from 1)
- * and how often it has asked.
+ * and how often it has asked. `talk` answers instead of the lead, by all that was said so far.
  */
-export async function standInClaude(agents: number, answer: (agent: number, time: number) => Answer, last = 'All done.') {
+export async function standInClaude(agents: number, answer: (agent: number, time: number) => Answer, last = 'All done.', talk?: (said: string) => string) {
   const asked = new Map<number, number>();
   let id = 0;
   const lead = { rounds: 1 };
@@ -50,6 +50,7 @@ export async function standInClaude(agents: number, answer: (agent: number, time
         return void res.end(JSON.stringify({ type: 'error', error: { type: a.type, message: a.message } }));
       }
       const all = body.messages.map((m: { content: unknown }) => textOf(m.content)).join('\n');
+      if (talk && body.tools?.length) return say(res, body.model, [{ text: talk(all) }]);
       if (!body.tools?.length) return say(res, body.model, [{ text: 'A title' }]);
       const begun = body.messages.filter((m: { role: string; content: unknown }) => m.role === 'assistant' && JSON.stringify(m.content).includes('"tool_use"')).length;
       if (/RESULT/.test(all) && begun >= lead.rounds) return say(res, body.model, [{ text: last }]);

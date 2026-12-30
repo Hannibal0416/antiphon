@@ -38,6 +38,9 @@ const Ask = z.object({ assistant: z.string().min(1), question: z.string().min(1)
 /** The agent calls a tool of this extension, see `toolsNote`. */
 const Call = z.object({ tool: z.string().min(1), input: z.unknown() });
 
+/** What the user could answer, see `SUGGEST_REPLY`. */
+const Suggest = z.object({ suggest: z.string() });
+
 export class StartBlocks {
   private rest = '';
   private state: 'text' | 'inside' | 'after' = 'text';
@@ -52,6 +55,7 @@ export class StartBlocks {
     private readonly use?: (workflow: WorkflowUse) => void,
     private readonly ask?: (question: AssistantQuestion) => void,
     private readonly call?: (call: TextCall) => void,
+    private readonly suggest?: (reply: string) => void,
   ) {}
 
   /** The next piece of the reply. Returns what can be shown of it. */
@@ -127,6 +131,8 @@ export class StartBlocks {
     if (questions) return [questions].flat().forEach((q) => this.ask!(q));
     const calls = this.call && read(z.union([z.array(Call).min(1), Call]), text);
     if (calls) return [calls].flat().forEach((c) => this.call!(c));
+    const reply = this.suggest && read(Suggest, text);
+    if (reply) return this.suggest!(reply.suggest);
     const tasks = tasksOf(text);
     if (tasks instanceof Error) this.start(new Error(`the block could not be read (${tasks.message}). Write it again as valid JSON`));
     else tasks.forEach((t) => this.start(t));

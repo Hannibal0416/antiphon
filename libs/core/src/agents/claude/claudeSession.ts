@@ -178,6 +178,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
         ...(this.opts.helpers && { PreToolUse: [{ matcher: 'Agent|Task', hooks: [this.runsElsewhere] }] }),
       },
     };
+    if (this.opts.suggests) options.promptSuggestions = true;
     // It does its task itself, and would start the whole team again.
     if (this.opts.helper) options.disallowedTools = ['Agent', 'Task'];
     // Also what the user's own settings allow without asking.
@@ -533,6 +534,11 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
         } else if (msg.subtype === 'api_retry' && msg.usage_limit) {
           this.emit('limitWait', msg.usage_limit.resets_at * 1000);
         }
+        return;
+      }
+      case 'prompt_suggestion': {
+        // It is made after the turn, and the user may have written something meanwhile.
+        if (!this.turnActive) this.emit('suggestion', msg.suggestion);
         return;
       }
       case 'conversation_reset': {

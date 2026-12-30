@@ -151,6 +151,8 @@
   margin: 0 calc(-1 * var(--edge)) 0 0; padding: 12px calc(var(--pad) + var(--edge)) 10px var(--pad); border: 0; border-radius: 0; background: var(--c-day);
 }
 [data-style="choirs"] body.tab #input { padding: 9px 14px; border: 2px solid var(--vscode-input-border); border-radius: 16px; background: var(--vscode-input-background); }
+[data-style="choirs"] body.tab #take { top: 8px; right: 10px; }
+[data-style="choirs"] body.tab.small #take { top: 5px; }
 [data-style="choirs"] body.tab #input:focus-visible { outline: 3px solid var(--vscode-focusBorder); outline-offset: 0; }
 [data-style="choirs"] #form .bar { padding-top: 8px; }
 [data-style="choirs"] #form #menu { border-width: 2px; border-radius: 18px; padding: 7px; }

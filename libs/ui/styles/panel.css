@@ -134,6 +134,11 @@ form:focus-within { border-color: var(--vscode-focusBorder); }
   outline: none;
 }
 #input::placeholder { white-space: nowrap; color: var(--vscode-input-placeholderForeground); }
+#write { position: relative; }
+/* A suggested answer has to be readable in full before it is taken. */
+#write.suggests #input::placeholder { white-space: pre-wrap; }
+#write:has(#take:not([hidden])) #input { padding-right: 48px; }
+#take { position: absolute; top: 3px; right: 2px; padding: 1px 7px; border-radius: 4px; font-size: 0.85em; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
 
 [hidden] { display: none !important; }
 /* What the app around the page doesn't have, see aboutApp() in libs/core/src/page.ts. */
@@ -546,6 +551,6 @@ body.small :is(#top, .chips:not(:has(#chips > *)), .bar > :not(#send)) { display
 body.small #log { padding: 10px 14px 4px; }
 body.small :is(#form, #ask) { margin: 6px 10px 8px; }
 body.small #form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; padding: 4px; }
-body.small #form > :not(#input, .bar) { grid-column: 1 / -1; }
+body.small #form > :not(#write, .bar) { grid-column: 1 / -1; }
 body.small #input { padding: 4px; }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; } }
