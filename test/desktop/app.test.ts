@@ -190,8 +190,8 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
       await mouse('mousePressed', at);
     };
     /** Drags a new block from the list. `to` has to be read once the list is open, as the blocks may move for it. */
-    const drag = async (kind: string, to: () => Promise<number[]>) => {
-      const list = await place(`$('.blocklyToolboxCategory')`, 8, 8);
+    const drag = async (kind: string, to: () => Promise<number[]>, group = 0) => {
+      const list = await place(`all('.blocklyToolboxCategory')[${group}]`, 8, 8);
       await press(list);
       await mouse('mouseReleased', list, 0);
       await app.page.until('the list', `$('.blocklyFlyout .is-${kind} .blocklyPath')?.getBoundingClientRect().width`);
@@ -218,6 +218,12 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
 
     await drag('approval', () => place(block('.is-if .blocklyPath'), 30, 40));
     await app.page.until('it is in the condition', block('.is-if .is-approval'));
+    // A command goes below the agent of a step, and gets its settings beside the blocks.
+    await drag('hook', () => place(block('.is-step .is-member .blocklyPath'), 8, -2), 3);
+    await app.page.until('it is in the step', block('.is-step .is-hook'));
+    const command = `$('.blocksDetails [data-key$=".command"]')`;
+    await app.page.until('its command', command);
+    await app.page.run(`const i = ${command}; i.value = 'npm test'; i.dispatchEvent(new Event('input', { bubbles: true }))`);
     const at = await place(block('.is-if .blocklyPath'), 6, 10);
     await press(at);
     await mouse('mouseReleased', at, 0);
@@ -226,11 +232,16 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.page.run(`const i = ${condition}; i.value = 'the cause is not sure'; i.dispatchEvent(new Event('input', { bubbles: true }))`);
     await app.page.press('Save');
     await app.page.until('it is saved', `byText('Edit')`);
+    // It asks before the command could ever run.
+    await app.until('the question', `document.body.textContent.includes('npm test') && byText('Allow')`);
+    await app.press('Allow');
     const garden = path.join(home, 'projects/garden');
     const files = fs.readdirSync(garden, { recursive: true, encoding: 'utf8' }).filter((f) => /fix-bug[^/]*\.md$/.test(f) || /fix-bug\/SKILL\.md$/.test(f));
     const text = files.map((f) => fs.readFileSync(path.join(garden, f), 'utf8')).join('\n');
     assert.match(text, /If “the cause is not sure”/, files.join());
     assert.match(text, /"flowSteps"/);
+    assert.match(text, /"command": "npm test"/);
+    assert.match(text, /Antiphon runs `npm test`/);
     assert.deepEqual(await app.page.run(`return refused`), []);
   });
 

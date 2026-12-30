@@ -1,7 +1,7 @@
 import type { AgentInfo } from '../library/api';
 import { runsWith } from '../agents/common/abilities';
 import type { EffortSetting } from '../types';
-import type { Block, BlockKind, FlowNode, Member, Place, Step, Workflow } from './api';
+import type { Block, BlockKind, FlowNode, Member, OnFail, Place, Step, StepHook, Workflow } from './api';
 import { around, backTargets, blocksIn, blockText, changeNode, flowOf, insertNode, listsBefore, MAX_DEPTH, MAX_ITEMS, moveNode, newBlock, removeNode, stepsIn, unwrap, withFlow } from './flow';
 
 /**
@@ -113,6 +113,22 @@ export function moveMemberToNewStep(w: Workflow, from: string, index: number, at
   return member ? addStep(removeMember(w, from, index), at, 'agents', member) : w;
 }
 
+export const FIX_ROUNDS = 3;
+export const newHook = (command = ''): StepHook => ({ command, onFail: 'fix', maxRounds: FIX_ROUNDS });
+
+export const addHook = (w: Workflow, step: string, hook = newHook()): Workflow => withHooks(w, step, (list) => [...list, hook]);
+export const removeHook = (w: Workflow, step: string, index: number): Workflow => withHooks(w, step, (list) => list.filter((_, i) => i !== index));
+export function changeHook(w: Workflow, step: string, index: number, change: Partial<StepHook>): Workflow {
+  return withHooks(w, step, (list) => list.map((h, i) => (i === index ? { ...h, ...change } : h)));
+}
+
+function withHooks(w: Workflow, step: string, change: (list: StepHook[]) => StepHook[]): Workflow {
+  return { ...w, steps: w.steps.map((s) => (s.id === step && s.kind === 'agents' ? { ...s, hooks: change(s.hooks ?? []) } : s)) };
+}
+
+/** Every command that a workflow has run, each once. */
+export const commandsOf = (steps: { hooks?: StepHook[] }[]): string[] => [...new Set(steps.flatMap((s) => (s.hooks ?? []).map((h) => h.command.trim())))].filter(Boolean);
+
 /** "review-2" if there already is a "review". */
 export function freeName(name: string, taken: string[]): string {
   let free = name;
@@ -138,7 +154,12 @@ export function findErrors(w: Workflow): string[] {
     for (const m of s.members) {
       if (!m.agent) errors.push(`${name}: choose an agent for every place.`);
       else if (!isAgent(m.agent)) errors.push(`${name}: "${m.agent}" is not the name of an agent.`);
+      for (const skill of m.skills ?? []) if (!isAgent(skill)) errors.push(`${name}: "${skill}" is not the name of a skill.`);
       if (m.model && !m.by && !MODELS.includes(m.model)) errors.push(`${name}: the model of ${m.agent} must be one of ${MODELS.join(', ')}.`);
+    }
+    for (const h of s.hooks ?? []) {
+      if (!h.command.trim()) errors.push(`${name}: a hook has no command. Say what to run, or remove it.`);
+      if (h.onFail === 'fix' && !isCount(h.maxRounds ?? FIX_ROUNDS, MAX_ROUNDS)) errors.push(`${name}: choose 1 to ${MAX_ROUNDS} rounds for its hook.`);
     }
     if (!s.repeat) return;
     const back = w.steps.findIndex((x) => x.id === s.repeat!.step);
@@ -216,6 +237,8 @@ export function cleanWorkflow(data: unknown): Workflow | undefined {
     const members = kind === 'agents' && Array.isArray(s.members) ? s.members.filter(isObject).map(cleanMember) : [];
     const step: Step = { id, kind, title: text(s.title), instructions: text(s.instructions), members };
     if (kind === 'agents' && typeof s.makes === 'string') step.makes = s.makes.trim();
+    const hooks = kind === 'agents' && Array.isArray(s.hooks) ? s.hooks.filter(isObject).map(cleanHook) : [];
+    if (hooks.length) step.hooks = hooks;
     if (isObject(s.repeat)) step.repeat = { step: text(s.repeat.step), maxRounds: Number(s.repeat.maxRounds) || 1 };
     return step;
   });
@@ -283,7 +306,14 @@ function cleanMember(m: Record<string, unknown>): Member {
   const effort = text(m.effort);
   const other = runsWith({ ...m, agent: m.by });
   const own = other ? { model: other.model, effort: other.effort, by: other.agent } : { model: text(m.model), effort: (EFFORTS.includes(effort) ? effort : '') as EffortSetting };
-  return { agent: text(m.agent), ...own, task: text(m.task) };
+  const skills = Array.isArray(m.skills) ? [...new Set(m.skills.map((s) => text(s).trim()).filter(Boolean))] : [];
+  return { agent: text(m.agent), ...own, task: text(m.task), ...(skills.length && { skills }) };
+}
+
+const ON_FAIL: unknown[] = ['fix', 'ask', 'note'] satisfies OnFail[];
+function cleanHook(h: Record<string, unknown>): StepHook {
+  const onFail = (ON_FAIL.includes(h.onFail) ? h.onFail : 'fix') as OnFail;
+  return { command: text(h.command).trim(), onFail, ...(onFail === 'fix' && { maxRounds: Number(h.maxRounds ?? FIX_ROUNDS) || 1 }) };
 }
 
 function withMembers(w: Workflow, step: string, change: (list: Member[]) => Member[]): Workflow {

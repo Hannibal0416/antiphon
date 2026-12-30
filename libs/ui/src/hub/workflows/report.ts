@@ -1,6 +1,6 @@
-import { MAX_FILES, type ListedRun, type ModelTokens, type RunAgent, type RunReport } from '@antiphon/shared/runs/api';
+import { MAX_FILES, type ListedRun, type ModelTokens, type RunAgent, type RunHook, type RunReport } from '@antiphon/shared/runs/api';
 import { lostAgents } from '@antiphon/shared/runs/lost';
-import { isSkipped, loopsOf, withoutStep, type LoopProgress } from '@antiphon/shared/runs/progress';
+import { isSkipped, itemText, lastHooks, loopsOf, withoutStep, type LoopProgress } from '@antiphon/shared/runs/progress';
 import { span } from '@antiphon/shared/runs/status';
 import { cacheShare, total } from '@antiphon/shared/runs/usage';
 import { make } from '../../elements';
@@ -49,6 +49,7 @@ export function reportView(r: ListedRun, link: (path: string) => HTMLElement): H
         }),
       ),
     );
+  if (r.hooks?.length) section('Commands after the steps', hooksView(r));
   if (r.steps.length) section('Steps', steps(r));
   for (const l of loopsOf(r)) section(`Items of “For each ${l.item}”`, items(l));
   const time = timeline(r);
@@ -60,6 +61,28 @@ export function reportView(r: ListedRun, link: (path: string) => HTMLElement): H
     section('Next steps', list);
   }
   return parts;
+}
+
+const HOOKS: Record<RunHook['state'], [cls: string, label: string]> = {
+  running: ['working', 'Running'],
+  passed: ['done', 'Passed'],
+  failed: ['failed', 'Failed'],
+  refused: ['', 'Not allowed'],
+  stopped: ['', 'Stopped'],
+};
+
+/** What Antiphon ran itself, so this is measured and not said by an agent. */
+export function hooksView(r: ListedRun): HTMLElement {
+  return table(
+    ['Command', 'After', 'Result', 'Detail'],
+    (r.hooks ?? []).map((h) => {
+      const [cls, label] = HOOKS[h.state];
+      const detail = h.output && h.state === 'failed' ? make('details', '') : make('span', '', h.problem ?? (h.ended && h.state === 'passed' ? span(h.ended - h.started) : ''));
+      if (detail instanceof HTMLDetailsElement) detail.append(make('summary', '', h.problem || 'Output'), make('pre', 'hookOutput', h.output));
+      const step = r.steps[h.step];
+      return [make('code', '', h.command), `${h.step + 1}. ${step?.title ?? ''}${h.items ? `, ${itemText(h.items)}` : ''}`, make('span', `runState ${cls}`, label), detail];
+    }),
+  );
 }
 
 /** The numbers at the top. */
@@ -86,6 +109,8 @@ function tiles(r: ListedRun): HTMLElement {
     const passed = ran.filter((c) => c.result === 'passed').length;
     tile('Checks passed', `${passed} of ${ran.length}`, passed < ran.length ? 'bad' : '');
   }
+  const last = lastHooks(r).filter((h) => h.state === 'failed').length;
+  if (last) tile('Commands that still fail', String(last), 'bad');
   if (look.length) tile('To look at', String(look.length));
   return el;
 }

@@ -8,6 +8,7 @@ import {
   type Run,
   type RunAgent,
   type RunFile,
+  type RunHook,
   type RunReport,
   type RunState,
   type RunStep,
@@ -15,6 +16,7 @@ import {
   type UsageByModel,
 } from '@antiphon/shared/runs/api';
 import { plus, since } from '@antiphon/shared/runs/usage';
+import type { StepHooks } from '../runs/stepHooks';
 import { mergeFiles } from '../runs/changes';
 import { canBeOver, itemsOf, nextApproval } from '@antiphon/shared/runs/progress';
 import { cameToAHalt, failureOfLost, hasNoResult, lostAgents, lostText, notMadeUpFor } from '@antiphon/shared/runs/lost';
@@ -62,6 +64,8 @@ interface Host {
   changes?: FollowChanges;
   /** Adds something to a run that isn't followed here any more. */
   late?(id: string, change: Partial<Run>): void;
+  /** Runs the commands after the steps. Without it, nobody does. */
+  hooks?: Pick<StepHooks, 'look' | 'open' | 'take' | 'stop' | 'prepare'>;
   /** How long to wait for Claude to go on by itself after the last agent has reported. */
   pause?: number;
 }
@@ -232,11 +236,22 @@ export class WorkTracker implements BoardTools {
     }
     this.agentsChanged(agents);
     this.othersChanged(list);
+    this.lookForHooks();
     // At a usage limit they can all stop before they were ever seen at work, and the turn with them.
     if (this.busy || this.running.length || !(before.length || isNew)) return;
     // The last one in the background is done. Usually Claude goes on by itself now.
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.settle(), this.pause);
+  }
+
+  /** `over`: the lead ended its turn, or says that it is done. */
+  private lookForHooks(over = false): void {
+    const state = this.job?.run.state;
+    if (state === 'working' || state === 'waiting') this.host.hooks?.look(over);
+  }
+
+  hooksChanged(hooks: RunHook[]): void {
+    this.put({ hooks });
   }
 
   private get pause(): number {
@@ -315,6 +330,8 @@ export class WorkTracker implements BoardTools {
   /** `stopped`: by the user, or by a problem. */
   turnEnded(stopped: boolean, problem = '', failure?: Failure): void {
     this.busy = false;
+    // Nobody could hear what comes out. They are run again when the work is resumed.
+    if (stopped) this.host.hooks?.stop();
     this.trouble = problem || failure ? { problem, failure: failure ?? { kind: 'other' } } : undefined;
     // The lead can go on for a while after it said that it is done.
     if (this.job?.run.state === 'done') this.compare(this.job.run);
@@ -372,6 +389,7 @@ export class WorkTracker implements BoardTools {
   /** The user suspends it or gives it up. Its agents are stopped already. */
   end(how: 'suspended' | 'aborted'): void {
     clearTimeout(this.timer);
+    this.host.hooks?.stop();
     this.stopAs(how);
     if (how === 'aborted') this.job = this.request = undefined;
   }
@@ -392,6 +410,9 @@ export class WorkTracker implements BoardTools {
 
   finishCard(summary: string, report?: RunReport, nothingMissing = false): string {
     const id = this.job?.run.id;
+    this.lookForHooks(true);
+    const { hooks } = this.host;
+    if (hooks?.open) return `The card is not done yet. ${hooks.take() ?? STILL_RUNS}`;
     this.put({ state: 'done', summary: cut(summary), report, nothingMissing: (nothingMissing && this.toldMissing === id) || undefined });
     const lost = this.job ? lostAgents(this.job.run) : [];
     if (!lost.length) return this.answer('The card is done.');
@@ -502,6 +523,7 @@ export class WorkTracker implements BoardTools {
     this.job = { run, request, begun: false };
     this.addCard();
     this.put({});
+    this.host.hooks?.prepare(this.job.run);
   }
 
   private addCard(): void {
@@ -545,6 +567,9 @@ export class WorkTracker implements BoardTools {
       this.put({ failsAt: Date.now() + ms });
       return;
     }
+    if (!halt && !stopped && !this.trouble) this.lookForHooks(true);
+    // It goes on once the lead knows what came out.
+    if (this.host.hooks?.open) return;
     const problem = halt?.failure ? halt.problem : this.trouble?.problem;
     const failure = halt?.failure ?? this.trouble?.failure;
     const isLast = canBeOver(run);
@@ -583,6 +608,7 @@ export class WorkTracker implements BoardTools {
     if (this.job?.run.failsAt !== undefined) this.settle(false, true);
     const state = this.job?.run.state;
     if (state !== 'working' && state !== 'waiting') return;
+    this.host.hooks?.stop();
     this.stopAs('suspended');
   }
 
@@ -696,6 +722,8 @@ const agentOf = (t: TaskInfo): RunAgent => ({
   ...(t.tokens !== undefined && { tokens: t.tokens }),
   ...(t.status === 'failed' && t.failure && { failure: t.failure }),
 });
+
+const STILL_RUNS = 'The commands after a step still run. End your turn now: their result comes as the next message, and says how to go on. Then finish the card again.';
 
 /** In the answer to a lead that finishes the card while work is missing. */
 export const STILL_MISSING = 'no other agent has done their work';

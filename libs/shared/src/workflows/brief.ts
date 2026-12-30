@@ -32,9 +32,9 @@ export interface AgentFile {
 /**
  * What the team lead is told: who is on the team and how the work goes, step by step.
  * The user's request is not in it: the slash command puts it at the end, and team mode
- * puts the brief in front of the user's own message. `files` are those of its agents, for a lead that may not know them, and `leadFile` the one it leads by.
+ * puts the brief in front of the user's own message. `files` are those of its agents, for a lead that may not know them, and `leadFile` the one it leads by. `skillFiles` are those of the skills that it hands to its agents.
  */
-export function leadBrief(from: Workflow, words = CLAUDE_LEADS, files: AgentFile[] = [], leadFile?: string): string {
+export function leadBrief(from: Workflow, words = CLAUDE_LEADS, files: AgentFile[] = [], leadFile?: string, skillFiles: AgentFile[] = []): string {
   const w = { ...from, steps: from.steps.map((s) => ({ ...s, members: s.members.map((m) => ownOf(m, words.id)) })) };
   const parts = [
     'You are the team lead. The user talks only to you. You hand out the work to the agents named below and pass their results on.',
@@ -51,6 +51,8 @@ export function leadBrief(from: Workflow, words = CLAUDE_LEADS, files: AgentFile
   if (words.claudeTools && w.steps.some((s) => s.members.some((m) => m.by))) rules.push(OTHER_AGENTS + (w.steps.some((s) => s.members.some((m) => m.by && (m.model || m.effort))) ? OTHER_MODELS : ''));
   if (w.track && !words.numbered) rules.push(`Begin the \`description\` of every ${words.call} with the number of its step, such as "Step 2: review the report".`);
   rules.push(...flowRules(w, words));
+  if (w.steps.some((s) => s.members.some((m) => m.skills?.length))) rules.push(useSkills(skillFiles));
+  if (w.steps.some((s) => s.hooks?.length)) rules.push(hooksRule(words));
   rules.push(!w.track ? LAST_WORDS : words.claudeTools ? ON_THE_BOARD : onOurBoard);
   parts.push(`## How to lead\n\n${rules.map((r) => `- ${r}`).join('\n')}`, ...(w.flow ? [order(w, w.flow)] : []), '## Steps');
   w.steps.forEach((s, i) => parts.push(step(w, s, i, words)));
@@ -111,6 +113,16 @@ function flowRules(w: Workflow, words: LeadWords): string[] {
   );
   return rules;
 }
+
+const useSkills = (files: AgentFile[]) =>
+  'Where skills are named for an agent, its brief has to begin with them: it loads each one before it starts, and works as it says. If it is not offered a skill, it reads the SKILL.md of that name instead, ' +
+  `${files.length ? `from here: ${files.map((f) => `${f.name}: ${f.file}`).join('; ')}` : 'in the `skills` folder of the project or of the user'}. If it cannot find one, it says so in its report.`;
+
+/** The commands are run from outside, and the text also has to make sense where nobody does that. */
+const hooksRule = (words: LeadWords) =>
+  `Some steps end with commands that Antiphon runs by itself. Antiphon is the app around this conversation: it is there if you ${words.claudeTools ? 'have the tool `mcp__board__start_card`' : 'were told about the tool `board_start_card`'}. ` +
+  'Then, once all agents of such a step have reported, say in a sentence that its commands run now, and end your turn. The result comes to you as the next message, however long that takes, and says how to go on. Until then do not run these commands yourself, do not guess their result, and do not start the next step. ' +
+  'Without Antiphon nobody runs them: tell the user so once, and go on.';
 
 /** Which steps are in which condition or loop. The steps themselves follow with all their details. */
 function order(w: Workflow, flow: FlowNode[]): string {
@@ -192,9 +204,16 @@ function step(w: Workflow, s: Step, index: number, words: LeadWords): string {
     parts.push(
       `This step makes the list \`${s.makes}\`. Tell ${s.members.length > 1 ? 'one of its agents' : 'its agent'} to begin its report with that list: one line for each item, with a number, a short title, and where its details are, such as the file and the heading. Take the list from there as it is.`,
     );
+  if (s.hooks?.length) {
+    const said = s.hooks.map((h) => `\`${shown(h.command)}\``).join(', then ');
+    parts.push(`When its agents are done, Antiphon runs ${said}. End your turn then, and wait for the result.`);
+  }
   if (s.repeat) parts.push(repeat(w, s, s.repeat, words));
   return parts.join('\n\n');
 }
+
+/** Between backticks. */
+const shown = (command: string) => command.replace(/\s+/g, ' ').replace(/`/g, "'").trim();
 
 /** " (task <number> of <how many>)", for the description of an agent in a loop. */
 function itemsFor(w: Workflow, s: Step): string {
@@ -214,7 +233,10 @@ function startBlock(members: Member[], index: number, first: boolean, items: str
       prompt: '<your brief>',
     }),
   );
-  const tasks = members.filter((m) => m.task.trim()).map((m) => `- \`${m.agent}\` with ${m.by}: ${m.task.trim().replace(/\n/g, '\n  ')}`);
+  const tasks = members.flatMap((m) => {
+    const what = [m.task.trim(), skillsOf(m)].filter(Boolean).join(' ');
+    return what ? [`- \`${m.agent}\` with ${m.by}: ${what.replace(/\n/g, '\n  ')}`] : [];
+  });
   return `${first ? 'First write' : 'Write'} this block into your reply, which starts ${members.length === 1 ? 'an agent' : `${members.length} agents`} of another program:\n\n${START_FENCE}\n[${entries.join(',\n ')}]\n\`\`\`${tasks.length ? `\n\nWhat it is for:\n\n${tasks.join('\n')}` : ''}`;
 }
 
@@ -237,10 +259,12 @@ export function ownOf(m: Member, lead: AgentId): Member {
   return m.model || m.effort ? m : { ...m, by: undefined };
 }
 
+const skillsOf = (m: Member) => (m.skills?.length ? `Skills: ${m.skills.map((s) => `\`${s}\``).join(', ')}.` : '');
+
 function member(m: Member, words: LeadWords): string {
   const other = m.by ? undefined : words.agents?.[m.agent];
   // The names of models are Claude's, or those of the agents it can start.
   const settings = words.claudeTools ? [m.by && `with: \`${m.by}\``, m.model && `model: \`${m.model}\``, m.effort && `effort: \`${m.effort}\``].filter(Boolean).join(', ') : '';
-  const task = [m.task.trim(), other?.task].filter(Boolean).join(' ').replace(/\n/g, '\n  ');
+  const task = [m.task.trim(), other?.task, skillsOf(m)].filter(Boolean).join(' ').replace(/\n/g, '\n  ');
   return `- \`${other?.name ?? m.agent}\`${settings && ` (${settings})`}${task && `: ${task}`}`;
 }

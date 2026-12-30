@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import type { AgentInfo } from '@antiphon/shared/library/api';
+import type { AgentInfo, SkillInfo } from '@antiphon/shared/library/api';
 import type { Api, Handlers } from '@antiphon/shared/hub/messages';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import type { Draft, SavedWorkflow, TeamSettings } from '@antiphon/shared/workflows/api';
@@ -22,6 +22,15 @@ const agent = (name: string, source: AgentInfo['source'] = 'project'): AgentInfo
   color: '',
   prompt: '',
 });
+const skill = (name: string, plugin?: string): SkillInfo => ({
+  name,
+  description: `How to ${name}`,
+  settings: '',
+  file: `/p/${name}/SKILL.md`,
+  source: plugin ? 'plugin' : 'project',
+  plugin,
+  editable: !plugin,
+});
 const savedOne = (name: string, change: Partial<SavedWorkflow> = {}): SavedWorkflow => ({
   ...structuredClone(TEMPLATES[1].workflow),
   name,
@@ -38,6 +47,7 @@ async function open(t: TestContext, files: SavedWorkflow[] = [], more: Partial<H
   const p = await openHub('workflows', {
     'accounts.signedIn': () => [],
     'agents.list': () => ({ agents: [agent('dev'), agent('reviewer', 'user')], projectDir: '', userDir: '' }),
+    'skills.list': () => ({ skills: [skill('tdd'), skill('style', 'crew')], sources: ['project'] }),
     'workflows.list': () => ({ workflows: state.files, projectDir: '', userDir: '', drafts }),
     'workflows.keepDrafts': () => {},
     'workflows.teamSettings': () => [],
@@ -511,15 +521,13 @@ test('the wizard builds a team step by step, with a new agent, and saves it', as
   p.fill('[data-key="wizard.work.0.model"]', 'opus');
   p.$('[data-key="wizard.review.add"]').click();
   p.fill('[data-key="wizard.review.1.agent"]', ' new');
-  next();
-  assert.match(p.text('.wizard .note'), /Create the new agent first/);
-  p.fill('[data-key="wizard.new.name"]', 'Bad Name');
-  p.button('Create agent').click();
-  assert.match(p.text('.wizard .note'), /lower case/);
-  p.fill('[data-key="wizard.new.name"]', 'link-checker');
-  p.fill('[data-key="wizard.new.about"]', 'Checks links');
-  p.fill('[data-key="wizard.new.prompt"]', 'Open every link.');
-  p.button('Create agent').click();
+  p.fill('[data-key="newAgent.name"]', 'Bad Name');
+  p.button('Create').click();
+  assert.match(p.text('.newAgent .note'), /lower case/);
+  p.fill('[data-key="newAgent.name"]', 'link-checker');
+  p.fill('[data-key="newAgent.about"]', 'Checks links');
+  p.fill('[data-key="newAgent.prompt"]', 'Open every link.');
+  p.button('Create').click();
   await p.settle(20);
   assert.equal(p.$('[data-key="wizard.review.1.agent"]').value, 'link-checker');
   p.$('[data-key="wizard.back"]').click();
@@ -655,10 +663,10 @@ test('cards: a loop over the list of a step, without a mouse', async (t) => {
 
 /** Stands in for Blockly: it keeps the blocks, and the test moves them. The real one is tried in test/desktop. */
 function pretendBlocks(p: Awaited<ReturnType<typeof open>>) {
-  const b = { state: undefined as any, told: undefined as any, groups: [] as string[], opened: 0, notes: [] as string[], loads: 0 };
+  const b = { state: undefined as any, told: undefined as any, groups: [] as string[], opened: 0, notes: [] as string[], loads: 0, list: [] as any[], openedGroup: '' };
   p.window.antiphonBlocks = {
     open(_el: unknown, state: any, groups: any[], told: any) {
-      Object.assign(b, { state: structuredClone(state), told, groups: groups.map((g) => g.title), opened: b.opened + 1 });
+      Object.assign(b, { state: structuredClone(state), told, groups: groups.map((g) => g.title), list: groups, opened: b.opened + 1 });
       const lead = () => b.state.blocks.blocks[0];
       return {
         state: () => structuredClone(b.state),
@@ -677,7 +685,8 @@ function pretendBlocks(p: Awaited<ReturnType<typeof open>>) {
           }
         },
         choose() {},
-        setGroups() {},
+        setGroups: (now: any[]) => void (b.list = now),
+        openGroup: (at: number) => void (b.list[at] && (b.openedGroup = b.list[at].title)),
         undo() {},
         canUndo: () => false,
         zoom() {},
@@ -700,7 +709,7 @@ test('blocks: chosen with the switch, changed beside them, and saved', async (t)
   await p.settle(10);
   assert.deepEqual(set, [{ workflowEditor: 'blocks' }]);
   assert.deepEqual([p.all('.flow').length, p.$('.palette').hidden, p.button('Blocks').getAttribute('aria-pressed')], [0, true, 'true']);
-  assert.equal(b.groups[0], 'Steps');
+  assert.deepEqual([...b.groups], ['Steps', 'Sub-agents', 'Skills', 'Hooks']);
   assert.equal(b.notes[0].split(' ')[0], '1');
 
   // The settings beside the blocks change the block, and the blocks change the workflow.
@@ -760,4 +769,114 @@ test('blocks: they are what is there without a choice, and without their script 
   await p.settle(10);
   assert.ok(p.all('.flow .step').length > 1);
   assert.match(p.text('.page-workflows'), /The blocks can't be shown: its script could not be loaded. Here are the cards/);
+});
+
+test('a new sub-agent is made in the editor, for where the workflow works, and what was typed stays after a problem', async (t) => {
+  const agents = [agent('dev'), agent('mine', 'user')];
+  let problem = 'there is one with this name';
+  const p = await open(t, [savedOne('one', { source: 'user' })], {
+    'preferences.read': (() => ({ look: 'map', workflowEditor: 'blocks' })) as never,
+    'agents.list': () => ({ agents, projectDir: '', userDir: '' }),
+    'agents.save': ({ settings, source }) => {
+      if (problem) throw new Error(problem);
+      agents.push(agent(settings.name, source));
+      return agents.at(-1)!;
+    },
+  });
+  const b = pretendBlocks(p);
+  script(p).dispatchEvent(new p.window.Event('load'));
+  await p.settle(10);
+  assert.deepEqual([...b.list[1].parts.map((x: any) => x.label)], ['In this project', 'Personal, in all projects', 'Always there']);
+  assert.equal(b.list[1].parts[0].blocks[0].fields.NOTE, 'About dev');
+
+  b.told.create();
+  assert.equal(p.$('[data-key="newAgent.source"]').value, 'user');
+  p.fill('[data-key="newAgent.name"]', 'link-checker');
+  p.fill('[data-key="newAgent.about"]', 'Checks links');
+  p.fill('[data-key="newAgent.prompt"]', 'Open every link.');
+  p.button('Create').click();
+  await p.settle(10);
+  assert.match(p.text('.newAgent .note'), /there is one with this name/);
+  assert.equal(p.$('[data-key="newAgent.name"]').value, 'link-checker');
+  problem = '';
+  p.button('Create').click();
+  await p.settle(20);
+  assert.equal(p.$('.newAgent'), null);
+  const names = (label: string) => [...b.list[1].parts.find((x: any) => x.label === label).blocks.map((x: any) => x.extraState.member.agent)];
+  assert.deepEqual([names('Personal, in all projects'), b.openedGroup], [['mine', 'link-checker'], 'Sub-agents']);
+
+  // The menu of a step has it too, and puts the new one there.
+  const step = b.state.blocks.blocks[0].next.block.extraState.step.id;
+  b.told.chosen({ kind: 'step', id: step });
+  p.fill(`[data-key="${step}.add"]`, ' new');
+  p.fill('[data-key="newAgent.name"]', 'second');
+  p.fill('[data-key="newAgent.about"]', 'x');
+  p.fill('[data-key="newAgent.prompt"]', 'x');
+  p.button('Create').click();
+  await p.settle(20);
+  assert.match(JSON.stringify(b.state), /"agent":"second"/);
+});
+
+test('cards: an agent gets a skill for this workflow, and a step a command', async (t) => {
+  let sent: any;
+  const p = await open(t, [savedOne('build')], {
+    'workflows.save': (o) => {
+      sent = o.workflow;
+      return savedOne('build', o.workflow);
+    },
+  });
+  const pick = (el: HTMLSelectElement, value: string) => {
+    el.value = value;
+    el.dispatchEvent(new p.window.Event('change', { bubbles: true }));
+  };
+  p.$('.member .memberOpen').click();
+  const menu = p.$('[data-key$=".0.skills"]') as HTMLSelectElement;
+  assert.deepEqual(
+    [...menu.querySelectorAll('optgroup')].map((g) => [g.label, g.textContent]),
+    [
+      ['In this project', 'tdd'],
+      ['From the plugin crew', 'crew:style'],
+    ],
+  );
+  pick(menu, 'crew:style');
+  assert.match(p.$('.member').textContent!, /Skills: crew:style/);
+  p.$('[data-key$=".addHook"]').click();
+  p.button('Save').click();
+  await p.settle(5);
+  assert.equal(sent, undefined);
+  assert.match(p.text('.main'), /a hook has no command/);
+  const command = p.$('[data-key$=".hook0.command"]') as HTMLInputElement;
+  command.value = 'npm test';
+  command.dispatchEvent(new p.window.Event('input', { bubbles: true }));
+  pick(p.$('[data-key$=".hook0.onFail"]') as HTMLSelectElement, 'ask');
+  p.button('Save').click();
+  await p.settle(5);
+  // From the page, which has classes of its own.
+  assert.deepEqual(structuredClone([sent!.steps[0].members[0].skills, sent!.steps[0].hooks]), [['crew:style'], [{ command: 'npm test', onFail: 'ask' }]]);
+});
+
+test('blocks: skills and hooks can be dragged in, and have their settings beside the blocks', async (t) => {
+  const one = savedOne('build');
+  one.steps[0].hooks = [{ command: 'npm test', onFail: 'fix', maxRounds: 2 }];
+  one.steps[0].members[0].skills = ['tdd', 'gone'];
+  const p = await open(t, [], {
+    'workflows.list': () => ({ workflows: [one], projectDir: '', userDir: '', drafts: [] }),
+    'preferences.read': () => ({ look: 'map', workflowEditor: 'blocks' }) as any,
+  });
+  const b = pretendBlocks(p);
+  p.$('.main .template').click();
+  p.button('Edit').click();
+  script(p)?.dispatchEvent(new p.window.Event('load'));
+  await p.settle(10);
+  assert.deepEqual([...b.groups], ['Steps', 'Sub-agents', 'Skills', 'Hooks']);
+  assert.deepEqual(
+    [...b.list[2].parts].map((x: any) => `${x.label}: ${x.blocks.map((y: any) => y.extraState.skill).join()}`),
+    ['In this project: tdd', 'From the plugin crew: crew:style'],
+  );
+  const step = one.steps[0].id;
+  b.told.chosen({ kind: 'hook', step, index: 0 });
+  assert.equal((p.$('.blocksDetails [data-key$=".command"]') as HTMLInputElement).value, 'npm test');
+  assert.match(p.$('.blocksDetails').textContent!, /asks you once/);
+  b.told.chosen({ kind: 'skill', step, member: 0, index: 1 });
+  assert.match(p.$('.blocksDetails').textContent!, /gone[\s\S]*was not found/);
 });

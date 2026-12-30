@@ -11,6 +11,8 @@
 - **Runs of the other app** that work or wait are on the **Runs** page too, and say where to go.
 - **Conditions and loops in workflows:** steps can be inside **If / else**, **Repeat until** and **For each**, also inside each other. A step can make a list, such as the tasks of a plan, and a loop does its steps for each of them. The team lead judges the conditions. A run shows the item it is at and which steps were skipped. Older versions of Antiphon don't show or import such a workflow.
 - **Workflows as blocks:** the editor now shows a workflow as blocks that snap together, with undo and redo. The switch at its top brings back the **Cards** you know, which can edit conditions and loops too, and Antiphon remembers your choice.
+- **New sub-agents while you make a workflow:** **New sub-agent…** is in the editor, in every menu that chooses an agent, and in the questions of **New workflow**. The editor groups sub-agents by where you can use them.
+- **Skills and hooks in workflows:** give an agent a skill for one workflow only, and have a command such as `npm test` run each time a step is done. Antiphon runs it itself. If it fails, the step gets the output and fixes it, or Antiphon asks you, or it only notes it. You allow each command once. Both are in Blocks and in Cards, and agents that make a workflow with you can use them.
 - **An easier start for a new workflow:** **New workflow** asks one thing first: choose a ready-made one, answer a few questions, describe it in the chat, or start with an empty one. The ready-made ones are in a list that you can search.
 - **A chat is at its end** when you come back to it, also if its answer came while its tab was in the back.
 

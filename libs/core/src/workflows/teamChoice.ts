@@ -1,7 +1,8 @@
 import type { ProjectCopy, Run } from '@antiphon/shared/runs/api';
 import { lostAgents, lostText, NOT_DONE_SINCE } from '@antiphon/shared/runs/lost';
-import { loopNote } from '@antiphon/shared/runs/progress';
+import { failedHooksNote, loopNote } from '@antiphon/shared/runs/progress';
 import type { TrackedTeam } from '../board/workTracker';
+import { listSkills } from '../library/skills';
 import { listAgents } from '../library/store';
 import { AUTO, type ReadyWorkflow, type TeamItem, type Workflow } from '@antiphon/shared/workflows/api';
 import { autoBrief } from './auto';
@@ -27,7 +28,12 @@ export interface Team extends Partial<Lead> {
 }
 
 function trackedTeam(w: Workflow): TrackedTeam {
-  const steps = w.steps.map((s, i) => ({ title: s.title.trim() || `Step ${i + 1}`, agents: s.members.map((m) => m.agent), ...(w.flow && { id: s.id, ...(s.makes && { makes: s.makes }) }) }));
+  const steps = w.steps.map((s, i) => ({
+    title: s.title.trim() || `Step ${i + 1}`,
+    agents: s.members.map((m) => m.agent),
+    ...(w.flow && { id: s.id, ...(s.makes && { makes: s.makes }) }),
+    ...(s.hooks?.length && { hooks: s.hooks }),
+  }));
   return { name: `/${w.name}`, steps, ...(w.flow && { flow: w.flow }), offBoard: !w.track };
 }
 
@@ -58,6 +64,9 @@ export function compactedNote(brief: string, run?: Run): string {
 
 export const reportNote = (reports: string): string => tagged(`These agents have finished. Go on with the work from here.\n\n${reports}`);
 
+/** `result` is from the commands after a step. */
+export const commandsNote = (result: string): string => tagged(result);
+
 /** So many titles are named in the note, to keep it short. */
 const MAX_NAMED = 20;
 
@@ -74,9 +83,10 @@ function lostNote(run: Run): string {
 export function resumeNote(run: Run): string {
   const { steps, at, request } = run;
   const loops = loopNote(run);
+  const failed = failedHooksNote(run);
   const where = steps[at] ? `It stopped at step ${at + 1} of ${steps.length}, ${JSON.stringify(steps[at].title)}.` : 'It stopped before the first step.';
   return tagged(
-    `The user resumes the workflow's work on this request: ${JSON.stringify(request)}\n\n${where} Agents that had not reported by then were stopped.${lostNote(run)}${loops ? `\n\n${loops}\n\n` : ' '}See what is already there, start again what is missing, and go on from that step. Don't repeat what is done.`,
+    `The user resumes the workflow's work on this request: ${JSON.stringify(request)}\n\n${where} Agents that had not reported by then were stopped.${lostNote(run)}${failed && ` ${failed}`}${loops ? `\n\n${loops}\n\n` : ' '}See what is already there, start again what is missing, and go on from that step. Don't repeat what is done.`,
   );
 }
 
@@ -182,10 +192,13 @@ export class TeamChoice {
     const agents = listAgents({ cwd: this.o.cwd(), configDir: this.o.configDir() });
     const w = { ...saved, steps: saved.steps.map((s) => ({ ...s, members: s.members.map((m) => ownOf(asInFile(m, agents), leads.id)) })) };
     const lead = agents.find((a) => a.ref === w.lead.agent && !a.hidden)?.file;
-    if (leads.claudeTools) return leadBrief(w, leads, [], lead);
+    const wanted = new Set(w.steps.flatMap((s) => s.members.flatMap((m) => m.skills ?? [])));
+    const skills = wanted.size ? listSkills({ cwd: this.o.cwd(), configDir: this.o.configDir() }).map((s): AgentFile => ({ name: s.plugin ? `${s.plugin}:${s.name}` : s.name, file: s.file })) : [];
+    const skillFiles = skills.filter((s, i) => wanted.has(s.name) && skills.findIndex((x) => x.name === s.name) === i);
+    if (leads.claudeTools) return leadBrief(w, leads, [], lead, skillFiles);
     // Those that work with another program get their instructions by themselves.
     const used = new Set(w.steps.flatMap((s) => s.members.flatMap((m) => (m.by ? [] : [m.agent]))));
     const files = agents.flatMap((a): AgentFile[] => (used.has(a.ref) && !a.hidden ? [{ name: a.ref, file: a.file }] : []));
-    return leadBrief(w, leads, files, lead);
+    return leadBrief(w, leads, files, lead, skillFiles);
   }
 }

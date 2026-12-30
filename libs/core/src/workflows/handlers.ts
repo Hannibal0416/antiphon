@@ -6,10 +6,12 @@ import { installedPlugins } from '../agents/claude/plugins';
 import { host } from '../host';
 import type { HubContext } from '../hub/context';
 import type { Handlers } from '@antiphon/shared/hub/messages';
+import { commandsOf } from '@antiphon/shared/workflows/edit';
 import type { Draft, WorkflowsApi } from '@antiphon/shared/workflows/api';
 import { allPlaces, ASK_PROJECT, cleanChoice, cleanPlace, keepPlace, projectPlace } from './askPlaces';
 import { connectedOf } from '../messengers/handlers';
 import { workflowRequest } from './helper';
+import { allowCommands } from './hookPermits';
 import { importPackage, packWorkflow, readPackage, viewPackage, writePackage, type Package } from './package';
 import { listReady, readReady } from './ready';
 import { listWorkflows, ownWorkflow, saveWorkflow } from './store';
@@ -44,6 +46,9 @@ export function workflowsHandlers(ctx: HubContext, home = os.homedir()): Handler
       keepPlace(ctx, saved.name, cleanChoice(p.ask), was);
       if (was && was !== saved.name) ctx.inbox()?.workflowRenamed(was, saved.name);
       changed();
+      // Now rather than in the middle of the work. Saving doesn't wait for it, and it is asked again then.
+      const commands = commandsOf(saved.steps);
+      if (commands.length) void allowCommands(ctx, commands, `/${saved.name}`).catch(() => {});
       return saved;
     },
     'workflows.asking': async () => ({ connected: await connectedOf(ctx.messengers), project: projectPlace(ctx), places: allPlaces(ctx), starters: ctx.inbox?.()?.starters() ?? [] }),

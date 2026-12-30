@@ -1,4 +1,4 @@
-import type { Block, FlowNode, Member, Step, Workflow } from '@antiphon/shared/workflows/api';
+import type { Block, FlowNode, Member, Step, StepHook, Workflow } from '@antiphon/shared/workflows/api';
 import { flowOf, isBlock, newBlock, withFlow } from '@antiphon/shared/workflows/flow';
 
 /**
@@ -7,8 +7,14 @@ import { flowOf, isBlock, newBlock, withFlow } from '@antiphon/shared/workflows/
  */
 
 /** What a block is about. The agents of a step, and the steps in a condition or loop, are the blocks inside of it. */
-export type BlockData = { kind: 'lead'; lead: Workflow['lead'] } | { kind: 'step'; step: Omit<Step, 'members'> } | { kind: 'member'; member: Member } | { kind: 'block'; block: Block };
-export type BlockType = 'lead' | 'step' | 'approval' | 'member' | Block['kind'];
+export type BlockData =
+  | { kind: 'lead'; lead: Workflow['lead'] }
+  | { kind: 'step'; step: Omit<Step, 'members' | 'hooks'> }
+  | { kind: 'member'; member: Omit<Member, 'skills'> }
+  | { kind: 'skill'; skill: string }
+  | { kind: 'hook'; hook: StepHook }
+  | { kind: 'block'; block: Block };
+export type BlockType = 'lead' | 'step' | 'approval' | 'member' | 'skill' | 'hook' | Block['kind'];
 
 /** As Blockly saves a block. */
 export interface SavedBlock {
@@ -17,6 +23,8 @@ export interface SavedBlock {
   x?: number;
   y?: number;
   extraState?: BlockData;
+  /** What its fields say, only for the list of new blocks. */
+  fields?: Record<string, string>;
   inputs?: Record<string, { block?: SavedBlock }>;
   next?: { block?: SavedBlock };
 }
@@ -24,15 +32,17 @@ export interface SavedBlocks {
   blocks?: { languageVersion?: number; blocks: SavedBlock[] };
 }
 
-/** Where blocks can be inside of another one. */
-export const INSIDE = { members: 'MEMBERS', do: 'DO', else: 'ELSE' } as const;
+/** Where blocks can be inside of another one. The commands of a step are below its agents, and each skill is beside the agent or the skill before it. */
+export const INSIDE = { members: 'MEMBERS', skills: 'SKILLS', do: 'DO', else: 'ELSE' } as const;
 
 const typeOf = (d: BlockData): BlockType => (d.kind === 'step' ? (d.step.kind === 'approval' ? 'approval' : 'step') : d.kind === 'block' ? d.block.kind : d.kind);
 
 /** Without what is inside, which is not part of its data. */
-export const stepData = ({ members: _, ...step }: Step): BlockData => ({ kind: 'step', step });
+export const stepData = ({ members: _, hooks: __, ...step }: Step): BlockData => ({ kind: 'step', step });
 export const blockData = (b: Block): BlockData => ({ kind: 'block', block: b.kind === 'if' ? { ...b, do: [], else: [] } : { ...b, do: [] } });
-export const memberData = (member: Member): BlockData => ({ kind: 'member', member });
+export const memberData = ({ skills: _, ...member }: Member): BlockData => ({ kind: 'member', member });
+export const skillData = (skill: string): BlockData => ({ kind: 'skill', skill });
+export const hookData = (hook: StepHook): BlockData => ({ kind: 'hook', hook });
 
 /** One for the list of blocks to choose from. */
 export const saved = (data: BlockData, inputs?: SavedBlock['inputs']): SavedBlock => ({ type: typeOf(data), extraState: data, ...(inputs && Object.keys(inputs).length && { inputs }) });
@@ -43,6 +53,9 @@ function chain(list: SavedBlock[]): { block?: SavedBlock } {
 }
 const inside = (parts: Record<string, SavedBlock[]>) => Object.fromEntries(Object.entries(parts).flatMap(([name, list]) => (list.length ? [[name, chain(list)]] : [])));
 
+/** One beside the other. */
+const beside = (skills: string[] = []): SavedBlock['inputs'] => skills.reduceRight<SavedBlock['inputs']>((rest, s) => ({ [INSIDE.skills]: { block: saved(skillData(s), rest) } }), undefined);
+
 const LEAD_AT = { x: 24, y: 24 };
 
 /** `loose`: blocks that are not part of the workflow yet, and stay where they are. */
@@ -51,7 +64,7 @@ export function toBlocks(w: Workflow, loose: SavedBlock[] = [], at: { x?: number
     nodes.map((n) => {
       if (isBlock(n)) return saved(blockData(n), inside({ [INSIDE.do]: list(n.do), ...(n.kind === 'if' && { [INSIDE.else]: list(n.else) }) }));
       const s = w.steps.find((x) => x.id === n.step)!;
-      return saved(stepData(s), inside({ [INSIDE.members]: s.members.map((m) => saved(memberData(m))) }));
+      return saved(stepData(s), inside({ [INSIDE.members]: [...s.members.map((m) => saved(memberData(m), beside(m.skills))), ...(s.hooks ?? []).map((h) => saved(hookData(h)))] }));
     });
   const [lead] = [chain([saved({ kind: 'lead', lead: w.lead }), ...list(flowOf(w))]).block!];
   return { blocks: { languageVersion: 0, blocks: [{ ...lead, x: at.x, y: at.y }, ...loose] } };
@@ -62,6 +75,10 @@ const following = (first: SavedBlock | undefined): SavedBlock[] => {
   for (let b = first; b; b = b.next?.block) list.push(b);
   return list;
 };
+function skillsBeside(b: SavedBlock): string[] {
+  const next = b.inputs?.[INSIDE.skills]?.block;
+  return next?.extraState?.kind === 'skill' ? [next.extraState.skill, ...skillsBeside(next)] : [];
+}
 const within = (b: SavedBlock, input: string) => following(b.inputs?.[input]?.block);
 
 export interface FromBlocks {
@@ -80,8 +97,14 @@ export function fromBlocks(state: SavedBlocks, before: Workflow): FromBlocks {
     blocks.flatMap((b): FlowNode[] => {
       const d = b.extraState;
       if (d?.kind === 'step') {
-        const members = within(b, INSIDE.members).flatMap((m) => (m.extraState?.kind === 'member' ? [m.extraState.member] : []));
-        steps.push({ ...d.step, members });
+        const inStep = within(b, INSIDE.members);
+        const members = inStep.flatMap((m): Member[] => {
+          if (m.extraState?.kind !== 'member') return [];
+          const skills = [...new Set(skillsBeside(m))];
+          return [{ ...m.extraState.member, ...(skills.length && { skills }) }];
+        });
+        const hooks = inStep.flatMap((h) => (h.extraState?.kind === 'hook' ? [h.extraState.hook] : []));
+        steps.push({ ...d.step, members, ...(hooks.length && { hooks }) });
         return [{ step: d.step.id }];
       }
       if (d?.kind !== 'block') return [];
@@ -98,7 +121,10 @@ export function sameShape(a: Workflow, b: Workflow): boolean {
   const shape = (w: Workflow) => {
     const list = (nodes: FlowNode[]): unknown[] =>
       nodes.map((n) => {
-        if (!isBlock(n)) return [n.step, w.steps.find((s) => s.id === n.step)?.members.length, w.steps.find((s) => s.id === n.step)?.kind];
+        if (!isBlock(n)) {
+          const s = w.steps.find((x) => x.id === n.step);
+          return [n.step, s?.kind, s?.members.map((m) => m.skills?.length ?? 0), s?.hooks?.length ?? 0];
+        }
         return [n.id, n.kind, list(n.do), n.kind === 'if' ? list(n.else) : 0];
       });
     return JSON.stringify(list(flowOf(w)));

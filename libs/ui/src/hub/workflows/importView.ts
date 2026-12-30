@@ -57,7 +57,7 @@ export function drawImport(i: Importing, host: { draw(): void; run(): void; canc
       }
       const n = w.steps.findIndex((s) => s.id === node.step);
       const s = w.steps[n];
-      const who = s.kind === 'approval' ? 'you' : s.members.map((m) => m.agent + (m.by ? ` (${nameOf(m.by, m.model)})` : '')).join(', ');
+      const who = s.kind === 'approval' ? 'you' : s.members.map((m) => m.agent + (m.by ? ` (${nameOf(m.by, m.model)})` : '') + (m.skills?.length ? `, using ${m.skills.join(', ')}` : '')).join(', ');
       if (w.flow) li.value = n + 1;
       li.append([stepName(w, n).replace(/^Step \d+(: )?/, ''), who].filter(Boolean).join(' · '));
     }

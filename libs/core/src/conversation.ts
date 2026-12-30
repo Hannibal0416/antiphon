@@ -15,6 +15,7 @@ import { AssistantCalls, answersNote, ASSISTANTS_OFF, assistantsNote, type ChatA
 import type { AgentInfo } from '@antiphon/shared/library/api';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import { Helpers } from './agents/common/helpers';
+import { StepHooks } from './runs/stepHooks';
 import { claudeName, ourTools, TextCalls, toolAnswers, toolsNote } from './agents/common/ourTools';
 import { StartBlocks, type WorkflowUse } from './agents/common/startBlocks';
 import type { AgentTool } from './agents/common/tools';
@@ -31,7 +32,7 @@ import { END_WORDS, MODEL_COMMAND, SHARE_START, SHARE_STOP, STOP_WORDS, TEXT_MOD
 import { Speaker } from './voice/speaker';
 import { SpeechChunker } from '@antiphon/shared/voice/speechText';
 import type { WorkflowTools } from './workflows/helper';
-import { autoNote, commandNote, compactedNote, copyNote, reportNote, resumeNote, TEAM_OFF, teamNote, type Lead, type Team } from './workflows/teamChoice';
+import { autoNote, commandNote, compactedNote, copyNote, commandsNote, reportNote, resumeNote, TEAM_OFF, teamNote, type Lead, type Team } from './workflows/teamChoice';
 
 const MAX_EARLIER = 50;
 /** An agent that hangs while it starts is given up after this. Its program was killed long before. */
@@ -104,7 +105,28 @@ export class Conversation extends EventEmitter {
   workflowTools: WorkflowTools | undefined;
   /** Those the agent can ask by itself. Nothing in the background, where nobody asks questions. */
   assistants: ChatAssistants | undefined;
+  /** Asks the user whether these commands of a workflow may run by themselves. */
+  allowCommands: (commands: string[], workflow: string) => Promise<string[]> = async () => [];
+  /** Runs the commands after the steps of a workflow. */
+  private readonly hooks: StepHooks = new StepHooks({
+    run: () => this.tracker.run,
+    keep: (hooks) => this.tracker.hooksChanged(hooks),
+    cwd: () => this.cwd,
+    allow: async (commands, workflow) => {
+      const answered = this.tracker.permissionAsked();
+      try {
+        return await this.allowCommands(commands, workflow);
+      } finally {
+        answered();
+      }
+    },
+    info: (text) => this.emit('info', text),
+    ask: () => this.agent.leads.ask,
+    changed: () => this.showTasks(this.tasksOf, this.ownTasks),
+    news: () => void this.passOnHooks(),
+  });
   private readonly tracker: WorkTracker = new WorkTracker({
+    hooks: this.hooks,
     changes: { before: async (folder) => this.followChanges?.before(folder), since: async (folder, since) => this.followChanges?.since(folder, since) },
     late: (id, change) => this.addToRun(id, change),
     board: () => {
@@ -640,6 +662,7 @@ export class Conversation extends EventEmitter {
 
   /** The stop button in the agent map. */
   async stopTask(taskId: string): Promise<void> {
+    if (this.hooks.stopTask(taskId)) return;
     if (this.helpers.has(taskId)) this.helpers.stop(taskId);
     else await this.session?.stopTask(taskId);
   }
@@ -929,7 +952,8 @@ export class Conversation extends EventEmitter {
 
   /** Subagents and background tasks of the agent, and the helpers it started. */
   private get tasks(): TaskInfo[] {
-    return [...this.ownTasks, ...this.helpers.tasks];
+    const { task } = this.hooks;
+    return [...this.ownTasks, ...this.helpers.tasks, ...(task ? [task] : [])];
   }
 
   /**
@@ -1282,6 +1306,8 @@ export class Conversation extends EventEmitter {
     this.asking.stopAll();
     this.textCalls.stopAll();
     const session = this.session;
+    // Only the commands after a step are at work, and then nothing else says that it was stopped.
+    if (!session?.busy && this.hooks.busy) this.tracker.turnEnded(true);
     if (!session?.busy) return;
     this.interrupted = true;
     const ended = new Promise<void>((resolve) => session.once('turnEnd', () => resolve()));
@@ -1443,6 +1469,7 @@ export class Conversation extends EventEmitter {
       // The panel already shows an error that was the reply, so it is not added as a message again.
       this.emit('assistantEnd', isReply ? undefined : shown);
       if (this.helpers.unread) void this.passOnReports(session);
+      void this.passOnHooks();
       if (this.asking.unread) void this.passOnAnswers(session);
       if (this.textCalls.unread) void this.passOnToolAnswers(session);
       // `shown` stays here even when the error is not repeated as a message: a failed turn passes on no workflow.
@@ -1515,6 +1542,22 @@ export class Conversation extends EventEmitter {
     if (!session.busy) this.tracker.turnStarted();
     session.send('The other agents have reported.', reportNote(reports));
     this.changed();
+  }
+
+  /** The commands after a step are done. In the middle of a turn the lead isn't told: it was asked to end it, and hears of it then. */
+  private async passOnHooks(): Promise<void> {
+    await Promise.resolve(); // everyone hears first that the turn is over
+    if (this.disposed || this.session?.busy) return;
+    const result = this.hooks.take();
+    if (!result) return;
+    this.tracker.turnStarted();
+    try {
+      const session = await this.ensureSession();
+      session.send('The commands after the step are done.', commandsNote(result));
+      this.changed();
+    } catch (err) {
+      this.tracker.turnEnded(true, errMessage(err));
+    }
   }
 
   /** An agent without tools asked assistants and ended its turn. */

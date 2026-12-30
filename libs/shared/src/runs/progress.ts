@@ -1,5 +1,5 @@
 import { around, blocksIn, canBeSkipped, nextSteps, stepsIn } from '../workflows/flow';
-import type { Run, RunAgent, RunItem } from './api';
+import type { Run, RunAgent, RunHook, RunItem } from './api';
 import { lostAgents } from './lost';
 
 /** Where a run is that has conditions and loops. Without any, its steps are simply done one after the other. */
@@ -32,6 +32,19 @@ export function itemsNow(run: Going & Pick<Run, 'agents'>): RunItem[] {
   const last = run.agents.filter((a) => a.items).at(-1)?.items ?? [];
   const names = loopsAround(run, run.at).map((b) => b.item);
   return last.filter((i) => names.includes(i.name));
+}
+
+/** What the commands after the steps said last, one for each of them and each item. */
+export function lastHooks(run: Pick<Run, 'hooks'>): RunHook[] {
+  const last = new Map<string, RunHook>();
+  for (const h of run.hooks ?? []) last.set(JSON.stringify([h.step, h.items, h.command]), h);
+  return [...last.values()];
+}
+
+/** For a lead that goes on with the work and may not have heard of them. */
+export function failedHooksNote(run: Pick<Run, 'hooks'>): string {
+  const failed = lastHooks(run).filter((h) => h.state === 'failed');
+  return failed.map((h) => `After step ${h.step + 1}${h.items ? ` (${itemText(h.items)})` : ''}, \`${h.command}\` failed when Antiphon last ran it: ${h.problem}.`).join(' ');
 }
 
 /** ", task 4 of 10", to put after the step that it is at. */

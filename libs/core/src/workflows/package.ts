@@ -8,7 +8,7 @@ import { agentText, asKept, byOf, listAgents, newAgentFile, put } from '../libra
 import { formatFrontmatter, getList, getText, parseFrontmatter, setList, setText } from '@antiphon/shared/library/frontmatter';
 import type { RunsWith } from '@antiphon/shared/agents/common/abilities';
 import type { FlowNode, PackageView, SavedWorkflow, Step, Workflow } from '@antiphon/shared/workflows/api';
-import { cleanWorkflow, findErrors, isName, missingAgents } from '@antiphon/shared/workflows/edit';
+import { cleanWorkflow, commandsOf, findErrors, isName, missingAgents } from '@antiphon/shared/workflows/edit';
 import { flowOf, isBlock, MAX_DEPTH } from '@antiphon/shared/workflows/flow';
 import { checkInside, writeWhole } from './files';
 import { checkNameIsFree, saveWorkflow, type Places } from './store';
@@ -58,7 +58,7 @@ export function packWorkflow(places: Places, w: Workflow): { files: Map<string, 
     w,
     own.map((a) => a.ref),
   );
-  const wanted = [...new Set(packed.flatMap((a) => a.skills))];
+  const wanted = [...new Set([...packed.flatMap((a) => a.skills), ...skillsIn(w)])];
   const skills = wanted.flatMap((name) => ownSkill(places, name) ?? []);
   const others = wanted.filter((name) => !skills.some((s) => s.name === name));
   const requires = { ...(needs.length && { agents: needs }), ...(others.length && { skills: others }) };
@@ -79,7 +79,8 @@ export function packWorkflow(places: Places, w: Workflow): { files: Map<string, 
     ...packed.map((a): [string, string] => [`agents/${a.name}.md`, a.text]),
     ...skills.map((s): [string, string] => [`skills/${s.name}/SKILL.md`, s.text]),
   ]);
-  return { files, dropped: [...packed, ...skills].flatMap((a) => a.dropped.map((d) => `${d} of ${a.name}`)), needs: [...needs, ...others.map((s) => `the skill ${s}`)] };
+  const commands = commandsOf(w.steps).map((c) => `the command "${c}"`);
+  return { files, dropped: [...[...packed, ...skills].flatMap((a) => a.dropped.map((d) => `${d} of ${a.name}`)), ...commands], needs: [...needs, ...others.map((s) => `the skill ${s}`)] };
 }
 
 /** Conditions and loops have their steps inside of them, as in spec-kit. */
@@ -97,7 +98,9 @@ const writtenStep = (s: Step) => ({
   id: s.id,
   ...(s.kind === 'approval' && { type: 'gate' }),
   ...filled({ title: s.title, [s.kind === 'approval' ? 'message' : 'instructions']: s.instructions }),
-  ...(s.kind === 'agents' && { agents: s.members.map((m) => filled({ agent: m.agent, model: m.model, effort: m.effort, runs_with: m.by ?? '', task: m.task })) }),
+  ...(s.kind === 'agents' && {
+    agents: s.members.map((m) => ({ ...filled({ agent: m.agent, model: m.model, effort: m.effort, runs_with: m.by ?? '', task: m.task }), ...(m.skills?.length && { skills: m.skills }) })),
+  }),
   ...(s.makes && { makes: s.makes }),
   ...(s.repeat && { repeat: { from: s.repeat.step, max_rounds: s.repeat.maxRounds } }),
 });
@@ -111,6 +114,8 @@ export function writePackage(dir: string, files: Map<string, string>): void {
 
 const filled = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v.trim()));
 const usedAgents = (w: Workflow) => [w.lead.agent, ...w.steps.flatMap((s) => s.members.map((m) => m.agent))];
+
+const skillsIn = (w: Workflow) => w.steps.flatMap((s) => s.members.flatMap((m) => m.skills ?? []));
 
 /** Without what runs by itself, gives more rights or may hold a key. */
 function agentOf(text: string): Omit<PackedAgent, 'name'> & { name: string } {
@@ -271,12 +276,7 @@ export function viewPackage(places: Places, p: Package): PackageView {
     skills: p.skills.map(({ name, description, dropped }) => ({ name, description, dropped, as: as('skills', name) })),
     needs: [
       ...missingAgents(p.workflow, known).map((a) => `the agent ${a}`),
-      ...new Set(
-        p.agents
-          .flatMap((a) => a.skills)
-          .filter((s) => !skills.has(s))
-          .map((s) => `the skill ${s}`),
-      ),
+      ...new Set([...p.agents.flatMap((a) => a.skills), ...skillsIn(p.workflow)].filter((s) => !skills.has(s)).map((s) => `the skill ${s}`)),
     ],
   };
 }
@@ -359,7 +359,7 @@ export function importPackage(places: Places, p: Package, o: { name: string; sou
   const workflow: Workflow = {
     ...named,
     lead: { ...named.lead, agent: to(named.lead.agent) },
-    steps: named.steps.map((s) => ({ ...s, members: s.members.map((m) => ({ ...m, agent: to(m.agent) })) })),
+    steps: named.steps.map((s) => ({ ...s, members: s.members.map((m) => ({ ...m, agent: to(m.agent), ...(m.skills && { skills: m.skills.map((x) => plan.skills.get(x)?.name ?? x) }) })) })),
   };
   const written: string[] = [];
   try {

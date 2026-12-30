@@ -11,7 +11,7 @@ import { agentKey, runModel } from '../steps/model';
 import { StepsPicture } from '../steps/picture';
 import { lostAgents, lostText, NOT_DONE_SINCE, WHY } from '@antiphon/shared/runs/lost';
 import { span } from '@antiphon/shared/runs/status';
-import { reportView, words } from './report';
+import { hooksView, reportView, words } from './report';
 
 export const STATES: Record<RunState, string> = {
   queued: 'In line',
@@ -173,7 +173,15 @@ export class Runs {
     if (r.state === 'done') parts.push({ id: 'report', label: 'Report', show: () => reportView(r, (path) => this.fileLink(r, path)) });
     const said = r.state !== 'done' && !r.talk && r.summary;
     if (r.steps.length || said)
-      parts.push({ id: 'steps', label: 'Steps', show: () => [...(r.steps.length ? [this.steps(r)] : []), ...(said ? [make('h3', '', 'What the lead said last'), words(said)] : [])] });
+      parts.push({
+        id: 'steps',
+        label: 'Steps',
+        show: () => [
+          ...(r.steps.length ? [this.steps(r)] : []),
+          ...(r.hooks?.length && r.state !== 'done' ? [make('h3', '', 'Commands after the steps'), hooksView(r)] : []),
+          ...(said ? [make('h3', '', 'What the lead said last'), words(said)] : []),
+        ],
+      });
     if (r.agents.length) parts.push({ id: 'agents', label: `Agents (${r.agents.length})`, show: () => [this.agents(r)] });
     const request = r.request.trim() !== r.title;
     if (request || r.plan) {

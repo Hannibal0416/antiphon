@@ -1,6 +1,6 @@
 import type { AgentInfo } from '@antiphon/shared/library/api';
 import type { Member, SavedWorkflow, Step, TeamSettings } from '@antiphon/shared/workflows/api';
-import { asInFile, stepName } from '@antiphon/shared/workflows/edit';
+import { asInFile, commandsOf, stepName } from '@antiphon/shared/workflows/edit';
 import { shortWhere, whereIs } from '@antiphon/shared/workflows/flow';
 import { ROLES, TEAM_PLUGIN } from '@antiphon/shared/workflows/teamKeys';
 import { make } from '../../elements';
@@ -44,7 +44,9 @@ export function viewOf(saved: SavedWorkflow, agents: AgentInfo[] | undefined): W
     return `Back to ${stepName(w, to)} if there are ${s.kind === 'approval' ? 'changes' : 'problems'}, at most ${times}`;
   };
   const where = (s: Step) => (w.flow ? whereIs(w.flow, s.id) : '');
-  const notes = (s: Step) => [where(s), s.makes && `Makes the list “${s.makes}”`, back(s)];
+  const runs = (s: Step) => commandsOf([s]).map((c) => `Then runs “${c}”`);
+  const notes = (s: Step) => [where(s), s.makes && `Makes the list “${s.makes}”`, ...runs(s), back(s)];
+  const uses = (m: Member) => m.skills?.length && `Uses ${m.skills.join(', ')}`;
   const files = new Map<string, string>();
   return {
     title: `/${w.name}`,
@@ -88,7 +90,7 @@ export function viewOf(saved: SavedWorkflow, agents: AgentInfo[] | undefined): W
         return s.members.map((m) => ({
           who: short(m.agent),
           does: m.task.trim() || s.instructions.trim() || 'The lead decides from the step',
-          more,
+          more: [more, uses(m)].filter(Boolean).join('. '),
           model: m.by ? nameOf(m.by, m.model) : model(m),
           effort: m.by ? (EFFORT_NAMES[m.effort] ?? '') : effort(m),
         }));

@@ -2,7 +2,8 @@ import { chatRequest, CLAUDE_MAKES, hookRequest, type Maker } from '../library/c
 import { hooksFile } from '../library/hooks';
 import { newDir } from '../library/places';
 import { listAgents, type Places } from '../library/store';
-import type { SavedWorkflow, Step, Workflow } from '@antiphon/shared/workflows/api';
+import { listSkills } from '../library/skills';
+import type { OnFail, SavedWorkflow, Step, Workflow } from '@antiphon/shared/workflows/api';
 import { HELPER_AGENTS, type AgentId, type RunsWith } from '@antiphon/shared/agents/common/abilities';
 import { BUILT_IN, EFFORTS, MODELS, cleanWorkflow, emptyWorkflow, missingAgents } from '@antiphon/shared/workflows/edit';
 import { flowText } from '@antiphon/shared/workflows/flow';
@@ -19,10 +20,11 @@ export interface WorkflowIdea {
     title: string;
     approval?: boolean;
     instructions?: string;
-    agents?: { agent: string; task: string; model?: string; effort?: string; with?: string }[];
+    agents?: { agent: string; task: string; model?: string; effort?: string; with?: string; skills?: string[] }[];
     back_to?: number;
     max_rounds?: number;
     makes?: string;
+    run_after?: { command: string; if_it_fails?: OnFail; max_rounds?: number }[];
   }[];
   /** Conditions and loops around them. */
   blocks?: AroundSteps[];
@@ -74,8 +76,10 @@ export class WorkflowHelper implements WorkflowTools {
     const agents = listAgents(this.host.places()).filter((a) => !a.hidden && !a.problem);
     const worksWith = (a: { by?: RunsWith }) => (a.by ? ` (works with ${HELPER_AGENTS[a.by.agent]})` : '');
     const oneLine = (s: string) => s.replace(/\s+/g, ' ').slice(0, 160);
+    const skills = this.skills();
     return [
       `## Workflows\n${workflows.join('\n') || 'None yet.'}`,
+      ...(skills.length ? [`## Skills\n${skills.map((s) => `- ${s.name}: ${oneLine(s.description)}`).join('\n')}`] : []),
       `## Agents\n${[...agents, ...BUILT_IN].map((a: { ref: string; description: string; by?: RunsWith }) => `- ${a.ref}${worksWith(a)}: ${oneLine(a.description)}`).join('\n')}`,
     ].join('\n\n');
   }
@@ -95,6 +99,9 @@ export class WorkflowHelper implements WorkflowTools {
       listAgents(this.host.places()).map((a) => a.ref),
     );
     if (missing.length) throw new Error(`there is no agent named ${missing.join(', ')}. Use one from the list, or make it first`);
+    const skills = new Set(this.skills().map((s) => s.name));
+    const unknown = [...new Set(w.steps.flatMap((s) => s.members.flatMap((m) => m.skills ?? [])))].filter((s) => !skills.has(s));
+    if (unknown.length) throw new Error(`there is no skill named ${unknown.join(', ')}. Use one from the list, or make it first`);
     const { name } = saveWorkflow(this.host.places(), { source: idea.personal ? 'user' : 'project', workflow: w });
     this.host.saved();
     return `Saved as /${name}. It is on the Workflows page, where the user can change it. Offer to use it now; if they want that, call \`use\`.`;
@@ -117,6 +124,12 @@ export class WorkflowHelper implements WorkflowTools {
     return `The user is switched to ${item.name}. If you made any of its agents in this conversation, they can only be started from the user's next message on: ask them to say "go". Otherwise go on with their request right away. From now on, only this counts for leading:\n\n${(this.host.teams.current as Team).brief}`;
   }
 
+  /** By the names that agents know them by. */
+  private skills(): { name: string; description: string }[] {
+    const all = listSkills(this.host.places()).map((s) => ({ name: s.plugin ? `${s.plugin}:${s.name}` : s.name, description: s.description }));
+    return all.filter((s, i) => all.findIndex((x) => x.name === s.name) === i);
+  }
+
   private own(): SavedWorkflow[] {
     const { cwd, configDir, home } = this.host.places();
     return listWorkflows(cwd, configDir, home);
@@ -131,8 +144,16 @@ export function workflowOf(idea: WorkflowIdea): Workflow {
       kind,
       title: s.title,
       instructions: s.instructions ?? '',
-      members: (s.approval ? [] : (s.agents ?? [])).map((m) => ({ agent: m.agent, task: m.task, model: m.model ?? '', effort: (m.effort ?? '') as '', by: m.with as AgentId })),
+      members: (s.approval ? [] : (s.agents ?? [])).map((m) => ({
+        agent: m.agent,
+        task: m.task,
+        model: m.model ?? '',
+        effort: (m.effort ?? '') as '',
+        by: m.with as AgentId,
+        ...(m.skills?.length && { skills: m.skills }),
+      })),
       ...(s.makes && { makes: s.makes }),
+      ...(s.run_after?.length && { hooks: s.run_after.map((h) => ({ command: h.command, onFail: h.if_it_fails ?? 'fix', ...(h.max_rounds !== undefined && { maxRounds: h.max_rounds }) })) }),
       ...(s.back_to && { repeat: { step: `s${s.back_to}`, maxRounds: s.max_rounds ?? 3 } }),
     };
   });
@@ -149,6 +170,8 @@ const howTo = (claude: boolean) =>
     'A workflow is for a kind of work, not for one request, so leave the details of this request out of it.',
     "Keep it small: usually two to five steps. Agents that do not need each other's results go in one step and work at the same time. Let another agent check the result, and send problems back to the step that can fix them (`back_to`). Add an approval where a wrong turn would be costly.",
     ABOUT_BLOCKS,
+    'If a step has to pass a check that a command can do, such as the tests or the linter, put that command in its `run_after`: it then runs every time, whatever the lead decides, and its output goes back to the step until it passes. Use only commands that the project has.',
+    'If an agent needs a skill only for this work, name it in its `skills`, instead of making another agent.',
     'Use agents from the list above where they fit. `general-purpose` with a clear task is often enough. Make a new agent only for a role that needs instructions of its own; a skill for knowledge or a way of working that several agents or conversations need; a hook for something that must happen every time without anyone thinking of it, such as formatting. Most workflows need no new skills or hooks: suggest one only if you can say what it is good for here.',
     'Show the user the steps, who does what, and what would be new, and get their OK. For each new agent, skill or hook, call `how_to_create` and follow it, before you save the workflow. Then call `save`.',
     ...(claude

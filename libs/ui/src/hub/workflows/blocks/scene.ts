@@ -11,14 +11,21 @@ import { freshIds, INSIDE, type BlockData, type BlockType, type SavedBlock, type
 
 export interface Group {
   title: string;
-  blocks: SavedBlock[];
+  /** A button above its blocks, to make another one. */
+  create?: string;
+  /** Said when it is empty. */
+  empty?: string;
+  parts: { label?: string; blocks: SavedBlock[] }[];
 }
-/** The block that was chosen, by what it is about. An agent has none of its own: it is one of a step. */
-export type Chosen = { kind: 'lead' } | { kind: 'step' | 'block'; id: string } | { kind: 'member'; step: string; index: number };
+/** The block that was chosen, by what it is about. Agents, their skills and the commands have none of their own: they are counted in their step. */
+export type Chosen =
+  { kind: 'lead' } | { kind: 'step' | 'block'; id: string } | { kind: 'member' | 'hook'; step: string; index: number } | { kind: 'skill'; step: string; member: number; index: number };
 export interface Told {
   /** By the user, or by undo. */
   changed(): void;
   chosen(what: Chosen | undefined): void;
+  /** The button of a group was pressed. */
+  create(): void;
 }
 export interface Workspace {
   state(): SavedBlocks;
@@ -30,6 +37,8 @@ export interface Workspace {
   setNotes(note: (what: Chosen, data: BlockData) => Note): void;
   choose(what: Chosen): void;
   setGroups(groups: Group[]): void;
+  /** Opens the list of this group. */
+  openGroup(at: number): void;
   undo(redo: boolean): void;
   canUndo(redo: boolean): boolean;
   zoom(way: -1 | 1): void;
@@ -92,13 +101,15 @@ class Renderer extends Blockly.thrasos.Renderer {
 // ---- blocks
 
 type OurBlock = Blockly.BlockSvg & { about?: BlockData };
-const FIELD = { number: 'NUMBER', title: 'TITLE', condition: 'CONDITION', item: 'ITEM', name: 'NAME', note: 'NOTE' } as const;
+const FIELD = { number: 'NUMBER', title: 'TITLE', condition: 'CONDITION', item: 'ITEM', name: 'NAME', command: 'COMMAND', note: 'NOTE' } as const;
 const MOST_SHOWN = 44;
 
 /** What the fields of a block say, from its data. */
 function shownIn(d: BlockData): Partial<Record<string, string>> {
   if (d.kind === 'step') return { [FIELD.title]: d.step.title };
   if (d.kind === 'member') return { [FIELD.name]: d.member.agent || 'Choose an agent' };
+  if (d.kind === 'skill') return { [FIELD.name]: d.skill };
+  if (d.kind === 'hook') return { [FIELD.command]: d.hook.command };
   if (d.kind !== 'block') return {};
   return d.block.kind === 'each' ? { [FIELD.item]: d.block.item } : { [FIELD.condition]: d.block.condition };
 }
@@ -106,6 +117,7 @@ function shownIn(d: BlockData): Partial<Record<string, string>> {
 /** Its data after the user typed into one of its fields. */
 function typedInto(d: BlockData, field: string, text: string): BlockData {
   if (d.kind === 'step' && field === FIELD.title) return { ...d, step: { ...d.step, title: text } };
+  if (d.kind === 'hook' && field === FIELD.command) return { ...d, hook: { ...d.hook, command: text } };
   if (d.kind === 'block' && field === FIELD.condition && d.block.kind !== 'each') return { ...d, block: { ...d.block, condition: text } };
   if (d.kind === 'block' && field === FIELD.item && d.block.kind === 'each') return { ...d, block: { ...d.block, item: text } };
   return d;
@@ -174,7 +186,18 @@ function defineAll(): void {
     });
   }
   define('member', (b) => {
-    b.appendDummyInput().appendField(new Blockly.FieldLabel('', 'blockTitle'), FIELD.name);
+    b.appendValueInput(INSIDE.skills).setCheck('skill').appendField(new Blockly.FieldLabel('', 'blockTitle'), FIELD.name);
+    between(b, 'member');
+  });
+  // Beside its agent, so that it goes along when the agent is dragged somewhere else.
+  define('skill', (b) => {
+    b.appendValueInput(INSIDE.skills).setCheck('skill').appendField('uses').appendField(new Blockly.FieldLabel('', 'blockTitle'), FIELD.name);
+    b.setOutput(true, 'skill');
+  });
+  define('hook', (b) => {
+    b.appendDummyInput()
+      .appendField(new Blockly.FieldLabel('Then run', 'blockTitle'))
+      .appendField(input(FIELD.command, 'a command', 'What Antiphon runs in the shell when the agents of this step are done, such as: npm test'), FIELD.command);
     between(b, 'member');
   });
   const around = (type: Around['kind'], field: string, hint: string, about: string) =>
@@ -218,9 +241,26 @@ function prepare(): void {
   }
 }
 
+const CREATE = 'create';
 const toolboxOf = (groups: Group[]): Blockly.utils.toolbox.ToolboxInfo => ({
   kind: 'categoryToolbox',
-  contents: groups.map((g) => ({ kind: 'category', name: g.title, contents: g.blocks.map((b) => ({ kind: 'block', gap: 12, ...b })) })) as unknown as Blockly.utils.toolbox.ToolboxItemInfo[],
+  contents: groups.map((g) => ({
+    kind: 'category',
+    name: g.title,
+    contents: [
+      ...(g.create ? [{ kind: 'button', text: g.create, callbackkey: CREATE }] : []),
+      ...(g.empty && !g.parts.length ? [{ kind: 'label', text: g.empty }] : []),
+      ...g.parts.flatMap((p) => [
+        ...(p.label
+          ? [
+              { kind: 'label', text: p.label },
+              { kind: 'sep', gap: 6 },
+            ]
+          : []),
+        ...p.blocks.map((b) => ({ kind: 'block', gap: 12, ...b })),
+      ]),
+    ],
+  })) as unknown as Blockly.utils.toolbox.ToolboxItemInfo[],
 });
 
 const chosenOf = (b: OurBlock | null | undefined): Chosen | undefined => {
@@ -229,10 +269,18 @@ const chosenOf = (b: OurBlock | null | undefined): Chosen | undefined => {
   if (d.kind === 'lead') return { kind: 'lead' };
   if (d.kind === 'step') return { kind: 'step', id: d.step.id };
   if (d.kind === 'block') return { kind: 'block', id: d.block.id };
+  if (d.kind === 'skill') {
+    let index = 0;
+    let left = b.getParent() as OurBlock | null;
+    for (; left?.about?.kind === 'skill'; left = left.getParent() as OurBlock | null) index++;
+    const of = chosenOf(left);
+    return of?.kind === 'member' ? { kind: 'skill', step: of.step, member: of.index, index } : undefined;
+  }
+  // Both can be in any order, and each is counted by itself.
   let index = 0;
   let above = b.getPreviousBlock() as OurBlock | null;
-  for (; above?.about?.kind === 'member'; above = above.getPreviousBlock() as OurBlock | null) index++;
-  return above?.about?.kind === 'step' ? { kind: 'member', step: above.about.step.id, index } : undefined;
+  for (; above?.about?.kind === 'member' || above?.about?.kind === 'hook'; above = above.getPreviousBlock() as OurBlock | null) if (above.about.kind === d.kind) index++;
+  return above?.about?.kind === 'step' ? { kind: d.kind, step: above.about.step.id, index } : undefined;
 };
 const sameChoice = (a: Chosen | undefined, b: Chosen | undefined) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -257,6 +305,7 @@ window.antiphonBlocks = {
       move: { scrollbars: true, drag: true, wheel: true },
       zoom: { controls: false, wheel: false, startScale: 0.95, minScale: 0.4, maxScale: 1.6 },
     });
+    workspace.registerButtonCallback(CREATE, () => told.create());
     /** Those that have an id already. */
     const known = new Set<string>();
     let shown: string | undefined;
@@ -358,6 +407,7 @@ window.antiphonBlocks = {
         told.chosen(what);
       },
       setGroups: (next) => workspace.updateToolbox(toolboxOf(next)),
+      openGroup: (at) => (workspace.getToolbox() as Blockly.Toolbox | null)?.selectItemByPosition(at),
       undo: (redo) => workspace.undo(redo),
       canUndo: (redo) => (redo ? workspace.getRedoStack() : workspace.getUndoStack()).length > 0,
       zoom: (way) => workspace.zoomCenter(way),

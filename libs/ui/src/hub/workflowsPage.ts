@@ -1,4 +1,4 @@
-import type { AgentInfo } from '@antiphon/shared/library/api';
+import type { AgentInfo, SkillInfo } from '@antiphon/shared/library/api';
 import type { AskChoice, AskPlace, Draft, PackageView, ReadyWorkflow, SavedWorkflow, Starter, TeamSettings, Workflow } from '@antiphon/shared/workflows/api';
 import { leadBrief } from '@antiphon/shared/workflows/brief';
 import { cleanWorkflow, emptyWorkflow, findErrors, freeName, missingAgents } from '@antiphon/shared/workflows/edit';
@@ -21,6 +21,7 @@ import { field, select, textInput, limitField, limitText, trackToggle } from './
 import type { Connected } from './messengers';
 import { askError, askFields, askProjectFields, askText, forgetMessengers } from './workflows/askFields';
 import { drawImport, type Importing } from './workflows/importView';
+import { askNewAgent } from './workflows/newAgentDialog';
 import { chooseReady } from './workflows/readyDialog';
 import { askRequest } from './workflows/runDialog';
 import { runs, showRuns } from './runsPage';
@@ -79,17 +80,17 @@ const wizard = new Wizard({
     return false;
   },
   edit: (workflow, source) => openNew(workflow, source),
-  async makeAgent(settings, source) {
-    const made = await attempt("Couldn't create the agent", () => call('agents.save', { source, settings }));
-    if (made) await attempt('Could not load the agents', loadAgents);
-    return made?.ref;
-  },
+  newAgent,
 });
-const palette = createPalette((what) => current && change(putAt(current.workflow, what, current.workflow.steps.length)));
+const palette = createPalette(
+  (what) => current && change(putAt(current.workflow, what, current.workflow.steps.length)),
+  () => newAgent(),
+);
 
 let saved: SavedWorkflow[] = [];
 let dirs = { projectDir: '', userDir: '' };
 let agents: AgentInfo[] | undefined;
+let skills: SkillInfo[] | undefined;
 let teams: TeamSettings[] = [];
 let ready: ReadyWorkflow[] = [];
 let teamTrack = true;
@@ -170,7 +171,7 @@ export const workflowsPage: Page = {
     }
     if (topic === 'workflows') void attempt('Could not load the workflows', loadWorkflows);
     if (topic === 'signedIn') void together(loadSignedIn()).then(() => isTypingSetting() || main.contains(document.activeElement) || draw());
-    if (topic === 'agents') void together(loadAgents(), loadTeams()).then(() => (isTypingSetting() ? drawSide() : draw()));
+    if (topic === 'agents') void together(loadAgents(), loadSkills(), loadTeams()).then(() => (isTypingSetting() ? drawSide() : draw()));
   },
 };
 
@@ -184,7 +185,7 @@ function openWanted(): void {
 }
 
 async function load(): Promise<void> {
-  await together(loadWorkflows(true), loadAgents(), loadSignedIn(), loadTeams(), loadReady(), runs.load(), loadStyle());
+  await together(loadWorkflows(true), loadAgents(), loadSkills(), loadSignedIn(), loadTeams(), loadReady(), runs.load(), loadStyle());
   draw();
   openWanted();
 }
@@ -230,10 +231,24 @@ async function loadAsking(): Promise<void> {
   asking = await call('workflows.asking');
 }
 
+/** A workflow of the user works in every project, so its agents should too. */
+async function newAgent(source = current?.source ?? 'project'): Promise<string | undefined> {
+  // With the home folder open, both are the same.
+  const places: Draft['source'][] = dirs.projectDir && dirs.projectDir === dirs.userDir ? ['user'] : ['project', 'user'];
+  const made = await askNewAgent(root, { places, source, save: async (settings, to) => (await call('agents.save', { source: to, settings })).ref });
+  if (!made) return undefined;
+  await attempt('Could not load the agents', loadAgents);
+  return made;
+}
+
 async function loadAgents(): Promise<void> {
   // Until there is a list, or without one, the built-in agents can still be used.
   agents = (await call('agents.list')).agents;
   palette.show(agents);
+}
+
+async function loadSkills(): Promise<void> {
+  skills = (await call('skills.list')).skills;
 }
 
 async function loadTeams(): Promise<void> {
@@ -490,7 +505,7 @@ async function runImport(i: Importing): Promise<void> {
   const now = await attempt('Could not import the workflow', () => call('workflows.import', { name: i.name, source: i.source }));
   if (!now) return;
   importing = undefined;
-  await together(loadWorkflows(), loadAgents());
+  await together(loadWorkflows(), loadAgents(), loadSkills());
   const there = find(now.file);
   if (there) show(openSaved(there));
 }
@@ -621,6 +636,8 @@ function drawBlocks(o: Open, head: HTMLElement[]): void {
     {
       workflow: () => o.workflow,
       agents: () => agents,
+      skills: () => skills,
+      newAgent: () => newAgent(o.source),
       change: (w) => change(w, false),
       looseChanged: drawStatus,
       failed(err) {
@@ -669,7 +686,7 @@ function styleSwitch(): HTMLElement {
 }
 
 function drawBuilder(o: Open): void {
-  const host: BuilderHost = { workflow: () => o.workflow, agents: () => agents, change };
+  const host: BuilderHost = { workflow: () => o.workflow, agents: () => agents, skills: () => skills, change, newAgent: () => newAgent(o.source) };
   const about = make('div', 'about');
   const name = textInput('name', o.workflow.name, 'build-and-review', (v) => change({ ...o.workflow, name: v.trim() }, false));
   name.spellcheck = false;

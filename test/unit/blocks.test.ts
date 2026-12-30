@@ -17,7 +17,13 @@ const NESTED: Workflow = {
   lead: { agent: 'nobody-has-this', instructions: 'Be brief' },
   steps: [
     step('plan', { makes: 'tasks', members: [member('Plan')] }),
-    step('build', { members: [member('dev'), member('gone')] }),
+    step('build', {
+      members: [{ ...member('dev'), skills: ['tdd', 'crew:style'] }, member('gone')],
+      hooks: [
+        { command: 'npm test', onFail: 'fix', maxRounds: 2 },
+        { command: 'lint', onFail: 'note' },
+      ],
+    }),
     step('check', { members: [{ ...member('dev'), by: 'copilot', model: 'x' }], repeat: { step: 'build', maxRounds: 2 } }),
     step('ok', { kind: 'approval', repeat: { step: 'plan', maxRounds: 1 } }),
     step('ship', { members: [member('dev')] }),
@@ -52,6 +58,19 @@ test('blocks: only a change of the arrangement needs new blocks', () => {
   assert.equal(sameShape(NESTED, { ...NESTED, steps: NESTED.steps.map((s) => ({ ...s, title: 'x' })) }), true);
   assert.equal(sameShape(NESTED, { ...NESTED, flow: undefined }), false);
   assert.equal(sameShape(NESTED, { ...NESTED, steps: NESTED.steps.map((s) => ({ ...s, members: [] })) }), false);
+});
+
+test('blocks: agents and commands of a step can be in any order, and skills stay with their agent', () => {
+  const w: Workflow = { ...NESTED, flow: undefined, steps: [NESTED.steps[1]] };
+  const state = json(toBlocks(w));
+  const box = state.blocks!.blocks[0].next!.block!.inputs!.MEMBERS;
+  // The first command goes to the top.
+  const [dev, gone, test] = [box.block!, box.block!.next!.block!, box.block!.next!.block!.next!.block!];
+  const lint = test.next!.block!;
+  box.block = { ...test, next: { block: { ...dev, next: { block: { ...gone, next: { block: lint } } } } } };
+  assert.deepEqual(json(fromBlocks(state, w).workflow.steps), json(w.steps));
+  assert.equal(sameShape(w, { ...w, steps: [{ ...w.steps[0], hooks: [] }] }), false);
+  assert.equal(sameShape(w, { ...w, steps: [{ ...w.steps[0], members: [member('dev'), member('gone')] }] }), false);
 });
 
 test('blocks: new ones and copies get an id of their own', () => {

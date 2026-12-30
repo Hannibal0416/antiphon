@@ -13,6 +13,21 @@ export interface Member {
   by?: AgentId;
   /** What this one does here, besides the instructions of the step. */
   task: string;
+  /** Skills that it uses here, besides those in its own file: "tdd", or "plugin:tdd". */
+  skills?: string[];
+}
+
+/** What becomes of a run when the command of a hook fails. fix: the step's agents get its output, and it runs again. */
+export type OnFail = 'fix' | 'ask' | 'note';
+/**
+ * A command that Antiphon itself runs each time the agents of a step are done, whatever the lead decides. A workflow can come
+ * from someone else, so the user allows each command once.
+ */
+export interface StepHook {
+  command: string;
+  onFail: OnFail;
+  /** With fix: how often the step tries, before the user is asked. */
+  maxRounds?: number;
 }
 
 export interface Step {
@@ -28,6 +43,8 @@ export interface Step {
   repeat?: { step: string; maxRounds: number };
   /** The name of the list that this step gives, such as "tasks", for a loop that comes later. */
   makes?: string;
+  /** In this order, once its agents are done. */
+  hooks?: StepHook[];
 }
 
 /** A condition or a loop around steps. The team lead judges conditions; nothing here is run by itself. */
