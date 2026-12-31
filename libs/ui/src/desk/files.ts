@@ -8,6 +8,8 @@ import { iconButton, row } from './side';
 import { Tree, type Row } from './tree';
 
 export interface FilesHost {
+  /** The whole path of the project's folder. */
+  folder: string;
   /** Asks for what is in a file. The answer comes to `shown()`, also each time the file changes. Undefined: the user has left it. */
   read(file?: string): void;
   /** Asks for a picture of the project that a Markdown file shows. The answer comes to `picture()`. */
@@ -19,6 +21,9 @@ export interface FilesHost {
   close(): void;
 }
 
+/** Nobody goes back further. */
+const MOST_TRAIL = 50;
+
 const nameOf = (file: string) => file.slice(file.lastIndexOf('/') + 1);
 const folderOf = (file: string) => file.slice(0, Math.max(0, file.lastIndexOf('/')));
 
@@ -29,6 +34,10 @@ interface Open {
   part?: string;
   /** How far the user was in it, also for one that is gone for a moment. */
   place?: [number, number];
+  /** The same for its page while the code is shown, and the other way round. */
+  other?: [number, number];
+  /** Shown as code, whatever the user chose for the others. */
+  isCode?: boolean;
 }
 
 /** The files of a project next to the chats: a list, and what is in the one that was chosen. They can only be read here. */
@@ -47,7 +56,10 @@ export class FilesPane {
   private last: FileShown | undefined;
   /** The user wants to see the code of a file that has a preview. */
   private asCode = false;
+  /** Those of the pages in the trail, so that they are there at once when the user goes back. */
   private readonly pictures = new Map<string, FileShown>();
+  /** Asked for since the file was opened. The engine tells by itself when one changes. */
+  private readonly asked = new Set<string>();
   /** What is in it is there, and the marked line was brought into sight. */
   private isShown = false;
   private isThere = false;
@@ -84,7 +96,7 @@ export class FilesPane {
   show(file: string, line?: number): void {
     this.trail = [];
     this.pictures.clear();
-    this.go({ file, line });
+    this.go({ file, line, isCode: !!line });
   }
 
   /** Also over a link in another file, or back from there. */
@@ -92,6 +104,7 @@ export class FilesPane {
     this.chosen = to;
     this.last = undefined;
     this.isShown = this.isThere = false;
+    this.asked.clear();
     const { file } = to;
     // So that the user finds it in the list afterwards.
     for (let at = folderOf(file); at; at = folderOf(at)) this.open.add(at);
@@ -99,18 +112,19 @@ export class FilesPane {
     this.host.read(file);
   }
 
-  private follow(file: string, part?: string): void {
-    const from = this.keepPlace();
-    // In GitHub's way, #L7 is a line.
-    const line = Number(/^L(\d+)/.exec(part ?? '')?.[1]) || undefined;
-    if (file === from.file && !line) {
-      this.isThere = false;
-      from.part = part;
-      return this.seen();
-    }
-    this.trail.push(from);
-    this.go({ file, line, part });
+  private follow(file: string, part?: string, line?: number): void {
+    const from = this.chosen!;
+    // One that leads to nothing on this page leaves the user where they are.
+    if (file === from.file && !line && !this.heading(part)) return;
+    this.trail.push(this.keepPlace());
+    if (this.trail.length > MOST_TRAIL) this.trail.shift();
+    this.go({ file, line, part, isCode: !!line });
     this.focus();
+  }
+
+  private heading(part = ''): HTMLElement | undefined {
+    const all = [...this.element.querySelectorAll<HTMLElement>('.filePage [data-part]')];
+    return all.find((h) => h.dataset.part === part) ?? all.find((h) => h.dataset.part === part.toLowerCase());
   }
 
   private keepPlace(): Open {
@@ -132,6 +146,7 @@ export class FilesPane {
     const now = this.content(file);
     const had = old.contains(document.activeElement);
     old.replaceWith(now);
+    this.drawPictures();
     if (had) this.focus();
     const { place } = this.chosen;
     if (place) {
@@ -145,6 +160,8 @@ export class FilesPane {
 
   /** What was asked for a Markdown file. */
   picture(file: FileShown): void {
+    // It comes too late.
+    if (!this.asked.has(file.file)) return;
     this.pictures.set(file.file, file);
     this.drawPictures();
   }
@@ -152,10 +169,17 @@ export class FilesPane {
   private drawPictures(): void {
     for (const img of this.element.querySelectorAll<HTMLImageElement>('.filePage img[data-picture]')) {
       const now = this.pictures.get(img.dataset.picture!);
-      if (now?.kind === 'picture') img.src = `data:${now.type};base64,${now.data}`;
-      else if (now?.kind === 'none') img.title = now.why;
+      // Drawing the same again would start a moving one from its beginning.
+      const before = this.drawn.get(img);
+      if (!now || (before && JSON.stringify(before) === JSON.stringify(now))) continue;
+      this.drawn.set(img, now);
+      if (img.nextElementSibling?.matches('.noPicture')) img.nextElementSibling.remove();
+      img.hidden = now.kind !== 'picture';
+      if (now.kind === 'picture') img.src = `data:${now.type};base64,${now.data}`;
+      else if (now.kind === 'none') img.after(make('span', 'noPicture dim', `${img.alt || nameOf(now.file)}: ${now.why}`));
     }
   }
+  private readonly drawn = new WeakMap<HTMLImageElement, FileShown>();
 
   /** The user sees it again, or for the first time. While it is out of sight, a line can't be looked for. */
   seen(): void {
@@ -164,10 +188,8 @@ export class FilesPane {
     this.isThere = true;
     const { line, part } = this.chosen!;
     if (this.isPreview) {
-      if (part === undefined) return;
-      const headings = [...place.querySelectorAll<HTMLElement>('[data-part]')];
-      const to = headings.find((h) => h.dataset.part === part) ?? headings.find((h) => h.dataset.part === part.toLowerCase());
-      this.aimAt(place, () => (to ? to.offsetTop - 10 : 0));
+      const to = this.heading(part);
+      if (to) this.aimAt(place, () => to.offsetTop - 10);
     } else if (line) {
       const numbers = place.querySelector<HTMLElement>('.n')!;
       const all = numbers.textContent!.split('\n').length;
@@ -191,9 +213,8 @@ export class FilesPane {
     return this.last?.kind === 'text' && isMarkdown(this.last.file) && this.last.text.length <= MOST_PREVIEW;
   }
 
-  /** Who comes for a line wants to see that one. */
   private get isPreview(): boolean {
-    return this.canPreview && !this.asCode && !this.chosen?.line;
+    return this.canPreview && !this.chosen?.isCode && !this.asCode;
   }
 
   /** Puts the cursor where the user goes on: in the search, or on the way back to the list. */
@@ -222,7 +243,7 @@ export class FilesPane {
     const where = make('span', 'dim where', folderOf(file));
     where.title = file;
     const edit = iconButton('edit', 'Open in your editor', () => this.host.edit(file, line));
-    head.append(back, title, where, this.switch, edit, close);
+    head.append(back, ...(before ? [iconButton('files', 'Back to the list', () => this.toList())] : []), title, where, this.switch, edit, close);
     this.drawSwitch();
     this.element.replaceChildren(head, make('p', 'fileNone dim', 'Reading…'));
   }
@@ -240,9 +261,10 @@ export class FilesPane {
   }
 
   private as(code: boolean): void {
-    this.asCode = code;
-    const { file } = this.chosen!;
-    this.chosen = { file };
+    const now = this.keepPlace();
+    if (this.isPreview === !code) return;
+    this.asCode = now.isCode = code;
+    [now.place, now.other] = [now.other, now.place];
     this.isShown = false;
     if (this.last) this.shown(this.last);
   }
@@ -255,6 +277,9 @@ export class FilesPane {
   private toList(): void {
     const from = this.chosen?.file;
     this.chosen = undefined;
+    this.trail = [];
+    this.pictures.clear();
+    this.asked.clear();
     this.host.read();
     this.drawAll();
     (this.rows.find((r) => r.dataset.path === from) ?? this.search).focus();
@@ -404,29 +429,33 @@ export class FilesPane {
   private writePage(place: HTMLElement, file: string, text: string): void {
     const had = place.contains(document.activeElement);
     const { scrollTop } = place;
+    const selected = selectionIn(place);
     place.replaceChildren(
       preview(file, text, {
-        show: (to, part) => this.follow(to, part),
+        folder: this.host.folder,
+        show: (to, part, line) => this.follow(to, part, line),
         browse: (url) => this.host.browse(url),
       }),
     );
+    if (selected) select(place, selected);
     // A link that had the cursor is another one now.
     if (had) place.focus({ preventScroll: true });
-    // Those it had are there at once, and are asked for again, because one may have changed.
     this.drawPictures();
     if (scrollTop) this.aimAt(place, () => scrollTop);
-    const near =
-      typeof IntersectionObserver === 'undefined' ? undefined : new IntersectionObserver((all) => all.forEach((one) => one.isIntersecting && ask(one.target)), { root: place, rootMargin: '600px' });
-    const asked = new Set<string>();
-    const ask = (img: Element) => {
-      const { picture } = (img as HTMLElement).dataset;
-      near?.unobserve(img);
-      if (!asked.has(picture!)) this.host.picture(picture!);
-      asked.add(picture!);
+    const ask = ({ dataset: { picture } }: HTMLElement) => {
+      if (this.asked.has(picture!)) return;
+      this.asked.add(picture!);
+      this.host.picture(picture!);
     };
     this.near?.disconnect();
-    this.near = near;
-    for (const img of place.querySelectorAll('img[data-picture]')) (near?.observe.bind(near) ?? ask)(img);
+    this.near =
+      typeof IntersectionObserver === 'undefined'
+        ? undefined
+        : new IntersectionObserver((all) => all.forEach((one) => one.isIntersecting && ask(one.target as HTMLElement)), { root: place, rootMargin: '600px' });
+    for (const img of place.querySelectorAll<HTMLElement>('img[data-picture]')) {
+      if (this.near) this.near.observe(img);
+      else ask(img);
+    }
   }
   /** Looks which pictures the user comes to. */
   private near: IntersectionObserver | undefined;

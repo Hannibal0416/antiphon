@@ -550,15 +550,19 @@ title: x
 <!-- for GitHub -->
 <script>alert(1)</script>
 
-Line<br>two <img src=x onerror=alert(1)> and [the plan](docs/plan.md#the-second-step), [here](#the-shop), [line](/src/a.ts#L3), [web](https://example.com/a?b), [out](../x.md), [bad](javascript:alert(1)), [odd](vscode://x).
+Line<br>two <img src=x onerror=alert(1)> and [the plan](docs/plan.md#the-second-step), [here](#the-shop), [line](/src/a.ts#L3), [web](https://example.com/a?b), [out](../x.md), [bad](javascript:alert(1)), [odd](vscode://x), [seven](cart.ts:7), [whole](/home/me/work/shop/src/b.ts:12-14).
 
 ![A picture](docs/a%20b.png) ![Web](https://example.com/b.svg) ![In it](data:image/png;base64,AAAA) ![Odd](ftp://x/y.png)
 
 - [ ] open
 - [x] done
 
+<!-- a note --> Hello **there**
+
+<br>
+
 | a | b |
-|---|---|
+|---|--:|
 | 1 | 2 |
 
 \`\`\`ts
@@ -579,9 +583,11 @@ test('desk: a Markdown file is shown as it is meant to be seen, and nothing in i
   const page = d.$('.filePage');
   assert.equal(page.querySelector('.head').textContent, 'title: x');
   assert.equal(page.querySelector('h1 em').textContent, 'shop');
-  assert.deepEqual([page.querySelector('script'), /for GitHub/.test(page.textContent), page.querySelectorAll('br').length], [null, false, 1]);
+  assert.deepEqual([page.querySelector('script'), /for GitHub/.test(page.textContent), page.querySelectorAll('br').length], [null, false, 2]);
   assert.match(page.textContent, /<script>alert\(1\)<\/script>/);
   assert.match(page.textContent, /<img src=x onerror=alert\(1\)>/);
+  assert.equal(page.querySelector('strong').textContent, 'there');
+  assert.deepEqual([page.querySelector('[style]'), page.querySelector('td[data-side="right"]').textContent], [null, '2']);
   assert.equal(page.querySelector('pre .hljs-string').textContent, "'<b>'");
   assert.deepEqual(
     [...page.querySelectorAll('.task input')].map((i: any) => [i.checked, i.disabled]),
@@ -594,13 +600,13 @@ test('desk: a Markdown file is shown as it is meant to be seen, and nothing in i
     [...page.querySelectorAll('h2')].map((h: any) => h.dataset.part),
     ['the-second-step', 'the-second-step-1'],
   );
-  // The pictures: one of the project, one on the web, one in the file, and one that is nowhere.
+  // The pictures: one of the project, and one in the file. Of the others, only the words are left.
+  assert.match(page.textContent, /Web +Odd/);
   assert.deepEqual(
     [...page.querySelectorAll('img')].map((i: any) => [i.alt, i.getAttribute('src'), i.dataset.picture]),
     [
       ['A picture', null, 'docs/a b.png'],
       ['In it', 'data:image/png;base64,AAAA', undefined],
-      ['Odd', null, undefined],
     ],
   );
   assert.deepEqual(d.said(), [{ type: 'readPicture', project: 'shop', file: 'docs/a b.png' }]);
@@ -609,15 +615,17 @@ test('desk: a Markdown file is shown as it is meant to be seen, and nothing in i
   // The links: none has an address of its own, and those that lead nowhere are only text.
   assert.deepEqual(
     [...page.querySelectorAll('a')].map((a: any) => [a.textContent, a.getAttribute('href')]),
-    ['the plan', 'here', 'line', 'web'].map((text) => [text, '#']),
+    ['the plan', 'here', 'line', 'web', 'seven', 'whole'].map((text) => [text, '#']),
   );
   const press = (text: string) => [...d.$('.filePage').querySelectorAll('a, button')].find((a: any) => a.textContent === text).click();
   press('web');
   press('Web');
-  press('here');
+  // The middle button does the same, and the right one nothing.
+  for (const button of [1, 2]) [...page.querySelectorAll('a')][3].dispatchEvent(new d.window.MouseEvent('auxclick', { button, bubbles: true, cancelable: true }));
   assert.deepEqual(d.said(), [
     { type: 'openLink', url: 'https://example.com/a?b' },
     { type: 'openLink', url: 'https://example.com/b.svg' },
+    { type: 'openLink', url: 'https://example.com/a?b' },
   ]);
   press('the plan');
   assert.deepEqual(d.said(), [{ type: 'readFile', project: 'shop', file: 'docs/plan.md' }]);
@@ -628,13 +636,67 @@ test('desk: a Markdown file is shown as it is meant to be seen, and nothing in i
   d.press('Back to readme.md');
   d.said();
   d.hear({ type: 'file', project: 'shop', file: { file: 'readme.md', kind: 'text', text: README } });
+  // The picture is there at once, and asked for again, because it may have changed.
+  assert.equal(d.$('.filePage img').src, 'data:image/png;base64,BBBB');
+  assert.deepEqual(d.said(), [{ type: 'readPicture', project: 'shop', file: 'docs/a b.png' }]);
+  // On the same page, one can go back too, and a heading that isn't there leads nowhere.
+  press('here');
+  assert.deepEqual(d.said(), [{ type: 'readFile', project: 'shop', file: 'readme.md' }]);
+  d.hear({ type: 'file', project: 'shop', file: { file: 'readme.md', kind: 'text', text: README.replace('#the-shop', '#nowhere') } });
+  d.said();
+  press('here');
+  assert.deepEqual(d.said(), []);
+  d.press('Back to readme.md');
+  d.hear({ type: 'file', project: 'shop', file: { file: 'readme.md', kind: 'text', text: README } });
+  for (const [text, file, line] of [
+    ['seven', 'cart.ts', 7],
+    ['whole', 'src/b.ts', 12],
+  ] as const) {
+    press(text);
+    assert.equal((d.said().at(-1) as { file: string }).file, file);
+    d.hear({ type: 'file', project: 'shop', file: { file, kind: 'text', text: '\n'.repeat(20) } });
+    assert.match(d.$('.fileText .mark').style.top, new RegExp(`\\(${line - 1} \\*`));
+    d.press('Back to readme.md');
+    d.hear({ type: 'file', project: 'shop', file: { file: 'readme.md', kind: 'text', text: README } });
+  }
   // One that leads to a line shows the code.
   press('line');
   assert.deepEqual(d.said().at(-1), { type: 'readFile', project: 'shop', file: 'src/a.ts' });
   d.hear({ type: 'file', project: 'shop', file: { file: 'src/a.ts', kind: 'text', text: 'a\nb\nc\nd' } });
   assert.match(d.$('.fileText .mark').style.top, /2 \*/);
-  d.press('Back to readme.md');
+  // From far away, the list is one step.
+  assert.ok(d.$('.back[aria-label="Back to readme.md"]'));
   d.press('Back to the list');
+  assert.ok(d.$('.fileList'));
+  // What comes now is too late, and isn't kept.
+  d.hear({ type: 'picture', project: 'shop', file: { file: 'docs/a b.png', kind: 'picture', type: 'image/png', data: 'CCCC' } });
+  d.hear({ type: 'showFile', project: 'shop', file: 'readme.md' });
+  d.hear({ type: 'file', project: 'shop', file: { file: 'readme.md', kind: 'text', text: README } });
+  assert.equal(d.$('.filePage img').getAttribute('src'), null);
+  // One that isn't there says so, until it is.
+  d.hear({ type: 'picture', project: 'shop', file: { file: 'docs/a b.png', kind: 'none', why: 'It isn’t there.' } });
+  assert.deepEqual([d.$('.filePage img').hidden, d.text('.noPicture')], [true, 'A picture: It isn’t there.']);
+  d.hear({ type: 'picture', project: 'shop', file: { file: 'docs/a b.png', kind: 'picture', type: 'image/png', data: 'CCCC' } });
+  assert.deepEqual([d.$('.filePage img').hidden, d.$('.noPicture')], [false, null]);
+  assert.deepEqual(d.errors, []);
+});
+
+test('desk: a Markdown file that is hard to draw doesn’t hold up the window', () => {
+  const d = openDesk();
+  d.state({ projects: [projectOf('shop', { chats: [chat('c1')] })], front: { project: 'shop', page: 'c1' } });
+  d.hear({ type: 'showFile', project: 'shop', file: 'a.md' });
+  const say = (text: string) => {
+    const began = Date.now();
+    d.hear({ type: 'file', project: 'shop', file: { file: 'a.md', kind: 'text', text } });
+    return Date.now() - began;
+  };
+  for (const text of ['<!--'.repeat(100_000), `x ${'<!--'.repeat(100_000)}`]) assert.ok(say(text) < 5000);
+  const code = '\n```ts\nconst a = 1;\n```\n';
+  // Only the code counts for the colors, and what is too long gets none.
+  say(`![x](data:image/png;base64,${'A'.repeat(20_000)})\n${code}`);
+  assert.equal(d.text('.filePage pre .hljs-keyword'), 'const');
+  say(`\`\`\`ts\nconst a = '${'x'.repeat(5000)}';\n\`\`\`\n${code}`);
+  assert.equal(d.all('.filePage pre .hljs-keyword').length, 1);
   assert.deepEqual(d.errors, []);
 });
 
@@ -650,6 +712,11 @@ test('desk: the user switches between a Markdown page and its code, and it stays
   d.$('.filePage').focus();
   say('a.md', '# B');
   assert.deepEqual([d.text('.filePage h1'), d.document.activeElement], ['B', d.$('.filePage')]);
+  const selection = d.document.getSelection();
+  selection.selectAllChildren(d.$('.filePage h1'));
+  say('a.md', '# B\n\nmore');
+  assert.equal(selection.toString(), 'B');
+  say('a.md', '# B');
   d.press('Code');
   assert.deepEqual([d.text('.fileText .lines'), d.$('.filePage'), pressed()], ['# B', null, ['false', 'true']]);
   d.hear({ type: 'showFile', project: 'shop', file: 'b.md' });
@@ -662,6 +729,8 @@ test('desk: the user switches between a Markdown page and its code, and it stays
   assert.deepEqual([!!d.$('.fileText .mark'), pressed()], [true, ['false', 'true']]);
   d.press('Preview');
   assert.equal(d.text('.filePage h1'), 'B');
+  d.press('Code');
+  assert.equal(d.$('.fileText .mark').hidden, false, 'the line is still marked');
   // Other files have no page, and neither has one that would hold up the window.
   d.hear({ type: 'showFile', project: 'shop', file: 'a.ts' });
   say('a.ts', 'x');

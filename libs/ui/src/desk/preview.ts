@@ -1,10 +1,12 @@
 import MarkdownIt from 'markdown-it';
 import { button, make } from '../elements';
-import { colored, isSlow } from '../colors';
+import { colored, costOf } from '../colors';
 
 export interface PreviewHost {
+  /** The whole path of the project's folder. */
+  folder: string;
   /** Another file of the project, by its path in it. `part` = the text after #, such as a heading. */
-  show(file: string, part?: string): void;
+  show(file: string, part?: string, line?: number): void;
   /** In the browser. */
   browse(url: string): void;
 }
@@ -19,14 +21,29 @@ const esc = md.utils.escapeHtml;
 /** HTML in the file is text. Only what everybody uses to break a line does something, and a comment isn't meant to be seen. */
 const inline = (html: string) => (/^<br\s*\/?>$/i.test(html) ? '<br>' : /^<!--[^]*-->$/.test(html) ? '' : esc(html));
 md.renderer.rules.html_inline = (tokens, i) => inline(tokens[i].content);
-md.renderer.rules.html_block = (tokens, i) => {
-  const text = tokens[i].content.replace(/<!--[^]*?-->/g, '').trim();
-  return text && `<p class="html">${esc(text)}</p>`;
+md.renderer.rules.html_block = (tokens, i, _options, env) => {
+  const { content } = tokens[i];
+  // One without an end goes on to the end of the file.
+  const text = content.replace(/<!--[^]*?(?:-->|$)/g, '').trim();
+  // What stands behind a comment is ordinary text.
+  if (text && /^\s*<!--/.test(content)) return md.render(text, env);
+  return text && `<p class="html">${esc(text).replace(/&lt;br\s*\/?&gt;/gi, '<br>')}</p>`;
 };
 md.renderer.rules.fence = (tokens, i, _options, env) => {
   const { content, info } = tokens[i];
-  return `<pre><code>${(!env?.plain && colored(info.trim().split(/\s+/)[0], content)) || esc(content)}</code></pre>`;
+  const cost = costOf(content);
+  const budget = env as { left: number };
+  const isTooMuch = cost > budget.left;
+  if (!isTooMuch) budget.left -= cost;
+  return `<pre><code>${(!isTooMuch && colored(info.trim().split(/\s+/)[0], content)) || esc(content)}</code></pre>`;
 };
+// It would come as a style of its own, which the window doesn't allow.
+for (const cell of ['th_open', 'td_open'])
+  md.renderer.rules[cell] = (tokens, i, options, _env, self) => {
+    const side = /text-align:(\w+)/.exec(String(tokens[i].attrGet('style')))?.[1];
+    tokens[i].attrs = side ? [['data-side', side]] : null;
+    return self.renderToken(tokens, i, options);
+  };
 
 function decoded(text: string): string {
   try {
@@ -65,7 +82,7 @@ export function preview(file: string, text: string, host: PreviewHost): Document
   const [top = '', head = ''] = /^---\n([^]*?)\n---(?:\n|$)/.exec(text) ?? [];
   const made = document.createElement('template');
   // In a template, nothing loads yet.
-  made.innerHTML = md.render(text.slice(top.length), { plain: isSlow(text) });
+  made.innerHTML = md.render(text.slice(top.length), { left: 1 });
   const { content } = made;
   if (head) content.prepend(make('pre', 'head', head));
   for (const a of content.querySelectorAll('a')) link(a, file, host);
@@ -92,14 +109,16 @@ function link(a: HTMLAnchorElement, file: string, host: PreviewHost): void {
   a.setAttribute('href', '#');
   a.title = href;
   const isWeb = /^(?:https?|mailto):/i.test(href);
-  const [, path, part] = /^([^#?]*)[^#]*(?:#(.*))?$/s.exec(href)!;
-  const to = path ? pathFrom(file, path) : file;
+  const [, whole, part] = /^([^#?]*)[^#]*(?:#(.*))?$/s.exec(href)!;
+  // As agents write it: src/a.ts:12, and often with the whole path.
+  const [, path = whole, line] = /^(.*[./].*):(\d+)(?:[-:]\d+)?$/s.exec(whole) ?? [];
+  const to = path ? pathFrom(file, path.startsWith(`${host.folder}/`) ? path.slice(host.folder.length) : path) : file;
   // No other kind of address is opened.
-  if (!isWeb && (!to || /^[a-z][a-z\d+.-]*:/i.test(href) || href.startsWith('//'))) return void a.replaceWith(...a.childNodes);
+  if (!isWeb && (!to || /^[a-z][a-z\d+.-]*:/i.test(path) || href.startsWith('//'))) return void a.replaceWith(...a.childNodes);
   const go = (e: Event) => {
     e.preventDefault();
     if (isWeb) host.browse(href);
-    else host.show(to!, part && decoded(part));
+    else host.show(to!, part && decoded(part), Number(line ?? /^L(\d+)/.exec(part ?? '')?.[1]) || undefined);
   };
   a.addEventListener('click', go);
   // The middle button too would open something by itself.
@@ -122,8 +141,10 @@ function picture(img: HTMLImageElement, file: string, host: PreviewHost): void {
     else img.replaceWith(open);
     return;
   }
-  const path = pathFrom(file, from.replace(/[?#].*$/s, ''));
+  const whole = from.replace(/[?#].*$/s, '');
+  const path = pathFrom(file, whole.startsWith(`${host.folder}/`) ? whole.slice(host.folder.length) : whole);
   if (path && !/^[a-z][a-z\d+.-]*:/i.test(from)) img.dataset.picture = path;
+  else img.replaceWith(img.alt || 'Picture');
 }
 
 /** `- [ ]` and `- [x]` */

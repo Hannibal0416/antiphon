@@ -538,6 +538,12 @@ test('reading: the list comes also while files change all the time and git is sl
   await until(() => lists.length >= 2, 'the list, twice');
   clearInterval(writing);
   await until(() => lists.at(-1)!.length === n, 'the last file');
+  // One that comes while git is asked, and after which nothing changes any more.
+  fs.writeFileSync(path.join(project, 'a'), '');
+  const before = lists.length;
+  await until(() => fs.readFileSync(path.join(dir, 'asked'), 'utf8').length / 2 > before, 'git is asked');
+  fs.writeFileSync(path.join(project, 'b'), '');
+  await until(() => !!lists.at(-1)!.includes('b'), 'that one too');
   // One after the other, not one for each change.
   const asked = fs.readFileSync(path.join(dir, 'asked'), 'utf8').length / 2;
   assert.ok(asked <= lists.length + 2, `${asked} for ${lists.length}`);
@@ -627,6 +633,13 @@ test('engine: the name of a file in a chat opens it next to the chat, and what c
     e.of('picture').map((x) => x.file.kind),
     ['picture', 'none', 'none'],
   );
+  // An agent draws it again, and makes the one that was missing.
+  fs.writeFileSync(path.join(e.project, 'dot.png'), 'another');
+  await until(() => e.of('picture').length === 4, 'the new picture');
+  assert.equal((e.of('picture')[3].file as { data: string }).data, Buffer.from('another').toString('base64'));
+  e.send({ type: 'readPicture', file: 'new.png' });
+  fs.writeFileSync(path.join(e.project, 'new.png'), 'png');
+  await until(() => e.of('picture').length === 6, 'the one that was missing');
   // The window is closed, and nobody looks.
   e.send({ type: 'quiet' });
   fs.writeFileSync(file, 'two');

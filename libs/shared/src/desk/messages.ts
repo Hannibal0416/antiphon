@@ -58,6 +58,8 @@ export interface DeskProject {
   name: string;
   /** The folder as the user knows it, such as ~/projects/shop. */
   path: string;
+  /** The whole path of it, which an agent may write into a file. */
+  folder: string;
   /** `ended`: its engine stopped by itself, and `problem` says why. */
   state: 'opening' | 'open' | 'ended';
   problem?: string;

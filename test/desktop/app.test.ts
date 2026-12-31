@@ -201,11 +201,13 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     assert.equal(await app.run(`return all('.filePage img')[1].getAttribute('src')`), null, 'the one far below isn’t loaded yet');
     await app.run(`all('.filePage a')[0].click()`);
     await app.until('the end', `$('.filePage').scrollTop > 1000 && all('.filePage img')[1].naturalWidth === 40`);
-    const down = await app.run<number>(`return $('.filePage').scrollTop`);
+    // Where a text is on the screen, because the pictures above it count too.
+    const where = `Math.round(all('.filePage p').find((p) => p.textContent === 'Paragraph 59').getBoundingClientRect().top)`;
+    const down = await app.run<number>(`return ${where}`);
     await app.run(`all('.filePage a')[1].click()`);
     await app.until('the code', `$('.fileText .mark')?.offsetParent && $('.fileText').scrollTop > 100`);
     await app.press('Back to plan.md');
-    await app.until('the page', `$('.filePage')?.scrollTop === ${down}`);
+    await app.until('the page', `$('.filePage') && Math.abs(${where} - ${down}) <= 1`);
     await app.press('Back to the list');
     await app.run(`$('[data-path="dot.svg"]').click()`);
     await app.until('the picture', `$('.filePicture img')?.naturalWidth === 40`);

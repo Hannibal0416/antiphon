@@ -496,6 +496,7 @@ function openFiles(project: string): FilesPane {
   const there = files.get(project);
   if (there) return there;
   const made = new FilesPane({
+    folder: state.projects.find((p) => p.id === project)?.folder ?? '',
     read: (file) => app.send({ type: 'readFile', project, ...(file !== undefined && { file }) }),
     browse: (url) => app.send({ type: 'openLink', url }),
     picture: (file) => app.send({ type: 'readPicture', project, file }),

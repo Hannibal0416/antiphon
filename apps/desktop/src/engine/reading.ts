@@ -66,6 +66,8 @@ export class Reading {
   /** Said last, so that the same isn't said twice. */
   private list = '';
   private shown: { file: string; said: string } | undefined;
+  /** Those that it shows, and their state when they were read. */
+  private readonly pictures = new Map<string, string>();
   /** Asks git now. `again`: something has changed since. */
   private looking: { again?: boolean } | undefined;
 
@@ -77,13 +79,15 @@ export class Reading {
 
   open(): void {
     this.list = '';
-    this.watching ??= watchFolder(this.folder, '**/*', () => {
-      this.timer ??= setTimeout(() => {
-        this.timer = undefined;
-        void this.look();
-      }, SETTLES_MS);
-    });
+    this.watching ??= watchFolder(this.folder, '**/*', () => this.lookSoon());
     void this.look();
+  }
+
+  private lookSoon(): void {
+    this.timer ??= setTimeout(() => {
+      this.timer = undefined;
+      void this.look();
+    }, SETTLES_MS);
   }
 
   close(): void {
@@ -92,18 +96,27 @@ export class Reading {
     this.watching?.dispose();
     this.watching = undefined;
     this.shown = undefined;
+    this.pictures.clear();
     this.looking = undefined;
   }
 
   read(file?: string): void {
     this.shown = file === undefined ? undefined : { file, said: '' };
+    this.pictures.clear();
     this.sayShown();
   }
 
   /** Of a Markdown file. Only a picture: the file says what it wants, not the user. */
   picture(file: string): void {
+    this.pictures.set(file, this.stateOf(file));
     const shown = readShown(this.folder, file);
     this.send({ type: 'picture', file: shown.kind === 'text' ? { file, kind: 'none', why: 'This is not a picture.' } : shown });
+  }
+
+  /** Tells whether it changed without reading it, because pictures can be large. */
+  private stateOf(file: string): string {
+    const stat = fs.statSync(path.resolve(this.folder, file), { throwIfNoEntry: false });
+    return stat ? `${stat.ino} ${stat.size} ${stat.mtimeMs}` : '';
   }
 
   /** The user pressed the name of a file. False if it can't be shown here, because it is somewhere else or no text. */
@@ -128,7 +141,9 @@ export class Reading {
     if (list !== this.list) this.send({ type: 'files', files });
     this.list = list;
     this.sayShown();
-    if (looking.again) void this.look();
+    // An agent often writes the text first, and draws the pictures then.
+    for (const [file, state] of this.pictures) if (state !== this.stateOf(file)) this.picture(file);
+    if (looking.again) this.lookSoon();
   }
 
   private sayShown(): void {

@@ -211,7 +211,11 @@ body.empty .top { position: absolute; z-index: 1; width: 100%; border: 0; }
 .filePage table { border-collapse: collapse; }
 .filePage :is(th, td) { padding: 4px 9px; border: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: normal; }
 .filePage hr { margin: 18px 0; border: 0; border-top: 1px solid var(--line); }
+.filePage [data-side="right"] { text-align: right; }
+.filePage [data-side="center"] { text-align: center; }
 .filePage img { max-width: 100%; }
+/* It takes room before it is there, so that those further down are only loaded when the user comes to them. */
+.filePage img[data-picture]:not([src]) { min-width: 40%; min-height: 160px; }
 .filePage a { color: var(--vscode-textLink-foreground); }
 /* The colors of code, as in a chat (libs/ui/styles/panel.css) */
 .hljs-keyword, .hljs-literal, .hljs-built_in, .hljs-type, .hljs-selector-tag, .hljs-name { color: var(--vscode-symbolIcon-classForeground, #569cd6); }
