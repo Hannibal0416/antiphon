@@ -143,7 +143,7 @@ The Antiphon logo at the top right of the editor opens a new chat as a tab. Open
 | **Claude**, or another agent's name (upper left) | Says who you are talking to, and switches. See [Talking to other agents](#talking-to-other-agents). |
 | **People** (upper right) | Switches between a regular chat and an [agent team](#agents-workflows-and-the-board). |
 | **Gear** (upper right) | Opens one of the [settings pages](#agents-workflows-and-the-board), such as Home, Workflows, the Inbox or Preferences, or all settings in VS Code. |
-| **+** | Adds the current file or selection, project files, or anything from your computer. You can also paste an image. Files go with your next message, spoken or typed. |
+| **+** | Adds the current file or selection, project files, or anything from your computer. You can also paste an image. Files go with your next message, spoken or typed. **Comment on a web page…** is there too, see [Commenting on a web page](#commenting-on-a-web-page). |
 | **Camera** | Adds a picture of this VS Code window to your next message. Nothing is captured unless you click it. |
 | **Screen** | Shares a window or a whole screen with Claude until you stop. See [Sharing your screen](#sharing-your-screen). |
 | **Pointer on a screen** | Freezes the screen, so that you can click things on it and comment on them. See [Commenting on your screen](#commenting-on-your-screen). |
@@ -624,6 +624,21 @@ While you [share](#sharing-your-screen) a window or a screen, the app keeps runn
 - **Only from your Mac:** a phone or a chat app can't start it.
 - **Other keys:** change `antiphon.commentShortcut`, such as `ctrl+cmd+m`, or leave it empty for none. They need Control or Command, or a key such as `f13`. If another app uses the same keys, macOS often tells both, so choose others. VS Code and the desktop app each have this setting. With the same keys in both, the comments go to the one you used last.
 - **macOS doesn't let you?** Allow the app under System Settings → Privacy & Security → Screen & System Audio Recording, and reopen it. If the switch is on already, it may belong to an older copy: remove the app from that list with **−**, add it again with **+**, and reopen it.
+
+## Commenting on a web page
+
+You build a page, and want to say “this button, but larger”. In the browser of VS Code, click the button and write that. Your agent gets a picture with your comments, and which part of the page each one means: with React, Vue or Svelte also its component, and often the file and line where it is written. You need VS Code 1.117 or newer, and the project has to be on this Mac.
+
+1. Open your page in VS Code's own browser, such as `http://localhost:3000`, with **Browser: Open Integrated Browser** in the command palette. Then press the speech bubble at the top right of that tab. **+** in the chat and **Antiphon: Comment on a Web Page** in the command palette do the same, and ask for the address if no page is open. With several pages open, VS Code asks which one.
+2. The parts of the page light up under the pointer. Click one. The page doesn't notice the click.
+3. A picture of the page opens in its place, with a box beside the part. Write your comment and press Return. Shift+Return starts a new line.
+4. **Comment on something else** leads back to the page, where you can also scroll or go to another page first. To change or delete a comment, click its number.
+5. **Send** gives all of them to the chat that you used last. **Discard** throws them away.
+
+- **To stop,** press Esc in the page or **Cancel** in the note at the bottom right. What you have written stays until you send it.
+- **Files and lines** come from a page on your own computer while you develop it, through what your server says about the code. For any other page, the agent gets the tag, a selector and how the part looks.
+- **What goes along:** the picture shows the page as you see it, also what is typed into its fields. The text of fields and what follows a `?` in the address are left out.
+- **How it works:** VS Code lets an extension look into its browser only while the page is debugged, so for that time it is. Your breakpoints don't stop it. If you debug the same page yourself, end that first if something doesn't work.
 
 ## On another computer, over SSH
 

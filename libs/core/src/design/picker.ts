@@ -14,8 +14,8 @@ export interface PickerHost {
   /** Of the project. */
   folder: string;
   read: SourceFrom['read'];
-  /** The page is the user's own, so its scripts may say which component a part is, and where it is written. */
-  isOwn: boolean;
+  /** Whether the page at this address is the user's own, so that its scripts may say which component a part is, and where it is written. */
+  isOwn(url: string): boolean;
   /** How the page is called, if its address says nothing to the user. */
   name?(url: string): string;
   picked(it: Picked): void;
@@ -189,8 +189,9 @@ export class Picker {
   /** Without an answer, it is a part of a page like any other. */
   private async made(backendNodeId: number): Promise<Made> {
     const nothing = { components: [], places: [] };
-    if (!this.host.isOwn) return nothing;
     try {
+      const { frameTree } = await this.ask('Page.getFrameTree');
+      if (!this.host.isOwn(String(frameTree.frame.url))) return nothing;
       const { object } = await this.ask('DOM.resolveNode', { backendNodeId });
       const { result } = await this.ask('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: madeBy.toString(), returnByValue: true });
       return checked(result.value);

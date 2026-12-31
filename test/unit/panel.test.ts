@@ -353,6 +353,17 @@ test('files, the open editor and sharing', (t) => {
   ]);
 });
 
+test('comments on a web page are offered where the app has a browser for them', (t) => {
+  const p = openPanel({ without: 'phone' });
+  t.after(() => p.close());
+  p.click('#add');
+  p.button('Comment on a web page').click();
+  assert.deepEqual(p.sent.at(-1), { type: 'commentOnPage' });
+  const older = panel(t);
+  older.click('#add');
+  assert.throws(() => older.button('Comment on a web page'));
+});
+
 test('usage window', (t) => {
   const p = panel(t);
   const context = {

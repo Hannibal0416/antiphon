@@ -240,7 +240,7 @@ test('phone: the page of a chat is only for our own page, and can’t reach anyt
   const [, rules] = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(chat.body) ?? [];
   assert.match(rules, /^default-src 'none'/);
   assert.doesNotMatch(rules, /connect-src/);
-  assert.match(chat.body, /data-without="voice screen editor claudePanel trustPage mac phone"/);
+  assert.match(chat.body, /data-without="voice screen editor pages claudePanel trustPage mac phone"/);
   for (const [, file] of chat.body.matchAll(/(?:href|src)="(\/[^"]+)"/g)) assert.equal((await p.ask('GET', file)).status, 200, file);
   // It isn't sent again as long as it is the same.
   const script = await p.ask('GET', '/panel.js');

@@ -4,7 +4,7 @@ import type { ViewEvent } from '@antiphon/shared/desk/views';
 import { coloredFile } from '../colors';
 import { button, make } from '../elements';
 import { icon } from './icons';
-import { Pointing, type PointingHost } from './pointing/pointing';
+import { Pointing, type PointingHost } from './pointing';
 import { MOST_PREVIEW, preview } from './preview';
 import { iconButton, row } from './side';
 import { Tree, type Row } from './tree';

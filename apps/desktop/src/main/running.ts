@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { session, type Session, type WebContents } from 'electron';
-import { isOwnPage } from '../ownPage';
+import { isOwnPage } from '@antiphon/core/design/ownPage';
 
 // The page that the user works on, from a server on this computer. It can use the web as in a browser, but it can only
 // be a page of this computer: a site of the web in here would have none of the protection that a browser gives.

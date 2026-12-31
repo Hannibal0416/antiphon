@@ -45,7 +45,8 @@ test('the chat offers in VS Code what it always did, and in an app only what tha
   };
   const code = menus();
   assert.equal(code.p.document.documentElement.dataset.app, 'VS Code');
-  assert.equal(code.p.document.documentElement.dataset.without, '');
+  // The oldest one has no browser that we can use.
+  assert.equal(code.p.document.documentElement.dataset.without, 'pages');
   assert.ok(code.add.includes('Share open file and selection') && code.chat.includes('Open in Claude Code'));
   assert.match(code.p.$('#screenshot').title, /this VS Code window/);
   assert.match(code.p.$('#input').placeholder, /^Talk or type/);
@@ -54,7 +55,7 @@ test('the chat offers in VS Code what it always did, and in an app only what tha
   const app = menus();
   assert.deepEqual(app.add, ['Project files…', 'From computer…']);
   assert.ok(app.chat.includes('Rewind…') && !app.chat.includes('Open in Claude Code'));
-  assert.equal(app.p.document.documentElement.dataset.without, 'voice screen editor claudePanel trustPage');
+  assert.equal(app.p.document.documentElement.dataset.without, 'voice screen editor pages claudePanel trustPage');
   assert.match(app.p.$('#input').placeholder, /^Type,/);
   assert.doesNotMatch(app.p.document.documentElement.outerHTML, /VS Code/);
   for (const id of ['.split', '.hint', '#screenshot', '#share', '#model']) assert.deepEqual([id, code.seen(id), app.seen(id)], [id, true, id === '#model']);

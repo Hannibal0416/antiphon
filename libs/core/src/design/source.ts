@@ -10,7 +10,7 @@ import { originals, type Original, type SourceMapFile } from './map';
 const MOST_LINES = 6;
 const MOST_SCRIPTS = 4;
 /** Larger ones would hold up the app. */
-export const MOST_BYTES = 12_000_000;
+const MOST_BYTES = 12_000_000;
 /** An app can be somewhere in a project with several. */
 const DEPTH = 3;
 const MOST_FOLDERS = 1000;
@@ -23,7 +23,7 @@ export interface SourceFrom {
   /** The address of the page. Only its own server is asked for anything. */
   page: string;
   folder: string;
-  /** Not more than MOST_BYTES. */
+  /** As bodyOf() does. */
   read(url: string, signal: AbortSignal): Promise<string | undefined>;
 }
 
@@ -209,4 +209,17 @@ async function isIn(folder: string, name: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** What a server answers, unless it is too much. It can go on for ever. */
+export async function bodyOf(answer: Response): Promise<string | undefined> {
+  if (!answer.ok || !answer.body) return undefined;
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for await (const part of answer.body as unknown as AsyncIterable<Uint8Array>) {
+    size += part.length;
+    if (size > MOST_BYTES) return undefined;
+    parts.push(part);
+  }
+  return Buffer.concat(parts).toString();
 }

@@ -15,7 +15,7 @@ import { icon } from './icons';
 import { closeMenu, openMenu } from './menu';
 import { PagePane } from './page';
 import { layoutPicture, LAYOUTS } from './layouts';
-import type { PointingHost } from './pointing/pointing';
+import type { PointingHost } from './pointing';
 import { listButton, rail, tabBar, type BarHost } from './bars';
 import { iconButton, jobsOfAll, mark, sideBar, tabName } from './side';
 import { startPage } from './start';

@@ -9,7 +9,7 @@ import { Picker } from '@antiphon/core/design/picker';
 import { originals } from '@antiphon/core/design/map';
 import { linesOf, ProjectFiles, sourceOf } from '@antiphon/core/design/source';
 import { commentsNote, wholeComments } from '@antiphon/core/screen/comments';
-import { boxIn, cropOf, placeCard, shotsOf, stacked } from '@antiphon/ui/desk/pointing/rules';
+import { boxIn, cropOf, placeCard, shotsOf, stacked } from '@antiphon/ui/pointing/rules';
 
 // Comments on the parts of a page: where they are written, what the agent hears, and the rules for the pictures.
 
@@ -216,7 +216,7 @@ test('pointing: the picker says what was picked once, also of a page that lies',
   const host = {
     folder,
     read: async () => undefined,
-    isOwn: true,
+    isOwn: () => true,
     picked: (p: Picked) => picked.push(p),
     source: (id: number, s: string) => sources.push([id, s]),
     failed: () => failed++,

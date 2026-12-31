@@ -36,6 +36,8 @@ const LIBS: Record<string, Lib> = {
  */
 const USES_VSCODE = [
   'accounts/terminal.ts',
+  'design/browser.ts',
+  'design/commentOnPage.ts',
   'editor/diffReview.ts',
   'editor/editorContext.ts',
   'extension.ts',

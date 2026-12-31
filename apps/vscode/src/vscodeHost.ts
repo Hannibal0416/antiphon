@@ -5,6 +5,8 @@ import * as vscode from 'vscode';
 import type { Choice, Host, ListButton, ListOptions, Message, Picked, Secrets, Tone } from '@antiphon/core/host';
 import { runInTerminal } from './accounts/terminal';
 import type { UserScreen } from '@antiphon/core/screen/userScreen';
+import { hasBrowser } from './design/browser';
+import { commentOnPage } from './design/commentOnPage';
 import type { DiffReview } from './editor/diffReview';
 
 /** A line as VS Code takes it, with ours in it. */
@@ -78,7 +80,17 @@ export const vscodeHost = (secrets: Secrets, review?: () => Pick<DiffReview, 'ke
       '- If VS Code asks whether you trust the authors, tick the box for the parent folder and say yes.',
       `- If it doesn’t ask, click Restricted Mode at the bottom left. Under Trusted Folders & Workspaces, press Add Folder and choose ${projects}.`,
     ],
-    has: { voice: isAtThisMac, screen: isAtThisMac || !!farScreen, editor: true, claudePanel: true, trustPage: true, mac: true, phone: isAtThisMac, trash: !vscode.env.remoteName },
+    has: {
+      voice: isAtThisMac,
+      screen: isAtThisMac || !!farScreen,
+      editor: true,
+      pages: hasBrowser(),
+      claudePanel: true,
+      trustPage: true,
+      mac: true,
+      phone: isAtThisMac,
+      trash: !vscode.env.remoteName,
+    },
     picksToTalk: true,
     windowsPid: () => Number(process.env.VSCODE_PID) || process.ppid,
   },
@@ -86,6 +98,7 @@ export const vscodeHost = (secrets: Secrets, review?: () => Pick<DiffReview, 'ke
   root: path.join(__dirname, '..'),
   secrets,
   ...(farScreen && { farScreen }),
+  commentOnPage: (who) => commentOnPage(vscode.Uri.file(path.join(__dirname, '..')), who),
   get language() {
     return vscode.env.language;
   },

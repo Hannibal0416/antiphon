@@ -1,0 +1,23 @@
+/* The page for comments on a web page, in VS Code. */
+html { --line: var(--vscode-widget-border, var(--vscode-panel-border, rgba(128, 128, 128, 0.35))); --dim: var(--vscode-descriptionForeground); }
+body { display: flex; flex-direction: column; height: 100vh; margin: 0; overflow: hidden; padding: 0; color: var(--vscode-foreground); background: var(--vscode-editor-background); font: var(--vscode-font-size) var(--vscode-font-family); }
+#room { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+#still { position: absolute; background: 0 0 / 100% 100% no-repeat; }
+#bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 10px; padding: 7px 12px; border-top: 1px solid var(--line); }
+#bar > .pointList { flex-basis: auto; margin-inline-end: auto; }
+#bar > span:empty { display: none; }
+#bar > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#bar > .to { flex: 1 1 120px; min-width: 0; text-align: end; }
+#bar > button { flex: none; }
+.dim { color: var(--dim); }
+.problem { color: var(--vscode-errorForeground); }
+.mono { font-family: var(--vscode-editor-font-family); }
+button { padding: 4px 11px; border: 0; border-radius: 2px; font: inherit; white-space: nowrap; color: var(--vscode-button-foreground); background: var(--vscode-button-background); cursor: pointer; }
+button:not(:disabled):hover { background: var(--vscode-button-hoverBackground); }
+button.secondary { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
+button.secondary:not(:disabled):hover { background: var(--vscode-button-secondaryHoverBackground); }
+button.link, button.link:not(:disabled):hover { padding: 4px 2px; color: var(--vscode-textLink-foreground); background: none; }
+button:disabled { opacity: 0.5; cursor: default; }
+button:focus-visible, textarea:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+textarea { box-sizing: border-box; padding: 5px 7px; border: 1px solid var(--vscode-input-border, var(--line)); border-radius: 2px; font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); }
+textarea::placeholder { color: var(--vscode-input-placeholderForeground); }

@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import * as path from 'node:path';
 import type { AppHas } from '@antiphon/shared/app';
+import type { ScreenComments } from '@antiphon/shared/screen/comments';
 import type { Program } from './agents/common/agent';
 import type { UserScreen } from './screen/userScreen';
 
@@ -144,6 +145,14 @@ export interface AppFacts {
   mayListen?(): Promise<boolean>;
 }
 
+/** Who gets the comments on a web page. */
+export interface PageCommentsFor {
+  /** The name of the chat, for the user. */
+  chat: string;
+  /** Where the page may be written. */
+  folder: string | undefined;
+}
+
 /** `read`: the user only wants to see what is in it, so an app may show it itself. `preview`: as Markdown or a web page is meant to be seen. */
 export type Opens = 'read' | 'preview';
 
@@ -159,6 +168,8 @@ export interface Host {
   readonly secrets: Secrets;
   /** Only if the user sits at another computer than the one on which this runs. Ask `userScreen()`. */
   readonly farScreen?: UserScreen;
+  /** Only with `has.pages`. Undefined if the user sent nothing. */
+  commentOnPage?(who: PageCommentsFor): Promise<ScreenComments | undefined>;
   /** The user's language, such as `en` or `de-CH`. */
   readonly language: string;
   /** The project that is open. */

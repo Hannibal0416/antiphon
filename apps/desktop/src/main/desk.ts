@@ -4,7 +4,7 @@ import { errMessage, tilde } from '@antiphon/core/util';
 import type { DeskCommand, DeskEvent, DeskProject, EngineCalls, EngineCommand, EngineEvent, EngineStart, ForDesk, ForEngine, Front, Layout, MenuCommand, Tone } from '@antiphon/shared/desk/messages';
 import type { ViewCommand } from '@antiphon/shared/desk/views';
 import type { KeptChat } from '@antiphon/shared/panel/messages';
-import { isOwnPage } from '../ownPage';
+import { isOwnPage } from '@antiphon/core/design/ownPage';
 import { isObject, texts, type JsonFile } from './files';
 import { brings, isEmpty, namesOf, realFolder, recentOf } from './projects';
 import type { Settings } from './settings';

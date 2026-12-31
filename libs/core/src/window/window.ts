@@ -1090,6 +1090,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     rejectEdit: () => answerEdit('no'),
     reviewChanges: () => all.current.showChanges(),
     commentOnScreen: () => all.current.commentOnScreen(),
+    commentOnPage: () => all.current.commentOnPage(),
     shareScreen: () => {
       all.current.page.show();
       all.current.shareScreen();

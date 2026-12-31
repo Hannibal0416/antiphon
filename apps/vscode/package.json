@@ -218,6 +218,12 @@
         "category": "Antiphon"
       },
       {
+        "command": "antiphon.commentOnPage",
+        "title": "Comment on a Web Page",
+        "category": "Antiphon",
+        "icon": "$(comment-add)"
+      },
+      {
         "command": "antiphon.shareScreen",
         "title": "Share a Window or Your Screen…",
         "category": "Antiphon"
@@ -299,6 +305,11 @@
           "command": "antiphon.rejectEdit",
           "when": "resourceScheme == antiphon-proposed",
           "group": "navigation@-19"
+        },
+        {
+          "command": "antiphon.commentOnPage",
+          "when": "activeEditor == workbench.editor.browser",
+          "group": "navigation@-10"
         },
         {
           "command": "antiphon.newChat",

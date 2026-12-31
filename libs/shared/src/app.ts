@@ -6,6 +6,8 @@ export interface AppHas {
   screen: boolean;
   /** An editor, whose open file and selection can go along with a message. */
   editor: boolean;
+  /** A browser of its own, on whose pages the user can comment from a chat. The desktop app has them next to the chat instead. */
+  pages: boolean;
   /** The panel of Claude Code, which can open a conversation too. */
   claudePanel: boolean;
   /** A page of its own where the user says which folders are trusted. */

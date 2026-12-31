@@ -4,6 +4,7 @@ import { setHost } from '@antiphon/core/host';
 import { vscodeHost } from '../../apps/vscode/src/vscodeHost';
 import { diffReviewTests } from './diffReview';
 import { agentFilesTests, extensionTests } from './extension';
+import { pageCommentsTests } from './pageComments';
 import { rewindTests } from './rewind';
 
 export type Check = (ok: unknown, name: string, detail?: string) => void;
@@ -23,7 +24,7 @@ export async function run(): Promise<void> {
   setHost(vscodeHost(noSecrets));
   const lines: string[] = [];
   const check: Check = (ok, name, detail = '') => lines.push(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : ` ${detail}`}`);
-  for (const tests of [diffReviewTests, rewindTests, extensionTests, agentFilesTests]) {
+  for (const tests of [diffReviewTests, rewindTests, extensionTests, agentFilesTests, pageCommentsTests]) {
     try {
       await tests(check);
     } catch (err) {
