@@ -15,6 +15,7 @@ import { RunStore } from '@antiphon/core/runs/store';
 import type { TaskInfo } from '@antiphon/shared/types';
 import { tick } from '../helpers/conversation';
 import { openHub } from '../helpers/hub';
+import { until } from '../helpers/shells';
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], { cwd, encoding: 'utf8' });
 
@@ -526,7 +527,8 @@ test('resuming a failed run drops its failure and its end time', async (t) => {
 test('a run that cannot start fails as other, with its end time', async (t) => {
   const { b, get } = start(t);
   b.start('look', 'broken', 'copy');
-  await tick(80);
+  // Making the copy starts git, which takes longer while the other tests run too.
+  await until(() => get('broken').state !== 'queued');
   assert.deepEqual([get('broken').state, get('broken').failure], ['failed', { kind: 'other' }]);
   assert.equal(typeof get('broken').ended, 'number');
 });
