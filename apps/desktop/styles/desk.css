@@ -76,6 +76,7 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 /* Narrow: the signs stay, and what the list or a hint says too goes */
 @container top (max-width: 860px) { .pill:is(.voice, .sharing, .update) span { display: none; } }
 @container top (max-width: 560px) { .top:has(.pill:is(.voice, .sharing, .update)) > .title + .dim { display: none; } }
+@container top (max-width: 760px) { .top > .tool { margin-inline: -3px; } }
 .onlyHeard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .pill .menuIcon { flex: none; }
 .pill:is(.voice, .sharing) .menuIcon { color: var(--vscode-charts-red); }
