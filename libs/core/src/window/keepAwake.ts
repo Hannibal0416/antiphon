@@ -1,4 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import type { ListedRun } from '@antiphon/shared/runs/api';
+import { runningHere } from '../runs/closing';
+import { SOON_MS } from '../runs/runNotices';
 import { errMessage } from '../util';
 
 /** What the user chose in `antiphon.keepAwake`. */
@@ -20,6 +23,9 @@ export const caffeinate = { file: process.platform === 'darwin' ? '/usr/bin/caff
 
 /** `-i`: only against the sleep that comes by itself, on battery too, and the screen may turn off. `-w`: until this process ends. */
 export const awakeUntil = (pid: number): string[] => ['-i', '-w', String(pid)];
+
+/** Whether one of the runs needs the Mac now. One that waits for a limit of days lets it sleep meanwhile. */
+export const needMac = (runs: ListedRun[], now = Date.now()): boolean => runningHere(runs).some((r) => r.limitUntil === undefined || r.limitUntil - now <= SOON_MS);
 
 export interface KeepAwakeOptions {
   when(): KeepAwakeWhen;
@@ -76,24 +82,31 @@ export class KeepAwake {
     if (this.isOn || this.starts >= MOST_STARTS) return;
     this.starts++;
     const began = Date.now();
-    const proc = spawn(file, awakeUntil(process.pid), { stdio: 'ignore' });
+    let proc: ChildProcess;
+    try {
+      proc = spawn(file, awakeUntil(process.pid), { stdio: 'ignore' });
+    } catch (err) {
+      // Node throws some errors instead of telling them, as when the Mac of a company forbids the program.
+      return this.ended(began, errMessage(err));
+    }
     proc.unref();
     this.proc = proc;
-    let isOver = false;
-    const over = (why: string) => {
-      if (isOver || this.proc !== proc) return;
-      isOver = true;
-      this.proc = undefined;
-      if (Date.now() - began >= WORKED_MS) this.starts = 0;
-      if (this.starts >= MOST_STARTS) return this.o.problem(`Your Mac can’t be kept awake: ${why}`);
-      this.again = setTimeout(() => {
-        this.again = undefined;
-        this.look();
-      }, this.o.again ?? AGAIN_MS);
-      this.again.unref?.();
-    };
+    // It can tell an error and its end. One that was stopped here is no news either.
+    const over = (why: string) => this.proc === proc && this.ended(began, why);
     proc.on('error', (err) => over(errMessage(err)));
     proc.on('exit', (code, signal) => over(`caffeinate ended (${signal ?? code})`));
+  }
+
+  /** It ended by itself, or never began. */
+  private ended(began: number, why: string): void {
+    this.proc = undefined;
+    if (Date.now() - began >= WORKED_MS) this.starts = 0;
+    if (this.starts >= MOST_STARTS) return this.o.problem(`Your Mac can’t be kept awake: ${why}`);
+    this.again = setTimeout(() => {
+      this.again = undefined;
+      this.look();
+    }, this.o.again ?? AGAIN_MS);
+    this.again.unref?.();
   }
 
   private stop(): void {

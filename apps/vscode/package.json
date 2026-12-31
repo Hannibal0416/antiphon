@@ -633,12 +633,12 @@
             "always"
           ],
           "enumDescriptions": [
-            "It goes to sleep as usual.",
-            "It stays awake while a workflow runs, also while the workflow waits for you or for a usage limit that resets within 6 hours.",
-            "It never goes to sleep by itself while a project is open here."
+            "Goes to sleep as usual.",
+            "Stays awake while a workflow runs or waits for you.",
+            "Never sleeps by itself while a project is open."
           ],
           "default": "off",
-          "description": "When your Mac stays awake. Its screen still turns off, and a MacBook still sleeps when you close its lid. No setting of the Mac is changed.",
+          "description": "When your Mac stays awake. A workflow counts too while it waits for a usage limit after which it goes on by itself, if that resets within 6 hours. The screen still turns off, and a MacBook still sleeps when you close its lid. No setting of the Mac is changed.",
           "scope": "application"
         },
         "antiphon.worktrees": {

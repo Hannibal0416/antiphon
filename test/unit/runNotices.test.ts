@@ -2212,6 +2212,25 @@ test('the Mac has to be awake for a run that goes on by itself within hours, not
   assert.equal(notices.goesOnSoon(), false);
 });
 
+test('the Mac stays awake for such a run also while the chat app can’t be reached', async (t) => {
+  const { store, world, open } = setup(t);
+  world.alone = true;
+  world.offline = new Error('no network');
+  world.reset = at(3 * 3600);
+  const notices = open();
+  // The failure doesn't say when, so that was looked up.
+  store.save(run({ failure: { kind: 'limit' } }));
+  world.now = at(60);
+  await notices.tick();
+  assert.deepEqual([world.posts.length, notices.goesOnSoon()], [0, true]);
+  world.offline = undefined;
+  world.now = at(600);
+  await notices.tick();
+  assert.equal(world.posts.length, 1, 'and it is still told');
+  assert.match(world.posts[0].text, /It goes on by itself then/);
+  assert.equal(notices.goesOnSoon(), true);
+});
+
 test('the Mac may sleep while a limit resets only in days, or the user has to say yes', async (t) => {
   const { store, world, open } = setup(t);
   world.alone = true;

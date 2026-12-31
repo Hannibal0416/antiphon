@@ -5,8 +5,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { awakeUntil, caffeinate, KeepAwake, type KeepAwakeWhen } from '@antiphon/core/window/keepAwake';
-import type { ListedRun } from '@antiphon/shared/runs/api';
+import { awakeUntil, caffeinate, KeepAwake, needMac, type KeepAwakeWhen } from '@antiphon/core/window/keepAwake';
+import type { ListedRun, Run } from '@antiphon/shared/runs/api';
 import { TEMPLATES } from '../helpers/templates';
 import { startWindow, steps, until } from '../helpers/window';
 
@@ -129,6 +129,13 @@ test('keep awake: one that was stopped from outside starts again, and one that c
   await until(() => none.now.problems.length, 'the problem without the program');
   assert.match(none.now.problems.join(), /ENOENT/);
 
+  // Node throws this one. A window must still open.
+  caffeinate.file = path.join(process.execPath, 'caffeinate');
+  const forbidden = keeper(t, 'always');
+  forbidden.awake.look();
+  await until(() => forbidden.now.problems.length, 'the problem that is thrown');
+  assert.match(forbidden.now.problems.join(), /ENOTDIR/);
+
   caffeinate.file = undefined;
   const linux = keeper(t, 'always');
   linux.awake.look();
@@ -158,6 +165,62 @@ test('keep awake: a window does it for its runs, also in line or waiting, and fo
   await window.leave();
   window.dispose();
   await until(() => !mac.alive().length, 'nothing stays behind');
+});
+
+test('keep awake: a run that waits for a limit of days lets the Mac sleep', () => {
+  const now = Date.now();
+  const run = (more: Partial<ListedRun>) => ({ id: 'r', live: 'here', state: 'working', ...more }) as ListedRun;
+  const HOUR = 3600_000;
+  assert.equal(needMac([], now), false);
+  assert.equal(needMac([run({})], now), true);
+  assert.equal(needMac([run({ state: 'queued' })], now), true);
+  assert.equal(needMac([run({ state: 'waiting' })], now), true);
+  assert.equal(needMac([run({ limitUntil: now + 5 * HOUR })], now), true);
+  assert.equal(needMac([run({ limitUntil: now + 6 * 24 * HOUR })], now), false);
+  assert.equal(needMac([run({ limitUntil: now + 6 * 24 * HOUR }), run({})], now), true, 'another one works');
+  assert.equal(needMac([run({ live: 'elsewhere' }), run({ live: undefined, state: 'suspended' })], now), false, 'its own window does it');
+});
+
+test('keep awake: always counts from the start, but not without a project, nor on another computer', async (t) => {
+  const mac = pretend(t);
+  startWindow(t, { settings: { keepAwake: 'always' } });
+  await until(() => mac.alive().length, 'the program');
+  startWindow(t, { settings: { keepAwake: 'always' }, folder: false });
+  startWindow(t, { settings: { keepAwake: 'always' }, has: { awake: false } });
+  await pause(100);
+  assert.equal(mac.starts().length, 1);
+});
+
+test('keep awake: a window stays awake for a run that goes on by itself after its limit', async (t) => {
+  const mac = pretend(t);
+  // It looks at the runs that failed every 10 seconds, which is too long for a test. But not before it heard of the new file.
+  const { setInterval: usual } = globalThis;
+  globalThis.setInterval = ((run: () => void, ms: number) => usual(run, ms === 10_000 ? 600 : ms)) as typeof setInterval;
+  t.after(() => (globalThis.setInterval = usual));
+  const { dir, project } = startWindow(t, { settings: { keepAwake: 'workflows' } });
+  await pause(150);
+  assert.equal(mac.starts().length, 0, 'there is no run');
+  const ended = Date.now() - 5 * 60_000;
+  const failed: Run = {
+    id: 'r1',
+    workflow: '/look',
+    steps: [],
+    at: -1,
+    state: 'failed',
+    title: 'Look',
+    request: 'Look',
+    agent: 'copilot',
+    folder: project,
+    background: 'copy',
+    failure: { kind: 'limit', resetsAt: Date.now() + 3600_000 },
+    ended,
+    agents: [],
+    started: ended - 1000,
+    updated: ended,
+  };
+  fs.mkdirSync(path.join(dir, 'storage/runs'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'storage/runs/r1.json'), JSON.stringify(failed));
+  await until(() => mac.alive().length, 'the program');
 });
 
 test('keep awake: macOS takes the wish, and forgets it with the program', { skip: process.platform !== 'darwin' && 'needs a Mac' }, async (t) => {

@@ -78,7 +78,7 @@ import { runView } from '../phone/runView';
 import { BotOwners } from '../live/lease';
 import { BEAT_MS, type LiveRun } from '../live/registry';
 import type { DeskChat } from '../remote/desk';
-import { KeepAwake, type KeepAwakeWhen } from './keepAwake';
+import { KeepAwake, needMac, type KeepAwakeWhen } from './keepAwake';
 import { chatName, explainNoComments, overlayTexts } from '../commands/commentOnScreen';
 import { tr } from '../i18n';
 import type { LiveComments } from '../screen/commentHelper';
@@ -820,8 +820,12 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     });
   }
   const keepAwake = new KeepAwake({
-    when: () => host().settings('antiphon').get<KeepAwakeWhen>('keepAwake', 'off'),
-    working: () => !!openFolder && (runningHere(runs.list(openFolder, isHere)).length > 0 || !!notices?.goesOnSoon()),
+    // Over SSH, the setting comes along from the user's Mac, but this may be the Mac of somebody else.
+    when: () => (openFolder && host().app.has.awake ? host().settings('antiphon').get<KeepAwakeWhen>('keepAwake', 'off') : 'off'),
+    working: () => {
+      const all = runs.list(openFolder!, isHere);
+      return needMac(all) || !!notices?.goesOnSoon(all);
+    },
     problem: (text) => log.appendLine(text),
   });
   ending.push(keepAwake);

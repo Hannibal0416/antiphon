@@ -597,14 +597,14 @@ While your Mac sleeps, your agents stop, schedules wait, and neither a chat app 
 | | Your Mac |
 |---|---|
 | **Goes to sleep as usual** (`off`) | sleeps as you set it in macOS. This is how it is until you choose. |
-| **Stays awake while a workflow runs** (`workflows`) | stays awake while a run works, is in line or waits for you, in a chat or in the background, and for three minutes after the last one, so that the news still gets out. A run that [goes on by itself after a usage limit](#after-a-limit) counts too, if the limit resets within 6 hours. An agent that works in a chat without a workflow doesn't count. |
+| **Stays awake while a workflow runs** (`workflows`) | stays awake while a run works, is in line or waits for you, in a chat or in the background, and for three minutes after the last one, so that the news still gets out. A run that waits for a usage limit and [goes on by itself after it](#after-a-limit) counts only if the limit resets within 6 hours. An agent that works in a chat without a workflow doesn't count. |
 | **Never sleeps while a project is open** (`always`) | stays awake as long as VS Code or the desktop app has a project open. Choose this if you want to reach it from your phone at any time, or for schedules at night. |
 
 - **Close the lid, and a MacBook sleeps** whatever you choose, unless it has power and a display is connected. So leave it open. You can also still put it to sleep yourself.
 - **The screen** turns off and locks as usual.
 - **On battery** it stays awake too, until the battery is empty. So connect it to power for a long run.
 - **Nothing on your Mac is changed:** Antiphon starts `caffeinate`, a program of macOS, which ends with the window. `pmset -g assertions` in a terminal shows it.
-- VS Code and the desktop app each have this setting. Connected [to another computer](#on-another-computer-over-ssh), Antiphon doesn't keep your Mac awake.
+- VS Code and the desktop app each have this setting. Connected [to another computer](#on-another-computer-over-ssh), Antiphon keeps neither computer awake.
 - **From your iPhone** you can't wake a Mac that sleeps. So choose **Never sleeps** before you leave it.
 
 ## Sharing your screen

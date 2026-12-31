@@ -142,12 +142,20 @@ const awake = (p: Preferences): HTMLElement =>
   section(
     'Sleep',
     'While your Mac sleeps, your agents stop, and neither a chat app nor your phone can reach them. The screen turns off as usual in any case.',
-    choice(p, 'keepAwake', 'Your Mac', [
-      ['off', 'Goes to sleep as usual'],
-      ['workflows', 'Stays awake while a workflow runs'],
-      ['always', 'Never sleeps while a project is open'],
-    ]),
-    make('p', 'hint', 'It uses more of the battery. A MacBook still sleeps when you close its lid, unless a display and power are connected.'),
+    field(
+      'Your Mac',
+      select(
+        'keepAwake',
+        [
+          ['off', 'Goes to sleep as usual'],
+          ['workflows', 'Stays awake while a workflow runs'],
+          ['always', 'Never sleeps while a project is open'],
+        ],
+        p.keepAwake,
+        (v) => void set({ keepAwake: v }),
+      ),
+      'It uses more of the battery. A MacBook still sleeps when you close its lid, unless a display and power are connected.',
+    ),
   );
 
 const voice = (p: Preferences): HTMLElement =>
