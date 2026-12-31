@@ -34,9 +34,10 @@ test('the page that the user works on runs next to its chat, and only pages of t
     if (q.url === '/asks') r.writeHead(401, { 'www-authenticate': 'Basic realm="x"' });
     // It stops in the middle of its answer.
     if (q.url === '/half') {
-      r.writeHead(200, { 'content-length': 9999 });
-      r.write(PAGE('half'));
-      return void setTimeout(() => r.destroy(), 100);
+      r.writeHead(200, { 'content-length': 99999 });
+      // So much that it is shown before the rest is there.
+      r.write(PAGE('half', '<p>half</p>'.repeat(700)));
+      return void setTimeout(() => r.destroy(), 700);
     }
     if (q.url === '/stores')
       return void r.end(PAGE('stores', `<script>addEventListener('beforeunload', () => localStorage.setItem('who', 'me')); localStorage.setItem('was', localStorage.getItem('who'));</script>`));
@@ -128,7 +129,7 @@ test('the page that the user works on runs next to its chat, and only pages of t
 
   await goTo(`${port}/half`);
   await (await app.view('/half')).until('what came of it', `$('h1')?.textContent === 'half'`);
-  await new Promise((r) => setTimeout(r, 500));
+  await new Promise((r) => setTimeout(r, 1200));
   assert.equal(await app.run(`return !!$('.page .viewPlace')`), true);
   // What only a browser can do, it says.
   await goTo(`${port}/asks`);
