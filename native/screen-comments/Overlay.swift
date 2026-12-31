@@ -400,6 +400,9 @@ final class OverlayView: NSView {
       if was == remarks.count || i != remarks.count - 1 { write(i, remarks[i].found) }
     } else if let f = smallest(found, at: p) {
       write(nil, f)
+    } else if isLive {
+      // Nothing was found there, or not yet. There is no bar that would say so, and the user may not get this moment again.
+      write(nil, Found(by: .drawn, box: CGRect(origin: p, size: .zero).insetBy(dx: -45, dy: -24).intersection(area), text: nil))
     } else {
       bar?.pointOut()
     }

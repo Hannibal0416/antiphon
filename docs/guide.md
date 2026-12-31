@@ -611,7 +611,7 @@ The bar on the frozen screen says which chat gets the comments: the one you used
 
 ### While you share
 
-While you [share](#sharing-your-screen) a window or a screen, the app keeps running, and you can still point at it: hold **Control and Command**, and things in what you share light up. Click one, or draw a box, write your comment and press Return. It goes to the chat at once, with a picture from the moment you clicked. The box says which chat that is. When you have sent the comment, or closed the box with **Cancel** or Esc, your clicks are for the app again. If sharing ends while you write, you can still finish and send that comment.
+While you [share](#sharing-your-screen) a window or a screen, the app keeps running, and you can still point at it: hold **Control and Command**, and things in what you share light up. Click one, or draw a box, write your comment and press Return. A click where nothing lights up marks the place around it. It goes to the chat at once, with a picture from the moment you clicked. The box says which chat that is. When you have sent the comment, or closed the box with **Cancel** or Esc, your clicks are for the app again. If sharing ends while you write, you can still finish and send that comment.
 
 ### Good to know
 

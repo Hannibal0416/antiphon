@@ -313,6 +313,16 @@ do {
   look("8-small", view)
   key(ENTER, "\r", [], panel)
   said["smallWindowBox"] = sent.map { list($0.found.box) }
+  // A click where nothing was found marks what is around it.
+  view.fit(size)
+  panel.setFrame(CGRect(x: screen.midX, y: screen.midY, width: size.width, height: size.height), display: false)
+  at(.leftMouseDown, 110, 40)
+  at(.leftMouseUp, 110, 40)
+  rest()
+  type("Here", panel)
+  key(ENTER, "\r", [], panel)
+  said["around"] = sent.map { list($0.found.box) }
+  panel.setFrame(CGRect(x: screen.midX, y: screen.midY, width: size.width, height: size.height), display: false)
   view.fit(size)
   said["smallAgain"] = list(view.bounds) + list(view.frame)
   panel.orderOut(nil)

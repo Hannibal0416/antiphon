@@ -120,6 +120,7 @@ test('overlay: the user points at texts and rectangles, comments, changes, delet
   await t.test('a card has room next to a small window, which stays where it is', () => {
     assert.deepEqual(said.smallWindow, [true, true, true, true, true, true]);
     assert.deepEqual(said.smallWindowBox, [[20, 30, 40, 20]]);
+    assert.deepEqual(said.around, [[65, 16, 55, 48]]);
     assert.deepEqual(said.smallAgain, [0, 0, 120, 90, 0, 0, 120, 90]);
   });
 
