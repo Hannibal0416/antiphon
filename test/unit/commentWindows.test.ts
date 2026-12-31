@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import { test, type TestContext } from 'node:test';
-import type { ShareTarget } from '@antiphon/core/screen/screenShare';
+import { ScreenShare, type ShareTarget } from '@antiphon/core/screen/screenShare';
 import { commentsText } from '@antiphon/core/screen/comments';
 import { CommentShortcut, sameKeys } from '@antiphon/core/screen/commentShortcut';
 import { sharedDir } from '@antiphon/core/live/files';
@@ -92,6 +92,8 @@ test('comments in a window: while a chat shares something, the user can point at
 });
 
 test('comments in a window: while sharing, the box has the title that the chat has now', async (t) => {
+  // On a Mac it would see that there is no such window, and stop sharing.
+  t.mock.method(ScreenShare.prototype, 'look', async () => undefined);
   const w = withHelper(t);
   w.chat.opened!.startSharing(window(1));
   await until(() => commandsOf(w.helper).includes('live'), 'the helper');
