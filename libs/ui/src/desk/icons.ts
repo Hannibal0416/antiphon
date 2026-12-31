@@ -29,6 +29,7 @@ const SHAPES: Record<string, string> = {
   update: 'M8 2v7.5M4.8 6.5L8 9.7l3.2-3.2M2.8 11v2.6h10.4V11',
   file: 'M4 1.8h5.2L12 4.6v9.6H4zM9 1.8v3h3',
   page: 'M1.8 2.8h12.4v10.4H1.8zM1.8 5.8h12.4M3.8 4.3h.01M5.8 4.3h.01',
+  point: 'M3 2.5l4.2 11 1.7-4.6 4.6-1.7zM9.6 9.6l3.6 3.6',
   again: 'M13 8a5 5 0 1 1-1.5-3.6M13.2 2v3h-3',
   more: 'M2.9 8h.3M7.9 8h.3M12.9 8h.3',
   files: 'M5.5 1.8h4.2l2.8 2.8v6.6h-7zM9.5 1.8v3h3M5.5 4.5h-2v9.7h7v-3',

@@ -15,6 +15,7 @@ import { icon } from './icons';
 import { closeMenu, openMenu } from './menu';
 import { PagePane } from './page';
 import { layoutPicture, LAYOUTS } from './layouts';
+import type { PointingHost } from './pointing/pointing';
 import { listButton, rail, tabBar, type BarHost } from './bars';
 import { iconButton, jobsOfAll, mark, sideBar, tabName } from './side';
 import { startPage } from './start';
@@ -516,6 +517,24 @@ function besides(): Beside | undefined {
   return last && all.includes(last) ? last : all[0];
 }
 
+/** Comments on a page of this project go to the chat that it is next to. */
+function pointingIn(project: string): PointingHost {
+  const here = () => (state.front?.project === project ? chatOf(state)?.chat : undefined);
+  return {
+    view: (command) => app.send(command),
+    chat: () => {
+      const chat = here();
+      return chat && { name: `“${chat.title}”` };
+    },
+    deliver(comments) {
+      const chat = here();
+      if (!chat) throw new Error('No chat is next to the page.');
+      app.send({ type: 'page', project, page: chat.id, command: { type: 'comments', comments } });
+      frames.focus(state);
+    },
+  };
+}
+
 function openFiles(project: string): FilesPane {
   const there = files.get(project);
   if (there) return there;
@@ -526,7 +545,7 @@ function openFiles(project: string): FilesPane {
     picture: (file) => app.send({ type: 'readPicture', project, file }),
     browseFile: (file) => app.send({ type: 'browseFile', project, file }),
     openView: (view, file, { part, at }) => app.send({ type: 'openView', project, view, file, ...(part && { part }), ...(at && { at }) }),
-    view: (command) => app.send(command),
+    ...pointingIn(project),
     edit: (file, line) => app.send({ type: 'openFile', project, file, ...(line && { line }) }),
     close: () => {
       closeFiles(project);
@@ -544,7 +563,7 @@ function openPage(project: string): PagePane {
   const made = new PagePane(
     {
       open: (view, url) => app.send({ type: 'openPage', project, view, url }),
-      view: (command) => app.send(command),
+      ...pointingIn(project),
       browse: (url) => app.send({ type: 'openLink', url }),
       forget: () => app.send({ type: 'forgetPages', project }),
       close: () => {

@@ -1,14 +1,14 @@
-import type { ViewCommand, ViewEvent } from '@antiphon/shared/desk/views';
+import type { ViewEvent } from '@antiphon/shared/desk/views';
 import { button, make } from '../elements';
 import { ownPage } from './address';
 import { openMenu } from './menu';
 import { iconButton } from './side';
+import { Pointing, type PointingHost } from './pointing/pointing';
 import { ViewBar, ViewPlace } from './view';
 
-export interface PageHost {
+export interface PageHost extends PointingHost {
   /** Goes there with this view, or makes it. */
   open(view: string, url: string): void;
-  view(command: ViewCommand): void;
   /** In the user's browser. */
   browse(url: string): void;
   /** What the pages stored, such as a sign-in. */
@@ -28,6 +28,9 @@ export class PagePane {
   private readonly none = make('div', 'fileNone');
   private readonly bar: ViewBar;
   private place: ViewPlace | undefined;
+  private readonly pointing: Pointing;
+  /** For the button that comes with the page. */
+  private readonly tools = make('span', '');
   private readonly retry = button('Try again', 'link', () => {
     this.steer('reload');
     this.focus();
@@ -44,7 +47,8 @@ export class PagePane {
     last?: string,
   ) {
     this.element.setAttribute('aria-label', 'Running page');
-    this.bar = new ViewBar({ browse: (url) => host.browse(url), about: ABOUT });
+    this.pointing = new Pointing(host, make('div', ''), () => this.draw());
+    this.bar = new ViewBar({ browse: (url) => host.browse(url), about: ABOUT, changed: () => this.pointing.draw() });
     const { address } = this;
     address.type = 'text';
     address.placeholder = 'localhost:3000';
@@ -82,6 +86,7 @@ export class PagePane {
       this.back,
       this.again,
       where,
+      this.tools,
       more,
       iconButton('close', 'Close the page', () => host.close()),
     );
@@ -111,6 +116,7 @@ export class PagePane {
     } else if (event.says === 'fails') this.fails = event.why;
     else if (event.says === 'left') this.address.focus();
     this.bar.hear(event);
+    this.pointing.hear(event);
     this.draw();
     return true;
   }
@@ -118,9 +124,11 @@ export class PagePane {
   /** It is seen again, or somewhere else. */
   seen(): void {
     this.place?.soon();
+    this.pointing.draw();
   }
 
   close(): void {
+    this.pointing.close();
     this.place?.close();
     this.element.remove();
   }
@@ -134,17 +142,23 @@ export class PagePane {
   }
 
   private go(url: string): void {
+    this.pointing.settle();
     this.isRefused = false;
     this.url = url;
     this.fails = undefined;
     this.bar.leave();
-    this.place ??= new ViewPlace('Your running page', this.host.view);
+    if (!this.place) {
+      this.place = new ViewPlace('Your running page', this.host.view);
+      this.pointing.on(this.place, this.bar);
+      this.tools.append(this.pointing.button);
+    }
     this.host.open(this.place.name, url);
     this.draw();
   }
 
   private steer(to: 'back' | 'reload'): void {
     if (!this.place) return;
+    this.pointing.settle();
     // After it failed, there may be nothing to load again.
     if (this.fails !== undefined && to === 'reload') this.go(this.url);
     else this.host.view({ type: 'steerView', view: this.place.name, to });
@@ -156,7 +170,7 @@ export class PagePane {
     this.again.disabled = !place;
     if (document.activeElement !== this.address) this.address.value = shortOf(this.url);
     if (this.isRefused) return this.say('Only pages that run on this computer open here, such as localhost:3000. For others, there is your browser.');
-    if (place && fails === undefined) {
+    if (place && (fails === undefined || this.pointing.isWriting)) {
       if (!place.element.isConnected) this.none.replaceWith(place.element);
       return place.soon();
     }
