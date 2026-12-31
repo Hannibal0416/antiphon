@@ -56,6 +56,8 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
   });
 
   await step('the menus at the top of a chat show what they have, not one row of it', async () => {
+    // The agents are looked for while the chat is there already.
+    await app.page.until('the agents', `(() => { const b = document.getElementById('who'); b.click(); const n = all('#menu .row').length; b.click(); return n > 1; })()`);
     for (const id of ['who', 'team', 'settings']) {
       const shown = `const b = document.getElementById('${id}'); b.click(); const m = $('#menu');
         const fits = m.scrollHeight <= m.clientHeight + 1 || m.clientHeight > innerHeight / 2;
@@ -143,6 +145,68 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     assert.deepEqual(await app.run(`return all('.diffLines > div').map((r) => r.textContent)`), ['1 one', '2−two', '2+2']);
     await app.run(`$('.changes header button').click()`);
     await app.until('they are closed', `!$('.changes')`);
+  });
+
+  await step('a file that the chat names opens next to it, and the files of the project are there too', async () => {
+    fs.writeFileSync(path.join(shop, 'dot.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><circle cx="20" cy="15" r="9"/></svg>');
+    fs.mkdirSync(path.join(shop, 'src'));
+    fs.writeFileSync(
+      path.join(shop, 'src/long.ts'),
+      Array.from({ length: 300 }, (_, i) => `export const line${i + 1} = 'a text that is long enough to be wider than the pane next to the chat';`).join('\n'),
+    );
+    await app.write(steps({ say: 'Look at `cart.ts` and [long.ts](src/long.ts:200).' }));
+    await app.page.until('the link', `$('#log a[data-file*="long.ts"]')`);
+    await app.page.run(`$('#log a[data-file*="long.ts"]').click()`);
+    await app.until('the file', `$('.fileText .mark')`);
+    // The line that was named is in sight, next to its number, and all fits into the pane.
+    const seen = await app.run<
+      number[]
+    >(`const p = $('.fileText').getBoundingClientRect(); const m = $('.fileText .mark').getBoundingClientRect(); const c = $('.fileText .lines').getBoundingClientRect();
+      return [m.top - p.top, p.bottom - m.bottom, Math.round((m.top - c.top) / m.height), $('.files').getBoundingClientRect().right - innerWidth]`);
+    assert.ok(seen[0] > 0 && seen[1] > 0 && seen[3] <= 0 && Math.abs(seen[2] - 199) <= 1, seen.join());
+    // It stays as far down after a change, and when the user comes back to it.
+    const far = () => app.run<number>(`return $('.fileText').scrollTop`);
+    const before = await far();
+    fs.appendFileSync(path.join(shop, 'src/long.ts'), '\n// The end');
+    await app.until('the change', `$('.fileText .lines').textContent.endsWith('// The end')`);
+    assert.equal(await far(), before);
+    await app.page.run(`$('#changes').click()`);
+    await app.until('the changes', `$('.changes')?.offsetParent && !$('.files').offsetParent`);
+    await app.run(`$('.besideTabs button').click()`);
+    await app.until('the file again', `$('.fileText')?.offsetParent`);
+    assert.equal(await far(), before);
+    await app.run(`all('.besideTabs button')[1].click(); $('.changes [aria-label="Close the changes"]').click()`);
+    // A narrow window has room for only one of them.
+    await app.tools('Emulation.setDeviceMetricsOverride', { width: 720, height: 700, deviceScaleFactor: 0, mobile: false });
+    await app.until('the file over the chat', `$('.beside').offsetWidth === $('.middle').offsetWidth`);
+    await app.tools('Emulation.clearDeviceMetricsOverride', {});
+    await app.press('Back to the list');
+    await app.until('the list', `$('.fileList .row')`);
+    assert.deepEqual(await app.run(`return all('.fileList .row').map((r) => r.dataset.path).filter((p) => /^(src|cart|dot)/.test(p))`), ['src', 'src/long.ts', 'cart.ts', 'dot.svg']);
+    // It follows what happens in the folder.
+    fs.writeFileSync(path.join(shop, 'new.md'), '# New');
+    await app.until('the new one', `$('[data-path="new.md"]')`);
+    await app.run(`$('[data-path="dot.svg"]').click()`);
+    await app.until('the picture', `$('.filePicture img')?.naturalWidth === 40`);
+    for (const layout of ['tabs', 'read', 'wall', 'side']) {
+      await app.run(`window.antiphonApp.send({ type: 'setting', name: 'layout', value: '${layout}' })`);
+      await app.until(layout, `document.body.classList.contains('l-${layout}')`);
+      if (layout !== 'wall') await app.until(`the picture in ${layout}`, `$('.filePicture img')?.offsetParent && $('.tile:not([hidden])').offsetWidth > 300`);
+    }
+    if (process.env.PICTURES) {
+      fs.mkdirSync(process.env.PICTURES, { recursive: true });
+      for (const style of ['plain', 'walk', 'ink', 'choirs']) {
+        await app.run(`antiphonApp.send({ type: 'setting', name: 'style', value: '${style}' })`);
+        await app.page.until(style, `document.documentElement.dataset.style === '${style}'`);
+        await app.run(`$('.back')?.click(); $('[data-path="src/long.ts"]').click()`);
+        await app.until('the text', `$('.fileText .lines')`);
+        await app.shot(path.join(process.env.PICTURES, `files-${style}.png`));
+        await app.press('Back to the list');
+        await app.shot(path.join(process.env.PICTURES, `files-list-${style}.png`));
+      }
+    }
+    await app.press('Close the files');
+    await app.until('they are closed', `!$('.files')`);
   });
 
   await step('a new project next to it, and a second chat', async () => {

@@ -14,7 +14,7 @@ interface Calls {
   pick(lines: Choice[], options: ReturnType<typeof list>, active: number | null): { line?: number; button?: string } | undefined;
   pickMany(lines: Choice[], options: ReturnType<typeof list>): number[] | undefined;
   chooseFiles(question: FilesQuestion): string[] | undefined;
-  openFile(file: string, line?: number): void;
+  openFile(file: string, line?: number, toRead?: boolean): void;
   showFolder(folder: string): void;
   showInFinder(file: string): void;
   showChanges(title: string, files: ChangedFile[]): void;
@@ -92,7 +92,7 @@ export class AskingThere {
           this.send({ type: 'done', id });
         }
       },
-      openFile: (file, at) => this.call('openFile', [file, at]) as Promise<void>,
+      openFile: (file, at, toRead) => this.call('openFile', [file, at, toRead]) as Promise<void>,
       showFolder: (folder) => this.call('showFolder', [folder]) as Promise<void>,
       showInFinder: (file) => this.call('showInFinder', [file]) as Promise<void>,
       showChanges: (title, files) => this.call('showChanges', [title, files]) as Promise<void>,
@@ -146,7 +146,7 @@ export class AnsweringHere {
     },
     pickMany: async (_, lines, options) => (await this.host().pickMany(lines, options))?.map((item) => lines.indexOf(item)),
     chooseFiles: (_, question) => this.host().chooseFiles(question),
-    openFile: (_, file, line) => this.host().openFile(file, line ?? undefined),
+    openFile: (_, file, line, toRead) => this.host().openFile(file, line ?? undefined, toRead ?? undefined),
     showFolder: (_, folder) => this.host().showFolder(folder),
     showInFinder: (_, file) => this.host().showInFinder(file),
     showChanges: (_, title, files) => this.host().showChanges(title, files),

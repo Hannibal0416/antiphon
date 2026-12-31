@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import * as path from 'node:path';
 import { agents } from '@antiphon/core/agents/index';
 import { setHost, shipped } from '@antiphon/core/host';
 import { hubHtml } from '@antiphon/core/hub/html';
@@ -15,6 +16,7 @@ import { Calls } from './calls';
 import { ChatPages } from './chats';
 import { desktopHost } from './host';
 import { Questions } from './questions';
+import { Reading } from './reading';
 import { Review } from './review';
 
 /** The address of what ships with the app, for its pages. The main process answers it. */
@@ -35,7 +37,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
   const log = (text: string) => send({ type: 'log', text });
   let settings: Record<string, unknown> = {};
   let everywhere: Record<string, unknown> = {};
-  let project: { window: AntiphonWindow; pages: ChatPages; review: Review } | undefined;
+  let project: { window: AntiphonWindow; pages: ChatPages; review: Review; reading: Reading; folder: string } | undefined;
   let hub: { view: HubView; receive(request: HubRequest): void } | undefined;
   let status: DeskStatus[] = [];
   /** Chats of other windows that can be opened here. */
@@ -55,6 +57,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
       return pages.idOf(page) ?? '';
     };
     const review = new Review(send, o.folder, current);
+    const reading = new Reading(send, o.folder);
     setHost(
       desktopHost({
         start: o,
@@ -62,6 +65,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
         calls,
         questions,
         review,
+        reading,
         run: (command) => {
           if (command === 'openSettings') return void calls.call('openSettings');
           window.commands[command.replace('antiphon.', '')]?.();
@@ -100,7 +104,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
         },
       },
     });
-    project = { window, pages, review };
+    project = { window, pages, review, reading, folder: o.folder };
     sendPages();
     pages.allAtOnce(() => {
       for (const chat of o.chats) window.chats.reopen(pages.restored(chat), chat);
@@ -167,7 +171,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
     if (command.type === 'start') return start(command.start);
     if (command.type === 'result') return calls.result(command);
     if (!project) return;
-    const { window, pages, review } = project;
+    const { window, pages, review, reading } = project;
     switch (command.type) {
       case 'settings': {
         settings = command.settings;
@@ -216,6 +220,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
       case 'stopWork':
         return questions.stopWork(command.id);
       case 'quiet':
+        reading.close();
         return window.quiet();
       case 'voice':
         return VOICE.has(command.does) ? void window.commands[command.does]() : undefined;
@@ -227,8 +232,13 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
       case 'review':
         return review.answering(command.proposal, () => void window.commands[command.yes ? 'acceptEdit' : 'rejectEdit']());
       case 'openFile':
-        return void calls.call('openFile', command.file);
+        return void calls.call('openFile', path.resolve(project.folder, command.file), command.line).catch((err: Error) => questions.showError(`The file could not be opened: ${err.message}.`));
+      case 'files':
+        return command.open ? reading.open() : reading.close();
+      case 'readFile':
+        return reading.read(command.file);
       case 'leave':
+        reading.close();
         void window
           .leave()
           .catch((err: Error) => log(`Leaving: ${err.message}\n`))

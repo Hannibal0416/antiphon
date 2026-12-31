@@ -45,9 +45,9 @@
 [data-pen] :is(h1, h2, .top .title, .part h3, .pagesOf, .tile header strong, .md h1, .md h2, .md h3, .md h4, .askTitle, .toolTitle, #who) { font-family: var(--display, inherit); font-weight: 700; }
 [data-pen] h1 { font-size: 28px; }
 [data-pen] h2 { font-size: 18px; }
-[data-pen] :is(.top .title, .changes header h2) { font-size: 18px; line-height: 1.2; }
+[data-pen] :is(.top .title, .beside header h2) { font-size: 18px; line-height: 1.2; }
 [data-pen] :is(body > .side, .rail) { padding-right: 14px; border-right: 1.5px solid var(--ink); background: var(--dense) 100% 0 / 6px 100% no-repeat, var(--vscode-sideBar-background); }
-[data-pen] :is(.top:where(header), .strip, .changes header, .tile header) { border-bottom: 1.5px solid var(--ink); }
+[data-pen] :is(.top:where(header), .strip, .beside header, .tile header) { border-bottom: 1.5px solid var(--ink); }
 [data-pen] .projectHead { min-height: 36px; margin-bottom: 3px; border: 1.5px solid var(--ink); border-radius: var(--small); background: var(--sheet); }
 [data-pen] .projectHead h2 { font-size: 16px; }
 [data-pen] :is(.part h3, .pagesOf, .part > .row[aria-expanded]) { font-size: 14px; color: var(--ink); }
@@ -92,7 +92,7 @@
 [data-pen] .wall .tile.you header :focus-visible { outline-color: var(--onInk); }
 [data-pen] .wall .tile.you header .dot { background: var(--onInk); }
 [data-pen] .tile header { background: var(--paper); }
-[data-pen] .changes { border-left: 1.5px solid var(--ink); }
+[data-pen] .beside { border-left: 1.5px solid var(--ink); }
 [data-pen] .diffLines .added { box-shadow: inset 4px 0 0 var(--ink); }
 [data-pen] .diffLines .gone { color: var(--dim); background: var(--fine); }
 [data-pen] .diffLines .gone .code { text-decoration: line-through; }

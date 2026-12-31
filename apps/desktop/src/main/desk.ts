@@ -96,6 +96,8 @@ const FOR_ENGINE = new Set<string>([
   'status',
   'review',
   'openFile',
+  'files',
+  'readFile',
   'voice',
 ] satisfies ForEngine['type'][]);
 /** These need no project, so they also work while the app starts. */

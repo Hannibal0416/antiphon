@@ -1,0 +1,15 @@
+/** The files of a project, by their paths in it, with / between folders. */
+export interface ProjectFiles {
+  names: string[];
+  /** There are so many that some are left out. */
+  more: boolean;
+}
+
+/** One of them, to read. */
+export type FileShown = { file: string } & (
+  | { kind: 'text'; text: string }
+  /** `data` is in base64. */
+  | { kind: 'picture'; type: string; data: string }
+  /** `why` is for the user. */
+  | { kind: 'none'; why: string }
+);

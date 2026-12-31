@@ -1,4 +1,5 @@
 import type { HubEvent, HubRequest, TabId } from '../hub/messages';
+import type { FileShown, ProjectFiles } from './files';
 import type { KeptChat, PanelCommand, PanelEvent } from '../panel/messages';
 import type { Style } from './style';
 
@@ -206,7 +207,13 @@ export type ForDesk =
   | { type: 'questionGone'; id: number }
   /** Next to this chat. */
   | { type: 'changes'; page: string; changes: DeskChanges }
-  | { type: 'changesGone'; proposal: number };
+  | { type: 'changesGone'; proposal: number }
+  /** The files of the project, also each time they change while the user has them open. */
+  | { type: 'files'; files: ProjectFiles }
+  /** What is in one of them. */
+  | { type: 'file'; file: FileShown }
+  /** The user pressed its name in a chat. */
+  | { type: 'showFile'; file: string; line?: number };
 
 /** From the desk, for an engine. */
 export type ForEngine =
@@ -228,7 +235,12 @@ export type ForEngine =
   | { type: 'stopWork'; id: number }
   | { type: 'status'; name: DeskStatus['name'] }
   | { type: 'review'; proposal: number; yes: boolean }
-  | { type: 'openFile'; file: string }
+  /** In the user's editor. The path begins in the project, or is a whole one. */
+  | { type: 'openFile'; file: string; line?: number }
+  /** The user opened the list of files, or closed it. */
+  | { type: 'files'; open: boolean }
+  /** The path begins in the project. Without one, the user looks at none any more. */
+  | { type: 'readFile'; file?: string }
   /** From the menu bar, for the chat in front. */
   | { type: 'voice'; does: VoiceCommand };
 
@@ -245,7 +257,7 @@ export type DeskEvent =
   /** From the menu bar of the Mac. */
   | { type: 'menu'; does: MenuCommand };
 
-export type MenuCommand = 'newProject' | 'newChat' | 'closeChat' | 'savedChats' | 'settings' | 'nextChat' | 'previousChat' | 'waiting' | 'talk' | Exclude<VoiceCommand, 'start' | 'stop'>;
+export type MenuCommand = 'newProject' | 'newChat' | 'closeChat' | 'savedChats' | 'settings' | 'nextChat' | 'previousChat' | 'files' | 'waiting' | 'talk' | Exclude<VoiceCommand, 'start' | 'stop'>;
 
 export type DeskCommand =
   | ({ project: string } & ForEngine)

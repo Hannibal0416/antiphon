@@ -48,6 +48,8 @@ export function menuBar(does: (command: MenuCommand) => void, open: () => void, 
       submenu: [
         ...LAYOUTS.map(([layout, label], i): MenuItemConstructorOptions => ({ label, accelerator: `Cmd+Alt+${i + 1}`, click: () => show(layout) })),
         line,
+        item('Files of the Project', 'files', 'CmdOrCtrl+Shift+E'),
+        line,
         { role: 'resetZoom' },
         { role: 'zoomIn' },
         { role: 'zoomOut' },
