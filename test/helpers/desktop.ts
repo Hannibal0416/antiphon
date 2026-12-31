@@ -6,6 +6,8 @@ import * as path from 'node:path';
 
 const APP = path.resolve('dist/desktop');
 const MAX_MS = 20_000;
+/** Else a window that another one covers draws nothing, and what waits for that never happens. */
+const AWAKE = ['--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'];
 
 /** A new home for the app and its pretend agent, which the real ones of the user are kept out of. */
 export function newHome(): string {
@@ -27,7 +29,8 @@ export async function openDesktop(home: string, more: string[] = []) {
   delete env.ELECTRON_RUN_AS_NODE;
   // One that is packaged brings its own Electron.
   const packaged = process.env.ANTIPHON_APP;
-  const args = [...(packaged ? [] : [APP]), '--remote-debugging-port=0', ...(process.platform === 'linux' ? ['--no-sandbox'] : []), ...more];
+  // The home folder of a test has no keychain. macOS would ask what to do about that, and the app would stand still until someone answers.
+  const args = [...(packaged ? [] : [APP]), '--remote-debugging-port=0', '--use-mock-keychain', ...AWAKE, ...(process.platform === 'linux' ? ['--no-sandbox'] : []), ...more];
   const child = spawn(packaged ? path.resolve(packaged, 'Contents/MacOS/Antiphon') : electron, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
   const ended = new Promise<number | null>((resolve) => child.on('exit', resolve));
   let said = '';
@@ -85,12 +88,12 @@ export async function openDesktop(home: string, more: string[] = []) {
       soon(
         () => run<boolean>(`return !!(${code})`),
         what,
-        () => `${said}\n${path.join(home, 'data')}`,
+        async () => `The page: ${await run('return document.body.innerText.slice(0, 3000)').catch(String)}\n${said}\n${path.join(home, 'data')}`,
       );
-    /** Presses the button with this text, once it is there. */
+    /** Presses the button with this text, once it is there and can be pressed. On a slow Mac, a toolbar can be behind what it is for. */
     const press = async (text: string) => {
       const at = `byText(${JSON.stringify(text)})`;
-      await until(`a button "${text}"`, at);
+      await until(`a button "${text}"`, `${at} && !${at}.disabled`);
       await run(`${at}.click()`);
     };
     /** Something of the developer tools. */
@@ -127,7 +130,7 @@ export async function openDesktop(home: string, more: string[] = []) {
 
 export type Desktop = Awaited<ReturnType<typeof openDesktop>>;
 
-async function soon<T>(look: () => Promise<T | undefined | false>, what: string, more: () => string = () => ''): Promise<T> {
+async function soon<T>(look: () => Promise<T | undefined | false>, what: string, more: () => string | Promise<string> = () => ''): Promise<T> {
   let last: unknown;
   for (const end = Date.now() + MAX_MS; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) {
     try {
@@ -137,5 +140,5 @@ async function soon<T>(look: () => Promise<T | undefined | false>, what: string,
       last = err;
     }
   }
-  throw new Error(`${what} didn't come in time. ${last instanceof Error ? last.message : ''}\n${more()}`);
+  throw new Error(`${what} didn't come in time. ${last instanceof Error ? last.message : ''}\n${await more()}`);
 }
