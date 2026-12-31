@@ -194,7 +194,9 @@ function browser(t: TestContext, o: { tabs?: string[]; address?: string; childFi
   const code = vscode as any;
   const before = { window: { ...code.window }, commands: { ...code.commands }, socket: globalThis.WebSocket };
   t.after(async () => {
-    // What still ends belongs to this one.
+    // What still ends belongs to this one, also what a test that failed has left.
+    if (root) [...events.end].forEach((f) => f(root));
+    seen.panels.forEach((p) => p.dispose());
     await new Promise((r) => real(r, 50));
     Object.assign(code.window, before.window);
     Object.assign(code.commands, before.commands);
@@ -619,8 +621,11 @@ test('page comments: the tab of the page is found by its place, by its address, 
 test('page comments: our page hears where a part is written, and is over if it is loaded again', async (t) => {
   const b = browser(t);
   const app = otherApp(t);
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'page-'));
-  t.after(() => fs.rmSync(folder, { recursive: true }));
+  const real = fs.mkdtempSync(path.join(os.tmpdir(), 'page-'));
+  // Opened through a link.
+  const folder = `${real}-link`;
+  fs.symlinkSync(real, folder);
+  t.after(() => [folder, real].forEach((f) => fs.rmSync(f, { recursive: true })));
   fs.writeFileSync(path.join(folder, 'Save.vue'), 'x');
   b.seen.answers['Runtime.callFunctionOn'] = { result: { value: { tag: '<b>', selector: 'b', styles: {}, components: [], places: [{ file: path.join(folder, 'Save.vue'), line: 3, column: 5 }] } } };
   const all = start({ ...mine, folder } as never);

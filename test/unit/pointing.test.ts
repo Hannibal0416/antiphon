@@ -42,6 +42,11 @@ test('pointing: the calls in an error lead to the user’s own file', async (t) 
   assert.deepEqual(asked, ['http://localhost:3000/src/Card.jsx?t=12'], 'what is in packages is nobody’s own');
   // Without a map, the file is as it was written.
   assert.equal(await look([{ stack }], 'x'), 'src/Card.jsx:5:10');
+  // Through a link, whichever name the server says.
+  fs.symlinkSync(folder, `${folder}-link`);
+  t.after(() => fs.rmSync(`${folder}-link`));
+  for (const said of [folder, `${folder}-link`])
+    assert.equal(await sourceOf([{ file: `${said}/src/A.vue`, line: 2 }], { ...from('x'), folder: `${folder}-link` }, AbortSignal.timeout(5000)), 'src/A.vue:2', said);
   // Another server is asked for nothing, and what can't be read leads nowhere.
   asked.length = 0;
   for (const url of ['http://localhost:9/a.js', 'https://a.example/a.js', 'https://localhost:3000/a.js']) assert.equal(await look([{ stack: `at x (${url}:1:1)` }], 'x'), undefined, url);
