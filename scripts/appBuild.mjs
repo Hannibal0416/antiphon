@@ -1,4 +1,4 @@
-// What every app needs in its build: the voice helper, the link to the Agent SDK, the files that agents start or read, the pages,
+// What every app needs in its build: the helpers for the Mac, the link to the Agent SDK, the files that agents start or read, the pages,
 // and leaving nothing behind from the build before. The build of an app, such as apps/vscode/esbuild.mjs, says where all of it goes.
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -10,27 +10,44 @@ process.chdir(path.resolve(import.meta.dirname, '..'));
 // Only now, because esbuild remembers the folder in which it was loaded.
 const esbuild = await import('esbuild');
 
-/** The helper that speaks and listens at the same time. Without it, the mic is closed while the agent speaks. */
-function voiceHelper(out) {
-  const from = 'native/voice-io.swift';
-  // Compiled outside of the app's folder, for every app and for the tests.
-  const to = 'dist/voice-io';
+/** The small programs for the Mac, by their code, and what the user misses without one. */
+const NATIVE = {
+  // Speaks and listens at the same time. Without it, the mic is closed while the agent speaks.
+  'voice-io': { from: ['native/voice-io.swift'], missing: 'You will not be able to talk over Claude.' },
+  // Takes pictures in the way that macOS 14 brought. On an older one it starts all the same, to say so.
+  'screen-comments': { from: 'native/screen-comments', flags: ['-target', 'arm64-apple-macos13.0'], missing: 'You will not be able to comment on the screen.' },
+};
+
+function nativeHelpers(out, names) {
   if (process.platform !== 'darwin') return [];
-  if (!fs.existsSync(to) || fs.statSync(to).mtimeMs <= fs.statSync(from).mtimeMs) {
+  return names.flatMap((name) => nativeHelper(out, name, NATIVE[name]));
+}
+
+function nativeHelper(out, name, { from, flags = [], missing }) {
+  const code = Array.isArray(from) ? from : filesIn(from);
+  if (!code.length) return [];
+  // Compiled outside of the app's folder, for every app and for the tests.
+  const to = `dist/${name}`;
+  if (!fs.existsSync(to) || code.some((f) => fs.statSync(to).mtimeMs <= fs.statSync(f).mtimeMs)) {
     try {
-      execFileSync('swiftc', ['-O', '-swift-version', '5', '-o', to, from], { stdio: 'inherit' });
+      execFileSync('swiftc', ['-O', '-swift-version', '5', ...flags, '-o', to, ...code], { stdio: 'inherit' });
     } catch {
-      console.warn('Could not build native/voice-io.swift (needs: xcode-select --install). You will not be able to talk over Claude.');
+      console.warn(`Could not build ${name} from native/ (needs: xcode-select --install). ${missing}`);
     }
   }
   if (!fs.existsSync(to)) return [];
-  const shipped = `${out}/dist/voice-io`;
+  const shipped = `${out}/dist/${name}`;
   if (!fs.existsSync(shipped) || !fs.readFileSync(shipped).equals(fs.readFileSync(to))) {
     // A new file, not other content in the old one, which a window may be running.
     fs.rmSync(shipped, { force: true });
     fs.copyFileSync(to, shipped);
   }
   return [shipped];
+}
+
+function filesIn(folder) {
+  if (!fs.existsSync(folder)) return [];
+  return fs.readdirSync(folder).filter((f) => f.endsWith('.swift')).sort().map((f) => `${folder}/${f}`); // prettier-ignore
 }
 
 /** Anthropic's Agent SDK, to try the app from this folder. It must never be in a package; see libs/core/src/agents/claude/sdk.ts. */
@@ -133,12 +150,13 @@ export const forNode = ({ isPublic, ...o }) => {
 
 /**
  * Builds all of it into `out`, and deletes what else is there. `isPackage`: for a package, without the Agent SDK. The folder
- * isn't emptied first, because a window that was started from it may be using its helpers.
+ * isn't emptied first, because a window that was started from it may be using its helpers. `natives`: the programs for the Mac
+ * that it needs. `usesAgents`: whether it starts any.
  */
-export async function buildApp({ out, watch = false, isPackage, parts }) {
+export async function buildApp({ out, watch = false, isPackage, parts, natives = Object.keys(NATIVE), usesAgents = true }) {
   fs.mkdirSync(`${out}/dist`, { recursive: true });
   /** Everything that belongs there. */
-  const kept = new Set([...voiceHelper(out), ...(isPackage ? [] : agentSdk(out))]);
+  const kept = new Set([...nativeHelpers(out, natives), ...(isPackage || !usesAgents ? [] : agentSdk(out))]);
   const all = await Promise.all(parts.map((part) => esbuild.context({ ...part, metafile: true })));
   const built = await Promise.allSettled(all.map((c) => c.rebuild()));
   const failed = built.find((b) => b.status === 'rejected');

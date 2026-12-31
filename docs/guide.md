@@ -23,6 +23,8 @@ Everything Antiphon can do, topic by topic. For a short start, see the [README](
 - [Your iPhone and iPad](#your-iphone-and-ipad)
 - [Schedules](#schedules)
 - [Sharing your screen](#sharing-your-screen)
+- [Commenting on your screen](#commenting-on-your-screen)
+- [On another computer, over SSH](#on-another-computer-over-ssh)
 - [Text-only replies](#text-only-replies)
 - [Sharing sessions with the Claude Code panel](#sharing-sessions-with-the-claude-code-panel)
 - [Which Claude account it uses](#which-claude-account-it-uses)
@@ -141,9 +143,10 @@ The Antiphon logo at the top right of the editor opens a new chat as a tab. Open
 | **Claude**, or another agent's name (upper left) | Says who you are talking to, and switches. See [Talking to other agents](#talking-to-other-agents). |
 | **People** (upper right) | Switches between a regular chat and an [agent team](#agents-workflows-and-the-board). |
 | **Gear** (upper right) | Opens one of the [settings pages](#agents-workflows-and-the-board), such as Home, Workflows, the Inbox or Preferences, or all settings in VS Code. |
-| **+** | Adds the current file or selection, project files, or anything from your computer. You can also paste an image. Files go with your next message, spoken or typed. |
+| **+** | Adds the current file or selection, project files, or anything from your computer. You can also paste an image. Files go with your next message, spoken or typed. **Comment on a web page…** is there too, see [Commenting on a web page](#commenting-on-a-web-page). |
 | **Camera** | Adds a picture of this VS Code window to your next message. Nothing is captured unless you click it. |
 | **Screen** | Shares a window or a whole screen with Claude until you stop. See [Sharing your screen](#sharing-your-screen). |
+| **Pointer on a screen** | Freezes the screen, so that you can click things on it and comment on them. See [Commenting on your screen](#commenting-on-your-screen). |
 | **Branch** (above the text box) | The git branch that the agent works on, and the worktree if it works in one. It changes when you or the agent switch. Without a branch, it shows the commit. |
 | **/** | Lists Claude Code's slash commands and your skills. Typing `/` does the same. Their output is shown, not read aloud. |
 | **Model and effort** | Shows what Claude is using. Click to change either without losing the conversation. |
@@ -498,7 +501,7 @@ All windows on this Mac know of each other, also those of VS Code Insiders or of
 You can have the same chat open in two windows of this Mac, also in two apps, such as VS Code and VS Code Insiders. Open it with **Antiphon: Open a Chat of Another Window…** in the Command Palette, or choose it under **Conversations…**, where it says in which app it is open.
 
 - **Both show it live.** What you write in either goes to the same agent, in the order in which you send it. A question is in both, and the first answer counts.
-- **One window runs it:** the one where the chat was opened. The other says *Runs in VS Code* above the box. The microphone, screen sharing and the note about your open file work only where it runs.
+- **One window runs it:** the one where the chat was opened. The other says *Runs in VS Code* above the box. The microphone, screen sharing and the note about your open file work only where it runs. [Comments on your screen](#commenting-on-your-screen) work in both.
 - **If you close it where it is only shown,** nothing changes.
 - **If the window that runs it closes,** the other goes on with the conversation. If the agent was working, that stopped, and the chat says so: write “go on”. Nothing you wrote is sent again by itself. If a message may not have arrived, it is back in the box. Files that you had added but not sent are gone, and the chat says that too.
 - **Runs in the background count too:** while one works in a conversation, no chat opens it, and a run doesn't go on with one that you have open in another window.
@@ -594,13 +597,79 @@ Click the screen button, or say *"share my screen"* or *"share this window"*. Th
 
 - **What Claude gets:** a picture with each message, taken as you finish talking. It isn't video, and Claude doesn't see anything between messages. If nothing has changed, no new picture is sent.
 - **What you can share:** the VS Code window, another app's window, or a whole screen. Sharing one window never shows other windows. A whole screen shows everything on it, including notifications.
-- **Pointing:** Claude is told where your mouse is, so you can point at something and ask "what's this?".
+- **Pointing:** Claude is told where your mouse is, so you can point at something and ask "what's this?". Or hold **Control and Command** and click it, to write about it. See [While you share](#while-you-share).
 - **You always see it:** while sharing, the panel has a red bar naming what Claude can see, the status bar shows **Claude can see your screen** (click it to stop), and the transcript notes every picture sent.
 - **It stops** when you say *"stop sharing"*, click stop, end the conversation, or close the shared window.
 - **Privacy:** pictures are sent to Claude and stay in the conversation's history, like anything else you send. They aren't kept as files by Antiphon.
 - **Cost:** each picture uses roughly 2,000 tokens of context.
 
 It needs the same macOS permission as screenshots.
+
+## Commenting on your screen
+
+Show your agent what you mean in any app: click a button, a text or a picture, and write what you want about it. You need a Mac with macOS 14 or newer, and the same permission as for [screenshots](#the-input-bar).
+
+### Freeze the screen
+
+1. Move the pointer to the display you want, and press **Control+Command+C**. It works in every app. The button next to the camera and **Antiphon: Comment on the Screen** in the command palette do the same, and in the desktop app the menu **Voice**.
+2. The display stands still. What can be clicked lights up under the pointer: texts, and boxes such as buttons and pictures. Click one, or draw a box around anything else. A line under a text works too.
+3. Write your comment and press Return. Shift+Return starts a new line. Add as many as you like. To change or delete one, click its number.
+4. Press **Send**, or Cmd+Return. Esc throws everything away.
+
+The bar on the frozen screen says which chat gets the comments: the one you used last, in the window you used last. You can drag the bar away if it covers something. Once you have sent them, the page of that chat is shown there.
+
+### While you share
+
+While you [share](#sharing-your-screen) a window or a screen, the app keeps running, and you can still point at it: hold **Control and Command**, and things in what you share light up. Click one, or draw a box, write your comment and press Return. A click where nothing lights up marks the place around it. It goes to the chat at once, with a picture from the moment you clicked. The box says which chat that is. When you have sent the comment, or closed the box with **Cancel** or Esc, your clicks are for the app again. If sharing ends while you write, you can still finish and send that comment, but not if the window of the chat closes.
+
+### Good to know
+
+- **What the agent gets:** your comments, one picture with a numbered box around each thing, a close-up of up to eight of them, and the text that your Mac read there. Each picture uses context, as one of a shared screen does. The chat notes every picture sent.
+- **Every agent that takes pictures** can get them. For another one, Antiphon says that it can't.
+- **Privacy:** texts and boxes are found on your Mac. Only when you send does something leave it, and a frozen picture shows the whole display, so look at what else is on it. While you share one window, it shows only that window. Antiphon keeps no picture as a file, but they stay in the conversation, which the agent saves, like anything else you send.
+- **Password managers:** windows of 1Password, Apple's Passwords, Bitwarden and others that Antiphon knows are black in the picture. Passwords in other apps are not hidden.
+- **In a meeting:** if you share your whole screen there, the others see the frozen screen and what you write. Share only a window there, and they don't.
+- **Only from your Mac:** a phone or a chat app can't start it.
+- **Other keys:** change `antiphon.commentShortcut`, such as `ctrl+cmd+m`, or leave it empty for none. They need Control or Command, or a key such as `f13`. If another app uses the same keys, macOS often tells both, so choose others. VS Code and the desktop app each have this setting. With the same keys in both, the comments go to the one you used last.
+- **macOS doesn't let you?** Allow the app under System Settings → Privacy & Security → Screen & System Audio Recording, and reopen it. If the switch is on already, it may belong to an older copy: remove the app from that list with **−**, add it again with **+**, and reopen it.
+
+## Commenting on a web page
+
+You build a page, and want to say “this button, but larger”. In the browser of VS Code, click the button and write that. Your agent gets a picture with your comments, and which part of the page each one means: with React, Vue or Svelte also its component, and often the file and line where it is written. You need VS Code 1.117 or newer, and the project has to be on this Mac.
+
+1. Open your page in VS Code's own browser, such as `http://localhost:3000`, with **Browser: Open Integrated Browser** in the command palette. Then press the speech bubble at the top right of that tab. **+** in the chat and **Antiphon: Comment on a Web Page** in the command palette do the same, and ask for the address if no page is open. With several pages open, or another tab of VS Code itself such as its settings, VS Code asks which page you mean. There, **Open new…** wants the whole address, with `http://`.
+2. The parts of the page light up under the pointer. Click one. The page doesn't notice the click.
+3. A picture of the page opens in its place, with a box beside the part. Write your comment and press Return. Shift+Return starts a new line.
+4. **Comment on something else** leads back to the page, where you can also scroll or go to another page first. To change or delete a comment, click its number.
+5. **Send** gives all of them to the chat where you pressed **+**, or else to the one that you used last. Its name is next to the button. **Discard** throws them away.
+
+- **To stop,** press Esc in the page, the speech bubble again, or the yellow note in the status bar. What you have written stays until you send it.
+- **Files and lines** come from a page on your own computer while you develop it, through what your server says about the code. For any other page, the agent gets the tag, a selector and how the part looks.
+- **What goes along:** the picture shows the page as you see it, also what is typed into its fields. The text of fields and what follows a `?` in the address are left out.
+- **The small toolbar with Restart and Stop** is that of VS Code's debugger. VS Code lets an extension look into its browser only while the page is debugged, so for that time it is, though no breakpoint of yours holds it. **Stop** there ends commenting too, and what you have written can still be sent. If you debug the same page yourself, its breakpoints do hold it, so end that first.
+
+## On another computer, over SSH
+
+With **Remote-SSH** or **Dev Containers**, VS Code on your Mac works on another computer, such as a Linux VM. Antiphon then runs over there too, next to your project, and so do your agents. That computer can be one without a screen.
+
+1. Connect to it as usual, and install **Antiphon** in the Extensions view of that window. VS Code offers *Install in SSH: …*.
+2. Set up an agent on **Accounts**. Its program, its sign-in and its API key are those of the other computer, not the ones of your Mac. The same goes for chat apps and the keys of MCP servers, so Antiphon uses nothing there that you gave it on your Mac. For the [remote chat](#remote-chat), take another Telegram bot there than on your Mac.
+3. The first time you press a screen button there, Antiphon offers to install **Antiphon Screen** on your Mac. It is a small extension that takes the pictures, because the other computer can't see your screen.
+
+After that, [sharing your screen](#sharing-your-screen), [comments on it](#commenting-on-your-screen), also with **Control+Command+C** in every app, and screenshots work as they do on your Mac.
+
+- **What the other computer can see:** the window or screen that you chose in the list, until you stop sharing it, the comments that you send, and that VS Code window while you are in it. While it sees something you share, the status bar says *The other computer sees your screen*, and a click there stops it. When it gets a picture of the VS Code window, the status bar says that too.
+- **Connect only to computers that you trust.** What is above is what Antiphon itself does. VS Code gives the extensions on the other computer more than that: whoever has taken that computer over could press the buttons in your window, also in the list where you choose what to share, and read the keys that Antiphon keeps on your Mac. Microsoft says the same of Remote-SSH, and Antiphon can't prevent it.
+- **How it gets there:** through the connection of VS Code. Antiphon keeps no picture as a file there, except for a screenshot that you add, which is deleted when the window closes. But the agent saves its conversation on that computer, with the pictures in it.
+- **What it runs on:** Linux with an Intel, AMD or ARM processor, but not Alpine Linux, and another Mac with Apple silicon. Your screen has to be on a Mac with Apple silicon: if you sit at Windows, at a Linux or at an Intel Mac, Antiphon Screen can't be installed. In a browser, as with Codespaces, there are no screen buttons. On a Linux that you sit at yourself, Antiphon can be installed too, but only for writing.
+- **Settings:** the paths of the agents, `antiphon.configDir`, `antiphon.projectsFolder` and `antiphon.permissionMode` belong to each computer. In a connected window, set them on the tab **Remote** of the settings.
+- **How it knows a computer again:** by the file `~/.antiphon/computer` there. If a container gets a new home folder each time it is rebuilt, sign in and give your keys again, or keep that folder. If you copy a VM on which Antiphon ran, delete the file in the copy, or both use the same keys. Computers that share one home folder count as one and use the same keys, and the remote chat then has only the chats of one of them at a time.
+- **What doesn't work there:** talking, because the microphone is on your Mac, and in the [remote chat](#remote-chat) voice messages and `/screenshot`, and [your iPhone and iPad](#your-iphone-and-ipad), which reach only the chats of your Mac. The picture of `/status` needs a Mac, so you get the words alone. **Open in browser** can't show a page that is on the other computer. And there is no Trash: what you delete on Antiphon's pages is gone for good, and they say so before.
+- **Other windows:** chats, runs and the remote chat of that computer are its own. The windows and the desktop app on your Mac don't show them.
+
+If the connection breaks while you write a comment, press **Send** before you reload the window. If it doesn't arrive, Antiphon gives you its text to copy. A reload takes away what you haven't sent.
+
+If Antiphon says that the two extensions are from different versions, update both, and reload the window.
 
 ## Text-only replies
 
@@ -665,6 +734,7 @@ Claude Code's "bypass permissions" mode is left out on purpose: a mis-heard sent
 | `antiphon.backgroundAgent`, `antiphon.backgroundModel` | empty | Who sorts what connectors bring in and leads what they start. Empty: the agent of the chat |
 | `antiphon.workflowEditor` | `blocks` | How you edit workflows: `blocks` or `cards`, see [Blocks or Cards](#cards-and-blocks) |
 | `antiphon.micMode` | `handsFree` | `tapToTalk`: tap the mic to start and to send |
+| `antiphon.commentShortcut` | `ctrl+cmd+c` | Keys that freeze the screen in every app, to [comment on it](#commenting-on-your-screen). Empty for none |
 | `antiphon.shareEditor` | `true` | Share the open file's name and selected lines with each message |
 | `antiphon.configDir` | same as Claude Code | Claude Code config folder, which decides the account and sessions |
 | `antiphon.claudePath` | found by itself | Use a specific `claude` executable |

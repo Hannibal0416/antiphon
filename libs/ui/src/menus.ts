@@ -48,6 +48,7 @@ const MENUS: Record<MenuName, () => boolean | void> = {
     }
     row({ label: tr('Project files…'), description: tr('Search this folder') }, () => post({ type: 'addFile', from: 'project' }));
     row({ label: tr('From computer…'), description: tr('Any file, image or PDF') }, () => post({ type: 'addFile', from: 'computer' }));
+    if (has('pages')) row({ label: tr('Comment on a web page…'), description: tr('In the browser of VS Code: click a part, and say what should change') }, () => post({ type: 'commentOnPage' }));
     if (!has('editor') || ui.runsIn) return;
     heading(tr('Editor'));
     row({ label: tr('Share open file and selection'), description: tr('Tells {0} what you are looking at', ui.meta.agent.name), checked: ui.shareEditor }, () =>

@@ -76,11 +76,12 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 /* Narrow: the signs stay, and what the list or a hint says too goes */
 @container top (max-width: 860px) { .pill:is(.voice, .sharing, .update) span { display: none; } }
 @container top (max-width: 560px) { .top:has(.pill:is(.voice, .sharing, .update)) > .title + .dim { display: none; } }
+@container top (max-width: 760px) { .top > .tool { margin-inline: -3px; } }
 .onlyHeard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .pill .menuIcon { flex: none; }
 .pill:is(.voice, .sharing) .menuIcon { color: var(--vscode-charts-red); }
 .pill.update { border-color: var(--vscode-charts-blue); color: var(--vscode-foreground); }
-.middle { display: flex; flex: 1; min-height: 0; }
+.middle { position: relative; display: flex; flex: 1; min-height: 0; container-type: inline-size; }
 .frames { flex: 1; min-width: 0; min-height: 0; }
 .frames iframe { display: block; flex: 1; width: 100%; min-height: 0; border: 0; }
 .tile { display: flex; flex-direction: column; min-width: 0; min-height: 0; width: 100%; height: 100%; }
@@ -148,12 +149,111 @@ body.empty .top { position: absolute; z-index: 1; width: 100%; border: 0; }
 .entry strong { font-weight: 500; }
 .entry > * { overflow: hidden; text-overflow: ellipsis; }
 
+/* Next to a page: the files of the project, and the changes of an agent */
+.beside { position: relative; display: flex; flex-direction: column; flex: none; width: var(--width, min(46%, 720px)); min-width: 320px; max-width: calc(100% - 300px); border-left: 1px solid var(--line); }
+.beside > aside { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.beside header { display: flex; flex: none; align-items: center; gap: 8px; padding: 9px 10px 9px 14px; border-bottom: 1px solid var(--line); }
+.beside header h2 { flex: 1; font-size: 13px; }
+.besideTabs { display: flex; flex: none; gap: 14px; padding: 8px 14px 0; }
+.besideTabs .link { padding: 3px 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--dim); }
+.besideTabs .link:hover { text-decoration: none; }
+.besideTabs .link[aria-pressed="true"] { border-bottom-color: var(--vscode-focusBorder); color: var(--vscode-foreground); }
+
+/* To pull it wider */
+.besideEdge { position: absolute; z-index: 1; inset: 0 auto 0 -4px; width: 7px; cursor: col-resize; touch-action: none; }
+.besideEdge:hover, .besideEdge:active, .besideEdge:focus-visible { outline: none; background: linear-gradient(90deg, transparent 2px, var(--vscode-focusBorder) 2px 5px, transparent 5px); }
+
+/* In a narrow window, there is only room for one of them. */
+@container (max-width: 640px) {
+  .beside { position: absolute; z-index: 2; inset: 0; width: auto; max-width: none; border: 0; background: var(--vscode-editor-background); }
+  .besideEdge { display: none; }
+}
+
+/* The files */
+.files header h2 { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files header h2:first-child { flex: 1; }
+.files .where { flex: 1 1 0; min-width: 0; margin-left: 0; overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.findFile { flex: none; padding: 10px 14px 6px; }
+.fileList { flex: 1; min-height: 0; padding: 4px 8px 12px; overflow: auto; }
+.fileList .row { min-height: 25px; padding: 2px 8px 2px calc(8px + var(--depth, 0) * 15px); }
+.fileList .rowText { flex: 0 1 auto; }
+.fileList > p { padding: 4px 8px 4px calc(8px + var(--depth, 0) * 15px); }
+.fileNone { display: grid; justify-items: start; gap: 10px; padding: 14px; }
+.filePicture { display: grid; flex: 1; min-height: 0; place-items: center; padding: 14px; overflow: auto; }
+/* Squares behind what is see-through, as in other apps for pictures. */
+.filePicture img { max-width: 100%; background: repeating-conic-gradient(#8882 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
+.fileText { --row: calc(var(--vscode-editor-font-size) * 1.6); position: relative; display: flex; flex: 1; align-items: flex-start; min-height: 0; padding-bottom: 24px; overflow: auto; }
+.fileText:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: -2px; }
+.fileText pre { margin: 0; font: var(--vscode-editor-font-size)/var(--row) var(--vscode-editor-font-family); tab-size: 4; }
+.fileText .n { position: sticky; z-index: 1; left: 0; flex: none; min-width: 46px; padding: 0 10px 0 14px; text-align: right; color: var(--dim); background: var(--vscode-editor-background); }
+.fileText .lines { flex: 1 0 auto; padding-right: 14px; -webkit-user-select: text; user-select: text; }
+/* The line that the user came for */
+.fileText .mark { position: absolute; left: 0; width: 100%; height: var(--row); background: var(--vscode-list-activeSelectionBackground); opacity: 0.5; pointer-events: none; }
+/* A Markdown file as it is meant to be seen */
+.asWhat { display: flex; flex: none; gap: 10px; }
+.asWhat .link { padding: 3px 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--dim); }
+.asWhat .link:hover { text-decoration: none; }
+.asWhat .link[aria-pressed="true"] { border-bottom-color: var(--vscode-focusBorder); color: var(--vscode-foreground); }
+.filePage { position: relative; flex: 1; min-height: 0; padding: 16px 22px 32px; overflow: auto; overflow-wrap: anywhere; line-height: 1.55; -webkit-user-select: text; user-select: text; }
+.filePage:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: -2px; }
+.filePage > :first-child { margin-top: 0; }
+.filePage :is(p, ul, ol, blockquote, pre, .table) { margin: 0 0 12px; }
+.filePage :is(h1, h2, h3, h4, h5, h6) { margin: 22px 0 8px; font-size: 1.05em; line-height: 1.3; }
+.filePage h1 { font-size: 1.6em; }
+.filePage h2 { font-size: 1.3em; }
+.filePage h3 { font-size: 1.15em; }
+.filePage :is(ul, ol) { padding-left: 24px; }
+.filePage li > :is(ul, ol) { margin: 0; }
+.filePage .task { list-style: none; }
+.filePage .task > input:first-child, .filePage .task > p > input:first-child { margin: 0 4px 0 -20px; vertical-align: -1px; }
+.filePage blockquote { padding-left: 12px; border-left: 3px solid var(--line); color: var(--dim); }
+.filePage pre { padding: 10px 12px; overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; line-height: 1.5; }
+.filePage :is(pre, code) { font-family: var(--vscode-editor-font-family); font-size: 0.93em; }
+.filePage pre code { font-size: 1em; }
+.filePage .head { color: var(--dim); }
+.filePage .html { white-space: pre-wrap; color: var(--dim); }
+.filePage :not(pre) > code { padding: 1px 4px; border-radius: 3px; background: var(--vscode-textCodeBlock-background); }
+.filePage .table { overflow-x: auto; }
+.filePage table { border-collapse: collapse; }
+.filePage :is(th, td) { padding: 4px 9px; border: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: normal; }
+.filePage hr { margin: 18px 0; border: 0; border-top: 1px solid var(--line); }
+.filePage [data-side="right"] { text-align: right; }
+.filePage [data-side="center"] { text-align: center; }
+.filePage img { max-width: 100%; }
+/* It takes room before it is there, so that those further down are only loaded when the user comes to them. */
+.filePage img[data-picture]:not([src]) { min-width: 40%; min-height: 160px; }
+.filePage a { color: var(--vscode-textLink-foreground); }
+/* A web page of the project. The page itself lies over .viewPlace, see libs/ui/src/desk/view.ts */
+.fileView { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.viewPlace { flex: 1; min-height: 0; background: #fff 0 0 / 100% 100% no-repeat; }
+.viewPlace:focus-visible { outline: none; }
+.viewBar { display: flex; flex: none; align-items: center; gap: 10px; height: 34px; padding: 0 8px 0 14px; border-top: 1px solid var(--line); font-size: 12px; }
+.viewBar > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
+.viewBar > button { flex: none; }
+
+/* Comments on a page: over a picture of it, and in the line below it. They look as pointing.css says. */
+.viewPlace { position: relative; overflow: hidden; }
+
+/* The running page of the project */
+.page header { gap: 2px; padding: 7px 8px; }
+.pageAddress { flex: 1; min-width: 0; margin: 0 6px; }
+.pageAddress input { width: 100%; height: 28px; font-size: 12px; }
+.page.busy .viewBar { background: linear-gradient(90deg, transparent, var(--vscode-focusBorder), transparent) 0 0 / 40% 2px no-repeat; animation: loads 1.1s linear infinite; }
+@keyframes loads { from { background-position: -70% 0; } to { background-position: 170% 0; } }
+.page .fileNone { flex: 1; align-content: start; }
+
+/* The colors of code, as in a chat (libs/ui/styles/panel.css) */
+.hljs-keyword, .hljs-literal, .hljs-built_in, .hljs-type, .hljs-selector-tag, .hljs-name { color: var(--vscode-symbolIcon-classForeground, #569cd6); }
+.hljs-string, .hljs-regexp, .hljs-addition { color: var(--vscode-debugTokenExpression-string, #ce9178); }
+.hljs-number, .hljs-symbol { color: var(--vscode-debugTokenExpression-number, #b5cea8); }
+.hljs-title, .hljs-section { color: var(--vscode-symbolIcon-functionForeground, #b180d7); }
+.hljs-attr, .hljs-variable, .hljs-property, .hljs-params { color: var(--vscode-debugTokenExpression-name, #9cdcfe); }
+.hljs-comment, .hljs-quote, .hljs-meta { color: var(--vscode-descriptionForeground); font-style: italic; }
+.hljs-deletion { color: var(--vscode-errorForeground); }
+
 /* The changes of an agent */
-.changes { display: flex; flex-direction: column; flex: none; width: min(46%, 720px); min-width: 320px; border-left: 1px solid var(--line); }
-.changes header { display: flex; align-items: center; gap: 8px; padding: 9px 10px 9px 14px; border-bottom: 1px solid var(--line); }
-.changes header h2 { flex: 1; font-size: 13px; }
 .changes .answer { padding: 10px 14px; border-bottom: 1px solid var(--line); }
-.files { flex: 1; min-height: 0; overflow: auto; }
+.changedFiles { flex: 1; min-height: 0; overflow: auto; }
 .file summary { display: flex; align-items: center; gap: 8px; padding: 7px 14px; border-bottom: 1px solid var(--line); background: var(--vscode-sideBar-background); }
 .file summary strong { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
 .plus { color: var(--vscode-gitDecoration-addedResourceForeground); }
@@ -205,10 +305,10 @@ dialog.picker { width: 600px; margin-top: 70px; padding: 12px; gap: 8px; }
 .setting { display: grid; justify-items: start; gap: 4px; }
 .setting .field { width: 100%; }
 .setting p { font-size: 12px; -webkit-user-select: text; user-select: text; }
-.toasts { position: fixed; z-index: 6; right: 16px; bottom: 16px; display: grid; gap: 8px; width: 380px; max-width: calc(100vw - 32px); }
+.toasts { position: fixed; z-index: 6; right: calc(16px + var(--viewed, 0px)); bottom: 16px; display: grid; gap: 8px; width: 380px; max-width: calc(100vw - 32px); }
 .toast { display: flex; align-items: flex-start; gap: 8px; padding: 10px 10px 10px 14px; border: 1px solid var(--vscode-menu-border); border-left: 4px solid var(--vscode-charts-blue); border-radius: 7px; background: var(--vscode-editorWidget-background); box-shadow: 0 6px 22px var(--vscode-widget-shadow); }
 .toast.warning { border-left-color: var(--vscode-charts-orange); }
 .toast.error { border-left-color: var(--vscode-charts-red); }
 .said { display: grid; flex: 1; gap: 8px; min-width: 0; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 
-@media (prefers-reduced-motion: reduce) { .dot.live { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .dot.live, .page.busy .viewBar { animation: none; } }

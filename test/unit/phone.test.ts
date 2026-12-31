@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { PanelEvent } from '@antiphon/shared/panel/messages';
 import { door } from '../helpers/phone';
 import { textOf, tool } from '../helpers/together';
+import { COMMENTS } from '../helpers/screenComments';
 import { steps, until } from '../helpers/window';
 
 // The user's phone and the chats of this Mac: a whole window, a pretend Tailscale and a pretend phone.
@@ -97,6 +98,9 @@ test('phone: what is only for the Mac is refused', async (t) => {
     { type: 'mic' },
     { type: 'shareScreen' },
     { type: 'screenshot' },
+    { type: 'commentOnScreen' },
+    { type: 'commentOnPage' },
+    { type: 'comments', comments: COMMENTS },
     { type: 'rewind' },
     { type: 'useSession' },
     { type: 'newSession' },

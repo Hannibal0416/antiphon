@@ -1,10 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { errMessage } from '../util';
 import { Line } from './line';
-import { DOOR_VERSION, OTHER_VERSION, type FromRunner, type FromWatcher, type PhoneWish, type Refusal } from './messages';
+import { DOOR_VERSION, OTHER_VERSION, type FromRunner, type FromWatcher, type Refusal, type Wish } from './messages';
 
 /** macOS allows 104 letters for the address of a socket, with one that ends it. */
 const LONGEST = 103;
@@ -25,8 +26,8 @@ export class Door {
       letIn(line: Line<FromRunner, FromWatcher>, chat: string, app: string, isPhone: boolean): Refusal | undefined;
       /** Shows a run to a phone from here on, or says why not. */
       showRun(line: Line<FromRunner, FromWatcher>, run: string): Refusal | undefined;
-      /** Does what a phone wants. Fails in words for the user. */
-      wish(wish: PhoneWish, key: string): Promise<string>;
+      /** Does what a phone or another window wants. Fails in words for the user. */
+      wish(wish: Wish, key: string): Promise<string>;
       problem(text: string): void;
     },
   ) {
@@ -61,7 +62,7 @@ export class Door {
     });
   }
 
-  private async fulfil(line: Line<FromRunner, FromWatcher>, wish: PhoneWish, key: string): Promise<void> {
+  private async fulfil(line: Line<FromRunner, FromWatcher>, wish: Wish, key: string): Promise<void> {
     try {
       line.send({ type: 'wish', value: await this.o.wish(wish, key) });
     } catch (err) {
@@ -101,5 +102,23 @@ export function knock(at: string): Promise<Line<FromWatcher, FromRunner>> {
       socket.off('error', reject);
       resolve(new Line(socket));
     });
+  });
+}
+
+/** Asks another window for something. Fails in words for the user. */
+export async function wishAt(at: string, wish: Wish): Promise<string> {
+  const line = await knock(at);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => line.end(), KNOCK_MS);
+    line.onMessage((m) => {
+      if (m.type === 'wish' && m.error === undefined) resolve(m.value ?? '');
+      else if (m.type === 'wish' || m.type === 'no') reject(new Error(m.type === 'no' ? m.why : m.error));
+      line.end();
+    });
+    line.onEnd(() => {
+      clearTimeout(timer);
+      reject(new Error('it does not answer'));
+    });
+    line.send({ type: 'wish', version: DOOR_VERSION, wish, key: randomUUID() });
   });
 }

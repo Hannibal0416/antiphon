@@ -1,6 +1,8 @@
 import type { HubEvent, HubRequest, TabId } from '../hub/messages';
+import type { FileShown, ProjectFiles } from './files';
 import type { KeptChat, PanelCommand, PanelEvent } from '../panel/messages';
 import type { Style } from './style';
+import type { ViewCommand, ViewEvent } from './views';
 
 // The desktop app has three kinds of programs. Each open project has an engine, a process of its own with the chats, runs and
 // agents of that project, as a window of VS Code has. The main process has the window, the files with settings, and the Keychain.
@@ -57,6 +59,10 @@ export interface DeskProject {
   name: string;
   /** The folder as the user knows it, such as ~/projects/shop. */
   path: string;
+  /** The whole path of it, which an agent may write into a file. */
+  folder: string;
+  /** The page that the user looked at last, such as http://localhost:3000/. */
+  runs?: string;
   /** `ended`: its engine stopped by itself, and `problem` says why. */
   state: 'opening' | 'open' | 'ended';
   problem?: string;
@@ -206,7 +212,15 @@ export type ForDesk =
   | { type: 'questionGone'; id: number }
   /** Next to this chat. */
   | { type: 'changes'; page: string; changes: DeskChanges }
-  | { type: 'changesGone'; proposal: number };
+  | { type: 'changesGone'; proposal: number }
+  /** The files of the project, also each time they change while the user has them open. */
+  | { type: 'files'; files: ProjectFiles }
+  /** What is in one of them. */
+  | { type: 'file'; file: FileShown }
+  /** A picture that a Markdown file shows. */
+  | { type: 'picture'; file: FileShown }
+  /** The user pressed its name in a chat. */
+  | { type: 'showFile'; file: string; line?: number };
 
 /** From the desk, for an engine. */
 export type ForEngine =
@@ -228,11 +242,20 @@ export type ForEngine =
   | { type: 'stopWork'; id: number }
   | { type: 'status'; name: DeskStatus['name'] }
   | { type: 'review'; proposal: number; yes: boolean }
-  | { type: 'openFile'; file: string }
+  /** In the user's editor. The path begins in the project, or is a whole one. */
+  | { type: 'openFile'; file: string; line?: number }
+  /** A web page of the project, in the user's browser. */
+  | { type: 'browseFile'; file: string }
+  /** The user opened the list of files, or closed it. */
+  | { type: 'files'; open: boolean }
+  /** The path begins in the project. Without one, the user looks at none any more. */
+  | { type: 'readFile'; file?: string }
+  /** For a Markdown file that shows it. */
+  | { type: 'readPicture'; file: string }
   /** From the menu bar, for the chat in front. */
   | { type: 'voice'; does: VoiceCommand };
 
-export type VoiceCommand = 'start' | 'stop' | 'toggleMute' | 'shareScreen' | 'stopSharing' | 'screenshot';
+export type VoiceCommand = 'start' | 'stop' | 'toggleMute' | 'shareScreen' | 'stopSharing' | 'screenshot' | 'commentOnScreen';
 
 // ----------------------------------------------------- the desk and the app
 
@@ -243,9 +266,11 @@ export type DeskEvent =
   /** Said by the app itself, not by a project. */
   | { type: 'said'; tone: Tone; text: string }
   /** From the menu bar of the Mac. */
-  | { type: 'menu'; does: MenuCommand };
+  | { type: 'menu'; does: MenuCommand }
+  | ViewEvent;
 
-export type MenuCommand = 'newProject' | 'newChat' | 'closeChat' | 'savedChats' | 'settings' | 'nextChat' | 'previousChat' | 'waiting' | 'talk' | Exclude<VoiceCommand, 'start' | 'stop'>;
+export type MenuCommand =
+  'newProject' | 'newChat' | 'closeChat' | 'savedChats' | 'settings' | 'nextChat' | 'previousChat' | 'files' | 'page' | 'waiting' | 'talk' | Exclude<VoiceCommand, 'start' | 'stop'>;
 
 export type DeskCommand =
   | ({ project: string } & ForEngine)
@@ -265,7 +290,14 @@ export type DeskCommand =
   | { type: 'update' }
   | { type: 'loadSettings' }
   /** Without a value, the usual one counts again. */
-  | { type: 'setting'; name: string; value?: unknown };
+  | { type: 'setting'; name: string; value?: unknown }
+  /** Shows a web page of this project as a view. */
+  | { type: 'openView'; project: string; view: string; file: string; part?: string; at?: [number, number] }
+  /** Shows a page that runs on this computer as a view, or goes there with that view. */
+  | { type: 'openPage'; project: string; view: string; url: string }
+  /** What these pages stored for this project, such as a sign-in. */
+  | { type: 'forgetPages'; project: string }
+  | ViewCommand;
 
 // --------------------------------------------------- an engine and the app
 

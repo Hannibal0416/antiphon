@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
+import { createRequire } from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -10,6 +11,12 @@ import { promisify } from 'node:util';
 
 const BUILD = 'apps/vscode/esbuild.mjs';
 const SDK = 'node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs';
+
+/** The helpers for the Mac, and some of their code. */
+const HELPERS = [
+  ['voice-io', 'native/voice-io.swift'],
+  ['screen-comments', 'native/screen-comments/Rules.swift'],
+];
 
 function smallProject(t: TestContext) {
   // As the build names it: on a Mac the folder for temporary files is behind a link.
@@ -22,7 +29,7 @@ function smallProject(t: TestContext) {
   };
   for (const file of [BUILD, 'apps/vscode/nls.mjs', 'scripts/appBuild.mjs']) write(file, fs.readFileSync(file, 'utf8'));
   write('apps/vscode/src/extension.ts', "console.log('is public:', ANTIPHON_PUBLIC);");
-  for (const page of ['main.ts', 'hub/main.ts']) write(`libs/ui/src/${page}`, 'console.log(1);');
+  for (const page of ['main.ts', 'hub/main.ts', 'comments/main.ts']) write(`libs/ui/src/${page}`, 'console.log(1);');
   write('apps/phone/src/main.ts', 'console.log(1);');
   write('apps/phone/src/worker.ts', 'console.log(2);');
   for (const style of ['theme', 'phone']) write(`apps/phone/styles/${style}.css`, 'a { b: c }');
@@ -31,6 +38,7 @@ function smallProject(t: TestContext) {
     'apps/desktop/styles/fonts/BricolageGrotesque-LICENSE.txt',
     'apps/desktop/styles/fonts/DelaGothicOne-LICENSE.txt',
     'apps/vscode/.vscodeignore',
+    'apps/vscode/.vscodeignore-remote',
     'libs/ui/styles/panel.css',
     'LICENSE',
     'docs/guide.md',
@@ -44,9 +52,11 @@ function smallProject(t: TestContext) {
   write('apps/vscode/package.json', '{"contributes":{"commands":[{"command":"a","title":"Open"}]}}');
   write('apps/vscode/l10n/de.json', '{"Open":"Öffnen"}');
   // Without the compiler: what is built already is newer than its code.
-  write('native/voice-io.swift');
-  write('dist/voice-io', 'first');
-  fs.utimesSync(at('native/voice-io.swift'), 1, 1);
+  for (const [name, code] of HELPERS) {
+    write(code);
+    write(`dist/${name}`, 'first');
+    fs.utimesSync(at(code), 1, 1);
+  }
   write(SDK, 'the real one');
   write('node_modules/@anthropic-ai/claude-agent-sdk/package.json', '{"exports":"./sdk.mjs"}');
   fs.symlinkSync(path.resolve('node_modules/esbuild'), at('node_modules/esbuild'), 'dir');
@@ -58,16 +68,18 @@ function smallProject(t: TestContext) {
       .readdirSync(at('dist/vscode'), { recursive: true, withFileTypes: true })
       .filter((e) => e.isFile() && !e.parentPath.includes('node_modules'))
       .map((e) => path.relative(at('dist/vscode'), path.join(e.parentPath, e.name)))
-      .filter((f) => f !== 'dist/voice-io')
+      .filter((f) => !HELPERS.some(([name]) => f === `dist/${name}`))
       .sort();
   return { root, at, write, build, built };
 }
 
 const FILES = [
   '.vscodeignore',
+  '.vscodeignore-remote',
   'CHANGELOG.md',
   'LICENSE',
   'README.md',
+  'dist/comments.js',
   'dist/extension.js',
   'dist/extension.js.map',
   'dist/hub.js',
@@ -130,6 +142,22 @@ test('only the package for others refuses a Claude plan, and no package has the 
   assert.ok(JSON.parse(fs.readFileSync('package.json', 'utf8')).scripts.package.startsWith(`node ${BUILD} --public && `));
 });
 
+test('the packages for a Linux have everything but the helpers for the Mac', async (t) => {
+  const { listFiles, PackageManager } = createRequire(path.resolve('package.json'))('@vscode/vsce') as typeof import('@vscode/vsce');
+  const p = smallProject(t);
+  for (const name of ['.vscodeignore', '.vscodeignore-remote']) p.write(`apps/vscode/${name}`, fs.readFileSync(`apps/vscode/${name}`, 'utf8'));
+  p.write('apps/vscode/media/logo.svg');
+  p.write('apps/vscode/package.json', JSON.stringify({ name: 'a', publisher: 'b', version: '1.0.0', engines: { vscode: '^1.106.0' }, main: 'dist/extension.js', activationEvents: [] }));
+  await p.build(['--public']);
+  // On another system than the Mac, the build has none.
+  for (const [name] of HELPERS) p.write(`dist/vscode/dist/${name}`);
+  const packed = (ignoreFile?: string) => listFiles({ cwd: p.at('dist/vscode'), packageManager: PackageManager.None, ...(ignoreFile && { ignoreFile: p.at(`dist/vscode/${ignoreFile}`) }) });
+  const mac = await packed();
+  assert.ok(!mac.some((f) => /\.map$|logo\.svg|vscodeignore/.test(f)), mac.join());
+  for (const [name] of HELPERS) assert.ok(mac.includes(`dist/${name}`), name);
+  assert.deepEqual((await packed('.vscodeignore-remote')).sort(), mac.filter((f) => !HELPERS.some(([name]) => f === `dist/${name}`)).sort());
+});
+
 test('several builds at the same time all work', async (t) => {
   const p = smallProject(t);
   for (let i = 0; i < 3; i++) {
@@ -162,26 +190,27 @@ test('watching starts with an error in the code too, and goes on once it is repa
   assert.equal(fs.existsSync(p.at('dist/vscode/media.DS_Store')), false);
 });
 
-test('a new voice helper is a new file, and the same one is left alone', { skip: process.platform !== 'darwin' && 'it is only built on a Mac' }, async (t) => {
-  const p = smallProject(t);
-  const shipped = () => {
-    const { ino, mtimeMs } = fs.statSync(p.at('dist/vscode/dist/voice-io'));
-    return { ino, mtimeMs, text: fs.readFileSync(p.at('dist/vscode/dist/voice-io'), 'utf8') };
-  };
-  await p.build();
-  const first = shipped();
-  assert.equal(first.text, 'first');
-  await p.build();
-  assert.deepEqual(shipped(), first, 'it may be running');
-  // Kept open, or its number could be used again.
-  const open = fs.openSync(p.at('dist/vscode/dist/voice-io'), 'r');
-  t.after(() => fs.closeSync(open));
-  p.write('dist/voice-io', 'second');
-  await p.build();
-  const second = shipped();
-  assert.equal(second.text, 'second');
-  assert.notEqual(second.ino, first.ino, 'the old one may be running');
-});
+for (const [name] of HELPERS)
+  test(`a new ${name} is a new file, and the same one is left alone`, { skip: process.platform !== 'darwin' && 'it is only built on a Mac' }, async (t) => {
+    const p = smallProject(t);
+    const shipped = () => {
+      const { ino, mtimeMs } = fs.statSync(p.at(`dist/vscode/dist/${name}`));
+      return { ino, mtimeMs, text: fs.readFileSync(p.at(`dist/vscode/dist/${name}`), 'utf8') };
+    };
+    await p.build();
+    const first = shipped();
+    assert.equal(first.text, 'first');
+    await p.build();
+    assert.deepEqual(shipped(), first, 'it may be running');
+    // Kept open, or its number could be used again.
+    const open = fs.openSync(p.at(`dist/vscode/dist/${name}`), 'r');
+    t.after(() => fs.closeSync(open));
+    p.write(`dist/${name}`, 'second');
+    await p.build();
+    const second = shipped();
+    assert.equal(second.text, 'second');
+    assert.notEqual(second.ino, first.ino, 'the old one may be running');
+  });
 
 test('a build has to say whether it is for others, or it could allow Claude plans by mistake', async () => {
   const cwd = process.cwd();

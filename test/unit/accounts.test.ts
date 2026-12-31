@@ -213,6 +213,38 @@ test('starts over only if someone else is signed in afterwards', async () => {
   await assert.rejects(async () => h['accounts.signIn']({ id: 'toString' as AgentId, way: 0 }), /unknown agent/);
 });
 
+test('Homebrew’s line for an agent is only offered on a Mac', async (t) => {
+  const ran: unknown[][] = [];
+  const setup = (line: string) => () => ({ install: { line, url: 'https://x.y' }, signIn: [], shared: '' });
+  const agent = (line: string) => ({ name: 'It', can: {}, setup: setup(line), account: async () => ({ state: 'missing' }) }) as unknown as CodingAgent;
+  const all = { copilot: agent('brew install --cask it'), grok: agent('curl it | bash') } as unknown as Record<AgentId, CodingAgent>;
+  const ctx = { agent: () => 'copilot', signedIn: { note() {} }, changed() {}, accountChanged() {} } as never;
+  const on = (platform: NodeJS.Platform) => accountsHandlers(ctx, all, async (_, { file, args }) => void ran.push([file, ...args]), platform);
+  const lines = async (platform: NodeJS.Platform) => (await on(platform)['accounts.list']()).map((c) => c.install?.line);
+  assert.deepEqual(
+    [await lines('darwin'), await lines('linux')],
+    [
+      ['brew install --cask it', 'curl it | bash'],
+      [undefined, 'curl it | bash'],
+    ],
+  );
+  await assert.rejects(async () => on('linux')['accounts.install']({ id: 'copilot' }), /its own page says how/);
+  await on('linux')['accounts.install']({ id: 'grok' });
+  await on('darwin')['accounts.install']({ id: 'copilot' });
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(ran, [
+    ['/bin/sh', '-lc', 'curl it | bash'],
+    ['/bin/zsh', '-lc', 'brew install --cask it'],
+  ]);
+  // The page then only says where to look.
+  const cards = [{ ...CARDS[1], install: { url: 'https://x.y' } }];
+  const { p, card, asked } = await page(t, { copilot: { state: 'missing' } }, { 'accounts.list': () => cards, 'hub.openUrl': () => {} });
+  assert.doesNotMatch(card('copilot'), /This runs in a terminal/);
+  p.button('How to install it').click();
+  await p.settle();
+  assert.deepEqual(asked(), [{ name: 'hub.openUrl', args: [{ url: 'https://x.y' }] }]);
+});
+
 test('the usual model is the one in the settings, or else the default of the agent', () => {
   const m = (value: string, label: string, resolved?: string) => ({ value, label, description: '', efforts: [], resolved });
   const list = [m('', 'Default', 'a'), m('a', 'Alpha'), m('b', 'Beta 2')];

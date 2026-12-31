@@ -3,6 +3,7 @@ import type { EngineStart } from '@antiphon/shared/desk/messages';
 import type { Calls } from './calls';
 import { projectFiles } from './files';
 import type { Questions } from './questions';
+import type { Reading } from './reading';
 import type { Review } from './review';
 import { runInTerminal, typeInTerminal } from './terminal';
 import { watchFolder } from './watch';
@@ -14,12 +15,13 @@ export interface Parts {
   calls: Calls;
   questions: Questions;
   review: Review;
+  reading: Reading;
   /** One of our own commands, such as `antiphon.remoteChat`. */
   run(command: AppCommand): void;
 }
 
 /** Antiphon as an app of its own. This runs in the engine of a project, and what an engine can't do is asked of the main process. */
-export function desktopHost({ start, settings, calls, questions, review, run }: Parts): Host {
+export function desktopHost({ start, settings, calls, questions, review, reading, run }: Parts): Host {
   const { folder, root, language, windowsPid } = start;
   const open = (file: string) => calls.call('openPath', file);
   const terminal = { folder, open };
@@ -31,7 +33,7 @@ export function desktopHost({ start, settings, calls, questions, review, run }: 
       newWindow: 'the Antiphon app',
       notTrusted: () => ['Antiphon most likely waits for you to say that you trust the folder, and only you can do that, at the Mac:', '- In the window of Antiphon, press Trust and open.'],
       // An editor is what the user has besides.
-      has: { voice: true, screen: true, editor: false, claudePanel: false, trustPage: false, mac: true },
+      has: { voice: true, screen: true, editor: false, pages: false, claudePanel: false, trustPage: false, mac: true, phone: true, trash: true },
       showsWaiting: true,
       windowsPid: () => windowsPid,
       isInFront: () => calls.call('isInFront'),
@@ -61,7 +63,8 @@ export function desktopHost({ start, settings, calls, questions, review, run }: 
     chooseFiles: (question) => calls.call('chooseFiles', question),
     progress,
 
-    openFile: (file, line) => calls.call('openFile', file, line),
+    // What can't be shown next to the chat opens as any other file.
+    openFile: async (file, line, how) => (how && reading.show(file, line) ? undefined : calls.call('openFile', file, line)),
     // Not opened: on the Mac, a folder can be a program.
     showFolder: (dir) => calls.call('showInFinder', dir),
     showInFinder: (file) => calls.call('showInFinder', file),

@@ -156,7 +156,7 @@ export async function liveSession(t: TestContext, { agent = claude, ...options }
   const say = (text: string, note?: string, picture?: Picture) =>
     new Promise<void>((resolve, reject) => {
       session.once('turnEnd', ({ error }) => (error ? reject(new Error(error)) : resolve()));
-      session.send(text, note, picture);
+      session.send(text, note, picture && [picture]);
     });
   return { session, seen, say };
 }

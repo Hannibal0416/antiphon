@@ -4,7 +4,7 @@ import { button, make } from '../elements';
 import type { ChannelSettings, ListedConnector } from '@antiphon/shared/inbox/api';
 import { channelName, MESSENGERS } from '@antiphon/shared/messengers/api';
 import { openConnector } from './connectorsPage';
-import { fillModels, loadSignedIn, nameOf, signedInAgents } from './otherAgents';
+import { fillModels, loadSignedIn, nameOf, signedInAgents, toTrash } from './otherAgents';
 import { attempt, showProblem, type Page } from './page';
 import { call } from './rpc';
 import { head, keyed, NEW, Split } from './split';
@@ -394,7 +394,7 @@ async function done(id: string, problem: string, work: () => Promise<unknown>, n
 
 async function remove(a: Assistant): Promise<void> {
   await attempt('Could not delete it', async () => {
-    const detail = 'Its folder goes to the Trash, with its memory. A connector that uses it leaves questions to you from then on.';
+    const detail = `${toTrash('Its folder, with its memory,')}. A connector that uses it leaves questions to you from then on.`;
     if (!(await call('hub.confirm', { message: `Delete the assistant ${a.name}?`, detail, action: 'Delete' }))) return;
     await call('assistants.delete', { name: a.name });
     open.delete(a.name);

@@ -23,8 +23,9 @@ export async function checkPrerequisites(): Promise<boolean> {
     void host().tell('error', `Antiphon: the folder in antiphon.configDir doesn't exist: ${configDir}`);
     return false;
   }
-  if (process.platform !== 'darwin') {
-    void host().tell('error', 'Antiphon currently supports macOS only (it uses `say` for speech).');
+  if (process.platform !== 'darwin' || !host().app.has.voice) {
+    const why = host().farScreen ? `Antiphon runs on the computer that this ${appName()} window is connected to, and your microphone is on yours.` : 'Talking needs a Mac.';
+    void host().tell('error', `${why} Write to your agent instead.`);
     return false;
   }
   const missing: string[] = [];

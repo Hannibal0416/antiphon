@@ -9,6 +9,7 @@ import { agentsHandlers } from '@antiphon/core/library/handlers';
 import type { HubPage } from '@antiphon/core/hub/hubPage';
 import type { HubContext } from '@antiphon/core/hub/context';
 import { preferencesHandlers } from '@antiphon/core/preferences/handlers';
+import { host } from '@antiphon/core/host';
 import { antiphon, type Check, settled, sleep, workspace } from '.';
 
 export async function extensionTests(check: Check): Promise<void> {
@@ -32,6 +33,13 @@ export async function extensionTests(check: Check): Promise<void> {
   await settled(() => vscode.window.tabGroups.activeTabGroup.activeTab?.label === 'Antiphon');
   const shown = vscode.window.tabGroups.activeTabGroup.activeTab?.label;
   check(shown === 'Antiphon', 'extension: the logo in the activity bar opens the settings page', shown);
+  const plan = path.join(workspace, 'plan.md');
+  fs.writeFileSync(plan, '# The plan');
+  await host().openFile(plan, undefined, 'preview');
+  const inFront = () => vscode.window.tabGroups.activeTabGroup.activeTab;
+  await settled(() => !!inFront()?.label.includes('plan.md'));
+  check(inFront()?.label.includes('plan.md') && inFront()?.input instanceof vscode.TabInputWebview, 'extension: a Markdown file opens as a page', inFront()?.label);
+  await vscode.window.tabGroups.close(inFront()!);
   await chatTabs(check);
   const known = rows().filter((r) => !registered.has(`antiphon.${r.command}`));
   check(registered.has('workbench.view.extension.antiphonMenu') && !known.length, 'extension: the logo in the activity bar opens a menu whose commands exist', known.map((r) => r.command).join());

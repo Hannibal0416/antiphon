@@ -2,3 +2,4 @@
 **/*.map
 # The PNG is made from it
 media/logo.svg
+.vscodeignore-remote

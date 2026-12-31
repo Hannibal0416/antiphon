@@ -14,11 +14,11 @@ await buildApp({
   watch: process.argv.includes('--watch'),
   isPackage,
   parts: [
-    copied(OUT, APP, ['.vscodeignore', 'media/*'], [`${APP}/.vscodeignore`]),
+    copied(OUT, APP, ['.vscodeignore', '.vscodeignore-remote', 'media/*'], [`${APP}/.vscodeignore`, `${APP}/.vscodeignore-remote`]),
     manifestFiles(OUT, APP),
     // Also the pages that the README and the Marketplace link to. docs/tla/ is only for whoever changes the remote chat.
     copied(OUT, '.', ['README.md', 'CHANGELOG.md', 'LICENSE', 'docs/*', 'docs/images/*', ...HELPERS]),
-    ...pages(OUT),
+    ...pages(OUT, { comments: 'libs/ui/src/comments/main.ts' }),
     ...phonePage(OUT),
     // The Agent SDK is only loaded when Claude is used; see libs/core/src/agents/claude/sdk.ts.
     forNode({ isPublic, entryPoints: [`${APP}/src/extension.ts`], outfile: `${OUT}/dist/extension.js`, target: 'node20', external: ['vscode'] }),

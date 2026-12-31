@@ -25,7 +25,15 @@ export class Range {
   ) {}
 }
 export const QuickPickItemKind = { Separator: -1 };
+/** The oldest one that package.json allows. */
+export const version = '1.106.0';
 export const env = { language: 'en' };
 export class TabInputCustom {}
 export class TabInputNotebook {}
-export const Uri = { joinPath: (...parts: string[]) => parts.join('/') };
+export const Uri = { joinPath: (...parts: string[]) => parts.join('/'), file: (file: string) => file };
+export const ViewColumn = { Active: -1 };
+/** Filled by the tests that need them. */
+export const debug: Record<string, unknown> = {};
+export const extensions: Record<string, unknown> = {};
+export const ThemeColor = ThemeIcon;
+export const StatusBarAlignment = { Left: 1, Right: 2 };

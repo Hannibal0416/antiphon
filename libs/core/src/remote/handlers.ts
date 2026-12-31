@@ -1,4 +1,4 @@
-import { appName } from '../host';
+import { appName, host } from '../host';
 import type { HubContext } from '../hub/context';
 import type { Handlers } from '@antiphon/shared/hub/messages';
 import { MaybePosted } from '@antiphon/shared/messengers/api';
@@ -17,7 +17,7 @@ export function remoteHandlers(ctx: HubContext, askAccess = askScreenAccess): Ha
     'remote.read': () => {
       const r = ctx.remote();
       const place = r?.read();
-      return { ...(place && { place }), screenshots: !!r?.screenshots };
+      return { ...(place && { place }), screenshots: !!r?.screenshots, ...(host().farScreen && { noScreenshots: true }) };
     },
     'remote.start': async ({ place, off }) => {
       const clean = cleanPlace(place);
@@ -37,6 +37,7 @@ export function remoteHandlers(ctx: HubContext, askAccess = askScreenAccess): Ha
       ctx.changed('inbox');
     },
     'remote.allowScreenshots': async ({ on }) => {
+      if (on === true && host().farScreen) throw new Error('this window is on another computer');
       remote().allowScreenshots(on === true);
       ctx.changed('inbox');
       return on === true ? askAccess() : true;

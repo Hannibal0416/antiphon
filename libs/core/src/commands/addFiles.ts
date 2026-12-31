@@ -5,7 +5,7 @@ import type { Conversation } from '../conversation';
 import type { EditorShare } from '../editor/share';
 import { host, type Choice } from '../host';
 import type { FileToAdd } from '../together/messages';
-import { captureWindow } from '../screen/screenshot';
+import { userScreen } from '../screen/userScreen';
 import { explainScreenAccess } from './shareScreen';
 
 /** Holds pasted images and screenshots until the app closes. */
@@ -56,11 +56,9 @@ function imageFile(name: string, ext: string): string {
 /** Adds one picture of this window to the next message. */
 export async function addScreenshot(c: Conversation): Promise<void> {
   const file = imageFile('window', 'png');
-  if (await captureWindow(file)) {
-    c.attach([{ path: file, label: 'Screenshot' }]);
-    return;
-  }
-  await explainScreenAccess('take screenshots');
+  const taken = await userScreen().picture(file);
+  if (taken) c.attach([{ path: file, label: 'Screenshot' }]);
+  else if (taken === false) await explainScreenAccess('screenshot');
 }
 
 export async function pasteImage(c: Conversation, mediaType: string, data: string): Promise<void> {

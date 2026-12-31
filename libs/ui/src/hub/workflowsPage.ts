@@ -16,7 +16,7 @@ import { closeMember, drawFlow, drawLoops, putAt, type BuilderHost } from './wor
 import { BlocksEditor } from './workflows/blocks/editor';
 import type { SavedBlocks } from './workflows/blocks/model';
 import { createPalette } from './workflows/palette';
-import { loadSignedIn } from './otherAgents';
+import { loadSignedIn, toTrash } from './otherAgents';
 import { field, select, textInput, limitField, limitText, trackToggle } from './workflows/parts';
 import type { Connected } from './messengers';
 import { askError, askFields, askProjectFields, askText, forgetMessengers } from './workflows/askFields';
@@ -1002,7 +1002,7 @@ async function discard(o: Open): Promise<void> {
 
 async function remove(o: Open, w: SavedWorkflow): Promise<void> {
   const done = await attempt('Could not delete the workflow', async () => {
-    if (!(await confirm(`Delete /${w.name}?`, 'Its file is moved to the Trash.', 'Delete'))) return false;
+    if (!(await confirm(`Delete /${w.name}?`, `${toTrash('Its file')}.`, 'Delete'))) return false;
     return call('workflows.delete', { file: w.file });
   });
   if (!done) return;

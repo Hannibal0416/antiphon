@@ -2,7 +2,7 @@ import type { PanelCommand, PanelEvent } from '@antiphon/shared/panel/messages';
 import type { PhoneRunView } from '@antiphon/shared/phone/messages';
 
 /** Raise it when a window that was not reloaded after an update couldn't take part any more. */
-export const DOOR_VERSION = 2;
+export const DOOR_VERSION = 3;
 
 /** Said to whoever speaks another version, also to who wants what this one doesn't know yet. */
 export const OTHER_VERSION = 'it has another version of Antiphon. Restart both apps after an update';
@@ -44,6 +44,12 @@ export type PhoneWish =
   /** Goes on with a run. Gives back what was done, for the user. */
   | { do: 'resume'; run: string };
 
+/** What another window wants from this one, apart from its chats. */
+export type Wish =
+  | PhoneWish
+  /** The user pressed the shortcut for comments on the screen, and was in this window last. Never from a phone. */
+  | { do: 'comment' };
+
 /** From the window that runs a chat to one that also shows it. */
 export type FromRunner =
   /** The whole page of a run for a phone, again after each change. */
@@ -58,7 +64,7 @@ export type FromRunner =
   | { type: 'call'; id: number; name: string; args: unknown[] }
   /** The work that call was about is done. */
   | { type: 'done'; id: number }
-  /** To a wish of a phone, which was the only message. */
+  /** To a wish, which was the only message. */
   | { type: 'wish'; value?: string; error?: string }
   /** It can't be shown there. */
   | ({ type: 'no' } & Refusal);
@@ -71,7 +77,7 @@ export type FromWatcher =
   /** Also a first message: the door for phones wants to show a run. An older window refuses it, like anything it doesn't know. */
   | { type: 'watchRun'; version: number; run: string }
   /** Also a first message, in place of those. */
-  | { type: 'wish'; version: number; wish: PhoneWish; key: string }
+  | { type: 'wish'; version: number; wish: Wish; key: string }
   /**
    * `input`: how the user changed an edit before allowing it. `key`: a phone can lose the answer and send it again, so what
    * has this key is done once. `mayAllow`: that phone may allow commands.

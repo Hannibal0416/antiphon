@@ -195,6 +195,24 @@ test('a finished edit shows its diff', (t) => {
   assert.deepEqual(p.sent, [{ type: 'openFile', path: '/x/a.ts' }, { type: 'showChanges' }]);
 });
 
+test('a finished edit of a Markdown file or a web page has a preview in VS Code, and the desktop app shows one by itself', (t) => {
+  for (const [inDesktop, file] of [
+    [false, '/x/a.md'],
+    [false, '/x/a.html'],
+    [true, '/x/a.md'],
+  ] as const) {
+    const p = openPanel({ without: inDesktop ? 'editor' : undefined });
+    t.after(() => p.close());
+    p.post({ type: 'tool', id: '2', name: 'Edit', summary: file, title: '' }, { type: 'toolResult', id: '2', text: '', isError: false, file, diff: ['+c'] });
+    assert.deepEqual(
+      p.all('.openFile').map((a: any) => a.textContent),
+      inDesktop ? ['Open file'] : ['Open file', 'Preview'],
+    );
+    p.all('.openFile').at(-1).click();
+    assert.deepEqual(p.sent.at(-1), { type: 'openFile', path: file, ...(!inDesktop && { preview: true }) });
+  }
+});
+
 test('code blocks can be copied', (t) => {
   const p = panel(t);
   p.post({ type: 'history', role: 'assistant', text: '```js\nlet a;\n```', id: 'x' });
@@ -321,9 +339,29 @@ test('files, the open editor and sharing', (t) => {
   p.click('#share');
   p.post({ type: 'sharing' });
   p.click('#share');
+  p.click('#comment');
+  assert.match(p.$('#comment').title, /Freeze the screen/);
   p.click('#add');
   p.button('Share open file').click();
-  assert.deepEqual(p.sent, [{ type: 'removeAttachment', id: 3 }, { type: 'dismissEditor' }, { type: 'stopSharing' }, { type: 'shareScreen' }, { type: 'shareEditor', value: false }]);
+  assert.deepEqual(p.sent, [
+    { type: 'removeAttachment', id: 3 },
+    { type: 'dismissEditor' },
+    { type: 'stopSharing' },
+    { type: 'shareScreen' },
+    { type: 'commentOnScreen' },
+    { type: 'shareEditor', value: false },
+  ]);
+});
+
+test('comments on a web page are offered where the app has a browser for them', (t) => {
+  const p = openPanel({ without: 'phone' });
+  t.after(() => p.close());
+  p.click('#add');
+  p.button('Comment on a web page').click();
+  assert.deepEqual(p.sent.at(-1), { type: 'commentOnPage' });
+  const older = panel(t);
+  older.click('#add');
+  assert.throws(() => older.button('Comment on a web page'));
 });
 
 test('usage window', (t) => {

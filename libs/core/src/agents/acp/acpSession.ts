@@ -206,7 +206,7 @@ interface Message {
   id?: string;
   text: string;
   context?: string;
-  picture?: Picture;
+  pictures?: Picture[];
 }
 
 /** Conversations of agents with `oneProgram` that are open here. */
@@ -442,10 +442,10 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
 
   // --------------------------------------------------------------- talking
 
-  send(text: string, context?: string, picture?: Picture, id?: string): void {
+  send(text: string, context?: string, pictures?: Picture[], id?: string): void {
     if (!this.connectionOpen) throw new Error('Session has ended');
     this.used = true;
-    const message = { id, text, context, picture };
+    const message = { id, text, context, pictures };
     if (this.isBusy) this.queue.push(message);
     else void this.run(message);
   }
@@ -470,7 +470,7 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     return name && this.profile.hidden.includes(name) ? `/${name} can't be used here. The panel has menus for the mode, the model and the account` : undefined;
   }
 
-  private async run({ id, text, context, picture }: Message): Promise<void> {
+  private async run({ id, text, context, pictures = [] }: Message): Promise<void> {
     this.begin();
     const refused = this.refusedCommand(text);
     if (refused) {
@@ -489,7 +489,7 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     if (!command) this.instructed = true;
     // What the user said comes first, because it becomes the title.
     const prompt: Content[] = [{ type: 'text', text }];
-    if (picture) prompt.push({ type: 'image', mimeType: picture.mediaType, data: picture.data });
+    for (const { mediaType, data } of pictures) prompt.push({ type: 'image', mimeType: mediaType, data });
     if (notes) prompt.push({ type: 'text', text: notes });
     let refusal = await this.prompt(prompt);
     for (let next = this.steering.shift(); next; next = this.steering.shift()) refusal = await next;

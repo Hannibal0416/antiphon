@@ -6,10 +6,16 @@ export interface AppHas {
   screen: boolean;
   /** An editor, whose open file and selection can go along with a message. */
   editor: boolean;
+  /** A browser of its own, on whose pages the user can comment from a chat. The desktop app has them next to the chat instead. */
+  pages: boolean;
   /** The panel of Claude Code, which can open a conversation too. */
   claudePanel: boolean;
   /** A page of its own where the user says which folders are trusted. */
   trustPage: boolean;
   /** It is on the Mac itself. A phone shows a chat too, but not what changes the Mac or belongs to its windows. */
   mac: boolean;
+  /** The page for the user's iPhone and iPad can reach it. */
+  phone: boolean;
+  /** What the user deletes can be brought back. */
+  trash: boolean;
 }

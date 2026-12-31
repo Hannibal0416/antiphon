@@ -10,6 +10,7 @@ import { isObject, JsonFile, shownAsPage } from '../../apps/desktop/src/main/fil
 import { pageAt } from '../../apps/desktop/src/main/page';
 import { brings, isEmpty, namesOf } from '../../apps/desktop/src/main/projects';
 import { SecretFile } from '../../apps/desktop/src/main/secrets';
+import { addressOf, fileAt, rulesFor, servedAt } from '../../apps/desktop/src/main/sealed';
 import { declaredIn, EDITORS, LEFT_OUT, Settings } from '../../apps/desktop/src/main/settings';
 import { shellEnv, withoutOthers } from '../../apps/desktop/src/main/shellEnv';
 import { STYLE } from '../helpers/desk';
@@ -55,6 +56,7 @@ function app(t: TestContext, dir = folder(t), begins = true) {
     chosen: undefined as string | undefined,
     /** What a click on the last notification does. */
     go: undefined as (() => void) | undefined,
+    went: undefined as ((url: string) => void) | undefined,
     desk: undefined as unknown as Desk,
     async send(...commands: DeskCommand[]) {
       for (const c of commands) await it.desk.receive(c);
@@ -96,6 +98,13 @@ function app(t: TestContext, dir = folder(t), begins = true) {
       mayListen: async () => true,
     },
     openLink: async (url) => void copied.push(url),
+    views: {
+      openFile: (view, folder, file, { part }) => void copied.push(`view ${view} ${folder} ${file} ${part}`),
+      openPage: (view, folder, url, went) => void (copied.push(`page ${view} ${folder} ${url}`), (it.went = went)),
+      forgetPages: async (folder) => void copied.push(`forget ${folder}`),
+      act: (c) => void copied.push(`${c.type} ${c.view}`),
+      closeAll: () => void copied.push('no views'),
+    },
     send: (e) => void sent.push(structuredClone(e)),
     closeWindow() {},
     restart: async () => void copied.push('restart'),
@@ -372,7 +381,7 @@ test('files: a damaged one is kept next to the new one, and only the user may re
   assert.deepEqual(f.now, { a: 1 });
   f.change({ a: 2 });
   assert.deepEqual([fs.readFileSync(`${file}.damaged`, 'utf8'), fs.readFileSync(file, 'utf8'), fs.statSync(file).mode & 0o777], ['{"a":', '{"a":2}', 0o600]);
-  assert.deepEqual(checkKept({ recent: [1, 'a'], trusted: 'x', open: [{ folder: 'b', chats: [null, {}] }, 3] }), { recent: ['a'], trusted: [], open: [{ folder: 'b', chats: [{}] }] });
+  assert.deepEqual(checkKept({ recent: [1, 'a'], trusted: 'x', open: [{ folder: 'b', chats: [null, {}] }, 3] }), { recent: ['a'], trusted: [], open: [{ folder: 'b', chats: [{}] }], runs: {} });
 });
 
 test('secrets: they are not readable in the file, and without the Keychain nothing is kept', (t) => {
@@ -691,4 +700,53 @@ test('desktop: projects that are open in VS Code are offered until they are open
   const [{ id }] = it.state.projects;
   await it.send({ type: 'follow', project: id, window: 'w', chat: 'c' });
   assert.deepEqual(it.programs[0].got.at(-1), { type: 'follow', window: 'w', chat: 'c' });
+});
+
+test('desktop: a page of a project gets only what a page is made of, and only from there', (t) => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sealed-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const shop = path.join(dir, 'shop');
+  fs.mkdirSync(path.join(shop, 'a b/x.css'), { recursive: true });
+  for (const f of ['a b/ä#?.html', 'own.js', '.env', 'data.json', 'keys.txt', '../outside.js']) fs.writeFileSync(path.join(shop, f), '');
+  fs.symlinkSync('../outside.js', path.join(shop, 'link.js'));
+  fs.symlinkSync('.env', path.join(shop, 'env.js'));
+  const at = (file: string) => servedAt(shop, 'v1', addressOf('v1', file));
+  assert.deepEqual(at('a b/ä#?.html'), { file: path.join(shop, 'a b/ä#?.html'), type: 'text/html' });
+  assert.deepEqual(servedAt(shop, 'v1', 'antiphon-page://v1/own.js?v=2#x')?.type, 'text/javascript');
+  for (const f of ['.env', 'data.json', 'keys.txt', 'link.js', 'env.js', 'gone.txt', 'a b/x.css', '', '/etc/passwd']) assert.equal(at(f), undefined, f);
+  for (const url of ['antiphon-page://v1/..%2Foutside.js', 'antiphon-page://v2/own.js', 'antiphon://v1/own.js', 'file:///own.js', 'antiphon-page://v1/%E0%A4%A', 'no address'])
+    assert.equal(servedAt(shop, 'v1', url), undefined, url);
+  assert.deepEqual(fileAt('v1', addressOf('v1', 'a b/c.html', 'a part')), { file: 'a b/c.html', part: 'a part' });
+  assert.match(rulesFor('v1')['content-security-policy'], /^sandbox allow-scripts allow-popups; default-src 'none'; /);
+  assert.doesNotMatch(rulesFor('v1')['content-security-policy'], /same-origin|connect-src|\*/);
+  // One that isn't there yet may come, and the page is loaded again then.
+  assert.deepEqual(at('late.css'), { file: path.join(shop, 'late.css'), type: 'text/css', isMissing: true });
+});
+
+test('desktop: a view gets the folder of its project, and all go with the window', async (t) => {
+  const it = app(t);
+  const shop = it.project('shop');
+  await it.send({ type: 'ready' }, { type: 'openProject', folder: shop });
+  if (it.state.trust) await it.send(it.answer(true));
+  const { id } = it.state.projects[0];
+  await it.send({ type: 'openView', project: id, view: 'v1', file: 'a.html', part: 'x' }, { type: 'openView', project: 'other', view: 'v2', file: 'a.html' }, { type: 'placeView', view: 'v1' });
+  assert.deepEqual(it.copied, [`view v1 ${it.state.projects[0].folder} a.html x`, 'placeView v1']);
+  // A page that runs, and what the app remembers of its address.
+  const { folder } = it.state.projects[0];
+  const open = (url: string) => it.send({ type: 'openPage', project: id, view: 'v3', url });
+  await open('http://localhost:3000/cart?code=secret#a');
+  assert.equal(it.copied.at(-1), `page v3 ${folder} http://localhost:3000/cart?code=secret#a`);
+  assert.equal(it.state.projects[0].runs, 'http://localhost:3000/cart');
+  for (const other of ['https://example.com/', 'file:///etc/passwd', 'antiphon://app/', 'no address']) await open(other);
+  assert.equal(it.state.projects[0].runs, 'http://localhost:3000/cart');
+  assert.equal(it.copied.length, 3);
+  // The user went on from there.
+  it.went?.('http://localhost:3000/pay?a=1');
+  await it.send();
+  assert.equal(it.state.projects[0].runs, 'http://localhost:3000/pay');
+  await it.send({ type: 'forgetPages', project: id });
+  assert.equal(it.copied.at(-1), `forget ${folder}`);
+  assert.deepEqual(checkKept({ runs: { '/a': 'http://localhost:1/', '/b': 'https://example.com/', '/c': 3 } }).runs, { '/a': 'http://localhost:1/' });
+  it.desk.windowClosed();
+  assert.equal(it.copied.at(-1), 'no views');
 });

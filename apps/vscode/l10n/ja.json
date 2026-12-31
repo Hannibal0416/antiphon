@@ -26,6 +26,8 @@
   "Accept Claude's Edit": "Claude の編集を承認",
   "Reject Claude's Edit": "Claude の編集を却下",
   "Review Claude's Changes in This Conversation": "この会話での Claude の変更を確認",
+  "Comment on a Web Page": "ウェブページにコメント",
+  "Comment on the Screen": "画面にコメント",
   "Share a Window or Your Screen…": "ウィンドウまたは画面を共有…",
   "Stop Sharing the Screen": "画面の共有を停止",
   "Toggle Spoken / Text Replies": "音声 / テキストの返答を切り替え",
@@ -117,5 +119,6 @@
   "How Home shows what goes on, and workflows their steps: map, simple, 3d or choirs. The Preferences page shows a picture of each.": "ホームでの状況とワークフローのステップの見せ方: map、simple、3d、choirs。環境設定のページにそれぞれの画像があります。",
   "Cards: the steps one below the other, with all their fields.": "カード: ステップを上から順に、すべての項目とともに表示します。",
   "Blocks: they snap together, with the settings of the chosen one beside them.": "ブロック: 組み合わせて使い、選んだブロックの設定が横に表示されます。",
-  "How workflows are changed on the Workflows page. You can also switch there.": "ワークフローのページでの編集方法。そこでも切り替えられます。"
+  "How workflows are changed on the Workflows page. You can also switch there.": "ワークフローのページでの編集方法。そこでも切り替えられます。",
+  "Keys that freeze the screen in every app, so that you can comment on what you see. Write them such as ctrl+cmd+c. Leave it empty for none.": "どのアプリでも画面を静止させ、見えているものにコメントできるようにするキーです。ctrl+cmd+c のように書きます。空にすると無効になります。"
 }

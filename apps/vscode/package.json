@@ -31,6 +31,9 @@
     "AI",
     "Chat"
   ],
+  "extensionKind": [
+    "workspace"
+  ],
   "main": "./dist/extension.js",
   "activationEvents": [
     "onStartupFinished",
@@ -210,6 +213,17 @@
         "category": "Antiphon"
       },
       {
+        "command": "antiphon.commentOnScreen",
+        "title": "Comment on the Screen",
+        "category": "Antiphon"
+      },
+      {
+        "command": "antiphon.commentOnPage",
+        "title": "Comment on a Web Page",
+        "category": "Antiphon",
+        "icon": "$(comment-add)"
+      },
+      {
         "command": "antiphon.shareScreen",
         "title": "Share a Window or Your Screen…",
         "category": "Antiphon"
@@ -291,6 +305,11 @@
           "command": "antiphon.rejectEdit",
           "when": "resourceScheme == antiphon-proposed",
           "group": "navigation@-19"
+        },
+        {
+          "command": "antiphon.commentOnPage",
+          "when": "activeEditor == workbench.editor.browser && !remoteName",
+          "group": "navigation@-10"
         },
         {
           "command": "antiphon.newChat",
@@ -594,6 +613,12 @@
           "type": "boolean",
           "default": true,
           "description": "Tell Claude which file you have open, and send the lines you have selected, with each message. The panel shows what is shared."
+        },
+        "antiphon.commentShortcut": {
+          "type": "string",
+          "default": "ctrl+cmd+c",
+          "description": "Keys that freeze the screen in every app, so that you can comment on what you see. Write them such as ctrl+cmd+c. Leave it empty for none.",
+          "scope": "application"
         },
         "antiphon.schedules": {
           "type": "boolean",

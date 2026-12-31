@@ -12,6 +12,18 @@ const root = path.resolve(import.meta.dirname, '..');
 /** Each feature, how a five-year-old would hear about it, and which tests belong to it, by the start of their names. */
 const FEATURES = [
   {
+    title: 'Point at things on your screen and comment on them',
+    plain:
+      'A pretend overlay said what you clicked and wrote. We checked that the picture, the numbers and your words arrive together in the right chat, that with several windows only one overlay opens, for the window you used last, that a phone can’t start it, and that you are told why when it doesn’t work. The real overlay is tried by npm run test:native, on a Mac.',
+    match: [/^comments(?: in a window)?: /],
+  },
+  {
+    title: 'Your screen, when you work on another computer',
+    plain:
+      'You sit at your Mac, and your agents work on another computer. We put a pretend wire between the two and checked that pictures and comments get over it, that the other computer sees only what you chose, and that you hear why when something is missing.',
+    match: [/^over SSH: /, /Antiphon Screen/, /^in a browser, Antiphon has no screen/, /^VS Code runs each extension/, /^the packages for a Linux/],
+  },
+  {
     title: 'The chat in your language',
     plain: 'The chat speaks English, Chinese (two ways of writing it), Japanese and German. We checked that no text was forgotten in any of them.',
     match: [/^languages: /],
@@ -29,14 +41,14 @@ const FEATURES = [
     match: [
       /^desktop: (?!only one project listens|a picture of the window|a new version)/,
       /^engine: (?!the user talks|the microphone|only the microphone)/,
-      /^(?:settings: those of the extension|secrets:|questions:|watching: patterns|terminal:|pages: only what ships|files of the project:)/,
+      /^(?:settings: those of the extension|secrets:|questions:|watching: patterns|terminal:|pages: only what ships|files of the project:|reading:|tree:|preview:)/,
       /^the environment is that of the user/,
       /^window: /,
       /^the chat offers in VS Code what it always did/,
       /^Preferences leaves out/,
       /^the Claude key is asked for/,
       /^the settings, the open folder and the shipped files/,
-      /^desk: (?:without a project|a folder is opened|the list has|a chat that works or waits|the menu bar|questions of an engine|a question says|it takes from a page|a secret|a list can|changes stand|all settings|an engine that|what the user types never|whatever is pressed|a button that is gone|what is drawn again|chats and projects of VS Code)/,
+      /^desk: (?:without a project|a folder is opened|the list has|a chat that works or waits|the menu bar|questions of an engine|a question says|it takes from a page|a secret|a list can|changes stand|all settings|an engine that|what the user types never|whatever is pressed|a button that is gone|what is drawn again|the files of a project|folders open|a file is found|a file that was pressed|a Markdown file|the user switches|a web page is a view|chats and projects of VS Code)/,
     ],
   },
   {

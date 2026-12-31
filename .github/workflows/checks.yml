@@ -31,6 +31,9 @@ jobs:
         if: ${{ !cancelled() }}
       - run: npm test
         if: ${{ !cancelled() }}
+      # Compiles the helper for comments on the screen, and points and clicks in it.
+      - run: npm run test:native
+        if: ${{ !cancelled() }}
       - run: brew install --cask visual-studio-code
         if: ${{ !cancelled() }}
       # A window that opens and closes by itself.
@@ -38,6 +41,9 @@ jobs:
         if: ${{ !cancelled() }}
       # VS Code twice, to see that the chats come back.
       - run: node test/run.mjs restart
+        if: ${{ !cancelled() }}
+      # A window that is connected to this Mac over SSH, as if it were another computer.
+      - run: node test/run.mjs ssh
         if: ${{ !cancelled() }}
       # Downloads Electron, then opens the app and uses it with a pretend agent.
       - run: npm run test:desktop

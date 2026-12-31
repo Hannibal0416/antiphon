@@ -1,0 +1,6 @@
+# For the packages that VS Code installs on another computer, such as a Linux VM. The same as .vscodeignore, and these: they run only on a Mac.
+**/*.map
+media/logo.svg
+dist/voice-io
+dist/screen-comments
+.vscodeignore*

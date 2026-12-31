@@ -215,15 +215,23 @@ test('a file that an agent names is opened at its line', async (t) => {
   fs.writeFileSync(path.join(dir, 'page.html'), 'x');
   await openFile('src/a%20b.ts:42', dir);
   await openFile('src/a b.ts#L7-L9', dir);
+  await openFile('src/a b.ts:3', dir, 'read');
   await openFile('src', dir);
   await openFile('gone.ts', dir);
   const file = path.join(dir, 'src/a b.ts');
   assert.deepEqual(app.did.splice(0), [
-    ['openFile', file, 42],
-    ['openFile', file, 7],
+    ['openFile', file, 42, undefined],
+    ['openFile', file, 7, undefined],
+    // A chat says that it is only to read.
+    ['openFile', file, 3, 'read'],
     ['showFolder', path.join(dir, 'src')],
   ]);
   assert.match(app.shown()[0], /There is no file .*gone\.ts/);
+  // To be seen, a page has to be one of the folder.
+  await openFile('page.html:3', dir, 'preview');
+  assert.deepEqual(app.did.splice(0), [['openFile', path.join(fs.realpathSync(dir), 'page.html'), undefined, 'preview']]);
+  fs.symlinkSync('src/a b.ts', path.join(dir, 'fake.html'));
+  await assert.rejects(openFile('fake.html', dir, 'preview'), /only web pages/);
   await openInBrowser('page.html', dir);
   assert.match(String(app.did[0][1]), /^file:\/\/\/.*page\.html$/);
   // The system would run a program just as readily.

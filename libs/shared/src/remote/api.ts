@@ -5,6 +5,8 @@ export interface RemoteView {
   place?: AskPlace;
   /** /screenshot may show the VS Code window there. */
   screenshots: boolean;
+  /** They can't be allowed here, because the window is on another computer. */
+  noScreenshots?: true;
 }
 
 export interface RemoteApi {

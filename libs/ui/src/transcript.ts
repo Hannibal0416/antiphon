@@ -184,7 +184,7 @@ log.addEventListener('click', (e) => {
   if (link) {
     e.preventDefault();
     // It is on the Mac.
-    if (has('mac')) post({ type: 'openFile', path: link.dataset.file ?? '' });
+    if (has('mac')) post({ type: 'openFile', path: link.dataset.file ?? '', ...(link.dataset.preview !== undefined && { preview: true }) });
   } else if (target.classList.contains('copy')) {
     const text = target.closest('.code')?.querySelector('code')?.textContent ?? '';
     if (has('mac')) post({ type: 'copy', text });

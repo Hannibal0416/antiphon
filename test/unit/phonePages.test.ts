@@ -9,6 +9,7 @@ import { permissionRequest as claudeAsks } from '@antiphon/core/agents/common/to
 import { wholeCommand } from '@antiphon/core/agents/common/wholeCommand';
 import { qr } from '@antiphon/ui/hub/qr';
 import { phoneName } from '../../apps/phone/src/phone';
+import { otherApp } from '../helpers/app';
 import { openHub } from '../helpers/hub';
 
 // What the Mac shows for adding a phone, and what the phone's page does when the connection breaks.
@@ -108,6 +109,17 @@ async function page(t: TestContext, view: PhoneView, more: object = {}) {
     did: () => p.calls.filter((c) => !c.name.endsWith('.read') && c.name !== 'inbox.list' && !c.name.startsWith('runs.')).map((c) => [c.name, c.args[0]]),
   };
 }
+
+test('phone: over SSH, the page doesn’t offer what only the Mac can do', async (t) => {
+  const OFF: PhoneView = { on: false, ready: false, hasCode: false, devices: [] };
+  const says = async () => {
+    const { p } = await page(t, OFF);
+    return p.document.body.textContent as string;
+  };
+  assert.match(await says(), /with a page of its own or a chat app[\s\S]*Your iPhone and iPad/);
+  otherApp(t, {}, { phone: false });
+  assert.doesNotMatch(await says(), /iPhone|page of its own/);
+});
 
 const DEVICE = { id: 'd1', name: 'iPhone', added: Date.now(), seen: Date.now(), mayAllow: false };
 

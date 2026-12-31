@@ -16,7 +16,10 @@ const MODELS_FOR_MS = 60_000;
 /** The page asks each time the window gets the focus, and each answer starts a program. */
 const LIMITS_FOR_MS = 5 * 60_000;
 
-export function accountsHandlers(ctx: HubContext, agents: Record<AgentId, CodingAgent>, terminal: Terminal): Handlers<AccountsApi> {
+/** Homebrew's apps are only for the Mac, and over SSH this can be a Linux. */
+const installHere = ({ line, url }: { line: string; url: string }, platform: NodeJS.Platform) => (platform !== 'darwin' && line.startsWith('brew ') ? { url } : { line, url });
+
+export function accountsHandlers(ctx: HubContext, agents: Record<AgentId, CodingAgent>, terminal: Terminal, platform: NodeJS.Platform = process.platform): Handlers<AccountsApi> {
   const agent = (id: AgentId) => {
     if (!Object.hasOwn(agents, id)) throw new Error(`unknown agent ${id}`);
     return agents[id];
@@ -54,7 +57,15 @@ export function accountsHandlers(ctx: HubContext, agents: Record<AgentId, Coding
       (Object.keys(agents) as AgentId[]).map((id) => {
         const { name, can } = agents[id];
         const { install, signIn, shared } = agents[id].setup(readConfig(id));
-        return { id, name, can, current: ctx.agent() === id, install, signIn: signIn.map(({ label, about, enter }) => ({ label, about, ...(enter && { here: true }) })), shared };
+        return {
+          id,
+          name,
+          can,
+          current: ctx.agent() === id,
+          install: install && installHere(install, platform),
+          signIn: signIn.map(({ label, about, enter }) => ({ label, about, ...(enter && { here: true }) })),
+          shared,
+        };
       }),
     'accounts.signedIn': () => ctx.signedIn.ids,
     'accounts.models': async ({ id }) => {
@@ -78,7 +89,9 @@ export function accountsHandlers(ctx: HubContext, agents: Record<AgentId, Coding
     'accounts.install': ({ id }) => {
       const { install } = agent(id).setup(readConfig(id));
       if (!install) throw new Error('there is nothing to install');
-      run(id, () => terminal(`Install ${agents[id].name}`, { file: '/bin/zsh', args: ['-lc', install.line], env: toolEnv() }));
+      const { line } = installHere(install, platform);
+      if (!line) throw new Error('its own page says how to install it here');
+      run(id, () => terminal(`Install ${agents[id].name}`, { file: platform === 'darwin' ? '/bin/zsh' : '/bin/sh', args: ['-lc', line], env: toolEnv() }));
     },
     'accounts.signIn': ({ id, way }) => {
       const chosen = agent(id).setup(readConfig(id)).signIn[way];

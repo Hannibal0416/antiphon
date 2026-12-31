@@ -1,0 +1,502 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { Readable } from 'node:stream';
+import type { Place, ViewCommand, ViewEvent } from '@antiphon/shared/desk/views';
+import { Picker } from '@antiphon/core/design/picker';
+import { bodyOf } from '@antiphon/core/design/source';
+import type { Watch } from '@antiphon/core/host';
+import { session, WebContentsView, type BrowserWindow, type Session, type WebContents, type WebPreferences } from 'electron';
+import { watchFolder } from '../engine/watch';
+import { pathInProject } from '../inProject';
+import { isOwnPage } from '@antiphon/core/design/ownPage';
+import { forget, sessionOf, wordsFor } from './running';
+import { addressOf, fileAt, rulesFor, SEALED, servedAt } from './sealed';
+
+/** A page that saves several files at once loads again only once. */
+const SETTLES_MS = 300;
+/** A page goes somewhere because of the user only this soon after a click or a key. A script can go by itself at any time. */
+const USERS_MS = 1000;
+/** A page can ask for its files without an end, and all of the app would wait for that. */
+const MOST_AT_ONCE = 8;
+const MOST_ASKED = 5000;
+const ASKED_MS = 60_000;
+/** One that runs can go somewhere all the time without a click. */
+const SAYS_MS = 100;
+/** Where the user stays for a while is where it opens the next time. */
+const STAYS_MS = 1000;
+/** A sign-in of a company can have a long address. */
+const MOST_LONG = 100_000;
+
+/** What the window hears besides the name of the view. */
+type Says = ViewEvent extends infer E ? (E extends ViewEvent ? Omit<E, 'type' | 'view'> : never) : never;
+
+interface View {
+  readonly name: string;
+  /** Of its project. */
+  readonly folder: string;
+  view: WebContentsView;
+  /** Kept here, because the view has none any more once it is closed. */
+  page: WebContents;
+  /** When the user pressed something in it. */
+  used: number;
+  zoom: number;
+  timer?: NodeJS.Timeout;
+  /** For one that runs: the address it goes to, until it is there. It stays that one if it fails. */
+  coming?: { url: string; failed?: boolean };
+  /** Ended by us, for a moment. */
+  isEnded?: boolean;
+  /** While the user comments on it. */
+  picker?: Picker;
+  /** Only for one that runs. */
+  went?: (url: string) => void;
+  /** Only for one that is locked in. */
+  file?: Sealed;
+}
+
+/** A web page of the project. */
+interface Sealed {
+  /** What it was made of, and the state of each when it was read. `''` for one that isn't there. */
+  readonly parts: Map<string, string>;
+  /** How far the user is in it. */
+  at?: [number, number];
+  /** Its files that are read now, and those that wait for that. */
+  reads: number;
+  /** How often since when. */
+  asked: { times: number; since: number };
+  readonly streams: Set<fs.ReadStream>;
+  readonly waiting: (() => void)[];
+  watch: Watch;
+}
+
+/**
+ * Pages of their own over the window. Each is a program of its own, so one that never ends holds up nothing else.
+ * What is told to the window comes from the page, so nothing of it is trusted there.
+ */
+export class Views {
+  private readonly all = new Map<string, View>();
+  private sealed: Session | undefined;
+
+  constructor(
+    private readonly window: () => BrowserWindow | undefined,
+    /** sealedPreload.ts, once it is built. */
+    private readonly preload: string,
+    private readonly say: (event: ViewEvent) => void,
+  ) {}
+
+  /** A web page of a project. It is loaded again when one of its files changes. */
+  openFile(name: string, folder: string, file: string, { part, at }: { part?: string; at?: [number, number] } = {}): void {
+    this.sealed ??= this.seal(session.fromPartition('sealed'));
+    const it = this.add(name, folder, {
+      session: this.sealed,
+      preload: this.preload,
+      // Each frame of the page needs what the preload does.
+      nodeIntegrationInSubFrames: true,
+      disableDialogs: true,
+      // A name that is looked up tells its server something too. The header for that doesn't stop <link rel="dns-prefetch">.
+      additionalArguments: ['--blink-settings=dnsPrefetchingEnabled=false'],
+    });
+    if (!it) return;
+    const sealed: Sealed = { parts: new Map(), at, reads: 0, asked: { times: 0, since: 0 }, streams: new Set(), waiting: [], watch: { dispose() {} } };
+    sealed.watch = watchFolder(folder, '**/*', () => {
+      it.timer ??= setTimeout(() => {
+        it.timer = undefined;
+        if ([...sealed.parts].some(([part, state]) => stateOf(part) !== state)) it.page.reload();
+      }, SETTLES_MS);
+    });
+    it.file = sealed;
+    this.lockIn(it, sealed);
+    go(it, addressOf(name, file, part));
+  }
+
+  /** A page that runs on this computer. */
+  openPage(name: string, folder: string, url: string, went: (url: string) => void): void {
+    if (!isOwnPage(url)) return;
+    let it = this.all.get(name);
+    if (!it) {
+      it = this.add(name, folder, { session: this.running(folder), safeDialogs: true });
+      if (!it) return;
+      it.went = went;
+      this.lead(it);
+    }
+    go(it, url);
+  }
+
+  private running(folder: string): Session {
+    return sessionOf(folder, (page, name, url) => {
+      for (const it of this.all.values())
+        if (it.page === page) this.tell(it, { says: 'needs', what: `It wants to save “${name.slice(0, 80)}”.`, ...(/^https?:/i.test(url) && url.length < MOST_LONG && { url }) });
+    });
+  }
+
+  /** What the pages of this project stored. */
+  async forgetPages(folder: string): Promise<void> {
+    const those = [...this.all.values()].filter((it) => !it.file && it.folder === folder);
+    // At once, because a page can store something again while it is asked to leave.
+    for (const it of those) {
+      it.isEnded = true;
+      it.page.forcefullyCrashRenderer();
+    }
+    await forget(this.running(folder)).finally(() => {
+      for (const it of those) {
+        it.isEnded = false;
+        if (this.all.get(it.name) === it) it.page.reload();
+      }
+    });
+  }
+
+  private add(name: string, folder: string, how: WebPreferences): View | undefined {
+    this.close(name);
+    const window = this.window();
+    // It becomes part of an address.
+    if (!window || !/^[a-z\d]+$/.test(name)) return undefined;
+    const view = new WebContentsView({
+      webPreferences: {
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        spellcheck: false,
+        // Else a page takes the cursor out of the text that the user is writing.
+        focusOnNavigation: false,
+        autoplayPolicy: 'document-user-activation-required',
+        ...how,
+      },
+    });
+    const it: View = { name, folder, view, page: view.webContents, used: 0, zoom: 1 };
+    this.all.set(name, it);
+    this.guard(it);
+    view.setVisible(false);
+    window.contentView.addChildView(view);
+    return it;
+  }
+
+  act(command: ViewCommand): void {
+    const it = this.all.get(command.view);
+    if (!it) return;
+    switch (command.type) {
+      case 'placeView':
+        return this.place(it, command.place);
+      case 'stillView':
+        return void this.still(it);
+      case 'steerView':
+        if (it.file) return;
+        return command.to === 'back' ? it.page.navigationHistory.goBack() : it.page.reload();
+      case 'pickIn':
+        return void this.pick(it, command.is).catch(() => this.unpick(it, true));
+      case 'focusView':
+        return it.page.focus();
+      case 'closeView':
+        return this.close(command.view);
+    }
+  }
+
+  close(name: string): void {
+    const it = this.all.get(name);
+    if (!it) return;
+    this.all.delete(name);
+    clearTimeout(it.timer);
+    if (it.file) {
+      it.file.watch.dispose();
+      for (const goOn of it.file.waiting.splice(0)) goOn();
+      for (const stream of it.file.streams) stream.destroy();
+    }
+    this.leave(it);
+    this.window()?.contentView.removeChildView(it.view);
+    if (!it.page.isDestroyed()) it.page.close();
+  }
+
+  /** The window is gone, or its page begins again. */
+  closeAll(): void {
+    for (const name of [...this.all.keys()]) this.close(name);
+  }
+
+  private tell(it: View, what: Says): void {
+    if (this.all.get(it.name) === it) this.say({ type: 'view', view: it.name, ...what } as ViewEvent);
+  }
+
+  /** The keys go to the window again, or nobody would hear them. */
+  private leave(it: View): void {
+    if (!it.page.isDestroyed() && it.page.isFocused()) this.window()?.webContents.focus();
+  }
+
+  private place(it: View, place?: Place): void {
+    const window = this.window();
+    if (!window) return;
+    if (!place) {
+      this.leave(it);
+      return it.view.setVisible(false);
+    }
+    // While the user zooms, the pixels of the page are not those of the window.
+    const zoom = window.webContents.getZoomFactor();
+    const [x, y, right, bottom] = [place.x, place.y, place.x + place.width, place.y + place.height].map((n) => Math.round(n * zoom));
+    it.view.setBounds({ x, y, width: right - x, height: bottom - y });
+    it.zoom = zoom;
+    it.page.setZoomFactor(zoom);
+    it.view.setVisible(true);
+  }
+
+  private async still(it: View): Promise<void> {
+    let picture = '';
+    // Right after it began, there is nothing to take a picture of yet.
+    for (let n = 0; !picture && n < 5 && this.all.get(it.name) === it; n++) {
+      if (n) await new Promise((r) => setTimeout(r, 50));
+      const now = await it.page.capturePage().catch(() => undefined);
+      if (now && !now.isEmpty()) picture = now.toDataURL();
+    }
+    this.tell(it, { says: 'still', picture });
+  }
+
+  private async pick(it: View, is: boolean): Promise<void> {
+    if (!is) return this.unpick(it);
+    if (!it.picker) {
+      const tools = it.page.debugger;
+      if (!tools.isAttached()) tools.attach('1.3');
+      const picker: Picker = new Picker(
+        { send: (method, params) => tools.sendCommand(method, params), hears: (listener) => tools.on('message', (_, method, params) => it.picker === picker && listener(method, params)) },
+        {
+          folder: it.folder,
+          read: (url, signal) => read(it.page.session, url, signal),
+          isOwn: () => !it.file,
+          // The one that is locked in has an address that says nothing to anyone.
+          ...(it.file && { name: (url: string) => fileAt(it.name, url)?.file ?? '' }),
+          picked: (picked) => this.tell(it, { says: 'picked', it: picked }),
+          source: (id, source) => this.tell(it, { says: 'source', id, source }),
+          failed: () => it.picker === picker && this.unpick(it, true),
+          canceled: () => this.unpick(it),
+        },
+      );
+      it.picker = picker;
+    }
+    await it.picker.start();
+  }
+
+  private unpick(it: View, isWrong = false): void {
+    const { picker } = it;
+    if (!picker && !isWrong) return;
+    it.picker = undefined;
+    // With the end of the tools, all that they did to the page is undone.
+    void picker?.stop().catch(() => {});
+    const tools = it.page.isDestroyed() ? undefined : it.page.debugger;
+    tools?.removeAllListeners('message');
+    if (tools?.isAttached()) tools.detach();
+    this.tell(it, { says: 'unpicked', ...(isWrong && { isWrong }) });
+  }
+
+  /** Nothing leads out of the pages that are locked in. The rules in each page's headers say the same, and each has to hold if the other one doesn't. */
+  private seal(all: Session): Session {
+    all.protocol.handle(SEALED, (request) => this.answer(request.url));
+    all.webRequest.onBeforeRequest(({ url }, done) => done({ cancel: !/^(?:antiphon-page|data|blob):/.test(url) }));
+    // Not even a connection is made ahead, or by WebRTC: this proxy isn't there.
+    void all.setProxy({ mode: 'fixed_servers', proxyRules: 'socks5://127.0.0.1:1', proxyBypassRules: '<-loopback>' });
+    all.setPermissionRequestHandler((_, _what, answer) => answer(false));
+    all.setPermissionCheckHandler(() => false);
+    all.setDevicePermissionHandler(() => false);
+    all.on('will-download', (e) => e.preventDefault());
+    return all;
+  }
+
+  private async answer(url: string): Promise<Response> {
+    const nothing = () => new Response('There is nothing here', { status: 404 });
+    const it = this.all.get(new URL(url).hostname);
+    const { file } = it ?? {};
+    if (!it || !file) return nothing();
+    if (Date.now() - file.asked.since > ASKED_MS) file.asked = { times: 0, since: Date.now() };
+    if (++file.asked.times > MOST_ASKED) {
+      this.tell(it, { says: 'fails', why: 'it asks for its files without an end.' });
+      this.close(it.name);
+      return nothing();
+    }
+    if (file.reads >= MOST_AT_ONCE) await new Promise<void>((goOn) => file.waiting.push(goOn));
+    if (this.all.get(it.name) !== it) return nothing();
+    file.reads++;
+    try {
+      const served = servedAt(it.folder, it.name, url);
+      if (served) {
+        // The last one asked for is the last one there.
+        file.parts.delete(served.file);
+        file.parts.set(served.file, stateOf(served.file));
+      }
+      if (!served || served.isMissing) return nothing();
+      // Not over a link that took its place since it was looked at.
+      const opened = await fs.promises.open(served.file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+      const body = opened.createReadStream();
+      // A long film stays open for as long as it plays, so it must not keep the others waiting.
+      file.streams.add(body);
+      body.on('close', () => file.streams.delete(body));
+      return new Response(Readable.toWeb(body) as ReadableStream, { headers: { ...rulesFor(it.name), 'content-type': served.type } });
+    } catch {
+      return nothing();
+    } finally {
+      file.reads--;
+      file.waiting.shift()?.();
+    }
+  }
+
+  /** For any page. */
+  private guard(it: View): void {
+    const { page } = it;
+    const left = () => {
+      this.window()?.webContents.focus();
+      this.tell(it, { says: 'left' });
+    };
+    page.on('input-event', (_, { type }) => {
+      if (type === 'mouseDown' || type === 'mouseUp' || type === 'rawKeyDown' || type === 'keyDown') it.used = Date.now();
+    });
+    // The Tab key goes round in the page, so there has to be a way out, also of one that is busy for ever.
+    page.on('before-input-event', (e, { type, key, shift }) => {
+      if (type !== 'keyDown') return;
+      if (key === 'Escape' && it.picker) this.unpick(it);
+      else if (!leadsOut(key, shift)) return;
+      e.preventDefault();
+      left();
+    });
+    page.on('will-attach-webview', (e) => e.preventDefault());
+    // Not at the start of one: a page can begin to go somewhere at any time, and is stopped then.
+    page.on('did-navigate', () => {
+      page.setZoomFactor(it.zoom);
+      // The click was for the page before.
+      it.used = 0;
+      it.coming = undefined;
+      this.tell(it, { says: 'loads' });
+    });
+    page.on('did-fail-load', (_, code, why, _url, isMain) => {
+      // -3: another page took its place, or nothing did.
+      if (!isMain || code === -3) return;
+      // It broke off on the way. As in a browser, the user sees what came.
+      if (!it.file && !it.coming) return;
+      if (it.coming) it.coming.failed = true;
+      this.unpick(it);
+      this.tell(it, { says: 'fails', why: wordsFor(code, why) });
+    });
+    page.on('render-process-gone', (_, { reason }) => {
+      this.unpick(it);
+      if (reason !== 'clean-exit' && !it.isEnded) this.tell(it, { says: 'fails', why: 'it stopped by itself.' });
+    });
+    // A page may close itself.
+    page.on('destroyed', () => {
+      if (!it.file) this.tell(it, { says: 'is', url: '', title: '', back: false, busy: false });
+      this.tell(it, { says: 'fails', why: 'it closed itself.' });
+      if (this.all.get(it.name) === it) this.close(it.name);
+    });
+    // Only of one that is locked in. From sealedPreload.ts, which the page can't reach.
+    page.ipc.on('left', left);
+  }
+
+  private lockIn(it: View, file: Sealed): void {
+    const { page } = it;
+    page.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
+    page.setWindowOpenHandler(({ url }) => {
+      this.goes(it, url);
+      return { action: 'deny' };
+    });
+    // Our own loadURL() doesn't come by here, only what the page does.
+    page.on('will-frame-navigate', (e) => {
+      e.preventDefault();
+      if (e.isMainFrame) this.goes(it, e.url);
+    });
+    page.on('did-navigate', () => {
+      const now = fileAt(it.name, page.getURL())?.file;
+      const name = now && pathInProject(it.folder, now);
+      const own = name && path.join(fs.realpathSync(it.folder), name);
+      // What it needs can have been asked for already, after itself.
+      for (const part of [...file.parts.keys()]) {
+        if (part === own) break;
+        file.parts.delete(part);
+      }
+    });
+    page.on('dom-ready', () => file.at && page.send('to', file.at));
+    page.on('did-finish-load', () => file.at && page.send('to', file.at));
+    // Also from sealedPreload.ts.
+    page.ipc.on('misses', (_, hosts: string[]) => this.tell(it, { says: 'misses', hosts }));
+    page.ipc.on('at', (_, at: [number, number]) => {
+      file.at = at;
+      this.tell(it, { says: 'at', at });
+    });
+  }
+
+  /** For a page that runs: it goes where it likes on this computer, and nowhere else. */
+  private lead(it: View): void {
+    const { page } = it;
+    const away = (e: { preventDefault(): void; url: string; isMainFrame: boolean }) => {
+      if (!e.isMainFrame || isOwnPage(e.url)) return;
+      e.preventDefault();
+      this.leads(it, e.url);
+    };
+    page.on('will-frame-navigate', away);
+    // Such as a sign-in at a company, which the server sends the page to.
+    page.on('will-redirect', away);
+    page.setWindowOpenHandler(({ url }) => {
+      if (Date.now() - it.used > USERS_MS) return { action: 'deny' };
+      it.used = 0;
+      // There is only this one place for it.
+      if (isOwnPage(url)) go(it, url);
+      else this.leads(it, url);
+      return { action: 'deny' };
+    });
+    // The user wants it to load again, whatever the page says about that.
+    page.on('will-prevent-unload', (e) => e.preventDefault());
+    page.on('before-input-event', (e, { type, key, ...held }) => {
+      if (type !== 'keyDown' || !(process.platform === 'darwin' ? held.meta && !held.control : held.control && !held.meta) || held.alt || held.shift) return;
+      if (key.toLowerCase() === 'r') page.reload();
+      else if (key === '[') page.navigationHistory.goBack();
+      else return;
+      e.preventDefault();
+    });
+    page.on('did-start-navigation', (e) => {
+      if (e.isMainFrame && !e.isSameDocument && isOwnPage(e.url)) it.coming = { url: e.url };
+    });
+    // It went nowhere, such as for a file to save.
+    page.on('did-stop-loading', () => {
+      if (!it.coming?.failed) it.coming = undefined;
+    });
+    // The answer without a password comes right after this.
+    page.on('login', (_, { url: asks }) => {
+      if (asks === it.coming?.url) page.once('did-navigate', (_e, url) => this.tell(it, { says: 'needs', what: 'It asks for a name and a password.', url }));
+    });
+    let stays: NodeJS.Timeout | undefined;
+    const tell = () => {
+      it.timer ??= setTimeout(() => {
+        it.timer = undefined;
+        if (page.isDestroyed()) return;
+        const now = it.coming?.url ?? page.getURL();
+        // A page can go to about:blank too.
+        const url = isOwnPage(now) ? now : '';
+        this.tell(it, { says: 'is', url, title: page.getTitle(), back: page.navigationHistory.canGoBack(), busy: page.isLoadingMainFrame() });
+        clearTimeout(stays);
+        if (url && !it.coming) stays = setTimeout(() => this.all.get(it.name) === it && it.went?.(url), STAYS_MS);
+      }, SAYS_MS);
+    };
+    page.on('did-start-loading', tell);
+    page.on('did-stop-loading', tell);
+    page.on('did-navigate', tell);
+    page.on('did-navigate-in-page', tell);
+    page.on('page-title-updated', tell);
+  }
+
+  /** The window asks the user first. */
+  private leads(it: View, url: string): void {
+    if (/^(?:https?|mailto):/i.test(url) && url.length < MOST_LONG) this.tell(it, { says: 'leads', url });
+  }
+
+  /** The page that is locked in wants to be somewhere else. The window decides, as for a link in a Markdown file. */
+  private goes(it: View, url: string): void {
+    if (Date.now() - it.used > USERS_MS) return;
+    // One click leads to one place.
+    it.used = 0;
+    const to = fileAt(it.name, url);
+    if (to) this.tell(it, { says: 'goes', ...to });
+    else this.leads(it, url);
+  }
+}
+
+/** A script of a page that runs here, or what goes with it, to find where a part of the page is written. */
+const read = async (from: Session, url: string, signal: AbortSignal): Promise<string | undefined> => (isOwnPage(url) ? bodyOf(await from.fetch(url, { signal, redirect: 'error' })) : undefined);
+
+/** What went wrong is told in guard(). */
+const go = ({ page }: View, url: string): void => void page.loadURL(url).catch(() => {});
+
+const leadsOut = (key: string, shift: boolean) => key === 'F6' || (key === 'Escape' && shift);
+
+function stateOf(file: string): string {
+  const stat = fs.statSync(file, { throwIfNoEntry: false });
+  return stat ? `${stat.ino} ${stat.size} ${stat.mtimeMs}` : '';
+}

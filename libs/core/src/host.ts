@@ -1,7 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import * as path from 'node:path';
 import type { AppHas } from '@antiphon/shared/app';
+import type { ScreenComments } from '@antiphon/shared/screen/comments';
 import type { Program } from './agents/common/agent';
+import type { UserScreen } from './screen/userScreen';
 
 /** Reads what the user set. */
 export interface Settings {
@@ -143,6 +145,19 @@ export interface AppFacts {
   mayListen?(): Promise<boolean>;
 }
 
+/** Who gets the comments on a web page. */
+export interface PageCommentsFor {
+  /** The chat itself. Its name can change. */
+  id: object;
+  /** The name of the chat, for the user. */
+  chat: string;
+  /** Where the page may be written. */
+  folder: string | undefined;
+}
+
+/** `read`: the user only wants to see what is in it, so an app may show it itself. `preview`: as Markdown or a web page is meant to be seen. */
+export type Opens = 'read' | 'preview';
+
 /**
  * The app that Antiphon runs in. Today that is only VS Code (`vscodeHost.ts`). Whatever isn't about an editor asks this
  * instead of `vscode`, so that another app can use the same code. `test/unit/imports.test.ts` says which files may
@@ -153,6 +168,10 @@ export interface Host {
   /** The folder with what ships with Antiphon: `helpers/`, `ready-made/` and `dist/`. */
   readonly root: string;
   readonly secrets: Secrets;
+  /** Only if the user sits at another computer than the one on which this runs. Ask `userScreen()`. */
+  readonly farScreen?: UserScreen;
+  /** Only with `has.pages`. Undefined if the user sent nothing. */
+  commentOnPage?(who: PageCommentsFor): Promise<ScreenComments | undefined>;
   /** The user's language, such as `en` or `de-CH`. */
   readonly language: string;
   /** The project that is open. */
@@ -186,11 +205,11 @@ export interface Host {
   // ----------------------------------------------------- files and the Mac
 
   /** `line` counts from 1. */
-  openFile(file: string, line?: number): PromiseLike<void>;
+  openFile(file: string, line?: number, how?: Opens): PromiseLike<void>;
   /** In the list of files, or the Finder. */
   showFolder(folder: string): PromiseLike<void>;
   showInFinder(file: string): PromiseLike<void>;
-  /** Moves a file or a folder to the Trash. */
+  /** Moves a file or a folder to the Trash, or deletes it for good where there is none (`has.trash`), which the user has to know before. */
   trash(file: string): PromiseLike<void>;
   /** Calls `changed` when a file in the folder that fits the pattern is made, changed or deleted. */
   watch(folder: string, pattern: string, changed: () => void): Watch;

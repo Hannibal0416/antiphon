@@ -1,9 +1,11 @@
 // Bundles the tests and runs them.
 //   node test/run.mjs          unit tests and the panel in a simulated browser
 //   node test/run.mjs unit agents     only the files whose name starts with "agents"
+//   node test/run.mjs native     the helper for comments on the screen, compiled and used as the user does, on a Mac
 //   node test/run.mjs programs   the real agents, if installed, with a stand-in for their models (no account needed)
 //   node test/run.mjs live     talks to the real Claude Code (uses a little of your limit)
 //   node test/run.mjs restart  opens VS Code twice, to see that the chats come back
+//   node test/run.mjs ssh      opens VS Code connected to this Mac over SSH, as if it were another computer
 //   node test/run.mjs desktop  opens the real desktop app and uses it ("npm run build:desktop" makes it)
 //   node test/run.mjs vscode   inside a real VS Code window that opens and closes by itself
 import { spawn } from 'node:child_process';
@@ -38,6 +40,7 @@ if (kind === 'vscode') {
 }
 
 if (kind === 'restart') process.exit(await restart());
+if (kind === 'ssh') process.exit(await (await import('./ssh/run.mjs')).overSsh(vscodeApp()));
 
 const dir = path.join(root, 'test', kind);
 const files = fs.readdirSync(dir).filter((f) => f.endsWith('.test.ts') && f.startsWith(only));
@@ -72,7 +75,8 @@ const args = [
   ...oneByOne,
   // For the test report: newer versions of Node write something else into a file.
   ...(process.env.ANTIPHON_TAP ? ['--test-reporter=tap'] : []),
-  `--test-timeout=${kind === 'unit' ? 20_000 : 90_000}`,
+  // The compiler takes its time on GitHub's Mac.
+  `--test-timeout=${{ unit: 20_000, native: 240_000 }[kind] ?? 90_000}`,
   ...(process.env.TEST_NAME ? [`--test-name-pattern=${process.env.TEST_NAME}`] : []),
   ...bundles,
 ];
@@ -169,10 +173,11 @@ async function inVSCode(tests) {
     ],
     { env, stdio: 'ignore' },
   );
-  const timer = setTimeout(() => child.kill(), 60_000);
+  const timer = setTimeout(() => child.kill(), 120_000);
   await new Promise((resolve) => child.on('exit', resolve));
   clearTimeout(timer);
-  const text = fs.existsSync(report) ? fs.readFileSync(report, 'utf8') : 'FAIL VS Code stopped before the tests finished\n';
+  let text = fs.existsSync(report) ? fs.readFileSync(report, 'utf8') : '';
+  if (!text.endsWith('DONE\n')) text += 'FAIL VS Code stopped before the tests finished\n';
   fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   console.log(text);
   return /^FAIL/m.test(text) ? 1 : 0;

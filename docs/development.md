@@ -19,6 +19,22 @@ The build puts the whole extension, as it is in the package, into `dist/vscode/`
 
 Anthropic's Agent SDK is only in `node_modules`, for F5 and the tests. The package doesn't contain it; `libs/core/src/agents/claude/sdk.ts` gets it from npm. After an update of the SDK, change the version and check sum there; a test compares them with `package-lock.json`.
 
+## Antiphon Screen, the second extension
+
+VS Code runs an extension on one side of a connection only. So when it is connected to another computer, over SSH or in a container, Antiphon runs there with the project, and a second extension, Antiphon Screen, runs on the user's Mac and shows it the screen. `libs/core/src/screen/far/messages.ts` says how the two talk, and [the guide](guide.md#on-another-computer-over-ssh) what the user sees. In a window of the Mac itself, it does nothing.
+
+`npm run package` makes four packages:
+
+| Package | For |
+| --- | --- |
+| `antiphon-darwin-arm64-….vsix` | your Mac |
+| `antiphon-linux-x64-….vsix`, `antiphon-linux-arm64-….vsix` | the computer that VS Code is connected to |
+| `antiphon-screen-darwin-arm64-….vsix` | your Mac, for such windows |
+
+**Try it before a release:** open a window that is connected to a VM, and choose **Extensions → … → Install from VSIX** there twice, once for the package of the VM's Linux and once for Antiphon Screen. VS Code puts each on its side. `uname -m` on the VM says which Linux it is: `x86_64` is x64, and `aarch64` is arm64. `npm run test:ssh` does the same on your Mac alone, with a connection from the Mac to itself.
+
+**Publishing:** the workflow **Publish** publishes all four, with the version of `apps/vscode/package.json`. On the Marketplace, Antiphon Screen is an extension of its own, with the same publisher. Before its first release, look whether your trusted publishing policy there covers it. A new extension may have to be uploaded by hand once. It is published first, so if the Marketplace refuses it, Antiphon isn't published either, and you can run the workflow again.
+
 ## The desktop app
 
 ```sh
@@ -34,6 +50,12 @@ The list also has the chats and projects that windows of VS Code have open. A ch
 The button at the top right chooses one of four layouts: a side bar, tabs, a wall of up to four chats, or one chat with nothing around it. Whatever is added to the window has to work in all four; `test/unit/desk.test.ts` goes through them.
 
 Its style is *Two choirs*: the chats are singers on the night side, and you stand on the day side. The face of a chat's singer is beside its answers, where the window is wide enough. **Style and colors…** in the same menu has eight pairs of colors, *Black and paper* first, and three more styles. In *Choir walk* everything is written and drawn by hand with one ink, and the singers stand at a road. *Ink walk* is the same road without singers: a house is solid while its chat waits for you, and hatched while it works, and the house of a chat is beside its answers. *Plain* has neither. The eye next to it takes the singers or houses away, and all that moves; *Choir walk* then writes with the font of the Mac. The colors are made by `node scripts/colorPairs.mjs`, which refuses a text that is hard to read on its ground, so change them there and not in the files it writes. The shapes are in `apps/desktop/styles/choirs.css`, the singers in `libs/ui/src/choirs/`. The two walks are in `apps/desktop/styles/walk.css` (its rules look for `data-pen`, which both have), their road and their pen in `libs/ui/src/road/`; `test/unit/road.test.ts` checks its contrasts. The singers and houses on Home are looks like the others (`libs/ui/src/hub/looks/choirs/`, `walk/` and `ink/`, with what they share in `scene/`), which VS Code offers too; in the app, Home has the one of its style. In 3D they are only there while the Mac has power from the wall, unless you choose otherwise; without 3D the drawing under it stays.
+
+**Files** at the top of the window, or **Cmd+Shift+E**, shows the files of the project next to the chat, without those that git ignores and `node_modules`. In a project without git, folders with names such as `dist` are left out too. You find one by its name, and read it there, or look at it if it is a picture. A Markdown file is shown as it is meant to be seen, with a switch to its code. Its links open other files in the same place, and pictures of the project are shown, but none from the web, and HTML in it stays text (`libs/ui/src/desk/preview.ts`). An HTML file is shown as a page too, but locked in: it runs, and reaches nothing but the styles, scripts, pictures, sounds and fonts of its project, so what an agent wrote there can't tell anyone what is in your files. What it wanted from the web is named below it, with a button for your browser, and a link to the web opens only after another click (`apps/desktop/src/main/sealed.ts` has its rules, `views.ts` the pages that lie over the window, and `test/desktop/sealed.test.ts` a page that tries every way out). The pen opens it in your editor, because nothing can be changed there. The name of a file in a chat opens it there too, at its line; one outside the project, or one that isn’t text, opens as before. The engine of the project reads the files (`apps/desktop/src/engine/reading.ts`) and says when one changes, and the pane is `libs/ui/src/desk/files.ts`. If the running page or the changes of an agent are open as well, tabs switch between them. You can pull the left edge to make the place wider.
+
+**Page** at the top of the window, or **Cmd+Shift+B**, shows the page that you work on next to the chat, from a server that runs on your Mac: type `3000` or `localhost:3000/cart`. It has back and reload, also as Cmd+[ and Cmd+R while you are in it, and Shift+Escape leads out of it. It can load from the web as in a browser, but it can't go there: a link or a sign-in that leads to another site is named below the page, with a button for your browser. Each project keeps its own sign-ins, apart from your browser, the app and the other projects, until you choose **Forget its sign-ins** in the menu of the page. The app remembers the last address without what follows a `?`. It lies over the window like an HTML preview (`apps/desktop/src/main/views.ts`), but isn't locked in: `running.ts` next to it has its rules, `libs/ui/src/desk/page.ts` is the pane, and `test/desktop/running.test.ts` uses it with a real server.
+
+With **Comment on the page** above it (the pointer), the parts of the page light up. Click one, write what you want changed beside it, and go on with the next, also further down or on another page. **Send** gives all of them to the chat next to the page, with numbers in one picture, as with comments on the screen. The agent hears the component and the file and line where each part is written, if the page tells: React does so while you develop, and Vue and Svelte name the file. Without them, it gets the tag, a selector and how the part looks (`>>>` in a selector leads into a frame or a web component). What is typed into fields and editors isn't read as text, though the picture shows it as you see it, and addresses go without what follows a `?`. A frame from another site is one part, and nothing in it can be picked. The comments stay while you go from page to page, until you send them. It works on an HTML preview too, without the component. The browser itself lights up the parts, through the language of its developer tools (`libs/core/src/design/picker.ts`), and a picture of the page stands in its place while you write, so the page never sees a comment (`libs/ui/src/desk/pointing.ts`). `libs/core/src/design/source.ts` finds the file through the source maps of your server, and `test/desktop/pointing.test.ts` sends comments to a pretend agent.
 
 You talk and share your screen there as in VS Code. The menu **Voice** has the keys, and while the microphone is on or an agent sees your screen, the top of the window says so in every layout. Only one chat listens, whatever project it is in, and none once the window is closed. The microphone is used by a program that the engine of the project starts, but macOS counts it as the app that you started: if you use `npm run desktop`, that is your terminal, so allow the microphone and screen recording for that one. `/screenshot` in the remote chat works while the window shows that project alone, so not on the wall, and not while another project asks something. The names of your other projects and chats can still be in it, in the list at the side.
 
@@ -82,11 +104,14 @@ These can't be taken over: the Slack token (connect once more under **Connectors
 ```
 apps/vscode/         the extension: its package.json, with its version, and what is about VS Code
   esbuild.mjs        puts the package together in dist/vscode/
+  screen/            the package.json, page and build of Antiphon Screen, see above
+  package.mjs        makes the packages of both
   media/             icons
   src/               in folders named like those in libs/core/src/
     extension.ts     entry point: gives a window what VS Code has for it, such as the status bar and the commands
     vscodeHost.ts    the settings, secrets and folder of VS Code, for host.ts below
     editor/          open file and selection, diffs
+    screen/          both ends of the way to the user's screen over SSH, and what Antiphon Screen starts with
     panel/, hub/     show the two pages in VS Code
 apps/desktop/        the desktop app, built by its esbuild.mjs into dist/desktop/
   src/main/          the window: files, settings, tokens, the menu, and the programs of the projects
@@ -117,7 +142,7 @@ libs/core/src/       the engine: everything that needs Node but no VS Code
                      checkpoints.ts and shells.ts do what their programs can't: rewind, and commands in the background
     common/          what the extension needs from any coding agent, permission requests and questions
   accounts/          installing, signing in and testing
-  screen/            screenshots and live screen sharing
+  screen/            screenshots, live screen sharing, and comments on things on the screen, see below
   editor/            attachments, the edits an agent proposes, rewind, notes about the open file
   library/           the user's own subagents, skills, commands and hooks, and copies of them for other agents
   workflows/         workflow files, the team lead's instructions, team or regular chat
@@ -133,7 +158,8 @@ libs/core/src/       the engine: everything that needs Node but no VS Code
   schedules/         the optional scheduler
   panel/, hub/       the chats and what is behind the two pages, wherever they are shown, and the HTML around them
 helpers/             small programs that the agents start, for every app
-native/              Swift helper that speaks and listens at the same time
+native/              Swift helpers for the Mac: voice-io.swift speaks and listens at the same time, and screen-comments/ lets
+                     the user point at things on the screen
 docs/                the guide, the workflow format and this page
 ready-made/          the workflows and assistants that come with Antiphon
 scripts/gifs/        makes the moving pictures of the README
@@ -153,6 +179,24 @@ What an agent reads stays in English, and so does what is compared or stored.
 The commands and settings are in English in `apps/vscode/package.json`, and translated in `apps/vscode/l10n/`. The build makes VS Code's `package.nls.*.json` of both (`apps/vscode/nls.mjs`).
 
 For a new language, add a file in both folders, and name it in `libs/shared/src/i18n/languages.ts` and in the setting `antiphon.displayLanguage`. `test/unit/i18n.test.ts` says which texts are missing or no longer used.
+
+## Comments on a web page in VS Code
+
+They are the ones of the desktop app, in another place: the same picker (`libs/core/src/design/`), the same box and the same picture for the agent (`libs/ui/src/pointing/`). But nothing of an extension can be in front of VS Code's browser, and an extension has no way of its own into its pages.
+
+- **Into the page** (`apps/vscode/src/design/browser.ts`): VS Code's JavaScript debugger debugs a page of the browser (`editor-browser`), and hands out the language of the developer tools for it (`requestCDPProxy`). With `noDebug`, no breakpoint of the user holds the page, and the status bar and the views stay as they are. The debug toolbar is there all the same, because the debugger starts the page's session itself. What ends is ended in this order: the page lets go of the user's clicks, then what the debugger has below the page, such as frames of other sites, then the page's session, and then the browser's. Otherwise the tab stays dead until it is closed. The API of VS Code for its browser (`vscode.proposed.browser.d.ts`) isn't for published extensions yet. Once it is, use that instead.
+- **The box** (`commentOnPage.ts` there, and `libs/ui/src/comments/`) is on a page of our own that opens in the place of the browser, with the picture. **Comment on something else** brings the browser's tab back by its place, or else by its address or its name. What to do is said in the status bar, because VS Code holds its browser still while a notification is in front of it.
+- **Try it:** `test/vscode/pageComments.ts` picks a part in the real browser of VS Code, and `test/unit/pageComments.test.ts` has the rest with a pretend one.
+
+## Comments on the screen
+
+`native/screen-comments/` is a program of its own that the engine starts, once for each time the user freezes the screen, once for as long as something is shared, and once for the global keys in the window that holds them. It takes the picture (`Capture.swift`), finds texts and boxes with Apple's Vision (`Find.swift`), shows the overlay (`Overlay.swift`, and `Live.swift` over what is shared), and draws what is sent (`Compose.swift`). It ends with its input, so nothing stays on the screen if the app crashes.
+
+- **Messages** are one line of JSON each. `test/native/messages.json` has an example of all, which `test/unit/screenComments.test.ts` reads for our side and `test/native/overlay.test.ts` for the helper's.
+- **Pictures are never files:** they go through the output of the helper into the message to the agent.
+- **The permission** belongs to the app that started the helper, as for sharing the screen. After an update of a copy that isn't signed, macOS can show the switch as on and still refuse.
+- **One overlay at a time:** the helpers of all windows share the lock `~/.antiphon/live/comments.lock`, which macOS lets go when one ends.
+- **Try it:** `test/native/overlay.test.ts` uses the real overlay with a page that `test/native/rehearsal.swift` draws, and needs a Mac but no permission. Run the program that it compiles with a folder as its argument to get pictures of each step.
 
 ## The door for a phone
 
@@ -193,7 +237,9 @@ npm run format       # lays out the code with Prettier
 npm test             # logic and the panel's page, about a minute
 npm run test:report  # runs the type check, npm test and npm run test:desktop, and writes docs/test-report.html in plain words
 npm run test:vscode  # opens a real VS Code window that closes by itself
+npm run test:native  # on a Mac: compiles the helper for comments on the screen, and points and clicks in it
 npm run test:desktop # opens the real desktop app and uses it with a pretend agent
+npm run test:ssh     # on a Mac: opens VS Code connected to the same Mac over SSH, with both extensions
 npm run test:live    # talks to the real Claude Code, and to the other agents you are signed in to, which uses a little of your limits
 ```
 

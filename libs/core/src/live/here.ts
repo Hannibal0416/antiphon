@@ -208,7 +208,7 @@ export class Here {
     try {
       const bot = await this.o.telegram();
       if (!bot || !this.o.owners.isOwner(bot.id)) return;
-      if (!this.registry.others().length && this.remote.read()?.on !== 'telegram') return;
+      if (this.registry.isAlone && this.remote.read()?.on !== 'telegram') return;
       await this.o.pump();
     } catch (err) {
       this.problem(`Telegram: ${errMessage(err)}`);

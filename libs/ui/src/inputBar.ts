@@ -154,6 +154,12 @@ $('screenshot').addEventListener('click', () => {
   input.focus();
 });
 
+// Also in a chat that runs in another window: the screen is the one in front of the user.
+$('comment').addEventListener('click', () => {
+  closeMenu();
+  post({ type: 'commentOnScreen' });
+});
+
 /** The top row says who you are talking to: Claude alone, or a team it leads. */
 export function renderTeam(): void {
   const team = ui.teams.find((t) => t.file === ui.team);

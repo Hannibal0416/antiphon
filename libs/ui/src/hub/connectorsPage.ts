@@ -1,7 +1,7 @@
 import { DAY, EVERY, LIMITS, type AutoStart, type ChannelSettings, type ConnectorSettings, type GitHubSettings, type InboxView, type ListedConnector } from '@antiphon/shared/inbox/api';
 import { channelName, MESSENGERS, type Channel, type MessengerId, type Person } from '@antiphon/shared/messengers/api';
 import type { RemoteView } from '@antiphon/shared/remote/api';
-import { appName } from '../app';
+import { appName, has } from '../app';
 import { loadPhone, PHONE, phoneEntry, phonePart, usePhone } from './phonePart';
 import { button, make } from '../elements';
 import { choicesOf, IDS, inviteButton, WORDS, withChosen, type Connected } from './messengers';
@@ -95,7 +95,7 @@ const channelOf = (kind: MessengerId): ChannelSettings => ({ kind, channel: '', 
 export const connectorsPage: Page = {
   id: 'connectors',
   title: 'Connectors',
-  about: 'Talk to your agent from your phone, with a page of its own or a chat app, and bring in issues and pull requests from GitHub.',
+  about: `Talk to your agent from your phone, ${has('phone') ? 'with a page of its own or a chat app' : 'in a chat app'}, and bring in issues and pull requests from GitHub.`,
   add: {
     label: 'New connector',
     run() {
@@ -188,7 +188,7 @@ function draw(): void {
         ...(c.active && c.problem && { badge: make('span', 'warn', 'Problem') }),
       })),
     },
-    { key: 'phone', entries: [phoneEntry()] },
+    ...(has('phone') ? [{ key: 'phone', entries: [phoneEntry()] }] : []),
   ]);
 }
 
@@ -446,13 +446,15 @@ function yourChat(): HTMLElement[] {
     ...(missing ? [make('p', 'note error', `${name} is not connected, so nothing is read there. Connect it with New connector.`)] : []),
     make('p', '', `${WRITE} With several chats open, it asks which one you mean.`),
     make('p', '', `${slash}status sends a picture of what your workflows do, and ${slash}help lists the rest.`),
-    toggle(
-      'chat.screenshots',
-      'Allow screenshots',
-      `${slash}screenshot then sends a picture of the ${appName} window. Everything visible in it, such as code, terminals and passwords, is sent to ${name} and kept there. Everybody in the chat sees it, so a private chat is the better place.`,
-      remote.screenshots,
-      (on) => void allowScreenshots(on),
-    ),
+    remote.noScreenshots
+      ? make('p', 'hint', `This ${appName} window is connected to another computer, so there is no ${slash}screenshot from it.`)
+      : toggle(
+          'chat.screenshots',
+          'Allow screenshots',
+          `${slash}screenshot then sends a picture of the ${appName} window. Everything visible in it, such as code, terminals and passwords, is sent to ${name} and kept there. Everybody in the chat sees it, so a private chat is the better place.`,
+          remote.screenshots,
+          (on) => void allowScreenshots(on),
+        ),
     ...(askedMac
       ? [make('p', 'note', `macOS has to allow it too: switch ${appName} on in System Settings, under Privacy & Security, Screen & System Audio Recording. Then quit ${appName} and open it again.`)]
       : []),

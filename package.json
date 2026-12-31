@@ -7,7 +7,7 @@
     "libs/*"
   ],
   "scripts": {
-    "build": "node apps/vscode/esbuild.mjs",
+    "build": "node apps/vscode/esbuild.mjs && node apps/vscode/screen/esbuild.mjs",
     "build:desktop": "node apps/desktop/esbuild.mjs",
     "desktop": "npm run build:desktop && electron dist/desktop",
     "watch": "node apps/vscode/esbuild.mjs --watch",
@@ -16,12 +16,14 @@
     "format": "prettier --write .",
     "prepare": "git config core.hooksPath .githooks || exit 0",
     "test": "npm run build && npm run build:desktop && node test/run.mjs",
+    "test:native": "node test/run.mjs native",
     "test:report": "node scripts/testReport.mjs",
     "test:vscode": "npm run build && node test/run.mjs vscode",
+    "test:ssh": "npm run build && node test/run.mjs ssh",
     "test:desktop": "npm run build:desktop && node test/run.mjs desktop",
     "package:desktop": "node apps/desktop/package.mjs",
     "test:live": "node test/run.mjs live",
-    "package": "node apps/vscode/esbuild.mjs --public && cd dist/vscode && vsce package --target darwin-arm64 --no-dependencies --out ../.."
+    "package": "node apps/vscode/esbuild.mjs --public && node apps/vscode/screen/esbuild.mjs --public && node apps/vscode/package.mjs"
   },
   "devDependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.355",

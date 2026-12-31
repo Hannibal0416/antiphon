@@ -26,6 +26,8 @@
   "Accept Claude's Edit": "接受 Claude 的編輯",
   "Reject Claude's Edit": "拒絕 Claude 的編輯",
   "Review Claude's Changes in This Conversation": "檢閱 Claude 在這個對話中的變更",
+  "Comment on a Web Page": "對網頁留言",
+  "Comment on the Screen": "對螢幕內容留言",
   "Share a Window or Your Screen…": "分享視窗或螢幕…",
   "Stop Sharing the Screen": "停止分享螢幕",
   "Toggle Spoken / Text Replies": "切換語音／文字回覆",
@@ -117,5 +119,6 @@
   "How Home shows what goes on, and workflows their steps: map, simple, 3d or choirs. The Preferences page shows a picture of each.": "首頁如何顯示目前的情況，以及工作流程如何顯示步驟：map、simple、3d 或 choirs。偏好設定頁面有每一種的圖片。",
   "Cards: the steps one below the other, with all their fields.": "卡片：步驟由上而下排列，顯示所有欄位。",
   "Blocks: they snap together, with the settings of the chosen one beside them.": "積木：可以互相拼接，所選積木的設定顯示在旁邊。",
-  "How workflows are changed on the Workflows page. You can also switch there.": "在工作流程頁面上編輯工作流程的方式。你也可以在那裡切換。"
+  "How workflows are changed on the Workflows page. You can also switch there.": "在工作流程頁面上編輯工作流程的方式。你也可以在那裡切換。",
+  "Keys that freeze the screen in every app, so that you can comment on what you see. Write them such as ctrl+cmd+c. Leave it empty for none.": "在任何 App 中凍結螢幕的快速鍵，讓你可以對看到的內容留言。寫法如 ctrl+cmd+c。留空則不使用。"
 }

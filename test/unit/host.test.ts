@@ -13,7 +13,8 @@ import { claudeEnv, readBackground, readConfig } from '@antiphon/core/config';
 import { host, shipped } from '@antiphon/core/host';
 import { workspaceDir } from '@antiphon/core/util';
 import { Duplex } from '@antiphon/core/voice/duplex';
-import { vscodeHost } from '../../apps/vscode/src/vscodeHost';
+import { nearScreen } from '@antiphon/core/screen/userScreen';
+import { vscodeHost, type UsersPlace } from '../../apps/vscode/src/vscodeHost';
 import { otherApp } from '../helpers/app';
 import { BUILT } from '../helpers/built';
 
@@ -203,9 +204,19 @@ test('in VS Code, questions, lists and files are what VS Code has for them', asy
   code.commands.executeCommand = say('run');
   await h.openFile('/p/a', 3);
   await h.openFile('/p/a');
+  await h.openFile('/p/a.md', undefined, 'preview');
+  code.env.openExternal = async (uri: unknown) => void calls.push(['outside', uri]);
+  code.commands.getCommands = async () => [];
+  await h.openFile('/p/a.html', undefined, 'preview');
+  code.commands.getCommands = async () => ['workbench.action.browser.openFile'];
+  await h.openFile('/p/a.html', undefined, 'preview');
   assert.deepEqual(calls.splice(0), [
     ['run', 'vscode.open', { fsPath: '/p/a' }, { selection: new code.Range(2, 0), preview: true }],
     ['run', 'vscode.open', { fsPath: '/p/a' }, { selection: undefined, preview: true }],
+    ['run', 'markdown.showPreview', { fsPath: '/p/a.md' }],
+    // In its own browser, if this version has one.
+    ['outside', { fsPath: '/p/a.html' }],
+    ['run', 'workbench.action.browser.openFile', { fsPath: '/p/a.html' }],
   ]);
   await h.run('trustFolders');
   await h.run('antiphon.remoteChat');
@@ -215,6 +226,45 @@ test('in VS Code, questions, lists and files are what VS Code has for them', asy
     ['run', 'antiphon.remoteChat'],
     ['run', 'revealFileInOS', { fsPath: '/p/a' }],
   ]);
+});
+
+test('in VS Code over SSH, nothing is offered that is only on the user’s Mac', async (t) => {
+  const code = vscode as any;
+  const { fs: files } = code.workspace;
+  const { executeCommand } = code.commands;
+  const { file } = code.Uri;
+  t.after(() => {
+    delete code.env.remoteName;
+    code.workspace.fs = files;
+    code.commands.executeCommand = executeCommand;
+    code.Uri.file = file;
+  });
+  const { secrets } = host();
+  const has = (place: UsersPlace) => {
+    const h = vscodeHost(secrets, undefined, place);
+    return [h.app.has.voice, h.app.has.screen, !!h.farScreen];
+  };
+  assert.deepEqual(has({ isAtThisMac: true }), [true, true, false]);
+  assert.deepEqual(has({ isAtThisMac: false, farScreen: nearScreen }), [false, true, true]);
+  assert.deepEqual(has({ isAtThisMac: false }), [false, false, false]);
+
+  // VS Code has no Trash over there.
+  const calls: unknown[][] = [];
+  code.Uri.file = (fsPath: string) => ({ fsPath });
+  code.commands.executeCommand = async (...args: unknown[]) => void calls.push(args);
+  code.workspace.fs = { delete: async (uri: { fsPath: string }, options: object) => void calls.push([uri.fsPath, options]) };
+  const near = vscodeHost(secrets);
+  await near.trash('/p/a');
+  code.env.remoteName = 'ssh-remote';
+  const h = vscodeHost(secrets, undefined, { isAtThisMac: false });
+  await h.trash('/p/a');
+  assert.deepEqual([near.app.has.trash, h.app.has.trash], [true, false]);
+  assert.deepEqual(calls.splice(0), [
+    ['/p/a', { recursive: true, useTrash: true }],
+    ['/p/a', { recursive: true, useTrash: false }],
+  ]);
+  await h.showInFinder('/p/a');
+  assert.equal(calls.at(-1)![0], 'revealInExplorer');
 });
 
 test('the agents are started with the helpers that ship with Antiphon', (t) => {

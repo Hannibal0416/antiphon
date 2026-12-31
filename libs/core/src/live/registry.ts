@@ -149,17 +149,9 @@ export class LiveRegistry {
 
   /** The windows that are there now, this one too, by when they were opened. */
   list(): LiveWindow[] {
-    let names: string[];
-    try {
-      names = fs.readdirSync(this.dir).filter((n) => n.endsWith('.json'));
-    } catch {
-      return [];
-    }
     const now = this.now();
     const found: LiveWindow[] = [];
-    for (const name of names) {
-      const w = readJson<LiveWindow>(path.join(this.dir, name));
-      if (!w || typeof w.id !== 'string' || `${w.id}.json` !== name) continue;
+    for (const { name, w } of this.files()) {
       const age = now - w.beat;
       // A window whose process is still there only missed its beats while the Mac slept, so it stays a while longer.
       const fresh = isAlive(w.pid) && (age <= (this.o.staleMs ?? STALE_MS) || age <= ASLEEP_MS);
@@ -173,6 +165,30 @@ export class LiveRegistry {
   /** The other windows. */
   others(): LiveWindow[] {
     return this.list().filter((w) => w.id !== this.me.id);
+  }
+
+  /**
+   * Whether another window may need what this one does for all, such as reading the Telegram bot. It can also be on another
+   * computer with the same home folder. That one isn't in the list, because its process can't be seen from here.
+   */
+  get isAlone(): boolean {
+    if (this.others().length) return false;
+    const now = this.now();
+    return !this.files().some(({ w }) => w.id !== this.me.id && now - w.beat <= (this.o.staleMs ?? STALE_MS));
+  }
+
+  /** What all windows wrote, also those that are gone. */
+  private files(): { name: string; w: LiveWindow }[] {
+    let names: string[];
+    try {
+      names = fs.readdirSync(this.dir).filter((n) => n.endsWith('.json'));
+    } catch {
+      return [];
+    }
+    return names.flatMap((name) => {
+      const w = readJson<LiveWindow>(path.join(this.dir, name));
+      return w && typeof w.id === 'string' && `${w.id}.json` === name ? [{ name, w }] : [];
+    });
   }
 
   dispose(): void {

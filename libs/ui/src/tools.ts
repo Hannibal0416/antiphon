@@ -1,3 +1,4 @@
+import { isMarkdown, isWebPage } from '@antiphon/shared/previews';
 import type { ToolCall, ToolOutput, ToolResult } from '@antiphon/shared/types';
 import { has } from './app';
 import { button, make, post } from './dom';
@@ -132,9 +133,20 @@ function showDiff(el: HTMLDetailsElement, actions: HTMLElement, diff: string[], 
     const cls = l === '' ? 'gap' : l[0] === '+' ? 'added' : l[0] === '-' ? 'removed' : '';
     pre.append(make('span', cls, l === '' ? '⋯' : l));
   }
-  const open = make('a', 'openFile', tr('Open file'));
-  open.href = '#';
-  open.dataset.file = file; // the transcript opens it
-  el.append(open, pre);
+  // The transcript opens it.
+  const link = (label: string) => {
+    const a = make('a', 'openFile', label);
+    a.href = '#';
+    a.dataset.file = file;
+    return a;
+  };
+  el.append(link(tr('Open file')));
+  // The desktop app shows both that way by itself.
+  if (has('editor') && (isMarkdown(file) || isWebPage(file))) {
+    const preview = link(tr('Preview'));
+    preview.dataset.preview = '';
+    el.append(preview);
+  }
+  el.append(pre);
   el.open = true;
 }

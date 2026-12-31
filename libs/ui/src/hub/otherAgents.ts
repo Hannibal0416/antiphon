@@ -1,4 +1,5 @@
 import { HELPER_AGENTS, type AgentId, type AgentModel } from '@antiphon/shared/agents/common/abilities';
+import { has } from '../app';
 import { call } from './rpc';
 
 export const EFFORT_NAMES: Record<string, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
@@ -16,6 +17,9 @@ export async function loadSignedIn(): Promise<void> {
  * Asks before an original is deleted, and what becomes of its copies for other agents. Those of one in .agents
  * always go with it. Undefined if cancelled.
  */
+/** What happens to it when it is deleted. `what` begins a sentence, such as "Its file". */
+export const toTrash = (what: string): string => (has('trash') ? `${what} goes to the Trash` : `${what} is deleted for good, because the computer of the project has no Trash`);
+
 export async function askDelete(message: string, detail: string, file: string): Promise<{ file: string; copies: boolean } | undefined> {
   if (file.includes('/.agents/')) {
     const all = `${detail} What other agents got of it goes too, unless you changed that.`;

@@ -190,8 +190,8 @@ export interface AgentSession extends EventEmitter<SessionEvents> {
   start(): Promise<void>;
   /** Gives it the MCP servers of another workflow, also in the middle of a turn. Without it, they are only there once it is started again. */
   setServers?(entries: McpEntry[]): Promise<void>;
-  /** Returns immediately; listen for 'turnEnd'. `context` is a note that the user doesn't see. */
-  send(text: string, context?: string, picture?: Picture, id?: string): void;
+  /** Returns immediately; listen for 'turnEnd'. `context` is a note that the user doesn't see. The pictures arrive in this order. */
+  send(text: string, context?: string, pictures?: Picture[], id?: string): void;
   /** Stops the current turn; the conversation goes on. */
   interrupt(): Promise<void>;
   close(): void;

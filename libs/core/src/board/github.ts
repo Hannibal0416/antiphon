@@ -186,8 +186,9 @@ export class GitHubBoards {
 }
 
 /** Says in plain words what went wrong and what to do about it. */
-export function explain(ran: Ran, errors: { type?: string; message?: string }[] = []): string {
-  if (ran.code === 'ENOENT') return 'The GitHub command line tool (gh) is not installed. Install it with "brew install gh", then run "gh auth login".';
+export function explain(ran: Ran, errors: { type?: string; message?: string }[] = [], platform = process.platform): string {
+  if (ran.code === 'ENOENT')
+    return `The GitHub command line tool (gh) is not installed. Install it ${platform === 'darwin' ? 'with "brew install gh"' : 'as cli.github.com says'}, then run "gh auth login".`;
   if (ran.code === 'timeout') return 'GitHub took too long to answer. Try again.';
   const said = [ran.stderr, ...errors.map((e) => e.message)].join('\n');
   const type = (t: string) => errors.some((e) => e.type === t);
