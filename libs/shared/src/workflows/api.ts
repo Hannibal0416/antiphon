@@ -15,6 +15,8 @@ export interface Member {
   task: string;
   /** Skills that it uses here, besides those in its own file: "tdd", or "plugin:tdd". */
   skills?: string[];
+  /** Names of MCP servers that it gets here. What they are is only known on each Mac, see mcp/api.ts. */
+  mcp?: string[];
 }
 
 /** What becomes of a run when the command of a hook fails. fix: the step's agents get its output, and it runs again. */
@@ -45,6 +47,8 @@ export interface Step {
   makes?: string;
   /** In this order, once its agents are done. */
   hooks?: StepHook[];
+  /** MCP servers for all its agents. */
+  mcp?: string[];
 }
 
 /** A condition or a loop around steps. The team lead judges conditions; nothing here is run by itself. */
@@ -77,6 +81,8 @@ export interface Workflow {
     /** An agent whose instructions the lead follows. Empty = just Claude. */
     agent: string;
     instructions: string;
+    /** MCP servers for the lead, and so for the whole team. */
+    mcp?: string[];
   };
   /** All of them, in the order in which they are read. Runs and the board count them by their place here. */
   steps: Step[];

@@ -55,6 +55,23 @@ export interface Program {
   env: NodeJS.ProcessEnv;
 }
 
+/** An MCP server of the user for one conversation, started as a program of its own. */
+export interface McpEntry {
+  /** As the agent knows it. */
+  name: string;
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+}
+
+/** The MCP servers of the workflow that is led. */
+export interface WorkflowServers {
+  /** Called when the session starts. What it throws keeps it from starting. */
+  entries(): Promise<McpEntry[]>;
+  /** Whether the lead (without `agent`) or this subagent may use one, by the name that agents know. Claude asks this before each call. */
+  mayUse(server: string, agent?: string): boolean;
+}
+
 export interface SessionOptions {
   cwd: string;
   /** Undefined = the agent's default. */
@@ -83,6 +100,7 @@ export interface SessionOptions {
   onlyFiles?: boolean;
   /** How many tokens the conversation may take before it is summarized; its subagents get the same limit. Undefined = the agent decides. */
   compactAt?: number;
+  servers?: WorkflowServers;
   /** What it has to know again right after that, also in the middle of a turn. */
   afterCompact?: () => string | undefined;
   /** Continue a saved conversation (same history, same ID). */
@@ -170,6 +188,8 @@ export interface AgentSession extends EventEmitter<SessionEvents> {
   readonly can?: Partial<Abilities>;
 
   start(): Promise<void>;
+  /** Gives it the MCP servers of another workflow, also in the middle of a turn. Without it, they are only there once it is started again. */
+  setServers?(entries: McpEntry[]): Promise<void>;
   /** Returns immediately; listen for 'turnEnd'. `context` is a note that the user doesn't see. */
   send(text: string, context?: string, picture?: Picture, id?: string): void;
   /** Stops the current turn; the conversation goes on. */

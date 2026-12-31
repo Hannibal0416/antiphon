@@ -38,6 +38,7 @@ import { InboxStore } from '../inbox/store';
 import { clips } from '../voice/clips';
 import { WatchStatus } from '../inbox/watch';
 import type { AskPlace } from '@antiphon/shared/workflows/api';
+import { readyServers } from '../mcp/servers';
 import { allowCommands } from '../workflows/hookPermits';
 import { placeFor } from '../workflows/askPlaces';
 import { listWorkflows } from '../workflows/store';
@@ -976,6 +977,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     c.followChanges = { before: lookBefore, since: changedSince, place: async (folder) => (await readBranch(folder))?.place };
     c.workflow = (command) => teams().command(command);
     c.allowCommands = (list, workflow) => allowCommands(memory.project, list, workflow);
+    c.readyServers = readyServers;
     // Without an open folder there is no project, so no board either.
     c.boardFolder = () => host().folder();
     askOutside.follow(c);

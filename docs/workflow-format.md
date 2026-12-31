@@ -73,10 +73,11 @@ steps:
 | `workflow.description` | What the team is for. Triage and the team lead use it to see whether a request fits. |
 | `workflow.track_on_board` | Each request gets a card on the board. On unless it is `false`. |
 | `workflow.compact_at` | How many tokens the conversation of the team lead, and of each of its agents, may take before it is summarized: 100000 or more, or `auto` to let Claude decide. 150000 if it is missing. Only counts when Claude leads. |
-| `requires.agents`, `requires.skills` | What the workflow uses but doesn't include, for people who read the file. |
+| `requires.agents`, `requires.skills`, `requires.mcp` | What the workflow uses but doesn't include, for people who read the file. |
 | `provides.agents` | The agents that come along: `name`, `file`, `description`. |
 | `provides.skills` | The skills that come along, in the same way. Version 0.0.1 of Antiphon doesn't read these, and says that they are missing. |
 | `lead.instructions` | What the team lead has to know. |
+| `lead.mcp` | [MCP servers](#mcp-servers) for the lead, and so for the whole team. |
 | `lead.agent` | An agent whose instructions the lead follows. |
 | `steps` | Required, in order. At least one needs agents. |
 
@@ -87,8 +88,9 @@ steps:
 | `id` | Unique in the workflow. Needed if another step goes back to this one. |
 | `title` | |
 | `instructions` | For all agents of the step. |
-| `agents` | They work at the same time. Each has an `agent`, and may have a `task`, a `model` (`haiku`, `sonnet`, `opus`, `fable`), an `effort` (`low` to `max`) and `runs_with` (`claude`, `copilot`, `codex`, `antigravity`, `grok`). With `runs_with`, the `model` is one of that agent's, or left out for its usual one. `skills` is a list of skills that it uses in this workflow, besides those in its own file. Just the name of the agent is enough, too. |
+| `agents` | They work at the same time. Each has an `agent`, and may have a `task`, a `model` (`haiku`, `sonnet`, `opus`, `fable`), an `effort` (`low` to `max`) and `runs_with` (`claude`, `copilot`, `codex`, `antigravity`, `grok`). With `runs_with`, the `model` is one of that agent's, or left out for its usual one. `skills` is a list of skills that it uses in this workflow, besides those in its own file. `mcp` is a list of [MCP servers](#mcp-servers) that it gets. Just the name of the agent is enough, too. |
 | `repeat` | Go back to the step `from` while this one finds problems, at most `max_rounds` times (1 to 10). |
+| `mcp` | [MCP servers](#mcp-servers) for all agents of the step. |
 | `makes` | The name of a list that this step gives, such as `tasks`, for a `for-each` after it: lower case letters, digits and single dashes. |
 | `type: gate` | The lead asks the user before going on. It has a `message` in place of `instructions`, and no agents. |
 
@@ -149,6 +151,20 @@ steps:
 - **`list`** is the name from `makes` of a step before the loop, which has to be done in any case, so not one inside an `if`. Without `list`, the lead takes the list from the request.
 - **`repeat`** can only go back to a step in the same condition or loop, or in one around it.
 
+## MCP servers
+
+```yaml
+steps:
+  - id: look
+    title: Look at the page
+    agents:
+      - agent: general-purpose
+        mcp: [playwright]
+        task: Open the page and check the form.
+```
+
+`mcp` of an agent, a step or the lead has only names: lower case letters, digits and single dashes, up to 24 in all. A command, an address or a key has no place in the file, because a command can run anything. `playwright` comes with Antiphon. Every other server is set up under its name by the person who uses the workflow, and the import says which ones are missing.
+
 ## Agents
 
 An agent file is a normal Claude Code agent. Its `name` has to be the same as in `provides`.
@@ -165,7 +181,7 @@ You fix one bug at a time. Find the cause before you change anything, and change
 
 For Antiphon it may also have `runs-with`, `runs-with-model` and `runs-with-effort`, to have another agent do its work wherever it is used.
 
-`hooks`, `mcpServers`, `permissionMode` and `initialPrompt` are left out, both on export and on import. They can run commands by themselves, give more rights, or hold keys.
+`hooks`, `mcpServers` (of an agent's own file), `permissionMode` and `initialPrompt` are left out, both on export and on import. They can run commands by themselves, give more rights, or hold keys.
 
 The commands that Antiphon runs after a step are left out too. There is no field for them, and one that is there anyway is ignored.
 

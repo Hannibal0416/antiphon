@@ -1,4 +1,5 @@
 import type { AgentInfo, SkillInfo } from '@antiphon/shared/library/api';
+import type { McpServerInfo } from '@antiphon/shared/mcp/api';
 import type { Workflow } from '@antiphon/shared/workflows/api';
 import * as edit from '@antiphon/shared/workflows/edit';
 import * as order from '@antiphon/shared/workflows/flow';
@@ -6,16 +7,35 @@ import { button, make } from '../../../elements';
 import { loadLater } from '../../loadLater';
 import { nameOf } from '../../otherAgents';
 import { keepFocus } from '../../split';
-import { isKnownSkill, onFailText, skillGroups } from '../extras';
+import { isKnownSkill, onFailText, serverProblem, skillGroups } from '../extras';
+import type { BuilderHost } from '../builder';
 import { agentGroups, capital, NEW_AGENT } from '../parts';
 import { drawDetails } from './details';
-import { blockData, fromBlocks, hookData, memberData, NEW_BLOCKS, saved, sameShape, skillData, stepData, toBlocks, type BlockData, type SavedBlock, type SavedBlocks } from './model';
+import {
+  blockData,
+  fromBlocks,
+  hookData,
+  leadData,
+  memberData,
+  NEW_BLOCKS,
+  saved,
+  sameShape,
+  serverData,
+  skillData,
+  stepData,
+  toBlocks,
+  type BlockData,
+  type SavedBlock,
+  type SavedBlocks,
+} from './model';
 import type { Chosen, Group, Note, Scene, Workspace } from './scene';
 
 export interface BlocksHost {
   workflow(): Workflow;
   agents(): AgentInfo[] | undefined;
   skills(): SkillInfo[] | undefined;
+  servers(): McpServerInfo[] | undefined;
+  withServer: BuilderHost['withServer'];
   /** Keeps the change. The page draws all but the blocks. */
   change(w: Workflow): void;
   /** There are more or fewer blocks that are not connected. */
@@ -98,7 +118,7 @@ export class BlocksEditor {
         this.chosen = what;
         this.draw();
       },
-      create: () => void this.create(),
+      create: (group) => void this.create(group),
     });
     this.sizes?.observe(this.place);
     this.changed();
@@ -138,7 +158,7 @@ export class BlocksEditor {
   }
 
   private stamp(): string {
-    return JSON.stringify([this.chosen, key(this.host.workflow()), this.host.agents()?.map((a) => a.ref), this.host.skills()?.length]);
+    return JSON.stringify([this.chosen, key(this.host.workflow()), this.host.agents()?.map((a) => a.ref), this.host.skills()?.length, this.host.servers()]);
   }
 
   private draw(): void {
@@ -147,7 +167,15 @@ export class BlocksEditor {
     const now = this.stamp();
     if (now === this.drawn) return;
     this.drawn = now;
-    const host = { workflow: this.host.workflow, agents: this.host.agents, skills: this.host.skills, change: (w: Workflow, draw?: boolean) => this.fromDetails(w, draw), newAgent: this.host.newAgent };
+    const host = {
+      workflow: this.host.workflow,
+      agents: this.host.agents,
+      skills: this.host.skills,
+      servers: this.host.servers,
+      withServer: this.host.withServer,
+      change: (w: Workflow, draw?: boolean) => this.fromDetails(w, draw),
+      newAgent: this.host.newAgent,
+    };
     keepFocus(this.details, () => this.details.replaceChildren(...drawDetails(host, this.chosen)));
   }
 
@@ -179,15 +207,17 @@ export class BlocksEditor {
     const skill = (s: { ref: string; description: string }) => ({ ...saved(skillData(s.ref)), fields: { NOTE: cut(s.description, MOST_IN_LIST) } });
     const skills = skillGroups(this.host.skills() ?? []).map((g) => ({ label: g.title, blocks: g.skills.map(skill) }));
     groups.push({ title: 'Skills', empty: 'No skills yet. You can make some on the Skills page.', parts: skills });
+    const mcp = (this.host.servers() ?? []).map((s) => ({ ...saved(serverData(s.name)), fields: { NOTE: cut(s.about ?? s.command, MOST_IN_LIST) } }));
+    groups.push({ title: 'MCP servers', create: NEW_SERVER, parts: [{ label: 'For an agent, a step or the lead', blocks: mcp }] });
     groups.push({ title: 'Hooks', parts: [{ label: 'When the agents of a step are done', blocks: [saved(hookData(edit.newHook()))] }] });
     return groups;
   }
 
-  private async create(): Promise<void> {
-    if (!(await this.host.newAgent()) || this.closed) return;
+  private async create(group: number): Promise<void> {
+    if (!(await (group === AGENTS_AT ? this.host.newAgent() : this.host.withServer('new'))) || this.closed) return;
     this.showGroups();
     // The dialog closed the list, and the new one is to be dragged from there.
-    this.workspace?.openGroup(AGENTS_AT);
+    this.workspace?.openGroup(group);
   }
 
   private showGroups(): void {
@@ -201,7 +231,7 @@ export class BlocksEditor {
   private notes(): void {
     const w = this.host.workflow();
     const agents = this.host.agents();
-    this.workspace?.setNotes((what, data) => noteOf(w, agents, this.host.skills(), what, data));
+    this.workspace?.setNotes((what, data) => noteOf(w, agents, this.host.skills(), this.host.servers(), what, data));
   }
 }
 
@@ -209,7 +239,7 @@ export class BlocksEditor {
 const key = (w: Workflow) => JSON.stringify(edit.cleanWorkflow(w));
 
 function dataOf(w: Workflow, what: Chosen): BlockData | undefined {
-  if (what.kind === 'lead') return { kind: 'lead', lead: w.lead };
+  if (what.kind === 'lead') return leadData(w.lead);
   if (what.kind === 'block') {
     const b = order.blocksIn(w.flow ?? []).find((x) => x.id === what.id);
     return b && blockData(b);
@@ -223,6 +253,11 @@ function dataOf(w: Workflow, what: Chosen): BlockData | undefined {
     const skill = step(what.step)?.members[what.member]?.skills?.[what.index];
     return skill === undefined ? undefined : skillData(skill);
   }
+  if (what.kind === 'server') {
+    const s = what.step === undefined ? w.lead : step(what.step);
+    const server = (what.member === undefined ? s : step(what.step!)?.members[what.member])?.mcp?.[what.index];
+    return server === undefined ? undefined : serverData(server);
+  }
   if (what.kind === 'hook') {
     const h = step(what.step)?.hooks?.[what.index];
     return h && hookData(h);
@@ -234,6 +269,7 @@ function dataOf(w: Workflow, what: Chosen): BlockData | undefined {
 
 /** The place of the sub-agents in the list of new blocks. */
 const AGENTS_AT = 1;
+const NEW_SERVER = 'Add your own…';
 const MOST = 60;
 const MOST_IN_LIST = 38;
 const cut = (text: string, most = MOST) => {
@@ -241,7 +277,7 @@ const cut = (text: string, most = MOST) => {
   return line.length > most ? `${line.slice(0, most)}…` : line;
 };
 
-function noteOf(w: Workflow, agents: AgentInfo[] | undefined, skills: SkillInfo[] | undefined, what: Chosen, d: BlockData): Note {
+function noteOf(w: Workflow, agents: AgentInfo[] | undefined, skills: SkillInfo[] | undefined, servers: McpServerInfo[] | undefined, what: Chosen, d: BlockData): Note {
   if (d.kind === 'lead') return { text: d.lead.agent ? `leads like ${d.lead.agent}` : cut(d.lead.instructions) };
   if (d.kind === 'block') {
     if (d.block.kind === 'if') return { text: '' };
@@ -256,6 +292,11 @@ function noteOf(w: Workflow, agents: AgentInfo[] | undefined, skills: SkillInfo[
   }
   if (d.kind === 'hook') return { text: onFailText(d.hook) };
   if (d.kind === 'skill') return isKnownSkill(skills, d.skill) ? { text: '' } : { text: 'This skill was not found', warns: true };
+  if (d.kind === 'server') {
+    const m = what.kind === 'server' && what.member !== undefined ? w.steps.find((s) => s.id === what.step)?.members[what.member] : undefined;
+    const problem = serverProblem(servers, d.server, m, agents);
+    return problem ? { text: problem, warns: true } : { text: '' };
+  }
   const m = edit.asInFile(d.member, agents);
   const known = !agents || !m.agent || [...agents, ...edit.BUILT_IN].some((a) => a.ref === m.agent);
   const by = m.by ? `with ${nameOf(m.by, m.model)}` : m.model && capital(m.model);

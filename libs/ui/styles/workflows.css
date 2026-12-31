@@ -133,6 +133,7 @@
 .page-workflows .antiphonBlock.is-approval { --block: var(--vscode-charts-orange, #d18616); }
 .page-workflows .antiphonBlock.is-member { --block: var(--vscode-charts-green, #89d185); }
 .page-workflows .antiphonBlock.is-skill { --block: var(--vscode-terminal-ansiCyan, #11a8cd); }
+.page-workflows .antiphonBlock.is-server { --block: var(--vscode-charts-orange, #d18616); }
 .page-workflows .antiphonBlock.is-hook { --block: var(--vscode-terminal-ansiBrightMagenta, #d670d6); }
 .page-workflows .antiphonBlock.is-if { --block: var(--vscode-charts-yellow, #cca700); }
 .page-workflows .antiphonBlock:is(.is-until, .is-each) { --block: var(--vscode-charts-purple, #b180d7); }
@@ -295,4 +296,6 @@
 .page-workflows .hooks .extra { align-items: center; width: 100%; }
 .page-workflows .hooks .extra > .blockFields { flex: 1; min-width: 0; }
 .page-workflows .extra .warn { color: var(--vscode-editorWarning-foreground, #bf8803); }
+.page-workflows .serverMore { margin: 0 0 4px 12px; max-width: 100%; }
+.page-workflows .serverCommand { display: block; overflow-wrap: anywhere; }
 .page-workflows input.command { font-family: var(--vscode-editor-font-family, monospace); }

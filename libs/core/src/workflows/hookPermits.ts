@@ -34,7 +34,7 @@ export function allowCommands(memory: Memory, commands: string[], workflow: stri
 }
 
 /** Signs that hide something, or turn the text around, are written out. */
-const visible = (command: string) =>
+export const visible = (command: string) =>
   command
     .replace(/[\p{C}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}\u2800]/gu, (c) => (c === '\n' ? '⏎' : `\\u{${c.codePointAt(0)!.toString(16)}}`))
     // What follows would be out of sight.

@@ -45,8 +45,8 @@ export function viewOf(saved: SavedWorkflow, agents: AgentInfo[] | undefined): W
   };
   const where = (s: Step) => (w.flow ? whereIs(w.flow, s.id) : '');
   const runs = (s: Step) => commandsOf([s]).map((c) => `Then runs “${c}”`);
-  const notes = (s: Step) => [where(s), s.makes && `Makes the list “${s.makes}”`, ...runs(s), back(s)];
-  const uses = (m: Member) => m.skills?.length && `Uses ${m.skills.join(', ')}`;
+  const notes = (s: Step) => [where(s), s.makes && `Makes the list “${s.makes}”`, s.mcp?.length && `All its agents get ${s.mcp.join(', ')}`, ...runs(s), back(s)];
+  const uses = (m: Member) => [m.skills?.length && `Uses ${m.skills.join(', ')}`, m.mcp?.length && `Gets the MCP server${m.mcp.length > 1 ? 's' : ''} ${m.mcp.join(', ')}`].filter(Boolean).join('. ');
   const files = new Map<string, string>();
   return {
     title: `/${w.name}`,

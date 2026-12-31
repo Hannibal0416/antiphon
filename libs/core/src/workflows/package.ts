@@ -10,6 +10,8 @@ import type { RunsWith } from '@antiphon/shared/agents/common/abilities';
 import type { FlowNode, PackageView, SavedWorkflow, Step, Workflow } from '@antiphon/shared/workflows/api';
 import { cleanWorkflow, commandsOf, findErrors, isName, missingAgents } from '@antiphon/shared/workflows/edit';
 import { flowOf, isBlock, MAX_DEPTH } from '@antiphon/shared/workflows/flow';
+import { knownServers } from '../mcp/servers';
+import { allServers, serverPlan } from '@antiphon/shared/workflows/servers';
 import { checkInside, writeWhole } from './files';
 import { checkNameIsFree, saveWorkflow, type Places } from './store';
 
@@ -61,7 +63,8 @@ export function packWorkflow(places: Places, w: Workflow): { files: Map<string, 
   const wanted = [...new Set([...packed.flatMap((a) => a.skills), ...skillsIn(w)])];
   const skills = wanted.flatMap((name) => ownSkill(places, name) ?? []);
   const others = wanted.filter((name) => !skills.some((s) => s.name === name));
-  const requires = { ...(needs.length && { agents: needs }), ...(others.length && { skills: others }) };
+  const mcp = allServers(serverPlan(w));
+  const requires = { ...(needs.length && { agents: needs }), ...(others.length && { skills: others }), ...(mcp.length && { mcp }) };
   const provides = {
     ...(packed.length && { agents: packed.map((a) => ({ name: a.name, file: `agents/${a.name}.md`, description: a.description })) }),
     ...(skills.length && { skills: skills.map((s) => ({ name: s.name, file: `skills/${s.name}/SKILL.md`, description: s.description })) }),
@@ -71,7 +74,7 @@ export function packWorkflow(places: Places, w: Workflow): { files: Map<string, 
     workflow: { id: w.name, description: w.description, track_on_board: w.track, ...(w.compactAt !== undefined && { compact_at: w.compactAt || 'auto' }) },
     ...(Object.keys(requires).length && { requires }),
     ...(Object.keys(provides).length && { provides }),
-    ...((w.lead.agent || w.lead.instructions) && { lead: filled({ agent: w.lead.agent, instructions: w.lead.instructions }) }),
+    ...((w.lead.agent || w.lead.instructions || w.lead.mcp) && { lead: { ...filled({ agent: w.lead.agent, instructions: w.lead.instructions }), ...given(w.lead) } }),
     steps: writtenSteps(w, flowOf(w)),
   };
   const files = new Map([
@@ -80,7 +83,11 @@ export function packWorkflow(places: Places, w: Workflow): { files: Map<string, 
     ...skills.map((s): [string, string] => [`skills/${s.name}/SKILL.md`, s.text]),
   ]);
   const commands = commandsOf(w.steps).map((c) => `the command "${c}"`);
-  return { files, dropped: [...[...packed, ...skills].flatMap((a) => a.dropped.map((d) => `${d} of ${a.name}`)), ...commands], needs: [...needs, ...others.map((s) => `the skill ${s}`)] };
+  return {
+    files,
+    dropped: [...[...packed, ...skills].flatMap((a) => a.dropped.map((d) => `${d} of ${a.name}`)), ...commands],
+    needs: [...needs, ...others.map((s) => `the skill ${s}`), ...mcp.map((s) => `the MCP server ${s}`)],
+  };
 }
 
 /** Conditions and loops have their steps inside of them, as in spec-kit. */
@@ -99,7 +106,12 @@ const writtenStep = (s: Step) => ({
   ...(s.kind === 'approval' && { type: 'gate' }),
   ...filled({ title: s.title, [s.kind === 'approval' ? 'message' : 'instructions']: s.instructions }),
   ...(s.kind === 'agents' && {
-    agents: s.members.map((m) => ({ ...filled({ agent: m.agent, model: m.model, effort: m.effort, runs_with: m.by ?? '', task: m.task }), ...(m.skills?.length && { skills: m.skills }) })),
+    agents: s.members.map((m) => ({
+      ...filled({ agent: m.agent, model: m.model, effort: m.effort, runs_with: m.by ?? '', task: m.task }),
+      ...(m.skills?.length && { skills: m.skills }),
+      ...given(m),
+    })),
+    ...given(s),
   }),
   ...(s.makes && { makes: s.makes }),
   ...(s.repeat && { repeat: { from: s.repeat.step, max_rounds: s.repeat.maxRounds } }),
@@ -113,6 +125,8 @@ export function writePackage(dir: string, files: Map<string, string>): void {
 }
 
 const filled = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v.trim()));
+/** Only the names of the servers: a command can run anything. */
+const given = (x: { mcp?: string[] }) => x.mcp?.length && { mcp: x.mcp };
 const usedAgents = (w: Workflow) => [w.lead.agent, ...w.steps.flatMap((s) => s.members.map((m) => m.agent))];
 
 const skillsIn = (w: Workflow) => w.steps.flatMap((s) => s.members.flatMap((m) => m.skills ?? []));
@@ -243,6 +257,7 @@ const readStep = (s: Record<string, any>, id: string) => ({
   instructions: s.type === 'gate' ? s.message : s.instructions,
   members: Array.isArray(s.agents) ? s.agents.map((m: any) => (isObject(m) ? { ...m, by: m.runs_with } : { agent: m })) : [],
   makes: s.makes,
+  mcp: s.mcp,
   repeat: isObject(s.repeat) ? { step: s.repeat.from, maxRounds: s.repeat.max_rounds } : undefined,
 });
 
@@ -277,6 +292,9 @@ export function viewPackage(places: Places, p: Package): PackageView {
     needs: [
       ...missingAgents(p.workflow, known).map((a) => `the agent ${a}`),
       ...new Set([...p.agents.flatMap((a) => a.skills), ...skillsIn(p.workflow)].filter((s) => !skills.has(s)).map((s) => `the skill ${s}`)),
+      ...allServers(serverPlan(p.workflow))
+        .filter((s) => !knownServers().includes(s))
+        .map((s) => `the MCP server ${s}`),
     ],
   };
 }

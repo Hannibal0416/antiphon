@@ -7,6 +7,7 @@ import { openFile, openInBrowser } from '../commands/openFile';
 import { host } from '../host';
 import { inboxHandlers } from '../inbox/handlers';
 import { agentsHandlers } from '../library/handlers';
+import { mcpHandlers } from '../mcp/handlers';
 import { messengersHandlers } from '../messengers/handlers';
 import { phoneHandlers } from '../phone/handlers';
 import { preferencesHandlers } from '../preferences/handlers';
@@ -39,6 +40,7 @@ export class HubPage {
     this.handlers = {
       ...agentsHandlers(ctx),
       ...workflowsHandlers(ctx),
+      ...mcpHandlers(ctx),
       ...runsHandlers(ctx),
       ...inboxHandlers(ctx),
       ...messengersHandlers(ctx),

@@ -5,7 +5,7 @@ import type { EffortSetting, PermissionSetting, TaskInfo, TaskNote } from '@anti
 import { errMessage } from '../../util';
 import { missed, noteForSubagent } from './notes';
 import type { AgentId, RunsWith } from '@antiphon/shared/agents/common/abilities';
-import type { AgentSession, CodingAgent, PermissionAsker, QuestionAsker } from './agent';
+import type { AgentSession, CodingAgent, PermissionAsker, QuestionAsker, WorkflowServers } from './agent';
 
 /** In front of what a helper is asked, and so of the title of its conversation, which is left out of the list. */
 export const HELPER_MARK = '[Antiphon team]';
@@ -44,6 +44,8 @@ interface Host {
   roles(): AgentInfo[];
   /** The limit of the conversation that leads, which counts for its helpers too. */
   compactAt(): number | undefined;
+  /** The MCP servers that the workflow gives to an agent of this step. */
+  servers?(step: number, role: string, by: AgentId): WorkflowServers | undefined;
   /** Puts it to the user, saying who asks. */
   askPermission(session: unknown, name: string, ...ask: Parameters<PermissionAsker>): ReturnType<PermissionAsker>;
   askQuestions(session: unknown, name: string, ...ask: Parameters<QuestionAsker>): ReturnType<QuestionAsker>;
@@ -158,6 +160,7 @@ export class Helpers implements HelperTools {
         askQuestions: (questions, signal) => this.host.askQuestions(session, agent.name, questions, signal),
         helper: true,
         compactAt: this.host.compactAt(),
+        servers: this.host.servers?.(stepOf(p.description), p.agent, id),
       },
       config,
     );

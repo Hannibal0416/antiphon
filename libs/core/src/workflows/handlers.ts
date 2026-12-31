@@ -11,6 +11,8 @@ import type { Draft, WorkflowsApi } from '@antiphon/shared/workflows/api';
 import { allPlaces, ASK_PROJECT, cleanChoice, cleanPlace, keepPlace, projectPlace } from './askPlaces';
 import { connectedOf } from '../messengers/handlers';
 import { workflowRequest } from './helper';
+import { allowServers } from '../mcp/servers';
+import { allServers, serverPlan } from '@antiphon/shared/workflows/servers';
 import { allowCommands } from './hookPermits';
 import { importPackage, packWorkflow, readPackage, viewPackage, writePackage, type Package } from './package';
 import { listReady, readReady } from './ready';
@@ -49,6 +51,8 @@ export function workflowsHandlers(ctx: HubContext, home = os.homedir()): Handler
       // Now rather than in the middle of the work. Saving doesn't wait for it, and it is asked again then.
       const commands = commandsOf(saved.steps);
       if (commands.length) void allowCommands(ctx, commands, `/${saved.name}`).catch(() => {});
+      const servers = allServers(serverPlan(saved));
+      if (servers.length) void allowServers(servers).catch(() => {});
       return saved;
     },
     'workflows.asking': async () => ({ connected: await connectedOf(ctx.messengers), project: projectPlace(ctx), places: allPlaces(ctx), starters: ctx.inbox?.()?.starters() ?? [] }),

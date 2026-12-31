@@ -14,11 +14,15 @@ const NESTED: Workflow = {
   description: 'Everything at once',
   track: false,
   compactAt: 200_000,
-  lead: { agent: 'nobody-has-this', instructions: 'Be brief' },
+  lead: { agent: 'nobody-has-this', instructions: 'Be brief', mcp: ['playwright', 'other'] },
   steps: [
     step('plan', { makes: 'tasks', members: [member('Plan')] }),
     step('build', {
-      members: [{ ...member('dev'), skills: ['tdd', 'crew:style'] }, member('gone')],
+      members: [
+        { ...member('dev'), skills: ['tdd', 'crew:style'], mcp: ['playwright'] },
+        { ...member('gone'), mcp: ['a', 'b'] },
+      ],
+      mcp: ['shared'],
       hooks: [
         { command: 'npm test', onFail: 'fix', maxRounds: 2 },
         { command: 'lint', onFail: 'note' },
@@ -57,6 +61,7 @@ test('blocks: what is not connected to the lead is no part of the workflow, and 
 test('blocks: only a change of the arrangement needs new blocks', () => {
   assert.equal(sameShape(NESTED, { ...NESTED, steps: NESTED.steps.map((s) => ({ ...s, title: 'x' })) }), true);
   assert.equal(sameShape(NESTED, { ...NESTED, flow: undefined }), false);
+  assert.equal(sameShape(NESTED, { ...NESTED, lead: { ...NESTED.lead, mcp: [] } }), false);
   assert.equal(sameShape(NESTED, { ...NESTED, steps: NESTED.steps.map((s) => ({ ...s, members: [] })) }), false);
 });
 

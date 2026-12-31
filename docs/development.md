@@ -126,6 +126,7 @@ libs/core/src/       the engine: everything that needs Node but no VS Code
   assistants/        who only reads the project and answers
   messengers/        Slack, Discord and Telegram
   inbox/             connectors, the queue of what came in, and triage
+  mcp/               the MCP servers that workflows give to their agents: what they are, keys, permits, trying them
   live/, remote/     what the windows on a Mac share, and the chat from a phone
   together/          one chat in two windows
   phone/             the door for the user's phone, who may come in and what it may do, see below
