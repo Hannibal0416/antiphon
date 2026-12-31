@@ -177,8 +177,11 @@ test('a web page of a project is shown next to its chat, and tells nobody anythi
   await new Promise((r) => setTimeout(r, 500));
   put('own.css', 'p { color: rgb(3, 2, 1); }');
   await page.until('the new color', `document.readyState === 'complete' && getComputedStyle($('#p')).color === 'rgb(3, 2, 1)' && scrollY === 900`);
-  put('late.css', 'p { font-size: 77px; }');
-  await page.until('the late one', `document.readyState === 'complete' && getComputedStyle($('#p')).fontSize === '77px' && scrollY === 900`);
+  // Right after the page is there, again and again.
+  for (const size of [71, 72, 73, 74, 77]) {
+    put('late.css', `p { font-size: ${size}px; }`);
+    await page.until(`the late one with ${size}`, `document.readyState === 'complete' && getComputedStyle($('#p')).fontSize === '${size}px' && scrollY === 900`);
+  }
   // While the user comments on it, the tools of the browser look into it, and still nothing gets out.
   await app.press('Comment on the page');
   put('late.css', 'p { font-size: 78px; }');

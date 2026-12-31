@@ -309,7 +309,11 @@ export class Views {
     file.reads++;
     try {
       const served = servedAt(it.folder, it.name, url);
-      if (served) file.parts.set(served.file, stateOf(served.file));
+      if (served) {
+        // The last one asked for is the last one there.
+        file.parts.delete(served.file);
+        file.parts.set(served.file, stateOf(served.file));
+      }
       if (!served || served.isMissing) return nothing();
       // Not over a link that took its place since it was looked at.
       const opened = await fs.promises.open(served.file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
@@ -391,7 +395,11 @@ export class Views {
     page.on('did-navigate', () => {
       const now = fileAt(it.name, page.getURL())?.file;
       const own = now && pathInProject(it.folder, now);
-      for (const part of file.parts.keys()) if (!own || !part.endsWith(own)) file.parts.delete(part);
+      // What it needs can have been asked for already, after itself.
+      for (const part of [...file.parts.keys()]) {
+        if (own && part.endsWith(own)) break;
+        file.parts.delete(part);
+      }
     });
     page.on('dom-ready', () => file.at && page.send('to', file.at));
     page.on('did-finish-load', () => file.at && page.send('to', file.at));
