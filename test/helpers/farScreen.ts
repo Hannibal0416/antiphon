@@ -72,6 +72,11 @@ export function twoComputers(mac = pretendMac()) {
     isInFront: true,
     begun: 0,
     lost: [] as string[],
+    /** What the sign on the Mac says. */
+    sees: [] as string[],
+    pictured: 0,
+    /** The connection hangs: nothing is said, and nothing fails. */
+    hangs: false,
     debug: [] as string[],
     /** The one that listens now, if any. */
     listens: undefined as FarScreen | undefined,
@@ -80,11 +85,15 @@ export function twoComputers(mac = pretendMac()) {
     screen: mac.screen,
     tell: async (event: FarEvent) => {
       wire.push(JSON.stringify(event));
+      if (it.hangs) return new Promise(() => {});
       if (!it.listens) throw new Error("command 'antiphon.fromScreen' not found");
       return it.listens.heard(sent(event));
     },
     isInFront: () => it.isInFront,
     begun: () => void it.begun++,
+    sees: (labels) => void (it.sees = labels),
+    pictured: () => void it.pictured++,
+    hearsMs: 100,
     lost: (text) => void it.lost.push(text),
     debug: (text) => void it.debug.push(text),
   });

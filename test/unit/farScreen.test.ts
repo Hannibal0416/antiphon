@@ -4,6 +4,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { commentsText } from '@antiphon/core/screen/comments';
+import { openInBrowser } from '@antiphon/core/commands/openFile';
+import { clips } from '@antiphon/core/voice/clips';
 import { NoComments, type LiveOptions } from '@antiphon/core/screen/commentHelper';
 import { FarKeys } from '@antiphon/core/screen/far/keys';
 import { FAR_VERSION, type FarQuestion } from '@antiphon/core/screen/far/messages';
@@ -66,8 +68,40 @@ test('over SSH: the other computer sees only what the user chose, and the window
   assert.deepEqual(again, { no: 'failed', why: 'the user has not chosen that' });
 });
 
+test('over SSH: after the user stops, it has to be chosen again', async () => {
+  const it = twoComputers();
+  const [one, two] = [it.far.share(), it.far.share()];
+  const chosen = (await it.far.choose()) as never;
+  one.start(chosen);
+  two.start(chosen);
+  await two.look();
+  assert.deepEqual(it.sees, ['App: 1', 'App: 1'], 'the Mac says it itself');
+  one.stop();
+  one.start(chosen);
+  assert.equal((await one.look())?.type, 'picture', 'another chat still shares it');
+  one.stop();
+  two.stop();
+  await until(() => !it.sees.length, 'the sign is gone');
+  one.start(chosen);
+  assert.equal((await one.look())?.type, 'gone');
+  assert.match(it.debug.join(), /the user has not chosen that/);
+  // Something else in its place gives it back too.
+  const first = (await it.far.choose()) as never;
+  it.mac.chooses = target(2);
+  const second = (await it.far.choose()) as never;
+  two.start(first);
+  two.start(second);
+  one.start(first);
+  assert.equal((await one.look())?.type, 'gone');
+  assert.deepEqual(it.sees, ['App: 2']);
+  // The user can stop it at the Mac as well.
+  it.eyes.stopSharing();
+  assert.deepEqual([(await two.look())?.type, it.sees], ['gone', []]);
+});
+
 test('over SSH: a screenshot is a file over there, and none is left on the Mac', async (t) => {
-  const { far, mac } = twoComputers();
+  const it = twoComputers();
+  const { far, mac } = it;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'far-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'window.png');
@@ -76,6 +110,7 @@ test('over SSH: a screenshot is a file over there, and none is left on the Mac',
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.notEqual(mac.did[0], file);
   assert.equal(fs.existsSync(path.dirname(mac.did[0])), false);
+  assert.equal(it.pictured, 1, 'the Mac says it');
   mac.writes = false;
   assert.equal(await far.picture(file), false, 'macOS does not allow it');
   mac.chooses = 'denied';
@@ -120,6 +155,47 @@ test('over SSH: comments on the frozen screen arrive with their pictures', async
   await assert.rejects(far.comments({ chat: 'x', texts: {} }), (err) => err instanceof NoComments && err.why === 'failed' && err.message === 'the display is gone' && err.unsent === '#1 a');
   helper.answer({ freeze: [{ event: 'error', id: 1, code: 'screen-recording' }] });
   await assert.rejects(far.comments({ chat: 'x', texts: {} }), (err) => err instanceof NoComments && err.why === 'denied');
+});
+
+test('over SSH: comments that nobody takes can be copied, also those on the frozen screen', async (t) => {
+  const it = withOverlay(t, { freeze: [] });
+  const written = commentsText(COMMENTS);
+  const wait = (n: number) => until(() => it.helper.heard().filter((h) => h !== 'end' && h.cmd === 'freeze').length === n, 'the overlay');
+  // Antiphon starts again while the user writes.
+  void it.far.comments({ chat: 'x', texts: {} });
+  await wait(1);
+  const next = it.start();
+  next.hello();
+  it.helper.say(DONE);
+  await until(() => it.lost.length === 1, 'the first ones');
+  // The connection hangs.
+  const asked = next.comments({ chat: 'x', texts: {} });
+  await wait(2);
+  it.hangs = true;
+  it.helper.say(DONE);
+  await until(() => it.lost.length === 2, 'the next ones');
+  assert.deepEqual(it.lost, [written, written]);
+  assert.equal(await asked, undefined);
+  // They all have arrived when nothing is wrong.
+  it.hangs = false;
+  it.helper.answer({});
+  assert.deepEqual(await next.comments({ chat: 'x', texts: {} }), COMMENTS);
+  assert.equal(it.lost.length, 2);
+});
+
+test('over SSH: a press that comes too late freezes nothing', async (t) => {
+  const it = withOverlay(t);
+  it.eyes.isLate = true;
+  await assert.rejects(it.far.comments({ chat: 'x', texts: {} }), /pressed too long ago/);
+  assert.deepEqual(it.helper.heard(), []);
+});
+
+test('over SSH: if pointing can’t begin, the user hears of it', async () => {
+  const { far } = twoComputers();
+  const { got, o } = pointing();
+  far.live(o);
+  await until(() => got.length === 1, 'the problem');
+  assert.deepEqual(got, [['failed', undefined]]);
 });
 
 const pointing = (more: Partial<LiveOptions> = {}) => {
@@ -252,7 +328,12 @@ test('over SSH: what can’t work there says so', async (t) => {
   await new Promise((r) => setTimeout(r, 100));
   w.window.commands.microphone();
   await until(() => w.app.shown().some((s) => /your microphone is on yours\. Write to your agent instead/.test(s)), 'no microphone');
-  assert.equal(await w.hubView().ask('remote.allowScreenshots', { on: true }), true, 'macOS is not asked');
+  const hub = w.hubView();
+  assert.deepEqual(await hub.ask('remote.read'), { screenshots: false, noScreenshots: true });
+  await assert.rejects(hub.ask('remote.allowScreenshots', { on: true }), /on another computer/);
+  fs.writeFileSync(path.join(w.project, 'a.html'), '<p>');
+  await assert.rejects(openInBrowser('a.html', w.project), /your browser can’t open it from there/);
+  await assert.rejects(clips(() => ({ voice: '', speechRate: 1, whisperModel: '', language: '' })).speak('Hi'), /work only if Antiphon runs on a Mac/);
 });
 
 test('over SSH: the keys work in every app, and the comments go to the window that was used last', async (t) => {
@@ -267,7 +348,7 @@ test('over SSH: the keys work in every app, and the comments go to the window th
   await until(() => commandsOf(helper).includes('shortcut'), 'the window has the keys');
   // And one that is connected to another computer.
   const at = { used: 5, comments: 0 };
-  const keys = new FarKeys({ app: 'VS Code', keys: () => 'ctrl+cmd+c', usedAt: () => at.used, comment: () => void at.comments++, problem: assert.fail, debug() {}, command: helper.command });
+  const keys = new FarKeys({ app: 'VS Code', keys: () => 'ctrl+cmd+c', usedAt: () => at.used, comment: async () => void at.comments++, problem: assert.fail, debug() {}, command: helper.command });
   t.after(() => keys.dispose());
   await new Promise((r) => setTimeout(r, 100));
   assert.equal(commandsOf(helper).filter((c) => c === 'shortcut').length, 1, 'only one has them');
@@ -287,7 +368,7 @@ test('over SSH: the far window can have the keys, and passes a press on', async 
   w.window.commands.newChat();
   const page = w.pages.at(-1)!.look();
   const at = { used: 5, comments: 0 };
-  const keys = new FarKeys({ app: 'VS Code', keys: () => 'ctrl+cmd+c', usedAt: () => at.used, comment: () => void at.comments++, problem: assert.fail, debug() {}, command: helper.command });
+  const keys = new FarKeys({ app: 'VS Code', keys: () => 'ctrl+cmd+c', usedAt: () => at.used, comment: async () => void at.comments++, problem: assert.fail, debug() {}, command: helper.command });
   t.after(() => keys.dispose());
   await until(() => commandsOf(helper).includes('shortcut'), 'it has them');
   helper.say({ event: 'shortcut' });
@@ -298,6 +379,11 @@ test('over SSH: the far window can have the keys, and passes a press on', async 
   helper.say({ event: 'shortcut' });
   await until(() => page.of('user').length === 1, 'those of the near window');
   assert.equal(at.comments, 1);
+  // A far window whose Antiphon is gone lets the one before it have the press.
+  const broken = new FarKeys({ app: 'VS Code', keys: () => '', usedAt: () => 99, comment: () => Promise.reject(new Error('it is gone')), problem: assert.fail, debug() {} });
+  t.after(() => broken.dispose());
+  helper.say({ event: 'shortcut' });
+  await until(() => page.of('user').length === 2, 'the near window again');
   // The others don't take it for a window with chats.
   const live = path.join(process.env.HOME!, '.antiphon/live');
   assert.equal(fs.readdirSync(live).filter((f) => f.endsWith('.json')).length, 1);

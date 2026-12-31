@@ -85,7 +85,7 @@ jobs:
         with:
           name: package
           path: package
-      # Those that are published already are left out, so that this can be run again.
-      - run: npx vsce publish --oidc --skip-duplicate --packagePath package/antiphon-darwin-*.vsix package/antiphon-linux-*.vsix
-      # An extension of its own, which shows the Mac's screen to Antiphon on another computer. Last, so that a problem with it keeps nothing else back.
+      # Those that are published already are left out, so that this can be run again. Antiphon Screen comes first: Antiphon offers it, and
+      # alone it does no harm. If the Marketplace refuses it, as when the policy there doesn't know it, nothing is published.
       - run: npx vsce publish --oidc --skip-duplicate --packagePath package/antiphon-screen-*.vsix
+      - run: npx vsce publish --oidc --skip-duplicate --packagePath package/antiphon-darwin-*.vsix package/antiphon-linux-*.vsix

@@ -33,7 +33,7 @@ VS Code runs an extension on one side of a connection only. So when it is connec
 
 **Try it before a release:** open a window that is connected to a VM, and choose **Extensions → … → Install from VSIX** there twice, once for the package of the VM's Linux and once for Antiphon Screen. VS Code puts each on its side. `uname -m` on the VM says which Linux it is: `x86_64` is x64, and `aarch64` is arm64. `npm run test:ssh` does the same on your Mac alone, with a connection from the Mac to itself.
 
-**Publishing:** the workflow **Publish** publishes all four, with the version of `apps/vscode/package.json`. On the Marketplace, Antiphon Screen is an extension of its own, with the same publisher. If your trusted publishing policy there names only `antiphon`, add `antiphon-screen` before its first release.
+**Publishing:** the workflow **Publish** publishes all four, with the version of `apps/vscode/package.json`. On the Marketplace, Antiphon Screen is an extension of its own, with the same publisher. Before its first release, look whether your trusted publishing policy there covers it. A new extension may have to be uploaded by hand once. It is published first, so if the Marketplace refuses it, Antiphon isn't published either, and you can run the workflow again.
 
 ## The desktop app
 

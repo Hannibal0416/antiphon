@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { LiveRegistry } from '../../live/registry';
 import { sharedDir } from '../../live/files';
+import { errMessage } from '../../util';
 import { Door } from '../../together/door';
 import { CommentShortcut } from '../commentShortcut';
 import { commentInLast, farWindow, nearWindows } from '../lastWindow';
@@ -11,8 +12,8 @@ export interface FarKeysOptions {
   keys(): string;
   /** When the user was in this window last. */
   usedAt(): number;
-  /** Freezes the screen, for the chat that the user used last in this window. */
-  comment(): void;
+  /** Freezes the screen, for the chat that the user used last in this window. Fails if Antiphon doesn't answer. */
+  comment(): Promise<void>;
   /** For the user, who chose these keys. */
   problem(text: string): void;
   debug(text: string): void;
@@ -34,7 +35,7 @@ export class FarKeys {
       letIn: () => ({ why: 'its chats are on another computer' }),
       wish: async (wish) => {
         if (wish.do !== 'comment') throw new Error('its project is on another computer');
-        o.comment();
+        await o.comment();
         return '';
       },
       problem: o.debug,
@@ -46,7 +47,10 @@ export class FarKeys {
       keys: o.keys,
       pressed: () => {
         this.used();
-        void commentInLast({ me: this.id, windows: [...nearWindows(this.id), ...this.window.list()], mine: o.comment, debug: o.debug });
+        void commentInLast({ me: this.id, windows: [...nearWindows(this.id), ...this.window.list()], mine: o.comment, debug: o.debug }).then(
+          (could) => !could && o.problem('Antiphon does not answer on the other computer, so you can’t comment on your screen now.'),
+          (err: unknown) => o.debug(errMessage(err)),
+        );
       },
       problem: o.problem,
       debug: o.debug,

@@ -20,17 +20,24 @@ export const farWindows = (id: string): LiveWindow[] => new LiveRegistry(farWind
 /** Reads the windows of this Mac, for one that isn't among them. */
 export const nearWindows = (id: string): LiveWindow[] => new LiveRegistry(sharedDir('live'), { id, app: '' }, () => NOTHING).others();
 
-/** The shortcut was pressed, in whatever app. The comments are for the window that the user was in last: another one is asked for them, and this one does it with `mine`. */
-export async function commentInLast(o: { me: string; windows: LiveWindow[]; mine(): void; debug(text: string): void }): Promise<void> {
+/**
+ * The shortcut was pressed, in whatever app. The comments are for the window that the user was in last: another one is asked
+ * for them, and this one does it with `mine`. If one can't, the one before it is asked. False if none could.
+ */
+export async function commentInLast(o: { me: string; windows: LiveWindow[]; mine(): void | Promise<void>; debug(text: string): void }): Promise<boolean> {
   const windows = o.windows.filter((w) => w.door).sort((a, b) => (b.used ?? 0) - (a.used ?? 0));
   for (const w of windows) {
-    if (w.id === o.me) break;
     try {
-      return void (await wishAt(w.door!, { do: 'comment' }));
+      if (w.id === o.me) await o.mine();
+      else await wishAt(w.door!, { do: 'comment' });
+      return true;
     } catch (err) {
       // It is just closing, or from before an update. The next one was used before it.
       o.debug(`Comments on the screen: the window of ${w.project || 'no folder'} was used last, but ${errMessage(err)}`);
     }
   }
-  o.mine();
+  // It isn't among them, as when it could not write its file.
+  if (windows.some((w) => w.id === o.me)) return false;
+  await o.mine();
+  return true;
 }

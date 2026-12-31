@@ -33,6 +33,12 @@ async function use(check: Check): Promise<void> {
   check(vscode.env.remoteName === 'ssh-remote', 'this is the other computer', vscode.env.remoteName);
   const antiphon = vscode.extensions.all.find((e) => e.id.endsWith('.antiphon'));
   check(antiphon, 'Antiphon is there');
+  // Only by these words does Antiphon know that Antiphon Screen isn't installed.
+  const none = await vscode.commands.executeCommand('antiphon-none.ask', {}).then(
+    () => 'it is there',
+    (err: Error) => err.message,
+  );
+  check(none.includes("'antiphon-none.ask' not found"), 'VS Code says it when a command is missing', none);
   const { chats } = (await antiphon!.activate()) as { chats: Chats };
   check(!vscode.extensions.all.some((e) => e.id.endsWith('.antiphon-screen')), 'Antiphon Screen is not');
   await vscode.commands.executeCommand('antiphon.showPanel');
@@ -60,6 +66,8 @@ async function use(check: Check): Promise<void> {
   const picture = Buffer.from(look?.picture?.data ?? '', 'base64');
   check(look?.type === 'picture' && picture.length > 5000 && picture.readUInt16BE(0) === 0xffd8, 'a picture of it comes over', `${look?.type} ${look?.error ?? ''} ${picture.length} bytes, ${said()}`);
   chat.opened!.stopSharing();
+  const again = (await vscode.commands.executeCommand('antiphon-screen.ask', { version: 1, run: 'x', what: 'start', with: { share: 1, target: { kind: 'window', id: 1 } } })) as { no?: string };
+  check(again.no === 'failed', 'nothing is shared that was not chosen', JSON.stringify(again));
 
   got.length = 0;
   await vscode.commands.executeCommand('antiphon.screenshot');

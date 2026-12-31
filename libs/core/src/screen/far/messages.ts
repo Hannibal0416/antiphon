@@ -43,7 +43,8 @@ export interface FarCalls {
   stop(o: { share: number }): void;
   /** The window that the user is in, as a PNG. */
   picture(o: object): { data: string } | 'denied';
-  comments(o: { chat: string; texts: Partial<OverlayTexts> }): { comments?: ScreenComments; problem?: FarProblem };
+  /** Ends when the overlay is gone. What the user has written comes before that, as `commented`. `ask` is a number too. */
+  comments(o: { ask: number; chat: string; texts: Partial<OverlayTexts> }): { problem?: FarProblem };
   live(o: { live: number; target: Pick<ShareTarget, 'kind' | 'id'>; chat: string; texts: Partial<OverlayTexts> }): void;
   name(o: { live: number; chat: string }): void;
   end(o: { live: number; now: boolean }): void;
@@ -64,4 +65,5 @@ export type FarEvent =
   /** Antiphon Screen has just started, and Antiphon should say hello. */
   | { event: 'here' }
   /** For the start of Antiphon that began it. `TELL` answers false if that is over. */
+  | { event: 'commented'; run: string | undefined; ask: number; comments: ScreenComments }
   | ({ run: string | undefined; live: number } & ({ event: 'ready' } | { event: 'said'; comments: ScreenComments } | { event: 'failed'; problem: FarProblem }));

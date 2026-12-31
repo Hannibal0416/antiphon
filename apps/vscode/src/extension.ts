@@ -1,3 +1,4 @@
+import * as os from 'node:os';
 import * as vscode from 'vscode';
 import { setHost } from '@antiphon/core/host';
 import type { HubPage } from '@antiphon/core/hub/hubPage';
@@ -22,7 +23,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   // Such as "ssh-remote". The project is on another computer then, and Antiphon runs there with it.
   const isFar = !!vscode.env.remoteName;
   const far = isFar ? screenOverThere(context, (text) => output.appendLine(text)) : undefined;
-  setHost(vscodeHost(context.secrets, () => review, { isAtThisMac: !isFar && process.platform === 'darwin', farScreen: far }));
+  /** VS Code keeps these on the user's own computer, for all computers together. But each has its own accounts, and must not get the keys of another. */
+  const its = (key: string) => (isFar ? `${key}@${os.hostname()}` : key);
+  const { secrets } = context;
+  const kept = { get: (key: string) => secrets.get(its(key)), store: (key: string, value: string) => secrets.store(its(key), value), delete: (key: string) => secrets.delete(its(key)) };
+  setHost(vscodeHost(kept, () => review, { isAtThisMac: !isFar && process.platform === 'darwin', farScreen: far }));
   await takeOver(context, (text) => output.appendLine(text));
   const { extensionUri } = context;
 
@@ -50,7 +55,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   };
   status.sharing.bar.backgroundColor = new vscode.ThemeColor('statusBarItem.errorBackground');
 
-  const memory = (kept: vscode.Memento): Memory => ({ recall: (key) => kept.get(key), remember: (key, value) => void kept.update(key, value) });
+  const memory = (kept: vscode.Memento): Memory => ({ recall: (key) => kept.get(its(key)), remember: (key, value) => void kept.update(its(key), value) });
   const everywhere = memory(context.globalState);
   const review = new DiffReview();
   const hubTab = new HubTab(extensionUri, () => menuIsFolded(everywhere));

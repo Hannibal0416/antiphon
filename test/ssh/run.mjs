@@ -112,10 +112,13 @@ export async function overSsh(code) {
       'extensions.autoUpdate': false,
       'antiphon.commentShortcut': '',
       'antiphon.agent': 'copilot',
-      'antiphon.copilotPath': agent,
       'antiphon.replyMode': 'text',
     };
     fs.writeFileSync(at('data/User/settings.json'), JSON.stringify(settings));
+    // The path of a program belongs to the computer where it is, so VS Code takes it only from there.
+    const machine = at('far/.vscode-server/data/Machine');
+    fs.mkdirSync(machine, { recursive: true });
+    fs.writeFileSync(path.join(machine, 'settings.json'), JSON.stringify({ 'antiphon.copilotPath': agent }));
     const env = { ...process.env };
     for (const name of Object.keys(env)) if (name === 'ELECTRON_RUN_AS_NODE' || name.startsWith('VSCODE_')) delete env[name];
     const window = spawn(

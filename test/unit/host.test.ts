@@ -221,13 +221,11 @@ test('in VS Code, questions, lists and files are what VS Code has for them', asy
 test('in VS Code over SSH, nothing is offered that is only on the user’s Mac', async (t) => {
   const code = vscode as any;
   const { fs: files } = code.workspace;
-  const { showWarningMessage } = code.window;
   const { executeCommand } = code.commands;
   const { file } = code.Uri;
   t.after(() => {
     delete code.env.remoteName;
     code.workspace.fs = files;
-    code.window.showWarningMessage = showWarningMessage;
     code.commands.executeCommand = executeCommand;
     code.Uri.file = file;
   });
@@ -240,34 +238,21 @@ test('in VS Code over SSH, nothing is offered that is only on the user’s Mac',
   assert.deepEqual(has({ isAtThisMac: false, farScreen: nearScreen }), [false, true, true]);
   assert.deepEqual(has({ isAtThisMac: false }), [false, false, false]);
 
-  // VS Code has no Trash over there, and says so only when it is asked for one.
+  // VS Code has no Trash over there.
   const calls: unknown[][] = [];
-  let answer: string | undefined;
-  let error = new Error("Unable to delete file '/p/a' via trash because provider does not support it.");
   code.Uri.file = (fsPath: string) => ({ fsPath });
   code.commands.executeCommand = async (...args: unknown[]) => void calls.push(args);
-  code.window.showWarningMessage = async (...args: unknown[]) => (calls.push(args), answer);
-  code.workspace.fs = {
-    delete: async (uri: { fsPath: string }, options: { useTrash?: boolean }) => {
-      calls.push(['delete', uri.fsPath, options]);
-      if (options.useTrash) throw error;
-    },
-  };
-  const h = vscodeHost(secrets, undefined, { isAtThisMac: false });
-  const trash = async () => h.trash('/p/a');
-  await assert.rejects(trash, /via trash/, 'on the Mac itself, that is an error');
+  code.workspace.fs = { delete: async (uri: { fsPath: string }, options: object) => void calls.push([uri.fsPath, options]) };
+  const near = vscodeHost(secrets);
+  await near.trash('/p/a');
   code.env.remoteName = 'ssh-remote';
-  calls.length = 0;
-  await assert.rejects(trash, /it was not deleted/);
-  assert.equal(calls.length, 2, 'the user was asked, and nothing was deleted');
-  assert.match(JSON.stringify(calls[1]), /Delete a\?.*has no Trash/);
-  answer = 'Delete for Good';
-  await trash();
-  assert.deepEqual(calls.at(-1), ['delete', '/p/a', { recursive: true }]);
-  error = new Error('no permission');
-  calls.length = 0;
-  await assert.rejects(trash, /no permission/);
-  assert.equal(calls.length, 1);
+  const h = vscodeHost(secrets, undefined, { isAtThisMac: false });
+  await h.trash('/p/a');
+  assert.deepEqual([near.app.has.trash, h.app.has.trash], [true, false]);
+  assert.deepEqual(calls.splice(0), [
+    ['/p/a', { recursive: true, useTrash: true }],
+    ['/p/a', { recursive: true, useTrash: false }],
+  ]);
   await h.showInFinder('/p/a');
   assert.equal(calls.at(-1)![0], 'revealInExplorer');
 });

@@ -4,7 +4,7 @@ import { button, make } from '../elements';
 import { SOURCES, type Source } from './agents/editor';
 import { field, select } from './agents/form';
 import { chatBox } from './chatBox';
-import { askDelete } from './otherAgents';
+import { askDelete, toTrash } from './otherAgents';
 import { attempt, showProblem, type Page } from './page';
 import { call } from './rpc';
 import { settingsBox } from './settingsBox';
@@ -210,7 +210,7 @@ function edit(c: CommandInfo | undefined): HTMLElement {
 
 async function remove(c: CommandInfo): Promise<void> {
   await attempt("Couldn't delete the command", async () => {
-    const sure = await askDelete(`Delete the command ${refOf(c)}?`, 'Its file goes to the Trash.', c.file);
+    const sure = await askDelete(`Delete the command ${refOf(c)}?`, `${toTrash('Its file')}.`, c.file);
     if (!sure) return;
     await call('commands.delete', sure);
     forms.delete(c.file);

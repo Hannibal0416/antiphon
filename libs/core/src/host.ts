@@ -193,7 +193,7 @@ export interface Host {
   /** In the list of files, or the Finder. */
   showFolder(folder: string): PromiseLike<void>;
   showInFinder(file: string): PromiseLike<void>;
-  /** Moves a file or a folder to the Trash. */
+  /** Moves a file or a folder to the Trash, or deletes it for good where there is none (`has.trash`), which the user has to know before. */
   trash(file: string): PromiseLike<void>;
   /** Calls `changed` when a file in the folder that fits the pattern is made, changed or deleted. */
   watch(folder: string, pattern: string, changed: () => void): Watch;

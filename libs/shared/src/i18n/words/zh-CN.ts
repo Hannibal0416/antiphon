@@ -302,5 +302,8 @@ export default {
   'Antiphon runs on the computer that this window is connected to, and your screen is on your Mac. To show it to your agent, Antiphon needs a small extension there: Antiphon Screen. It needs a Mac with Apple silicon.':
     'Antiphon 运行在此窗口所连接的电脑上，而你的屏幕在你的 Mac 上。要把屏幕给代理看，Antiphon 需要在 Mac 上安装一个小扩展：Antiphon Screen。它需要搭载 Apple 芯片的 Mac。',
   'Antiphon Screen is not running on your Mac yet. Reload the window, and try again.': 'Antiphon Screen 还没有在你的 Mac 上运行。请重新加载窗口，然后再试一次。',
-  'Antiphon is no longer there, so your comments were not sent.': 'Antiphon 已经不在了，所以你的评论没有发送。',
+  'Antiphon on the other computer did not answer, so your comments may not have arrived.': '另一台电脑上的 Antiphon 没有响应，所以你的评论可能没有送达。',
+  'The other computer sees your screen': '另一台电脑能看到你的屏幕',
+  'It sees: {0}. Click to stop.': '它能看到：{0}。点击即可停止。',
+  'The other computer got a picture of this window': '另一台电脑收到了此窗口的图片',
 } satisfies Words;

@@ -446,13 +446,15 @@ function yourChat(): HTMLElement[] {
     ...(missing ? [make('p', 'note error', `${name} is not connected, so nothing is read there. Connect it with New connector.`)] : []),
     make('p', '', `${WRITE} With several chats open, it asks which one you mean.`),
     make('p', '', `${slash}status sends a picture of what your workflows do, and ${slash}help lists the rest.`),
-    toggle(
-      'chat.screenshots',
-      'Allow screenshots',
-      `${slash}screenshot then sends a picture of the ${appName} window. Everything visible in it, such as code, terminals and passwords, is sent to ${name} and kept there. Everybody in the chat sees it, so a private chat is the better place.`,
-      remote.screenshots,
-      (on) => void allowScreenshots(on),
-    ),
+    remote.noScreenshots
+      ? make('p', 'hint', `This ${appName} window is connected to another computer, so there is no ${slash}screenshot from it.`)
+      : toggle(
+          'chat.screenshots',
+          'Allow screenshots',
+          `${slash}screenshot then sends a picture of the ${appName} window. Everything visible in it, such as code, terminals and passwords, is sent to ${name} and kept there. Everybody in the chat sees it, so a private chat is the better place.`,
+          remote.screenshots,
+          (on) => void allowScreenshots(on),
+        ),
     ...(askedMac
       ? [make('p', 'note', `macOS has to allow it too: switch ${appName} on in System Settings, under Privacy & Security, Screen & System Audio Recording. Then quit ${appName} and open it again.`)]
       : []),

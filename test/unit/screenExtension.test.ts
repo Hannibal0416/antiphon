@@ -40,6 +40,8 @@ function bothSides(t: TestContext, o: { remoteName?: string; uiKind?: number } =
   const manifest = manifestOf(BUILT);
   const none = Object.fromEntries(['claude', 'copilot', 'codex', 'antigravity', 'grok'].map((id) => [`antiphon.${id}Path`, `/none/${id}`]));
   const all: ReturnType<typeof standInVSCode>[] = [];
+  /** The secrets that were asked for. */
+  const asked: string[] = [];
   /** As VS Code does it: whoever has the command gets it, on whichever computer, with a copy of what was given. */
   const executeCommand = async (name: string, ...args: unknown[]) => {
     if (/^(?:setContext|workbench\.|vscode\.|antiphon\.view\.)/.test(name)) return undefined;
@@ -66,7 +68,7 @@ function bothSides(t: TestContext, o: { remoteName?: string; uiKind?: number } =
       subscriptions: [] as { dispose(): void }[],
       globalState: memory(),
       workspaceState: memory(),
-      secrets: { get: async () => undefined, store: async () => {}, delete: async () => {} },
+      secrets: { get: async (key: string) => void asked.push(key), store: async () => {}, delete: async () => {} },
       extension: { id: 'x.antiphon', packageJSON: manifest },
       extensionUri: side.file(folder),
       globalStorageUri: side.file(path.join(dir, 'storage')),
@@ -75,7 +77,7 @@ function bothSides(t: TestContext, o: { remoteName?: string; uiKind?: number } =
     running.unshift({ extension, subscriptions: context.subscriptions });
     return { ...side, gives };
   };
-  return { start, commands: () => all.flatMap((s) => [...s.commands.keys()]) };
+  return { start, asked, commands: () => all.flatMap((s) => [...s.commands.keys()]) };
 }
 
 /** Antiphon Screen as it is built, but with a stand-in for its program, or it would freeze the screen of this Mac. */
@@ -87,14 +89,16 @@ function screenWithStandIn(t: TestContext) {
 
 for (const first of ['Antiphon', 'Antiphon Screen'])
   test(`both built extensions find each other over SSH, with ${first} as the first one`, async (t) => {
-    const { start, commands } = bothSides(t);
+    const { start, commands, asked } = bothSides(t);
     const helper = screenWithStandIn(t);
     if (first !== 'Antiphon') await start(helper.root);
     const { chats } = (await start(BUILT)).gives;
     if (first === 'Antiphon') await start(helper.root);
     // The keys of the Mac, once Antiphon has said that it is there.
     await until(() => helper.heard().some((h) => h !== 'end' && h.cmd === 'shortcut'), 'the keys');
-    assert.deepEqual(commands().filter((c) => /screen/i.test(c)).sort(), ['antiphon-screen.ask', 'antiphon.commentOnScreen', 'antiphon.fromScreen', 'antiphon.screenshot', 'antiphon.shareScreen'].sort()); // prettier-ignore
+    assert.deepEqual(commands().filter((c) => /screen/i.test(c)).sort(), ['antiphon-screen.ask', 'antiphon-screen.stop', 'antiphon.commentOnScreen', 'antiphon.fromScreen', 'antiphon.screenshot', 'antiphon.shareScreen'].sort()); // prettier-ignore
+    // VS Code keeps them for all computers together, but those of the Mac are not for this one.
+    assert.ok(asked.length && asked.every((key) => key.endsWith(`@${os.hostname()}`)), asked.join());
     const got: PanelEvent[] = [];
     chats.current.page.opened({ post: (e: PanelEvent) => got.push(e) })({ type: 'ready' });
     helper.say({ event: 'shortcut' });

@@ -35,5 +35,7 @@ export async function openInBrowser(target: string, cwd: string): Promise<void> 
   if (inside.startsWith('..') || path.isAbsolute(inside) || !/\.html?$/i.test(real) || !fs.statSync(real).isFile()) {
     throw new Error('only web pages in the open folder can be shown in the browser');
   }
+  // The browser is on the user's own computer, where this file isn't.
+  if (host().farScreen) throw new Error('it is on the computer that this window is connected to, and your browser can’t open it from there');
   await host().openOutside(pathToFileURL(real).href);
 }
