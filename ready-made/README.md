@@ -10,6 +10,7 @@ A team of agents that does work in steps, and waits for your yes where it matter
 |---|---|
 | [suggest-features](workflows/suggest-features/workflow.yml) | Finds ideas for new features, checks them against the code, and writes up the one you choose. Changes no code |
 | [spec-driven](workflows/spec-driven/workflow.yml) | Builds a feature from a spec that you approve, with several developers at the same time |
+| [ship-feature](workflows/ship-feature/workflow.yml) | Takes a small feature from a one-page spec to a pull request, and merges it after your yes |
 | [fix-bug](workflows/fix-bug/workflow.yml) | Finds the cause of a bug first, then fixes it with a test |
 | [review-change](workflows/review-change/workflow.yml) | Three reviewers look at a change, and their findings are checked. Changes nothing |
 | [refactor-safely](workflows/refactor-safely/workflow.yml) | Changes the structure of code without changing what it does |

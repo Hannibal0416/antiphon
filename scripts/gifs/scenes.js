@@ -318,6 +318,11 @@ const scenes = {
           steps: ['Review', 'Check the findings'],
         },
         {
+          id: 'ship-feature',
+          description: 'Takes a small feature from a one-page spec that you approve to a merged pull request',
+          steps: ['Write a short spec', 'You approve the spec', 'Build', 'Review', 'Test', 'Pull request and merge'],
+        },
+        {
           id: 'spec-driven',
           description: 'Builds a feature from a written spec that you approve first, with small tasks, code review and tests',
           steps: ['Write the spec', 'Review the spec', 'You approve the spec', 'Plan the tasks', 'Build', 'Review the code', 'Test', 'Fix what was found'],
