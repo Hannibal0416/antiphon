@@ -186,7 +186,7 @@ test('several work at once, the others wait in line, and each ends by itself', a
   const { dir, b, sessions, states, news, get } = start(t);
   // Without a repository there is no copy, which the run says.
   b.start('look', 'broken', 'copy');
-  await tick(80);
+  for (let i = 0; i < 60 && !get('broken').problem; i++) await tick(50); // git can be slow while all tests run
   assert.match(get('broken').problem!, /^This project has no git repository with a commit/);
   assert.throws(() => b.start('other', 'x', 'project'), /no workflow/);
   fs.mkdirSync(path.join(dir, '.claude/agents'), { recursive: true });

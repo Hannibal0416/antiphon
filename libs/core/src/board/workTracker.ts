@@ -156,6 +156,11 @@ export class WorkTracker implements BoardTools {
     return this.request?.team.name;
   }
 
+  /** The user called it with its command, or agreed to it for one request. Otherwise it is the team of the whole chat. */
+  get isForOneRequest(): boolean {
+    return !!this.request?.command;
+  }
+
   // ---- what happens in the conversation
 
   /** The user sent a message. No team: a regular chat, or a workflow that isn't tracked. */

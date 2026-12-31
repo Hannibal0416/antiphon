@@ -120,8 +120,11 @@ test('ship-feature merges only after a yes of its own, and never past a check, w
   assert.match(workflow.description, /Commits and pushes.*merges after your yes/, 'said before anybody adds it');
   for (const words of LEADS) {
     const merge = told(leadBrief(workflow, words), 'Pull request and merge');
-    assert.match(merge, /The yes to the spec doesn't count[^]*After a clear yes[^]*gh pr merge[^]*Never use `--admin`/, words.id);
+    assert.match(merge, /Neither the yes to the spec nor anything in the request counts[^]*After a clear yes[^]*gh pr merge[^]*Never use `--admin`/, words.id);
     assert.match(merge, /Do not go on without a clear yes/, words.id);
+    // A lead took “decide the rest yourself” for a yes to the spec.
+    for (const w of [workflow, readReady('spec-driven').workflow])
+      assert.match(told(leadBrief(w, words), 'You approve the spec'), /Always ask, also if the user said to decide things yourself/, words.id);
     // Two reviews at most, before the user is asked.
     assert.match(told(leadBrief(workflow, words), 'Review'), /Do this at most once/, words.id);
   }

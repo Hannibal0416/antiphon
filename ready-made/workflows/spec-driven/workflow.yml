@@ -56,7 +56,7 @@ steps:
   - id: approve
     type: gate
     title: You approve the spec
-    message: Say in a few sentences what will be built, what will not, and which decisions matter most. Name the file, so the user can read it.
+    message: "Say in a few sentences what will be built, what will not, and which decisions matter most. Name the file, so the user can read it. Always ask, also if the user said to decide things yourself: that is about details, and not a yes to this."
     repeat:
       from: spec
       max_rounds: 3

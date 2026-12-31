@@ -17,7 +17,7 @@ const SETUP = [
 /** Whether work in the background may get a worktree. If not, it works in the project folder, one at a time. */
 export const usesWorktrees = (): boolean => host().settings('antiphon').get('worktrees', true);
 
-const NO_GIT = 'This project has no git repository with a commit, so it can’t get a copy to work in. Make a first commit, or turn off “Use git worktrees” under Preferences';
+export const NO_GIT = 'This project has no git repository with a commit, so it can’t get a copy to work in. Make a first commit, or turn off “Use git worktrees” under Preferences';
 
 /** Remembered for a project once its user was told. */
 export const TOLD_NO_GIT = 'worktrees.toldNoGit';

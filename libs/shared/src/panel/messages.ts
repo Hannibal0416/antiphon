@@ -60,7 +60,8 @@ export type PanelEvent =
   /** Only on a phone: whether it may allow commands, and what the edit would do that is asked about. */
   | { type: 'onPhone'; mayAllow: boolean }
   | ({ type: 'proposal' } & PhoneEdit)
-  | { type: 'info'; text: string }
+  /** `runs`: it is about one in the background, so it leads to them. */
+  | { type: 'info'; text: string; runs?: true }
   | { type: 'error'; text: string };
 
 /** From the page to the extension. */

@@ -43,7 +43,7 @@ steps:
   - id: approve
     type: gate
     title: You approve the spec
-    message: Say in a few sentences what will be built and what will not, name the file, and ask the open questions with it. Have the answers put into the spec before you go on.
+    message: "Say in a few sentences what will be built and what will not, name the file, and ask the open questions with it. Have the answers put into the spec before you go on. Always ask, also if the user said to decide things yourself: that is about details, and not a yes to this."
     repeat:
       from: spec
       max_rounds: 3
@@ -81,7 +81,7 @@ steps:
       3. Push the branch, never with force, and open a pull request against the main branch with `gh pr create`: what it does, how it was checked, and what is open.
       4. Wait for the checks with `gh pr checks`. If one fails because of this change, that is a finding for the developer. If it fails for another reason, or takes longer than 15 minutes, tell the user with your question. A project without checks has none to wait for; say so.
 
-      Show the link, the state of the checks and what is still open, and ask whether to merge. The yes to the spec doesn't count for this.
+      Show the link, the state of the checks and what is still open, and ask whether to merge. Neither the yes to the spec nor anything in the request counts for this.
 
       After a clear yes, look at the pull request once more. If it can't be merged, or a check or a needed review is missing, say so and leave it open. Otherwise merge it with `gh pr merge`, in the way the project usually does it. Never use `--admin`, never turn off a check or a rule, and never push to the main branch. Then look whether it is really merged, and leave the branch and the user's folder as they are.
 

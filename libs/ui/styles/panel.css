@@ -109,6 +109,8 @@ main {
   word-break: break-all;
 }
 .note.error { color: var(--vscode-errorForeground); font-family: inherit; }
+.note .link { padding: 0; border: 0; color: var(--vscode-textLink-foreground); background: none; font: inherit; cursor: pointer; }
+.note .link:hover { text-decoration: underline; }
 
 form {
   position: relative;
