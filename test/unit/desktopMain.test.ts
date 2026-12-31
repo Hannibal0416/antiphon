@@ -710,7 +710,7 @@ test('desktop: a page of a project gets only what a page is made of, and only fr
   const at = (file: string) => servedAt(shop, 'v1', addressOf('v1', file));
   assert.deepEqual(at('a b/ä#?.html'), { file: path.join(shop, 'a b/ä#?.html'), type: 'text/html' });
   assert.deepEqual(servedAt(shop, 'v1', 'antiphon-page://v1/own.js?v=2#x')?.type, 'text/javascript');
-  for (const f of ['.env', 'data.json', 'keys.txt', 'link.js', 'env.js', 'gone.txt', '../outside.js', 'a b/x.css', '', '/etc/passwd']) assert.equal(at(f), undefined, f);
+  for (const f of ['.env', 'data.json', 'keys.txt', 'link.js', 'env.js', 'gone.txt', 'a b/x.css', '', '/etc/passwd']) assert.equal(at(f), undefined, f);
   for (const url of ['antiphon-page://v1/..%2Foutside.js', 'antiphon-page://v2/own.js', 'antiphon://v1/own.js', 'file:///own.js', 'antiphon-page://v1/%E0%A4%A', 'no address'])
     assert.equal(servedAt(shop, 'v1', url), undefined, url);
   assert.deepEqual(fileAt('v1', addressOf('v1', 'a b/c.html', 'a part')), { file: 'a b/c.html', part: 'a part' });

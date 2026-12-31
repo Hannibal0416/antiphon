@@ -69,6 +69,8 @@ export const rulesFor = (host: string): Record<string, string> => {
       `font-src ${own} data: blob:`,
       `media-src ${own} data: blob:`,
       'worker-src blob:',
+      // See sealedPreload.ts.
+      "require-trusted-types-for 'script'",
       "form-action 'none'",
       "base-uri 'none'",
       "frame-ancestors 'none'",

@@ -127,7 +127,7 @@ export interface BarHost {
   browseFile(): void;
 }
 
-/** A page can bring a question about when it likes, also right under a click. */
+/** A page can change what stands here when it likes, also right under a click. */
 const WAITS_MS = 800;
 
 /**
@@ -165,16 +165,14 @@ export class ViewBar {
         this.leave();
         this.host.browse(leads);
       });
-      open.disabled = true;
-      setTimeout(() => (open.disabled = false), WAITS_MS);
       return this.say(
-        `Leads to ${whereTo(leads)}: ${leads}`,
+        `Leads to “${whereTo(leads)}”: ${leads}`,
         open,
         iconButton('close', 'Stay here', () => this.leave()),
       );
     }
     if (this.fails !== undefined) return this.say(`This page could not be shown: ${this.fails}`, own);
-    if (this.misses.length) return this.say(`Not loaded from the web: ${this.misses.join(', ')}`, own);
+    if (this.misses.length) return this.say(`Not loaded from the web: ${this.misses.map((host) => `“${host}”`).join(', ')}`, own);
     this.say('This page is locked in, and reaches nothing on the web.', own);
   }
 
@@ -183,7 +181,12 @@ export class ViewBar {
     this.draw();
   }
 
-  private say(text: string, ...buttons: HTMLElement[]): void {
+  private say(text: string, ...buttons: HTMLButtonElement[]): void {
+    // The first time, nobody can be about to click here.
+    if (this.element.childElementCount) {
+      for (const b of buttons) b.disabled = true;
+      setTimeout(() => buttons.forEach((b) => (b.disabled = false)), WAITS_MS);
+    }
     const said = make('span', '', text);
     said.title = text;
     this.element.replaceChildren(said, ...buttons);

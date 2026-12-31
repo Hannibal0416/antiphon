@@ -14,6 +14,7 @@ const USERS_MS = 1000;
 /** A page can ask for its files without an end, and all of the app would wait for that. */
 const MOST_AT_ONCE = 8;
 const MOST_ASKED = 5000;
+const ASKED_MS = 60_000;
 
 /** What the window hears besides the name of the view. */
 type Says = ViewEvent extends infer E ? (E extends ViewEvent ? Omit<E, 'type' | 'view'> : never) : never;
@@ -33,7 +34,9 @@ interface View {
   zoom: number;
   /** Its files that are read now, and those that wait for that. */
   reads: number;
-  asked: number;
+  /** How often since when. */
+  asked: { times: number; since: number };
+  readonly streams: Set<fs.ReadStream>;
   readonly waiting: (() => void)[];
   watch: Watch;
   timer?: NodeJS.Timeout;
@@ -80,7 +83,21 @@ export class Views {
         additionalArguments: ['--blink-settings=dnsPrefetchingEnabled=false'],
       },
     });
-    const it: View = { name, folder, view, page: view.webContents, parts: new Map(), used: 0, at, zoom: 1, reads: 0, asked: 0, waiting: [], watch: { dispose() {} } };
+    const it: View = {
+      name,
+      folder,
+      view,
+      page: view.webContents,
+      parts: new Map(),
+      used: 0,
+      at,
+      zoom: 1,
+      reads: 0,
+      asked: { times: 0, since: 0 },
+      streams: new Set(),
+      waiting: [],
+      watch: { dispose() {} },
+    };
     it.watch = watchFolder(folder, '**/*', () => {
       it.timer ??= setTimeout(() => {
         it.timer = undefined;
@@ -117,6 +134,7 @@ export class Views {
     clearTimeout(it.timer);
     it.watch.dispose();
     for (const go of it.waiting.splice(0)) go();
+    for (const stream of it.streams) stream.destroy();
     this.leave(it);
     this.window()?.contentView.removeChildView(it.view);
     if (!it.page.isDestroyed()) it.page.close();
@@ -174,7 +192,8 @@ export class Views {
     const nothing = () => new Response('There is nothing here', { status: 404 });
     const it = this.all.get(new URL(url).hostname);
     if (!it) return nothing();
-    if (++it.asked > MOST_ASKED) {
+    if (Date.now() - it.asked.since > ASKED_MS) it.asked = { times: 0, since: Date.now() };
+    if (++it.asked.times > MOST_ASKED) {
       this.tell(it, { says: 'fails', why: 'it asks for its files without an end.' });
       this.close(it.name);
       return nothing();
@@ -182,33 +201,40 @@ export class Views {
     if (it.reads >= MOST_AT_ONCE) await new Promise<void>((go) => it.waiting.push(go));
     if (this.all.get(it.name) !== it) return nothing();
     it.reads++;
-    const done = () => {
-      it.reads--;
-      it.waiting.shift()?.();
-    };
     try {
       const served = servedAt(it.folder, it.name, url);
       if (served) it.parts.set(served.file, stateOf(served.file));
-      if (!served || served.isMissing) {
-        done();
-        return nothing();
-      }
+      if (!served || served.isMissing) return nothing();
       // Not over a link that took its place since it was looked at.
       const file = await fs.promises.open(served.file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
       const body = file.createReadStream();
-      body.on('close', done);
+      // A long film stays open for as long as it plays, so it must not keep the others waiting.
+      it.streams.add(body);
+      body.on('close', () => it.streams.delete(body));
       return new Response(Readable.toWeb(body) as ReadableStream, { headers: { ...rulesFor(it.name), 'content-type': served.type } });
     } catch {
-      done();
       return nothing();
+    } finally {
+      it.reads--;
+      it.waiting.shift()?.();
     }
   }
 
   private guard(it: View): void {
     const { page } = it;
+    const left = () => {
+      this.window()?.webContents.focus();
+      this.tell(it, { says: 'left' });
+    };
     page.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
     page.on('input-event', (_, { type }) => {
       if (type === 'mouseDown' || type === 'mouseUp' || type === 'rawKeyDown' || type === 'keyDown') it.used = Date.now();
+    });
+    // The Tab key goes round in the page, so there has to be a way out, also of one that is busy for ever.
+    page.on('before-input-event', (e, { type, key, shift }) => {
+      if (type !== 'keyDown' || !leadsOut(key, shift)) return;
+      e.preventDefault();
+      left();
     });
     page.setWindowOpenHandler(({ url }) => {
       this.goes(it, url);
@@ -225,7 +251,6 @@ export class Views {
       const { file } = fileAt(it.name, page.getURL()) ?? {};
       const own = file && pathInProject(it.folder, file);
       for (const part of it.parts.keys()) if (!own || !part.endsWith(own)) it.parts.delete(part);
-      it.asked = 0;
       page.setZoomFactor(it.zoom);
       this.tell(it, { says: 'loads' });
     });
@@ -243,10 +268,7 @@ export class Views {
     });
     // All from sealedPreload.ts, which the page can't reach.
     page.ipc.on('misses', (_, hosts: string[]) => this.tell(it, { says: 'misses', hosts }));
-    page.ipc.on('left', () => {
-      this.window()?.webContents.focus();
-      this.tell(it, { says: 'left' });
-    });
+    page.ipc.on('left', left);
     page.ipc.on('at', (_, at: [number, number]) => {
       it.at = at;
       this.tell(it, { says: 'at', at });
@@ -263,6 +285,8 @@ export class Views {
     else if (/^(?:https?|mailto):/i.test(url)) this.tell(it, { says: 'leads', url: url.slice(0, 2000) });
   }
 }
+
+const leadsOut = (key: string, shift: boolean) => key === 'F6' || (key === 'Escape' && shift);
 
 function stateOf(file: string): string {
   const stat = fs.statSync(file, { throwIfNoEntry: false });

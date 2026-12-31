@@ -804,8 +804,11 @@ test('desk: a web page is a view in its place, and only the user leads out of it
   // What it says is text, whatever it is.
   assert.match(d.text('.viewBar'), /locked in/);
   d.hear({ type: 'view', view, says: 'misses', hosts: ['<img src=x>.com'] });
-  assert.match(d.text('.viewBar'), /Not loaded from the web: <img src=x>\.com/);
+  assert.match(d.text('.viewBar'), /Not loaded from the web: “<img src=x>\.com/);
   d.said();
+  d.$('.viewBar button').click();
+  assert.deepEqual(d.said(), [], 'the page chose when this comes, and the click can have been meant for something else');
+  await new Promise((r) => setTimeout(r, 850));
   d.$('.viewBar button').click();
   assert.deepEqual(d.said(), [{ type: 'browseFile', project: 'shop', file: 'docs/a.html' }]);
   // Mended.
@@ -815,7 +818,7 @@ test('desk: a web page is a view in its place, and only the user leads out of it
   assert.match(d.text('.viewBar'), /locked in/);
   const url = 'https://github.com@evil.example/?a';
   d.hear({ type: 'view', view, says: 'leads', url });
-  assert.match(d.text('.viewBar'), /Leads to evil\.example: https/);
+  assert.match(d.text('.viewBar'), /Leads to “evil\.example”: https/);
   // The page chose when this comes, so a click that was meant for something else does nothing.
   d.$('.viewBar button').click();
   assert.deepEqual(d.said(), []);

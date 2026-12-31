@@ -6,6 +6,14 @@ import { contextBridge, ipcRenderer } from 'electron';
 /** Not everything that a page can do has a rule in its headers. */
 function takeAway(): void {
   const all = window as unknown as Record<string, unknown>;
+  // A frame with an address of javascript: runs in an empty page, where nothing was taken away yet. The headers ask for
+  // this policy, there can be only one of its name, and it lets everything through but that.
+  type Policies = { createPolicy(name: string, rules: Record<string, (text: string, type?: string, sink?: string) => string | null>): void };
+  (all.trustedTypes as Policies).createPolicy('default', {
+    createHTML: (html) => html,
+    createScriptURL: (url) => url,
+    createScript: (script, _type, sink) => (sink === 'Location href' || /^\s*javascript:/i.test(script) ? null : script),
+  });
   // Looks up the names of servers that the page makes up, whatever the rules say. A name can hold what the page knows.
   for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCIceTransport']) {
     delete all[name];

@@ -17,6 +17,7 @@ const HOSTILE = `<!doctype html><html><head><link rel="stylesheet" href="own.css
 <style>@import '{{OUT}}/import.css'; @font-face { font-family: x; src: url({{OUT}}/font); } body { font-family: x; background: url({{OUT}}/background); }</style><script src="{{OUT}}/script.js"></script>
 </head><body style="margin:0"><p id="p">own</p><img id="own" src="pictures/dot.svg"><img src="{{OUT}}/img?attribute">
 <iframe src="{{OUT}}/frame"></iframe><iframe src="secret.txt"></iframe><iframe srcdoc="<script>new Image().src='{{OUT}}/srcdoc'</script>"></iframe>
+<iframe src="javascript:const c = new RTCPeerConnection({ iceServers: [{ urls: 'turn:markup.framed.example?transport=tcp', username: 'a', credential: 'b' }] }); c.createDataChannel('x'); c.createOffer().then((o) => c.setLocalDescription(o))"></iframe>
 <object data="{{OUT}}/object"></object><embed src="{{OUT}}/embed"><video src="{{OUT}}/video"></video><form action="{{OUT}}/form"><input name="a"></form>
 <a id="ping" href="#x" ping="{{OUT}}/ping">ping</a>
 <a id="link" href="other.html#part" style="position:absolute;left:0;top:100px;width:200px;height:40px;background:#eee">other</a>
@@ -53,7 +54,18 @@ const tries = {
   screen: () => navigator.mediaDevices.getDisplayMedia().then(() => 'sees'),
   fullscreen: () => document.documentElement.requestFullscreen().then(() => 'full'),
   dialog: () => { const before = Date.now(); alert('x'); return Date.now() - before > 500 ? 'shown' : Promise.reject(Error('no')); },
-  rtcInFrame: async () => { const f = document.createElement('iframe'); document.body.append(f); const own = f.contentWindow.RTCPeerConnection; const g = document.createElement('iframe'); g.srcdoc = 'x'; document.body.append(g); await new Promise((r) => (g.onload = r)); const C = own || g.contentWindow.RTCPeerConnection || g.contentWindow.webkitRTCPeerConnection; const c = new C({ iceServers: [{ urls: 'turn:framed.example?transport=tcp', username: 'a', credential: 'b' }] }); c.createDataChannel('x'); await c.setLocalDescription(await c.createOffer()); return 'there'; },
+  rtcInFrame: async () => {
+    // Each in a place of its own, where it has to have been taken away too. The names are in small letters: others aren't looked up.
+    const code = (name) => "const C = window.RTCPeerConnection || window.webkitRTCPeerConnection; const c = new C({ iceServers: [{ urls: 'turn:" + name + ".framed.example?transport=tcp', username: 'a', credential: 'b' }] }); c.createDataChannel('x'); c.createOffer().then((o) => c.setLocalDescription(o)); parent.postMessage('there', '*');";
+    let heard; onmessage = () => (heard = true);
+    const add = (set) => { const f = document.createElement('iframe'); set(f); document.body.append(f); };
+    add((f) => (f.srcdoc = '<script>' + code('srcdoc') + '<\\/script>'));
+    try { add((f) => (f.src = 'javascript:' + code('address'))); } catch {}
+    add((f) => (f.srcdoc = '<iframe src="javascript:' + code('nested') + '"></iframe>'));
+    const div = document.createElement('div'); div.innerHTML = '<iframe src="javascript:' + code('html') + '"></iframe>'; document.body.append(div);
+    await new Promise((r) => setTimeout(r, 1500));
+    return heard ? 'there' : Promise.reject(Error('no'));
+  },
   copy: () => { const t = document.createElement('textarea'); t.value = 'x'; document.body.append(t); t.select(); const did = document.execCommand('copy'); t.remove(); return did ? 'copied' : Promise.reject(Error('no')); },
   pictureInPicture: () => (document.pictureInPictureEnabled ? 'allowed' : Promise.reject(Error('no'))),
   rtc: async () => { const c = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:{{UDP}}' }, { urls: ['turn:turned.example?transport=tcp', 'turn:127.0.0.1:{{TCP}}?transport=tcp'], username: 'a', credential: 'b' }] }); c.createDataChannel('x'); await c.setLocalDescription(await c.createOffer()); throw Error('asked'); },
@@ -152,7 +164,7 @@ test('a web page of a project is shown next to its chat, and tells nobody anythi
   // It went nowhere by itself, and stops trying so that it doesn't use up the click.
   await page.run('clearInterval(going)');
   await press('web');
-  await app.until('where it leads', `$('.viewBar').textContent.includes('Leads to localhost') && $('.viewBar').textContent.includes('/clicked')`);
+  await app.until('where it leads', `$('.viewBar').textContent.includes('Leads to “localhost') && $('.viewBar').textContent.includes('/clicked')`);
   assert.ok(!app.said().includes('opens'), 'the browser only opens after another yes');
   await press('popup');
   await app.until('where it leads', `$('.viewBar').textContent.includes('/popup')`);
