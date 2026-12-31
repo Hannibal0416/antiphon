@@ -113,7 +113,8 @@ test('worktrees: while they are off, work that would get a copy is done in the p
 
 for (const worktrees of [true, false])
   test(`worktrees: a run that starts by itself ${worktrees ? 'may edit its copy' : 'asks before it edits the project'}`, async (t) => {
-    const { hubView, project } = startWindow(t, { settings: { worktrees, schedules: true, permissionMode: 'auto' } });
+    // The user's own mode is the other one each time, and must not count for it.
+    const { hubView, project, app } = startWindow(t, { settings: { worktrees, schedules: true, permissionMode: worktrees ? 'ask' : 'acceptEdits' } });
     const hub = hubView();
     await hub.ask('workflows.save', { source: 'project', workflow: { ...structuredClone(TEMPLATES.find((x) => x.title === 'Build and review')!.workflow), name: 'look' } });
     git(project, 'init', '-q', '-b', 'main');
@@ -125,7 +126,8 @@ for (const worktrees of [true, false])
       modes.push(mode);
       return real.call(this, mode);
     });
-    const what = { kind: 'workflow', workflow: 'look', request: steps({ say: 'Hi' }) };
+    const tool = { toolCallId: 't1', title: 'Edit a.txt', kind: 'edit', rawInput: { path: 'a.txt' }, locations: [{ path: 'a.txt' }], write: ['a.txt', 'made'] };
+    const what = { kind: 'workflow', workflow: 'look', request: steps({ tool }) };
     const id = await hub.ask('schedules.save', { settings: { name: 'x', what, when: { kind: 'hours', every: 6 }, toRemote: false, cap: 5, on: true } });
     await hub.ask('schedules.runNow', { id });
     await until(() => modes.length, 'the run');
@@ -134,6 +136,11 @@ for (const worktrees of [true, false])
     let now = await run();
     for (const end = Date.now() + 8000; !now.from && Date.now() < end; now = await run()) await new Promise((r) => setTimeout(r, 20));
     assert.deepEqual([now.from, !!now.copy], [{ branch: 'main' }, worktrees]);
+    // What it really does, as the mode could also come too late.
+    const made = () => fs.existsSync(path.join(now.cwd ?? project, 'a.txt'));
+    const asked = () => app.shown().some((x) => /wants to edit a\.txt/.test(x));
+    await until(() => made() || asked(), 'the edit, or the question about it');
+    assert.deepEqual([made(), asked()], [worktrees, !worktrees]);
   });
 
 test('branch: a subagent of Claude with a worktree of its own says so while it works, and others say nothing', async (t) => {
