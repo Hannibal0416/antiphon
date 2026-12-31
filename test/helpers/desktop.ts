@@ -163,7 +163,8 @@ async function soon<T>(look: () => Promise<T | undefined | false>, what: string,
   let last: unknown;
   for (const end = Date.now() + MAX_MS; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) {
     try {
-      const found = await look();
+      // A page that is busy for ever doesn't answer.
+      const found = await Promise.race([look(), new Promise<never>((_, reject) => setTimeout(reject, 5000, new Error('no answer')).unref())]);
       if (found) return found;
     } catch (err) {
       last = err;

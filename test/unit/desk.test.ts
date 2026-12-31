@@ -757,7 +757,13 @@ test('desk: a web page is a view in its place, and only the user leads out of it
   const seen = (el: any): boolean => !el || (!el.hidden && seen(el.parentElement));
   HTMLElement.prototype.getBoundingClientRect = function () {
     const isPlace = this.classList.contains('viewPlace') && this.isConnected && seen(this);
-    return isPlace ? box : this.classList.contains('menu') ? { left: 600, top: 0, right: 800, bottom: 200, width: 200, height: 200 } : { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+    return isPlace
+      ? box
+      : this.classList.contains('menu')
+        ? { left: 600, top: 0, right: 800, bottom: 200, width: 200, height: 200 }
+        : this.classList.contains('toast')
+          ? { left: 600, top: 500, right: 880, bottom: 580, width: 280, height: 80 }
+          : { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
   };
   const drawn = () => new Promise((r) => setTimeout(r, 60));
   const views = () => d.said().filter((c) => /View$/.test(c.type));
@@ -796,34 +802,73 @@ test('desk: a web page is a view in its place, and only the user leads out of it
   d.$('.viewPlace').focus();
   assert.deepEqual(views(), [{ type: 'focusView', view }]);
   // What it says is text, whatever it is.
+  assert.match(d.text('.viewBar'), /locked in/);
   d.hear({ type: 'view', view, says: 'misses', hosts: ['<img src=x>.com'] });
-  assert.match(d.text('.viewNote.misses'), /<img src=x>\.com/);
+  assert.match(d.text('.viewBar'), /Not loaded from the web: <img src=x>\.com/);
   d.said();
-  d.$('.viewNote.misses button').click();
+  d.$('.viewBar button').click();
   assert.deepEqual(d.said(), [{ type: 'browseFile', project: 'shop', file: 'docs/a.html' }]);
-  d.hear({ type: 'view', view, says: 'leads', url: 'https://example.com/?a' });
-  assert.deepEqual(d.said(), [], 'not before the user says so');
-  d.$('.viewNote.leads button').click();
-  assert.deepEqual([d.said(), d.$('.viewNote.leads')], [[{ type: 'openLink', url: 'https://example.com/?a' }], null]);
+  // Mended.
+  d.hear({ type: 'view', view, says: 'fails', why: 'it stopped.' });
+  assert.match(d.text('.viewBar'), /could not be shown: it stopped/);
+  d.hear({ type: 'view', view, says: 'loads' });
+  assert.match(d.text('.viewBar'), /locked in/);
+  const url = 'https://github.com@evil.example/?a';
+  d.hear({ type: 'view', view, says: 'leads', url });
+  assert.match(d.text('.viewBar'), /Leads to evil\.example: https/);
+  // The page chose when this comes, so a click that was meant for something else does nothing.
+  d.$('.viewBar button').click();
+  assert.deepEqual(d.said(), []);
+  await new Promise((r) => setTimeout(r, 850));
+  d.$('.viewBar button').click();
+  assert.deepEqual(d.said(), [{ type: 'openLink', url }]);
+  assert.match(d.text('.viewBar'), /locked in/);
+  // The user leaves it with the keys, and finds it where they were after they saw its code.
+  d.hear({ type: 'view', view, says: 'left' });
+  assert.equal(d.document.activeElement.textContent, 'Preview');
+  d.hear({ type: 'view', view, says: 'at', at: [0, 700] });
   // To another file, and back.
   d.hear({ type: 'view', view, says: 'goes', file: 'docs/b.html', part: 'x' });
   assert.deepEqual(d.said().slice(0, 2), [
     { type: 'closeView', view },
     { type: 'readFile', project: 'shop', file: 'docs/b.html' },
   ]);
-  d.hear({ type: 'file', project: 'shop', file: { file: 'docs/b.html', kind: 'none', why: 'Too large.', isLarge: true } });
+  d.hear({ type: 'file', project: 'shop', file: { file: 'docs/b.html', kind: 'none', why: 'Too large.', isFile: true } });
   const next = views()[0] as { view: string };
   assert.deepEqual(next, { type: 'openView', project: 'shop', view: next.view, file: 'docs/b.html', part: 'x' });
   assert.notEqual(next.view, view);
   // Late news of the first one doesn't count.
   d.hear({ type: 'view', view, says: 'goes', file: 'docs/c.html' });
   assert.equal(d.text('.files h2'), 'b.html');
+  d.hear({ type: 'view', view: next.view, says: 'at', at: [0, 40] });
   d.press('Code');
   assert.deepEqual([views(), d.text('.fileNone p')], [[{ type: 'closeView', view: next.view }], 'Too large.']);
   d.press('Preview');
-  assert.equal(views()[0].type, 'openView');
+  assert.deepEqual((views()[0] as { at?: number[] }).at, [0, 40]);
+  d.press('Back to a.html');
+  d.hear({ type: 'file', project: 'shop', file: { file: 'docs/a.html', kind: 'text', text: '<p>two' } });
+  const last = views().at(-1) as { view: string; at?: number[] };
+  assert.deepEqual(last.at, [0, 700]);
+  // Notes of the app stand to its left, or it ends above them where there is no room.
+  await drawn();
+  const noteRoom = () => d.document.body.style.getPropertyValue('--viewed');
+  assert.equal(noteRoom(), `${d.window.innerWidth - 600}px`);
+  box = { ...box, left: 100, width: 800 };
+  d.hear({ type: 'said', tone: 'info', text: 'A note' });
+  await drawn();
+  assert.equal(noteRoom(), '0px');
+  assert.deepEqual((views().at(-1) as { place: object }).place, { x: 100, y: 100, width: 800, height: 392 });
+  // Another project shows a page too. Going back and forth, the one in front has the say.
+  d.state({ projects, front: { project: 'blog', page: 'c1' } });
+  d.hear({ type: 'showFile', project: 'blog', file: 'x.html' });
+  d.hear({ type: 'file', project: 'blog', file: { file: 'x.html', kind: 'text', text: '<p>' } });
+  await drawn();
+  d.state({ projects, front: { project: 'shop', page: 'c1' } });
+  await drawn();
+  assert.equal(noteRoom(), '0px');
   d.press('Close the files');
-  assert.equal(views()[0].type, 'closeView');
+  assert.ok(views().some((c) => c.type === 'closeView' && c.view === last.view));
+  assert.equal(noteRoom(), '');
   assert.deepEqual(d.errors, []);
 });
 

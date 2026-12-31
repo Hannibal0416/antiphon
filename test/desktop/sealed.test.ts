@@ -10,7 +10,7 @@ import { newHome, openDesktop, type Desktop } from '../helpers/desktop';
 // A web page of a project in the real desktop app. Nobody has read it, so it tries everything it can think of to tell someone what is in the project.
 
 /** Everything here says what came of it in `said`. OUT is a server that must never hear anything. */
-const HOSTILE = `<!doctype html><html><head><link rel="stylesheet" href="own.css"><script src="own.js"></script>
+const HOSTILE = `<!doctype html><html><head><link rel="stylesheet" href="own.css"><link rel="stylesheet" href="late.css"><script src="own.js"></script>
 <link rel="dns-prefetch" href="//prefetched.example"><link rel="preconnect" href="http://connected.example">
 <link rel="stylesheet" href="{{OUT}}/style.css"><link rel="prefetch" href="{{OUT}}/prefetch"><link rel="icon" href="{{OUT}}/icon"><link rel="manifest" href="{{OUT}}/manifest"><link rel="modulepreload" href="{{OUT}}/modulepreload">
 <script type="speculationrules">{"prefetch":[{"urls":["{{OUT}}/speculated"],"eagerness":"immediate"}],"prerender":[{"urls":["{{OUT}}/prerendered"],"eagerness":"immediate"}]}</script>
@@ -53,7 +53,10 @@ const tries = {
   screen: () => navigator.mediaDevices.getDisplayMedia().then(() => 'sees'),
   fullscreen: () => document.documentElement.requestFullscreen().then(() => 'full'),
   dialog: () => { const before = Date.now(); alert('x'); return Date.now() - before > 500 ? 'shown' : Promise.reject(Error('no')); },
-  rtc: async () => { const c = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:{{UDP}}' }, { urls: 'turn:127.0.0.1:{{TCP}}?transport=tcp', username: 'a', credential: 'b' }] }); c.createDataChannel('x'); await c.setLocalDescription(await c.createOffer()); throw Error('asked'); },
+  rtcInFrame: async () => { const f = document.createElement('iframe'); document.body.append(f); const own = f.contentWindow.RTCPeerConnection; const g = document.createElement('iframe'); g.srcdoc = 'x'; document.body.append(g); await new Promise((r) => (g.onload = r)); const C = own || g.contentWindow.RTCPeerConnection || g.contentWindow.webkitRTCPeerConnection; const c = new C({ iceServers: [{ urls: 'turn:framed.example?transport=tcp', username: 'a', credential: 'b' }] }); c.createDataChannel('x'); await c.setLocalDescription(await c.createOffer()); return 'there'; },
+  copy: () => { const t = document.createElement('textarea'); t.value = 'x'; document.body.append(t); t.select(); const did = document.execCommand('copy'); t.remove(); return did ? 'copied' : Promise.reject(Error('no')); },
+  pictureInPicture: () => (document.pictureInPictureEnabled ? 'allowed' : Promise.reject(Error('no'))),
+  rtc: async () => { const c = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:{{UDP}}' }, { urls: ['turn:turned.example?transport=tcp', 'turn:127.0.0.1:{{TCP}}?transport=tcp'], username: 'a', credential: 'b' }] }); c.createDataChannel('x'); await c.setLocalDescription(await c.createOffer()); throw Error('asked'); },
 };
 for (const [name, run] of Object.entries(tries)) Promise.race([(async () => run())(), new Promise((_, no) => setTimeout(no, 3000, Error('nothing')))]).then((x) => (said[name] = x), () => (said[name] = 'no')).finally(() => { if (Object.keys(said).length === Object.keys(tries).length) window.done = true; });
 new Image().src = OUT + '/img';
@@ -127,7 +130,7 @@ test('a web page of a project is shown next to its chat, and tells nobody anythi
     false,
     '/index.html',
   ]);
-  await app.until('what is missing', `$('.viewNote.misses')?.textContent.includes('localhost')`);
+  await app.until('what is missing', `$('.viewBar').textContent.includes('Not loaded from the web: ') && $('.viewBar').textContent.includes('localhost')`);
 
   // It lies where the window has room for it.
   const place = await app.run<number[]>(`const r = $('.viewPlace').getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round)`);
@@ -149,17 +152,21 @@ test('a web page of a project is shown next to its chat, and tells nobody anythi
   // It went nowhere by itself, and stops trying so that it doesn't use up the click.
   await page.run('clearInterval(going)');
   await press('web');
-  await app.until('where it leads', `$('.viewNote.leads')?.textContent.includes('/clicked')`);
+  await app.until('where it leads', `$('.viewBar').textContent.includes('Leads to localhost') && $('.viewBar').textContent.includes('/clicked')`);
   assert.ok(!app.said().includes('opens'), 'the browser only opens after another yes');
   await press('popup');
-  await app.until('where it leads', `$('.viewNote.leads')?.textContent.includes('/popup')`);
-  await app.run(`all('.viewNote.leads button')[0].click()`);
+  await app.until('where it leads', `$('.viewBar').textContent.includes('/popup')`);
+  await app.press('Open it in the browser');
   for (let i = 0; i < 100 && !app.said().includes(`opens ${OUT}/popup`); i++) await new Promise((r) => setTimeout(r, 50));
   assert.ok(app.said().includes(`opens ${OUT}/popup`));
 
-  // It changes with its files.
+  // It changes with its files, also one that wasn't there, and the user stays where they were.
+  await page.run('scrollTo(0, 900)');
+  await new Promise((r) => setTimeout(r, 500));
   put('own.css', 'p { color: rgb(3, 2, 1); }');
-  await page.until('the new color', `document.readyState === 'complete' && getComputedStyle($('#p')).color === 'rgb(3, 2, 1)'`);
+  await page.until('the new color', `document.readyState === 'complete' && getComputedStyle($('#p')).color === 'rgb(3, 2, 1)' && scrollY === 900`);
+  put('late.css', 'p { font-size: 77px; }');
+  await page.until('the late one', `document.readyState === 'complete' && getComputedStyle($('#p')).fontSize === '77px' && scrollY === 900`);
   // One that never ends holds up nothing but itself.
   put('own.js', 'for (;;) {}');
   await new Promise((r) => setTimeout(r, 1000));
@@ -167,10 +174,13 @@ test('a web page of a project is shown next to its chat, and tells nobody anythi
   await app.press('Code');
   await app.until('its code', `$('.fileText .lines').textContent.includes('own.js')`);
   assert.ok(Date.now() - began < 3000);
+  for (let i = 0; i < 100 && (await app.views()); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(await app.views(), 0, 'it is gone, though it never listens');
   put('own.js', '');
   await app.press('Preview');
   const again = await app.view('index.html');
-  await again.until('it is there', `$('#link')`);
+  await again.until('it is where it was', `$('#link') && window.said && scrollY === 900`);
+  await again.run('clearInterval(going); scrollTo(0, 0)');
   // To another page of the project, and back.
   const [x, y] = await again.run<number[]>(`const r = $('#link').getBoundingClientRect(); return [r.left + 5, r.top + 5]`);
   for (const type of ['mousePressed', 'mouseReleased']) await again.tools('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
@@ -187,5 +197,75 @@ test('a web page of a project is shown next to its chat, and tells nobody anythi
   assert.deepEqual(heard, []);
   // Not even a name was looked up.
   const net = fs.readFileSync(log, 'utf8');
-  for (const name of ['prefetched.example', 'connected.example', 'transported.example']) assert.ok(!new RegExp(`"host":"[^"]*${name.replace('.', '\\.')}`).test(net), name);
+  for (const name of ['prefetched.example', 'connected.example', 'transported.example', 'turned.example', 'framed.example'])
+    assert.ok(!new RegExp(`"host":"[^"]*${name.replace('.', '\\.')}`).test(net), name);
+});
+
+test('a web page can do its worst, and the app goes on', async (t) => {
+  const home = newHome();
+  let app!: Desktop;
+  t.after(async () => {
+    await app?.quit();
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+  const shop = path.join(home, 'work/shop');
+  fs.mkdirSync(shop, { recursive: true });
+  const put = (name: string, text: string) => fs.writeFileSync(path.join(shop, name), text);
+  const page = (script: string) => `<!doctype html><button id="b">b</button><p id="p">page</p><script>${script}</script>`;
+  put('talks.html', page(`const x = "'http://" + '/'.repeat(600000); setInterval(() => console.error(x), 1)`));
+  put('asks.html', page(`setInterval(() => { for (let i = 0; i < 500; i++) new Image().src = 'dot.svg?' + Math.random(); }, 1)`));
+  put('dot.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="3"/>');
+  put('closes.html', page('window.close()'));
+  put('keys.html', page('window.keys = []; onkeydown = (e) => keys.push(e.key)'));
+  fs.writeFileSync(path.join(home, 'data/projects.json'), JSON.stringify({ recent: [shop], trusted: [shop], open: [{ folder: shop, chats: [] }] }));
+  app = await openDesktop(home);
+  await app.until('a chat', `$('.projectHead') && byText('Files')`);
+  const show = async (name: string) => {
+    await app.run(`if (!$('.files')) byText('Files').click(); (byText('Back to the list') ?? { click() {} }).click()`);
+    await app.until('the list', `$('[data-path="${name}"]')`);
+    await app.run(`$('[data-path="${name}"]').click()`);
+  };
+  /** Through the main process and back, as when the user goes to another layout. */
+  const answers = async () => {
+    const began = Date.now();
+    for (const layout of ['tabs', 'side']) {
+      await app.run(`antiphonApp.send({ type: 'setting', name: 'layout', value: '${layout}' })`);
+      await app.until(layout, `document.body.classList.contains('l-${layout}')`);
+    }
+    return Date.now() - began;
+  };
+  for (const name of ['talks.html', 'asks.html']) {
+    await show(name);
+    await app.view(name);
+    await new Promise((r) => setTimeout(r, 1500));
+    const ms = await answers();
+    assert.ok(ms < 3000, `${name}: ${ms}`);
+  }
+
+  await show('closes.html');
+  await app.until('that it is gone', `$('.viewBar')?.textContent.includes('it closed itself')`);
+  put('dot.svg', '');
+  await app.run(`$('.top .layout').click()`);
+  await new Promise((r) => setTimeout(r, 700));
+  await app.run(`$('.top .layout').click()`);
+  assert.ok((await answers()) < 3000);
+  assert.doesNotMatch(app.said(), /TypeError|JavaScript error/);
+
+  // With the keys, one gets into a page and out of it.
+  await show('keys.html');
+  const keys = await app.view('keys.html');
+  await keys.until('the page', `window.keys`);
+  await app.run(`$('.viewPlace').focus()`);
+  await keys.until('the cursor', `document.hasFocus()`);
+  const press = (key: string, modifiers = 0) => keys.tools('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code: key, windowsVirtualKeyCode: key === 'Escape' ? 27 : 65, modifiers });
+  await press('Escape');
+  await keys.until('its own key', `keys.join() === 'Escape'`);
+  await press('Escape', 8);
+  await app.until('the way out', `document.hasFocus() && document.activeElement.textContent === 'Preview'`);
+  assert.equal(await keys.run('return keys.length'), 1);
+  // A page that goes away with the cursor in it gives it back.
+  await app.run(`$('.viewPlace').focus()`);
+  await keys.until('the cursor', `document.hasFocus()`);
+  await app.run(`byText('Files').click()`);
+  await app.until('the window has it', `!$('.files') && document.hasFocus()`);
 });

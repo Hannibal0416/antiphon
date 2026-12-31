@@ -22,6 +22,12 @@ export type ViewCommand =
 /** From such a page, for the window. */
 export type ViewEvent = { type: 'view'; view: string } & (
   | { says: 'still'; picture: string }
+  /** It begins, also again after a change of its files. What was said about it before doesn't count any more. */
+  | { says: 'loads' }
+  /** How far the user is in it. */
+  | { says: 'at'; at: [number, number] }
+  /** The user leaves it with the keys. */
+  | { says: 'left' }
   /** The user pressed a link to a file of the project. */
   | { says: 'goes'; file: string; part?: string }
   /** The user pressed a link to the web. */

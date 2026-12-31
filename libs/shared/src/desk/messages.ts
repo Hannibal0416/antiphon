@@ -289,7 +289,7 @@ export type DeskCommand =
   /** Without a value, the usual one counts again. */
   | { type: 'setting'; name: string; value?: unknown }
   /** Shows a web page of this project as a view. */
-  | { type: 'openView'; project: string; view: string; file: string; part?: string }
+  | { type: 'openView'; project: string; view: string; file: string; part?: string; at?: [number, number] }
   | ViewCommand;
 
 // --------------------------------------------------- an engine and the app

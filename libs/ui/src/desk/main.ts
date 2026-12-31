@@ -501,7 +501,7 @@ function openFiles(project: string): FilesPane {
     browse: (url) => app.send({ type: 'openLink', url }),
     picture: (file) => app.send({ type: 'readPicture', project, file }),
     browseFile: (file) => app.send({ type: 'browseFile', project, file }),
-    openView: (view, file, part) => app.send({ type: 'openView', project, view, file, ...(part && { part }) }),
+    openView: (view, file, { part, at }) => app.send({ type: 'openView', project, view, file, ...(part && { part }), ...(at && { at }) }),
     view: (command) => app.send(command),
     edit: (file, line) => app.send({ type: 'openFile', project, file, ...(line && { line }) }),
     close: () => {

@@ -38,6 +38,7 @@ export function openDesk(o: { width?: number; moves?: boolean } = {}) {
   window.matchMedia = (query: string) => ({ matches: !(o.moves && /reduced-motion/.test(query)), addEventListener() {} });
   window.HTMLElement.prototype.scrollIntoView = () => {};
   window.requestAnimationFrame = (draw: () => void) => window.setTimeout(draw, 5);
+  if (!window.crypto?.getRandomValues) Object.defineProperty(window, 'crypto', { value: globalThis.crypto });
   window.CSS = { escape: (s: string) => s.replace(/["\\]/g, '\\$&') };
   window.ResizeObserver = class {
     observe() {}

@@ -36,6 +36,8 @@ const TYPES: Record<string, string> = {
   webm: 'video/webm',
 };
 
+const typeOf = (file: string): string | undefined => TYPES[path.extname(file).slice(1).toLowerCase()];
+
 /** `host` = the name of the view. */
 export const addressOf = (host: string, file: string, part?: string): string => `${SEALED}://${host}/${file.split('/').map(encodeURIComponent).join('/')}${part ? `#${encodeURIComponent(part)}` : ''}`;
 
@@ -71,7 +73,8 @@ export const rulesFor = (host: string): Record<string, string> => {
       "base-uri 'none'",
       "frame-ancestors 'none'",
     ].join('; '),
-    // A name that is looked up tells its server something too.
+    // A window of its own could look like one of the app, and ask for a password.
+    'permissions-policy': ['picture-in-picture', 'fullscreen', 'clipboard-read', 'clipboard-write', 'camera', 'microphone', 'display-capture', 'geolocation'].map((what) => `${what}=()`).join(', '),
     'x-dns-prefetch-control': 'off',
     'referrer-policy': 'no-referrer',
     'x-content-type-options': 'nosniff',
@@ -85,20 +88,22 @@ export interface Served {
   /** The whole path. */
   file: string;
   type: string;
+  /** It isn't there, but could come. */
+  isMissing?: boolean;
 }
 
 /** What is at an address of a view, for a page of this project. */
 export function servedAt(folder: string, host: string, url: string): Served | undefined {
   const at = fileAt(host, url);
-  const name = at && pathInProject(folder, at.file);
-  const type = name && TYPES[path.extname(name).slice(1).toLowerCase()];
-  if (!type) return undefined;
-  const file = path.join(fs.realpathSync(folder), name);
-  return fs.statSync(file).isFile() ? { file, type } : undefined;
-}
-
-/** The server that a page wanted something from, as the browser says it in the console when it refuses that. */
-export function missedIn(message: string): string | undefined {
-  const [, host] = /'(?:https?|wss?):\/\/([\w.-]{1,100})[^']*'.*(?:Content Security Policy|violates)/s.exec(message) ?? [];
-  return host;
+  if (!at) return undefined;
+  const real = fs.realpathSync(folder);
+  const name = pathInProject(folder, at.file);
+  if (!name) {
+    const file = path.resolve(real, at.file);
+    const type = typeOf(file);
+    return type && file.startsWith(real + path.sep) && !fs.existsSync(file) ? { file, type, isMissing: true } : undefined;
+  }
+  const type = typeOf(name);
+  const file = path.join(real, name);
+  return type && fs.statSync(file).isFile() ? { file, type } : undefined;
 }

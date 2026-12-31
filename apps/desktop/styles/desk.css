@@ -221,10 +221,9 @@ body.empty .top { position: absolute; z-index: 1; width: 100%; border: 0; }
 .fileView { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .viewPlace { flex: 1; min-height: 0; background: #fff 0 0 / 100% 100% no-repeat; }
 .viewPlace:focus-visible { outline: none; }
-.viewNotes { flex: none; }
-.viewNote { display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 14px; border-top: 1px solid var(--line); font-size: 12px; }
-.viewNote > span { flex: 1; max-height: 6em; overflow: auto; overflow-wrap: anywhere; }
-.viewNote > button { flex: none; }
+.viewBar { display: flex; flex: none; align-items: center; gap: 10px; height: 34px; padding: 0 8px 0 14px; border-top: 1px solid var(--line); font-size: 12px; }
+.viewBar > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
+.viewBar > button { flex: none; }
 
 /* The colors of code, as in a chat (libs/ui/styles/panel.css) */
 .hljs-keyword, .hljs-literal, .hljs-built_in, .hljs-type, .hljs-selector-tag, .hljs-name { color: var(--vscode-symbolIcon-classForeground, #569cd6); }

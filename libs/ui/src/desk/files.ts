@@ -7,7 +7,7 @@ import { icon } from './icons';
 import { MOST_PREVIEW, preview } from './preview';
 import { iconButton, row } from './side';
 import { Tree, type Row } from './tree';
-import { ViewPlace } from './view';
+import { ViewBar, ViewPlace } from './view';
 
 export interface FilesHost {
   /** The whole path of the project's folder. */
@@ -21,7 +21,7 @@ export interface FilesHost {
   /** One of the project, in the browser. */
   browseFile(file: string): void;
   /** One of the project as a view, which nothing leads out of. */
-  openView(view: string, file: string, part?: string): void;
+  openView(view: string, file: string, to: { part?: string; at?: [number, number] }): void;
   view(command: ViewCommand): void;
   /** In the user's editor. */
   edit(file: string, line?: number): void;
@@ -68,7 +68,7 @@ export class FilesPane {
   /** Asked for since the file was opened. The engine tells by itself when one changes. */
   private readonly asked = new Set<string>();
   /** The web page that is shown, and what is said about it. */
-  private view: { place: ViewPlace; notes: HTMLElement } | undefined;
+  private view: { place: ViewPlace; bar: ViewBar } | undefined;
   /** What is in it is there, and the marked line was brought into sight. */
   private isShown = false;
   private isThere = false;
@@ -222,7 +222,7 @@ export class FilesPane {
   private aiming: AbortController | undefined;
 
   private get canPreview(): boolean {
-    if (this.last && isWebPage(this.last.file)) return this.last.kind === 'text' || (this.last.kind === 'none' && !!this.last.isLarge);
+    if (this.last && isWebPage(this.last.file)) return this.last.kind === 'text' || (this.last.kind === 'none' && !!this.last.isFile);
     return this.last?.kind === 'text' && isMarkdown(this.last.file) && this.last.text.length <= MOST_PREVIEW;
   }
 
@@ -239,36 +239,12 @@ export class FilesPane {
   /** Said by a view. False if it is that of another project. */
   hearView(event: ViewEvent): boolean {
     if (!this.view || event.view !== this.view.place.name) return false;
-    const { place, notes } = this.view;
-    const note = (what: string, text: string, ...buttons: HTMLElement[]) => {
-      const bar = make('div', `viewNote ${what}`);
-      bar.setAttribute('role', 'status');
-      bar.append(
-        make('span', '', text),
-        ...buttons,
-        iconButton('close', 'Close this note', () => bar.remove()),
-      );
-      notes.querySelector(`.${what}`)?.remove();
-      notes.append(bar);
-    };
+    const { place, bar } = this.view;
     if (event.says === 'still') place.hear(event);
     else if (event.says === 'goes') this.follow(event.file, event.part);
-    else if (event.says === 'fails') note('fails', `This page could not be shown: ${event.why}`);
-    else if (event.says === 'misses')
-      note(
-        'misses',
-        `Nothing is loaded from the web here, so parts can be missing: ${event.hosts.join(', ')}.`,
-        button('Open in the browser', 'link', () => this.host.browseFile(this.chosen!.file)),
-      );
-    else {
-      // The page made this address, and could have written into it what it knows of the project.
-      const { url } = event;
-      const open = button('Open in the browser', 'link', () => {
-        this.host.browse(url);
-        notes.querySelector('.leads')?.remove();
-      });
-      note('leads', `The link leads to ${url}`, open);
-    }
+    else if (event.says === 'at') this.chosen!.place = event.at;
+    else if (event.says === 'left') this.switch.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
+    else bar.hear(event);
     return true;
   }
 
@@ -472,11 +448,12 @@ export class FilesPane {
 
   private webPage(file: string): HTMLElement {
     const page = make('div', 'fileView');
-    const notes = make('div', 'viewNotes');
-    const place = new ViewPlace(`The page ${nameOf(file)}`, (command) => this.host.view(command));
-    this.view = { place, notes };
-    page.append(place.element, notes);
-    this.host.openView(place.name, file, this.chosen?.part);
+    const place = new ViewPlace(`The page ${nameOf(file)}. Shift and Escape lead out of it.`, (command) => this.host.view(command));
+    const bar = new ViewBar({ browse: (url) => this.host.browse(url), browseFile: () => this.host.browseFile(file) });
+    this.view = { place, bar };
+    page.append(place.element, bar.element);
+    const { part, place: at } = this.chosen!;
+    this.host.openView(place.name, file, { part, at });
     return page;
   }
 

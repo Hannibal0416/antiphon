@@ -53,7 +53,7 @@ export interface DeskHost {
   /** Opens an address of the web in the browser. */
   openLink(url: string): Promise<void>;
   /** Pages of their own over the window. */
-  views: { openFile(view: string, folder: string, file: string, part?: string): void; act(command: ViewCommand): void; closeAll(): void };
+  views: { openFile(view: string, folder: string, file: string, to: { part?: string; at?: [number, number] }): void; act(command: ViewCommand): void; closeAll(): void };
   /** For the page in the window. */
   send(event: DeskEvent): void;
   closeWindow(): void;
@@ -165,7 +165,7 @@ export class Desk {
       if (!project) return;
       if (command.type === 'closeProject') return this.close(project);
       if (command.type === 'front') return this.goTo(project, command.page);
-      if (command.type === 'openView') return this.host.views.openFile(command.view, project.folder, command.file, command.part);
+      if (command.type === 'openView') return this.host.views.openFile(command.view, project.folder, command.file, command);
       const { project: _, ...rest } = command;
       if (command.type === 'answer') project.asks.delete(`question ${command.id}`);
       if (SHOWS.has(command.type) && this.front?.project !== project.id) this.goTo(project);

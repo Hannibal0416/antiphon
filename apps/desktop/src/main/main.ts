@@ -306,7 +306,7 @@ function main(): void {
         mayListen: async () => process.platform !== 'darwin' || systemPreferences.askForMediaAccess('microphone'),
       },
       send,
-      views: new Views(() => window, send),
+      views: new Views(() => window, path.join(root, 'dist/sealedPreload.js'), send),
       closeWindow: () => window?.close(),
       restart: () => quit(true, true),
       chooseFolder: async () => (await choose({ title: 'Open project', buttonLabel: 'Open', properties: ['openDirectory', 'createDirectory'] }))?.[0],

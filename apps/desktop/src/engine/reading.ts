@@ -30,7 +30,7 @@ const PICTURES: Record<string, string> = {
 
 /** What is in a file of the project, to look at. */
 export function readShown(folder: string, file: string): FileShown {
-  const none = (why: string): FileShown & { kind: 'none' } => ({ file, kind: 'none', why });
+  const none = (why: string, isFile?: boolean): FileShown => ({ file, kind: 'none', why, ...(isFile && { isFile }) });
   if (!fs.existsSync(path.resolve(folder, file))) return none('This file isn’t there any more.');
   const name = pathInProject(folder, file);
   if (!name) return none('This file is not in the project, so it isn’t shown here.');
@@ -40,14 +40,14 @@ export function readShown(folder: string, file: string): FileShown {
     // Reading anything else, such as a pipe, could take forever.
     if (!stat.isFile()) return none('This is not a file that can be shown.');
     const type = PICTURES[path.extname(real).slice(1).toLowerCase()];
-    if (stat.size > (type ? MOST_PICTURE : MOST_TEXT)) return { ...none('This file is too large to show here.'), isLarge: true };
+    if (stat.size > (type ? MOST_PICTURE : MOST_TEXT)) return none('This file is too large to show here.', true);
     const data = fs.readFileSync(real);
     if (type) return { file, kind: 'picture', type, data: data.toString('base64') };
     const text = new TextDecoder('utf-8', { fatal: true }).decode(data).replace(/\r\n?/g, '\n');
-    if (text.includes('\0')) return none('This file is not text.');
-    return text.split('\n').length > MOST_LINES ? none('This file has too many lines to show here.') : { file, kind: 'text', text };
+    if (text.includes('\0')) return none('This file is not text.', true);
+    return text.split('\n').length > MOST_LINES ? none('This file has too many lines to show here.', true) : { file, kind: 'text', text };
   } catch (err) {
-    return none(err instanceof TypeError ? 'This file is not text.' : `This file could not be read: ${errMessage(err)}`);
+    return err instanceof TypeError ? none('This file is not text.', true) : none(`This file could not be read: ${errMessage(err)}`);
   }
 }
 
@@ -115,7 +115,7 @@ export class Reading {
   show(file: string, line?: number): boolean {
     const name = pathInProject(this.folder, file);
     const shown = name && readShown(this.folder, name);
-    if (!name || !shown || (shown.kind === 'none' && !(shown.isLarge && isWebPage(name)))) return false;
+    if (!name || !shown || (shown.kind === 'none' && !(shown.isFile && isWebPage(name)))) return false;
     this.send({ type: 'showFile', file: name, ...(line && { line }) });
     return true;
   }

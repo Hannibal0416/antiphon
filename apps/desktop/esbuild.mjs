@@ -43,7 +43,7 @@ await buildApp({
     // The Agent SDK is only loaded when Claude is used; see libs/core/src/agents/claude/sdk.ts.
     forNode({
       isPublic,
-      entryPoints: { main: `${APP}/src/main/main.ts`, engine: `${APP}/src/engine/main.ts`, preload: `${APP}/src/preload.ts` },
+      entryPoints: { main: `${APP}/src/main/main.ts`, engine: `${APP}/src/engine/main.ts`, preload: `${APP}/src/preload.ts`, sealedPreload: `${APP}/src/sealedPreload.ts` },
       outdir: `${OUT}/dist`,
       target: 'node24',
       external: ['electron'],
