@@ -2,6 +2,7 @@ import * as crypto from 'node:crypto';
 import * as vscode from 'vscode';
 import { pageHtml } from '@antiphon/core/panel/html';
 import { ChatPage, type PageEvents, type PageView } from '@antiphon/core/panel/page';
+import { tr } from '@antiphon/core/i18n';
 import type { PanelCommand } from '@antiphon/shared/panel/messages';
 import { CHAT_TAB } from '../editor/editorContext';
 
@@ -87,7 +88,7 @@ export class VoicePanel extends WebviewPage implements vscode.WebviewViewProvide
   }
 }
 
-const NEW_CHAT = 'New chat';
+const newChat = () => tr('New chat');
 
 /** A chat as a tab in the editor area. There can be any number of them. */
 export class ChatTab extends WebviewPage {
@@ -96,7 +97,7 @@ export class ChatTab extends WebviewPage {
   /** `kept`: one that VS Code opened again. */
   constructor(extensionUri: vscode.Uri, on: PageEvents, kept?: vscode.WebviewPanel) {
     super(extensionUri, on, true);
-    this.panel = kept ?? vscode.window.createWebviewPanel(CHAT_TAB, NEW_CHAT, vscode.ViewColumn.Active, { ...this.options, retainContextWhenHidden: true });
+    this.panel = kept ?? vscode.window.createWebviewPanel(CHAT_TAB, newChat(), vscode.ViewColumn.Active, { ...this.options, retainContextWhenHidden: true });
     if (kept) kept.webview.options = this.options;
     this.panel.iconPath = vscode.Uri.joinPath(extensionUri, 'media', 'logo.png');
     const { webview } = this.panel; // can't be read any more once it is closed
@@ -118,7 +119,7 @@ export class ChatTab extends WebviewPage {
 
   override setTitle(title: string): void {
     const text = title.replace(/\s+/g, ' ').trim();
-    this.panel.title = text.length > 32 ? `${text.slice(0, 31).trimEnd()}…` : text || NEW_CHAT;
+    this.panel.title = text.length > 32 ? `${text.slice(0, 31).trimEnd()}…` : text || newChat();
   }
 
   show(): void {

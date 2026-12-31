@@ -2,14 +2,15 @@ import { placeText } from '@antiphon/shared/git';
 import type { BackgroundRun, TaskInfo, TaskNote } from '@antiphon/shared/types';
 import { has } from './app';
 import { $, button, input, make, post } from './dom';
-import { ui } from './state';
+import { modelName, ui } from './state';
 import { hasTool, showTool } from './tools';
 import { formatTokens } from './usage';
+import { tr, trMany } from './words';
 
 const dialog = $<HTMLDialogElement>('mapDialog');
 const body = $('mapBody');
 
-const STATUS = { running: 'Working', completed: 'Finished', failed: 'Failed', stopped: 'Stopped' };
+const STATUS = { running: tr('Working'), completed: tr('Finished'), failed: tr('Failed'), stopped: tr('Stopped') };
 
 /** The task whose details are shown; undefined shows the map. */
 let detail: string | undefined;
@@ -19,18 +20,18 @@ let pressed = false;
 let waiting = false;
 
 const RUN_STATUS: Record<BackgroundRun['state'], string> = {
-  queued: 'Waiting in line',
-  working: 'Working',
-  waiting: 'Waiting for you',
-  suspended: 'Suspended',
-  done: 'Finished',
-  aborted: 'Given up',
-  failed: 'Failed',
+  queued: tr('Waiting in line'),
+  working: tr('Working'),
+  waiting: tr('Waiting for you'),
+  suspended: tr('Suspended'),
+  done: tr('Finished'),
+  aborted: tr('Given up'),
+  failed: tr('Failed'),
 };
 const RUN_DOT: Partial<Record<BackgroundRun['state'], string>> = { working: 'running', done: 'completed', failed: 'failed' };
 
 const running = (t: TaskInfo) => t.status === 'running';
-const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
+const agentCount = (n: number) => trMany(n, '{0} agent', '{0} agents');
 
 export function openMap(): void {
   detail = undefined;
@@ -67,9 +68,9 @@ export function renderMap(): void {
   const el = $('agents');
   el.hidden = !agents.length && !runs;
   el.classList.toggle('running', working > 0 || runsWork);
-  $('agentCount').textContent = count(agents.length + 1 + runs + inside.length, 'agent'); // the leads too, as in the map
-  const busy = working ? `${count(working, 'subagent')} working` : runsWork ? 'a workflow is working' : 'all subagents have finished';
-  el.title = `Agent map: ${busy}${waits ? `, ${count(waits, 'workflow')} waiting for you` : ''}`;
+  $('agentCount').textContent = agentCount(agents.length + 1 + runs + inside.length); // the leads too, as in the map
+  const busy = working ? trMany(working, '{0} subagent working', '{0} subagents working') : runsWork ? tr('a workflow is working') : tr('all subagents have finished');
+  el.title = tr('Agent map: {0}', waits ? `${busy}, ${trMany(waits, '{0} workflow waiting for you', '{0} workflows waiting for you')}` : busy);
   if (!dialog.open) return;
   if (pressed) waiting = true;
   else render();
@@ -81,7 +82,7 @@ function render(): void {
   // Keep the keyboard focus where it was; everything is drawn again.
   const focused = body.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key : undefined;
   $('mapBack').hidden = !task;
-  $('mapTitle').textContent = task ? task.title : 'Agent map';
+  $('mapTitle').textContent = task ? task.title : tr('Agent map');
   place(task ? details(task) : map());
   body.scrollTop = scrollTop;
   if (focused) body.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus();
@@ -101,24 +102,24 @@ function map(): HTMLElement[] {
   const { tasks, meta, context, state } = ui;
   const agents = tasks.filter((t) => t.kind === 'agent');
   const others = tasks.filter((t) => t.kind !== 'agent');
-  const about = [meta.modelLabel, context && `${formatTokens(context.usedTokens)} tokens in context`].filter(Boolean).join(' · ');
+  const about = [modelName(), context && tr('{0} tokens in context', formatTokens(context.usedTokens))].filter(Boolean).join(' · ');
   const working = state === 'thinking' || state === 'speaking' || state === 'waiting';
-  const main = box({ key: 'main', status: working ? 'running' : 'idle', title: 'Main agent', about }, () => dialog.close());
+  const main = box({ key: 'main', status: working ? 'running' : 'idle', title: tr('Main agent'), about }, () => dialog.close());
 
   const { earlier } = ui;
-  const total = count(agents.length + 1, 'agent');
-  const parts = [make('div', 'detail', earlier.length ? `${meta.agent.name}, now · ${total}` : total), main, ...tree(agents)];
+  const total = agentCount(agents.length + 1);
+  const parts = [make('div', 'detail', earlier.length ? `${tr('{0}, now', meta.agent.name)} · ${total}` : total), main, ...tree(agents)];
   if (others.length) {
-    parts.push(make('div', 'mapLine'), make('div', 'detail', count(others.length, 'background task')));
+    parts.push(make('div', 'mapLine'), make('div', 'detail', trMany(others.length, '{0} background task', '{0} background tasks')));
     parts.push(...others.map((t) => taskBox(t)));
   }
   for (const r of ui.background) {
-    const lead = { key: r.id, status: RUN_DOT[r.state] ?? 'idle', title: `Team lead: ${r.title}`, about: `${r.agent} · ${RUN_STATUS[r.state]}` };
+    const lead = { key: r.id, status: RUN_DOT[r.state] ?? 'idle', title: tr('Team lead: {0}', r.title), about: `${r.agent} · ${RUN_STATUS[r.state]}` };
     const inside = r.tasks.filter((t) => t.kind === 'agent');
-    parts.push(make('div', 'mapLine'), make('div', 'detail', `${r.workflow}, in the background · ${count(inside.length + 1, 'agent')}`), box(lead, openRuns), ...tree(inside));
+    parts.push(make('div', 'mapLine'), make('div', 'detail', `${tr('{0}, in the background', r.workflow)} · ${agentCount(inside.length + 1)}`), box(lead, openRuns), ...tree(inside));
   }
   for (const e of earlier) {
-    parts.push(make('div', 'mapLine'), make('div', 'detail', `${e.agent}, before you switched · ${count(e.tasks.length, 'subagent')}`), ...tree(e.tasks));
+    parts.push(make('div', 'mapLine'), make('div', 'detail', `${tr('{0}, before you switched', e.agent)} · ${trMany(e.tasks.length, '{0} subagent', '{0} subagents')}`), ...tree(e.tasks));
   }
   return parts;
 }
@@ -145,8 +146,9 @@ function tree(agents: TaskInfo[]): HTMLElement[] {
 }
 
 function taskBox(t: TaskInfo): HTMLElement {
-  const kind = t.kind === 'agent' ? (running(t) ? t.now : undefined) : t.kind === 'shell' ? 'shell' : undefined;
-  const about = t.kind === 'agent' ? [t.by, t.model, t.place?.worktree && 'own worktree', kind ?? STATUS[t.status]].filter(Boolean).join(' · ') : [kind, STATUS[t.status]].filter(Boolean).join(' · ');
+  const kind = t.kind === 'agent' ? (running(t) ? t.now : undefined) : t.kind === 'shell' ? tr('shell') : undefined;
+  const about =
+    t.kind === 'agent' ? [t.by, t.model, t.place?.worktree && tr('own worktree'), kind ?? STATUS[t.status]].filter(Boolean).join(' · ') : [kind, STATUS[t.status]].filter(Boolean).join(' · ');
   return box({ key: t.id, status: t.status, title: t.title, about, task: t }, () => {
     detail = t.id;
     body.scrollTop = 0;
@@ -163,17 +165,17 @@ function box(o: { key: string; status: string; title: string; about: string; tas
   if (o.task) {
     const numbers = make('span', 'agentNumbers dim');
     numbers.append(time(o.task));
-    if (o.task.tokens) numbers.append(make('span', '', `${formatTokens(o.task.tokens)} tokens`));
+    if (o.task.tokens) numbers.append(make('span', '', tr('{0} tokens', formatTokens(o.task.tokens))));
     el.append(numbers);
   }
   return el;
 }
 
 const NOTE_STATE: Record<TaskNote['state'], string> = {
-  waiting: 'Waiting for its next step',
-  passing: 'The main agent is passing it on',
-  delivered: 'Delivered',
-  missed: 'Not delivered, because it had ended',
+  waiting: tr('Waiting for its next step'),
+  passing: tr('The main agent is passing it on'),
+  delivered: tr('Delivered'),
+  missed: tr('Not delivered, because it had ended'),
 };
 
 /** For writing to a subagent that is working. There is one, for whichever is shown. */
@@ -181,10 +183,10 @@ const writing = (() => {
   const form = make('form', 'tell') as HTMLFormElement;
   const text = make('textarea', '') as HTMLTextAreaElement;
   const hint = make('span', 'dim');
-  const send = button('Send', '', () => {});
+  const send = button(tr('Send'), '', () => {});
   let id = '';
   text.rows = 2;
-  text.placeholder = 'Write to this sub-agent';
+  text.placeholder = tr('Write to this sub-agent');
   text.setAttribute('aria-label', text.placeholder);
   send.type = 'submit';
   const row = make('div', 'tellRow');
@@ -211,10 +213,10 @@ const writing = (() => {
       const open = running(t) && !!t.writes;
       send.disabled = !open;
       hint.textContent = !open
-        ? 'It has ended, so it can no longer read this.'
+        ? tr('It has ended, so it can no longer read this.')
         : t.writes === 'lead'
-          ? `${ui.meta.agent.name}'s main agent passes it on. That interrupts it for a moment and uses a little of your plan.`
-          : 'It reads this after its current step.';
+          ? tr("{0}'s main agent passes it on. That interrupts it for a moment and uses a little of your plan.", ui.meta.agent.name)
+          : tr('It reads this after its current step.');
       if (!has('mac')) return false;
       return open || (!!t.writes && !!text.value.trim());
     },
@@ -224,40 +226,40 @@ const writing = (() => {
 function details(t: TaskInfo): HTMLElement[] {
   const head = make('div', `agentHead ${t.status}`);
   head.append(make('span', 'agentDot'), make('span', '', [STATUS[t.status], t.by, t.model, t.agentType].filter(Boolean).join(' · ')), time(t));
-  if (t.tokens) head.append(make('span', 'dim', `${formatTokens(t.tokens)} tokens`));
+  if (t.tokens) head.append(make('span', 'dim', tr('{0} tokens', formatTokens(t.tokens))));
   const actions = make('div', 'actions');
   const inRun = ui.background.some((r) => r.tasks.includes(t));
   if (!has('mac')) {
     // Only the Mac can stop it or write to it.
-  } else if (inRun) actions.append(button('Open Runs', 'secondary', openRuns));
-  else if (running(t) && (t.kind === 'shell' || ui.meta.agent.can.stopTasks) && !(t.by && t.parent)) actions.append(button('Stop', 'secondary', () => post({ type: 'stopTask', id: t.id })));
+  } else if (inRun) actions.append(button(tr('Open Runs'), 'secondary', openRuns));
+  else if (running(t) && (t.kind === 'shell' || ui.meta.agent.can.stopTasks) && !(t.by && t.parent)) actions.append(button(tr('Stop'), 'secondary', () => post({ type: 'stopTask', id: t.id })));
   const { toolId } = t;
   if (toolId && hasTool(toolId)) {
     actions.append(
-      button('Show in chat', 'secondary', () => {
+      button(tr('Show in chat'), 'secondary', () => {
         dialog.close();
         showTool(toolId);
       }),
     );
   }
   actions.querySelectorAll('button').forEach((b) => (b.dataset.key = b.textContent ?? ''));
-  const parts: HTMLElement[] = [head, ...(t.place ? [make('p', 'agentPlace dim', `Works on ${placeText(t.place)}`)] : []), actions];
+  const parts: HTMLElement[] = [head, ...(t.place ? [make('p', 'agentPlace dim', tr('Works on {0}', placeText(t.place)))] : []), actions];
   if (!inRun && writing.show(t)) parts.push(writing.form);
   const section = (title: string, text: string | undefined) => {
     if (text) parts.push(make('h3', '', title), make('pre', 'output', text));
   };
-  section('Now', t.now);
+  section(tr('Now'), t.now);
   if (t.notes?.length) {
-    parts.push(make('h3', '', 'Your messages'));
+    parts.push(make('h3', '', tr('Your messages')));
     for (const n of t.notes) {
       const el = make('div', 'told');
       el.append(make('div', '', n.text), make('div', 'dim', NOTE_STATE[n.state]));
       parts.push(el);
     }
   }
-  section('Report', t.report);
-  section(t.kind === 'shell' ? 'Command' : 'Task', t.prompt);
-  section(`Steps (${t.steps.length})`, t.steps.join('\n'));
+  section(tr('Report'), t.report);
+  section(t.kind === 'shell' ? tr('Command') : tr('Task'), t.prompt);
+  section(tr('Steps ({0})', t.steps.length), t.steps.join('\n'));
   return parts;
 }
 

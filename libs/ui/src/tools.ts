@@ -3,6 +3,7 @@ import { has } from './app';
 import { button, make, post } from './dom';
 import { ui } from './state';
 import { append, keepEnd } from './transcript';
+import { tr } from './words';
 
 interface Box {
   el: HTMLDetailsElement;
@@ -12,7 +13,7 @@ interface Box {
 /** Tool calls by ID, until they are finished. */
 const running = new Map<string, Box>();
 
-const DONE = { completed: 'Finished in background', failed: 'Failed', stopped: 'Stopped' };
+const DONE = { completed: tr('Finished in background'), failed: tr('Failed'), stopped: tr('Stopped') };
 
 export function toolStarted(t: ToolCall): void {
   const el = make('details', 'toolCall running');
@@ -21,7 +22,7 @@ export function toolStarted(t: ToolCall): void {
   const actions = make('span', 'toolActions');
   head.append(
     make('span', 'toolDot'),
-    make('span', 'toolName', { board: 'Board', workflows: 'Workflows', assistants: 'Assistant' }[/^mcp__(\w+?)__/.exec(t.name)?.[1] ?? ''] ?? t.name),
+    make('span', 'toolName', { board: tr('Board'), workflows: tr('Workflows'), assistants: tr('Assistant') }[/^mcp__(\w+?)__/.exec(t.name)?.[1] ?? ''] ?? t.name),
     make('span', t.title ? 'toolTitle' : 'toolSummary', t.title || t.summary.split('\n')[0]),
     actions,
   );
@@ -42,8 +43,8 @@ export function toolOutput(o: ToolOutput): void {
   if (!box) return;
   const { el, actions } = box;
   keepEnd(() => {
-    const text = (o.truncated ? '… only the end is shown …\n' : '') + o.text;
-    if (o.text || !el.querySelector('.result')) setOutput(el, text || (o.done ? '(no output)' : 'No output yet…'));
+    const text = (o.truncated ? `${tr('… only the end is shown …')}\n` : '') + o.text;
+    if (o.text || !el.querySelector('.result')) setOutput(el, text || (o.done ? tr('(no output)') : tr('No output yet…')));
     if (!el.dataset.shown) {
       el.dataset.shown = '1'; // open once; closing it is up to you
       el.open = true;
@@ -69,7 +70,7 @@ export function toolFinished(r: ToolResult): void {
       showDiff(el, actions, r.diff, r.file);
       return;
     }
-    const output = setOutput(el, r.text || '(no output)');
+    const output = setOutput(el, r.text || tr('(no output)'));
     if (el.dataset.shown) return;
     if (el.classList.contains('command')) el.open = true;
     output.scrollTop = output.scrollHeight;
@@ -118,8 +119,8 @@ function showActions(actions: HTMLElement, o: ToolOutput): void {
       post({ type, id: o.id });
     });
   if (o.done) actions.replaceChildren(make('span', '', DONE[o.done]));
-  else if (o.background) actions.replaceChildren(make('span', '', 'In background'), ...(has('mac') ? [action('Stop', 'stopCommand')] : []));
-  else if (has('mac') && ui.meta.agent.can.background) actions.replaceChildren(action('Run in background', 'runInBackground'));
+  else if (o.background) actions.replaceChildren(make('span', '', tr('In background')), ...(has('mac') ? [action(tr('Stop'), 'stopCommand')] : []));
+  else if (has('mac') && ui.meta.agent.can.background) actions.replaceChildren(action(tr('Run in background'), 'runInBackground'));
 }
 
 function showDiff(el: HTMLDetailsElement, actions: HTMLElement, diff: string[], file: string): void {
@@ -131,7 +132,7 @@ function showDiff(el: HTMLDetailsElement, actions: HTMLElement, diff: string[], 
     const cls = l === '' ? 'gap' : l[0] === '+' ? 'added' : l[0] === '-' ? 'removed' : '';
     pre.append(make('span', cls, l === '' ? '⋯' : l));
   }
-  const open = make('a', 'openFile', 'Open file');
+  const open = make('a', 'openFile', tr('Open file'));
   open.href = '#';
   open.dataset.file = file; // the transcript opens it
   el.append(open, pre);

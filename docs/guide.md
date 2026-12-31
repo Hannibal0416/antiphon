@@ -623,6 +623,7 @@ Claude Code's "bypass permissions" mode is left out on purpose: a mis-heard sent
 
 | Setting | Default | |
 |---|---|---|
+| <a id="display-language"></a>`antiphon.displayLanguage` | `auto` | The language in which Antiphon is shown: `en`, `zh-TW`, `zh-CN`, `ja` or `de`. `auto` takes the one of VS Code. So far it counts for the chat and the menu behind the logo; the other pages and messages are in English. Chats that you open after a change use it, and a reload of the window changes all. Commands and settings always follow VS Code. |
 | `antiphon.language` | `auto` | Whisper language: `en`, `zh`, `ja`, … Setting your language is faster and more accurate than `auto`. |
 | `antiphon.silenceSeconds` | `2` | How long a pause ends your turn. If a sentence sounds unfinished ("…and", "…the"), it waits a few seconds more. |
 | `antiphon.silenceThreshold` | `auto` | Measured from your room at each Start. Set a level like `2%` if noise keeps triggering recordings |

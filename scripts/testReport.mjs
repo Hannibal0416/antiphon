@@ -12,6 +12,11 @@ const root = path.resolve(import.meta.dirname, '..');
 /** Each feature, how a five-year-old would hear about it, and which tests belong to it, by the start of their names. */
 const FEATURES = [
   {
+    title: 'The chat in your language',
+    plain: 'The chat speaks English, Chinese (two ways of writing it), Japanese and German. We checked that no text was forgotten in any of them.',
+    match: [/^languages: /],
+  },
+  {
     title: 'The real desktop app, used like you use it',
     plain:
       'A robot opened the real app in a real window, and a real browser as big as an iPhone next to it. It opened projects, wrote to a pretend agent, pressed Allow, looked at every layout, made things crash, closed the app and opened it again. On the pretend phone it opened the link of the code, wrote, and lost the internet for a while, like in a tunnel.',

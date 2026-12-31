@@ -410,6 +410,13 @@
           "default": "~/.cache/antiphon/ggml-base.bin",
           "description": "Path to the whisper.cpp model file."
         },
+        "antiphon.displayLanguage": {
+          "type": "string",
+          "enum": ["auto", "en", "zh-TW", "zh-CN", "ja", "de"],
+          "enumDescriptions": ["The language of the app", "English", "繁體中文", "简体中文", "日本語", "Deutsch"],
+          "default": "auto",
+          "description": "The language in which Antiphon is shown, so far only in the chat. A change counts for chats that you open after it."
+        },
         "antiphon.language": {
           "type": "string",
           "default": "auto",

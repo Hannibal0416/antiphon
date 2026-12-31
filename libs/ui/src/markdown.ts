@@ -1,5 +1,6 @@
 import hljs from 'highlight.js/lib/common';
 import MarkdownIt from 'markdown-it';
+import { tr } from './words';
 
 /**
  * Runs in the panel. Turns Claude's markdown into HTML. Raw HTML in a reply is
@@ -20,7 +21,7 @@ md.renderer.rules.fence = (tokens, i) => {
   const { content, info } = tokens[i];
   const lang = info.trim().split(/\s+/)[0];
   const code = lang && hljs.getLanguage(lang) ? hljs.highlight(content, { language: lang, ignoreIllegals: true }).value : esc(content);
-  return `<div class="code"><div class="codeHead"><span>${esc(lang)}</span><button type="button" class="copy">Copy</button></div><pre><code>${code}</code></pre></div>`;
+  return `<div class="code"><div class="codeHead"><span>${esc(lang)}</span><button type="button" class="copy">${esc(tr('Copy'))}</button></div><pre><code>${code}</code></pre></div>`;
 };
 md.renderer.rules.code_block = (tokens, i) => `<div class="code"><pre><code>${esc(tokens[i].content)}</code></pre></div>`;
 

@@ -2,6 +2,7 @@ import type { AskView } from '@antiphon/shared/agents/common/asks';
 import type { PhoneEdit } from '@antiphon/shared/phone/messages';
 import { has } from './app';
 import { $, button, make, post } from './dom';
+import { tr } from './words';
 
 type Permission = Extract<AskView, { kind: 'permission' }>;
 type Question = Extract<AskView, { kind: 'question' }>;
@@ -34,13 +35,13 @@ function permission(ask: Permission): HTMLElement[] {
   const parts: HTMLElement[] = [make('div', 'askTitle', ask.title)];
   if (ask.detail) parts.push(make('pre', 'askDetail', ask.detail));
   const actions = make('div', 'actions');
-  actions.append(button('Allow', '', answer('yes')));
-  if (ask.always) actions.append(button("Allow and don't ask again", 'secondary', answer('always')));
-  actions.append(button('Deny', 'secondary', answer('no')));
-  if (ask.diff) actions.append(button('Show changes', 'secondary', () => post({ type: 'showEdit', id: ask.id })));
+  actions.append(button(tr('Allow'), '', answer('yes')));
+  if (ask.always) actions.append(button(tr("Allow and don't ask again"), 'secondary', answer('always')));
+  actions.append(button(tr('Deny'), 'secondary', answer('no')));
+  if (ask.diff) actions.append(button(tr('Show changes'), 'secondary', () => post({ type: 'showEdit', id: ask.id })));
   parts.push(actions);
-  if (ask.diff) parts.push(make('div', 'detail', 'You can edit the right side of the diff, or undo single changes there, before you allow it.'));
-  if (ask.always) parts.push(make('div', 'detail', `“Don't ask again” will also ${ask.always}.`));
+  if (ask.diff) parts.push(make('div', 'detail', tr('You can edit the right side of the diff, or undo single changes there, before you allow it.')));
+  if (ask.always) parts.push(make('div', 'detail', tr("“Don't ask again” will also {0}.", ask.always)));
   return parts;
 }
 
@@ -57,15 +58,17 @@ function permissionOnPhone(ask: Permission): HTMLElement[] {
   else if (ask.detail) parts.push(make('pre', 'askDetail', ask.detail));
   const actions = make('div', 'actions');
   const mayAllow = ask.command !== undefined && phone.mayAllow;
-  if (mayAllow) actions.append(button('Allow', '', answer('yes')));
-  actions.append(button('Deny', 'secondary', answer('no')));
+  if (mayAllow) actions.append(button(tr('Allow'), '', answer('yes')));
+  actions.append(button(tr('Deny'), 'secondary', answer('no')));
   parts.push(actions);
   if (!mayAllow)
     parts.push(
       make(
         'div',
         'detail',
-        ask.command === undefined ? 'Allow this on your Mac.' : 'This phone may not allow commands. You can switch that on for it on your Mac: on the Connectors page, under Your iPhone and iPad.',
+        ask.command === undefined
+          ? tr('Allow this on your Mac.')
+          : tr('This phone may not allow commands. You can switch that on for it on your Mac: on the Connectors page, under Your iPhone and iPad.'),
       ),
     );
   return parts;
@@ -76,14 +79,14 @@ function changeOf({ file, rows, isCut }: PhoneEdit): HTMLElement[] {
   pre.tabIndex = 0;
   const sign = { same: ' ', added: '+', gone: '-', gap: '' };
   for (const r of rows) pre.append(make('span', { same: '', added: 'added', gone: 'removed', gap: 'gap' }[r.kind], r.kind === 'gap' ? '⋯' : sign[r.kind] + r.text));
-  return [make('div', 'detail', file), pre, ...(isCut ? [make('div', 'detail', 'There is more. Your Mac shows all of it.')] : [])];
+  return [make('div', 'detail', file), pre, ...(isCut ? [make('div', 'detail', tr('There is more. Your Mac shows all of it.'))] : [])];
 }
 
 function question(ask: Question): HTMLElement[] {
   const answer = (value: string | undefined) => post({ type: 'answerQuestion', id: ask.id, answer: value });
   const boxes: HTMLInputElement[] = [];
   const chosen = () => boxes.filter((b) => b.checked).map((b) => b.value);
-  const submit = button('Submit', '', () => answer(chosen().join(', ')));
+  const submit = button(tr('Submit'), '', () => answer(chosen().join(', ')));
   submit.disabled = true;
 
   const options = ask.options.map((o, i) => {
@@ -107,12 +110,12 @@ function question(ask: Question): HTMLElement[] {
 
   const actions = make('div', 'actions');
   if (ask.multiSelect) actions.append(submit);
-  actions.append(button('Skip', 'secondary', () => answer(undefined)));
+  actions.append(button(tr('Skip'), 'secondary', () => answer(undefined)));
   return [
-    ...(ask.total > 1 ? [make('div', 'detail', `Question ${ask.number} of ${ask.total}`)] : []),
+    ...(ask.total > 1 ? [make('div', 'detail', tr('Question {0} of {1}', ask.number, ask.total))] : []),
     make('div', 'askTitle', ask.question),
     ...options,
     actions,
-    make('div', 'detail', has('voice') ? 'Or answer in your own words, spoken or typed below.' : 'Or answer in your own words below.'),
+    make('div', 'detail', has('voice') ? tr('Or answer in your own words, spoken or typed below.') : tr('Or answer in your own words below.')),
   ];
 }

@@ -5,6 +5,7 @@ import { render } from './markdown';
 import { houseAlone } from './road/houses';
 import { headOf } from './road/people';
 import { watchRoom } from './room';
+import { tr } from './words';
 
 const log = $('log');
 const toEnd = $<HTMLButtonElement>('toEnd');
@@ -22,7 +23,7 @@ function drawToEnd(): void {
   if (atEnd) news = false;
   toEnd.hidden = atEnd;
   toEnd.classList.toggle('news', news);
-  toEnd.title = news ? 'New messages. Go to the latest one' : 'Go to the latest message';
+  toEnd.title = news ? tr('New messages. Go to the latest one') : tr('Go to the latest message');
   toEnd.setAttribute('aria-label', toEnd.title);
 }
 
@@ -71,7 +72,7 @@ function addNew(change: () => void): void {
 
 export function userMessage(text: string, id: string): HTMLElement {
   goToEnd(); // whoever says something wants to see the answer
-  const el = message('user', 'You', make('span', 'body', text));
+  const el = message('user', tr('You'), make('span', 'body', text));
   el.dataset.id = id;
   return el;
 }
@@ -119,7 +120,7 @@ function message(cls: string, who: string, body: HTMLElement): HTMLElement {
 export function rewindable(el: HTMLElement): void {
   if (el.querySelector('.rewind') || !has('mac')) return;
   const b = button('↶', 'rewind', () => post({ type: 'rewind', id: el.dataset.id }));
-  b.title = 'Rewind or fork from here';
+  b.title = tr('Rewind or fork from here');
   b.setAttribute('aria-label', b.title);
   el.append(b);
 }
@@ -181,7 +182,7 @@ log.addEventListener('click', (e) => {
     const text = target.closest('.code')?.querySelector('code')?.textContent ?? '';
     if (has('mac')) post({ type: 'copy', text });
     else void navigator.clipboard.writeText(text);
-    target.textContent = 'Copied';
-    setTimeout(() => (target.textContent = 'Copy'), 1500);
+    target.textContent = tr('Copied');
+    setTimeout(() => (target.textContent = tr('Copy')), 1500);
   }
 });
