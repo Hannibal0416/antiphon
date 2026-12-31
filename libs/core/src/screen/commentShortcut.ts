@@ -2,9 +2,10 @@ import { sharedDir } from '../live/files';
 import { OwnerLease } from '../live/lease';
 import { CommentHelper } from './commentHelper';
 
-/** A helper that ends by itself is started again, but not without end. */
+/** A helper that ends by itself is started again, but not without end. One that worked for so long is no reason to give up. */
 const AGAIN_MS = 5000;
 const MOST_STARTS = 5;
+const WORKED_MS = 60_000;
 
 export interface ShortcutOptions {
   /** This window, among all on the Mac. */
@@ -51,7 +52,11 @@ export class CommentShortcut {
     // The name of a folder can't have every key in it.
     const lease = new OwnerLease(sharedDir('live', 'shortcuts', Buffer.from(keys).toString('hex')), this.o.window, {
       every: this.o.every,
-      changed: (isMine) => (isMine ? this.start(command) : this.stop()),
+      changed: (isMine) => {
+        this.starts = 0;
+        if (isMine) this.start(command);
+        else this.stop();
+      },
     });
     this.lease = lease;
     lease.start();
@@ -60,6 +65,7 @@ export class CommentShortcut {
   private start(command: string[]): void {
     this.stop();
     this.starts++;
+    const began = Date.now();
     const helper = new CommentHelper(
       command,
       (e) => {
@@ -74,6 +80,7 @@ export class CommentShortcut {
     helper.onEnd = () => {
       if (this.helper !== helper) return;
       this.helper = undefined;
+      if (Date.now() - began > WORKED_MS) this.starts = 0;
       if (this.starts >= MOST_STARTS) return this.o.debug('The shortcut for comments on the screen does not work: its helper ends again and again.');
       this.again = setTimeout(() => this.lease?.isOwner && this.start(command), AGAIN_MS);
       this.again.unref?.();

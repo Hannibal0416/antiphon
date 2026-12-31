@@ -289,6 +289,8 @@ export default {
   'Comments on the screen aren’t part of this copy of Antiphon. They need a Mac with Apple silicon.':
     'Kommentare zum Bildschirm sind in dieser Kopie von Antiphon nicht enthalten. Sie brauchen einen Mac mit Apple-Chip.',
   'The chat was closed, so your comments were not sent.': 'Der Chat wurde geschlossen, deshalb wurden deine Kommentare nicht gesendet.',
+  'The picture of your screen got lost, so your comments were not sent.': 'Das Bild deines Bildschirms ist verloren gegangen, deshalb wurden deine Kommentare nicht gesendet.',
+  'Antiphon can’t take a picture of what you share, so you can’t comment on it.': 'Antiphon kann kein Bild von dem machen, was du teilst, deshalb kannst du es nicht kommentieren.',
   'Hold Control and Command, and click something that you share, to comment on it.': 'Halte Control und Command gedrückt und klick etwas an, das du teilst, um es zu kommentieren.',
   'Open System Settings': 'Systemeinstellungen öffnen',
   'macOS doesn’t let Antiphon share your screen yet.': 'macOS erlaubt Antiphon noch nicht, deinen Bildschirm zu teilen.',

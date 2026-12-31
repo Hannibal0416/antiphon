@@ -25,8 +25,8 @@ await sign({
   ...(keychain && { keychain }),
   // Only programs. A signature for a text or a font would be kept next to it, where a zip can lose it.
   ignore: (file) => file.includes('/Contents/Resources/app/') && !['voice-io', 'screen-comments'].includes(path.basename(file)),
-  // The same for the helpers of Electron and for ours: voice-io can be the one that listens.
-  optionsForFile: () => ({ hardenedRuntime: true, entitlements: 'apps/desktop/entitlements.plist' }),
+  // The same for the helpers of Electron and for voice-io, which can be the one that listens. The one for comments on the screen needs none.
+  optionsForFile: (file) => ({ hardenedRuntime: true, entitlements: `apps/desktop/${path.basename(file) === 'screen-comments' ? 'noEntitlements' : 'entitlements'}.plist` }),
 });
 await notarize({ appPath: app, appleApiKey, appleApiKeyId, appleApiIssuer });
 

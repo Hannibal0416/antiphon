@@ -30,7 +30,8 @@
       "crops": ["Q1JPUDE=", "Q1JPUDI="]
     },
     { "event": "cancelled", "id": 1 },
-    { "event": "error", "id": 1, "code": "no_picture", "message": "it could not be written" },
+    { "event": "error", "id": 1, "code": "no_picture", "message": "it could not be written", "unsent": "#1 One\n#2 Two" },
+    { "event": "live", "id": 2 },
     { "event": "shortcut" }
   ]
 }

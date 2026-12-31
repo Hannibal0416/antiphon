@@ -43,6 +43,8 @@ struct Event: Codable {
   var code: String?
   /// Only for the log.
   var message: String?
+  /// With an error: what the user had written, so that it isn't lost.
+  var unsent: String?
 
   struct Display: Codable {
     let id: UInt32

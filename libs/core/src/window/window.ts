@@ -73,7 +73,7 @@ import { Phone } from '../phone/phone';
 import { BotOwners } from '../live/lease';
 import { BEAT_MS, type LiveRun } from '../live/registry';
 import type { DeskChat } from '../remote/desk';
-import { chatName, overlayTexts } from '../commands/commentOnScreen';
+import { chatName, explainNoComments, overlayTexts } from '../commands/commentOnScreen';
 import { tr } from '../i18n';
 import { commentLive } from '../screen/commentHelper';
 import type { ShareTarget } from '../screen/screenShare';
@@ -173,7 +173,9 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   /** Who shares the screen. Only one chat does, so the status bar is never wrong about it. */
   let sharer: Chat | undefined;
   /** While a chat shares something, the user can point at it. */
-  let pointing: { chat: Chat; at: string; end(): void } | undefined;
+  let pointing: { chat: Chat; at: string; end(now?: boolean): void } | undefined;
+  /** Said once, and not each time that something is shared. */
+  const toldWhy = new Set<string>();
   function pointAt(chat: Chat, target: ShareTarget | undefined): void {
     const at = target ? `${target.kind} ${target.id}` : '';
     if (pointing?.chat !== chat && !target) return;
@@ -182,10 +184,21 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     pointing?.end();
     pointing = undefined;
     if (!target || !chat.agent.can.pictures) return;
-    const live = commentLive({ target, chat: chatName(chat), texts: overlayTexts(), said: (comments) => chat.commented(comments), debug: (text) => log.appendLine(text) });
-    if (!live) return;
-    pointing = { chat, at, end: () => live.end() };
-    chat.page.post({ type: 'info', text: tr('Hold Control and Command, and click something that you share, to comment on it.') });
+    const live = commentLive({
+      target,
+      chat: chatName(chat),
+      texts: overlayTexts(),
+      ready: () => chat.page.post({ type: 'info', text: tr('Hold Control and Command, and click something that you share, to comment on it.') }),
+      said: (comments) => chat.commented(comments),
+      failed: (problem) => {
+        if (problem.why === 'failed' && !problem.unsent) return chat.page.post({ type: 'info', text: tr('Antiphon can’t take a picture of what you share, so you can’t comment on it.') });
+        if (!problem.unsent && toldWhy.has(problem.why)) return;
+        toldWhy.add(problem.why);
+        void explainNoComments(problem);
+      },
+      debug: (text) => log.appendLine(text),
+    });
+    if (live) pointing = { chat, at, end: (now) => live.end(now) };
   }
   /** Agents, commands or workflows were changed here. */
   const setupChanged = () => {
@@ -1081,14 +1094,17 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   /** The shortcut was pressed, in whatever app. The comments are for the window that the user was in last. */
   async function commentInLast(): Promise<void> {
     here?.registry.beat();
-    const [last] = (here?.registry.list() ?? []).filter((w) => w.door).sort((a, b) => (b.used ?? 0) - (a.used ?? 0));
-    if (!last || last.id === windowId) return all.current.commentOnScreen();
-    try {
-      await wishAt(last.door!, { do: 'comment' });
-    } catch (err) {
-      log.appendLine(`Comments on the screen: the window of ${last.project || 'no folder'} was used last, but ${errMessage(err)}`);
-      all.current.commentOnScreen();
+    const windows = (here?.registry.list() ?? []).filter((w) => w.door).sort((a, b) => (b.used ?? 0) - (a.used ?? 0));
+    for (const w of windows) {
+      if (w.id === windowId) break;
+      try {
+        return void (await wishAt(w.door!, { do: 'comment' }));
+      } catch (err) {
+        // It is just closing, or from before an update. The next one was used before it.
+        log.appendLine(`Comments on the screen: the window of ${w.project || 'no folder'} was used last, but ${errMessage(err)}`);
+      }
     }
+    all.current.commentOnScreen();
   }
   const shortcut = new CommentShortcut({
     window: windowId,
@@ -1098,7 +1114,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     debug: (text) => log.appendLine(text),
   });
   shortcut.refresh();
-  ending.push(shortcut, { dispose: () => pointing?.end() });
+  ending.push(shortcut, { dispose: () => pointing?.end(true) });
 
   function settingsChanged(changed: (name: string) => boolean): void {
     if (changed('antiphon.commentShortcut')) shortcut.refresh();

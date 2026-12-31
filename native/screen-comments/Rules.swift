@@ -127,7 +127,8 @@ enum PasswordManagers {
   ]
 
   static func isOne(id: String?, name: String?) -> Bool {
-    if let id = id?.lowercased(), ids.contains(id) { return true }
+    // Their parts have names of their own behind it, such as the one in the menu bar.
+    if let id = id?.lowercased(), ids.contains(where: { id == $0 || id.hasPrefix($0 + ".") }) { return true }
     let short = String((name ?? "").lowercased().filter { $0.isLetter || $0.isNumber })
     return names.contains { $0 == "passwords" ? short == $0 : short.hasPrefix($0) }
   }
@@ -167,14 +168,15 @@ struct Keys: Equatable {
     "f13": 105, "f14": 107, "f15": 113, "f16": 106, "f17": 64, "f18": 79, "f19": 80, "f20": 90,
   ]
 
-  /// Written as in VS Code, such as `ctrl+cmd+c`. Nothing if it isn't one, or would take a key that people type with.
-  init?(_ text: String) {
+  /// Written as in VS Code, such as `ctrl+cmd+c`. Nothing if it isn't one, or would take a key that people type with: with Alt
+  /// alone, many keyboards write `@` or `{`. `places`: where the letters are on the user's keyboard, if it isn't the American one.
+  init?(_ text: String, places: [String: UInt32] = [:]) {
     let parts = text.lowercased().filter { !$0.isWhitespace }.split(separator: "+").map(String.init)
-    guard let key = parts.last, let code = Keys.codes[key] else { return nil }
+    guard let key = parts.last, let code = places[key] ?? Keys.codes[key] else { return nil }
     let held = Set(parts.dropLast())
     guard held.count == parts.count - 1, held.isSubset(of: ["cmd", "shift", "alt", "ctrl"]) else { return nil }
     let isFunctionKey = key.count > 1 && key.hasPrefix("f")
-    guard isFunctionKey || !held.isDisjoint(with: ["cmd", "ctrl", "alt"]) else { return nil }
+    guard isFunctionKey || !held.isDisjoint(with: ["cmd", "ctrl"]) else { return nil }
     self.code = code
     command = held.contains("cmd")
     shift = held.contains("shift")

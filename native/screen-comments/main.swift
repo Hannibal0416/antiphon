@@ -5,15 +5,18 @@
 //
 // With --messages file.json it only reads and writes the messages in that file again; for the tests.
 import AppKit
+import Carbon.HIToolbox
 
 /// The overlay that is open.
-private var overlay: (id: Int, panel: OverlayPanel)?
+private var overlay: (id: Int, panel: OverlayPanel, view: OverlayView)?
 /// Counts up whenever a picture that is still taken isn't wanted any more.
 private var wanted = 0
 /// Held for as long as this program has an overlay.
 private var lock: Lock?
 /// While the screen is shared.
-private var live: (id: Int, stop: () -> Void)?
+private var live: (id: Int, stop: (@escaping () -> Void) -> Void)?
+/// So that the end of sharing isn't told before the last comment.
+private let outgoing = DispatchQueue(label: "outgoing", qos: .userInitiated)
 
 if let at = CommandLine.arguments.firstIndex(of: "--messages"), CommandLine.arguments.count > at + 1 {
   struct Examples: Codable {
@@ -32,7 +35,13 @@ private func close() {
   lock = nil
 }
 
-private func fail(_ id: Int?, _ code: String, _ message: String = "") { emit(Event(event: "error", id: id, code: code, message: message)) }
+private func fail(_ id: Int?, _ code: String, _ message: String = "", unsent: String? = nil) {
+  emit(Event(event: "error", id: id, code: code, message: message, unsent: unsent))
+}
+
+private func fail(_ id: Int, _ error: Error) {
+  if case CaptureProblem.notAllowed = error { fail(id, "screen-recording") } else { fail(id, "no_picture", "\(error)") }
+}
 
 @available(macOS 14.0, *)
 private func begin(_ id: Int, _ command: Command) {
@@ -50,14 +59,14 @@ private func begin(_ id: Int, _ command: Command) {
     } catch {
       guard me == wanted else { return }
       close()
-      if case CaptureProblem.notAllowed = error { fail(id, "screen-recording") } else { fail(id, "no_picture", "\(error)") }
+      fail(id, error)
     }
   }
 }
 
 private func tell(_ id: Int, _ frozen: Frozen, _ remarks: [Remark], _ texts: [Found]) {
-  DispatchQueue.global(qos: .userInitiated).async {
-    if let event = done(id, frozen, remarks, texts: texts) { emit(event) } else { fail(id, "no_picture", "it could not be written") }
+  outgoing.async {
+    if let event = done(id, frozen, remarks, texts: texts) { emit(event) } else { fail(id, "no_picture", "it could not be written", unsent: written(remarks.map(\.text))) }
   }
 }
 
@@ -76,7 +85,7 @@ private func show(_ id: Int, _ frozen: Frozen, _ display: CGDirectDisplayID, _ c
   }
   panel.contentView = view
   panel.send = { [weak view] in view?.send() }
-  overlay = (id, panel)
+  overlay = (id, panel, view)
   panel.makeKeyAndOrderFront(nil)
   panel.makeFirstResponder(view)
   let b = frozen.bounds
@@ -92,6 +101,8 @@ private func show(_ id: Int, _ frozen: Frozen, _ display: CGDirectDisplayID, _ c
   }
 }
 
+/// As the user wrote them.
+private var keys: String?
 private let shortcut = Shortcut { emit(Event(event: "shortcut")) }
 
 private func heard(_ command: Command) {
@@ -107,22 +118,31 @@ private func heard(_ command: Command) {
     guard let id = command.id else { return fail(nil, "no_id") }
     guard #available(macOS 14.0, *) else { return fail(id, "macos") }
     guard let area = command.window.map(Area.window) ?? command.display.map(Area.display) else { return fail(id, "no_area") }
-    live?.stop()
-    let it = Live(area, chat: command.chat ?? "", texts: Texts(command.texts), lock: command.lock) { tell(id, $0, [$1], $2) }
-    it.start()
+    live?.stop {}
+    let it = Live(area, chat: command.chat ?? "", texts: Texts(command.texts), lock: command.lock, said: { tell(id, $0, [$1], $2) }, failed: { fail(id, $0) })
     live = (id, it.stop)
+    Task { @MainActor in
+      let may = await mayCapture()
+      guard live?.id == id else { return }
+      if !may { return fail(id, "screen-recording") }
+      it.start()
+      emit(Event(event: "live", id: id))
+    }
   case "cancel":
     guard let id = command.id else { return }
     if live?.id == id {
-      live?.stop()
-      live = nil
+      live?.stop {
+        live = nil
+        outgoing.async { emit(Event(event: "cancelled", id: id)) }
+      }
     } else {
       close()
+      emit(Event(event: "cancelled", id: id))
     }
-    emit(Event(event: "cancelled", id: id))
   case "shortcut":
+    keys = command.keys
     guard let text = command.keys, !text.isEmpty else { return _ = shortcut.set(nil) }
-    guard let keys = Keys(text) else { return fail(nil, "no_shortcut", text) }
+    guard let keys = Keys(text, places: places()) else { return fail(nil, "no_shortcut", text) }
     if !shortcut.set(keys) { fail(nil, "shortcut_taken", text) }
   default: fail(command.id, "unknown", command.cmd)
   }
@@ -134,9 +154,14 @@ private let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 // A display that is gone takes the picture of it along.
 NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
-  guard let (id, panel) = overlay, !NSScreen.screens.contains(where: { $0.frame == panel.frame }) else { return }
+  guard let (id, panel, view) = overlay, !NSScreen.screens.contains(where: { $0.frame == panel.frame }) else { return }
+  let unsent = written(view.writing)
   close()
-  emit(Event(event: "cancelled", id: id))
+  if let unsent { fail(id, "display_gone", unsent: unsent) } else { emit(Event(event: "cancelled", id: id)) }
+}
+// Another keyboard layout can have the letter in another place.
+DistributedNotificationCenter.default().addObserver(forName: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil, queue: .main) { _ in
+  if let keys, let now = Keys(keys, places: places()) { _ = shortcut.set(now) }
 }
 Thread.detachNewThread {
   while let line = readLine() {

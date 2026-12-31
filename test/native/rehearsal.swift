@@ -204,9 +204,13 @@ if #available(macOS 14.0, *) {
   if let panel = live.panel, let view = live.view {
     mouse(.mouseMoved, 140, 340, [.command, .control], panel)
     look("6-live", view)
+    let before = pictures
     mouse(.leftMouseDown, 140, 340, [.command, .control], panel)
-    mouse(.leftMouseUp, 140, 340, [.command, .control], panel)
+    // The keys go up before the button.
     isHeld = false
+    rest(0.3)
+    steps["keysFirst"] = live.panel === panel
+    mouse(.leftMouseUp, 140, 340, [], panel)
     rest(0.3)
     steps["whileWriting"] = [view.isWriting, live.panel === panel, panel.isKeyWindow, Lock(file) == nil]
     type("Live comment", panel)
@@ -215,6 +219,13 @@ if #available(macOS 14.0, *) {
     mouse(.leftMouseDown, 900, 600, [], panel)
     mouse(.leftMouseUp, 900, 600, [], panel)
     steps["clickBeside"] = [view.isWriting, sent.isEmpty]
+    steps["again"] = pictures > before
+    // Cmd+Z takes back what was typed.
+    (panel.firstResponder as? NSTextView)?.breakUndoCoalescing()
+    rest()
+    type(" oops", panel)
+    key(0, "z", [.command], panel)
+    steps["undone"] = view.writing
     key(ENTER, "\r", [], panel)
   }
   rest(0.3)
@@ -233,12 +244,42 @@ if #available(macOS 14.0, *) {
   rest(0.3)
   steps["afterEsc"] = [live.panel == nil, sent.count == 1]
   // While somebody has a frozen picture open, there is nothing to point at.
-  let other = Lock(file)
+  var other = Lock(file)
+  func free() { other = nil }
   isHeld = true
   rest(0.6)
   steps["whileFrozen"] = live.panel == nil && other != nil
+  // Sharing ends while the user writes: they can finish that.
   isHeld = false
-  live.stop()
+  rest(0.2)
+  free()
+  isHeld = true
+  wait(for: { (live.view?.found.count ?? 0) > 5 })
+  var over = 0
+  if let panel = live.panel {
+    mouse(.leftMouseDown, 140, 340, [], panel)
+    mouse(.leftMouseUp, 140, 340, [], panel)
+    isHeld = false
+    type("The last word", panel)
+    live.stop { over += 1 }
+    rest(0.2)
+    steps["ending"] = [over == 0, live.panel === panel]
+    key(ENTER, "\r", [], panel)
+    rest(0.2)
+    steps["ended"] = [over == 1, live.panel == nil, sent.last?.1.text == "The last word"]
+  }
+  // No picture: nothing to point at, and said once for each time that the keys are held.
+  var problems = 0
+  let blind = Live(.display(CGMainDisplayID()), chat: "x", texts: Texts(nil), lock: nil, said: { _, _, _ in }, failed: { _ in problems += 1 })
+  blind.isHeld = { isHeld }
+  blind.pointerAt = { CGPoint(x: 140, y: 340) }
+  blind.take = { _ in throw CaptureProblem.failed("no") }
+  blind.start()
+  isHeld = true
+  rest(1.5)
+  steps["blind"] = [problems == 1, blind.panel == nil]
+  isHeld = false
+  blind.stop()
   unlink(file)
   unlink(file + ".live")
   said["live"] = steps
@@ -288,10 +329,14 @@ said["cards"] = [
 ].map(list)
 said["visible"] = visible(CGRect(x: 0, y: 0, width: 100, height: 100), behind: [CGRect(x: 50, y: 50, width: 100, height: 100), CGRect(x: 500, y: 0, width: 10, height: 10)]).map(list)
 said["covered"] = visible(CGRect(x: 0, y: 0, width: 100, height: 100), behind: [CGRect(x: -5, y: -5, width: 200, height: 200)]).count
-said["managers"] = [("com.1password.1password", ""), ("x", "1Password 8"), ("com.apple.Passwords", "パスワード"), ("x", "Passwords"), ("com.google.Chrome", "Google Chrome"), ("x", "Passwords for cats"), (nil, nil)].map {
+said["managers"] = [("com.1password.1password", ""), ("x", "1Password 8"), ("com.apple.Passwords", "パスワード"), ("x", "Passwords"), ("com.google.Chrome", "Google Chrome"), ("x", "Passwords for cats"), (nil, nil), ("com.apple.Passwords.MenuBarExtra", "x"), ("com.apple.passwordsmith", "x")].map {
   PasswordManagers.isOne(id: $0.0, name: $0.1)
 }
-said["keys"] = ["ctrl+cmd+c", "Cmd + Shift + 5", "f13", "c", "shift+c", "cmd+cmd+c", "cmd+", "", "hyper+c", "alt+space"].map { Keys($0) != nil }
+said["keys"] = ["ctrl+cmd+c", "Cmd + Shift + 5", "f13", "c", "shift+c", "cmd+cmd+c", "cmd+", "", "hyper+c", "alt+l", "ctrl+alt+l"].map { Keys($0) != nil }
+said["german"] = Keys("ctrl+cmd+z", places: ["z": 16]).map { Int($0.code) }
+let here = places()
+said["places"] = ["a", "z", "1", "/"].map { Int(here[$0] ?? 999) }
+said["written"] = [written([]) ?? "", written(["a"]) ?? "", written(["a", "b"]) ?? ""]
 said["languages"] = [["de-DE", "zh-TW"], ["ja-JP"], ["zh-Hans-CN", "en-US"]].map { languages($0, among: ["en-US", "de-DE", "zh-Hans", "zh-Hant", "ja-JP", "ko-KR"]).joined(separator: " ") }
 
 FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: said, options: [.sortedKeys]))

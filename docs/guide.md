@@ -605,21 +605,21 @@ Show your agent what you mean in any app: click a button, a text or a picture, a
 3. Write your comment and press Return. Shift+Return starts a new line. Add as many as you like. To change or delete one, click its number.
 4. Press **Send**, or Cmd+Return. Esc throws everything away.
 
-The bar on the frozen screen says which chat gets the comments: the one you used last, in the window you used last. You can drag the bar away if it covers something.
+The bar on the frozen screen says which chat gets the comments: the one you used last, in the window you used last. You can drag the bar away if it covers something. Once you have sent them, the page of that chat is shown there.
 
 ### While you share
 
-While you [share](#sharing-your-screen) a window or a screen, the app keeps running, and you can still point at it: hold **Control and Command**, and things in what you share light up. Click one, or draw a box, write your comment and press Return. It goes to the chat at once, with a picture of that moment. Let go of the keys, and your clicks are for the app again.
+While you [share](#sharing-your-screen) a window or a screen, the app keeps running, and you can still point at it: hold **Control and Command**, and things in what you share light up. Click one, or draw a box, write your comment and press Return. It goes to the chat at once, with a picture from the moment you clicked. The box says which chat that is. When you have sent the comment, or closed the box with **Cancel** or Esc, your clicks are for the app again. If sharing ends while you write, you can still finish and send that comment.
 
 ### Good to know
 
 - **What the agent gets:** your comments, one picture with a numbered box around each thing, a close-up of up to eight of them, and the text that your Mac read there. Each picture uses context, as one of a shared screen does. The chat notes every picture sent.
 - **Every agent that takes pictures** can get them. For another one, Antiphon says that it can't.
-- **Privacy:** texts and boxes are found on your Mac. Only when you send does something leave it, and a frozen picture shows the whole display, so look at what else is on it. While you share one window, it shows only that window. Pictures are never kept as files by Antiphon.
+- **Privacy:** texts and boxes are found on your Mac. Only when you send does something leave it, and a frozen picture shows the whole display, so look at what else is on it. While you share one window, it shows only that window. Antiphon keeps no picture as a file, but they stay in the conversation, which the agent saves, like anything else you send.
 - **Password managers:** windows of 1Password, Apple's Passwords, Bitwarden and others that Antiphon knows are black in the picture. Passwords in other apps are not hidden.
 - **In a meeting:** if you share your whole screen there, the others see the frozen screen and what you write. Share only a window there, and they don't.
 - **Only from your Mac:** a phone or a chat app can't start it.
-- **Other keys:** change `antiphon.commentShortcut`, such as `ctrl+cmd+m`, or leave it empty for none. VS Code and the desktop app each have this setting. With the same keys in both, the comments go to the one you used last.
+- **Other keys:** change `antiphon.commentShortcut`, such as `ctrl+cmd+m`, or leave it empty for none. They need Control or Command, or a key such as `f13`. If another app uses the same keys, macOS often tells both, so choose others. VS Code and the desktop app each have this setting. With the same keys in both, the comments go to the one you used last.
 - **macOS doesn't let you?** Allow the app under System Settings → Privacy & Security → Screen & System Audio Recording, and reopen it. If the switch is on already, it may belong to an older copy: remove the app from that list with **−**, add it again with **+**, and reopen it.
 
 ## Text-only replies

@@ -286,6 +286,8 @@ export default {
   'Comments on the screen need macOS 14 or newer.': '屏幕评论需要 macOS 14 或更高版本。',
   'Comments on the screen aren’t part of this copy of Antiphon. They need a Mac with Apple silicon.': '这份 Antiphon 不包含屏幕评论功能。它需要搭载 Apple 芯片的 Mac。',
   'The chat was closed, so your comments were not sent.': '对话已关闭，因此你的评论没有发送。',
+  'The picture of your screen got lost, so your comments were not sent.': '屏幕图片已丢失，因此你的评论没有发送。',
+  'Antiphon can’t take a picture of what you share, so you can’t comment on it.': 'Antiphon 无法截取你共享的内容，因此你不能对它评论。',
   'Hold Control and Command, and click something that you share, to comment on it.': '按住 Control 和 Command，点击你共享的内容即可评论。',
   'Open System Settings': '打开系统设置',
   'macOS doesn’t let Antiphon share your screen yet.': 'macOS 还不允许 Antiphon 共享你的屏幕。',

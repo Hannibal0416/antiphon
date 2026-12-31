@@ -10,7 +10,7 @@ import { fork, pickRewind } from '../commands/rewindPicker';
 import { chooseModel } from '../commands/modelPicker';
 import { pickSession, showHistory } from '../commands/sessionPicker';
 import { checkPrerequisites } from '../commands/setup';
-import { commentOnScreen } from '../commands/commentOnScreen';
+import { commentOnScreen, giveBack } from '../commands/commentOnScreen';
 import { shareScreen } from '../commands/shareScreen';
 import { panelConfigDir, readConfig, voiceConfigDir } from '../config';
 import type { Conversation } from '../conversation';
@@ -514,16 +514,16 @@ export class Chat implements Watched {
 
   /** The screen is the one in front of the user, also if the chat runs in another window. */
   commentOnScreen(): void {
-    this.attempt("Couldn't take comments on the screen", commentOnScreen({ agent: this.agent, title: this.title, said: (comments) => this.commented(comments) }));
+    this.attempt("Couldn't take comments on the screen", commentOnScreen({ agent: this.agent, title: this.title, said: (comments) => this.commented(comments, true) }));
   }
 
-  /** Comments on a frozen screen, or on what this chat shares. */
-  commented(comments: ScreenComments): void {
-    if (!this.isClosed) return this.receive({ type: 'comments', comments });
-    const copy = tr('Copy');
-    void app()
-      .tell('warning', tr('The chat was closed, so your comments were not sent.'), copy)
-      .then((picked) => picked === copy && app().copy(commentsText(comments)));
+  /** Comments on a frozen screen, or on what this chat shares. `shows`: the user may not see this chat, and wants to know what comes of them. */
+  commented(comments: ScreenComments, shows = false): void {
+    if (!this.isClosed) {
+      if (shows) this.page.show();
+      return this.receive({ type: 'comments', comments });
+    }
+    void giveBack(tr('The chat was closed, so your comments were not sent.'), commentsText(comments));
   }
 
   toggleReplyMode(): void {

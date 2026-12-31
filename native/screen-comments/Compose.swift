@@ -54,6 +54,12 @@ private func scaled(_ image: CGImage, to size: CGSize, then draw: (() -> Void)? 
   return context.makeImage()
 }
 
+/// What the user wrote, for when it can't be sent.
+func written(_ texts: [String]) -> String? {
+  if texts.count < 2 { return texts.first }
+  return texts.enumerated().map { "#\($0 + 1) \($1)" }.joined(separator: "\n")
+}
+
 /// The last message about a frozen picture. Nothing if macOS can't make a picture of it.
 func done(_ id: Int, _ frozen: Frozen, _ remarks: [Remark], texts: [Found]) -> Event? {
   let display = frozen.bounds.size

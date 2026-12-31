@@ -6,6 +6,8 @@ private let RADIUS: CGFloat = 12
 /// A press that moves less than this is a click.
 private let CLICK: CGFloat = 5
 private let CARD = CGSize(width: 300, height: 116)
+/// Live, the card also says which chat gets the comment, as there is no bar for that.
+private let CHAT_LINE: CGFloat = 20
 
 final class OverlayPanel: NSPanel {
   /// Command and Return.
@@ -61,9 +63,12 @@ final class OverlayPanel: NSPanel {
         case "c": #selector(NSText.copy(_:))
         case "v": #selector(NSTextView.pasteAsPlainText(_:))
         case "a": #selector(NSText.selectAll(_:))
-        case "z": held.contains(.shift) ? Selector(("redo:")) : Selector(("undo:"))
         default: nil
         }
+      if key == "z", let undo = (firstResponder as? NSTextView)?.undoManager {
+        if held.contains(.shift) { undo.redo() } else { undo.undo() }
+        return true
+      }
       if let does, NSApp.sendAction(does, to: firstResponder, from: self) { return true }
     }
     return super.performKeyEquivalent(with: event)
@@ -86,6 +91,8 @@ private final class PictureView: NSView {
   }
 }
 
+private func cardSize(isLive: Bool) -> CGSize { CGSize(width: CARD.width, height: CARD.height + (isLive ? CHAT_LINE : 0)) }
+
 /// What the user writes about one thing.
 private final class Card: NSView, NSTextViewDelegate {
   let input = NSTextView()
@@ -94,10 +101,11 @@ private final class Card: NSView, NSTextViewDelegate {
   private let close: () -> Void
   private let remove: () -> Void
 
-  init(texts: Texts, text: String, isNew: Bool, isLive: Bool, keep: @escaping () -> Void, close: @escaping () -> Void, remove: @escaping () -> Void) {
+  init(texts: Texts, text: String, isNew: Bool, chat: String?, keep: @escaping () -> Void, close: @escaping () -> Void, remove: @escaping () -> Void) {
     (self.keep, self.close, self.remove) = (keep, close, remove)
     hint = NSTextField(labelWithString: texts.placeholder)
-    super.init(frame: CGRect(origin: .zero, size: CARD))
+    let isLive = chat != nil
+    super.init(frame: CGRect(origin: .zero, size: cardSize(isLive: isLive)))
     dress(self, radius: 10)
     let scroll = NSScrollView(frame: CGRect(x: 10, y: 42, width: CARD.width - 20, height: CARD.height - 52))
     scroll.hasVerticalScroller = true
@@ -127,6 +135,16 @@ private final class Card: NSView, NSTextViewDelegate {
     ok.bezelColor = MARK
     ok.setFrameOrigin(CGPoint(x: CARD.width - ok.frame.width - 10, y: 9))
     for v in [scroll, hint, ok] { addSubview(v) }
+    if let chat {
+      let to = NSTextField(labelWithString: "\(texts.to): \(chat)")
+      to.font = .systemFont(ofSize: 11)
+      to.textColor = .secondaryLabelColor
+      to.lineBreakMode = .byTruncatingTail
+      to.frame = CGRect(x: 14, y: CARD.height - 4, width: CARD.width - 28, height: 16)
+      let stop = button("\(texts.cancel) esc", self, #selector(pressedClose))
+      stop.setFrameOrigin(CGPoint(x: 10, y: 9))
+      for v in [to, stop] { addSubview(v) }
+    }
     if !isNew {
       let gone = button(texts.delete, self, #selector(pressedRemove))
       gone.setFrameOrigin(CGPoint(x: 10, y: 9))
@@ -141,6 +159,7 @@ private final class Card: NSView, NSTextViewDelegate {
 
   @objc private func pressedKeep() { keep() }
   @objc private func pressedRemove() { remove() }
+  @objc private func pressedClose() { close() }
 
   func textDidChange(_ notification: Notification) { hint.isHidden = !input.string.isEmpty || input.hasMarkedText() }
 
@@ -240,6 +259,11 @@ final class OverlayView: NSView {
   private var from: CGPoint?
   private var drawn: CGRect?
   private let texts: Texts
+  private let chat: String
+  /// Live: there is no picture yet of what is shared, so nothing could be sent.
+  var isWaiting = false
+  /// Live: a box for a comment opens now.
+  var begins: () -> Void = {}
   private var bar: Bar?
   private let isLive: Bool
   private let ended: ([Remark]?) -> Void
@@ -249,7 +273,7 @@ final class OverlayView: NSView {
 
   /// Without a picture it is live. `ended` gets the comments, or nothing if the user threw them away.
   init(_ picture: CGImage?, size: CGSize, chat: String, texts: Texts, ended: @escaping ([Remark]?) -> Void) {
-    (self.texts, self.ended) = (texts, ended)
+    (self.chat, self.texts, self.ended) = (chat, texts, ended)
     isLive = picture == nil
     area = CGRect(origin: .zero, size: size)
     super.init(frame: CGRect(origin: .zero, size: size))
@@ -286,6 +310,17 @@ final class OverlayView: NSView {
   }
 
   var isWriting: Bool { open != nil }
+  /// The mouse button is down. The user can let go of the keys before it.
+  var isPointing: Bool { from != nil }
+  /// All that the user has written, also what is still in the card.
+  var writing: [String] {
+    var all = remarks.map(\.text)
+    if let open {
+      let text = open.card.input.string.trimmingCharacters(in: .whitespacesAndNewlines)
+      if let i = open.index, !text.isEmpty { all[i] = text } else if !text.isEmpty { all.append(text) }
+    }
+    return all
+  }
 
   private func changed() {
     marks?.needsDisplay = true
@@ -331,6 +366,7 @@ final class OverlayView: NSView {
   override func mouseMoved(with event: NSEvent) { hover(convert(event.locationInWindow, from: nil)) }
 
   override func mouseDown(with event: NSEvent) {
+    if isWaiting { return }
     from = convert(event.locationInWindow, from: nil)
     drawn = nil
   }
@@ -345,6 +381,7 @@ final class OverlayView: NSView {
   }
 
   override func mouseUp(with event: NSEvent) {
+    guard from != nil else { return }
     let p = convert(event.locationInWindow, from: nil)
     let box = drawn
     (from, drawn) = (nil, nil)
@@ -371,8 +408,9 @@ final class OverlayView: NSView {
   // ------------------------------------------------------------- the comments
 
   private func write(_ index: Int?, _ found: Found) {
+    if isLive { begins() }
     let card = Card(
-      texts: texts, text: index.map { remarks[$0].text } ?? "", isNew: index == nil, isLive: isLive,
+      texts: texts, text: index.map { remarks[$0].text } ?? "", isNew: index == nil, chat: isLive ? chat : nil,
       keep: { [weak self] in self?.keep() },
       close: { [weak self] in self?.closeCard() },
       remove: { [weak self] in
@@ -380,7 +418,7 @@ final class OverlayView: NSView {
         if let index { self?.remarks.remove(at: index) }
       })
     let room = isLive ? display() : area
-    card.frame = placeCard(CARD, at: found.box.offsetBy(dx: -room.minX, dy: -room.minY), in: room.size).offsetBy(dx: room.minX, dy: room.minY)
+    card.frame = placeCard(cardSize(isLive: isLive), at: found.box.offsetBy(dx: -room.minX, dy: -room.minY), in: room.size).offsetBy(dx: room.minX, dy: room.minY)
     // With its shadow.
     let needed = card.frame.insetBy(dx: -24, dy: -24).intersection(room)
     if isLive, !bounds.contains(needed) { reach(area.union(needed)) }

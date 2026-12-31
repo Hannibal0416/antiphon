@@ -19,6 +19,7 @@ export type ToHelper =
   | { cmd: 'freeze'; id: number; chat: string; texts: Partial<OverlayTexts>; lock: string }
   /** Until `cancel`: while the user holds Control and Command, they can point at what is in this window or display. Each comment is a `done`. */
   | ({ cmd: 'live'; id: number; chat: string; texts: Partial<OverlayTexts>; lock: string } & ({ window: number } | { display: number }))
+  /** A comment that the user is writing live is still finished and said before `cancelled`. */
   | { cmd: 'cancel'; id: number }
   /** From now on it says when these keys are pressed, in whatever app. Without any, it doesn't. */
   | { cmd: 'shortcut'; keys: string };
@@ -27,8 +28,11 @@ export type FromHelper =
   | { event: 'state'; version: number; can: string[]; problems: string[] }
   | { event: 'frozen'; id: number; display: { id: number; width_pt: number; height_pt: number; scale: number; origin: number[] } }
   | ({ event: 'done'; id: number } & ScreenComments)
+  /** The user can point at what is shared from now on. */
+  | { event: 'live'; id: number }
   | { event: 'cancelled'; id: number }
-  | { event: 'error'; id?: number; code: string; message?: string }
+  /** `unsent`: what the user had written. */
+  | { event: 'error'; id?: number; code: string; message?: string; unsent?: string }
   | { event: 'shortcut' };
 
 /** Raise it together with the one in native/screen-comments/Messages.swift. */
@@ -42,6 +46,8 @@ export class NoComments extends Error {
   constructor(
     readonly why: Problem,
     detail = why as string,
+    /** What the user had written, and must not lose. */
+    readonly unsent?: string,
   ) {
     super(detail);
   }
@@ -121,7 +127,7 @@ export function askForComments(o: { chat: string; texts: Partial<OverlayTexts>; 
       helper.end();
       work();
     };
-    const fail = (why: Problem, detail?: string) => finish(() => reject(new NoComments(why, detail)));
+    const fail = (why: Problem, detail?: string, unsent?: string) => finish(() => reject(new NoComments(why, detail, unsent)));
     const timer = setTimeout(() => fail('failed', 'it took too long'), ANSWERS_MS);
     const helper = new CommentHelper(
       command,
@@ -144,7 +150,7 @@ export function askForComments(o: { chat: string; texts: Partial<OverlayTexts>; 
           case 'error':
             if (e.id !== undefined && e.id !== id) return;
             if (e.code === 'macos' || e.code === 'busy') return fail(e.code);
-            return e.code === 'screen-recording' ? fail('denied') : fail('failed', e.message || e.code);
+            return e.code === 'screen-recording' ? fail('denied') : fail('failed', e.message || e.code, e.unsent);
         }
       },
       o.debug,
@@ -157,28 +163,72 @@ export function askForComments(o: { chat: string; texts: Partial<OverlayTexts>; 
   });
 }
 
-/** Lets the user comment on what they share, for as long as they do. Undefined where there is no helper. */
-export function commentLive(o: {
+/** A helper that ends by itself while something is shared is started again, but not without end. */
+const AGAIN_MS = 1000;
+const MOST_STARTS = 3;
+
+export interface LiveOptions {
   target: Pick<ShareTarget, 'kind' | 'id'>;
   chat: string;
   texts: Partial<OverlayTexts>;
+  /** The user can begin. */
+  ready(): void;
   said(comments: ScreenComments): void;
+  /** Why the user can't comment, or not on what is there now. */
+  failed(problem: NoComments): void;
   debug?(text: string): void;
   command?: string[];
-}): { end(): void } | undefined {
+}
+
+/** Lets the user comment on what they share, for as long as they do. Undefined where there is no helper. */
+export function commentLive(o: LiveOptions): { /** `now`: also if the user is writing. Otherwise they can finish that. */ end(now?: boolean): void } | undefined {
   const command = o.command ?? CommentHelper.command();
   if (!command) return undefined;
   const id = 1;
-  const helper = new CommentHelper(
-    command,
-    (e) => {
-      if (e.event === 'error') o.debug?.(`Comments on what is shared: ${e.code} ${e.message ?? ''}`);
-      if (e.event !== 'done' || e.id !== id) return;
-      const { event: _, id: __, ...comments } = e;
-      o.said(comments);
+  let isEnding = false;
+  let starts = 0;
+  let again: NodeJS.Timeout | undefined;
+  /** Each kind of problem is said once. */
+  const told = new Set<string>();
+  const failed = (problem: NoComments) => {
+    o.debug?.(`Comments on what is shared: ${problem.message}`);
+    if (!problem.unsent && told.has(problem.why)) return;
+    told.add(problem.why);
+    o.failed(problem);
+  };
+  const heard = (e: FromHelper) => {
+    if ('id' in e && e.id !== id) return;
+    switch (e.event) {
+      case 'live':
+        return starts === 1 ? o.ready() : undefined;
+      case 'done': {
+        const { event: _, id: __, ...comments } = e;
+        return o.said(comments);
+      }
+      case 'error':
+        return failed(new NoComments(e.code === 'macos' ? 'macos' : e.code === 'screen-recording' ? 'denied' : 'failed', e.message || e.code, e.unsent));
+      case 'cancelled':
+        return helper.end();
+    }
+  };
+  const start = (): CommentHelper => {
+    starts++;
+    const it = new CommentHelper(command, heard, o.debug);
+    it.onEnd = () => {
+      if (isEnding) return;
+      if (starts >= MOST_STARTS) return failed(new NoComments('failed', 'the helper ends again and again'));
+      again = setTimeout(() => (helper = start()), AGAIN_MS);
+    };
+    it.send({ cmd: 'live', id, chat: o.chat, texts: o.texts, lock: lockFile(), ...(o.target.kind === 'window' ? { window: o.target.id } : { display: o.target.id }) });
+    return it;
+  };
+  let helper = start();
+  return {
+    end(now) {
+      isEnding = true;
+      clearTimeout(again);
+      if (now) helper.end();
+      else helper.send({ cmd: 'cancel', id });
     },
-    o.debug,
-  );
-  helper.send({ cmd: 'live', id, chat: o.chat, texts: o.texts, lock: lockFile(), ...(o.target.kind === 'window' ? { window: o.target.id } : { display: o.target.id }) });
-  return helper;
+  };
 }

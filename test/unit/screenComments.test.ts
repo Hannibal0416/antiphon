@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { ScreenComments } from '@antiphon/shared/screen/comments';
 import { agents } from '@antiphon/core/agents/index';
 import { chatName, commentOnScreen } from '@antiphon/core/commands/commentOnScreen';
+import { stripEditorNotes } from '@antiphon/core/editor/editorNote';
 import { askForComments, commentLive, heardFrom, NoComments, type Problem } from '@antiphon/core/screen/commentHelper';
 import { commentsNote, commentsText, picturesOf, wholeComments } from '@antiphon/core/screen/comments';
 import { sameKeys } from '@antiphon/core/screen/commentShortcut';
@@ -38,6 +39,10 @@ test('comments: only whole ones are taken, with nothing in them that does not be
   ];
   for (const [what, change] of bad) assert.equal(wholeComments({ ...COMMENTS, ...change }), undefined, what);
   for (const x of [undefined, null, 'x', []]) assert.equal(wholeComments(x), undefined);
+});
+
+test('comments: a saved conversation shows only what the user wrote', () => {
+  assert.equal(stripEditorNotes(`${commentsNote(COMMENTS)}\n${commentsText(COMMENTS)}`), commentsText(COMMENTS));
 });
 
 test('comments: the user reads the numbers in the picture, and the agent gets the rest as a note', () => {
@@ -94,40 +99,92 @@ test('comments: says why there are none', async (t) => {
     const { command } = screenHelper(t, answers);
     await assert.rejects(askForComments({ chat: '', texts: {}, command }), (err) => err instanceof NoComments && err.why === why, why);
   }
+  // What was written comes along.
+  const { command } = screenHelper(t, { freeze: [{ event: 'error', id: 1, code: 'display_gone', unsent: '#1 a\n#2 b' }] });
+  await assert.rejects(askForComments({ chat: '', texts: {}, command }), { why: 'failed', unsent: '#1 a\n#2 b' });
   await assert.rejects(askForComments({ chat: '', texts: {}, command: ['/none/helper'] }), { why: 'failed' });
   // No such program in this app.
   otherApp(t);
   await assert.rejects(askForComments({ chat: '', texts: {} }), { why: 'missing' });
 });
 
+const live = (helper: ReturnType<typeof screenHelper>, target: { kind: 'window' | 'screen'; id: number } = { kind: 'window', id: 4711 }) => {
+  const it = { ready: 0, said: [] as ScreenComments[], problems: [] as [Problem, string | undefined][] };
+  const on = commentLive({
+    target,
+    chat: 'x',
+    texts: {},
+    ready: () => void it.ready++,
+    said: (c) => it.said.push(c),
+    failed: ({ why, unsent }) => it.problems.push([why, unsent]),
+    command: helper.command,
+  })!;
+  return Object.assign(it, on);
+};
+const LIVE = { event: 'live', id: 1 };
+
 test('comments: while sharing, each one comes at once, until the end', async (t) => {
-  const live = {
-    live: [
-      { ...DONE, crops: [] },
-      { event: 'error', id: 1, code: 'screen-recording' },
-      { ...DONE, window: 'second' },
-      { ...DONE, id: 7 },
-    ],
-  };
-  const said: ScreenComments[] = [];
-  const debug: string[] = [];
   for (const [target, as] of [
     [{ kind: 'window', id: 4711 }, { window: 4711 }],
     [{ kind: 'screen', id: 1 }, { display: 1 }],
   ] as const) {
-    said.length = 0;
-    const helper = screenHelper(t, live);
-    const it = commentLive({ target, chat: 'x', texts: {}, said: (c) => said.push(c), debug: (l) => debug.push(l), command: helper.command })!;
-    await until(() => said.length === 2, 'both');
-    assert.equal(said[1].window, 'second');
+    const helper = screenHelper(t, { live: [LIVE, { ...DONE, crops: [] }, { ...DONE, window: 'second' }, { ...DONE, id: 7 }] });
+    const it = live(helper, target);
+    await until(() => it.said.length === 2, 'both');
+    assert.deepEqual([it.ready, it.said[1].window], [1, 'second']);
     const { lock: _, ...command } = helper.heard()[0] as { lock: string };
     assert.deepEqual(command, { cmd: 'live', id: 1, chat: 'x', texts: {}, ...as });
     it.end();
     await until(() => helper.heard().at(-1) === 'end', 'it ended');
+    assert.deepEqual(helper.heard().slice(1), [{ cmd: 'cancel', id: 1 }, 'end']);
+    assert.deepEqual(it.problems, []);
   }
-  assert.match(debug[0], /screen-recording/);
   otherApp(t);
-  assert.equal(commentLive({ target: { kind: 'window', id: 1 }, chat: '', texts: {}, said() {} }), undefined);
+  assert.equal(commentLive({ target: { kind: 'window', id: 1 }, chat: '', texts: {}, ready() {}, said() {}, failed() {} }), undefined);
+});
+
+test('comments: if sharing ends while the user writes, that comment still comes', async (t) => {
+  // The user is done with it a moment later.
+  const helper = screenHelper(t, { cancel: [] });
+  const it = live(helper);
+  await until(() => it.ready, 'it can begin');
+  it.end();
+  await until(() => helper.heard().length === 2, 'the end of sharing');
+  assert.notEqual(helper.heard().at(-1), 'end');
+  helper.say(DONE, { event: 'cancelled', id: 1 });
+  await until(() => it.said.length === 1, 'the comment');
+  await until(() => helper.heard().at(-1) === 'end', 'and then the helper ends');
+  // A window that closes doesn't wait for that.
+  const other = screenHelper(t, { cancel: [] });
+  const now = live(other);
+  await until(() => now.ready, 'it can begin');
+  now.end(true);
+  await until(() => other.heard().at(-1) === 'end', 'at once');
+});
+
+test('comments: while sharing, each problem is said once, and what was written never gets lost', async (t) => {
+  const error = (code: string, more = {}) => ({ event: 'error', id: 1, code, ...more });
+  const helper = screenHelper(t, { live: [error('screen-recording'), error('no_picture'), error('no_picture'), error('no_picture', { unsent: 'Too wide' }), error('macos')] });
+  const it = live(helper);
+  await until(() => it.problems.length === 4, 'all of them');
+  assert.deepEqual(it.problems, [
+    ['denied', undefined],
+    ['failed', undefined],
+    ['failed', 'Too wide'],
+    ['macos', undefined],
+  ]);
+  // Before it said that it works, nobody is told to press the keys.
+  assert.equal(it.ready, 0);
+  it.end();
+  await until(() => helper.heard().at(-1) === 'end', 'it ended');
+});
+
+test('comments: while sharing, a helper that ends is started again, but not without end', async (t) => {
+  const helper = screenHelper(t, { live: [LIVE, 'exit'] });
+  const it = live(helper);
+  await until(() => it.problems.length, 'it gave up');
+  assert.deepEqual([it.ready, helper.heard().length, it.problems], [1, 3, [['failed', undefined]]]);
+  it.end();
 });
 
 test('comments: the agent gets the picture, the crops and the note, with what the user reads', async () => {
@@ -186,9 +243,9 @@ test('comments: the user is told why there is no overlay', async (t) => {
   const { o, said } = comments();
   app.answers.push(press('Open System Settings'));
   await commentOnScreen(o, fails('denied'));
-  const [denied] = app.asked as { text: string; detail: string }[];
+  const [denied] = app.asked as { text: string }[];
   assert.match(denied.text, /doesn’t let you comment on your screen yet\. Allow Test App under .*Screen & System Audio Recording\. Then quit and reopen Test App/);
-  assert.match(denied.detail, /Is it on already\? Then remove Test App from that list with −, add it again with \+/);
+  assert.match(denied.text, /Is it on already\? Then remove Test App from that list with −, add it again with \+/);
   assert.match(String(app.did[0]), /openOutside,x-apple\.systempreferences/);
   // The one that is open is in front of the user.
   await commentOnScreen(o, fails('busy'));
@@ -198,9 +255,13 @@ test('comments: the user is told why there is no overlay', async (t) => {
   await commentOnScreen(o, fails('missing'));
   assert.match(app.shown()[2], /aren’t part of this copy/);
   await assert.rejects(commentOnScreen(o, fails('failed')), NoComments);
+  app.answers.push(press('Copy'));
+  await commentOnScreen(o, () => Promise.reject(new NoComments('failed', 'the display is gone', '#1 a')));
+  assert.match(app.shown()[3], /got lost, so your comments were not sent/);
+  assert.deepEqual(app.did.at(-1), ['copy', '#1 a']);
   const blind = comments({ can: false });
   await commentOnScreen(blind.o, () => assert.fail('it was asked all the same'));
-  assert.match(app.shown()[3], /Claude can’t take pictures/);
+  assert.match(app.shown()[4], /Claude can’t take pictures/);
   assert.deepEqual(said, []);
 });
 

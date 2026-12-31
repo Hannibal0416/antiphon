@@ -286,6 +286,8 @@ export default {
   'Comments on the screen need macOS 14 or newer.': '画面へのコメントには macOS 14 以降が必要です。',
   'Comments on the screen aren’t part of this copy of Antiphon. They need a Mac with Apple silicon.': 'この Antiphon には画面へのコメント機能が含まれていません。Apple シリコン搭載の Mac が必要です。',
   'The chat was closed, so your comments were not sent.': 'チャットが閉じられたため、コメントは送信されませんでした。',
+  'The picture of your screen got lost, so your comments were not sent.': '画面の画像が失われたため、コメントは送信されませんでした。',
+  'Antiphon can’t take a picture of what you share, so you can’t comment on it.': '共有しているものの画像を撮れないため、コメントできません。',
   'Hold Control and Command, and click something that you share, to comment on it.': 'Control と Command を押しながら、共有しているものをクリックするとコメントできます。',
   'Open System Settings': 'システム設定を開く',
   'macOS doesn’t let Antiphon share your screen yet.': 'macOS はまだ Antiphon に画面の共有を許可していません。',

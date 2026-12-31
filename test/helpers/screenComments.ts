@@ -19,14 +19,15 @@ const FROZEN = MESSAGES.fromHelper.find((m) => m.event === 'frozen')!;
 /** A folder as that of the app, with a stand-in for native/screen-comments. Without other answers, its user comments at once. */
 export function screenHelper(t: TestContext, answers: Partial<Record<ToHelper['cmd'], unknown[]>> = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'comments-')));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
   const dir = path.join(root, 'dist');
   fs.mkdirSync(dir);
   const file = path.join(dir, 'screen-comments');
   // The name of the real one says nothing of a language, so the file that node runs is another one.
   fs.copyFileSync(path.resolve('test/helpers/screenHelper.mjs'), path.join(dir, 'helper.mjs'));
   fs.writeFileSync(file, `#!/bin/sh\nexec "${process.execPath}" "${path.join(dir, 'helper.mjs')}"\n`, { mode: 0o755 });
-  const answer = (a: typeof answers) => fs.writeFileSync(path.join(dir, 'answers.json'), JSON.stringify({ check: [READY], freeze: [FROZEN, DONE], ...a }));
+  const answer = (a: typeof answers) =>
+    fs.writeFileSync(path.join(dir, 'answers.json'), JSON.stringify({ check: [READY], freeze: [FROZEN, DONE], live: [{ event: 'live', id: 1 }], cancel: [{ event: 'cancelled', id: 1 }], ...a }));
   answer(answers);
   return {
     root,
@@ -36,6 +37,11 @@ export function screenHelper(t: TestContext, answers: Partial<Record<ToHelper['c
       const at = path.join(dir, 'heard');
       return fs.existsSync(at) ? fs.readFileSync(at, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as ToHelper | 'end') : []; // prettier-ignore
     },
-    press: () => fs.writeFileSync(path.join(dir, 'press'), ''),
+    /** Says this now, as when the user does something. */
+    say(...lines: object[]) {
+      // In one step, or it could read half of it.
+      fs.writeFileSync(path.join(dir, 'now'), JSON.stringify(lines));
+      fs.renameSync(path.join(dir, 'now'), path.join(dir, 'later'));
+    },
   };
 }

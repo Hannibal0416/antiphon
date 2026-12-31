@@ -105,9 +105,15 @@ test('overlay: the user points at texts and rectangles, comments, changes, delet
       whileWriting: [true, true, true, true],
       clickBeside: [true, true],
       afterwards: [true, true],
+      again: true,
+      undone: ['Live comment'],
+      keysFirst: true,
       sent: ['text Export CSV: Live comment'],
       afterEsc: [true, true],
       whileFrozen: true,
+      ending: [true, true],
+      ended: [true, true, true],
+      blind: [true, true],
     });
   });
 
@@ -134,8 +140,12 @@ test('overlay: the user points at texts and rectangles, comments, changes, delet
         0,
       ],
     );
-    assert.deepEqual(said.managers, [true, true, true, true, false, false, false]);
-    assert.deepEqual(said.keys, [true, true, true, false, false, false, false, false, false, true]);
+    assert.deepEqual(said.managers, [true, true, true, true, false, false, false, true, false]);
+    assert.deepEqual(said.keys, [true, true, true, false, false, false, false, false, false, false, true]);
+    // Z is where Y is on an American keyboard, which GitHub's Mac has.
+    assert.equal(said.german, 16);
+    assert.deepEqual(said.places, [0, 6, 18, 44]);
+    assert.deepEqual(said.written, ['', 'a', '#1 a\n#2 b']);
     assert.deepEqual(said.languages, ['de-DE en-US', 'en-US', 'en-US']);
   });
 });

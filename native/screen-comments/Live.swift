@@ -24,6 +24,12 @@ final class Live {
   private let texts: Texts
   private let lock: String?
   private let said: (Frozen, Remark, [Found]) -> Void
+  /// There is no picture of what is shared, and why.
+  private let failed: (Error) -> Void
+  /// After that, nothing is shown until the user holds the keys again.
+  private var isBlocked = false
+  /// Nothing is shared any more. A comment that has begun may still be written.
+  private var ending: (() -> Void)?
   private var timer: Timer?
   private var since: Date?
   private var shown: Shown?
@@ -40,8 +46,8 @@ final class Live {
     init(_ panel: OverlayPanel, _ view: OverlayView) { (self.panel, self.view) = (panel, view) }
   }
 
-  init(_ area: Area, chat: String, texts: Texts, lock: String?, said: @escaping (Frozen, Remark, [Found]) -> Void) {
-    (self.area, self.chat, self.texts, self.lock, self.said) = (area, chat, texts, lock, said)
+  init(_ area: Area, chat: String, texts: Texts, lock: String?, said: @escaping (Frozen, Remark, [Found]) -> Void, failed: @escaping (Error) -> Void = { _ in }) {
+    (self.area, self.chat, self.texts, self.lock, self.said, self.failed) = (area, chat, texts, lock, said, failed)
   }
 
   func start() {
@@ -51,10 +57,14 @@ final class Live {
     self.timer = timer
   }
 
-  func stop() {
+  /// Calls back once nothing more comes: at once, or when the user is done with the comment that they are writing.
+  func stop(_ over: @escaping () -> Void = {}) {
+    if view?.isWriting == true { return ending = over }
     timer?.invalidate()
     timer = nil
+    ending = nil
     hide()
+    over()
   }
 
   var panel: OverlayPanel? { shown?.panel }
@@ -65,11 +75,16 @@ final class Live {
       if shown.writing == nil, let lock { shown.writing = Lock(lock) }
       return
     }
+    if let ending { return stop(ending) }
     shown?.writing = nil
+    // In the middle of a click or a box, the keys don't matter any more.
+    if shown?.view.isPointing == true { return }
     guard isHeld() else {
       since = nil
+      isBlocked = false
       return hide()
     }
+    if isBlocked { return }
     let began = since ?? Date()
     since = began
     if Date().timeIntervalSince(began) < HELD { return }
@@ -106,6 +121,8 @@ final class Live {
       self.since = nil
       self.said(frozen, remark, found.filter { $0.by == .text })
     }
+    view.isWaiting = true
+    view.begins = { [weak self] in self?.takeAgain() }
     panel.contentView = view
     panel.send = { [weak view] in view?.send() }
     shown = Shown(panel, view)
@@ -116,7 +133,19 @@ final class Live {
 
   private func hide() {
     shown?.panel.orderOut(nil)
+    // Now, and not when the last picture is read, which can take a second.
+    shown?.pointing = nil
+    shown?.writing = nil
     shown = nil
+  }
+
+  /// The comment is about what the user sees when they click, and not about what was there when it was last looked at.
+  private func takeAgain() {
+    guard let shown, let before = shown.last else { return }
+    Task { @MainActor in
+      guard let now = try? await take(area), self.shown === shown, now.bounds == before.0.bounds else { return }
+      shown.last = (now, shown.last?.1 ?? before.1)
+    }
   }
 
   private func look(_ shown: Shown) {
@@ -124,9 +153,19 @@ final class Live {
     shown.looked = Date()
     Task { @MainActor in
       defer { shown.isLooking = false }
-      guard let frozen = try? await take(area) else { return }
+      let frozen: Frozen
+      do { frozen = try await take(area) } catch {
+        // Once it worked, one that fails is only a moment. The window can just be closing.
+        guard self.shown === shown, shown.last == nil else { return }
+        isBlocked = true
+        hide()
+        return failed(error)
+      }
       // Reading it takes longer, and a box can be drawn before that.
-      if shown.last == nil { shown.last = (frozen, []) }
+      if shown.last == nil {
+        shown.last = (frozen, [])
+        shown.view.isWaiting = false
+      }
       let size = frozen.bounds.size
       let found = await Task.detached(priority: .userInitiated) { findTexts(in: frozen.image, display: size) + findRectangles(in: frozen.image, display: size) }.value
       guard self.shown === shown else { return }

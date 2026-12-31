@@ -6,6 +6,20 @@ import { projectName } from '../live/registry';
 import { askForComments, NoComments, type OverlayTexts } from '../screen/commentHelper';
 import { explainScreenAccess } from './shareScreen';
 
+/** The user wrote something that can't be sent. They can copy it, so that it isn't lost. */
+export async function giveBack(why: string, text: string): Promise<void> {
+  const copy = tr('Copy');
+  if ((await host().tell('warning', why, copy)) === copy) host().copy(text);
+}
+
+/** Says why the user can't comment on the screen. `failed` has no words for them, only for the log, unless they had written something. */
+export async function explainNoComments({ why, unsent }: NoComments): Promise<void> {
+  if (unsent) return giveBack(tr('The picture of your screen got lost, so your comments were not sent.'), unsent);
+  if (why === 'denied') return explainScreenAccess('comment');
+  if (why === 'macos') await host().tell('info', tr('Comments on the screen need macOS 14 or newer.'));
+  if (why === 'missing') await host().tell('info', tr('Comments on the screen aren’t part of this copy of Antiphon. They need a Mac with Apple silicon.'));
+}
+
 export interface CommentsFor {
   agent: CodingAgent;
   /** Of the chat, if it has one. */
@@ -39,14 +53,9 @@ export async function commentOnScreen(o: CommentsFor, ask = askForComments): Pro
   try {
     comments = await ask({ chat: chatName(o), texts: overlayTexts() });
   } catch (err) {
-    if (!(err instanceof NoComments) || err.why === 'failed') throw err;
+    if (!(err instanceof NoComments) || (err.why === 'failed' && !err.unsent)) throw err;
     // The one that is open is in front of the user.
-    if (err.why === 'busy') return;
-    if (err.why === 'denied') return explainScreenAccess('comment');
-    return void host().tell(
-      'info',
-      err.why === 'macos' ? tr('Comments on the screen need macOS 14 or newer.') : tr('Comments on the screen aren’t part of this copy of Antiphon. They need a Mac with Apple silicon.'),
-    );
+    return err.why === 'busy' ? undefined : explainNoComments(err);
   }
   if (comments) o.said(comments);
 }

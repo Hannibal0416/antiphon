@@ -7,6 +7,7 @@ import { menuIsFolded, openWindow, type AntiphonWindow } from '@antiphon/core/wi
 import { DiffReview } from './editor/diffReview';
 import { CHAT_TAB, VSCodeEditor } from './editor/editorContext';
 import { HubTab } from './hub/hub';
+import { LastUsed } from '@antiphon/core/window/lastUsed';
 import { takeOver } from './oldName';
 import { ChatTab, VoicePanel } from './panel/panel';
 import { sideMenu } from './panel/sideMenu';
@@ -51,7 +52,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   const hubTab = new HubTab(extensionUri, () => menuIsFolded(everywhere));
   let side: VoicePanel | undefined;
   let editor: VSCodeEditor | undefined;
-  let used = vscode.window.state.focused ? Date.now() : 0;
+  const used = new LastUsed(() => vscode.window.state);
 
   const window = openWindow({
     name: vscode.env.appName ?? 'VS Code',
@@ -70,8 +71,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     openSettings: () => void vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${context.extension.id}`),
     openInClaudeCode: (session) => vscode.env.openExternal(vscode.Uri.parse(`${vscode.env.uriScheme}://anthropic.claude-code/open?session=${encodeURIComponent(session)}`)),
     listening: (now) => void vscode.commands.executeCommand('setContext', 'antiphon.active', now),
-    // While the user works in it, and not only when that begins or ends.
-    usedAt: () => (vscode.window.state.focused && vscode.window.state.active ? Date.now() : used),
+    usedAt: () => used.time,
   });
   open = window;
 
@@ -79,8 +79,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     output,
     ...Object.values(status).map((s) => s.bar),
     vscode.window.onDidChangeWindowState(() => {
-      used = Date.now();
-      window.used();
+      if (used.changed()) window.used();
     }),
     window,
     side!.register(),
