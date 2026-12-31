@@ -18,7 +18,7 @@ export interface PageHost extends PointingHost {
 
 const ABOUT = 'It keeps its own sign-ins, apart from your browser.';
 
-/** The page that the user works on, from a server on this computer, next to the chat about it. */
+/** The page that the user works on, from a server or a file on this computer, next to the chat about it. */
 export class PagePane {
   readonly element = make('aside', 'page');
   private readonly address = make('input', '');
@@ -51,7 +51,7 @@ export class PagePane {
     this.bar = new ViewBar({ browse: (url) => host.browse(url), about: ABOUT, changed: () => this.pointing.draw() });
     const { address } = this;
     address.type = 'text';
-    address.placeholder = 'localhost:3000';
+    address.placeholder = 'localhost:3000 or /path/to/page.html';
     address.spellcheck = false;
     address.setAttribute('aria-label', 'Address of your running page');
     address.addEventListener('focus', () => address.select());
@@ -169,12 +169,12 @@ export class PagePane {
     this.back.disabled ||= !place;
     this.again.disabled = !place;
     if (document.activeElement !== this.address) this.address.value = shortOf(this.url);
-    if (this.isRefused) return this.say('Only pages that run on this computer open here, such as localhost:3000. For others, there is your browser.');
+    if (this.isRefused) return this.say('Only pages of this computer open here, such as localhost:3000 or an HTML file (file:///…). For others, there is your browser.');
     if (place && (fails === undefined || this.pointing.isWriting)) {
       if (!place.element.isConnected) this.none.replaceWith(place.element);
       return place.soon();
     }
-    if (fails === undefined) return this.say('Start the server of your project, for example in a terminal, and type its address above.');
+    if (fails === undefined) return this.say('Start the server of your project, for example in a terminal, and type its address above. An HTML file opens too: file:///…');
     this.say(`${hostOf(this.url)} can’t be shown: ${fails}`, this.retry);
   }
 
@@ -189,4 +189,15 @@ export class PagePane {
 /** As browsers show it. */
 const shortOf = (url: string) => url.replace(/^http:\/\//, '').replace(/^([^/?#]+)\/$/, '$1');
 
-const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).host : url);
+/** What the user knows it by: its server, or the name of its file. */
+function hostOf(url: string): string {
+  if (!URL.canParse(url)) return url;
+  const { host, pathname } = new URL(url);
+  if (host) return host;
+  const name = pathname.slice(pathname.lastIndexOf('/') + 1);
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+}

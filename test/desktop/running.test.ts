@@ -6,6 +6,7 @@ import * as https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import * as path from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { newHome, openDesktop, type Desktop } from '../helpers/desktop';
 
 // The user's own page next to a chat, from a server that runs on this computer.
@@ -63,7 +64,8 @@ test('the page that the user works on runs next to its chat, and only pages of t
   fs.writeFileSync(path.join(home, 'data/projects.json'), JSON.stringify({ recent: [shop], trusted: [shop], open: [{ folder: shop, chats: [] }] }));
 
   app = await openDesktop(home);
-  await app.until('a chat', `$('.projectHead') && byText('Page')`);
+  await app.until('a chat', `$('.projectHead') && byText('Side panel')`);
+  await app.press('Side panel');
   const goTo = (typed: string) => app.run(`$('.pageAddress input').focus(); $('.pageAddress input').value = ${JSON.stringify(typed)}; $('.pageAddress').requestSubmit()`);
   const address = (is: string) => app.until(`the address ${is}`, `$('.pageAddress input').value === ${JSON.stringify(is)}`);
 
@@ -71,7 +73,7 @@ test('the page that the user works on runs next to its chat, and only pages of t
   assert.equal(await app.run(`return document.activeElement === $('.pageAddress input')`), true);
   for (const other of ['https://example.com', 'example.com', 'file:///etc/passwd', 'http://localhost:1@example.com/', 'antiphon://app/', 'localhost.example.com']) {
     await goTo(other);
-    await app.until(`no to ${other}`, `$('.fileNone').textContent.includes('Only pages that run on this computer')`);
+    await app.until(`no to ${other}`, `$('.fileNone').textContent.includes('Only pages of this computer')`);
   }
   assert.equal(await app.views(), 0);
 
@@ -165,7 +167,8 @@ test('the page that the user works on runs next to its chat, and only pages of t
   assert.ok(!fs.readFileSync(path.join(home, 'data/projects.json'), 'utf8').includes('secret'));
   heard.length = 0;
   app = await openDesktop(home);
-  await app.until('a chat', `$('.projectHead') && byText('Page')`);
+  await app.until('a chat', `$('.projectHead') && byText('Side panel')`);
+  await app.press('Side panel');
   await app.press('Page');
   await (await app.view('/sign-in')).until('it', `$('h1')?.textContent === 'sign-in'`);
   assert.equal(heard[0], '/sign-in who=me');
@@ -190,10 +193,107 @@ test('the page that the user works on runs next to its chat, and only pages of t
   for (let i = 0; i < 100 && !fs.readFileSync(path.join(home, 'data/projects.json'), 'utf8').includes('/next"'); i++) await new Promise((r) => setTimeout(r, 50));
   await app.press('Close the page');
   await app.until('it is closed', `!$('.beside > .page')`);
-  await app.press('Page');
+  await app.press('Side panel');
   await address(`localhost:${port}/next`);
   await app.press('Close the page');
   await app.until('it is closed', `!$('.beside > .page')`);
   for (let i = 0; i < 100 && (await app.views()); i++) await new Promise((r) => setTimeout(r, 50));
   assert.equal(await app.views(), 0);
+});
+
+test('an HTML file runs next to a chat, with the web and its own folder but none of the other files', async (t) => {
+  const home = newHome();
+  let app!: Desktop;
+  const server = http.createServer((q, r) => {
+    r.setHeader('access-control-allow-origin', '*');
+    r.setHeader('content-type', q.url === '/lib.js' ? 'text/javascript' : 'text/html');
+    r.end(q.url === '/lib.js' ? 'window.lib = true;' : PAGE('Server', `<a id="file" href="FILE">File</a>`.replace('FILE', pathToFileURL(path.join(home, 'talks/deck.html')).href)));
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address() as AddressInfo;
+  t.after(async () => {
+    await app?.quit();
+    server.closeAllConnections();
+    server.close();
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+  const shop = path.join(home, 'work/shop');
+  const put = (name: string, text: string) => {
+    fs.mkdirSync(path.dirname(path.join(home, name)), { recursive: true });
+    fs.writeFileSync(path.join(home, name), text);
+  };
+  fs.mkdirSync(shop, { recursive: true });
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="3"/>';
+  put('talks/a b.css', 'h1 { color: rgb(1, 2, 3); }');
+  put('talks/dot.svg', svg);
+  put('dot.svg', svg);
+  put('above.js', 'window.outside = true;');
+  put('above.html', PAGE('Above'));
+  put('talks/.env', 'KEY=secret');
+  put('talks/next.html', PAGE('Next'));
+  fs.symlinkSync('../above.js', path.join(home, 'talks/link.js'));
+  put(
+    'talks/deck.html',
+    PAGE(
+      'Deck',
+      `<link rel="stylesheet" href="a%20b.css"><img id="own" src="dot.svg"><img id="other" src="../dot.svg">
+      <a id="next" href="next.html">Next</a><a id="above" href="../above.html">Above</a><a id="server" href="http://localhost:${port}/">Server</a>
+      <script src="http://localhost:${port}/lib.js"></script><script src="../above.js"></script><script src="link.js"></script>
+      <script>
+        const get = (url) => fetch(url).then((r) => r.text().then((text) => r.ok && text), () => false);
+        const xhr = (url) => new Promise((done) => { const x = new XMLHttpRequest(); x.onloadend = () => done(x.responseText); try { x.open('GET', url); x.send(); } catch { done(''); } });
+        const inFrame = (url) => new Promise((done) => { const f = document.createElement('iframe'); f.onload = () => { let text = ''; try { text = f.contentDocument.body.textContent; } catch {} done(text); }; f.src = url; document.body.append(f); });
+        Promise.all([get('.env'), get('next.html'), xhr('.env'), get('file:///etc/passwd'), inFrame('file:///etc/passwd'), inFrame('.env'), inFrame('../above.html')]).then((all) => { window.got = all.map((x) => String(x || '').match(/secret|root:|<title>|Above/)?.[0] ?? ''); });
+      </script>`,
+    ),
+  );
+  fs.writeFileSync(path.join(home, 'data/projects.json'), JSON.stringify({ recent: [shop], trusted: [shop], open: [{ folder: shop, chats: [] }] }));
+
+  app = await openDesktop(home);
+  await app.press('Side panel');
+  await app.press('Page');
+  const goTo = (typed: string) => app.run(`$('.pageAddress input').focus(); $('.pageAddress input').value = ${JSON.stringify(typed)}; $('.pageAddress').requestSubmit()`);
+  const address = (is: string) => app.until(`the address ${is}`, `$('.pageAddress input').value === ${JSON.stringify(is)}`);
+  const deck = pathToFileURL(path.join(home, 'talks/deck.html')).href;
+  await goTo(`${path.join(home, 'talks/deck.html')}#/16`);
+  let page = await app.view('deck.html');
+  await page.until('it', `$('h1')?.textContent === 'Deck' && window.got`);
+  assert.deepEqual(await page.run(`return [location.hash, getComputedStyle($('h1')).color, $('#own').naturalWidth, $('#other').naturalWidth, window.lib, window.outside, window.got]`), [
+    '#/16',
+    'rgb(1, 2, 3)',
+    4,
+    0,
+    true,
+    null,
+    Array(7).fill(''),
+  ]);
+  if (process.env.PICTURES) await app.shot(path.join(process.env.PICTURES, 'file.png'));
+  const press = async (id: string) => {
+    await page.until('it is seen', `performance.getEntriesByName('first-contentful-paint').length`);
+    const [x, y] = await page.run<number[]>(`const r = $('#${id}').getBoundingClientRect(); return [r.left + 5, r.top + 5]`);
+    for (const type of ['mousePressed', 'mouseReleased']) await page.tools('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+  };
+  await press('above');
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(await page.run(`return $('h1').textContent`), 'Deck');
+  await press('next');
+  await address(pathToFileURL(path.join(home, 'talks/next.html')).href);
+  await app.press('Back');
+  await address(`${deck}#/16`);
+  page = await app.view('deck.html');
+  await page.until('it', `window.got`);
+  // From a server, nothing leads to a file but the way back.
+  await press('server');
+  await address(`localhost:${port}`);
+  page = await app.view(`localhost:${port}`);
+  await page.until('it', `$('h1')?.textContent === 'Server'`);
+  await press('file');
+  await page.run(`location.href = ${JSON.stringify(deck)}`).catch(() => {});
+  await new Promise((r) => setTimeout(r, 500));
+  await address(`localhost:${port}`);
+  await app.press('Back');
+  await address(`${deck}#/16`);
+  await (await app.view('deck.html')).until('it', `$('h1')?.textContent === 'Deck'`);
+  await goTo(path.join(home, 'talks/gone.html'));
+  await app.until('that it is gone', `$('.page .fileNone')?.textContent.includes('gone.html can’t be shown: this file isn’t there')`);
 });

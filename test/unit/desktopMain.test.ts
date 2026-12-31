@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { test, type TestContext } from 'node:test';
 import type { DeskChat, DeskCommand, DeskEvent, DeskState, EngineCommand, EngineEvent } from '@antiphon/shared/desk/messages';
 import type { Style } from '@antiphon/shared/desk/style';
 import { checkKept, Desk, type Memories } from '../../apps/desktop/src/main/desk';
 import { isObject, JsonFile, shownAsPage } from '../../apps/desktop/src/main/files';
+import { nameOf, partOf, rootOf } from '../../apps/desktop/src/main/pageFiles';
 import { pageAt } from '../../apps/desktop/src/main/page';
 import { brings, isEmpty, namesOf } from '../../apps/desktop/src/main/projects';
 import { SecretFile } from '../../apps/desktop/src/main/secrets';
@@ -723,6 +725,27 @@ test('desktop: a page of a project gets only what a page is made of, and only fr
   assert.deepEqual(at('late.css'), { file: path.join(shop, 'late.css'), type: 'text/css', isMissing: true });
 });
 
+test('desktop: a page from a file gets only what a page is made of, from its project or its own folder', (t) => {
+  const dir = folder(t);
+  for (const [name, text] of Object.entries({ 'shop/web/deck.html': '', 'shop/a b.css': '', 'shop/.env': 'KEY=1', 'other/x.html': '', 'other/sub/y.html': '', 'other/x.json': '{}', 'z.js': '' })) {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), text);
+  }
+  const [shop, other] = [path.join(dir, 'shop'), path.join(dir, 'other')];
+  fs.symlinkSync(path.join(dir, 'z.js'), path.join(shop, 'link.js'));
+  const url = (name: string) => pathToFileURL(path.join(dir, name)).href;
+  assert.equal(rootOf(shop, `${url('shop/web/deck.html')}?a#/16`), shop);
+  assert.equal(rootOf(shop, url('other/x.html')), other);
+  assert.equal(rootOf(shop, url('gone.html')), undefined);
+  assert.deepEqual(partOf(shop, `${url('shop/a b.css')}?v=1`), { file: path.join(shop, 'a b.css'), type: 'text/css' });
+  assert.ok(partOf(other, url('other/sub/y.html')));
+  for (const no of ['shop/.env', 'shop/link.js', 'other/x.html', 'z.js', 'shop/web', 'shop/gone.js']) assert.equal(partOf(shop, url(no)), undefined, no);
+  assert.equal(partOf(other, url('other/x.json')), undefined);
+  assert.equal(partOf(shop, `file://server${shop}/a%20b.css`), undefined);
+  assert.equal(partOf(shop, 'http://localhost/a.css'), undefined);
+  assert.deepEqual([nameOf(shop, url('shop/web/deck.html')), nameOf(shop, url('other/x.html')), nameOf(shop, 'http://localhost/')], ['web/deck.html', 'x.html', undefined]);
+});
+
 test('desktop: a view gets the folder of its project, and all go with the window', async (t) => {
   const it = app(t);
   const shop = it.project('shop');
@@ -747,6 +770,11 @@ test('desktop: a view gets the folder of its project, and all go with the window
   await it.send({ type: 'forgetPages', project: id });
   assert.equal(it.copied.at(-1), `forget ${folder}`);
   assert.deepEqual(checkKept({ runs: { '/a': 'http://localhost:1/', '/b': 'https://example.com/', '/c': 3 } }).runs, { '/a': 'http://localhost:1/' });
+  // An HTML file, too.
+  await open('file:///w/deck.html?a=1#/16');
+  assert.equal(it.copied.at(-1), `page v3 ${folder} file:///w/deck.html?a=1#/16`);
+  assert.equal(it.state.projects[0].runs, 'file:///w/deck.html');
+  assert.deepEqual(checkKept({ runs: { '/a': 'file:///w/deck.html', '/b': 'file:///w/x.txt', '/c': 'file://server/a.html' } }).runs, { '/a': 'file:///w/deck.html' });
   it.desk.windowClosed();
   assert.equal(it.copied.at(-1), 'no views');
 });

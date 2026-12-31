@@ -176,7 +176,7 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.run(`$('.besideTabs button').click()`);
     await app.until('the file again', `$('.fileText')?.offsetParent`);
     assert.equal(await far(), before);
-    await app.run(`all('.besideTabs button')[1].click(); $('.changes [aria-label="Close the changes"]').click()`);
+    await app.run(`all('.besideTabs button')[2].click(); $('.changes [aria-label="Close the changes"]').click()`);
     // A narrow window has room for only one of them.
     await app.tools('Emulation.setDeviceMetricsOverride', { width: 720, height: 700, deviceScaleFactor: 0, mobile: false });
     await app.until('the file over the chat', `$('.beside').offsetWidth === $('.middle').offsetWidth`);

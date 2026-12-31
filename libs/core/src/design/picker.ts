@@ -16,8 +16,8 @@ export interface PickerHost {
   read: SourceFrom['read'];
   /** Whether the page at this address is the user's own, so that its scripts may say which component a part is, and where it is written. */
   isOwn(url: string): boolean;
-  /** How the page is called, if its address says nothing to the user. */
-  name?(url: string): string;
+  /** How the page is called, if its address isn't what the user should see. */
+  name?(url: string): string | undefined;
   picked(it: Picked): void;
   /** Where the one with this id is written. */
   source(id: number, source: string): void;

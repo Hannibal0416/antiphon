@@ -28,6 +28,7 @@ import { appOf, LiveRegistry } from '@antiphon/core/live/registry';
 import { checkKept, Desk, type EngineProgram } from './desk';
 import { isObject, JsonFile, shownAsPage } from './files';
 import { menuBar } from './menu';
+import { canShow } from './pageFiles';
 import { APP, isPage, pageAt } from './page';
 import { SecretFile } from './secrets';
 import { declaredIn, EDITORS, Settings } from './settings';
@@ -88,9 +89,9 @@ async function openOutside(url: string): Promise<boolean> {
   return true;
 }
 
-/** From a page, so an agent or someone on the web may have written it: nothing but what a browser or the mail opens. */
+/** From a page, so an agent or someone on the web may have written it: nothing but what a browser or the mail opens. An HTML file is that too. */
 async function openLink(url: string): Promise<void> {
-  if (/^(?:https?|mailto):/i.test(url)) await openOutside(url);
+  if (/^(?:https?|mailto):/i.test(url) || canShow(url)) await openOutside(url);
 }
 
 async function openPath(file: string): Promise<void> {

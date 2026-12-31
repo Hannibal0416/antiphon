@@ -122,8 +122,8 @@ test('a web page of a project is shown next to its chat, and tells nobody anythi
   const log = path.join(home, 'net.json');
 
   app = await openDesktop(home, [`--log-net-log=${log}`, '--net-log-capture-mode=Everything']);
-  await app.until('a chat', `$('.projectHead') && byText('Files')`);
-  await app.press('Files');
+  await app.until('a chat', `$('.projectHead') && byText('Side panel')`);
+  await app.press('Side panel');
   await app.until('the list', `$('[data-path="index.html"]')`);
   await app.run(`$('[data-path="index.html"]').click()`);
   const page = await app.view('index.html');
@@ -244,9 +244,9 @@ test('a web page can do its worst, and the app goes on', async (t) => {
   put('keys.html', page('window.keys = []; onkeydown = (e) => keys.push(e.key)'));
   fs.writeFileSync(path.join(home, 'data/projects.json'), JSON.stringify({ recent: [shop], trusted: [shop], open: [{ folder: shop, chats: [] }] }));
   app = await openDesktop(home);
-  await app.until('a chat', `$('.projectHead') && byText('Files')`);
+  await app.until('a chat', `$('.projectHead') && byText('Side panel')`);
   const show = async (name: string) => {
-    await app.run(`if (!$('.files')) byText('Files').click(); (byText('Back to the list') ?? { click() {} }).click()`);
+    await app.run(`if (!$('.files')) byText('Side panel').click(); (byText('Back to the list') ?? { click() {} }).click()`);
     await app.until('the list', `$('[data-path="${name}"]')`);
     await app.run(`$('[data-path="${name}"]').click()`);
   };
@@ -291,6 +291,6 @@ test('a web page can do its worst, and the app goes on', async (t) => {
   // A page that goes away with the cursor in it gives it back.
   await app.run(`$('.viewPlace').focus()`);
   await keys.until('the cursor', `document.hasFocus()`);
-  await app.run(`byText('Files').click()`);
+  await app.run(`byText('Side panel').click()`);
   await app.until('the window has it', `!$('.files') && document.hasFocus()`);
 });

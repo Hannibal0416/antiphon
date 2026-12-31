@@ -36,7 +36,7 @@ const TYPES: Record<string, string> = {
   webm: 'video/webm',
 };
 
-const typeOf = (file: string): string | undefined => TYPES[path.extname(file).slice(1).toLowerCase()];
+export const typeOf = (file: string): string | undefined => TYPES[path.extname(file).slice(1).toLowerCase()];
 
 /** `host` = the name of the view. */
 export const addressOf = (host: string, file: string, part?: string): string => `${SEALED}://${host}/${file.split('/').map(encodeURIComponent).join('/')}${part ? `#${encodeURIComponent(part)}` : ''}`;

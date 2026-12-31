@@ -121,6 +121,7 @@ test('comments on the parts of a page go to the chat next to it, with where they
   await app.press('shop');
   await app.until('a chat', `$('.chat [aria-current]')`);
   await app.page.until('its page', `$('#input')`);
+  await app.press('Side panel');
   await app.press('Page');
   const goTo = async (address: string) => {
     await app.run(`$('.pageAddress input').focus(); $('.pageAddress input').value = '${port}${address}'; $('.pageAddress').requestSubmit()`);
@@ -201,8 +202,8 @@ test('comments on the parts of a page go to the chat next to it, with where they
   assert.equal(save.element.selector, '#save');
   assert.equal(save.element.styles.padding, '12px');
   assert.match(head.element.source, /^web\/src\/main\.tsx:3:/);
-  // Both are in one picture.
-  assert.ok(first.about.picture.height < 1000);
+  // Both are in one picture, on any screen: two below each other would be much higher than wide.
+  assert.ok(first.about.picture.height < 2 * first.about.picture.width);
   assert.ok(first.pictures.length >= 1 && first.pictures.every((p) => p[0] === 0xff && p[1] === 0xd8));
   if (process.env.PICTURES) first.pictures.forEach((p, i) => fs.writeFileSync(path.join(process.env.PICTURES!, `sent-${i}.jpg`), p));
   await app.until('it is over', `!$('.points') && $('.page .viewBar')`);
@@ -299,6 +300,7 @@ test('comments on the parts of a page go to the chat next to it, with where they
   await app.run(`all('.toast [aria-label="Close"]').forEach((b) => b.click())`);
 
   // A page that is locked in, which stays that.
+  await app.press('Side panel');
   await app.press('Files');
   await app.until('the list', `$('[data-path="docs"]')`);
   await app.run(`$('[data-path="docs"]').click()`);
