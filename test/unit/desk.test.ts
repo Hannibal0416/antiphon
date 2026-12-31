@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { DeskChat, DeskState, DeskStatus, Question, DeskOther } from '@antiphon/shared/desk/messages';
+import { ownPage } from '@antiphon/ui/desk/address';
 import { pathFrom } from '@antiphon/ui/desk/preview';
 import { EMPTY } from '@antiphon/ui/desk/state';
 import { MOST_IN_FOLDER, Tree } from '@antiphon/ui/desk/tree';
@@ -748,6 +749,128 @@ test('preview: where a link in a file leads', () => {
   assert.equal(pathFrom('docs/a.md', '/b.md'), 'b.md');
   assert.equal(pathFrom('docs/a.md', '100%.md'), 'docs/100%.md');
   for (const out of ['../../b.md', '..%2F..%2Fb.md', '/../b.md', '..']) assert.equal(pathFrom('docs/a.md', out), undefined, out);
+});
+
+test('desk: the running page of a project is next to its chats in every layout, and comes back where it was', () => {
+  const d = openDesk();
+  const shop = projectOf('shop', { chats: [chat('c1'), chat('c2')] });
+  const front = { project: 'shop', page: 'c1' };
+  const pageOf = () => d.$('.beside > .page');
+  const isSeen = () => !!pageOf() && !pageOf().hidden && !d.$('.beside').hidden;
+  for (const layout of ['side', 'tabs', 'read', 'wall'] as const) {
+    d.state({ projects: [shop], front, layout });
+    d.$('.top [aria-label="Page"]').click();
+    assert.ok(isSeen(), layout);
+    assert.equal(d.window.document.activeElement, d.$('.pageAddress input'));
+    d.press('Close the page');
+    assert.equal(pageOf(), null, layout);
+  }
+  d.said();
+
+  d.state({ projects: [shop], front, layout: 'side' });
+  d.hear({ type: 'menu', does: 'page' });
+  const go = (address: string) => {
+    d.type('.pageAddress input', address);
+    d.$('.pageAddress').dispatchEvent(new d.window.Event('submit', { cancelable: true }));
+  };
+  go('example.com');
+  assert.match(d.text('.fileNone'), /Only pages that run on this computer/);
+  go('3000/cart');
+  const opened = d.said().find((c) => c.type === 'openPage') as { view: string };
+  const { view } = opened;
+  assert.deepEqual(opened, { type: 'openPage', project: 'shop', view, url: 'http://localhost:3000/cart' });
+  assert.ok(d.$('.page .viewPlace') && !d.$('.page .fileNone'));
+  const is = (more: object = {}) => d.hear({ type: 'view', view, says: 'is', url: 'http://localhost:3000/cart?a=1', title: 'Cart', back: false, busy: false, ...more });
+  d.window.document.activeElement.blur();
+  is();
+  assert.equal(d.$('.pageAddress input').value, 'localhost:3000/cart?a=1');
+  assert.ok(d.button('Back').disabled);
+  // What the user writes stays while the page goes on.
+  d.$('.pageAddress input').focus();
+  d.type('.pageAddress input', 'localhost:40');
+  is({ back: true });
+  assert.equal(d.$('.pageAddress input').value, 'localhost:40');
+  d.$('.pageAddress input').blur();
+  assert.equal(d.$('.pageAddress input').value, 'localhost:3000/cart?a=1');
+  d.press('Back');
+  d.press('Load it again');
+  assert.deepEqual(
+    d.said().filter((c) => c.type === 'steerView'),
+    [
+      { type: 'steerView', view, to: 'back' },
+      { type: 'steerView', view, to: 'reload' },
+    ],
+  );
+
+  // Without its server, it says so.
+  d.hear({ type: 'view', view, says: 'fails', why: 'nothing answers there.' });
+  assert.match(d.text('.page .fileNone'), /localhost:3000 can’t be shown: nothing answers there\./);
+  assert.equal(d.$('.page .viewPlace'), null);
+  d.said();
+  d.press('Try again');
+  assert.deepEqual(
+    d.said().find((c) => c.type === 'openPage'),
+    { type: 'openPage', project: 'shop', view, url: 'http://localhost:3000/cart?a=1' },
+  );
+  assert.ok(d.$('.page .viewPlace'));
+
+  // With the files and the changes, there are tabs for those that are open.
+  const tabs = () =>
+    [...d.window.document.querySelectorAll('.besideTabs button')].filter((b: any) => !b.hidden).map((b: any) => `${b.textContent}${b.getAttribute('aria-pressed') === 'true' ? '*' : ''}`);
+  d.press('Files');
+  assert.deepEqual(tabs(), ['Files*', 'Page']);
+  d.hear({ type: 'changes', project: 'shop', page: 'c1', changes: { title: 'Edit', files: [] } });
+  assert.deepEqual(tabs(), ['Files', 'Page', 'Changes*']);
+  d.window.document.querySelectorAll('.besideTabs button')[1].click();
+  assert.deepEqual(tabs(), ['Files', 'Page*', 'Changes']);
+  assert.ok(isSeen());
+  // Another chat of the project has no changes, but the same page.
+  d.state({ projects: [shop], front: { project: 'shop', page: 'c2' }, layout: 'side' });
+  assert.deepEqual(tabs(), ['Files', 'Page*']);
+  assert.ok(isSeen());
+
+  // A project that closes takes its page along. The next time, it is where the user left it.
+  d.said();
+  d.state({ projects: [], layout: 'side' });
+  assert.deepEqual(
+    d.said().filter((c) => c.type === 'closeView'),
+    [{ type: 'closeView', view }],
+  );
+  d.state({ projects: [{ ...shop, runs: 'http://localhost:3000/cart' }], front, layout: 'side' });
+  d.press('Page');
+  assert.deepEqual(
+    d.said().flatMap((c) => (c.type === 'openPage' ? [c.url] : [])),
+    ['http://localhost:3000/cart'],
+  );
+  assert.deepEqual(d.errors, []);
+});
+
+test('desk: only an address of this computer is one for the running page', () => {
+  for (const [typed, url] of [
+    ['3000', 'http://localhost:3000/'],
+    [':5173/a?b#c', 'http://localhost:5173/a?b#c'],
+    [' localhost:80 ', 'http://localhost/'],
+    ['http://127.0.0.1:8080', 'http://127.0.0.1:8080/'],
+    ['0.0.0.0:8000', 'http://localhost:8000/'],
+    ['[::1]:3000', 'http://[::1]:3000/'],
+    ['https://shop.localhost:3000/', 'https://shop.localhost:3000/'],
+    ['LOCALHOST:3000', 'http://localhost:3000/'],
+    ...[
+      '',
+      'shop',
+      'example.com:3000',
+      'localhost.example.com',
+      'http://localhost@example.com',
+      'http://localhost:1@example.com',
+      '127.0.0.1.example.com',
+      'xlocalhost:3000',
+      '192.168.1.2:3000',
+      'file:///a',
+      'javascript:alert(1)',
+      'ftp://localhost/',
+    ].map((x) => [x, undefined]),
+  ])
+    assert.equal(ownPage(typed!), url, typed);
 });
 
 test('desk: a web page is a view in its place, and only the user leads out of it', async () => {

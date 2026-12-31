@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as http from 'node:http';
+import * as https from 'node:https';
+import type { AddressInfo } from 'node:net';
+import * as path from 'node:path';
+import { test } from 'node:test';
+import { newHome, openDesktop, type Desktop } from '../helpers/desktop';
+
+// The user's own page next to a chat, from a server that runs on this computer.
+
+const PAGE = (name: string, more = '') => `<!doctype html><title>${name}</title><style>a, button { display: block; margin: 9px; }</style><h1>${name}</h1>${more}`;
+
+test('the page that the user works on runs next to its chat, and only pages of this computer do', async (t) => {
+  const home = newHome();
+  let app!: Desktop;
+  /** What each server heard. */
+  const heard: string[] = [];
+  const answer: http.RequestListener = (q, r) => {
+    heard.push(`${q.url} ${q.headers.cookie ?? ''}`.trim());
+    r.setHeader('content-type', 'text/html');
+    if (q.url === '/sign-in') r.setHeader('set-cookie', 'who=me; Max-Age=9999');
+    if (q.url === '/company') return void r.writeHead(302, { location: 'https://company.example/sign-in?code=1' }).end();
+    if (q.url === '/')
+      return void r.end(
+        PAGE(
+          'Shop',
+          `<a id="next" href="/next?secret=1">Next</a><a id="web" href="https://shop.example/">Web</a><a id="new" href="/next" target="_blank">New</a><a id="company" href="/company">Company</a>
+          <script>onbeforeunload = (e) => { e.preventDefault(); return 'x'; }; open('/own'); open('https://ad.example/');</script>`,
+        ),
+      );
+    r.end(PAGE(String(q.url).slice(1)));
+  };
+  let server = http.createServer(answer);
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address() as AddressInfo;
+  const cert = ['key.pem', 'cert.pem'].map((name) => path.join(home, name));
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=localhost', '-days', '2', '-keyout', cert[0], '-out', cert[1]], { stdio: 'ignore' });
+  const safe = https.createServer({ key: fs.readFileSync(cert[0]), cert: fs.readFileSync(cert[1]) }, answer);
+  await new Promise<void>((r) => safe.listen(0, '127.0.0.1', r));
+  t.after(async () => {
+    await app?.quit();
+    for (const s of [server, safe]) {
+      s.closeAllConnections();
+      s.close();
+    }
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+  const shop = path.join(home, 'work/shop');
+  fs.mkdirSync(shop, { recursive: true });
+  fs.writeFileSync(path.join(home, 'data/projects.json'), JSON.stringify({ recent: [shop], trusted: [shop], open: [{ folder: shop, chats: [] }] }));
+
+  app = await openDesktop(home);
+  await app.until('a chat', `$('.projectHead') && byText('Page')`);
+  const goTo = (typed: string) => app.run(`$('.pageAddress input').focus(); $('.pageAddress input').value = ${JSON.stringify(typed)}; $('.pageAddress').requestSubmit()`);
+  const address = (is: string) => app.until(`the address ${is}`, `$('.pageAddress input').value === ${JSON.stringify(is)}`);
+
+  await app.press('Page');
+  assert.equal(await app.run(`return document.activeElement === $('.pageAddress input')`), true);
+  for (const other of ['https://example.com', 'example.com', 'file:///etc/passwd', 'http://localhost:1@example.com/', 'antiphon://app/', 'localhost.example.com']) {
+    await goTo(other);
+    await app.until(`no to ${other}`, `$('.fileNone').textContent.includes('Only pages that run on this computer')`);
+  }
+  assert.equal(await app.views(), 0);
+
+  await goTo(String(port));
+  await address(`localhost:${port}`);
+  let page = await app.view(`localhost:${port}`);
+  await page.until('it', `$('h1')?.textContent === 'Shop'`);
+  // It knows nothing of the app, and opened nothing by itself.
+  assert.deepEqual(await page.run(`return [typeof require, typeof antiphon, /electron|antiphon/i.test(navigator.userAgent), /Chrome/.test(navigator.userAgent)]`), [
+    'undefined',
+    'undefined',
+    false,
+    true,
+  ]);
+  assert.equal(await app.views(), 1);
+  assert.ok(!heard.includes('/own'));
+
+  // What the window shows is never behind it.
+  await app.press('More');
+  await app.until('a picture of it', `$('.page .viewPlace').style.backgroundImage.startsWith('url("data:image/png')`);
+  await page.until('it is out of sight', `document.visibilityState === 'hidden'`);
+  await app.run(`$('.page [aria-label="More"]').click()`);
+  await page.until('it is back', `document.visibilityState === 'visible'`);
+
+  const press = async (id: string) => {
+    const [x, y] = await page.run<number[]>(`const r = $('#${id}').getBoundingClientRect(); return [r.left + 5, r.top + 5]`);
+    for (const type of ['mousePressed', 'mouseReleased']) await page.tools('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+  };
+  // It stays when a link or its own server leads to the web.
+  for (const [id, to] of [
+    ['web', 'shop.example'],
+    ['company', 'company.example'],
+  ]) {
+    await press(id);
+    await app.until(`where ${id} leads`, `$('.page .viewBar').textContent.includes('Leads to “${to}”')`);
+  }
+  await address(`localhost:${port}`);
+  await app.press('Open it in the browser');
+  for (let i = 0; i < 100 && !app.said().includes('opens https://company.example/sign-in?code=1'); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(app.said().split('opens ').length, 2);
+
+  await press('next');
+  await address(`localhost:${port}/next?secret=1`);
+  await app.press('Back');
+  await address(`localhost:${port}`);
+  page = await app.view(`localhost:${port}`);
+  await page.until('it', `$('h1')?.textContent === 'Shop'`);
+  // There is only this one place for a new window.
+  await press('new');
+  await address(`localhost:${port}/next`);
+  assert.equal(await app.views(), 1);
+  // A certificate that a server on this computer made by itself is enough.
+  await goTo(`https://localhost:${(safe.address() as AddressInfo).port}/safe`);
+  await (await app.view('/safe')).until('it', `$('h1')?.textContent === 'safe'`);
+
+  // Its files are next to it, and it stays as it is meanwhile.
+  await app.press('Files');
+  await app.until('both', `$('.beside > .files:not([hidden])') && $('.beside > .page').hidden && byText('Page')`);
+  assert.equal(await app.views(), 1);
+  await app.run(`$('.besideTabs button:not([hidden]) + button').click()`);
+  await app.until('the page', `$('.beside > .files').hidden && !$('.beside > .page').hidden`);
+
+  // Its server stops, and begins again.
+  await goTo(`${port}/sign-in`);
+  await (await app.view('/sign-in')).until('it', `document.cookie === 'who=me'`);
+  server.closeAllConnections();
+  await new Promise((r) => server.close(r));
+  await app.press('Load it again');
+  await app.until('what is wrong', `$('.page .fileNone')?.textContent.includes('localhost:${port} can’t be shown: nothing answers there.')`);
+  server = http.createServer(answer);
+  await new Promise<void>((r) => server.listen(port, '127.0.0.1', r));
+  await app.press('Try again');
+  await app.until('it is back', `!$('.page .fileNone')`);
+  await (await app.view('/sign-in')).until('it', `$('h1')?.textContent === 'sign-in'`);
+  if (process.env.PICTURES) await app.shot(path.join(process.env.PICTURES, 'page.png'));
+
+  // The next day, it is where it was and still signed in, until the user wants that forgotten.
+  await app.quit();
+  assert.ok(!fs.readFileSync(path.join(home, 'data/projects.json'), 'utf8').includes('secret'));
+  heard.length = 0;
+  app = await openDesktop(home);
+  await app.until('a chat', `$('.projectHead') && byText('Page')`);
+  await app.press('Page');
+  await (await app.view('/sign-in')).until('it', `$('h1')?.textContent === 'sign-in'`);
+  assert.equal(heard[0], '/sign-in who=me');
+  await app.press('More');
+  await app.press('Forget its sign-ins');
+  for (let i = 0; i < 100 && !heard.slice(1).includes('/sign-in'); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.ok(heard.slice(1).includes('/sign-in'));
+  await app.press('Close the page');
+  await app.until('it is closed', `!$('.beside > .page')`);
+  for (let i = 0; i < 100 && (await app.views()); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(await app.views(), 0);
+});

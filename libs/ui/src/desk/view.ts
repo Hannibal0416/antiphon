@@ -123,15 +123,17 @@ export class ViewPlace {
 
 export interface BarHost {
   browse(url: string): void;
-  /** This page itself. */
-  browseFile(): void;
+  /** This page itself, if it is locked in. */
+  browseFile?(): void;
+  /** Said of another one, when there is nothing else to say. */
+  about?: string;
 }
 
 /** A page can change what stands here when it likes, also right under a click. */
 const WAITS_MS = 800;
 
 /**
- * Below a page that is locked in: what it lacks, and the ways out of it. It is always there and always as high, so that
+ * Below a page: what one that is locked in lacks, and the ways out of it. It is always there and always as high, so that
  * a page can't put a button of ours to where the user is about to click.
  */
 export class ViewBar {
@@ -157,7 +159,7 @@ export class ViewBar {
 
   private draw(): void {
     const { leads } = this;
-    const own = button('Open in the browser', 'link', () => this.host.browseFile());
+    const own = button('Open in the browser', 'link', () => this.host.browseFile!());
     own.title = 'In the browser, nothing holds this page back: it can load from the web, and send something there.';
     if (leads !== undefined) {
       // The page made this address, and could have written into it what it knows of the project.
@@ -171,12 +173,14 @@ export class ViewBar {
         iconButton('close', 'Stay here', () => this.leave()),
       );
     }
+    if (this.host.about !== undefined) return this.say(this.host.about);
     if (this.fails !== undefined) return this.say(`This page could not be shown: ${this.fails}`, own);
     if (this.misses.length) return this.say(`Not loaded from the web: ${this.misses.map((host) => `“${host}”`).join(', ')}`, own);
     this.say('This page is locked in, and reaches nothing on the web.', own);
   }
 
-  private leave(): void {
+  leave(): void {
+    if (this.leads === undefined) return;
     this.leads = undefined;
     this.draw();
   }
