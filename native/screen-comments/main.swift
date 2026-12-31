@@ -14,7 +14,7 @@ private var wanted = 0
 /// Held for as long as this program has an overlay.
 private var lock: Lock?
 /// While the screen is shared.
-private var live: (id: Int, stop: (@escaping () -> Void) -> Void)?
+private var live: (id: Int, name: (String) -> Void, stop: (@escaping () -> Void) -> Void)?
 /// So that the end of sharing isn't told before the last comment.
 private let outgoing = DispatchQueue(label: "outgoing", qos: .userInitiated)
 
@@ -83,6 +83,7 @@ private func show(_ id: Int, _ frozen: Frozen, _ display: CGDirectDisplayID, _ c
     guard let said else { return emit(Event(event: "cancelled", id: id)) }
     tell(id, frozen, said, texts)
   }
+  view.wrote = { emit(Event(event: "draft", id: id, unsent: written($0))) }
   panel.contentView = view
   panel.send = { [weak view] in view?.send() }
   overlay = (id, panel, view)
@@ -120,7 +121,8 @@ private func heard(_ command: Command) {
     guard let area = command.window.map(Area.window) ?? command.display.map(Area.display) else { return fail(id, "no_area") }
     live?.stop {}
     let it = Live(area, chat: command.chat ?? "", texts: Texts(command.texts), lock: command.lock, said: { tell(id, $0, [$1], $2) }, failed: { fail(id, $0) })
-    live = (id, it.stop)
+    it.wrote = { emit(Event(event: "draft", id: id, unsent: written($0))) }
+    live = (id, { it.chat = $0 }, it.stop)
     Task { @MainActor in
       let may = await mayCapture()
       guard live?.id == id else { return }
@@ -128,6 +130,8 @@ private func heard(_ command: Command) {
       it.start()
       emit(Event(event: "live", id: id))
     }
+  case "chat":
+    if let chat = command.chat, live?.id == command.id { live?.name(chat) }
   case "cancel":
     guard let id = command.id else { return }
     if live?.id == id {

@@ -1,11 +1,10 @@
 import { sharedDir } from '../live/files';
 import { OwnerLease } from '../live/lease';
-import { CommentHelper } from './commentHelper';
+import { CommentHelper, WORKED_MS } from './commentHelper';
 
-/** A helper that ends by itself is started again, but not without end. One that worked for so long is no reason to give up. */
+/** A helper that ends by itself is started again, but not without end. */
 const AGAIN_MS = 5000;
 const MOST_STARTS = 5;
-const WORKED_MS = 60_000;
 
 export interface ShortcutOptions {
   /** This window, among all on the Mac. */
@@ -18,6 +17,9 @@ export interface ShortcutOptions {
   debug(text: string): void;
   command?: string[] | undefined;
   every?: number;
+  /** Instead of `AGAIN_MS` and `WORKED_MS`, for the tests. */
+  again?: number;
+  worked?: number;
 }
 
 /** As the user may write it, and always the same for the same keys. */
@@ -80,9 +82,9 @@ export class CommentShortcut {
     helper.onEnd = () => {
       if (this.helper !== helper) return;
       this.helper = undefined;
-      if (Date.now() - began > WORKED_MS) this.starts = 0;
+      if (Date.now() - began > (this.o.worked ?? WORKED_MS)) this.starts = 0;
       if (this.starts >= MOST_STARTS) return this.o.debug('The shortcut for comments on the screen does not work: its helper ends again and again.');
-      this.again = setTimeout(() => this.lease?.isOwner && this.start(command), AGAIN_MS);
+      this.again = setTimeout(() => this.lease?.isOwner && this.start(command), this.o.again ?? AGAIN_MS);
       this.again.unref?.();
     };
     helper.send({ cmd: 'shortcut', keys: this.keys });

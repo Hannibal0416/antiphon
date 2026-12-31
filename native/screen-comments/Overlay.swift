@@ -24,6 +24,8 @@ final class OverlayPanel: NSPanel {
     hasShadow = false
     hidesOnDeactivate = false
     isReleasedWhenClosed = false
+    // A press alone takes no keys from the app behind: there, a list or menu closes when it loses them.
+    becomesKeyOnlyIfNeeded = isLive
     acceptsMouseMovedEvents = true
     animationBehavior = .none
     collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
@@ -97,12 +99,18 @@ private func cardSize(isLive: Bool) -> CGSize { CGSize(width: CARD.width, height
 private final class Card: NSView, NSTextViewDelegate {
   let input = NSTextView()
   private let hint: NSTextField
+  private let to: NSTextField
+  private let texts: Texts
+  private let wrote: () -> Void
   private let keep: () -> Void
   private let close: () -> Void
   private let remove: () -> Void
 
-  init(texts: Texts, text: String, isNew: Bool, chat: String?, keep: @escaping () -> Void, close: @escaping () -> Void, remove: @escaping () -> Void) {
-    (self.keep, self.close, self.remove) = (keep, close, remove)
+  init(
+    texts: Texts, text: String, isNew: Bool, chat: String?, wrote: @escaping () -> Void, keep: @escaping () -> Void, close: @escaping () -> Void, remove: @escaping () -> Void
+  ) {
+    (self.texts, self.wrote, self.keep, self.close, self.remove) = (texts, wrote, keep, close, remove)
+    to = NSTextField(labelWithString: "")
     hint = NSTextField(labelWithString: texts.placeholder)
     let isLive = chat != nil
     super.init(frame: CGRect(origin: .zero, size: cardSize(isLive: isLive)))
@@ -136,7 +144,7 @@ private final class Card: NSView, NSTextViewDelegate {
     ok.setFrameOrigin(CGPoint(x: CARD.width - ok.frame.width - 10, y: 9))
     for v in [scroll, hint, ok] { addSubview(v) }
     if let chat {
-      let to = NSTextField(labelWithString: "\(texts.to): \(chat)")
+      name(chat)
       to.font = .systemFont(ofSize: 11)
       to.textColor = .secondaryLabelColor
       to.lineBreakMode = .byTruncatingTail
@@ -153,6 +161,9 @@ private final class Card: NSView, NSTextViewDelegate {
   }
   required init?(coder: NSCoder) { nil }
 
+  /// Which chat gets the comment.
+  func name(_ chat: String) { to.stringValue = "\(texts.to): \(chat)" }
+
   // The overlay below would take it as a click on the picture.
   override func mouseDown(with event: NSEvent) {}
   override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
@@ -161,7 +172,10 @@ private final class Card: NSView, NSTextViewDelegate {
   @objc private func pressedRemove() { remove() }
   @objc private func pressedClose() { close() }
 
-  func textDidChange(_ notification: Notification) { hint.isHidden = !input.string.isEmpty || input.hasMarkedText() }
+  func textDidChange(_ notification: Notification) {
+    hint.isHidden = !input.string.isEmpty || input.hasMarkedText()
+    wrote()
+  }
 
   // Not asked while Chinese or Japanese is being put together, whose Return and Esc belong to that.
   func textView(_ view: NSTextView, doCommandBy does: Selector) -> Bool {
@@ -249,7 +263,10 @@ private func dress(_ view: NSView, radius: CGFloat) {
 /// Everything on the picture, or on what is shared live. Live, there is one comment at a time, and it is sent at once.
 final class OverlayView: NSView {
   private(set) var remarks: [Remark] = [] {
-    didSet { changed() }
+    didSet {
+      changed()
+      wrote(writing)
+    }
   }
   /// What Vision has found so far.
   private(set) var found: [Found] = []
@@ -259,11 +276,18 @@ final class OverlayView: NSView {
   private var from: CGPoint?
   private var drawn: CGRect?
   private let texts: Texts
-  private let chat: String
+  /// It can get another title while something is shared.
+  var chat: String {
+    didSet { open?.card.name(chat) }
+  }
+  /// All that the user has written, whenever that changes.
+  var wrote: ([String]) -> Void = { _ in }
   /// Live: there is no picture yet of what is shared, so nothing could be sent.
   var isWaiting = false
-  /// Live: a box for a comment opens now.
-  var begins: () -> Void = {}
+  /// Live: the mouse button goes down. Nothing has changed yet for the app behind.
+  var presses: () -> Void = {}
+  /// Live: a box for a comment opens now, about what is there. Whoever sets this calls `takeKeys`.
+  var begins: ((CGRect) -> Void)?
   private var bar: Bar?
   private let isLive: Bool
   private let ended: ([Remark]?) -> Void
@@ -369,6 +393,7 @@ final class OverlayView: NSView {
     if isWaiting { return }
     from = convert(event.locationInWindow, from: nil)
     drawn = nil
+    if isLive, !isWriting { presses() }
   }
 
   override func mouseDragged(with event: NSEvent) {
@@ -381,20 +406,19 @@ final class OverlayView: NSView {
   }
 
   override func mouseUp(with event: NSEvent) {
-    guard from != nil else { return }
-    let p = convert(event.locationInWindow, from: nil)
-    let box = drawn
+    guard let p = from else { return }
+    let box = drawn.flatMap(marked(by:))
     (from, drawn) = (nil, nil)
     marks.needsDisplay = true
     if isLive, let open {
       // To send what is written because of a click next to it would be a surprise.
-      if open.card.input.string.isEmpty { closeCard() } else { window?.makeFirstResponder(open.card.input) }
+      if open.card.input.string.isEmpty { closeCard() } else { takeKeys() }
       return
     }
     let was = remarks.count
     keep()
     if let box {
-      if box.width >= 8, box.height >= 8 { write(nil, Found(by: .drawn, box: box, text: nil)) }
+      write(nil, Found(by: .drawn, box: box.intersection(area), text: nil))
     } else if let i = remarkAt(p) {
       // The click that closed a card is not one that opens it again, unless it was meant for another one.
       if was == remarks.count || i != remarks.count - 1 { write(i, remarks[i].found) }
@@ -411,11 +435,15 @@ final class OverlayView: NSView {
   // ------------------------------------------------------------- the comments
 
   private func write(_ index: Int?, _ found: Found) {
-    if isLive { begins() }
     let card = Card(
       texts: texts, text: index.map { remarks[$0].text } ?? "", isNew: index == nil, chat: isLive ? chat : nil,
+      wrote: { [weak self] in if let self { self.wrote(self.writing) } },
       keep: { [weak self] in self?.keep() },
-      close: { [weak self] in self?.closeCard() },
+      close: { [weak self] in
+        guard let self else { return }
+        self.closeCard()
+        self.wrote(self.writing)
+      },
       remove: { [weak self] in
         self?.closeCard()
         if let index { self?.remarks.remove(at: index) }
@@ -428,11 +456,17 @@ final class OverlayView: NSView {
     addSubview(card)
     open = (index, found, card)
     hovered = nil
-    // Live, the keys were for the app behind it until now.
-    window?.makeKey()
     window?.makeFirstResponder(card.input)
     card.input.setSelectedRange(NSRange(location: (card.input.string as NSString).length, length: 0))
+    if let begins { begins(found.box) } else { takeKeys() }
     changed()
+  }
+
+  /// From here on, what the user types goes into the card. Live, it went to the app behind until now.
+  func takeKeys() {
+    guard let open else { return }
+    if window?.isKeyWindow != true { window?.makeKey() }
+    if window?.firstResponder !== open.card.input { window?.makeFirstResponder(open.card.input) }
   }
 
   /// The display around the shared window, as this view counts.

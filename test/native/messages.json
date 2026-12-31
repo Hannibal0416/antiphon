@@ -4,6 +4,7 @@
     { "cmd": "freeze", "id": 1, "chat": "Fix login · shop", "texts": { "send": "Senden", "to": "An" }, "lock": "/tmp/comments.lock" },
     { "cmd": "live", "id": 2, "chat": "Fix login · shop", "texts": { "send": "Senden" }, "lock": "/tmp/comments.lock", "window": 4711 },
     { "cmd": "live", "id": 2, "chat": "Fix login · shop", "texts": {}, "lock": "/tmp/comments.lock", "display": 1 },
+    { "cmd": "chat", "id": 2, "chat": "Fix logout · shop" },
     { "cmd": "cancel", "id": 1 },
     { "cmd": "shortcut", "keys": "ctrl+cmd+c" }
   ],
@@ -32,6 +33,8 @@
     { "event": "cancelled", "id": 1 },
     { "event": "error", "id": 1, "code": "no_picture", "message": "it could not be written", "unsent": "#1 One\n#2 Two" },
     { "event": "live", "id": 2 },
+    { "event": "draft", "id": 2, "unsent": "This butt" },
+    { "event": "draft", "id": 2 },
     { "event": "shortcut" }
   ]
 }

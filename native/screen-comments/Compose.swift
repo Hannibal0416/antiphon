@@ -54,6 +54,25 @@ private func scaled(_ image: CGImage, to size: CGSize, then draw: (() -> Void)? 
   return context.makeImage()
 }
 
+/// Whether a part of the screen looks different in two pictures of it. Small things don't count, such as a blinking cursor.
+func isOther(_ one: Frozen, _ other: Frozen, in box: CGRect) -> Bool {
+  let side = 128
+  func small(_ f: Frozen) -> [UInt8]? {
+    let part = CGRect(x: box.minX * f.scale, y: box.minY * f.scale, width: box.width * f.scale, height: box.height * f.scale)
+    guard let cut = f.image.cropping(to: part) else { return nil }
+    var grays = [UInt8](repeating: 0, count: side * side)
+    let isDrawn = grays.withUnsafeMutableBytes { into in
+      guard let context = CGContext(data: into.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+      context.interpolationQuality = .medium
+      context.draw(cut, in: CGRect(x: 0, y: 0, width: side, height: side))
+      return true
+    }
+    return isDrawn ? grays : nil
+  }
+  guard let a = small(one), let b = small(other) else { return true }
+  return zip(a, b).filter { abs(Int($0) - Int($1)) > 24 }.count > side * side / 100
+}
+
 /// What the user wrote, for when it can't be sent.
 func written(_ texts: [String]) -> String? {
   if texts.count < 2 { return texts.first }

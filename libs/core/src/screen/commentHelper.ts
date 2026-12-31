@@ -19,6 +19,8 @@ export type ToHelper =
   | { cmd: 'freeze'; id: number; chat: string; texts: Partial<OverlayTexts>; lock: string }
   /** Until `cancel`: while the user holds Control and Command, they can point at what is in this window or display. Each comment is a `done`. */
   | ({ cmd: 'live'; id: number; chat: string; texts: Partial<OverlayTexts>; lock: string } & ({ window: number } | { display: number }))
+  /** While something is shared: the chat has another name now. */
+  | { cmd: 'chat'; id: number; chat: string }
   /** A comment that the user is writing live is still finished and said before `cancelled`. */
   | { cmd: 'cancel'; id: number }
   /** From now on it says when these keys are pressed, in whatever app. Without any, it doesn't. */
@@ -30,6 +32,8 @@ export type FromHelper =
   | ({ event: 'done'; id: number } & ScreenComments)
   /** The user can point at what is shared from now on. */
   | { event: 'live'; id: number }
+  /** All that the user has written and not sent yet, whenever it changes. Without `unsent` it is nothing. */
+  | { event: 'draft'; id: number; unsent?: string }
   | { event: 'cancelled'; id: number }
   /** `unsent`: what the user had written. */
   | { event: 'error'; id?: number; code: string; message?: string; unsent?: string }
@@ -40,8 +44,8 @@ const VERSION = 1;
 /** So long it can take to start, and to take the picture. */
 const ANSWERS_MS = 10_000;
 
-/** Why there are no comments. `denied`: macOS doesn't allow recording the screen. `busy`: an overlay is open already. */
-export type Problem = 'missing' | 'macos' | 'denied' | 'busy' | 'failed';
+/** Why there are no comments. `denied`: macOS doesn't allow recording the screen. `busy`: an overlay is open already. `ended`: while sharing, the helper ends again and again. */
+export type Problem = 'missing' | 'macos' | 'denied' | 'busy' | 'ended' | 'failed';
 export class NoComments extends Error {
   constructor(
     readonly why: Problem,
@@ -121,6 +125,8 @@ export function askForComments(o: { chat: string; texts: Partial<OverlayTexts>; 
   if (!command) return Promise.reject(new NoComments('missing'));
   const lock = lockFile();
   const id = 1;
+  /** What would be lost if the helper ended now. */
+  let draft: string | undefined;
   return new Promise((resolve, reject) => {
     const finish = (work: () => void) => {
       clearTimeout(timer);
@@ -141,6 +147,8 @@ export function askForComments(o: { chat: string; texts: Partial<OverlayTexts>; 
           case 'frozen':
             // From here on, it is up to the user.
             return clearTimeout(timer);
+          case 'draft':
+            return void (draft = e.unsent);
           case 'done': {
             const { event: _, id: from, ...comments } = e;
             return from === id ? finish(() => resolve(comments)) : undefined;
@@ -157,7 +165,7 @@ export function askForComments(o: { chat: string; texts: Partial<OverlayTexts>; 
     );
     helper.onEnd = () => {
       clearTimeout(timer);
-      reject(new NoComments('failed', 'the helper ended'));
+      reject(new NoComments('failed', 'the helper ended', draft));
     };
     helper.send({ cmd: 'check' });
   });
@@ -166,6 +174,8 @@ export function askForComments(o: { chat: string; texts: Partial<OverlayTexts>; 
 /** A helper that ends by itself while something is shared is started again, but not without end. */
 const AGAIN_MS = 1000;
 const MOST_STARTS = 3;
+/** One that worked for so long is no reason to give up. */
+export const WORKED_MS = 60_000;
 
 export interface LiveOptions {
   target: Pick<ShareTarget, 'kind' | 'id'>;
@@ -178,15 +188,28 @@ export interface LiveOptions {
   failed(problem: NoComments): void;
   debug?(text: string): void;
   command?: string[];
+  /** Instead of `WORKED_MS`, for the tests. */
+  worked?: number;
+}
+
+export interface LiveComments {
+  /** The chat has another title, which the box shows. */
+  name(chat: string): void;
+  /** `now`: also if the user is writing. Otherwise they can finish that. */
+  end(now?: boolean): void;
 }
 
 /** Lets the user comment on what they share, for as long as they do. Undefined where there is no helper. */
-export function commentLive(o: LiveOptions): { /** `now`: also if the user is writing. Otherwise they can finish that. */ end(now?: boolean): void } | undefined {
+export function commentLive(o: LiveOptions): LiveComments | undefined {
   const command = o.command ?? CommentHelper.command();
   if (!command) return undefined;
   const id = 1;
   let isEnding = false;
+  let isReady = false;
   let starts = 0;
+  let { chat } = o;
+  /** What would be lost if the helper ended now. */
+  let draft: string | undefined;
   let again: NodeJS.Timeout | undefined;
   /** Each kind of problem is said once. */
   const told = new Set<string>();
@@ -200,9 +223,14 @@ export function commentLive(o: LiveOptions): { /** `now`: also if the user is wr
     if ('id' in e && e.id !== id) return;
     switch (e.event) {
       case 'live':
-        return starts === 1 ? o.ready() : undefined;
+        if (!isReady) o.ready();
+        isReady = true;
+        return;
+      case 'draft':
+        return void (draft = e.unsent);
       case 'done': {
         const { event: _, id: __, ...comments } = e;
+        draft = undefined;
         return o.said(comments);
       }
       case 'error':
@@ -213,17 +241,26 @@ export function commentLive(o: LiveOptions): { /** `now`: also if the user is wr
   };
   const start = (): CommentHelper => {
     starts++;
+    const began = Date.now();
     const it = new CommentHelper(command, heard, o.debug);
     it.onEnd = () => {
+      if (draft) failed(new NoComments('failed', 'the helper ended', draft));
+      draft = undefined;
       if (isEnding) return;
-      if (starts >= MOST_STARTS) return failed(new NoComments('failed', 'the helper ends again and again'));
+      if (Date.now() - began > (o.worked ?? WORKED_MS)) starts = 0;
+      if (starts >= MOST_STARTS) return failed(new NoComments('ended', 'the helper ends again and again'));
       again = setTimeout(() => (helper = start()), AGAIN_MS);
     };
-    it.send({ cmd: 'live', id, chat: o.chat, texts: o.texts, lock: lockFile(), ...(o.target.kind === 'window' ? { window: o.target.id } : { display: o.target.id }) });
+    it.send({ cmd: 'live', id, chat, texts: o.texts, lock: lockFile(), ...(o.target.kind === 'window' ? { window: o.target.id } : { display: o.target.id }) });
     return it;
   };
   let helper = start();
   return {
+    name(now) {
+      if (now === chat) return;
+      chat = now;
+      helper.send({ cmd: 'chat', id, chat });
+    },
     end(now) {
       isEnding = true;
       clearTimeout(again);

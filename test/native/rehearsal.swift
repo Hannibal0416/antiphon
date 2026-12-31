@@ -7,8 +7,8 @@ let SIZE = CGSize(width: 1280, height: 800)
 let into = CommandLine.arguments.dropFirst().first
 var said: [String: Any] = [:]
 
-/// A page with buttons and texts, twice as fine as the display.
-func page() -> CGImage {
+/// A page with buttons and texts, twice as fine as the display. `hasMenu`: with the button. `news`: something else on it.
+func page(hasMenu: Bool = true, news: String = "") -> CGImage {
   let context = canvas(CGSize(width: SIZE.width * 2, height: SIZE.height * 2))!
   context.scaleBy(x: 2, y: 2)
   context.translateBy(x: 0, y: SIZE.height)
@@ -28,8 +28,11 @@ func page() -> CGImage {
   write("Quarterly dashboard", 60, 40, 28)
   panel(CGRect(x: 60, y: 120, width: 420, height: 260), .white)
   write("Revenue by region", 80, 136)
-  panel(CGRect(x: 80, y: 320, width: 140, height: 40), NSColor(srgbRed: 0.1, green: 0.35, blue: 0.8, alpha: 1))
-  write("Export CSV", 108, 331, 15, .white)
+  if hasMenu {
+    panel(CGRect(x: 80, y: 320, width: 140, height: 40), NSColor(srgbRed: 0.1, green: 0.35, blue: 0.8, alpha: 1))
+    write("Export CSV", 108, 331, 15, .white)
+  }
+  write(news, 700, 600, 28)
   panel(CGRect(x: 540, y: 120, width: 420, height: 260), .white)
   write("匯出報表", 560, 136, 18)
   write("ログインしてください", 560, 190, 18)
@@ -51,15 +54,19 @@ said["texts"] = read.map(shown)
 said["rectangles"] = useful(shapes, besides: read, in: SIZE).map(shown)
 said["rectanglesAtFirst"] = shapes.count
 
+func seen(_ image: CGImage) -> Frozen { Frozen(image: image, bounds: bounds, scale: 2, windows: []) }
 let frozen = Frozen(
   image: image, bounds: bounds, scale: 2,
   windows: [Frozen.Window(label: "Mail", box: CGRect(x: 1000, y: 0, width: 200, height: 200)), Frozen.Window(label: "Chrome: Dashboard", box: CGRect(x: 0, y: 0, width: 990, height: 800))])
 
 /// What the overlay ended with. Nothing yet: it is still open.
 var ended: [Remark]??
+/// What it said last about what is written.
+var draft: [String] = []
 func open() -> (OverlayPanel, OverlayView) {
   let panel = OverlayPanel(frame: CGRect(x: 0, y: 0, width: SIZE.width, height: SIZE.height))
   let view = OverlayView(image, size: SIZE, chat: "Fix login · shop", texts: Texts(["cancel": "Stop"])) { ended = .some($0) }
+  view.wrote = { draft = $0 }
   panel.contentView = view
   panel.send = { [weak view] in view?.send() }
   panel.makeKeyAndOrderFront(nil)
@@ -87,10 +94,10 @@ func click(_ x: CGFloat, _ y: CGFloat) {
   mouse(.leftMouseUp, x, y)
   rest()
 }
-func drag(_ a: CGPoint, _ b: CGPoint) {
-  mouse(.leftMouseDown, a.x, a.y)
-  for i in 1...5 { mouse(.leftMouseDragged, a.x + (b.x - a.x) * CGFloat(i) / 5, a.y + (b.y - a.y) * CGFloat(i) / 5) }
-  mouse(.leftMouseUp, b.x, b.y)
+func drag(_ a: CGPoint, _ b: CGPoint, _ panel: OverlayPanel = panel) {
+  mouse(.leftMouseDown, a.x, a.y, [], panel)
+  for i in 1...5 { mouse(.leftMouseDragged, a.x + (b.x - a.x) * CGFloat(i) / 5, a.y + (b.y - a.y) * CGFloat(i) / 5, [], panel) }
+  mouse(.leftMouseUp, b.x, b.y, [], panel)
   rest()
 }
 func key(_ code: UInt16, _ letters: String, _ held: NSEvent.ModifierFlags = [], _ panel: OverlayPanel = panel) {
@@ -128,6 +135,7 @@ said["afterEnter"] = now()
 // A click on something else keeps what was written.
 click(700, 150)
 type("Wrong word")
+said["draft"] = draft
 click(100, 145)
 said["afterClick"] = now()
 // Esc closes only the card, and an empty one is no comment.
@@ -173,8 +181,16 @@ panel.orderOut(nil)
 
 // Esc without a card throws all of it away.
 ended = nil
-let (second, _) = open()
+let (second, below) = open()
 rest()
+// A line under something, and a click in which the hand slips.
+drag(CGPoint(x: 60, y: 460), CGPoint(x: 300, y: 462), second)
+type("This line", second)
+key(ENTER, "\r", [], second)
+drag(CGPoint(x: 140, y: 340), CGPoint(x: 147, y: 341), second)
+type("Slipped", second)
+key(ENTER, "\r", [], second)
+said["lines"] = below.remarks.map { "\($0.found.by.rawValue) \($0.found.text ?? "\(list($0.found.box))"): \($0.text)" }
 key(ESC, "\u{1b}", [], second)
 said["thrownAway"] = ended != nil && ended! == nil
 second.orderOut(nil)
@@ -189,10 +205,12 @@ if #available(macOS 14.0, *) {
   let live = Live(.display(CGMainDisplayID()), chat: "Fix login · shop", texts: Texts(nil), lock: file) { sent.append(($0, $1, $2)) }
   live.isHeld = { isHeld }
   live.pointerAt = { CGPoint(x: 140, y: 340) }
+  var there = frozen
   live.take = { _ in
     pictures += 1
-    return frozen
+    return there
   }
+  live.wrote = { draft = $0 }
   live.start()
   rest(0.4)
   var steps: [String: Any] = ["withoutKeys": live.panel == nil]
@@ -206,6 +224,9 @@ if #available(macOS 14.0, *) {
     look("6-live", view)
     let before = pictures
     mouse(.leftMouseDown, 140, 340, [.command, .control], panel)
+    rest()
+    // The app behind still has the keys, so nothing has closed there when the picture is taken.
+    steps["press"] = [pictures > before, !panel.isKeyWindow]
     // The keys go up before the button.
     isHeld = false
     rest(0.3)
@@ -214,12 +235,14 @@ if #available(macOS 14.0, *) {
     rest(0.3)
     steps["whileWriting"] = [view.isWriting, live.panel === panel, panel.isKeyWindow, Lock(file) == nil]
     type("Live comment", panel)
+    steps["draft"] = draft
+    live.chat = "Fix logout"
+    steps["named"] = view.subviews.last!.subviews.compactMap { ($0 as? NSTextField)?.stringValue }.contains("To: Fix logout")
     look("7-live-card", view)
     // Next to the card: nothing is sent, and nothing is lost.
     mouse(.leftMouseDown, 900, 600, [], panel)
     mouse(.leftMouseUp, 900, 600, [], panel)
     steps["clickBeside"] = [view.isWriting, sent.isEmpty]
-    steps["again"] = pictures > before
     // Cmd+Z takes back what was typed.
     (panel.firstResponder as? NSTextView)?.breakUndoCoalescing()
     rest()
@@ -242,7 +265,28 @@ if #available(macOS 14.0, *) {
     key(ESC, "\u{1b}", [], panel)
   }
   rest(0.3)
-  steps["afterEsc"] = [live.panel == nil, sent.count == 1]
+  steps["afterEsc"] = [live.panel == nil, sent.count == 1, draft.isEmpty]
+  // The button closes with the click, as a menu does. Then the picture from before shows it. If something else has changed,
+  // the new one is right.
+  var kept: [Bool] = []
+  for next in [seen(page(hasMenu: false)), seen(page(news: "3 new messages"))] {
+    there = frozen
+    isHeld = true
+    wait(for: { (live.view?.found.count ?? 0) > 5 })
+    if let panel = live.panel {
+      there = next
+      mouse(.leftMouseDown, 140, 340, [], panel)
+      mouse(.leftMouseUp, 140, 340, [], panel)
+      isHeld = false
+      rest(0.5)
+      type("Look", panel)
+      key(ENTER, "\r", [], panel)
+    }
+    rest(0.2)
+    kept.append(sent.last?.0.image === frozen.image)
+  }
+  steps["pictures"] = kept
+  there = frozen
   // While somebody has a frozen picture open, there is nothing to point at.
   var other = Lock(file)
   func free() { other = nil }

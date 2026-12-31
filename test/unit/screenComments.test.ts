@@ -103,12 +103,15 @@ test('comments: says why there are none', async (t) => {
   const { command } = screenHelper(t, { freeze: [{ event: 'error', id: 1, code: 'display_gone', unsent: '#1 a\n#2 b' }] });
   await assert.rejects(askForComments({ chat: '', texts: {}, command }), { why: 'failed', unsent: '#1 a\n#2 b' });
   await assert.rejects(askForComments({ chat: '', texts: {}, command: ['/none/helper'] }), { why: 'failed' });
+  // Also if the helper ends in the middle of it.
+  const crashed = screenHelper(t, { freeze: [{ event: 'draft', id: 1, unsent: 'a' }, { event: 'draft', id: 1, unsent: 'a b' }, 'exit'] });
+  await assert.rejects(askForComments({ chat: '', texts: {}, command: crashed.command }), { why: 'failed', unsent: 'a b' });
   // No such program in this app.
   otherApp(t);
   await assert.rejects(askForComments({ chat: '', texts: {} }), { why: 'missing' });
 });
 
-const live = (helper: ReturnType<typeof screenHelper>, target: { kind: 'window' | 'screen'; id: number } = { kind: 'window', id: 4711 }) => {
+const live = (helper: ReturnType<typeof screenHelper>, target: { kind: 'window' | 'screen'; id: number } = { kind: 'window', id: 4711 }, worked?: number) => {
   const it = { ready: 0, said: [] as ScreenComments[], problems: [] as [Problem, string | undefined][] };
   const on = commentLive({
     target,
@@ -118,6 +121,7 @@ const live = (helper: ReturnType<typeof screenHelper>, target: { kind: 'window' 
     said: (c) => it.said.push(c),
     failed: ({ why, unsent }) => it.problems.push([why, unsent]),
     command: helper.command,
+    worked,
   })!;
   return Object.assign(it, on);
 };
@@ -183,8 +187,39 @@ test('comments: while sharing, a helper that ends is started again, but not with
   const helper = screenHelper(t, { live: [LIVE, 'exit'] });
   const it = live(helper);
   await until(() => it.problems.length, 'it gave up');
-  assert.deepEqual([it.ready, helper.heard().length, it.problems], [1, 3, [['failed', undefined]]]);
+  assert.deepEqual([it.ready, helper.heard().length, it.problems], [1, 3, [['ended', undefined]]]);
   it.end();
+  // One that worked for a while is no reason to give up.
+  const steady = screenHelper(t, { live: [LIVE, 'exit'] });
+  const long = live(steady, undefined, -1);
+  await until(() => steady.heard().length === 4, 'one more');
+  assert.deepEqual([long.ready, long.problems], [1, []]);
+  long.end(true);
+});
+
+test('comments: while sharing, what is written is not lost with the helper, and the hint comes when it works', async (t) => {
+  const draft = (unsent?: string) => ({ event: 'draft', id: 1, unsent });
+  const helper = screenHelper(t, { live: [draft('Too'), draft('Too wide'), 'exit'] });
+  const it = live(helper);
+  await until(() => it.problems.length, 'the text');
+  assert.deepEqual([it.ready, it.problems], [0, [['failed', 'Too wide']]]);
+  // The next one works. What was sent or thrown away doesn't come back.
+  helper.answer({ live: [LIVE, draft('One'), DONE, draft('Two'), draft()] });
+  await until(() => it.said.length, 'the comment');
+  assert.equal(it.ready, 1);
+  helper.answer({ live: [LIVE], chat: ['exit'] });
+  it.name('y');
+  await until(() => helper.heard().filter((h) => h !== 'end' && h.cmd === 'live').length === 3, 'it is there again');
+  assert.equal(it.problems.length, 1);
+  // It goes on with the new name.
+  assert.deepEqual(
+    helper.heard().flatMap((h) => (h !== 'end' && 'chat' in h ? [`${h.cmd} ${h.chat}`] : [])),
+    ['live x', 'live x', 'chat y', 'live y'],
+  );
+  it.name('y');
+  it.end(true);
+  await until(() => helper.heard().at(-1) === 'end', 'it ended');
+  assert.equal(helper.heard().filter((h) => h !== 'end' && h.cmd === 'chat').length, 1);
 });
 
 test('comments: the agent gets the picture, the crops and the note, with what the user reads', async () => {

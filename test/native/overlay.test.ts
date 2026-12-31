@@ -70,6 +70,8 @@ test('overlay: the user points at texts and rectangles, comments, changes, delet
     assert.deepEqual(afterNothing, [2, 1], 'nothing is there');
     assert.deepEqual(sent, ['Should be 導出', 'Empty here\nreally', 'Once more']);
     assert.equal(said.thrownAway, true, 'Esc throws all away');
+    assert.deepEqual(said.draft, ['This does nothing', 'Wrong word'], 'for when it ends too early');
+    assert.deepEqual(said.lines, ['drawn [60, 445, 240, 24]: This line', 'text Export CSV: Slipped']);
     assert.equal(said.noInput, undefined);
     assert.equal(said.noDelete, undefined);
   });
@@ -105,11 +107,14 @@ test('overlay: the user points at texts and rectangles, comments, changes, delet
       whileWriting: [true, true, true, true],
       clickBeside: [true, true],
       afterwards: [true, true],
-      again: true,
+      press: [true, true],
+      draft: ['Live comment'],
+      named: true,
+      pictures: [true, false],
       undone: ['Live comment'],
       keysFirst: true,
       sent: ['text Export CSV: Live comment'],
-      afterEsc: [true, true],
+      afterEsc: [true, true, true],
       whileFrozen: true,
       ending: [true, true],
       ended: [true, true, true],

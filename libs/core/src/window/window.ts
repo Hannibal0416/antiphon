@@ -76,7 +76,7 @@ import { BEAT_MS, type LiveRun } from '../live/registry';
 import type { DeskChat } from '../remote/desk';
 import { chatName, explainNoComments, overlayTexts } from '../commands/commentOnScreen';
 import { tr } from '../i18n';
-import { commentLive } from '../screen/commentHelper';
+import { commentLive, type LiveComments } from '../screen/commentHelper';
 import type { ShareTarget } from '../screen/screenShare';
 import { CommentShortcut } from '../screen/commentShortcut';
 import { wishAt } from '../together/door';
@@ -135,7 +135,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   const { log, status, memory, review } = app;
   const storage = (name: string) => path.join(app.storage, name);
   /** What ends with the window, in this order. */
-  const ending: { dispose(): void }[] = [];
+  const ending: { dispose(): void }[] = [{ dispose: () => stopPointing() }];
   /** Posts in the chat apps that this window's runs were suspended. */
   let closing: CloseNotifier | undefined;
 
@@ -174,7 +174,9 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   /** Who shares the screen. Only one chat does, so the status bar is never wrong about it. */
   let sharer: Chat | undefined;
   /** While a chat shares something, the user can point at it. */
-  let pointing: { chat: Chat; at: string; end(now?: boolean): void } | undefined;
+  let pointing: { chat: Chat; at: string; live: LiveComments } | undefined;
+  /** Sharing has ended for these, but the user can still finish a comment. */
+  const finishing = new Set<LiveComments>();
   /** Said once, and not each time that something is shared. */
   const toldWhy = new Set<string>();
   function pointAt(chat: Chat, target: ShareTarget | undefined): void {
@@ -182,7 +184,8 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     if (pointing?.chat !== chat && !target) return;
     // Its title changes all the time.
     if (pointing?.chat === chat && pointing.at === at) return;
-    pointing?.end();
+    if (pointing) finishing.add(pointing.live);
+    pointing?.live.end();
     pointing = undefined;
     if (!target || !chat.agent.can.pictures) return;
     const live = commentLive({
@@ -192,6 +195,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
       ready: () => chat.page.post({ type: 'info', text: tr('Hold Control and Command, and click something that you share, to comment on it.') }),
       said: (comments) => chat.commented(comments),
       failed: (problem) => {
+        if (problem.why === 'ended') return chat.page.post({ type: 'info', text: tr('You can’t comment on what you share any more. Stop sharing, and share it again.') });
         if (problem.why === 'failed' && !problem.unsent) return chat.page.post({ type: 'info', text: tr('Antiphon can’t take a picture of what you share, so you can’t comment on it.') });
         if (!problem.unsent && toldWhy.has(problem.why)) return;
         toldWhy.add(problem.why);
@@ -199,7 +203,14 @@ export function openWindow(app: WindowApp): AntiphonWindow {
       },
       debug: (text) => log.appendLine(text),
     });
-    if (live) pointing = { chat, at, end: (now) => live.end(now) };
+    if (live) pointing = { chat, at, live };
+  }
+  /** The window closes, and its chats with it. So nobody could get a comment any more, and nothing may stay on the screen. */
+  function stopPointing(): void {
+    if (pointing) finishing.add(pointing.live);
+    pointing = undefined;
+    for (const live of finishing) live.end(true);
+    finishing.clear();
   }
   /** Agents, commands or workflows were changed here. */
   const setupChanged = () => {
@@ -253,7 +264,10 @@ export function openWindow(app: WindowApp): AntiphonWindow {
         renderPage(chat);
         renderStatus();
         // A moment later, when its page knows it too.
-        setImmediate(tellChats);
+        setImmediate(() => {
+          tellChats();
+          if (pointing?.chat === chat) pointing.live.name(chatName(chat));
+        });
         beatSoon();
       },
       sharing: (chat, label) => {
@@ -1140,7 +1154,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     debug: (text) => log.appendLine(text),
   });
   shortcut.refresh();
-  ending.push(shortcut, { dispose: () => pointing?.end(true) });
+  ending.push(shortcut);
 
   function settingsChanged(changed: (name: string) => boolean): void {
     if (changed('antiphon.commentShortcut')) shortcut.refresh();
@@ -1173,6 +1187,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   /** The runs are read before the chats stop them. */
   const leave = async () => {
     leaving = true;
+    stopPointing();
     const notifier = closing;
     closing = undefined;
     here?.leave();

@@ -7,7 +7,7 @@ let VERSION = 1
 
 /// From Antiphon.
 struct Command: Codable {
-  /// `check`, `freeze`, `live`, `cancel` or `shortcut`.
+  /// `check`, `freeze`, `live`, `chat`, `cancel` or `shortcut`.
   let cmd: String
   /// Of the frozen picture, or of the time in which the screen is shared.
   var id: Int?
@@ -43,7 +43,7 @@ struct Event: Codable {
   var code: String?
   /// Only for the log.
   var message: String?
-  /// With an error: what the user had written, so that it isn't lost.
+  /// What the user has written: with an error so that it isn't lost, and as a `draft` for when this program ends too early.
   var unsent: String?
 
   struct Display: Codable {

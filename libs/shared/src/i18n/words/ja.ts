@@ -288,6 +288,7 @@ export default {
   'The chat was closed, so your comments were not sent.': 'チャットが閉じられたため、コメントは送信されませんでした。',
   'The picture of your screen got lost, so your comments were not sent.': '画面の画像が失われたため、コメントは送信されませんでした。',
   'Antiphon can’t take a picture of what you share, so you can’t comment on it.': '共有しているものの画像を撮れないため、コメントできません。',
+  'You can’t comment on what you share any more. Stop sharing, and share it again.': '共有しているものにコメントできなくなりました。共有を止めて、もう一度共有してください。',
   'Hold Control and Command, and click something that you share, to comment on it.': 'Control と Command を押しながら、共有しているものをクリックするとコメントできます。',
   'Open System Settings': 'システム設定を開く',
   'macOS doesn’t let Antiphon share your screen yet.': 'macOS はまだ Antiphon に画面の共有を許可していません。',

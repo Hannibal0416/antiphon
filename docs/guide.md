@@ -603,7 +603,7 @@ Show your agent what you mean in any app: click a button, a text or a picture, a
 ### Freeze the screen
 
 1. Move the pointer to the display you want, and press **Control+Command+C**. It works in every app. The button next to the camera and **Antiphon: Comment on the Screen** in the command palette do the same, and in the desktop app the menu **Voice**.
-2. The display stands still. What can be clicked lights up under the pointer: texts, and boxes such as buttons and pictures. Click one, or draw a box around anything else.
+2. The display stands still. What can be clicked lights up under the pointer: texts, and boxes such as buttons and pictures. Click one, or draw a box around anything else. A line under a text works too.
 3. Write your comment and press Return. Shift+Return starts a new line. Add as many as you like. To change or delete one, click its number.
 4. Press **Send**, or Cmd+Return. Esc throws everything away.
 
@@ -611,7 +611,7 @@ The bar on the frozen screen says which chat gets the comments: the one you used
 
 ### While you share
 
-While you [share](#sharing-your-screen) a window or a screen, the app keeps running, and you can still point at it: hold **Control and Command**, and things in what you share light up. Click one, or draw a box, write your comment and press Return. A click where nothing lights up marks the place around it. It goes to the chat at once, with a picture from the moment you clicked. The box says which chat that is. When you have sent the comment, or closed the box with **Cancel** or Esc, your clicks are for the app again. If sharing ends while you write, you can still finish and send that comment.
+While you [share](#sharing-your-screen) a window or a screen, the app keeps running, and you can still point at it: hold **Control and Command**, and things in what you share light up. Click one, or draw a box, write your comment and press Return. A click where nothing lights up marks the place around it. It goes to the chat at once, with a picture from the moment you clicked. The box says which chat that is. When you have sent the comment, or closed the box with **Cancel** or Esc, your clicks are for the app again. If sharing ends while you write, you can still finish and send that comment, but not if the window of the chat closes.
 
 ### Good to know
 

@@ -3,7 +3,9 @@ import * as fs from 'node:fs';
 import { test, type TestContext } from 'node:test';
 import type { ShareTarget } from '@antiphon/core/screen/screenShare';
 import { commentsText } from '@antiphon/core/screen/comments';
-import { CommentShortcut } from '@antiphon/core/screen/commentShortcut';
+import { CommentShortcut, sameKeys } from '@antiphon/core/screen/commentShortcut';
+import { sharedDir } from '@antiphon/core/live/files';
+import { OwnerLease } from '@antiphon/core/live/lease';
 import { wishAt } from '@antiphon/core/together/door';
 import { otherApp } from '../helpers/app';
 import { COMMENTS, DONE, MESSAGES, screenHelper } from '../helpers/screenComments';
@@ -89,6 +91,36 @@ test('comments in a window: while a chat shares something, the user can point at
   await until(() => w.helper.heard().filter((h) => h === 'end').length === 2, 'it ended with sharing');
 });
 
+test('comments in a window: while sharing, the box has the title that the chat has now', async (t) => {
+  const w = withHelper(t);
+  w.chat.opened!.startSharing(window(1));
+  await until(() => commandsOf(w.helper).includes('live'), 'the helper');
+  const names = () => w.helper.heard().flatMap((h) => (h !== 'end' && 'chat' in h ? [h.chat] : []));
+  assert.doesNotMatch(names()[0], /Fix the login/);
+  w.here.say({ type: 'send', text: 'Fix the login' });
+  await until(() => /^Fix the login · project$/.test(names().at(-1)!), 'the title');
+  await until(() => w.here.of('assistantEnd').length === 1, 'the answer');
+  // Another conversation in the same tab.
+  w.chat.opened!.newSession();
+  await until(() => names().at(-1) === names()[0], 'the new one');
+});
+
+test('comments in a window: when it closes, the box is gone at once', async (t) => {
+  for (const close of ['dispose', 'leave'] as const) {
+    // The user is writing, so without that the helper would wait for them.
+    const w = withHelper(t, { answers: { cancel: [] } });
+    w.chat.opened!.startSharing(window(1));
+    await until(() => commandsOf(w.helper).includes('live'), 'the helper');
+    // Sharing something else lets them finish, but only while the window is there.
+    w.chat.opened!.startSharing(window(2));
+    await until(() => commandsOf(w.helper).filter((c) => c === 'live').length === 2, 'the other one');
+    assert.ok(!w.helper.heard().includes('end'));
+    void w.window[close]();
+    await until(() => w.helper.heard().filter((h) => h === 'end').length === 2, `both ended with ${close}`);
+    assert.equal(commandsOf(w.helper).filter((c) => c === 'cancel').length, 1);
+  }
+});
+
 test('comments in a window: if pointing can’t work while sharing, the user hears why, and no hint', async (t) => {
   const error = (code: string) => ({ event: 'error', id: 1, code });
   const w = withHelper(t, { answers: { live: [error('screen-recording'), error('no_picture')] } });
@@ -164,7 +196,7 @@ test('comments in a window: another window can ask for them', async (t) => {
   await assert.rejects(wishAt('/none', { do: 'comment' }));
 });
 
-const keys = (t: TestContext, window: string, helper: ReturnType<typeof screenHelper>, wanted = 'ctrl+cmd+c') => {
+const keys = (t: TestContext, window: string, helper: ReturnType<typeof screenHelper>, wanted = 'ctrl+cmd+c', more: { again?: number; worked?: number } = {}) => {
   const it = { keys: wanted, presses: 0, problems: [] as string[] };
   const shortcut = new CommentShortcut({
     window,
@@ -174,6 +206,7 @@ const keys = (t: TestContext, window: string, helper: ReturnType<typeof screenHe
     debug() {},
     command: helper.command,
     every: 30,
+    ...more,
   });
   t.after(() => shortcut.dispose());
   shortcut.refresh();
@@ -199,6 +232,27 @@ test('comments: one window holds the keys, and the next one takes them over', as
   helper.say({ event: 'shortcut' });
   await until(() => two.presses === 1, 'the press there');
   assert.equal(one.presses, 1);
+});
+
+test('comments: a helper for the keys that ends is started again, but not without end', async (t) => {
+  otherApp(t);
+  const helper = screenHelper(t, { shortcut: ['exit'] });
+  const started = () => commandsOf(helper).length;
+  keys(t, 'one', helper, undefined, { again: 10 });
+  await until(() => started() === 5, 'five times');
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(started(), 5);
+  // The window lost the keys, as after a long sleep, and gets them again: that is a new beginning.
+  const other = new OwnerLease(sharedDir('live', 'shortcuts', Buffer.from(sameKeys('ctrl+cmd+c')).toString('hex')), 'two', { now: () => Date.now() + 3_600_000, staleMs: 1 });
+  assert.ok(other.tick());
+  await new Promise((r) => setTimeout(r, 150));
+  other.release();
+  await until(() => started() === 10, 'five more');
+  // One that worked for a while doesn't count.
+  const steady = screenHelper(t, { shortcut: ['exit'] });
+  const it = keys(t, 'three', steady, 'ctrl+cmd+d', { again: 10, worked: -1 });
+  await until(() => commandsOf(steady).length > 6, 'more than five');
+  it.shortcut.dispose();
 });
 
 test('comments: keys that can’t be used are named', async (t) => {

@@ -15,6 +15,10 @@ struct Found: Equatable {
 let EASIER: CGFloat = 4
 /// A box that is this much of the display is the display, and in the way of all others.
 let WHOLE = 0.9
+/// In a click, the hand can move so far.
+let SLIPPED: CGFloat = 12
+/// A box that is thinner than this is a line.
+let THIN: CGFloat = 8
 /// Longest text of one thing that goes to the agent.
 let MAX_TEXT = 300
 
@@ -25,6 +29,16 @@ extension CGRect {
 /// The smallest one there, because what is small lies in what is large.
 func smallest(_ all: [Found], at p: CGPoint) -> Found? {
   all.filter { $0.box.insetBy(dx: -EASIER, dy: -EASIER).contains(p) }.min { $0.box.area < $1.box.area }
+}
+
+/// What a drag marks. Nothing if the hand only slipped a little in a click. A line under a text means the text, so a flat one
+/// gets some height, most of it above.
+func marked(by drag: CGRect) -> CGRect? {
+  if max(drag.width, drag.height) < SLIPPED { return nil }
+  var box = drag
+  if box.height < THIN { box = CGRect(x: box.minX, y: box.midY - 16, width: box.width, height: 24) }
+  if box.width < THIN { box = CGRect(x: box.midX - 12, y: box.minY, width: 24, height: box.height) }
+  return box
 }
 
 /// Without rectangles that are the whole display, a letter of a text, or nearly the same as another one or as a text.

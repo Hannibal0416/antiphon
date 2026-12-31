@@ -8,6 +8,8 @@ private let LOOKS = 0.06
 private let HELD = 0.2
 /// While the user points, what is on the screen is looked at again so often.
 private let AGAIN = 0.8
+/// So long the picture of a click may keep the keys from the user.
+private let KEYS = 0.3
 
 @available(macOS 14.0, *)
 final class Live {
@@ -20,10 +22,15 @@ final class Live {
   var take: (Area) async throws -> Frozen = freeze
 
   private let area: Area
-  private let chat: String
+  /// It can get another title meanwhile.
+  var chat: String {
+    didSet { view?.chat = chat }
+  }
   private let texts: Texts
   private let lock: String?
   private let said: (Frozen, Remark, [Found]) -> Void
+  /// What the user has written so far, whenever that changes.
+  var wrote: ([String]) -> Void = { _ in }
   /// There is no picture of what is shared, and why.
   private let failed: (Error) -> Void
   /// After that, nothing is shown until the user holds the keys again.
@@ -40,6 +47,8 @@ final class Live {
     var last: (Frozen, [Found])?
     var isLooking = false
     var looked = Date.distantPast
+    /// What was there when the mouse button went down.
+    var pressed: Task<Frozen?, Never>?
     /// So that a second chat that shares doesn't point too, and nobody freezes the screen while something is written.
     var pointing: Lock?
     var writing: Lock?
@@ -122,7 +131,9 @@ final class Live {
       self.said(frozen, remark, found.filter { $0.by == .text })
     }
     view.isWaiting = true
-    view.begins = { [weak self] in self?.takeAgain() }
+    view.presses = { [weak self] in self?.takeAgain() }
+    view.begins = { [weak self] in self?.begin($0) }
+    view.wrote = { [weak self] in self?.wrote($0) }
     panel.contentView = view
     panel.send = { [weak view] in view?.send() }
     shown = Shown(panel, view)
@@ -140,11 +151,19 @@ final class Live {
   }
 
   /// The comment is about what the user sees when they click, and not about what was there when it was last looked at.
-  private func takeAgain() {
-    guard let shown, let before = shown.last else { return }
+  private func takeAgain() { shown?.pressed = Task { @MainActor in try? await take(area) } }
+
+  /// The box is open. Only when the picture is there, it takes the keys from the app behind, where a list can close by that.
+  private func begin(_ box: CGRect) {
+    guard let shown else { return }
+    let takeKeys = { [weak self] in if self?.shown === shown { shown.view.takeKeys() } }
+    DispatchQueue.main.asyncAfter(deadline: .now() + KEYS, execute: takeKeys)
     Task { @MainActor in
-      guard let now = try? await take(area), self.shown === shown, now.bounds == before.0.bounds else { return }
-      shown.last = (now, shown.last?.1 ?? before.1)
+      let now = await shown.pressed?.value
+      takeKeys()
+      guard let now, self.shown === shown, let last = shown.last, now.bounds == last.0.bounds else { return }
+      // A menu closes with the click itself. Then the picture from before it is the one that shows what the user means.
+      if !isOther(now, last.0, in: box) { shown.last = (now, last.1) }
     }
   }
 
