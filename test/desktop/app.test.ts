@@ -192,14 +192,25 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
       await mouse('mouseMoved', at, 0);
       await mouse('mousePressed', at);
     };
+    /** Where something is once it doesn't move any more: the blocks are drawn a moment after a change, later on a slow Mac. */
+    const still = async (where: () => Promise<number[]>) => {
+      let at = await where();
+      for (let times = 0; times < 3;) {
+        await new Promise((r) => setTimeout(r, 50));
+        const now = await where();
+        times = now.join() === at.join() ? times + 1 : 0;
+        at = now;
+      }
+      return at;
+    };
     /** Drags a new block from the list. `to` has to be read once the list is open, as the blocks may move for it. */
     const drag = async (kind: string, to: () => Promise<number[]>, group = 0) => {
-      const list = await place(`all('.blocklyToolboxCategory')[${group}]`, 8, 8);
+      const list = await still(() => place(`all('.blocklyToolboxCategory')[${group}]`, 8, 8));
       await press(list);
       await mouse('mouseReleased', list, 0);
       await app.page.until('the list', `$('.blocklyFlyout .is-${kind} .blocklyPath')?.getBoundingClientRect().width`);
-      const start = await place(`$('.blocklyFlyout .is-${kind} .blocklyPath')`, 6, 10);
-      const end = await to();
+      const start = await still(() => place(`$('.blocklyFlyout .is-${kind} .blocklyPath')`, 6, 10));
+      const end = await still(to);
       await press(start);
       for (let i = 1; i <= 12; i++)
         await mouse(
