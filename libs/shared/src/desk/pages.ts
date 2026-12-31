@@ -9,3 +9,9 @@ export const isOwn = ({ protocol, hostname }: { protocol: string; hostname: stri
 
 /** Whether it is an HTML file of this computer, such as file:///Users/me/deck.html#/2. One with a host is on another computer. */
 export const isPageFile = ({ protocol, hostname, pathname }: { protocol: string; hostname: string; pathname: string }): boolean => protocol === 'file:' && !hostname && /\.html?$/i.test(pathname);
+
+/** The pages that were open in a project, and which of them was in front. */
+export interface KeptPages {
+  urls: string[];
+  front: number;
+}

@@ -23,8 +23,6 @@ const MOST_ASKED = 5000;
 const ASKED_MS = 60_000;
 /** One that runs can go somewhere all the time without a click. */
 const SAYS_MS = 100;
-/** Where the user stays for a while is where it opens the next time. */
-const STAYS_MS = 1000;
 /** A sign-in of a company can have a long address. */
 const MOST_LONG = 100_000;
 
@@ -52,8 +50,10 @@ interface View {
   root?: string;
   /** The file that the user goes to now, wherever they are. */
   toFile?: string;
-  /** Only for one that runs. */
-  went?: (url: string) => void;
+  /** The screen that it is on, if it isn't as large as its place. */
+  size?: { width: number; height: number };
+  /** Where it was put last. */
+  at?: Electron.Rectangle;
   /** Only for one that is locked in. */
   file?: Sealed;
 }
@@ -114,13 +114,12 @@ export class Views {
   }
 
   /** A page from a server on this computer, or a file. */
-  openPage(name: string, folder: string, url: string, went: (url: string) => void): void {
+  openPage(name: string, folder: string, url: string): void {
     if (!canShow(url)) return;
     let it = this.all.get(name);
     if (!it) {
       it = this.add(name, folder, { session: this.running(folder), safeDialogs: true });
       if (!it) return;
-      it.went = went;
       this.lead(it);
     }
     this.toFile(it, url);
@@ -208,6 +207,17 @@ export class Views {
         return command.to === 'back' ? this.goBack(it) : it.page.reload();
       case 'pickIn':
         return void this.pick(it, command.is).catch(() => this.unpick(it, true));
+      case 'sizeView':
+        if (it.file) return;
+        it.size = command.size;
+        return this.fit(it);
+      case 'findInView':
+        return this.find(it, command.text, command.next);
+      case 'toolsOfView':
+        if (it.file) return;
+        // They take the place of ours.
+        this.unpick(it);
+        return it.page.openDevTools({ mode: 'detach' });
       case 'focusView':
         return it.page.focus();
       case 'closeView':
@@ -254,10 +264,37 @@ export class Views {
     // While the user zooms, the pixels of the page are not those of the window.
     const zoom = window.webContents.getZoomFactor();
     const [x, y, right, bottom] = [place.x, place.y, place.x + place.width, place.y + place.height].map((n) => Math.round(n * zoom));
-    it.view.setBounds({ x, y, width: right - x, height: bottom - y });
+    it.at = { x, y, width: right - x, height: bottom - y };
+    it.view.setBounds(it.at);
     it.zoom = zoom;
-    it.page.setZoomFactor(zoom);
+    this.fit(it);
     it.view.setVisible(true);
+  }
+
+  /** On a screen of its own, the page is as large as that one, and shown as small as its place is. */
+  private fit(it: View): void {
+    const { page, size, at } = it;
+    if (!size || !at?.width) {
+      page.disableDeviceEmulation();
+      return page.setZoomFactor(it.zoom);
+    }
+    page.setZoomFactor(1);
+    const { width, height } = size;
+    page.enableDeviceEmulation({
+      // As a phone, Electron would lay out every page 980 wide, whatever the page says about that.
+      screenPosition: 'desktop',
+      screenSize: { width, height },
+      viewPosition: { x: 0, y: 0 },
+      deviceScaleFactor: 0,
+      viewSize: { width, height },
+      scale: at.width / width,
+    });
+  }
+
+  private find(it: View, text: string, next?: 'next' | 'previous'): void {
+    if (!text) return it.page.stopFindInPage('clearSelection');
+    // For Electron, `findNext` means that it begins anew.
+    it.page.findInPage(text, { forward: next !== 'previous', findNext: !next });
   }
 
   private async still(it: View): Promise<void> {
@@ -378,7 +415,7 @@ export class Views {
     page.on('will-attach-webview', (e) => e.preventDefault());
     // Not at the start of one: a page can begin to go somewhere at any time, and is stopped then.
     page.on('did-navigate', () => {
-      page.setZoomFactor(it.zoom);
+      this.fit(it);
       // The click was for the page before.
       it.used = 0;
       it.toFile = undefined;
@@ -454,18 +491,21 @@ export class Views {
     page.setWindowOpenHandler(({ url }) => {
       if (Date.now() - it.used > USERS_MS) return { action: 'deny' };
       it.used = 0;
-      // There is only this one place for it.
-      if (isOwnPage(url) || mayLoad(it, url)) go(it, url);
+      if (isOwnPage(url) || mayLoad(it, url)) this.tell(it, { says: 'opens', url });
       else this.leads(it, url);
       return { action: 'deny' };
     });
+    page.on('found-in-page', (_, { activeMatchOrdinal: at, matches: of, finalUpdate }) => finalUpdate && this.tell(it, { says: 'found', at, of }));
     // The user wants it to load again, whatever the page says about that.
     page.on('will-prevent-unload', (e) => e.preventDefault());
     page.on('before-input-event', (e, { type, key, ...held }) => {
       if (type !== 'keyDown' || !(process.platform === 'darwin' ? held.meta && !held.control : held.control && !held.meta) || held.alt || held.shift) return;
       if (key.toLowerCase() === 'r') page.reload();
       else if (key === '[') this.goBack(it);
-      else return;
+      else if (key.toLowerCase() === 'f') {
+        this.window()?.webContents.focus();
+        this.tell(it, { says: 'finds' });
+      } else return;
       e.preventDefault();
     });
     page.on('did-start-navigation', (e) => {
@@ -479,7 +519,6 @@ export class Views {
     page.on('login', (_, { url: asks }) => {
       if (asks === it.coming?.url) page.once('did-navigate', (_e, url) => this.tell(it, { says: 'needs', what: 'It asks for a name and a password.', url }));
     });
-    let stays: NodeJS.Timeout | undefined;
     const tell = () => {
       it.timer ??= setTimeout(() => {
         it.timer = undefined;
@@ -488,8 +527,6 @@ export class Views {
         // A page can go to about:blank too.
         const url = canShow(now) ? now : '';
         this.tell(it, { says: 'is', url, title: page.getTitle(), back: page.navigationHistory.canGoBack(), busy: page.isLoadingMainFrame() });
-        clearTimeout(stays);
-        if (url && !it.coming) stays = setTimeout(() => this.all.get(it.name) === it && it.went?.(url), STAYS_MS);
       }, SAYS_MS);
     };
     page.on('did-start-loading', tell);

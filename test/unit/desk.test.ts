@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { DeskChat, DeskState, DeskStatus, Question, DeskOther } from '@antiphon/shared/desk/messages';
+import { fitted } from '../../libs/ui/src/desk/sizes';
 import { ownPage } from '@antiphon/ui/desk/address';
 import { pathFrom } from '@antiphon/ui/desk/preview';
 import { EMPTY } from '@antiphon/ui/desk/state';
@@ -870,7 +871,7 @@ test('desk: the running page of a project is next to its chats in every layout, 
     d.said().filter((c) => c.type === 'closeView'),
     [{ type: 'closeView', view }],
   );
-  d.state({ projects: [{ ...shop, runs: 'http://localhost:3000/cart' }], front, layout: 'side' });
+  d.state({ projects: [{ ...shop, pages: { urls: ['http://localhost:3000/cart'], front: 0 } }], front, layout: 'side' });
   d.press('Page');
   assert.deepEqual(
     d.said().flatMap((c) => (c.type === 'openPage' ? [c.url] : [])),
@@ -928,9 +929,103 @@ test('desk: one button opens what is next to the chat, at the tab that was seen 
   assert.deepEqual(d.errors, []);
 });
 
+test('desk: a project can have several pages next to its chats, which come back the next time', async () => {
+  const d = openDesk();
+  const shop = projectOf('shop', { chats: [chat('c1')], pages: { urls: ['http://localhost:1/a', 'file:///w/deck.html'], front: 1 } });
+  d.state({ projects: [shop], front: { project: 'shop', page: 'c1' }, layout: 'side' });
+  d.press('Side panel');
+  d.$('[data-name="beside page"]').click();
+  const opened = () => d.said().flatMap((c) => (c.type === 'openPage' ? [[c.view, c.url]] : []));
+  const names = () => d.all('.pageTab .row').map((b) => `${b.textContent}${b.getAttribute('aria-pressed') === 'true' ? '*' : ''}`);
+  const isSeen = () => d.all('.page > .fileView').map((b) => !b.hidden);
+  // Only the one in front loads.
+  const [[deck, url], ...others] = opened();
+  assert.deepEqual([url, others, names(), isSeen()], ['file:///w/deck.html', [], ['localhost:1', 'deck.html*'], [false, true]]);
+  d.hear({ type: 'view', view: deck, says: 'is', url: 'file:///w/deck.html#/2', title: '<b>Deck', back: true, busy: false });
+  assert.deepEqual(names(), ['localhost:1', '<b>Deck*']);
+  d.all('.pageTab .row')[0].click();
+  const [[first]] = opened();
+  assert.deepEqual([names(), isSeen(), d.$('.pageAddress input').value, d.button('Back').disabled], [['localhost:1*', '<b>Deck'], [true, false], 'localhost:1/a', true]);
+  // A link opens one next to its own, and one from a page in the back stays there.
+  d.hear({ type: 'view', view: first, says: 'opens', url: 'http://localhost:1/new' });
+  assert.deepEqual([names(), opened().map(([, to]) => to)], [['localhost:1', 'localhost:1*', '<b>Deck'], ['http://localhost:1/new']]);
+  d.hear({ type: 'view', view: deck, says: 'opens', url: 'file:///w/b.html' });
+  assert.deepEqual([names(), opened()], [['localhost:1', 'localhost:1*', '<b>Deck', 'b.html'], []]);
+  // What happens in the back says nothing in front.
+  d.hear({ type: 'view', view: deck, says: 'fails', why: 'it stopped by itself.' });
+  assert.equal(d.$('.page > .fileView:not([hidden]) .fileNone'), null);
+  d.said();
+  await new Promise((r) => setTimeout(r, 1100));
+  assert.deepEqual(
+    d.said().filter((c) => c.type === 'keepPages'),
+    [{ type: 'keepPages', project: 'shop', pages: { urls: ['http://localhost:1/a', 'http://localhost:1/new', 'file:///w/deck.html#/2', 'file:///w/b.html'], front: 1 } }],
+  );
+  d.press('New page');
+  assert.equal(d.document.activeElement, d.$('.pageAddress input'));
+  assert.match(d.text('.page > .fileView:not([hidden]) .fileNone'), /Start the server/);
+  for (let i = 0; i < 9; i++) d.press('New page');
+  assert.deepEqual([names().length, d.button('New page').disabled], [10, true]);
+  // There is no room for another one, so it takes the place of its own.
+  d.said();
+  d.hear({ type: 'view', view: first, says: 'opens', url: 'http://localhost:1/last' });
+  assert.deepEqual(opened(), [[first, 'http://localhost:1/last']]);
+  while (names().length > 1) d.$('.pageTab:last-child .close').click();
+  assert.ok(d.$('.pageTabs').hidden);
+  assert.deepEqual(
+    d
+      .said()
+      .flatMap((c) => (c.type === 'closeView' ? [c.view] : []))
+      .includes(deck),
+    true,
+  );
+  assert.deepEqual(d.errors, []);
+});
+
+test('desk: a page is shown as on another screen, and searched', () => {
+  const d = openDesk();
+  const shop = projectOf('shop', { chats: [chat('c1')], pages: { urls: ['http://localhost:1/'], front: 0 } });
+  d.state({ projects: [shop], front: { project: 'shop', page: 'c1' }, layout: 'side' });
+  d.press('Side panel');
+  d.$('[data-name="beside page"]').click();
+  const { view } = d.said().find((c) => c.type === 'openPage') as { view: string };
+  const said = (type: string) => d.said().filter((c) => c.type === type);
+  d.$('.page [aria-label="More"]').click();
+  d.press('Phone');
+  assert.deepEqual(said('sizeView'), [{ type: 'sizeView', view, size: { width: 375, height: 667 } }]);
+  assert.equal(d.text('.pageSize'), '375');
+  d.$('.pageSize').click();
+  assert.deepEqual(said('sizeView'), [{ type: 'sizeView', view }]);
+  assert.ok(d.$('.pageSize').hidden);
+
+  d.key('.pageAddress input', 'f', { metaKey: true });
+  assert.equal(d.document.activeElement, d.$('.findIn input'));
+  d.type('.findIn input', 'cart');
+  d.hear({ type: 'view', view, says: 'found', at: 1, of: 3 });
+  assert.equal(d.text('.findIn .dim'), '1 of 3');
+  d.press('Next one');
+  d.key('.findIn input', 'Enter', { shiftKey: true });
+  d.key('.findIn input', 'Escape');
+  assert.deepEqual(said('findInView'), [
+    { type: 'findInView', view, text: 'cart' },
+    { type: 'findInView', view, text: 'cart', next: 'next' },
+    { type: 'findInView', view, text: 'cart', next: 'previous' },
+    { type: 'findInView', view, text: '' },
+  ]);
+  assert.ok(d.$('.findIn').hidden);
+  // Pressed in the page itself.
+  d.hear({ type: 'view', view, says: 'finds' });
+  assert.equal(d.$('.findIn').hidden, false);
+  d.$('.page [aria-label="More"]').click();
+  d.press('Developer tools');
+  assert.deepEqual(said('toolsOfView'), [{ type: 'toolsOfView', view }]);
+  assert.deepEqual(fitted({ width: 1440, height: 900 }, { width: 720, height: 700 }), { width: 720, height: 450 });
+  assert.deepEqual(fitted({ width: 375, height: 667 }, { width: 800, height: 800 }), { width: 375, height: 667 });
+  assert.deepEqual(d.errors, []);
+});
+
 test('desk: comments on a page are written in the window, and stay until they are sent', async () => {
   const d = openDesk();
-  const shop = projectOf('shop', { chats: [chat('c1', '', 'Fix the cart')], runs: 'http://localhost:3000/' });
+  const shop = projectOf('shop', { chats: [chat('c1', '', 'Fix the cart')], pages: { urls: ['http://localhost:3000/'], front: 0 } });
   d.state({ projects: [shop], front: { project: 'shop', page: 'c1' }, layout: 'side' });
   d.press('Page');
   const { view } = d.said().find((c) => c.type === 'openPage') as { view: string };

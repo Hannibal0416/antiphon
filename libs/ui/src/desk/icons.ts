@@ -13,6 +13,7 @@ const SHAPES: Record<string, string> = {
   plus: 'M8 3v10M3 8h10',
   close: 'M3.5 3.5l9 9M12.5 3.5l-9 9',
   down: 'M4 6l4 4 4-4',
+  up: 'M4 10l4-4 4 4',
   right: 'M6 4l4 4-4 4',
   bubble: 'M2 3.5h12v8H7.5L4.5 14v-2.5H2z',
   trash: 'M2.5 4.5h11M6 4.5V2.8h4v1.7M4 4.5l.7 8.7h6.6l.7-8.7M6.6 7v4M9.4 7v4',
