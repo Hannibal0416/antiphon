@@ -27,6 +27,10 @@ export class Sharing {
     return this.share.target && this.title;
   }
 
+  get target(): ShareTarget | undefined {
+    return this.share.target;
+  }
+
   start(target: ShareTarget): void {
     this.share.start(target);
     this.title = target.label;

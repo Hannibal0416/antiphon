@@ -247,7 +247,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
    * `context` goes in front as its own block, the way Claude Code does it, so
    * it doesn't end up in session titles.
    */
-  send(text: string, context?: string, picture?: Picture, id?: string): void {
+  send(text: string, context?: string, pictures: Picture[] = [], id?: string): void {
     if (this.ended) throw new Error('Session has ended');
     this.turnActive = true;
     this.used = true;
@@ -257,10 +257,10 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
       message: {
         role: 'user',
         content:
-          context || picture
+          context || pictures.length
             ? [
                 ...(context ? [{ type: 'text', text: context }] : []),
-                ...(picture ? [{ type: 'image', source: { type: 'base64', media_type: picture.mediaType, data: picture.data } }] : []),
+                ...pictures.map(({ mediaType, data }) => ({ type: 'image', source: { type: 'base64', media_type: mediaType, data } })),
                 { type: 'text', text },
               ]
             : text,

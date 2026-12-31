@@ -9,7 +9,7 @@ import { Door } from './door';
 import type { ElsewhereChat } from './following';
 import { Holds } from './holds';
 import type { Line } from './line';
-import type { FromRunner, FromWatcher, PhoneWish, Refusal } from './messages';
+import type { FromRunner, FromWatcher, Refusal, Wish } from './messages';
 
 export interface TogetherOptions {
   window: string;
@@ -18,8 +18,8 @@ export interface TogetherOptions {
   registry(): LiveRegistry | undefined;
   /** Another window wants to show the chat with this id, or the one with this conversation. Gives back why it can't. */
   letWatch(chat: { id: string } | { session: string }, line: Line<FromRunner, FromWatcher>, app: string, isPhone: boolean): Refusal | undefined;
-  /** Does what the user wants from their phone, see `phone/`. */
-  wish(wish: PhoneWish): Promise<string>;
+  /** Does what the user wants from their phone, see `phone/`, or with a shortcut that another window has heard. */
+  wish(wish: Wish): Promise<string>;
   /** The chats of other windows that this one shows. */
   shown(): ElsewhereChat[];
   problem(text: string): void;
@@ -56,7 +56,7 @@ export class Together {
   }
 
   /** A phone that didn't get the answer asks again with the same key, also through the door of another window. It is done once. */
-  private wish(wish: PhoneWish, key: string): Promise<string> {
+  private wish(wish: Wish, key: string): Promise<string> {
     const before = this.wishes.get(key);
     if (before) return before;
     const done = this.o.wish(wish);

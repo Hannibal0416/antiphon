@@ -11,6 +11,12 @@ import { promisify } from 'node:util';
 const BUILD = 'apps/vscode/esbuild.mjs';
 const SDK = 'node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs';
 
+/** The helpers for the Mac, and some of their code. */
+const HELPERS = [
+  ['voice-io', 'native/voice-io.swift'],
+  ['screen-comments', 'native/screen-comments/Rules.swift'],
+];
+
 function smallProject(t: TestContext) {
   // As the build names it: on a Mac the folder for temporary files is behind a link.
   const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'antiphon-build-'));
@@ -44,9 +50,11 @@ function smallProject(t: TestContext) {
   write('apps/vscode/package.json', '{"contributes":{"commands":[{"command":"a","title":"Open"}]}}');
   write('apps/vscode/l10n/de.json', '{"Open":"Öffnen"}');
   // Without the compiler: what is built already is newer than its code.
-  write('native/voice-io.swift');
-  write('dist/voice-io', 'first');
-  fs.utimesSync(at('native/voice-io.swift'), 1, 1);
+  for (const [name, code] of HELPERS) {
+    write(code);
+    write(`dist/${name}`, 'first');
+    fs.utimesSync(at(code), 1, 1);
+  }
   write(SDK, 'the real one');
   write('node_modules/@anthropic-ai/claude-agent-sdk/package.json', '{"exports":"./sdk.mjs"}');
   fs.symlinkSync(path.resolve('node_modules/esbuild'), at('node_modules/esbuild'), 'dir');
@@ -58,7 +66,7 @@ function smallProject(t: TestContext) {
       .readdirSync(at('dist/vscode'), { recursive: true, withFileTypes: true })
       .filter((e) => e.isFile() && !e.parentPath.includes('node_modules'))
       .map((e) => path.relative(at('dist/vscode'), path.join(e.parentPath, e.name)))
-      .filter((f) => f !== 'dist/voice-io')
+      .filter((f) => !HELPERS.some(([name]) => f === `dist/${name}`))
       .sort();
   return { root, at, write, build, built };
 }
@@ -162,26 +170,27 @@ test('watching starts with an error in the code too, and goes on once it is repa
   assert.equal(fs.existsSync(p.at('dist/vscode/media.DS_Store')), false);
 });
 
-test('a new voice helper is a new file, and the same one is left alone', { skip: process.platform !== 'darwin' && 'it is only built on a Mac' }, async (t) => {
-  const p = smallProject(t);
-  const shipped = () => {
-    const { ino, mtimeMs } = fs.statSync(p.at('dist/vscode/dist/voice-io'));
-    return { ino, mtimeMs, text: fs.readFileSync(p.at('dist/vscode/dist/voice-io'), 'utf8') };
-  };
-  await p.build();
-  const first = shipped();
-  assert.equal(first.text, 'first');
-  await p.build();
-  assert.deepEqual(shipped(), first, 'it may be running');
-  // Kept open, or its number could be used again.
-  const open = fs.openSync(p.at('dist/vscode/dist/voice-io'), 'r');
-  t.after(() => fs.closeSync(open));
-  p.write('dist/voice-io', 'second');
-  await p.build();
-  const second = shipped();
-  assert.equal(second.text, 'second');
-  assert.notEqual(second.ino, first.ino, 'the old one may be running');
-});
+for (const [name] of HELPERS)
+  test(`a new ${name} is a new file, and the same one is left alone`, { skip: process.platform !== 'darwin' && 'it is only built on a Mac' }, async (t) => {
+    const p = smallProject(t);
+    const shipped = () => {
+      const { ino, mtimeMs } = fs.statSync(p.at(`dist/vscode/dist/${name}`));
+      return { ino, mtimeMs, text: fs.readFileSync(p.at(`dist/vscode/dist/${name}`), 'utf8') };
+    };
+    await p.build();
+    const first = shipped();
+    assert.equal(first.text, 'first');
+    await p.build();
+    assert.deepEqual(shipped(), first, 'it may be running');
+    // Kept open, or its number could be used again.
+    const open = fs.openSync(p.at(`dist/vscode/dist/${name}`), 'r');
+    t.after(() => fs.closeSync(open));
+    p.write(`dist/${name}`, 'second');
+    await p.build();
+    const second = shipped();
+    assert.equal(second.text, 'second');
+    assert.notEqual(second.ino, first.ino, 'the old one may be running');
+  });
 
 test('a build has to say whether it is for others, or it could allow Claude plans by mistake', async () => {
   const cwd = process.cwd();

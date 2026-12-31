@@ -20,7 +20,7 @@ export function fakeConversation() {
   const views: (AskView | undefined)[] = [];
   const info: string[] = [];
   const shared: (string | undefined)[] = [];
-  const sent: { text: string; context?: string; picture?: { data: string } }[] = [];
+  const sent: { text: string; context?: string; picture?: { data: string }; pictures?: { data: string }[] }[] = [];
   conversation.on('ask', (a) => views.push(a));
   conversation.on('info', (t) => info.push(t));
   conversation.on('sharing', (l) => shared.push(l));
@@ -29,7 +29,7 @@ export function fakeConversation() {
   inside.session = {
     busy: false,
     sessionId: 'x',
-    send: (text: string, context?: string, picture?: { data: string }) => sent.push({ text, context, picture }),
+    send: (text: string, context?: string, pictures?: { data: string }[]) => sent.push({ text, context, picture: pictures?.[0], ...(pictures && { pictures }) }),
     interrupt: async () => {},
     once() {},
     close() {},

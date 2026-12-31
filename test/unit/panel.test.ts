@@ -321,9 +321,18 @@ test('files, the open editor and sharing', (t) => {
   p.click('#share');
   p.post({ type: 'sharing' });
   p.click('#share');
+  p.click('#comment');
+  assert.match(p.$('#comment').title, /Freeze the screen/);
   p.click('#add');
   p.button('Share open file').click();
-  assert.deepEqual(p.sent, [{ type: 'removeAttachment', id: 3 }, { type: 'dismissEditor' }, { type: 'stopSharing' }, { type: 'shareScreen' }, { type: 'shareEditor', value: false }]);
+  assert.deepEqual(p.sent, [
+    { type: 'removeAttachment', id: 3 },
+    { type: 'dismissEditor' },
+    { type: 'stopSharing' },
+    { type: 'shareScreen' },
+    { type: 'commentOnScreen' },
+    { type: 'shareEditor', value: false },
+  ]);
 });
 
 test('usage window', (t) => {

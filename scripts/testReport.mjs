@@ -12,6 +12,12 @@ const root = path.resolve(import.meta.dirname, '..');
 /** Each feature, how a five-year-old would hear about it, and which tests belong to it, by the start of their names. */
 const FEATURES = [
   {
+    title: 'Point at things on your screen and comment on them',
+    plain:
+      'A pretend overlay said what you clicked and wrote. We checked that the picture, the numbers and your words arrive together in the right chat, that with several windows only one overlay opens, for the window you used last, that a phone can’t start it, and that you are told why when it doesn’t work. The real overlay is tried by npm run test:native, on a Mac.',
+    match: [/^comments(?: in a window)?: /],
+  },
+  {
     title: 'The chat in your language',
     plain: 'The chat speaks English, Chinese (two ways of writing it), Japanese and German. We checked that no text was forgotten in any of them.',
     match: [/^languages: /],

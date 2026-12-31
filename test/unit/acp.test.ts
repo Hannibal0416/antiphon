@@ -61,6 +61,23 @@ test('the agent cannot be allowed more than the panel shows', async (t) => {
   assert.equal(config.find((o: any) => o.id === 'allow_all').currentValue, 'off');
 });
 
+test('several pictures arrive in their order, after what the user said', async (t) => {
+  const { session, ...a } = await start(t);
+  const ended = new Promise((resolve) => session.once('turnEnd', resolve));
+  let text = '';
+  session.on('text', (s) => (text += s));
+  session.send('Look', 'a note', [{ mediaType: 'image/jpeg', data: 'QQ==' }, { mediaType: 'image/jpeg', data: 'Qg==' }]); // prettier-ignore
+  await ended;
+  assert.ok(a.cwd);
+  const [said, ...rest] = JSON.parse(text) as { type: string; text?: string; data?: string; mimeType?: string }[];
+  assert.equal(said.text, 'Look');
+  assert.deepEqual(rest.slice(0, 2), [
+    { type: 'image', mimeType: 'image/jpeg', data: 'QQ==' },
+    { type: 'image', mimeType: 'image/jpeg', data: 'Qg==' },
+  ]);
+  assert.match(rest[2].text!, /a note/);
+});
+
 test('messages wait for each other, and stopping drops them', async (t) => {
   const a = await start(t);
   const { session } = a;

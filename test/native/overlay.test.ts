@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { after, test } from 'node:test';
+import type { ScreenComments } from '@antiphon/shared/screen/comments';
+import { wholeComments } from '@antiphon/core/screen/comments';
+
+// native/screen-comments itself, on a Mac with its compiler. test/native/rehearsal.swift uses the overlay on a page that it
+// draws, so nothing here needs the permission to record the screen.
+
+const FROM = 'native/screen-comments';
+const compiler = process.platform === 'darwin' && spawnSync('xcrun', ['--find', 'swiftc']).status === 0;
+const only = { skip: compiler ? false : 'needs a Mac with the compiler', timeout: 180_000 };
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'overlay-'));
+after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+function compiled(name: string, files: string[]): string {
+  const to = path.join(dir, name);
+  // In a folder of its own, where main.swift is the name of the file that begins.
+  const begins = path.join(dir, `${name}-code`, 'main.swift');
+  fs.mkdirSync(path.dirname(begins));
+  fs.copyFileSync(files.at(-1)!, begins);
+  execFileSync('swiftc', ['-swift-version', '5', '-target', 'arm64-apple-macos13.0', '-o', to, ...files.slice(0, -1), begins], { stdio: ['ignore', 'ignore', 'inherit'] });
+  return to;
+}
+const code = (): string[] => fs.readdirSync(FROM).filter((f) => f.endsWith('.swift') && f !== 'main.swift').sort().map((f) => path.join(FROM, f)); // prettier-ignore
+
+test('overlay: it reads and writes the messages as the app does', only, () => {
+  const helper = compiled('helper', [...code(), path.join(FROM, 'main.swift')]);
+  const read = JSON.parse(execFileSync(helper, ['--messages', 'test/native/messages.json'], { encoding: 'utf8' }));
+  assert.deepEqual(read, JSON.parse(fs.readFileSync('test/native/messages.json', 'utf8')));
+});
+
+interface Thing {
+  by: string;
+  text: string;
+  box: number[];
+}
+interface Said {
+  texts: Thing[];
+  rectangles: Thing[];
+  done: ScreenComments;
+  live: Record<string, unknown>;
+  [name: string]: unknown;
+}
+
+test('overlay: the user points at texts and rectangles, comments, changes, deletes and sends', only, async (t) => {
+  const said = JSON.parse(execFileSync(compiled('rehearsal', [...code(), 'test/native/rehearsal.swift']), { encoding: 'utf8' })) as Said;
+
+  await t.test('finds texts in several languages, and what is around them', () => {
+    const texts = said.texts.map((f) => f.text);
+    for (const text of ['Quarterly dashboard', 'Export CSV', '匯出報表', '请选择一个文件', 'ログインしてください']) assert.ok(texts.includes(text), `${text} in ${texts.join(', ')}`);
+    const has = (x: number, y: number, width: number, height: number) => said.rectangles.some(({ box }) => [x, y, width, height].every((n, i) => Math.abs(n - box[i]) <= 4));
+    assert.ok(has(60, 120, 420, 260) && has(540, 120, 420, 260), JSON.stringify(said.rectangles));
+    for (const { box } of said.rectangles) assert.ok(box[2] >= 12 && box[3] >= 12, `too small: ${box}`);
+  });
+
+  await t.test('comments', () => {
+    const { afterEnter, afterClick, afterEsc, afterDrag, afterChange, afterDelete, afterNothing, sent } = said as Record<string, unknown>;
+    assert.equal(said.isKey, true);
+    assert.deepEqual(afterEnter, ['text: This does nothing']);
+    assert.deepEqual(afterClick, ['text: This does nothing', 'rectangle: Wrong word']);
+    assert.deepEqual(afterEsc, [2, 1], 'an empty box is no comment, and the overlay stays');
+    assert.deepEqual(afterDrag, ['text: This does nothing', 'rectangle: Wrong word', 'drawn: Empty here\nreally']);
+    assert.deepEqual(afterChange, ['text: This does nothing', 'rectangle: Should be 導出', 'drawn: Empty here\nreally']);
+    assert.deepEqual(afterDelete, ['rectangle: Should be 導出', 'drawn: Empty here\nreally']);
+    assert.deepEqual(afterNothing, [2, 1], 'nothing is there');
+    assert.deepEqual(sent, ['Should be 導出', 'Empty here\nreally', 'Once more']);
+    assert.equal(said.thrownAway, true, 'Esc throws all away');
+    assert.deepEqual(said.draft, ['This does nothing', 'Wrong word'], 'for when it ends too early');
+    assert.deepEqual(said.lines, ['drawn [60, 445, 240, 24]: This line', 'text Export CSV: Slipped']);
+    assert.equal(said.noInput, undefined);
+    assert.equal(said.noDelete, undefined);
+  });
+
+  await t.test('what is sent has the numbers, boxes and close-ups that belong together', () => {
+    const done = wholeComments(said.done)!;
+    assert.equal(done.window, 'Chrome: Dashboard');
+    // 1280 × 800 points, twice as fine, made smaller.
+    assert.deepEqual([done.picture.width, done.picture.height], [1600, 1000]);
+    assert.deepEqual(
+      done.comments.map((c) => [c.id, c.found_by, c.crop]),
+      [
+        [1, 'rectangle', 1],
+        [2, 'drawn', 2],
+        [3, 'text', 3],
+      ],
+    );
+    const near = (box: { x: number; y: number; width: number; height: number }, ...at: number[]) =>
+      [box.x, box.y, box.width, box.height].forEach((n, i) => assert.ok(Math.abs(n - at[i] * 1.25) <= 6, `${JSON.stringify(box)} is not at ${at}`));
+    near(done.comments[0].box, 540, 120, 420, 260);
+    near(done.comments[1].box, 1010, 420, 200, 140);
+    assert.match(done.comments[0].text!, /匯出報表[\s\S]*请选择一个文件/);
+    assert.equal(done.comments[1].text, undefined);
+    assert.equal(done.comments[2].text, 'Export CSV');
+    for (const picture of [done.picture.data, ...done.crops]) assert.deepEqual([...Buffer.from(picture, 'base64').subarray(0, 3)], [0xff, 0xd8, 0xff], 'a JPEG');
+  });
+
+  await t.test('while sharing, it comes with the keys and goes with them', () => {
+    assert.deepEqual(said.live, {
+      withoutKeys: true,
+      tooShort: true,
+      whileHeld: [true, true, true, true],
+      whileWriting: [true, true, true, true],
+      clickBeside: [true, true],
+      afterwards: [true, true],
+      press: [true, true],
+      draft: ['Live comment'],
+      named: true,
+      pictures: [true, false],
+      undone: ['Live comment'],
+      keysFirst: true,
+      sent: ['text Export CSV: Live comment'],
+      afterEsc: [true, true, true],
+      whileFrozen: true,
+      ending: [true, true],
+      ended: [true, true, true],
+      blind: [true, true],
+    });
+  });
+
+  await t.test('a card has room next to a small window, which stays where it is', () => {
+    assert.deepEqual(said.smallWindow, [true, true, true, true, true, true]);
+    assert.deepEqual(said.smallWindowBox, [[20, 30, 40, 20]]);
+    assert.deepEqual(said.around, [[65, 16, 55, 48]]);
+    assert.deepEqual(said.smallAgain, [0, 0, 120, 90, 0, 0, 120, 90]);
+  });
+
+  await t.test('rules', () => {
+    assert.deepEqual(said.cards, [
+      [50, 80, 300, 100],
+      [692, 450, 300, 100],
+      [410, 8, 300, 100],
+      [8, 482, 300, 100],
+    ]);
+    assert.deepEqual(
+      [said.visible, said.covered],
+      [
+        [
+          [0, 0, 100, 50],
+          [0, 50, 50, 50],
+        ],
+        0,
+      ],
+    );
+    assert.deepEqual(said.managers, [true, true, true, true, false, false, false, true, false]);
+    assert.deepEqual(said.keys, [true, true, true, false, false, false, false, false, false, false, true]);
+    // Z is where Y is on an American keyboard, which GitHub's Mac has.
+    assert.equal(said.german, 16);
+    assert.deepEqual(said.places, [0, 6, 18, 44]);
+    assert.deepEqual(said.written, ['', 'a', '#1 a\n#2 b']);
+    assert.deepEqual(said.languages, ['de-DE en-US', 'en-US', 'en-US']);
+  });
+});

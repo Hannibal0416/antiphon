@@ -232,7 +232,7 @@ export type ForEngine =
   /** From the menu bar, for the chat in front. */
   | { type: 'voice'; does: VoiceCommand };
 
-export type VoiceCommand = 'start' | 'stop' | 'toggleMute' | 'shareScreen' | 'stopSharing' | 'screenshot';
+export type VoiceCommand = 'start' | 'stop' | 'toggleMute' | 'shareScreen' | 'stopSharing' | 'screenshot' | 'commentOnScreen';
 
 // ----------------------------------------------------- the desk and the app
 

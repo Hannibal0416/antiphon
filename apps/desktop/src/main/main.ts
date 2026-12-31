@@ -135,6 +135,8 @@ function openWindow(): void {
   w.webContents.on('will-navigate', (e) => e.preventDefault());
   w.webContents.on('will-frame-navigate', (e) => !isPage(e.url) && e.preventDefault());
   w.on('close', () => place.change({ bounds: w.getNormalBounds() }));
+  // From another app: the shortcut for comments on the screen goes to the window that was used last.
+  w.on('focus', () => desk?.used());
   w.on('closed', () => {
     window = undefined;
     desk?.windowClosed();

@@ -26,7 +26,7 @@ const plain = (text: string) => text.replace(/\$\([\w~-]+\)\s*/g, '').trim();
 /** In this order, whichever came first. */
 const ORDER: DeskStatus['name'][] = ['voice', 'sharing', 'runs', 'watching'];
 /** What the menu bar can do. The name comes from the window, so nothing else is run. */
-const VOICE = new Set<string>(['start', 'stop', 'toggleMute', 'shareScreen', 'stopSharing', 'screenshot'] satisfies VoiceCommand[]);
+const VOICE = new Set<string>(['start', 'stop', 'toggleMute', 'shareScreen', 'stopSharing', 'screenshot', 'commentOnScreen'] satisfies VoiceCommand[]);
 
 /** One open project: what a window is in VS Code, without anything to see. It says what to show, and hears what the user does. */
 export function engine(send: (event: EngineEvent) => void): (command: EngineCommand) => void {
@@ -190,10 +190,11 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
       }
       case 'front':
         if (command.page) usedAt = Date.now();
+        window.used();
         return pages.setFront(command.page);
       case 'used':
         usedAt = Date.now();
-        return;
+        return window.used();
       case 'openTab':
         window.hub.go(command.tab);
         return send({ type: 'show', page: HUB });

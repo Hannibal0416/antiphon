@@ -57,7 +57,7 @@ export function showConversation(c: Conversation, chat: Chat, output: Log, shari
     panel.post({ type: 'sharing', label });
     sharing(label);
   });
-  c.on('screenDenied', () => void explainScreenAccess('share your screen'));
+  c.on('screenDenied', () => void explainScreenAccess('share'));
   c.on('ask', (ask?: AskView) => {
     if (ask?.kind === 'question') void askThere(chat); // permissions also have a notification
     panel.post({ type: 'ask', ask });

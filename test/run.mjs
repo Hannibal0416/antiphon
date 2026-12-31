@@ -1,6 +1,7 @@
 // Bundles the tests and runs them.
 //   node test/run.mjs          unit tests and the panel in a simulated browser
 //   node test/run.mjs unit agents     only the files whose name starts with "agents"
+//   node test/run.mjs native     the helper for comments on the screen, compiled and used as the user does, on a Mac
 //   node test/run.mjs programs   the real agents, if installed, with a stand-in for their models (no account needed)
 //   node test/run.mjs live     talks to the real Claude Code (uses a little of your limit)
 //   node test/run.mjs restart  opens VS Code twice, to see that the chats come back
@@ -72,7 +73,8 @@ const args = [
   ...oneByOne,
   // For the test report: newer versions of Node write something else into a file.
   ...(process.env.ANTIPHON_TAP ? ['--test-reporter=tap'] : []),
-  `--test-timeout=${kind === 'unit' ? 20_000 : 90_000}`,
+  // The compiler takes its time on GitHub's Mac.
+  `--test-timeout=${{ unit: 20_000, native: 240_000 }[kind] ?? 90_000}`,
   ...(process.env.TEST_NAME ? [`--test-name-pattern=${process.env.TEST_NAME}`] : []),
   ...bundles,
 ];

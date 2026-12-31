@@ -7,6 +7,16 @@ const session = () => new ClaudeSession({ cwd: '/p', permissionMode: 'ask', clau
 const usage = { input_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 
+test('several pictures arrive in their order, between the note and what the user said', () => {
+  const s = session();
+  s.send('Look', 'a note', [{ mediaType: 'image/jpeg', data: 'QQ==' }, { mediaType: 'image/jpeg', data: 'Qg==' }], 'id'); // prettier-ignore
+  s.send('Alone');
+  const [first, second] = s.inbox.map((m: any) => m.message.content);
+  const image = (media_type: string, data: string) => ({ type: 'image', source: { type: 'base64', media_type, data } });
+  assert.deepEqual(first, [{ type: 'text', text: 'a note' }, image('image/jpeg', 'QQ=='), image('image/jpeg', 'Qg=='), { type: 'text', text: 'Look' }]);
+  assert.equal(second, 'Alone');
+});
+
 /** The lead's message; `error` is the API error it carries, if any. */
 const lead = (error?: string, parent_tool_use_id: string | null = null) => ({ type: 'assistant', parent_tool_use_id, error, message: { model: 'claude-x', usage, content: [] } });
 const result = (more: object = {}) => ({ type: 'result', subtype: 'success', is_error: false, result: 'Done.', session_id: 's', ...more });

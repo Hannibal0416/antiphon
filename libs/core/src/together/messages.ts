@@ -1,7 +1,7 @@
 import type { PanelCommand, PanelEvent } from '@antiphon/shared/panel/messages';
 
 /** Raise it when a window that was not reloaded after an update couldn't take part any more. */
-export const DOOR_VERSION = 2;
+export const DOOR_VERSION = 3;
 
 /** What the chat works on, and with whom. */
 export interface ChatNow {
@@ -40,6 +40,12 @@ export type PhoneWish =
   /** Goes on with a run. Gives back what was done, for the user. */
   | { do: 'resume'; run: string };
 
+/** What another window wants from this one, apart from its chats. */
+export type Wish =
+  | PhoneWish
+  /** The user pressed the shortcut for comments on the screen, and was in this window last. Never from a phone. */
+  | { do: 'comment' };
+
 /** From the window that runs a chat to one that also shows it. */
 export type FromRunner =
   | ({ type: 'chat' } & ChatNow)
@@ -52,7 +58,7 @@ export type FromRunner =
   | { type: 'call'; id: number; name: string; args: unknown[] }
   /** The work that call was about is done. */
   | { type: 'done'; id: number }
-  /** To a wish of a phone, which was the only message. */
+  /** To a wish, which was the only message. */
   | { type: 'wish'; value?: string; error?: string }
   /** It can't be shown there. */
   | ({ type: 'no' } & Refusal);
@@ -63,7 +69,7 @@ export type FromWatcher =
   /** `phone`: it is for the user's phone, which may do less. `app` is its name then. */
   | { type: 'watch'; version: number; app: string; chat: string; phone?: true }
   /** Also a first message, in place of that one. */
-  | { type: 'wish'; version: number; wish: PhoneWish; key: string }
+  | { type: 'wish'; version: number; wish: Wish; key: string }
   /**
    * `input`: how the user changed an edit before allowing it. `key`: a phone can lose the answer and send it again, so what
    * has this key is done once. `mayAllow`: that phone may allow commands.

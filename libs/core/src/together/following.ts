@@ -1,4 +1,5 @@
 import type { PanelCommand, PanelEvent } from '@antiphon/shared/panel/messages';
+import { commentsText } from '../screen/comments';
 import { host } from '../host';
 import type { SessionMeta } from '@antiphon/shared/types';
 import type { ChatPage } from '../panel/page';
@@ -45,6 +46,9 @@ export interface Follower {
   /** The other window is gone, or closed the chat. */
   ended(): void;
 }
+
+/** What the user wrote, which must not get lost with a command that doesn't arrive. */
+export const writtenIn = (c: PanelCommand): string | undefined => (c.type === 'send' ? c.text : c.type === 'comments' ? commentsText(c.comments) : undefined);
 
 /** What belongs to a window: this one has its own, or can't have it for a chat of another one. */
 const NOT_HERE = new Set<PanelEvent['type']>(['keep', 'editor', 'sharing', 'shared']);
@@ -123,7 +127,7 @@ export class Following {
 
   /** What the user wrote here and nobody took. */
   get unsent(): string[] {
-    return [...this.onTheWay.values()].flatMap((c) => (c.type === 'send' ? [c.text] : []));
+    return [...this.onTheWay.values()].flatMap((c) => writtenIn(c) ?? []);
   }
 
   /** From the buttons above a diff. The number can be that of an edit of another chat. */

@@ -178,10 +178,11 @@ test('desk: what is heard and seen shows in every layout, and the menu bar stops
     d.state({ layout, projects: [projectOf('shop', { chats: [chat('c1')] }), projectOf('blog', { chats: [chat('c2')], status: on })], front: { project: 'shop', page } } as never);
   at('side', []);
   d.said();
-  assert.deepEqual(['talk', 'shareScreen', 'screenshot'].flatMap(menu), [
+  assert.deepEqual(['talk', 'shareScreen', 'screenshot', 'commentOnScreen'].flatMap(menu), [
     { type: 'voice', project: 'shop', does: 'start' },
     { type: 'voice', project: 'shop', does: 'shareScreen' },
     { type: 'voice', project: 'shop', does: 'screenshot' },
+    { type: 'voice', project: 'shop', does: 'commentOnScreen' },
   ]);
   assert.deepEqual([menu('toggleMute'), menu('stopSharing')], [[], []]);
   for (const layout of ['side', 'tabs', 'wall', 'read']) {

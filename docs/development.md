@@ -117,7 +117,7 @@ libs/core/src/       the engine: everything that needs Node but no VS Code
                      checkpoints.ts and shells.ts do what their programs can't: rewind, and commands in the background
     common/          what the extension needs from any coding agent, permission requests and questions
   accounts/          installing, signing in and testing
-  screen/            screenshots and live screen sharing
+  screen/            screenshots, live screen sharing, and comments on things on the screen, see below
   editor/            attachments, the edits an agent proposes, rewind, notes about the open file
   library/           the user's own subagents, skills, commands and hooks, and copies of them for other agents
   workflows/         workflow files, the team lead's instructions, team or regular chat
@@ -133,7 +133,8 @@ libs/core/src/       the engine: everything that needs Node but no VS Code
   schedules/         the optional scheduler
   panel/, hub/       the chats and what is behind the two pages, wherever they are shown, and the HTML around them
 helpers/             small programs that the agents start, for every app
-native/              Swift helper that speaks and listens at the same time
+native/              Swift helpers for the Mac: voice-io.swift speaks and listens at the same time, and screen-comments/ lets
+                     the user point at things on the screen
 docs/                the guide, the workflow format and this page
 ready-made/          the workflows and assistants that come with Antiphon
 scripts/gifs/        makes the moving pictures of the README
@@ -153,6 +154,16 @@ What an agent reads stays in English, and so does what is compared or stored.
 The commands and settings are in English in `apps/vscode/package.json`, and translated in `apps/vscode/l10n/`. The build makes VS Code's `package.nls.*.json` of both (`apps/vscode/nls.mjs`).
 
 For a new language, add a file in both folders, and name it in `libs/shared/src/i18n/languages.ts` and in the setting `antiphon.displayLanguage`. `test/unit/i18n.test.ts` says which texts are missing or no longer used.
+
+## Comments on the screen
+
+`native/screen-comments/` is a program of its own that the engine starts, once for each time the user freezes the screen, once for as long as something is shared, and once for the global keys in the window that holds them. It takes the picture (`Capture.swift`), finds texts and boxes with Apple's Vision (`Find.swift`), shows the overlay (`Overlay.swift`, and `Live.swift` over what is shared), and draws what is sent (`Compose.swift`). It ends with its input, so nothing stays on the screen if the app crashes.
+
+- **Messages** are one line of JSON each. `test/native/messages.json` has an example of all, which `test/unit/screenComments.test.ts` reads for our side and `test/native/overlay.test.ts` for the helper's.
+- **Pictures are never files:** they go through the output of the helper into the message to the agent.
+- **The permission** belongs to the app that started the helper, as for sharing the screen. After an update of a copy that isn't signed, macOS can show the switch as on and still refuse.
+- **One overlay at a time:** the helpers of all windows share the lock `~/.antiphon/live/comments.lock`, which macOS lets go when one ends.
+- **Try it:** `test/native/overlay.test.ts` uses the real overlay with a page that `test/native/rehearsal.swift` draws, and needs a Mac but no permission. Run the program that it compiles with a folder as its argument to get pictures of each step.
 
 ## The door for a phone
 
@@ -192,6 +203,7 @@ npm run format       # lays out the code with Prettier
 npm test             # logic and the panel's page, about a minute
 npm run test:report  # runs the type check, npm test and npm run test:desktop, and writes docs/test-report.html in plain words
 npm run test:vscode  # opens a real VS Code window that closes by itself
+npm run test:native  # on a Mac: compiles the helper for comments on the screen, and points and clicks in it
 npm run test:desktop # opens the real desktop app and uses it with a pretend agent
 npm run test:live    # talks to the real Claude Code, and to the other agents you are signed in to, which uses a little of your limits
 ```
