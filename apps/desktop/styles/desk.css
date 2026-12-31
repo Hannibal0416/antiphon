@@ -80,7 +80,7 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .pill .menuIcon { flex: none; }
 .pill:is(.voice, .sharing) .menuIcon { color: var(--vscode-charts-red); }
 .pill.update { border-color: var(--vscode-charts-blue); color: var(--vscode-foreground); }
-.middle { display: flex; flex: 1; min-height: 0; }
+.middle { position: relative; display: flex; flex: 1; min-height: 0; container-type: inline-size; }
 .frames { flex: 1; min-width: 0; min-height: 0; }
 .frames iframe { display: block; flex: 1; width: 100%; min-height: 0; border: 0; }
 .tile { display: flex; flex-direction: column; min-width: 0; min-height: 0; width: 100%; height: 100%; }
@@ -157,6 +157,11 @@ body.empty .top { position: absolute; z-index: 1; width: 100%; border: 0; }
 .besideTabs .link { padding: 3px 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--dim); }
 .besideTabs .link:hover { text-decoration: none; }
 .besideTabs .link[aria-pressed="true"] { border-color: var(--vscode-focusBorder); color: var(--vscode-foreground); }
+
+/* In a narrow window, there is only room for one of them. */
+@container (max-width: 640px) {
+  .beside { position: absolute; z-index: 2; inset: 0; width: auto; border: 0; background: var(--vscode-editor-background); }
+}
 
 /* The files */
 .files header h2 { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

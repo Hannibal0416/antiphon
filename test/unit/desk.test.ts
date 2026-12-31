@@ -359,7 +359,7 @@ test('desk: changes stand next to their chat, and are accepted there', () => {
     ['1 a', '2−<b>', '2+c'],
   );
   state('c2');
-  assert.equal(d.$('.changes'), null);
+  assert.equal(d.$('.beside').hidden, true);
   state('c1');
   d.said();
   d.press('Accept');
@@ -418,14 +418,25 @@ test('desk: folders open and close, with the mouse or the arrows, and stay open 
   d.hear({ type: 'files', project: 'shop', files: { ...FILES, names: [...FILES.names, 'src/a1.ts'] } });
   assert.equal(active(), 'src/deep/ä b.ts');
   assert.ok(rowsOf(d).includes('a1.ts'));
+  // The Tab key stops once in the list.
+  assert.deepEqual(
+    d.all('.fileList [tabindex="0"]').map((r) => r.dataset.path),
+    ['src/deep/ä b.ts'],
+  );
+  press('End');
+  assert.equal(active(), 'readme.md');
+  press('Home');
+  assert.equal(active(), 'src');
+  d.$('[data-path="src/deep/ä b.ts"]').focus();
   press('ArrowLeft');
   press('ArrowLeft');
   assert.deepEqual([active(), rowsOf(d).includes('ä b.ts')], ['src/deep', false]);
   assert.equal(d.$('[data-path="src/deep"]').getAttribute('aria-expanded'), 'false');
   // The user goes to a chat of another project and back.
   d.state({ projects: [projectOf('shop', { chats: [chat('c1')] }), projectOf('blog', { chats: [chat('c1')] })], front: { project: 'blog', page: 'c1' } });
-  assert.equal(d.$('.files'), null);
+  assert.equal(d.$('.beside').hidden, true);
   d.state({ projects: [projectOf('shop', { chats: [chat('c1')] }), projectOf('blog', { chats: [chat('c1')] })], front: { project: 'shop', page: 'c1' } });
+  assert.equal(d.$('.beside').hidden, false);
   assert.ok(rowsOf(d).includes('a1.ts'));
   assert.deepEqual(d.errors, []);
 });
@@ -442,9 +453,13 @@ test('desk: a file is found by its name, read in colors, and opened in the edito
   d.type('.findFile input', '.ts');
   assert.deepEqual(rowsOf(d), ['a9.ts', 'a10.ts', 'ä b.ts']);
   d.said();
+  // This one ends a word in Chinese or Japanese.
+  d.key('.findFile input', 'Enter', { isComposing: true });
+  assert.deepEqual(d.said(), []);
   d.key('.findFile input', 'Enter');
   assert.deepEqual(d.said(), [{ type: 'readFile', project: 'shop', file: 'src/a9.ts' }]);
   assert.match(d.text('.files'), /Reading…/);
+  assert.equal(d.document.activeElement, d.button('Back to the list'), 'the cursor goes along');
   // The answer about another file comes too late.
   d.hear({ type: 'file', project: 'shop', file: { file: 'Makefile', kind: 'text', text: 'late' } });
   assert.doesNotMatch(d.text('.files'), /late/);
@@ -453,13 +468,29 @@ test('desk: a file is found by its name, read in colors, and opened in the edito
   assert.equal(d.text('.fileText .n'), '1\n2');
   assert.equal(d.$('.fileText img'), null);
   assert.equal(d.text('.fileText .hljs-keyword'), 'const');
-  // It changes while it is open.
+  // It changes while it is open, and the user has selected something in it.
+  d.$('.fileText').focus();
+  const range = d.document.createRange();
+  range.setStart(d.$('.fileText .hljs-keyword').firstChild, 1);
+  range.setEnd(d.$('.fileText .lines').childNodes[1], 3);
+  const selection = d.document.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+  d.hear({ type: 'file', project: 'shop', file: { file: 'src/a9.ts', kind: 'text', text: 'const a = 2;' } });
+  assert.equal(d.text('.fileText .lines'), 'const a = 2;');
+  assert.deepEqual([selection.toString(), d.document.activeElement], ['onst a ', d.$('.fileText')]);
   d.hear({ type: 'file', project: 'shop', file: { file: 'src/a9.ts', kind: 'text', text: 'new' } });
   assert.equal(d.text('.fileText .lines'), 'new');
+  // Colors would take too long for these, and hold up the window.
+  for (const text of [`const a = "${'x'.repeat(5000)}";`, 'const a = 1;\n'.repeat(20_000)]) {
+    d.hear({ type: 'file', project: 'shop', file: { file: 'src/a9.ts', kind: 'text', text } });
+    assert.equal(d.$('.fileText .hljs-keyword'), null);
+  }
   d.said();
   d.press('Open in your editor');
   assert.deepEqual(d.said(), [{ type: 'openFile', project: 'shop', file: 'src/a9.ts' }]);
   d.press('Back to the list');
+  assert.deepEqual(d.said(), [{ type: 'readFile', project: 'shop' }]);
   assert.equal(d.document.activeElement.dataset.path, 'src/a9.ts');
   assert.deepEqual(d.errors, []);
 });
@@ -475,14 +506,28 @@ test('desk: a file that was pressed in a chat opens at its line, also beside the
   ]);
   d.hear({ type: 'file', project: 'shop', file: { file: 'src/a9.ts', kind: 'text', text: 'a\nb\nc' } });
   assert.match(d.$('.fileText .mark').style.top, /1 \* var\(--row\)/);
+  assert.notEqual(d.document.activeElement, d.button('Back to the list'), 'the cursor stays in the chat');
+  // It is gone for a moment, as some programs do it when they save.
+  d.hear({ type: 'file', project: 'shop', file: { file: 'src/a9.ts', kind: 'none', why: 'gone' } });
+  d.hear({ type: 'file', project: 'shop', file: { file: 'src/a9.ts', kind: 'text', text: 'a\nb\nc' } });
+  assert.match(d.$('.fileText .mark').style.top, /1 \* var\(--row\)/);
   const rows = [{ kind: 'added' as const, n: 1, text: 'x' }];
   d.hear({ type: 'changes', project: 'shop', page: 'c1', changes: { title: 'A change', files: [{ file: '/w/a', shown: 'a', isNew: false, isGone: false, rows }] } });
-  assert.ok(d.$('.changes') && !d.$('.files'));
+  const seen = (what: string) => !!d.$(`.beside:not([hidden]) > ${what}:not([hidden])`);
+  assert.deepEqual([seen('.changes'), seen('.files')], [true, false]);
   d.$('.besideTabs button').click();
-  assert.ok(d.$('.files .mark') && !d.$('.changes'), 'the file is as it was');
+  assert.deepEqual([seen('.changes'), seen('.files')], [false, true]);
+  // What another project changes is no reason to show the old changes here.
+  const { projects } = { projects: [projectOf('shop', { chats }), projectOf('blog', { chats })] };
+  d.state({ layout: 'side', projects, front: { project: 'shop', page: 'c1' } });
+  d.hear({ type: 'changes', project: 'blog', page: 'c1', changes: { title: 'Another', files: [] } });
+  assert.deepEqual([seen('.changes'), seen('.files')], [false, true]);
+  d.state({ layout: 'side', projects, front: { project: 'blog', page: 'c1' } });
+  assert.match(d.text('.beside > :not([hidden])'), /Another/);
+  d.state({ layout: 'side', projects, front: { project: 'shop', page: 'c1' } });
   d.all('.besideTabs button')[1].click();
   d.press('Close the changes');
-  assert.ok(d.$('.files') && !d.$('.besideTabs'));
+  assert.deepEqual([seen('.files'), seen('.besideTabs')], [true, false]);
   // What can't be shown says why.
   d.hear({ type: 'showFile', project: 'shop', file: 'x.bin' });
   d.hear({ type: 'file', project: 'shop', file: { file: 'x.bin', kind: 'none', why: 'This file is not text.' } });

@@ -239,8 +239,8 @@ export type ForEngine =
   | { type: 'openFile'; file: string; line?: number }
   /** The user opened the list of files, or closed it. */
   | { type: 'files'; open: boolean }
-  /** The path begins in the project. */
-  | { type: 'readFile'; file: string }
+  /** The path begins in the project. Without one, the user looks at none any more. */
+  | { type: 'readFile'; file?: string }
   /** From the menu bar, for the chat in front. */
   | { type: 'voice'; does: VoiceCommand };
 

@@ -454,6 +454,39 @@ test('files of the project: without what is ignored or built, also outside of a 
   assert.deepEqual(await names(), ['.gitignore', 'a.ts', 'src/ä b.ts']);
 });
 
+test('files of the project: the list to read has what git knows, also in a repository inside, and nothing that is gone', async (t) => {
+  const dir = folder(t);
+  const put = (f: string) => {
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+    fs.writeFileSync(path.join(dir, f), '');
+  };
+  const git = (at: string, ...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=x', '-c', 'user.email=x', '-c', 'protocol.file.allow=always', ...args], { cwd: path.join(dir, at), stdio: 'pipe' });
+  const names = async () => (await projectFiles(dir, { built: true })).map((f) => f.shown).sort();
+  for (const f of ['a.ts', 'build/b.ts', 'gone.ts', 'tree/c\n\t.ts', 'tree/x.log', 'node_modules/x.js']) put(f);
+  // Without git, nobody says what is built.
+  fs.symlinkSync('a.ts', path.join(dir, 'link.ts'));
+  fs.symlinkSync('tree', path.join(dir, 'folder'));
+  assert.deepEqual(await names(), ['a.ts', 'gone.ts', 'link.ts', 'tree/c\n\t.ts', 'tree/x.log']);
+  for (const at of ['.', 'tree']) git(at, 'init', '-q');
+  fs.writeFileSync(path.join(dir, 'tree/.gitignore'), '*.log');
+  git('tree', 'add', '.');
+  git('tree', 'commit', '-qm', 'x');
+  git('.', 'submodule', '--quiet', 'add', './tree', 'sub');
+  git('.', 'add', 'gone.ts', 'folder', 'link.ts');
+  fs.rmSync(path.join(dir, 'gone.ts'));
+  const inside = ['.gitignore', 'c\n\t.ts'];
+  const all = ['.gitmodules', 'a.ts', 'build/b.ts', 'link.ts', ...inside.map((f) => `sub/${f}`), ...inside.map((f) => `tree/${f}`)];
+  assert.deepEqual(await names(), all.sort());
+  // One that isn't loaded is empty, and doesn't show the files around it.
+  fs.rmSync(path.join(dir, 'sub'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'sub'));
+  assert.deepEqual(
+    await names(),
+    all.filter((f) => !f.startsWith('sub/')),
+  );
+});
+
 test('reading: only what is in the project is shown, and never what a link leads to elsewhere', (t) => {
   const dir = folder(t);
   const project = path.join(dir, 'p');
@@ -481,6 +514,33 @@ test('reading: only what is in the project is shown, and never what a link leads
   assert.match(kind('gone.ts'), /isn’t there any more/);
   for (const file of ['x.bin', 'latin.txt']) assert.match(kind(file), /not text/, file);
   assert.match(kind('big.txt'), /too large/);
+  fs.writeFileSync(path.join(project, 'lines.txt'), '\n'.repeat(50_001));
+  assert.match(kind('lines.txt'), /too many lines/);
+});
+
+test('reading: the list comes also while files change all the time and git is slow', async (t) => {
+  const dir = folder(t);
+  const project = path.join(dir, 'p');
+  fs.mkdirSync(project);
+  const { PATH } = process.env;
+  t.after(() => (process.env.PATH = PATH));
+  const real = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  execFileSync(real, ['init', '-q'], { cwd: project });
+  fs.writeFileSync(path.join(dir, 'git'), `#!/bin/sh\necho x >> "${dir}/asked"\nsleep 0.5\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  process.env.PATH = `${dir}:${PATH}`;
+  const lists: string[][] = [];
+  const reading = new Reading((e) => e.type === 'files' && lists.push(e.files.names), project);
+  t.after(() => reading.close());
+  let n = 0;
+  const writing = setInterval(() => fs.writeFileSync(path.join(project, `f${n++}`), ''), 100);
+  t.after(() => clearInterval(writing));
+  reading.open();
+  await until(() => lists.length >= 2, 'the list, twice');
+  clearInterval(writing);
+  await until(() => lists.at(-1)!.length === n, 'the last file');
+  // One after the other, not one for each change.
+  const asked = fs.readFileSync(path.join(dir, 'asked'), 'utf8').length / 2;
+  assert.ok(asked <= lists.length + 2, `${asked} for ${lists.length}`);
 });
 
 test('reading: the list and the open file follow what changes, until the user closes them', async (t) => {
@@ -501,13 +561,29 @@ test('reading: the list and the open file follow what changes, until the user cl
   for (const name of ['b', 'c', 'd']) fs.writeFileSync(path.join(dir, name), '');
   await until(() => lists().at(-1)!.more, 'that there are more');
   assert.equal(lists().at(-1)!.names.length, 3);
+  // What stays the same isn't said again, though it was written again.
+  const told = said.length;
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'two');
+  await new Promise((r) => setTimeout(r, 700));
+  assert.equal(said.length, told);
   fs.rmSync(path.join(dir, 'a.txt'));
   await until(() => /isn’t there/.test(texts().at(-1)!), 'that it is gone');
-  reading.close();
-  const before = said.length;
+  // The user goes back to the list, which has it again.
+  reading.read();
+  const before = texts().length;
   fs.writeFileSync(path.join(dir, 'a.txt'), 'three');
-  await new Promise((r) => setTimeout(r, 500));
-  assert.equal(said.length, before);
+  await until(() => lists().at(-1)!.names[0] === 'a.txt', 'it is back');
+  assert.equal(texts().length, before);
+  reading.read('a.txt');
+  reading.open();
+  reading.close();
+  const last = said.length;
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'four');
+  await new Promise((r) => setTimeout(r, 700));
+  assert.equal(said.length, last, 'also not the look that was under way');
+  reading.open();
+  await until(() => said.length > last, 'the list again');
+  assert.equal(texts().at(-1), 'three', 'the file isn’t open any more');
 });
 
 test('engine: the name of a file in a chat opens it next to the chat, and what can’t be shown there opens as before', async (t) => {
@@ -529,18 +605,26 @@ test('engine: the name of a file in a chat opens it next to the chat, and what c
       .filter((c) => c.name === 'openFile')
       .map((c) => c.args[0]);
   e.say(id, { type: 'openFile', path: 'x.bin' });
+  // A page is to be seen, not read.
+  fs.writeFileSync(path.join(e.project, 'page.html'), '<p>x');
+  e.say(id, { type: 'openFile', path: 'page.html' });
   e.say(id, { type: 'openFile', path: path.join(e.dir, 'outside.txt') });
-  await until(() => opened().length === 2, 'the others');
-  assert.deepEqual(opened(), [path.join(e.project, 'x.bin'), path.join(e.dir, 'outside.txt')]);
+  await until(() => opened().length === 3, 'the others');
+  assert.deepEqual(opened(), [path.join(e.project, 'x.bin'), path.join(e.project, 'page.html'), path.join(e.dir, 'outside.txt')]);
   // The button next to it is for the editor.
   e.send({ type: 'openFile', file: 'cart.ts', line: 7 });
-  await until(() => opened().length === 3, 'the editor');
+  await until(() => opened().length === 4, 'the editor');
   assert.deepEqual(e.of('call').at(-1)!.args, [file, 7]);
   e.send({ type: 'files', open: true });
   await until(() => e.of('files').length, 'the list');
   e.send({ type: 'readFile', file: 'cart.ts' });
   await until(() => e.of('file').length, 'what is in it');
   assert.deepEqual(e.of('file'), [{ type: 'file', file: { file: 'cart.ts', kind: 'text', text: 'one' } }]);
+  // The window is closed, and nobody looks.
+  e.send({ type: 'quiet' });
+  fs.writeFileSync(file, 'two');
+  await new Promise((r) => setTimeout(r, 700));
+  assert.equal(e.of('file').length, 1);
 });
 
 test('terminal: a program runs in the project with its own environment, and its script is gone at once', async (t) => {

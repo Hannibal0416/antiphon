@@ -9,6 +9,7 @@ import { watchFolder } from './watch';
 
 const MOST_FILES = 20_000;
 const MOST_TEXT = 2 * 1024 * 1024;
+const MOST_LINES = 50_000;
 const MOST_PICTURE = 20 * 1024 * 1024;
 /** An agent changes several files at once, and an installation thousands. */
 const SETTLES_MS = 300;
@@ -50,8 +51,9 @@ export function readShown(folder: string, file: string): FileShown {
     if (stat.size > (type ? MOST_PICTURE : MOST_TEXT)) return none('This file is too large to show here.');
     const data = fs.readFileSync(real);
     if (type) return { file, kind: 'picture', type, data: data.toString('base64') };
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(data);
-    return text.includes('\0') ? none('This file is not text.') : { file, kind: 'text', text: text.replace(/\r\n?/g, '\n') };
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(data).replace(/\r\n?/g, '\n');
+    if (text.includes('\0')) return none('This file is not text.');
+    return text.split('\n').length > MOST_LINES ? none('This file has too many lines to show here.') : { file, kind: 'text', text };
   } catch (err) {
     return none(err instanceof TypeError ? 'This file is not text.' : `This file could not be read: ${errMessage(err)}`);
   }
@@ -64,7 +66,8 @@ export class Reading {
   /** Said last, so that the same isn't said twice. */
   private list = '';
   private shown: { file: string; said: string } | undefined;
-  private round = 0;
+  /** Asks git now. `again`: something has changed since. */
+  private looking: { again?: boolean } | undefined;
 
   constructor(
     private readonly send: (event: EngineEvent) => void,
@@ -89,31 +92,37 @@ export class Reading {
     this.watching?.dispose();
     this.watching = undefined;
     this.shown = undefined;
-    this.round++;
+    this.looking = undefined;
   }
 
-  read(file: string): void {
-    this.shown = { file, said: '' };
+  read(file?: string): void {
+    this.shown = file === undefined ? undefined : { file, said: '' };
     this.sayShown();
   }
 
   /** The user pressed the name of a file. False if it can't be shown here, because it is somewhere else or no text. */
   show(file: string, line?: number): boolean {
     const name = pathInProject(this.folder, file);
-    if (!name || readShown(this.folder, name).kind === 'none') return false;
+    // A web page is to be seen, not read.
+    if (!name || /\.html?$/i.test(name) || readShown(this.folder, name).kind === 'none') return false;
     this.send({ type: 'showFile', file: name, ...(line && { line }) });
     return true;
   }
 
+  /** One look at a time: git can take longer than the next change needs to come. */
   private async look(): Promise<void> {
-    const round = ++this.round;
-    const names = (await projectFiles(this.folder, this.most + 1)).map((f) => f.shown);
-    if (round !== this.round) return;
+    if (this.looking) return void (this.looking.again = true);
+    const looking: { again?: boolean } = (this.looking = {});
+    const names = (await projectFiles(this.folder, { most: this.most + 1, built: true })).map((f) => f.shown);
+    // It was closed meanwhile.
+    if (looking !== this.looking) return;
+    this.looking = undefined;
     const files = { names: names.slice(0, this.most), more: names.length > this.most };
     const list = JSON.stringify(files);
     if (list !== this.list) this.send({ type: 'files', files });
     this.list = list;
     this.sayShown();
+    if (looking.again) void this.look();
   }
 
   private sayShown(): void {
