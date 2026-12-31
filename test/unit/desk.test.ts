@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import type { DeskChat, DeskState, DeskStatus, Question, DeskOther } from '@antiphon/shared/desk/messages';
 import type { Note, Picked } from '@antiphon/shared/screen/picked';
 import { fitted } from '../../libs/ui/src/desk/sizes';
@@ -2088,4 +2089,236 @@ test('desk: chats and projects of VS Code are in the list, and a chat that runs 
   d.press('blog');
   assert.deepEqual(d.said(), [{ type: 'openProject', folder: '/work/blog' }]);
   assert.deepEqual(d.errors, []);
+});
+
+// ----------------------------------------------------- the terminal pane
+
+const twoProjects: Partial<DeskState> = {
+  projects: [projectOf('shop', { chats: [chat('c1')] }), projectOf('blog', { chats: [chat('c2')] })],
+  front: { project: 'shop', page: 'c1' },
+};
+
+/** The window with two projects, and what its terminals show and send. */
+function withTerminal(o: Parameters<typeof openDesk>[0] = {}) {
+  const d = openDesk(o);
+  d.state(twoProjects);
+  d.said();
+  const shown = () => d.all('.shell:not([hidden]) .screen:not([hidden])');
+  return {
+    ...d,
+    toggle: () => d.hear({ type: 'menu', does: 'terminal' }),
+    shells: () => d.said().filter((c) => c.type.startsWith('shell')),
+    /** The same, but they stay, to be waited for. */
+    unread: () => d.sent.filter((c) => c.type.startsWith('shell')),
+    shown,
+    /** The lines of the terminal that is to be seen. */
+    lines: () =>
+      shown()
+        .flatMap((s: Element) => [...s.querySelectorAll('.xterm-rows > div')])
+        .map((row: any) => row.textContent.replace(/\u00a0/g, ' ').trimEnd())
+        .filter(Boolean),
+    input: () => d.$('.shell .screen:not([hidden]) textarea'),
+    enter: () => d.key('.shell .screen:not([hidden]) textarea', 'Enter', { keyCode: 13 }),
+    output: (project: string, text: string, again?: true) => d.hear({ type: 'shellOutput', project, text, ...(again && { again }) }),
+  };
+}
+/** What a terminal got is drawn a moment later, and much later on a busy computer. So this waits for it, and then says what is there instead. */
+async function soonIs<T>(read: () => T, expected: T): Promise<void> {
+  for (const end = Date.now() + 8000; !isDeepStrictEqual(read(), expected) && Date.now() < end;) await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(read(), expected, 'it didn’t come in time');
+}
+
+test('desk: the menu shows the terminal of the project below its chats, with the cursor in it, and hides it again', async () => {
+  const d = withTerminal();
+  assert.ok(d.$('.shell').hidden);
+  d.toggle();
+  assert.deepEqual(d.shells(), [{ type: 'shellOpen', project: 'shop', cols: 80, rows: 24 }]);
+  assert.equal(d.$('.middle').nextElementSibling, d.$('.shell'));
+  assert.equal(d.shown().length, 1);
+  assert.equal(d.document.activeElement, d.input());
+  d.enter();
+  assert.deepEqual(d.shells(), [{ type: 'shellInput', project: 'shop', text: '\r' }]);
+  d.toggle();
+  assert.ok(d.$('.shell').hidden);
+  assert.equal(d.document.activeElement, d.$('iframe'));
+  d.output('shop', '/tmp/shop\r\ndone\r\n');
+  await soonIs(d.unread, [{ type: 'shellDrawn', project: 'shop', count: 17 }]);
+  d.said();
+  d.toggle();
+  await soonIs(d.lines, ['/tmp/shop', 'done']);
+  assert.deepEqual(d.shells(), []);
+  assert.deepEqual(d.errors, []);
+});
+
+test('desk: without an open project there is no terminal', () => {
+  const d = openDesk();
+  d.state({});
+  d.hear({ type: 'menu', does: 'terminal' });
+  assert.ok(d.$('.shell').hidden);
+  // Nor is it shown once one is there: the menu did nothing.
+  d.state(twoProjects);
+  assert.ok(d.$('.shell').hidden);
+  d.state({ projects: [projectOf('shop', { state: 'opening' })], front: { project: 'shop' } });
+  d.hear({ type: 'menu', does: 'terminal' });
+  assert.ok(d.$('.shell').hidden);
+});
+
+test('desk: each project has its own terminal, in every layout and on any page, and no chat is moved', async () => {
+  for (const layout of ['side', 'tabs', 'wall', 'read'] as const) {
+    const d = withTerminal();
+    d.state({ ...twoProjects, layout });
+    d.toggle();
+    d.output('shop', 'in shop');
+    const frames = d.all('iframe');
+    const moved: Node[] = [];
+    new d.window.MutationObserver((all: MutationRecord[]) =>
+      moved.push(...all.flatMap((m) => [...m.removedNodes].filter((n) => (n as Element).querySelector?.('iframe') || n.nodeName === 'IFRAME'))),
+    ).observe(d.$('main'), {
+      childList: true,
+      subtree: true,
+    });
+    d.said();
+    d.state({ ...twoProjects, layout, front: { project: 'blog', page: 'c2' } });
+    assert.deepEqual(d.shells(), [{ type: 'shellOpen', project: 'blog', cols: 80, rows: 24 }], layout);
+    // Once its own is drawn, that of the other one would be seen too.
+    d.output('blog', 'in blog');
+    await soonIs(d.lines, ['in blog']);
+    d.state({ ...twoProjects, layout, front: { project: 'shop', page: 'hub' } });
+    await soonIs(d.lines, ['in shop']);
+    assert.deepEqual([d.shells().filter((c) => c.type !== 'shellDrawn'), d.shown().length], [[], 1], layout);
+    d.state({ ...twoProjects, layout });
+    d.hear({ type: 'changes', project: 'shop', page: 'c1', changes: { title: 'a.txt', files: [] } });
+    assert.equal(d.shown().length, 1, layout);
+    assert.ok(frames.every((f) => f.isConnected) && !moved.length, layout);
+    assert.deepEqual(d.errors, [], layout);
+  }
+});
+
+test('desk: a closed project and a stopped engine take their terminal with them', () => {
+  const d = withTerminal();
+  d.toggle();
+  d.shells();
+  d.state({ ...twoProjects, projects: [projectOf('shop', { state: 'ended' }), projectOf('blog')] });
+  assert.ok(d.$('.shell').hidden);
+  assert.equal(d.all('.shell .screen').length, 0);
+  d.state(twoProjects);
+  assert.deepEqual(d.shells(), [{ type: 'shellOpen', project: 'shop', cols: 80, rows: 24 }]);
+  d.state({ projects: [projectOf('blog')], front: { project: 'blog' } });
+  assert.equal(d.all('.shell .screen').length, 1);
+  assert.equal(d.document.adoptedStyleSheets.length, 1);
+});
+
+test('desk: a shell that ended says so, and Enter starts a new one', async () => {
+  const d = withTerminal();
+  d.toggle();
+  d.shells();
+  d.hear({ type: 'shellEnded', project: 'shop', code: 3 });
+  await soonIs(d.lines, ['The shell has ended (code 3). Press Enter for a new one.']);
+  d.key('.shell textarea', 'Escape', { keyCode: 27 });
+  assert.deepEqual(d.shells(), []);
+  d.enter();
+  assert.deepEqual(d.shells(), [{ type: 'shellOpen', project: 'shop', cols: 80, rows: 24 }]);
+  d.enter();
+  assert.deepEqual(d.shells(), [{ type: 'shellInput', project: 'shop', text: '\r' }]);
+  d.hear({ type: 'shellEnded', project: 'shop', error: 'no /none/sh' });
+  await soonIs(() => d.lines().at(-1), 'The shell could not start: no /none/sh. Press Enter to try again.');
+});
+
+test('desk: a question in old output is not answered a second time', async () => {
+  const d = withTerminal();
+  d.toggle();
+  d.shells();
+  const ask = '\u001b[6n';
+  d.output('shop', `old${ask}`, true);
+  // An answer would be sent before it says that this is drawn.
+  await soonIs(d.unread, [{ type: 'shellDrawn', project: 'shop', count: 7 }]);
+  d.said();
+  d.output('shop', ask);
+  await soonIs(d.unread, [
+    { type: 'shellInput', project: 'shop', text: '\u001b[1;4R' },
+    { type: 'shellDrawn', project: 'shop', count: 4 },
+  ]);
+});
+
+test('desk: emoji take two cells, as the shell counts them, also in old output that is shown again', async () => {
+  const d = withTerminal();
+  d.toggle();
+  d.shells();
+  d.output('shop', '😀', true);
+  d.output('shop', '\u001b[6n');
+  // Where the cursor is after each: in the third column. CJK letters are the measure.
+  for (const letter of ['🚀', '✅', '中']) d.output('shop', `\r\n${letter}\u001b[6n`);
+  await soonIs(() => d.unread().flatMap((c) => (c.type === 'shellInput' ? [c.text] : [])), ['\u001b[1;3R', '\u001b[2;3R', '\u001b[3;3R', '\u001b[4;3R']);
+});
+
+test('desk: the terminal takes the new colors of the window, after light and dark or the style changed', async () => {
+  const d = withTerminal();
+  // In place of the styles of the app, which the simulated browser doesn't load.
+  const styles = d.document.createElement('style');
+  styles.textContent = '.shell { color: rgb(1, 2, 3) } body.night .shell { color: rgb(4, 5, 6) } :root[data-look] body.night .shell { color: rgb(7, 8, 9) }';
+  d.document.head.append(styles);
+  d.toggle();
+  /** The color xterm writes its text in, as the window applies it. */
+  const drawn = () => d.document.adoptedStyleSheets.flatMap((s: any) => [...s.cssRules]).find((r: any) => r.selectorText.endsWith(' .xterm-rows') && r.style.color)?.style.color;
+  await soonIs(drawn, 'rgb(1, 2, 3)');
+  d.document.body.classList.add('night');
+  await soonIs(drawn, 'rgb(4, 5, 6)');
+  d.document.documentElement.setAttribute('data-look', 'other');
+  await soonIs(drawn, 'rgb(7, 8, 9)');
+});
+
+test('desk: Ctrl+` in the terminal is left to the menu, and no shell gets it', () => {
+  const d = withTerminal();
+  d.toggle();
+  d.shells();
+  // 192 is the key on a US keyboard. Other layouts give the same key a number that xterm sends as a control character, such as 220.
+  for (const keyCode of [192, 220]) {
+    const notPrevented = d.key('.shell textarea', '`', { code: 'Backquote', ctrlKey: true, keyCode });
+    assert.deepEqual([notPrevented, d.shells()], [true, []], `${keyCode}`);
+  }
+});
+
+test('desk: a page in a frame can’t type into a terminal', () => {
+  const d = withTerminal();
+  d.toggle();
+  d.said();
+  for (const data of [
+    { type: 'shellInput', text: 'touch /tmp/x\r' },
+    { type: 'shellOpen', cols: 1, rows: 1 },
+  ]) {
+    d.window.dispatchEvent(new d.window.MessageEvent('message', { data, source: d.$('iframe').contentWindow }));
+  }
+  // It reaches the chat, as what it is: a message of that page, which the chat doesn't know.
+  assert.deepEqual(
+    d.said().map((c) => c.type),
+    ['page', 'page'],
+  );
+});
+
+test('desk: dragging its upper edge makes the terminal higher, but never lower than a few lines', () => {
+  const d = withTerminal();
+  d.toggle();
+  const [pane, grip] = [d.$('.shell'), d.$('.shell .grip')];
+  pane.getBoundingClientRect = () => ({ bottom: 800 });
+  // The simulated browser has no pointer to capture.
+  grip.setPointerCapture = () => {};
+  assert.equal(pane.style.flexBasis, '240px');
+  const at = (type: string, clientY: number) => grip.dispatchEvent(new d.window.MouseEvent(type, { clientY, bubbles: true }));
+  at('pointerdown', 560);
+  assert.ok(pane.classList.contains('dragged'));
+  at('pointermove', 400);
+  assert.equal(pane.style.flexBasis, '400px');
+  at('pointermove', 790);
+  assert.equal(pane.style.flexBasis, '100px');
+  at('pointerup', 790);
+  assert.ok(!pane.classList.contains('dragged'));
+  at('pointermove', 100);
+  assert.equal(pane.style.flexBasis, '100px');
+});
+
+test('desk: who types in the terminal goes on there after choosing another layout', () => {
+  const d = withTerminal();
+  d.toggle();
+  d.state({ ...twoProjects, layout: 'tabs' });
+  assert.equal(d.document.activeElement, d.input());
 });

@@ -247,6 +247,24 @@ test('desktop: messages go to their own project, and the engine hears nothing th
   assert.deepEqual(a.sent, [{ type: 'page', project: blog, page: 'chat1', event: { type: 'clear' } }]);
 });
 
+test('desktop: each project’s shell gets only what is typed for it, and what it says goes on under its name', async (t) => {
+  const { a, blog, one, other } = await two(t);
+  const commands = [
+    { type: 'shellOpen' as const, cols: 80, rows: 24 },
+    { type: 'shellInput' as const, text: 'ls\r' },
+    { type: 'shellSize' as const, cols: 90, rows: 10 },
+    { type: 'shellDrawn' as const, count: 3 },
+  ];
+  await a.send(...commands.map((c) => ({ ...c, project: blog })));
+  assert.deepEqual([one.got, other.got], [[], commands]);
+  other.say({ type: 'shellOutput', text: 'a.txt' });
+  other.say({ type: 'shellEnded', code: 3 });
+  assert.deepEqual(a.sent, [
+    { type: 'shellOutput', project: blog, text: 'a.txt' },
+    { type: 'shellEnded', project: blog, code: 3 },
+  ]);
+});
+
 test('desktop: a window that is opened again gets the questions and changes that still wait', async (t) => {
   const { a, blog, other } = await two(t);
   const question = { kind: 'text' as const, title: 'Name', value: '' };

@@ -29,13 +29,13 @@ export function openDesk(o: { width?: number; moves?: boolean } = {}) {
   const errors: string[] = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', (e: Error) => !/Not implemented|resource/.test(e.message) && errors.push(e.message));
-  const dom = new JSDOM(deskHtml('x').replace(/<script[\s\S]*<\/script>/, ''), { runScripts: 'outside-only', virtualConsole, url: 'https://app.test/' });
+  const dom = new JSDOM(deskHtml('x').replace(/<script[\s\S]*<\/script>/, ''), { pretendToBeVisual: true, runScripts: 'outside-only', virtualConsole, url: 'https://app.test/' });
   const { window } = dom;
   const sent: DeskCommand[] = [];
   let heard!: (event: DeskEvent) => void;
   window.antiphonApp = { send: (c: DeskCommand) => sent.push(structuredClone(c)), listen: (f: typeof heard) => (heard = f), pathOf: (file: { path: string }) => file.path };
   // Missing from the simulated browser.
-  window.matchMedia = (query: string) => ({ matches: !(o.moves && /reduced-motion/.test(query)), addEventListener() {} });
+  window.matchMedia = (query: string) => ({ matches: !(o.moves && /reduced-motion/.test(query)), addEventListener() {}, addListener() {}, removeListener() {} });
   window.HTMLElement.prototype.scrollIntoView = () => {};
   window.requestAnimationFrame = (draw: () => void) => window.setTimeout(draw, 5);
   if (!window.crypto?.getRandomValues) Object.defineProperty(window, 'crypto', { value: globalThis.crypto });

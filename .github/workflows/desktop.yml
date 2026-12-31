@@ -45,6 +45,7 @@ jobs:
           grep -q 'PLAN_ALLOWED = false' Resources/app/dist/engine.js
           test -x Resources/app/dist/voice-io
           test -x Resources/app/dist/screen-comments
+          test -x Resources/app/dist/prebuilds/darwin-arm64/spawn-helper
           test ! -e Resources/app/node_modules
           plutil -p Info.plist | grep NSMicrophoneUsageDescription
           plutil -p Info.plist | grep -E 'ElectronSquirrelPreventDowngrades.*(1|true)'

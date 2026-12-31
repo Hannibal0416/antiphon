@@ -866,3 +866,46 @@ test('engine: only the microphone turns the microphone on, and nothing that is c
   await new Promise((r) => setTimeout(r, 400));
   assert.deepEqual([isOn(), e.of('call').filter((c) => c.name === 'mayListen').length], [false, asked]);
 });
+
+test('engine: the terminal of the project runs in it, says nothing to a window that is gone, and ends with it', async (t) => {
+  const e = start(t);
+  process.env.SHELL = '/bin/sh';
+  // npm brings it without this bit; the build of the app sets it in its own copy.
+  fs.chmodSync(path.resolve('node_modules/node-pty/prebuilds', `darwin-${process.arch}`, 'spawn-helper'), 0o755);
+  const printed = () =>
+    e
+      .of('shellOutput')
+      .map((x) => x.text)
+      .join('');
+  e.send({ type: 'shellOpen', cols: 80, rows: 24 });
+  e.send({ type: 'shellSize', cols: 90, rows: 10 });
+  e.send({ type: 'shellInput', text: 'echo "$PWD $(stty size) $$."\r' });
+  const line = new RegExp(`${e.project} 10 90 (\\d+)\\.`);
+  await until(() => line.test(printed()), 'the shell answers');
+  const pid = Number(line.exec(printed())![1]);
+  // A shell that goes on would keep the test running for good.
+  t.after(() => {
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {
+      // It ended, as it should.
+    }
+  });
+  e.send({ type: 'shellDrawn', count: printed().length });
+  e.send({ type: 'quiet' });
+  const before = e.of('shellOutput').length;
+  e.send({ type: 'shellInput', text: 'echo "un""seen" > done\r' });
+  await until(() => fs.existsSync(path.join(e.project, 'done')), 'it ran');
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(e.of('shellOutput').length, before);
+  e.send({ type: 'shellOpen', cols: 80, rows: 24 });
+  assert.equal(e.of('shellOutput').at(-1)!.again, true);
+  e.send({ type: 'leave' });
+  await until(() => {
+    try {
+      return !process.kill(pid, 0);
+    } catch {
+      return true;
+    }
+  }, 'the shell is gone');
+});

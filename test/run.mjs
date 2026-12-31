@@ -61,12 +61,19 @@ await esbuild.build({
   alias: { vscode: path.join(root, 'test/stubs/vscode.ts') },
   // As extension.ts does it first, before any test.
   inject: [path.join(root, 'test/stubs/host.ts')],
-  external: ['@anthropic-ai/claude-agent-sdk', 'jsdom'],
+  // node-pty looks for its native part next to its own code.
+  external: ['@anthropic-ai/claude-agent-sdk', 'jsdom', 'node-pty'],
 });
 const bundles = files.map((f) => path.join(out, `${kind}-${f.replace(/\.ts$/, '.cjs')}`));
 // Unit tests must not find what the user has in their home folder.
 const env = { ...process.env };
-if (kind !== 'live') env.HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'antiphon-home-'));
+if (kind !== 'live') {
+  env.HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'antiphon-home-'));
+  // A shell that a test starts would go to these, and not to that folder.
+  delete env.ENV;
+  delete env.ZDOTDIR;
+  delete env.HISTFILE;
+}
 // One window at a time, because only one has the focus.
 const oneByOne = kind === 'desktop' ? ['--test-concurrency=1'] : [];
 const args = [

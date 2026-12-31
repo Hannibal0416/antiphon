@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { test } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import { newHome, openDesktop, type Desktop } from '../helpers/desktop';
 import { otherWindow } from '../helpers/otherWindow';
 
@@ -618,3 +619,368 @@ async function engineOf(app: Desktop, name: string): Promise<number> {
   assert.ok(said, app.said());
   return Number(said[1]);
 }
+
+/** What the tests do in the terminal in front, and what they see there. */
+function terminalOf(app: Desktop) {
+  const ROWS = `all('.shell .screen:not([hidden]) .xterm-rows > div')`;
+  const LINES = `${ROWS}.map((r) => r.textContent.replaceAll('\\u00a0', ' ').trimEnd()).filter(Boolean)`;
+  /** Waits until a line of the terminal in front is this. */
+  const line = (what: string) => app.until(`the line ${what}`, `${LINES}.some((l) => ${what}.test(l))`);
+  const lines = () => app.run<string[]>(`return ${LINES}`);
+  const press = async (key: string, code: string, windowsVirtualKeyCode: number, more: object = {}) => {
+    await app.tools('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode, ...more });
+    await app.tools('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode });
+  };
+  const enter = () => press('Enter', 'Enter', 13, { text: '\r' });
+  const type = async (text: string) => {
+    await app.tools('Input.insertText', { text });
+    await enter();
+  };
+  /** The number of a process that the shell says as `name:123`. */
+  const pid = async (name: string, code: string) => {
+    await type(`echo ${name}:${code}`);
+    await line(`/^${name}:\\d+$/`);
+    return Number(
+      (await lines())
+        .filter((l) => l.startsWith(`${name}:`))
+        .at(-1)!
+        .split(':')[1],
+    );
+  };
+  return { ROWS, LINES, line, lines, press, enter, type, pid };
+}
+
+/** Waits until it is so, and then says what is there instead. */
+async function soonIs<T>(read: () => T | Promise<T>, expected: T, what: string): Promise<void> {
+  let is = await read();
+  for (const end = Date.now() + 10_000; !isDeepStrictEqual(is, expected) && Date.now() < end; is = await read()) await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(is, expected, `${what} didn’t come in time`);
+}
+
+/** A process takes a moment to end. */
+const soonGone = (pids: number[]) =>
+  soonIs(
+    () => pids.map(isAlive),
+    pids.map(() => false),
+    'the end of its processes',
+  );
+
+function isAlive(pid: number): boolean {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+}
+
+test('the desktop app: a terminal of each project below its chats', async (t) => {
+  const home = newHome();
+  const shop = path.join(home, 'work/shop');
+  fs.mkdirSync(shop, { recursive: true });
+  fs.writeFileSync(path.join(home, 'data/projects.json'), JSON.stringify({ recent: [shop] }));
+  const app = await openDesktop(home, ['--inspect=0']);
+  t.after(async () => {
+    await app.quit();
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+  const pictures = process.env.PICTURES;
+  const picture = async (name: string) => {
+    if (!pictures) return;
+    fs.mkdirSync(pictures, { recursive: true });
+    await app.shot(path.join(pictures, `terminal-${name}.png`));
+  };
+  const step = async (name: string, work: () => Promise<void>) => {
+    let failed: unknown;
+    await t.test(name, async () => {
+      try {
+        await work();
+      } catch (err) {
+        failed = err;
+        await picture(name.replace(/\W+/g, '-')).catch(() => {});
+        throw err;
+      }
+    });
+    if (failed) throw new Error(`stopped after "${name}"`);
+  };
+
+  const { ROWS, LINES, line, press, enter, type, pid } = terminalOf(app);
+  const inTerminal = `document.activeElement.closest('.shell')`;
+
+  await step('the menu shows it below the chat, with a shell in the folder of the project', async () => {
+    await app.press('shop');
+    await app.page.until('its page', `$('#input')`);
+    await app.page.run(`window.stays = true; window.refused = []; document.addEventListener('securitypolicyviolation', (e) => refused.push(e.violatedDirective))`);
+    await app.page.run(`$('#input').focus()`);
+    assert.equal(await app.menu('Terminal'), 'Ctrl+`');
+    await app.until('it has the cursor', inTerminal);
+    await type('pwd');
+    await line(`/\\/work\\/shop$/`);
+    assert.deepEqual(await app.run(`const s = $('.shell').getBoundingClientRect(); return [s.height, s.top >= $('.middle').getBoundingClientRect().bottom - 1, s.bottom <= innerHeight]`), [
+      240,
+      true,
+      true,
+    ]);
+  });
+
+  await step('colors are seen, in light and in dark, and the page still allows no styles written into it', async () => {
+    await type(`clear; printf '\\033[31mred\\033[0m plain \\033[38;2;0;200;0mgreen\\033[0m \\033[44mon blue\\033[0m\\n'`);
+    await line(`/^red plain green on blue$/`);
+    const colors = `const span = (text) => ${ROWS}.flatMap((r) => [...r.querySelectorAll('span')]).find((s) => s.textContent.replaceAll('\\u00a0', ' ') === text);
+      const c = (el) => getComputedStyle(el).color;
+      return [c(span('red')), c(span('green')), getComputedStyle(span('on blue')).backgroundColor, c($('.shell'))]`;
+    for (const scheme of ['light', 'dark']) {
+      await app.tools('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
+      const seen = async () => {
+        const [red, green, blue, plain] = await app.run<string[]>(colors);
+        return [await app.run(`return matchMedia('(prefers-color-scheme: ${scheme})').matches`), new Set([red, green, plain]).size, blue !== 'rgba(0, 0, 0, 0)'];
+      };
+      await soonIs(seen, [true, 3, true], `the colors in ${scheme}`);
+      const [red, green, blue, plain] = await app.run<string[]>(colors);
+      assert.equal(new Set([red, green, plain]).size, 3, `${scheme}: ${red}, ${green}, ${plain}`);
+      assert.notEqual(blue, 'rgba(0, 0, 0, 0)', scheme);
+      await picture(scheme);
+    }
+    await app.tools('Emulation.setEmulatedMedia', { features: [] });
+  });
+
+  await step('it has the size that is seen, also after its upper edge was dragged', async () => {
+    const size = async () => {
+      const rows = await app.run<number>(`return ${ROWS}.length`);
+      await type('clear; stty size');
+      await line(`/^${rows} \\d+$/`);
+      return rows;
+    };
+    const before = await size();
+    const [x, y] = await app.run<number[]>(`const r = $('.shell .grip').getBoundingClientRect(); return [r.left + r.width / 2, r.top + 2]`);
+    const mouse = (type: string, at: number, buttons: number) => app.tools('Input.dispatchMouseEvent', { type, x, y: at, button: 'left', buttons, clickCount: 1 });
+    await mouse('mousePressed', y, 1);
+    // Up over the page of the chat. That it lets the pointer through is known only once it has been drawn so.
+    await new Promise((r) => setTimeout(r, 200));
+    await mouse('mouseMoved', y - 120, 1);
+    await mouse('mouseReleased', y - 120, 0);
+    await app.until('it is higher', `$('.shell').getBoundingClientRect().height > 340 && ${ROWS}.length > ${before}`);
+    await size();
+  });
+
+  await step('an emoji takes two cells, as the shell counts it', async () => {
+    await type(`clear; printf '\\r\\360\\237\\230\\200\\033[6n'; read -rsd R position; echo; echo "column \${position#*;}"`);
+    await line(`/^column 3$/`);
+  });
+
+  await step('what is selected can be copied, and what is pasted is typed', async () => {
+    await type('clear; echo selectme');
+    await line(`/^selectme$/`);
+    const [x, y] = await app.run<number[]>(
+      `const r = ${ROWS}.find((r) => r.textContent.trim() === 'selectme').querySelector('span').getBoundingClientRect(); return [r.left + 5, r.top + r.height / 2]`,
+    );
+    for (const clickCount of [1, 2]) {
+      for (const [kind, buttons] of [
+        ['mousePressed', 1],
+        ['mouseReleased', 0],
+      ] as const)
+        await app.tools('Input.dispatchMouseEvent', { type: kind, x, y, button: 'left', buttons, clickCount });
+    }
+    // As Cmd+C and Cmd+V do, but with a clipboard of its own: the test leaves the user’s alone.
+    const copied = await app.run(`const data = new DataTransfer();
+      document.activeElement.dispatchEvent(new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true }));
+      return data.getData('text/plain')`);
+    assert.equal(copied, 'selectme');
+    await app.run(`const data = new DataTransfer(); data.setData('text/plain', 'echo pasted-text');
+      document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))`);
+    await enter();
+    await line(`/^pasted-text$/`);
+  });
+
+  await step('Ctrl+C stops a program that never stops printing, and the chats can be used meanwhile', async () => {
+    await type('yes');
+    await line(`/^y$/`);
+    assert.equal(await app.page.run(`return $('#input') && window.stays`), true);
+    const from = Date.now();
+    await press('c', 'KeyC', 67, { modifiers: 2 });
+    await type('clear; echo stopped-$((1+1))');
+    await line(`/^stopped-2$/`);
+    assert.ok(Date.now() - from < 2000, `${Date.now() - from} ms`);
+  });
+
+  await step('a page in a frame can’t type into it', async () => {
+    const file = path.join(home, 'typed');
+    await app.page.run(`for (const data of [{ type: 'shellInput', text: 'touch ${file}\\r' }, { type: 'shellInput', project: 'p1', text: 'touch ${file}\\r' }]) parent.postMessage(data, '*')`);
+    await new Promise((r) => setTimeout(r, 1000));
+    assert.ok(!fs.existsSync(file));
+  });
+
+  let kept = 0;
+  await step('each project has its own, and no page is loaded again', async () => {
+    await type('clear; sleep 7001 & echo started');
+    await line(`/^started$/`);
+    kept = await pid('sleep', '$!');
+    await app.press('New project…');
+    await app.run(`const i = $('dialog input'); i.value = 'garden'; i.dispatchEvent(new Event('input'))`);
+    await app.press('Make project');
+    await app.until('its own', `$('.top').textContent.includes('garden') && !${LINES}.some((l) => l.includes('sleep:'))`);
+    await app.run(`$('.shell .screen:not([hidden]) textarea').focus()`);
+    await type('pwd');
+    await line(`/\\/projects\\/garden$/`);
+    await app.run(`all('.chat .row')[0].click()`);
+    await app.until('that of shop again', `${LINES}.includes('sleep:${kept}')`);
+    assert.ok(isAlive(kept));
+    assert.equal(await app.page.run(`return window.stays`), true);
+    assert.deepEqual(await app.page.run(`return refused`), []);
+  });
+
+  await step('a shell that ends says so, and Enter starts a new one', async () => {
+    await app.run(`$('.shell .screen:not([hidden]) textarea').focus()`);
+    const first = await pid('shell', '$$');
+    // The shell of the tests leaves a program in the background running when the user exits, so it is stopped first.
+    await type('kill %1; clear; exit 3');
+    await line(`/^The shell has ended \\(code 3\\)\\. Press Enter for a new one\\.$/`);
+    await enter();
+    await app.until('a new one', `${LINES}.at(-1) !== 'The shell has ended (code 3). Press Enter for a new one.'`);
+    const second = await pid('shell', '$$');
+    assert.notEqual(second, first);
+  });
+
+  await step('the menu hides it, with the cursor back in the chat', async () => {
+    await app.menu('Terminal');
+    await app.until('hidden', `$('.shell').hidden`);
+    await app.page.until('the cursor', `document.activeElement.id === 'input'`);
+  });
+
+  await step('closing the project ends its shell and what runs in it, and so does quitting', async () => {
+    await app.menu('Terminal');
+    await app.until('it is back', inTerminal);
+    const shell = await pid('shell', '$$');
+    await type('sleep 7002 & echo started');
+    const sleep = await pid('sleep', '$!');
+    await app.run(`all('.projectHead .tool').filter((b) => b.closest('.project').textContent.includes('shop')).at(-1).click()`);
+    await app.press('Close project');
+    await soonGone([shell, sleep]);
+    await app.until('that of garden', `${LINES}.some((l) => /\\/projects\\/garden$/.test(l))`);
+    await app.run(`$('.shell .screen:not([hidden]) textarea').focus()`);
+    const there = [await pid('shell', '$$')];
+    await type('sleep 7003 & echo started');
+    there.push(await pid('sleep', '$!'));
+    assert.equal(await app.quit(true), 0);
+    await soonGone(there);
+  });
+});
+
+test('the desktop app: its terminal goes on while the pane or the window is closed, and ends with its project', async (t) => {
+  const home = newHome();
+  // A folder with spaces and more, as people have them.
+  const shop = path.join(home, 'work/my shop (v2) é');
+  fs.mkdirSync(shop, { recursive: true });
+  fs.writeFileSync(path.join(home, 'data/projects.json'), JSON.stringify({ recent: [shop] }));
+  const app = await openDesktop(home, ['--inspect=0']);
+  t.after(async () => {
+    await app.quit();
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+  const { LINES, line, lines, enter, press, type, pid } = terminalOf(app);
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const inTerminal = `document.activeElement.closest('.shell')`;
+  const show = async () => {
+    await app.menu('Terminal');
+    await app.until('the cursor in the terminal', inTerminal);
+  };
+  /** Closes the window but not the app, and opens it again as a click on the Dock does. */
+  const reopen = async (meanwhile = 0) => {
+    await app.main(`require('electron').BrowserWindow.getAllWindows()[0].close()`);
+    await soonIs(() => app.main<number>(`require('electron').BrowserWindow.getAllWindows().length`), 0, 'the closed window');
+    await wait(meanwhile);
+    await app.main(`void require('electron').app.emit('activate')`);
+    await app.attach();
+    await app.until('the project again', `$('.shell') && $('.top').textContent.includes('my shop')`);
+    await show();
+  };
+  let shell = 0;
+
+  await t.test('a program goes on while the pane is hidden', async () => {
+    await app.press('my shop (v2) é');
+    await app.page.until('its page', `$('#input')`);
+    await show();
+    shell = await pid('shell', '$$');
+    await type('clear; pwd; sleep 2; echo done');
+    await app.menu('Terminal');
+    await app.until('hidden', `$('.shell').hidden`);
+    await wait(3000);
+    await show();
+    await line(`/^done$/`);
+    assert.ok(
+      (await lines()).some((l) => l.endsWith('/work/my shop (v2) é')),
+      (await lines()).join('\n'),
+    );
+    assert.equal(await pid('shell', '$$'), shell);
+  });
+
+  await t.test('after the window was closed, the same shell has the output and takes the next command', async () => {
+    await type('clear; echo one; sleep 2; echo while-closed');
+    await line(`/^one$/`);
+    await reopen(3000);
+    await line(`/^while-closed$/`);
+    assert.ok((await lines()).includes('one'));
+    assert.equal(await pid('shell', '$$'), shell);
+  });
+
+  await t.test('old output that is shown again doesn’t answer the program a second time', async () => {
+    const typed = path.join(home, 'typed');
+    await type(`clear; printf '\\033[6n'; read -rsd R position; echo answered; cat > '${typed}'`);
+    await line(`/^answered$/`);
+    await reopen();
+    await line(`/^answered$/`);
+    await wait(1000);
+    await enter();
+    await press('d', 'KeyD', 68, { modifiers: 2 });
+    await type('clear; echo read-$((1+1))');
+    await line(`/^read-2$/`);
+    assert.equal(fs.readFileSync(typed, 'utf8'), '\n');
+  });
+
+  await t.test('closing the project ends the program in front, and so does quitting', async () => {
+    const inFront = async () => {
+      await type(`clear; sh -c 'echo front:$$; exec sleep 7004'`);
+      await line(`/^front:\\d+$/`);
+      return Number((await lines()).find((l) => /^front:\d+$/.test(l))!.split(':')[1]);
+    };
+    const first = await inFront();
+    assert.ok(isAlive(first));
+    await app.run(`all('.projectHead .tool').at(-1).click()`);
+    await app.press('Close project');
+    await soonGone([shell, first]);
+    await soonIs(() => app.run<number>(`return ${LINES}.length`), 0, 'the empty pane');
+
+    await app.press('my shop (v2) é');
+    await app.page.until('its page', `$('#input')`);
+    await app.until('its terminal', `${LINES}.length > 0`);
+    await app.run(`$('.shell .screen:not([hidden]) textarea').focus()`);
+    const second = await pid('shell', '$$');
+    const program = await inFront();
+    assert.equal(await app.quit(true), 0);
+    await soonGone([second, program]);
+  });
+});
+
+test('the desktop app: a shell that can’t start is said in the pane, and the chats go on', async (t) => {
+  const home = newHome();
+  const shop = path.join(home, 'work/shop');
+  fs.mkdirSync(shop, { recursive: true });
+  fs.writeFileSync(path.join(home, 'data/projects.json'), JSON.stringify({ recent: [shop] }));
+  const app = await openDesktop(home, ['--inspect=0'], { env: { SHELL: '/nonexistent/sh' } });
+  t.after(async () => {
+    await app.quit();
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+  const { ROWS, enter } = terminalOf(app);
+  // The rows as they are: where a long line wraps at a space, that space is at the end of its row.
+  const said = `${ROWS}.map((r) => r.textContent.replaceAll('\\u00a0', ' ')).join('').split('The shell could not start: ').slice(1)`;
+
+  await app.press('shop');
+  await app.page.until('its page', `$('#input')`);
+  await app.menu('Terminal');
+  await app.until('it says why', `${said}.length === 1`);
+  assert.match((await app.run<string[]>(`return ${said}`))[0], /\/nonexistent\/sh.*\. Press Enter to try again\.\s*$/);
+  await enter();
+  await app.until('it tried again', `${said}.length === 2`);
+  await app.write('still here');
+  await app.page.until('the agent answers', `document.body.innerText.includes('Done.')`);
+});

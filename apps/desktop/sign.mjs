@@ -14,6 +14,9 @@ process.chdir(path.resolve(import.meta.dirname, '../..'));
 const { APPLE_API_KEY: appleApiKey, APPLE_API_KEY_ID: appleApiKeyId, APPLE_API_ISSUER: appleApiIssuer, MAC_KEYCHAIN: keychain } = process.env;
 if (!appleApiKey || !appleApiKeyId || !appleApiIssuer) throw new Error('APPLE_API_KEY, APPLE_API_KEY_ID and APPLE_API_ISSUER are needed');
 
+// The programs that ship in the app's own folder, which have to be signed for Apple to take it.
+const PROGRAMS = ['voice-io', 'screen-comments', 'pty.node', 'spawn-helper'];
+
 // The app only looks for a newer one if it can take it, and it takes only what the same developer has signed.
 const about = path.join(app, 'Contents/Resources/app/package.json');
 fs.writeFileSync(about, JSON.stringify({ ...JSON.parse(fs.readFileSync(about, 'utf8')), isSigned: true }, null, 2));
@@ -24,7 +27,7 @@ await sign({
   type: 'distribution',
   ...(keychain && { keychain }),
   // Only programs. A signature for a text or a font would be kept next to it, where a zip can lose it.
-  ignore: (file) => file.includes('/Contents/Resources/app/') && !['voice-io', 'screen-comments'].includes(path.basename(file)),
+  ignore: (file) => file.includes('/Contents/Resources/app/') && !PROGRAMS.includes(path.basename(file)),
   // The same for the helpers of Electron and for voice-io, which can be the one that listens. The one for comments on the screen needs none.
   optionsForFile: (file) => ({ hardenedRuntime: true, entitlements: `apps/desktop/${path.basename(file) === 'screen-comments' ? 'noEntitlements' : 'entitlements'}.plist` }),
 });

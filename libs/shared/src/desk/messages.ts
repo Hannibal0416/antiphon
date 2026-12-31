@@ -224,7 +224,11 @@ export type ForDesk =
   /** A picture that a Markdown file shows. */
   | { type: 'picture'; file: FileShown }
   /** The user pressed its name in a chat. */
-  | { type: 'showFile'; file: string; line?: number };
+  | { type: 'showFile'; file: string; line?: number }
+  /** What the shell of the terminal printed. `again` = printed before, for a page that comes to it later. */
+  | { type: 'shellOutput'; text: string; again?: true }
+  /** It ended with this code, or could not start for this reason. */
+  | { type: 'shellEnded'; code?: number; error?: string };
 
 /** From the desk, for an engine. */
 export type ForEngine =
@@ -257,7 +261,13 @@ export type ForEngine =
   /** For a Markdown file that shows it. */
   | { type: 'readPicture'; file: string }
   /** From the menu bar, for the chat in front. */
-  | { type: 'voice'; does: VoiceCommand };
+  | { type: 'voice'; does: VoiceCommand }
+  /** The terminal is shown with this size. Starts its shell if none runs. */
+  | { type: 'shellOpen'; cols: number; rows: number }
+  | { type: 'shellInput'; text: string }
+  | { type: 'shellSize'; cols: number; rows: number }
+  /** The page has drawn this many characters of the output. */
+  | { type: 'shellDrawn'; count: number };
 
 export type VoiceCommand = 'start' | 'stop' | 'toggleMute' | 'shareScreen' | 'stopSharing' | 'screenshot' | 'commentOnScreen';
 
@@ -276,7 +286,7 @@ export type DeskEvent =
   | ViewEvent;
 
 export type MenuCommand =
-  'newProject' | 'newChat' | 'closeChat' | 'savedChats' | 'settings' | 'nextChat' | 'previousChat' | 'files' | 'page' | 'waiting' | 'talk' | Exclude<VoiceCommand, 'start' | 'stop'>;
+  'newProject' | 'newChat' | 'closeChat' | 'savedChats' | 'settings' | 'nextChat' | 'previousChat' | 'files' | 'page' | 'terminal' | 'waiting' | 'talk' | Exclude<VoiceCommand, 'start' | 'stop'>;
 
 export type DeskCommand =
   | ({ project: string } & ForEngine)

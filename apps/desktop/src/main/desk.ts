@@ -140,6 +140,10 @@ const FOR_ENGINE = new Set<string>([
   'readPicture',
   'browseFile',
   'voice',
+  'shellOpen',
+  'shellInput',
+  'shellSize',
+  'shellDrawn',
 ] satisfies ForEngine['type'][]);
 /** These need no project, so they also work while the app starts. */
 const ANYTIME = new Set<string>(['ready', 'closeWindow', 'loadSettings', 'setting', 'openLink', 'update'] satisfies DeskCommand['type'][]);

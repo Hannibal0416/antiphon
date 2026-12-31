@@ -75,6 +75,8 @@ What you didn't send stays when you close the panel or the app, until you send i
 
 You talk and share your screen there as in VS Code. The menu **Voice** has the keys, and while the microphone is on or an agent sees your screen, the top of the window says so in every layout. Only one chat listens, whatever project it is in, and none once the window is closed. The microphone is used by a program that the engine of the project starts, but macOS counts it as the app that you started: if you use `npm run desktop`, that is your terminal, so allow the microphone and screen recording for that one. `/screenshot` in the remote chat works while the window shows that project alone, so not on the wall, and not while another project asks something. The names of your other projects and chats can still be in it, in the list at the side.
 
+**View > Terminal** (Ctrl+`) shows a shell of the project below the chats. It runs in the engine of the project (`apps/desktop/src/engine/shell.ts`) with `node-pty`, and the window draws it with xterm.js (`libs/ui/src/desk/terminal.ts`). Only the window's own page can send to it, never a page in a frame. The Content-Security-Policy of the window blocks the styles that xterm writes, so `terminal.ts` sets the same ones as objects; the console still names what was blocked. `node-pty` comes ready-built, so nothing is compiled, but npm brings its `spawn-helper` without the right to run, which the build gives it.
+
 To try it without touching your own settings, give it another folder: `ANTIPHON_DATA=/tmp/try npm run desktop`.
 
 ### Release the desktop app

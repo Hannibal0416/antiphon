@@ -19,6 +19,7 @@ import { desktopHost } from './host';
 import { Questions } from './questions';
 import { Reading } from './reading';
 import { Review } from './review';
+import { shellOf } from './shell';
 
 /** The address of what ships with the app, for its pages. The main process answers it. */
 export const APP = 'antiphon://app';
@@ -38,7 +39,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
   const log = (text: string) => send({ type: 'log', text });
   let settings: Record<string, unknown> = {};
   let everywhere: Record<string, unknown> = {};
-  let project: { window: AntiphonWindow; pages: ChatPages; review: Review; reading: Reading; folder: string } | undefined;
+  let project: { window: AntiphonWindow; pages: ChatPages; review: Review; reading: Reading; shell: ReturnType<typeof shellOf>; folder: string } | undefined;
   let hub: { view: HubView; receive(request: HubRequest): void } | undefined;
   let status: DeskStatus[] = [];
   /** Chats of other windows that can be opened here. */
@@ -105,7 +106,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
         },
       },
     });
-    project = { window, pages, review, reading, folder: o.folder };
+    project = { window, pages, review, reading, shell: shellOf(o.folder, send), folder: o.folder };
     sendPages();
     pages.allAtOnce(() => {
       for (const chat of o.chats) window.chats.reopen(pages.restored(chat), chat);
@@ -172,7 +173,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
     if (command.type === 'start') return start(command.start);
     if (command.type === 'result') return calls.result(command);
     if (!project) return;
-    const { window, pages, review, reading } = project;
+    const { window, pages, review, reading, shell } = project;
     switch (command.type) {
       case 'settings': {
         settings = command.settings;
@@ -222,7 +223,16 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
         return questions.stopWork(command.id);
       case 'quiet':
         reading.close();
+        shell.quiet();
         return window.quiet();
+      case 'shellOpen':
+        return shell.open(command.cols, command.rows);
+      case 'shellInput':
+        return shell.input(command.text);
+      case 'shellSize':
+        return shell.size(command.cols, command.rows);
+      case 'shellDrawn':
+        return shell.drawn(command.count);
       case 'voice':
         return VOICE.has(command.does) ? void window.commands[command.does]() : undefined;
       case 'status': {
@@ -244,6 +254,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
         return reading.picture(command.file);
       case 'leave':
         reading.close();
+        shell.end();
         void window
           .leave()
           .catch((err: Error) => log(`Leaving: ${err.message}\n`))

@@ -22,6 +22,7 @@ import { listButton, rail, tabBar, type BarHost } from './bars';
 import { iconButton, jobsOfAll, mark, sideBar, tabName } from './side';
 import { startPage } from './start';
 import { settingsChanged, openSettings } from './settings';
+import { terminalPane } from './terminal';
 import { chatOf, chatsOf, EMPTY, nextWaiting, projectOf, stepped, type Place } from './state';
 import { keyOf, onWall } from './wall';
 
@@ -95,7 +96,8 @@ let side: HTMLElement = make('nav', 'side');
 let start: HTMLElement | undefined = make('div', 'nothing starting');
 start.append(make('p', 'dim', 'Antiphon starts…'));
 middle.append(start, frames.place);
-main.append(top, stage, middle);
+const terminal = terminalPane({ send: (command) => app.send(command), toChat: () => frames.focus(state) });
+main.append(top, stage, middle, terminal.place);
 
 /** Next to the page, see drawPane(). */
 const pane = make('div', 'beside');
@@ -267,12 +269,15 @@ function draw(): void {
     return middle;
   });
   drawPane(key);
+  // Read before the pane is drawn: whoever types there goes on there.
+  const isTyping = key === drawn && terminal.hasFocus();
+  terminal.draw(state);
   // One that waits doesn't move the tabs while the user looks for another.
   const tab = `${state.layout} ${key} ${state.front?.page === HUB ? frames.tabs.get(state.front.project) : ''}`;
   if (tab !== drawnTab) side.querySelector('.tabs [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   if (key !== drawn) closeMenu();
   // After another layout was chosen, the user goes on where they were.
-  if ((key !== drawn || (drawnLayout && state.layout !== drawnLayout)) && state.front?.page && state.front.page !== HUB) frames.focus(state);
+  if ((key !== drawn || (drawnLayout && state.layout !== drawnLayout)) && state.front?.page && state.front.page !== HUB && !isTyping) frames.focus(state);
   drawn = key;
   drawnTab = tab;
   drawnLayout = state.layout;
@@ -770,6 +775,10 @@ function hear(event: DeskEvent): void {
       return void [...files.values(), ...pages.values()].some((pane) => pane.hearView(event));
     case 'settings':
       return settingsChanged(event.items);
+    case 'shellOutput':
+      return terminal.output(event.project, event.text, event.again);
+    case 'shellEnded':
+      return terminal.ended(event.project, event.code, event.error);
     case 'said':
       return void toast(event.tone, event.text);
     case 'menu':
@@ -799,6 +808,8 @@ function menu(does: MenuCommand): void {
       return togglePane(does);
     case 'waiting':
       return goToWaiting();
+    case 'terminal':
+      return terminal.toggle(state);
     case 'talk': {
       const now = withStatus('voice');
       if (now) return app.send({ type: 'voice', project: now.id, does: 'stop' });
