@@ -97,6 +97,8 @@ test('the page that the user works on runs next to its chat, and only pages of t
   await page.until('it is back', `document.visibilityState === 'visible'`);
 
   const press = async (id: string) => {
+    // Before it is seen for the first time, a page hears no click.
+    await page.until('it is seen', `performance.getEntriesByName('first-contentful-paint').length`);
     const [x, y] = await page.run<number[]>(`const r = $('#${id}').getBoundingClientRect(); return [r.left + 5, r.top + 5]`);
     for (const type of ['mousePressed', 'mouseReleased']) await page.tools('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
   };
