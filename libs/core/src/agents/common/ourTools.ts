@@ -76,7 +76,16 @@ export function toolsNote(tools: AgentTool[], ask: string, server: string | unde
           ].join('\n\n'),
     );
   }
-  if (tools.some((t) => t.name === 'workflows_list')) parts.push(suggestWorkflows({ list: 'workflows_list', use: 'workflows_use', ask, never: 'as a skill or command, or by reading its file' }));
+  if (tools.some((t) => t.name === 'workflows_list'))
+    parts.push(
+      suggestWorkflows({
+        list: 'workflows_list',
+        use: 'workflows_use',
+        ...(tools.some((t) => t.name === 'workflows_start') && { start: 'workflows_start' }),
+        ask,
+        never: 'as a skill or command, or by reading its file',
+      }),
+    );
   if (others.length) {
     const list = others.slice(0, MAX_SHOWN).map(({ ref, by, description }) => {
       const block = {

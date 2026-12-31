@@ -52,6 +52,9 @@ test('shows messages, formatted replies and errors', async (t) => {
     p.all('.note').map((n) => n.textContent),
     ['⚠ too bad', 'by the way'],
   );
+  p.post({ type: 'info', text: '/look is waiting for you: a job', runs: true });
+  (p.$('.note button') as HTMLButtonElement).click();
+  assert.deepEqual(p.sent.at(-1), { type: 'openHub', tab: 'runs' }, 'news of a run leads to it');
 });
 
 test('further up, a button leads to the end and shows that something new came', async (t) => {

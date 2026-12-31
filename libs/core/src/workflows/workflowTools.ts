@@ -50,6 +50,13 @@ export function workflowTools(t: WorkflowTools, lead: AgentId): AgentTool[] {
   });
   const wanted = z.object({ name: z.string(), request: z.string().optional().describe('What the user asked for, in a sentence or two') });
 
+  const work = z.object({
+    name: z.string(),
+    request: z
+      .string()
+      .describe('The work, with all that the user said about it and nothing of your own. Leave out which workflow and that it is in the background. The other agent does not see this conversation'),
+  });
+
   const list: AgentTool = { name: 'list', description: "The user's workflows and agents, and how to make a new workflow.", input: z.object({}), run: async () => t.list() };
   const howToCreate: AgentTool<typeof howTo> = {
     name: 'how_to_create',
@@ -64,5 +71,14 @@ export function workflowTools(t: WorkflowTools, lead: AgentId): AgentTool[] {
     input: wanted,
     run: async ({ name, request }) => [t.use(name, request), await t.settled?.()].filter(Boolean).join('\n\n'),
   };
-  return [list, howToCreate, save, use];
+  const { start } = t;
+  if (!start) return [list, howToCreate, save, use];
+  const apart: AgentTool<typeof work> = {
+    name: 'start',
+    description:
+      'Starts a workflow in the background, led by another agent, only if the user wants that. They are asked first, so do not ask yourself. Returns once it has started, not when it is done.',
+    input: work,
+    run: async ({ name, request }) => start(name, request),
+  };
+  return [list, howToCreate, save, use, apart];
 }

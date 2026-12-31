@@ -104,7 +104,7 @@ export function usageOf(models: Record<string, ModelUsage>): UsageByModel {
 }
 
 /** A conversation with Claude Code. */
-const SUGGEST = suggestWorkflows({ list: 'mcp__workflows__list', use: 'mcp__workflows__use', ask: 'AskUserQuestion', never: 'with the Skill tool' });
+const SUGGEST = suggestWorkflows({ list: 'mcp__workflows__list', use: 'mcp__workflows__use', start: 'mcp__workflows__start', ask: 'AskUserQuestion', never: 'with the Skill tool' });
 
 export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentSession {
   private query: Query | undefined;

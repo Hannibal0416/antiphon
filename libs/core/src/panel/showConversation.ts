@@ -69,6 +69,10 @@ export function showConversation(c: Conversation, chat: Chat, output: Log, shari
   c.on('setting', (key: string, value: string) => {
     void host().saveSetting(key, value);
   });
+  c.on('news', (text: string) => {
+    output.appendLine(`[info] ${text}`);
+    panel.post({ type: 'info', text, runs: true });
+  });
   c.on('info', (text: string) => {
     output.appendLine(`[info] ${text}`);
     panel.post({ type: 'info', text });

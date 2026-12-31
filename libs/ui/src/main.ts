@@ -105,7 +105,7 @@ function show(ev: PanelEvent): void {
     case 'toolResult':
       return toolFinished(ev);
     case 'info':
-      return note(ev.text);
+      return note(ev.text, '', ev.runs);
     case 'error':
       return note(`⚠ ${ev.text}`, 'error');
     case 'clear':
