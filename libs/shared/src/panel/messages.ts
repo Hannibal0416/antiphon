@@ -87,6 +87,8 @@ export type PanelCommand =
   | { type: 'commentOnPage' }
   /** What they said there, or about something that they share. */
   | { type: 'comments'; comments: ScreenComments }
+  /** A part of a page that they picked without saying anything about it. It waits for their next message. */
+  | { type: 'grab'; part: ScreenComments }
   | { type: 'pasteImage'; mediaType: string; data: string }
   | { type: 'removeAttachment'; id: number }
   | { type: 'dismissEditor' }

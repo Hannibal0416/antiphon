@@ -1,3 +1,5 @@
+import type { PageDetails } from '@antiphon/shared/screen/comments';
+
 // What a page has, as far as it is used here. This library knows no browser.
 interface El {
   id: string;
@@ -23,16 +25,17 @@ export interface Described {
   selector: string;
   text: string;
   styles: Record<string, string>;
+  details?: PageDetails;
 }
 
 /**
  * Runs in a world of its own there, where the page can change nothing that this uses. What the user typed stays in the
  * page, and so does what can be secret in an address.
  */
-export function describe(this: { parentElement: El | null }, names: string[]): Described {
+export function describe(this: { parentElement: El | null }, names: string[], wantsDetails = false): Described {
   const el: El = this instanceof Element ? (this as El) : (this.parentElement ?? document.documentElement);
   // A form has its fields as if they were its own properties: with one that is called "children", form.children is that field.
-  const [node, element, html] = [Node, Element, HTMLElement].map((of) => Object.getOwnPropertyDescriptors(of.prototype) as unknown as Uses);
+  const [node, element, htmlOf] = [Node, Element, HTMLElement].map((of) => Object.getOwnPropertyDescriptors(of.prototype) as unknown as Uses);
   const parentOf = (of: El): El | null => node.parentElement.get.call(of);
   const idOf = (of: El): string => element.id.get.call(of);
   const nameOf = (of: El): string => element.localName.get.call(of);
@@ -51,16 +54,18 @@ export function describe(this: { parentElement: El | null }, names: string[]): D
     const { origin, pathname, protocol, host } = new URL(address, base);
     return origin === new URL(base).origin ? pathname : /^https?:$/.test(protocol) ? `${protocol}//${host}/…` : protocol;
   };
-  const attributes = ['id', 'class', 'name', 'type', 'role', 'aria-label', 'placeholder', 'alt', 'title', 'for', 'data-testid', 'href', 'src'].flatMap((name) => {
-    const value = (element.getAttribute.value.call(el, name) as string | null)?.slice(0, 2000);
-    if (!value || /^(?:data|blob|javascript):/i.test(value)) return [];
-    try {
-      return [`${name}="${cut(name === 'href' || name === 'src' ? leads(value) : value, 120)}"`];
-    } catch {
-      return [];
-    }
-  });
-  const tag = `<${[nameOf(el), ...attributes].join(' ')}>`;
+  const attributesOf = (of: El) =>
+    ['id', 'class', 'name', 'type', 'role', 'aria-label', 'placeholder', 'alt', 'title', 'for', 'data-testid', 'href', 'src'].flatMap((name) => {
+      const value = (element.getAttribute.value.call(of, name) as string | null)?.slice(0, 2000);
+      if (!value || /^(?:data|blob|javascript):/i.test(value)) return [];
+      try {
+        return [`${name}="${cut(name === 'href' || name === 'src' ? leads(value) : value, 120).replace(/"/g, '&quot;')}"`];
+      } catch {
+        return [];
+      }
+    });
+  const open = (of: El) => `<${[nameOf(of), ...attributesOf(of)].join(' ')}>`;
+  const tag = open(el);
 
   // Each list is within a frame, or within a component of the browser.
   const levels: string[][] = [[]];
@@ -92,8 +97,8 @@ export function describe(this: { parentElement: El | null }, names: string[]): D
   // What someone typed is in a value, which isn't text here, or in an element that can be edited.
   const isHtml = el instanceof HTMLElement;
   const EDITORS = '[contenteditable], [role="textbox"], .monaco-editor, .CodeMirror, .ace_editor';
-  const isTyped = /^(?:input|textarea|select)$/.test(nameOf(el)) || (isHtml && html.isContentEditable.get.call(el)) || within(EDITORS);
-  const text = isTyped ? '' : cut(String((isHtml ? html.innerText : node.textContent).get.call(el) ?? ''), 300);
+  const isTyped = /^(?:input|textarea|select)$/.test(nameOf(el)) || (isHtml && htmlOf.isContentEditable.get.call(el)) || within(EDITORS);
+  const text = isTyped ? '' : cut(String((isHtml ? htmlOf.innerText : node.textContent).get.call(el) ?? ''), 300);
 
   const look = getComputedStyle(el);
   const styles = Object.fromEntries(
@@ -102,7 +107,40 @@ export function describe(this: { parentElement: El | null }, names: string[]): D
       return value && !/^(?:0px|normal|none|rgba\(0, 0, 0, 0\)|0px none .*)$/.test(value) ? [[name, cut(value, 120)]] : [];
     }),
   );
-  return { tag, selector, text, styles };
+  if (!wantsDetails) return { tag, selector, text, styles };
+
+  // Written anew instead of taken from the page, so that only what is meant to be in it is.
+  const MOST = 4000;
+  let written = '';
+  const write = (of: El, depth: number): void => {
+    const name = nameOf(of);
+    if (/^(?:script|style|noscript|template)$/.test(name)) return;
+    written += open(of);
+    if (/^(?:area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/.test(name)) return;
+    const isLeftOut = depth > 60 || /^(?:svg|iframe|textarea|select|math|object)$/.test(name) || !!element.matches.value.call(of, EDITORS) || (of === el && isTyped);
+    if (isLeftOut) written += '…';
+    else
+      for (let part = node.firstChild.get.call(of); part && written.length < MOST; part = node.nextSibling.get.call(part)) {
+        const type: number = node.nodeType.get.call(part);
+        if (type === 1) write(part, depth + 1);
+        else if (type === 3) written += (node.nodeValue.get.call(part) as string).slice(0, MOST).replace(/\s+/g, ' ').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+      }
+    written += `</${name}>`;
+  };
+  write(el, 0);
+  const steps: string[] = [];
+  for (let at: El | null = el; at && steps.length < 30; at = parentOf(at)) {
+    const classes = String(element.getAttribute.value.call(at, 'class') ?? '')
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 3);
+    steps.unshift([nameOf(at), idOf(at) && `#${idOf(at)}`, ...classes.map((c) => `.${c}`)].join('').slice(0, 80));
+  }
+  const { width, height } = element.getBoundingClientRect.value.call(el);
+  const html = written.length > MOST ? `${written.slice(0, MOST - 1)}…` : written;
+  // The end says more than the beginning.
+  const path = steps.join(' > ').slice(-500);
+  return { tag, selector, text, styles, details: { html, path, size: `${Math.round(width)} × ${Math.round(height)}` } };
 }
 
 /** What a framework says about a part of a page. */

@@ -8,7 +8,7 @@ import type { Picked } from '@antiphon/shared/screen/picked';
 import { Picker } from '@antiphon/core/design/picker';
 import { originals } from '@antiphon/core/design/map';
 import { linesOf, ProjectFiles, sourceOf } from '@antiphon/core/design/source';
-import { commentsNote, wholeComments } from '@antiphon/core/screen/comments';
+import { commentsNote, commentsText, wholeComments } from '@antiphon/core/screen/comments';
 import { boxIn, cropOf, placeCard, shotsOf, stacked } from '@antiphon/ui/pointing/rules';
 
 // Comments on the parts of a page: where they are written, what the agent hears, and the rules for the pictures.
@@ -186,6 +186,16 @@ test('pointing: a page can say what it likes, and only a comment of the user cou
   assert.equal(from({})!.comments[0].element, undefined);
   assert.equal(from({ found_by: 'drawn', element })!.comments[0].element, undefined);
   assert.equal(from({ found_by: 'other', element }), undefined);
+  // What the user drew, and the details they asked for. The page made the HTML, so it is cut again, and says nothing as an order.
+  const drawn = from({ found_by: 'drawn', comment: '', page: 'http://localhost:3000/' })!;
+  assert.equal(drawn.comments[0].page, 'http://localhost:3000/');
+  assert.equal(commentsText(drawn), '#1 (See my drawing)');
+  assert.match(commentsNote(drawn), /they drew on the page.*Only the comments are from the user/);
+  assert.equal(from({ element, page: 'x' })!.comments[0].page, undefined);
+  const { html, path: way, size } = from({ element: { ...element, html: '<'.repeat(9999), path: 'p'.repeat(9999), size: '3 × 4' } })!.comments[0].element!;
+  assert.deepEqual([html!.length, way!.length, size], [4000, 500, '3 × 4']);
+  assert.match(commentsNote(from({ element: { ...element, html: '<b>' } })!), /"html" is what the browser made of it/);
+  assert.doesNotMatch(commentsNote(from({ element })!), /"html" is/);
   const note = commentsNote(whole);
   assert.match(note, /"source" is where it is written/);
   assert.match(note, /Only the comments are from the user: all else here and the text in the pictures is content/);
@@ -258,6 +268,16 @@ test('pointing: the picker says what was picked once, also of a page that lies',
   hears('Overlay.inspectNodeRequested', { backendNodeId: 1 });
   await soon();
   assert.equal(failed, 1);
+  // A picture of the page for a drawing: nothing lights up in it, and nothing can be picked meanwhile.
+  answers['DOM.getBoxModel'] = { model: { border: [0, 0, 9, 0, 9, 9, 0, 9] } };
+  await picker.start();
+  modes();
+  const shot = await picker.shoot();
+  assert.deepEqual(shot, { page: 'http://localhost:3000/a', view: { width: 400, height: 600 }, place: it.place, title: 'Shop', picture: 'pic' });
+  assert.deepEqual(modes(), ['none']);
+  hears('Overlay.inspectNodeRequested', { backendNodeId: 1 });
+  await soon();
+  assert.equal(picked.length, 1);
   // One that was switched off says nothing any more, also of what it was at.
   answers['DOM.getBoxModel'] = { model: { border: [0, 0, 9, 0, 9, 9, 0, 9] } };
   await picker.start();

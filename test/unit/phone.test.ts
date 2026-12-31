@@ -101,6 +101,7 @@ test('phone: what is only for the Mac is refused', async (t) => {
     { type: 'commentOnScreen' },
     { type: 'commentOnPage' },
     { type: 'comments', comments: COMMENTS },
+    { type: 'grab', part: COMMENTS },
     { type: 'rewind' },
     { type: 'useSession' },
     { type: 'newSession' },

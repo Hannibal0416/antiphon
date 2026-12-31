@@ -26,11 +26,11 @@ import type { ScreenComments } from '@antiphon/shared/screen/comments';
 import { summarizeTool } from './agents/common/toolText';
 import { attachmentLabel, mention, type Attachment } from './editor/attachments';
 import { editorNote, type EditorContext } from './editor/editorNote';
-import { commentsNote, commentsText, picturesOf } from './screen/comments';
+import { commentsNote, commentsText, nameOfPart, partsNote, picturesOf } from './screen/comments';
 import { screenNote, type Look, type ShareTarget } from './screen/screenShare';
 import { Sharing } from './screen/sharing';
 import type { EarlierTasks, EffortSetting, MicMode, PermissionSetting, ReplyMode, SessionMeta, TaskInfo, UsageInfo, VoiceState } from '@antiphon/shared/types';
-import { errMessage, sleep } from './util';
+import { errMessage, sleep, counted } from './util';
 import { Duplex } from './voice/duplex';
 import { Listener } from './voice/listener';
 import { END_WORDS, MODEL_COMMAND, SHARE_START, SHARE_STOP, STOP_WORDS, TEXT_MODE, VOICE_MODE, isEcho, isNod } from './voice/phrases';
@@ -45,8 +45,6 @@ const MAX_SUGGESTION = 300;
 /** An agent that hangs while it starts is given up after this. Its program was killed long before. */
 const STOPS_MS = 10_000;
 const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
-
-const counted = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
 
 /** What goes to the agent with a message, besides what the user said. */
 interface Along {
@@ -459,9 +457,9 @@ export class Conversation extends EventEmitter {
   private sendToAgent(session: AgentSession, text: string, id: string, { look, note, comments }: Along): void {
     this.chosen = true;
     let message = text;
-    if (this.attached.length) {
-      message += `\n\n${this.attached.map(mention).join('\n')}`;
-    }
+    const files = this.attached.flatMap((a) => ('path' in a ? [a] : []));
+    const parts = this.attached.flatMap((a) => ('part' in a ? [a.part] : []));
+    if (files.length) message += `\n\n${files.map(mention).join('\n')}`;
     const editor = this.editorContext();
     const shared = this.attached.map((a) => a.label);
     if (editor?.selection) {
@@ -482,6 +480,7 @@ export class Conversation extends EventEmitter {
     const seen = look && this.share.stillShown(look) ? look : undefined;
     this.tracker.requested(text, this.activeTeam()?.track);
     this.asking.newRequest();
+    const pictures = seen?.type === 'picture' ? [seen.picture] : comments ? picturesOf(comments) : [];
     const notes = [
       this.toolsChange(session),
       this.teamChange(),
@@ -491,21 +490,20 @@ export class Conversation extends EventEmitter {
       editor && editorNote(editor),
       seen && screenNote(seen),
       comments && commentsNote(comments),
+      parts.length && partsNote(parts, pictures.length),
     ]
       .filter(Boolean)
       .join('\n');
     this.rewindNote = undefined;
     if (seen?.type === 'picture') {
       this.emit('info', `🖥 Picture sent: ${seen.label}`);
-      session.send(message, notes, [seen.picture], id);
-      this.share.sent(seen);
     } else if (comments) {
       const { window, crops } = comments;
       this.emit('info', `🖥 Picture sent: ${window || 'your screen'}, with ${counted(comments.comments.length, 'comment')} and ${counted(crops.length, 'close-up')}`);
-      session.send(message, notes, picturesOf(comments), id);
-    } else {
-      session.send(message, notes || undefined, undefined, id);
     }
+    pictures.push(...parts.flatMap(picturesOf));
+    session.send(message, notes || undefined, pictures.length ? pictures : undefined, id);
+    if (seen?.type === 'picture') this.share.sent(seen);
     this.noteSession();
     this.emit('sent', id);
   }
@@ -874,10 +872,16 @@ export class Conversation extends EventEmitter {
 
   attach(files: { path: string; lines?: [number, number]; label?: string }[]): void {
     for (const f of files) {
-      if (this.attached.some((a) => mention(a) === mention(f))) continue;
+      if (this.attached.some((a) => 'path' in a && mention(a) === mention(f))) continue;
       const label = f.label ?? attachmentLabel(f.path, f.lines);
       this.attached = [...this.attached, { id: this.nextAttachmentId++, label, path: f.path, lines: f.lines }];
     }
+    this.emit('attachments', this.attached);
+  }
+
+  /** A part of a page that the user picked. It goes along with what they say next. */
+  grab(part: ScreenComments): void {
+    this.attached = [...this.attached, { id: this.nextAttachmentId++, label: nameOfPart(part), part }];
     this.emit('attachments', this.attached);
   }
 

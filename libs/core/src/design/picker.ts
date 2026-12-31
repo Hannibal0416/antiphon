@@ -1,5 +1,5 @@
 import { STYLES } from '@antiphon/shared/screen/comments';
-import type { Picked } from '@antiphon/shared/screen/picked';
+import type { Picked, Shot } from '@antiphon/shared/screen/picked';
 import { describe, madeBy, type Described, type Made } from './describe';
 import { sourceOf, type SourceFrom } from './source';
 
@@ -18,6 +18,8 @@ export interface PickerHost {
   isOwn(url: string): boolean;
   /** How the page is called, if its address isn't what the user should see. */
   name?(url: string): string | undefined;
+  /** The HTML of a part and where it is in the page, for those who want the agent to know it. */
+  wantsDetails?: boolean;
   picked(it: Picked): void;
   /** Where the one with this id is written. */
   source(id: number, source: string): void;
@@ -86,6 +88,25 @@ export class Picker {
     if (turn === this.turn) await this.ask('Overlay.disable').catch(() => {});
   }
 
+  /** The page as it is now, for a drawing. Nothing can be picked until the next start(). */
+  async shoot(): Promise<Shot> {
+    this.turn++;
+    if (this.isOn) await this.light(false);
+    this.isOn = false;
+    const { frameTree } = await this.ask('Page.getFrameTree');
+    const { executionContextId } = await this.ask('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'antiphon' });
+    const [seen, { data }] = await Promise.all([this.seen(executionContextId), this.capture()]);
+    return { page: this.nameOf(seen.url), view: { width: seen.width, height: seen.height }, place: placeOf(seen), title: seen.title, picture: String(data) };
+  }
+
+  private capture(): Promise<{ data: unknown }> {
+    return this.ask('Page.captureScreenshot', { format: 'jpeg', quality: 90 });
+  }
+
+  private nameOf(url: string): string {
+    return this.host.name?.(url) ?? url.replace(/[?#].*$/s, '');
+  }
+
   private async light(is: boolean): Promise<void> {
     await this.ask('Overlay.setInspectMode', { mode: is ? 'searchForNode' : 'none', highlightConfig: LOOK });
     if (!is) await this.ask('Overlay.hideHighlight');
@@ -122,10 +143,10 @@ export class Picker {
   private async look(backendNodeId: number, made: Promise<Made>): Promise<Picked & { page: string }> {
     const world = await this.worldOf(backendNodeId);
     // At the same time, because a page can go on while the user looks at it.
-    const [quad, seen, { data }, { tag, selector, text, styles }, { components }] = await Promise.all([
+    const [quad, seen, { data }, { tag, selector, text, styles, details }, { components, places }] = await Promise.all([
       this.quadOf(backendNodeId, world.objectId),
       this.seen(world.top),
-      this.ask('Page.captureScreenshot', { format: 'jpeg', quality: 90 }),
+      this.capture(),
       this.described(world.objectId),
       made,
     ]);
@@ -134,12 +155,14 @@ export class Picker {
     const [right, bottom] = [Math.min(seen.width, Math.max(...xs)), Math.min(seen.height, Math.max(...ys))];
     return {
       id: ++lastId,
-      element: { tag, selector, page: this.host.name?.(seen.url) ?? seen.url.replace(/[?#].*$/s, ''), ...(components.length && { components }), ...(Object.keys(styles).length && { styles }) },
+      element: { tag, selector, page: this.nameOf(seen.url), ...(components.length && { components }), ...(Object.keys(styles).length && { styles }) },
+      ...(details && { details }),
+      ...(places.length && { isSought: true }),
       ...(text && { text }),
       name: components[0] ?? tag,
       box: { x: left, y: top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) },
       view: { width: seen.width, height: seen.height },
-      place: JSON.stringify([seen.url, seen.x, seen.y, seen.width, seen.height]),
+      place: placeOf(seen),
       title: seen.title,
       picture: String(data),
       page: seen.url,
@@ -185,7 +208,12 @@ export class Picker {
   }
 
   private async described(objectId: string): Promise<Described> {
-    const { result, exceptionDetails } = await this.ask('Runtime.callFunctionOn', { objectId, functionDeclaration: describe.toString(), arguments: [{ value: STYLES }], returnByValue: true });
+    const { result, exceptionDetails } = await this.ask('Runtime.callFunctionOn', {
+      objectId,
+      functionDeclaration: describe.toString(),
+      arguments: [{ value: STYLES }, { value: !!this.host.wantsDetails }],
+      returnByValue: true,
+    });
     if (exceptionDetails) throw new Error('the page can’t say what this is');
     return result.value as Described;
   }
@@ -210,6 +238,8 @@ export class Picker {
     return Promise.race([answer, new Promise((_, no) => (late = setTimeout(no, ANSWERS_MS, new Error('it doesn’t answer'))))]).finally(() => clearTimeout(late));
   }
 }
+
+const placeOf = (seen: { url: string; x: number; y: number; width: number; height: number }) => JSON.stringify([seen.url, seen.x, seen.y, seen.width, seen.height]);
 
 function numbers(x: unknown, n: number): number[] {
   if (!Array.isArray(x) || x.length !== n || !x.every(Number.isFinite)) throw new Error('the page says nothing about its size');
