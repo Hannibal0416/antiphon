@@ -195,11 +195,10 @@ test('a finished edit shows its diff', (t) => {
   assert.deepEqual(p.sent, [{ type: 'openFile', path: '/x/a.ts' }, { type: 'showChanges' }]);
 });
 
-test('a finished edit of a Markdown file has a preview in VS Code, and the desktop app shows one by itself', () => {
+test('a finished edit of a Markdown file has a preview in VS Code, and the desktop app shows one by itself', (t) => {
   for (const inDesktop of [false, true]) {
-    const p = openPanel();
-    // As the desktop app writes it into the page.
-    if (inDesktop) p.document.documentElement.dataset.without = 'editor';
+    const p = openPanel({ without: inDesktop ? 'editor' : undefined });
+    t.after(() => p.close());
     p.post({ type: 'tool', id: '2', name: 'Edit', summary: '/x/a.md', title: '' }, { type: 'toolResult', id: '2', text: '', isError: false, file: '/x/a.md', diff: ['+c'] });
     assert.deepEqual(
       p.all('.openFile').map((a: any) => a.textContent),
