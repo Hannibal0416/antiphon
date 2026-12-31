@@ -24,6 +24,8 @@ Say “share this window” or “share my screen”, or click the screen button
 
 ![Sharing the window, pointing at a button that is cut off, and asking why](docs/images/screen.gif)
 
+Or press **Ctrl+Cmd+C** in any app: the screen freezes, you click what you mean, write a comment on each thing, and send them all at once. [More in the guide](docs/guide.md#commenting-on-your-screen).
+
 Your agent gets a picture with each message if something has changed, not a video. A red bar shows what it can see, until you say “stop sharing”.
 
 ## What it does

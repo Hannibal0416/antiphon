@@ -23,6 +23,7 @@ Everything Antiphon can do, topic by topic. For a short start, see the [README](
 - [Your iPhone and iPad](#your-iphone-and-ipad)
 - [Schedules](#schedules)
 - [Sharing your screen](#sharing-your-screen)
+- [Commenting on your screen](#commenting-on-your-screen)
 - [Text-only replies](#text-only-replies)
 - [Sharing sessions with the Claude Code panel](#sharing-sessions-with-the-claude-code-panel)
 - [Which Claude account it uses](#which-claude-account-it-uses)
@@ -144,6 +145,7 @@ The Antiphon logo at the top right of the editor opens a new chat as a tab. Open
 | **+** | Adds the current file or selection, project files, or anything from your computer. You can also paste an image. Files go with your next message, spoken or typed. |
 | **Camera** | Adds a picture of this VS Code window to your next message. Nothing is captured unless you click it. |
 | **Screen** | Shares a window or a whole screen with Claude until you stop. See [Sharing your screen](#sharing-your-screen). |
+| **Pointer on a screen** | Freezes the screen, so that you can click things on it and comment on them. See [Commenting on your screen](#commenting-on-your-screen). |
 | **Branch** (above the text box) | The git branch that the agent works on, and the worktree if it works in one. It changes when you or the agent switch. Without a branch, it shows the commit. |
 | **/** | Lists Claude Code's slash commands and your skills. Typing `/` does the same. Their output is shown, not read aloud. |
 | **Model and effort** | Shows what Claude is using. Click to change either without losing the conversation. |
@@ -496,7 +498,7 @@ All windows on this Mac know of each other, also those of VS Code Insiders or of
 You can have the same chat open in two windows of this Mac, also in two apps, such as VS Code and VS Code Insiders. Open it with **Antiphon: Open a Chat of Another Window…** in the Command Palette, or choose it under **Conversations…**, where it says in which app it is open.
 
 - **Both show it live.** What you write in either goes to the same agent, in the order in which you send it. A question is in both, and the first answer counts.
-- **One window runs it:** the one where the chat was opened. The other says *Runs in VS Code* above the box. The microphone, screen sharing and the note about your open file work only where it runs.
+- **One window runs it:** the one where the chat was opened. The other says *Runs in VS Code* above the box. The microphone, screen sharing and the note about your open file work only where it runs. [Comments on your screen](#commenting-on-your-screen) work in both.
 - **If you close it where it is only shown,** nothing changes.
 - **If the window that runs it closes,** the other goes on with the conversation. If the agent was working, that stopped, and the chat says so: write “go on”. Nothing you wrote is sent again by itself. If a message may not have arrived, it is back in the box. Files that you had added but not sent are gone, and the chat says that too.
 - **Runs in the background count too:** while one works in a conversation, no chat opens it, and a run doesn't go on with one that you have open in another window.
@@ -584,13 +586,41 @@ Click the screen button, or say *"share my screen"* or *"share this window"*. Th
 
 - **What Claude gets:** a picture with each message, taken as you finish talking. It isn't video, and Claude doesn't see anything between messages. If nothing has changed, no new picture is sent.
 - **What you can share:** the VS Code window, another app's window, or a whole screen. Sharing one window never shows other windows. A whole screen shows everything on it, including notifications.
-- **Pointing:** Claude is told where your mouse is, so you can point at something and ask "what's this?".
+- **Pointing:** Claude is told where your mouse is, so you can point at something and ask "what's this?". Or hold **Control and Command** and click it, to write about it. See [While you share](#while-you-share).
 - **You always see it:** while sharing, the panel has a red bar naming what Claude can see, the status bar shows **Claude can see your screen** (click it to stop), and the transcript notes every picture sent.
 - **It stops** when you say *"stop sharing"*, click stop, end the conversation, or close the shared window.
 - **Privacy:** pictures are sent to Claude and stay in the conversation's history, like anything else you send. They aren't kept as files by Antiphon.
 - **Cost:** each picture uses roughly 2,000 tokens of context.
 
 It needs the same macOS permission as screenshots.
+
+## Commenting on your screen
+
+Show your agent what you mean in any app: click a button, a text or a picture, and write what you want about it. You need a Mac with macOS 14 or newer, and the same permission as for [screenshots](#the-input-bar).
+
+### Freeze the screen
+
+1. Move the pointer to the display you want, and press **Control+Command+C**. It works in every app. The button next to the camera and **Antiphon: Comment on the Screen** in the command palette do the same, and in the desktop app the menu **Voice**.
+2. The display stands still. What can be clicked lights up under the pointer: texts, and boxes such as buttons and pictures. Click one, or draw a box around anything else.
+3. Write your comment and press Return. Shift+Return starts a new line. Add as many as you like. To change or delete one, click its number.
+4. Press **Send**, or Cmd+Return. Esc throws everything away.
+
+The bar on the frozen screen says which chat gets the comments: the one you used last, in the window you used last. You can drag the bar away if it covers something.
+
+### While you share
+
+While you [share](#sharing-your-screen) a window or a screen, the app keeps running, and you can still point at it: hold **Control and Command**, and things in what you share light up. Click one, or draw a box, write your comment and press Return. It goes to the chat at once, with a picture of that moment. Let go of the keys, and your clicks are for the app again.
+
+### Good to know
+
+- **What the agent gets:** your comments, one picture with a numbered box around each thing, a close-up of up to eight of them, and the text that your Mac read there. Each picture uses context, as one of a shared screen does. The chat notes every picture sent.
+- **Every agent that takes pictures** can get them. For another one, Antiphon says that it can't.
+- **Privacy:** texts and boxes are found on your Mac. Only when you send does something leave it, and a frozen picture shows the whole display, so look at what else is on it. While you share one window, it shows only that window. Pictures are never kept as files by Antiphon.
+- **Password managers:** windows of 1Password, Apple's Passwords, Bitwarden and others that Antiphon knows are black in the picture. Passwords in other apps are not hidden.
+- **In a meeting:** if you share your whole screen there, the others see the frozen screen and what you write. Share only a window there, and they don't.
+- **Only from your Mac:** a phone or a chat app can't start it.
+- **Other keys:** change `antiphon.commentShortcut`, such as `ctrl+cmd+m`, or leave it empty for none. VS Code and the desktop app each have this setting. With the same keys in both, the comments go to the one you used last.
+- **macOS doesn't let you?** Allow the app under System Settings → Privacy & Security → Screen & System Audio Recording, and reopen it. If the switch is on already, it may belong to an older copy: remove the app from that list with **−**, add it again with **+**, and reopen it.
 
 ## Text-only replies
 
@@ -655,6 +685,7 @@ Claude Code's "bypass permissions" mode is left out on purpose: a mis-heard sent
 | `antiphon.backgroundAgent`, `antiphon.backgroundModel` | empty | Who sorts what connectors bring in and leads what they start. Empty: the agent of the chat |
 | `antiphon.workflowEditor` | `blocks` | How you edit workflows: `blocks` or `cards`, see [Blocks or Cards](#cards-and-blocks) |
 | `antiphon.micMode` | `handsFree` | `tapToTalk`: tap the mic to start and to send |
+| `antiphon.commentShortcut` | `ctrl+cmd+c` | Keys that freeze the screen in every app, to [comment on it](#commenting-on-your-screen). Empty for none |
 | `antiphon.shareEditor` | `true` | Share the open file's name and selected lines with each message |
 | `antiphon.configDir` | same as Claude Code | Claude Code config folder, which decides the account and sessions |
 | `antiphon.claudePath` | found by itself | Use a specific `claude` executable |
