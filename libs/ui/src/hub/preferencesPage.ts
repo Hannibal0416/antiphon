@@ -109,6 +109,7 @@ function draw(p: Preferences): void {
           'Workflows in the background can work in a copy of the project of their own, and several at once. While this is off, they all work in the project folder, one at a time, and can change files you are editing. Those that start by themselves then ask before each edit.',
         ),
       ),
+      ...(has('awake') ? [awake(p)] : []),
       section(
         'Scheduler',
         `Starts workflows or asks assistants at set times, while ${appName} is open and the Mac is awake.`,
@@ -136,6 +137,18 @@ function draw(p: Preferences): void {
     ),
   );
 }
+
+const awake = (p: Preferences): HTMLElement =>
+  section(
+    'Sleep',
+    'While your Mac sleeps, your agents stop, and neither a chat app nor your phone can reach them. The screen turns off as usual in any case.',
+    choice(p, 'keepAwake', 'Your Mac', [
+      ['off', 'Goes to sleep as usual'],
+      ['workflows', 'Stays awake while a workflow runs'],
+      ['always', 'Never sleeps while a project is open'],
+    ]),
+    make('p', 'hint', 'It uses more of the battery. A MacBook still sleeps when you close its lid, unless a display and power are connected.'),
+  );
 
 const voice = (p: Preferences): HTMLElement =>
   section(

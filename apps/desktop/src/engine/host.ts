@@ -33,7 +33,7 @@ export function desktopHost({ start, settings, calls, questions, review, reading
       newWindow: 'the Antiphon app',
       notTrusted: () => ['Antiphon most likely waits for you to say that you trust the folder, and only you can do that, at the Mac:', '- In the window of Antiphon, press Trust and open.'],
       // An editor is what the user has besides.
-      has: { voice: true, screen: true, editor: false, pages: false, claudePanel: false, trustPage: false, mac: true, phone: true, trash: true },
+      has: { voice: true, screen: true, editor: false, pages: false, claudePanel: false, trustPage: false, mac: true, phone: true, awake: true, trash: true },
       showsWaiting: true,
       windowsPid: () => windowsPid,
       isInFront: () => calls.call('isInFront'),

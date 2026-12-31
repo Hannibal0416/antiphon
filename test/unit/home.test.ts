@@ -154,6 +154,7 @@ const PREFERENCES: Preferences = {
   backgroundAgent: '',
   backgroundModel: '',
   schedules: false,
+  keepAwake: 'off',
   projectsFolder: '~/workspace',
 };
 async function page(tab: 'home' | 'preferences', more: object = {}) {
@@ -290,6 +291,24 @@ test('without an account, Home says to sign in first', async (t) => {
   t.after(() => p.close());
   p.button('Open Accounts').click();
   assert.equal(p.text('#heading h1'), 'Accounts');
+});
+
+test('when the Mac stays awake is a choice of three, only where Antiphon runs on it', async (t) => {
+  const { p, now } = await page('preferences');
+  t.after(() => p.close());
+  const choice = p.$('[data-key=keepAwake]');
+  assert.deepEqual(
+    [...choice.options].map((o: HTMLOptionElement) => [o.value, o.text]),
+    [
+      ['off', 'Goes to sleep as usual'],
+      ['workflows', 'Stays awake while a workflow runs'],
+      ['always', 'Never sleeps while a project is open'],
+    ],
+  );
+  assert.equal(choice.value, 'off', 'as before, until the user chooses');
+  p.fill('[data-key=keepAwake]', 'workflows');
+  await p.settle(20);
+  assert.equal(now.keepAwake, 'workflows');
 });
 
 test('a preference is saved at once, as the right kind of value', async (t) => {

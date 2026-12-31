@@ -625,6 +625,22 @@
           "default": false,
           "description": "Turn on the scheduler: schedules then start workflows or ask assistants at set times while VS Code is open. Each run uses your limits."
         },
+        "antiphon.keepAwake": {
+          "type": "string",
+          "enum": [
+            "off",
+            "workflows",
+            "always"
+          ],
+          "enumDescriptions": [
+            "It goes to sleep as usual.",
+            "It stays awake while a workflow runs, also while the workflow waits for you or for a usage limit that resets within 6 hours.",
+            "It never goes to sleep by itself while a project is open here."
+          ],
+          "default": "off",
+          "description": "When your Mac stays awake. Its screen still turns off, and a MacBook still sleeps when you close its lid. No setting of the Mac is changed.",
+          "scope": "application"
+        },
         "antiphon.worktrees": {
           "type": "boolean",
           "default": true,

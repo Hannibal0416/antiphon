@@ -32,6 +32,8 @@ const SAME_WAIT_MS = 5 * MINUTE_MS;
 const LATE_MS = 10_000;
 /** A run that fails at a limit again so soon after it went on by itself got nowhere. */
 const NOWHERE_MS = 10 * MINUTE_MS;
+/** So long the Mac may be kept awake for a limit: the usual ones reset every five hours. Nobody wants that for one of a week. */
+const SOON_MS = 6 * HOUR_MS;
 /** After a longer wait than a week, as for a limit of a month, the project has moved on, so the user is asked. */
 const MAX_WAIT_MS = 8 * DAY_MS;
 /** After so many of those in a row the user is asked, as the reset times can't be right, or another limit holds it up. */
@@ -188,6 +190,19 @@ export class RunNotices {
       if (!run || !n.place || n.thread === undefined || n.yes !== undefined || n.over) return [];
       const listens = (n.after !== undefined && !n.silent) || (n.after === undefined && !n.deaf && run.failure?.kind === 'limit');
       return listens ? [{ on: n.place.on, channel: n.place.channel, label: labelOf(run.workflow, run), tag: shortId(id), ts: n.after ?? n.early ?? n.thread }] : [];
+    });
+  }
+
+  /** Whether a run that failed at a limit goes on by itself in this window soon, so that the Mac has to be awake then. */
+  goesOnSoon(): boolean {
+    if (!this.mine.size) return false;
+    return this.host.runs().some((run) => {
+      const { id, ended } = run;
+      if (!this.mine.has(id) || run.state !== 'failed' || !run.failure || ended === undefined) return false;
+      const notice = this.read(id);
+      if (notice.ended !== ended || notice.over) return false;
+      const failure = withReset(run.failure, ended, notice);
+      return this.goesOnAlone(failure, notice, ended) && failure.resetsAt! - this.now() <= SOON_MS;
     });
   }
 

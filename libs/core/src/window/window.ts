@@ -78,6 +78,7 @@ import { runView } from '../phone/runView';
 import { BotOwners } from '../live/lease';
 import { BEAT_MS, type LiveRun } from '../live/registry';
 import type { DeskChat } from '../remote/desk';
+import { KeepAwake, type KeepAwakeWhen } from './keepAwake';
 import { chatName, explainNoComments, overlayTexts } from '../commands/commentOnScreen';
 import { tr } from '../i18n';
 import type { LiveComments } from '../screen/commentHelper';
@@ -802,7 +803,15 @@ export function openWindow(app: WindowApp): AntiphonWindow {
       problem: logOf('asking'),
     });
     const held = notices;
-    const noticing = setInterval(() => void held.tick().catch((err: unknown) => log.appendLine(`Notices: ${errMessage(err)}`)), 10_000);
+    const noticing = setInterval(
+      () =>
+        void held
+          .tick()
+          .catch((err: unknown) => log.appendLine(`Notices: ${errMessage(err)}`))
+          // A run that failed at a limit may now go on by itself, or no longer.
+          .then(() => keepAwake.look()),
+      10_000,
+    );
     ending.push({
       dispose: () => {
         clearInterval(noticing);
@@ -810,6 +819,12 @@ export function openWindow(app: WindowApp): AntiphonWindow {
       },
     });
   }
+  const keepAwake = new KeepAwake({
+    when: () => host().settings('antiphon').get<KeepAwakeWhen>('keepAwake', 'off'),
+    working: () => !!openFolder && (runningHere(runs.list(openFolder, isHere)).length > 0 || !!notices?.goesOnSoon()),
+    problem: (text) => log.appendLine(text),
+  });
+  ending.push(keepAwake);
   const schedulesOn = () => host().settings('antiphon').get('schedules', false);
   const scheduler = openFolder
     ? new Scheduler({
@@ -1020,6 +1035,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     runPages.look();
     if (background) all.post(backgroundEvent(background));
     renderRunsStatus();
+    keepAwake.look();
     // As for a chat: the other windows and the phone's list have it from the live file.
     beatSoon();
   }
@@ -1189,9 +1205,11 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   });
   shortcut.refresh();
   ending.push(shortcut);
+  keepAwake.look();
 
   function settingsChanged(changed: (name: string) => boolean): void {
     if (changed('antiphon.commentShortcut')) shortcut.refresh();
+    if (changed('antiphon.keepAwake')) keepAwake.look();
     if (changed('antiphon.schedules')) scheduler?.noticeSwitch();
     if (changed('antiphon')) hub.changed('preferences');
     if (changed('antiphon.shareEditor')) share?.refresh();

@@ -2191,6 +2191,46 @@ test('while its chat is busy a run waits, and a no still counts', async (t) => {
   }
 });
 
+test('the Mac has to be awake for a run that goes on by itself within hours, not for one that waits for days or for the user', async (t) => {
+  const { store, world, open } = setup(t);
+  world.alone = true;
+  const notices = open();
+  const fail = async (resetsAt?: number, now = at(60)) => {
+    store.save(run({ failure: { kind: 'limit', resetsAt } }));
+    world.now = now;
+    await notices.tick();
+    return notices.goesOnSoon();
+  };
+  assert.equal(notices.goesOnSoon(), false, 'nothing failed');
+  assert.equal(await fail(at(5 * 3600)), true);
+  world.now = at(5 * 3600 + 30);
+  assert.equal(notices.goesOnSoon(), true, 'until it goes on, a minute after the reset');
+  world.now = at(5 * 3600 + 61);
+  await notices.tick();
+  assert.deepEqual([world.resumed, notices.goesOnSoon()], [['r1'], false], 'it went on, so it counts as a run that works');
+  store.save(run({ state: 'working', failure: undefined, ended: undefined }));
+  assert.equal(notices.goesOnSoon(), false);
+});
+
+test('the Mac may sleep while a limit resets only in days, or the user has to say yes', async (t) => {
+  const { store, world, open } = setup(t);
+  world.alone = true;
+  const notices = open();
+  store.save(run({ failure: { kind: 'limit', resetsAt: at(3 * 24 * 3600) } }));
+  world.now = at(60);
+  await notices.tick();
+  assert.equal(notices.goesOnSoon(), false, 'three days');
+  world.now = at(3 * 24 * 3600 - 3600);
+  assert.equal(notices.goesOnSoon(), true, 'an hour before');
+  world.alone = false;
+  assert.equal(notices.goesOnSoon(), false, 'the user is asked first');
+  world.alone = true;
+  store.save(run({ failure: { kind: 'other' } }));
+  assert.equal(notices.goesOnSoon(), false, 'another failure');
+  store.save(run({ failure: { kind: 'limit' } }));
+  assert.equal(notices.goesOnSoon(), false, 'nobody knows when');
+});
+
 test('a day after the reset, or without a reset time, no run goes on by itself', async (t) => {
   const late = await alone(t);
   late.world.now = RESET + DAY;

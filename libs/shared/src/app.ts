@@ -16,6 +16,8 @@ export interface AppHas {
   mac: boolean;
   /** The page for the user's iPhone and iPad can reach it. */
   phone: boolean;
+  /** It runs on the user's own Mac, so it can keep that one awake. */
+  awake: boolean;
   /** What the user deletes can be brought back. */
   trash: boolean;
 }
