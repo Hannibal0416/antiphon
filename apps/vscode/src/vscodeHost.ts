@@ -122,7 +122,8 @@ export const vscodeHost = (secrets: Secrets, review?: () => Pick<DiffReview, 'ke
       return work(stop.signal);
     }),
 
-  openFile: async (file, line) => {
+  openFile: async (file, line, how) => {
+    if (how === 'preview') return void (await vscode.commands.executeCommand('markdown.showPreview', vscode.Uri.file(file)));
     const selection = line ? new vscode.Range(line - 1, 0, line - 1, 0) : undefined;
     await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(file), { selection, preview: true });
   },

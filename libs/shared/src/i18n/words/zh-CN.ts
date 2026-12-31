@@ -223,6 +223,7 @@ export default {
   'In background': '在后台运行中',
   'Run in background': '在后台运行',
   'Open file': '打开文件',
+  Preview: '预览',
   'New messages. Go to the latest one': '有新消息。前往最新一条',
   'Go to the latest message': '前往最新消息',
   You: '你',

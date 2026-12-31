@@ -69,7 +69,7 @@ interface Project {
   engine?: EngineProgram;
   pages?: { chat: string; hub: string };
   /** What an engine said about it last. */
-  shown: Omit<DeskProject, 'id' | 'name' | 'path' | 'asks'>;
+  shown: Omit<DeskProject, 'id' | 'name' | 'path' | 'asks' | 'folder'>;
   chats: KeptChat[];
   /** Which page was in front of it last. */
   page?: string;
@@ -98,6 +98,7 @@ const FOR_ENGINE = new Set<string>([
   'openFile',
   'files',
   'readFile',
+  'readPicture',
   'voice',
 ] satisfies ForEngine['type'][]);
 /** These need no project, so they also work while the app starts. */
@@ -541,7 +542,7 @@ export class Desk {
     host.send({
       type: 'state',
       state: {
-        projects: projects.map((p, i) => ({ id: p.id, name: names[i], path: tilde(p.folder), ...p.shown, asks: asksOf(p) })),
+        projects: projects.map((p, i) => ({ id: p.id, name: names[i], path: tilde(p.folder), folder: p.folder, ...p.shown, asks: asksOf(p) })),
         recent: recentOf(host.kept.now.recent.filter((f) => !open.has(f))),
         nearby: recentOf(nearby.map((n) => n.folder)).map((r, i) => ({ ...r, app: nearby[i].app })),
         layout: host.settings.all.layout as Layout,

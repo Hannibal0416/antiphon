@@ -144,6 +144,9 @@ export interface AppFacts {
   mayListen?(): Promise<boolean>;
 }
 
+/** `read`: the user only wants to see what is in it, so an app may show it itself. `preview`: as Markdown is meant to be seen. */
+export type Opens = 'read' | 'preview';
+
 /**
  * The app that Antiphon runs in. Today that is only VS Code (`vscodeHost.ts`). Whatever isn't about an editor asks this
  * instead of `vscode`, so that another app can use the same code. `test/unit/imports.test.ts` says which files may
@@ -188,8 +191,8 @@ export interface Host {
 
   // ----------------------------------------------------- files and the Mac
 
-  /** `line` counts from 1. `toRead`: the user only wants to see what is in it, so an app may show it itself. */
-  openFile(file: string, line?: number, toRead?: boolean): PromiseLike<void>;
+  /** `line` counts from 1. */
+  openFile(file: string, line?: number, how?: Opens): PromiseLike<void>;
   /** In the list of files, or the Finder. */
   showFolder(folder: string): PromiseLike<void>;
   showInFinder(file: string): PromiseLike<void>;

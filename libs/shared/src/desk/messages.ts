@@ -58,6 +58,8 @@ export interface DeskProject {
   name: string;
   /** The folder as the user knows it, such as ~/projects/shop. */
   path: string;
+  /** The whole path of it, which an agent may write into a file. */
+  folder: string;
   /** `ended`: its engine stopped by itself, and `problem` says why. */
   state: 'opening' | 'open' | 'ended';
   problem?: string;
@@ -212,6 +214,8 @@ export type ForDesk =
   | { type: 'files'; files: ProjectFiles }
   /** What is in one of them. */
   | { type: 'file'; file: FileShown }
+  /** A picture that a Markdown file shows. */
+  | { type: 'picture'; file: FileShown }
   /** The user pressed its name in a chat. */
   | { type: 'showFile'; file: string; line?: number };
 
@@ -241,6 +245,8 @@ export type ForEngine =
   | { type: 'files'; open: boolean }
   /** The path begins in the project. Without one, the user looks at none any more. */
   | { type: 'readFile'; file?: string }
+  /** For a Markdown file that shows it. */
+  | { type: 'readPicture'; file: string }
   /** From the menu bar, for the chat in front. */
   | { type: 'voice'; does: VoiceCommand };
 

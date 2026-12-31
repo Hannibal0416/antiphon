@@ -12,6 +12,7 @@ export const projectOf = (id: string, more: Partial<DeskProject> = {}): DeskProj
   id,
   name: id,
   path: `~/work/${id}`,
+  folder: `/home/me/work/${id}`,
   state: 'open',
   chats: [],
   others: [],

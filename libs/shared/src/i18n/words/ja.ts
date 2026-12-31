@@ -223,6 +223,7 @@ export default {
   'In background': 'バックグラウンドで実行中',
   'Run in background': 'バックグラウンドで実行',
   'Open file': 'ファイルを開く',
+  Preview: 'プレビュー',
   'New messages. Go to the latest one': '新しいメッセージがあります。最新へ移動',
   'Go to the latest message': '最新のメッセージへ移動',
   You: 'あなた',

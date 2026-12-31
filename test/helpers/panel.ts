@@ -7,8 +7,8 @@ import { VoicePanel } from '../../apps/vscode/src/panel/panel';
 import { BUILT } from './built';
 
 /** The real page of the panel, with its built scripts, in a simulated browser. */
-/** `inTab`: as a tab of the editor. `inDesktop`: in the window of the desktop app, which has no VS Code to talk to. */
-export function openPanel(o: { inTab?: boolean; inDesktop?: boolean } = {}) {
+/** `inTab`: as a tab of the editor. `inDesktop`: in the window of the desktop app, which has no VS Code to talk to. `without`: what the app hasn't got, as it writes it into the page. */
+export function openPanel(o: { inTab?: boolean; inDesktop?: boolean; without?: string } = {}) {
   const html: string = (new VoicePanel('' as never, { receive() {}, front() {}, changed() {}, closed() {} }) as any).html({ asWebviewUri: (u: string) => u, cspSource: 'x' });
   const scripts = [...html.matchAll(/<script nonce="[^"]*" src="([^"]+)">/g)].map((m) => path.join(BUILT, m[1]));
   const errors: string[] = [];
@@ -17,6 +17,7 @@ export function openPanel(o: { inTab?: boolean; inDesktop?: boolean } = {}) {
   const dom = new JSDOM(html.replace(/<script nonce[\s\S]*<\/script>/, ''), { runScripts: 'outside-only', virtualConsole });
   const { window } = dom;
   window.document.body.classList.toggle('tab', o.inTab ?? false);
+  if (o.without) window.document.documentElement.dataset.without = o.without;
   window.matchMedia = () => ({ matches: false, addEventListener() {} });
   const sent: PanelCommand[] = [];
   const kept: unknown[] = [];

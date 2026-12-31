@@ -237,6 +237,8 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
         return command.open ? reading.open() : reading.close();
       case 'readFile':
         return reading.read(command.file);
+      case 'readPicture':
+        return reading.picture(command.file);
       case 'leave':
         reading.close();
         void window

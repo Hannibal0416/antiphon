@@ -156,7 +156,7 @@ body.empty .top { position: absolute; z-index: 1; width: 100%; border: 0; }
 .besideTabs { display: flex; flex: none; gap: 14px; padding: 8px 14px 0; }
 .besideTabs .link { padding: 3px 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--dim); }
 .besideTabs .link:hover { text-decoration: none; }
-.besideTabs .link[aria-pressed="true"] { border-color: var(--vscode-focusBorder); color: var(--vscode-foreground); }
+.besideTabs .link[aria-pressed="true"] { border-bottom-color: var(--vscode-focusBorder); color: var(--vscode-foreground); }
 
 /* In a narrow window, there is only room for one of them. */
 @container (max-width: 640px) {
@@ -183,6 +183,40 @@ body.empty .top { position: absolute; z-index: 1; width: 100%; border: 0; }
 .fileText .lines { flex: 1 0 auto; padding-right: 14px; -webkit-user-select: text; user-select: text; }
 /* The line that the user came for */
 .fileText .mark { position: absolute; left: 0; width: 100%; height: var(--row); background: var(--vscode-list-activeSelectionBackground); opacity: 0.5; pointer-events: none; }
+/* A Markdown file as it is meant to be seen */
+.asWhat { display: flex; flex: none; gap: 10px; }
+.asWhat .link { padding: 3px 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--dim); }
+.asWhat .link:hover { text-decoration: none; }
+.asWhat .link[aria-pressed="true"] { border-bottom-color: var(--vscode-focusBorder); color: var(--vscode-foreground); }
+.filePage { position: relative; flex: 1; min-height: 0; padding: 16px 22px 32px; overflow: auto; overflow-wrap: anywhere; line-height: 1.55; -webkit-user-select: text; user-select: text; }
+.filePage:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: -2px; }
+.filePage > :first-child { margin-top: 0; }
+.filePage :is(p, ul, ol, blockquote, pre, .table) { margin: 0 0 12px; }
+.filePage :is(h1, h2, h3, h4, h5, h6) { margin: 22px 0 8px; font-size: 1.05em; line-height: 1.3; }
+.filePage h1 { font-size: 1.6em; }
+.filePage h2 { font-size: 1.3em; }
+.filePage h3 { font-size: 1.15em; }
+.filePage :is(ul, ol) { padding-left: 24px; }
+.filePage li > :is(ul, ol) { margin: 0; }
+.filePage .task { list-style: none; }
+.filePage .task > input:first-child, .filePage .task > p > input:first-child { margin: 0 4px 0 -20px; vertical-align: -1px; }
+.filePage blockquote { padding-left: 12px; border-left: 3px solid var(--line); color: var(--dim); }
+.filePage pre { padding: 10px 12px; overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; line-height: 1.5; }
+.filePage :is(pre, code) { font-family: var(--vscode-editor-font-family); font-size: 0.93em; }
+.filePage pre code { font-size: 1em; }
+.filePage .head { color: var(--dim); }
+.filePage .html { white-space: pre-wrap; color: var(--dim); }
+.filePage :not(pre) > code { padding: 1px 4px; border-radius: 3px; background: var(--vscode-textCodeBlock-background); }
+.filePage .table { overflow-x: auto; }
+.filePage table { border-collapse: collapse; }
+.filePage :is(th, td) { padding: 4px 9px; border: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: normal; }
+.filePage hr { margin: 18px 0; border: 0; border-top: 1px solid var(--line); }
+.filePage [data-side="right"] { text-align: right; }
+.filePage [data-side="center"] { text-align: center; }
+.filePage img { max-width: 100%; }
+/* It takes room before it is there, so that those further down are only loaded when the user comes to them. */
+.filePage img[data-picture]:not([src]) { min-width: 40%; min-height: 160px; }
+.filePage a { color: var(--vscode-textLink-foreground); }
 /* The colors of code, as in a chat (libs/ui/styles/panel.css) */
 .hljs-keyword, .hljs-literal, .hljs-built_in, .hljs-type, .hljs-selector-tag, .hljs-name { color: var(--vscode-symbolIcon-classForeground, #569cd6); }
 .hljs-string, .hljs-regexp, .hljs-addition { color: var(--vscode-debugTokenExpression-string, #ce9178); }
