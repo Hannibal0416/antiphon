@@ -422,10 +422,11 @@ test('tools by text: calls run in order, and only the answers that matter come b
 });
 
 test('tools: what an agent is told names the server, or how to write a call without one', () => {
-  const tools = ourTools({ workflows: {} as never, board: {} as never }, 'copilot');
+  assert.doesNotMatch(toolsNote(ourTools({ workflows: {} as never }, 'copilot'), 'ask', undefined, []), /background/, 'where none can be started');
+  const tools = ourTools({ workflows: { start: async () => '' } as never, board: {} as never }, 'copilot');
   assert.deepEqual(
     tools.map((x) => x.name),
-    ['workflows_list', 'workflows_how_to_create', 'workflows_save', 'workflows_use', 'board_start_card', 'board_finish_card', 'board_task_card'],
+    ['workflows_list', 'workflows_how_to_create', 'workflows_save', 'workflows_use', 'workflows_start', 'board_start_card', 'board_finish_card', 'board_task_card'],
   );
   const other = { ref: 'tester', description: 'Tests\nall', by: { agent: 'codex' as const, model: 'm', effort: '' } };
   const byServer = toolsNote(tools, 'the `ask_user` tool', 'antiphon-1', [other]);
@@ -435,6 +436,6 @@ test('tools: what an agent is told names the server, or how to write a call with
   const byText = toolsNote(tools, 'the `ask_user` tool', undefined, []);
   assert.match(byText, /\{"tool": "<name>", "input": \{\}\}/);
   assert.match(byText, /`workflows_save`: [^]*Input: \{"type":"object"/);
-  assert.ok(byText.length < 9000, `${byText.length} letters are sent with the first message`);
+  assert.ok(byText.length < 9600, `${byText.length} letters are sent with the first message`);
   assert.equal(toolsNote([], '', undefined, []), '');
 });

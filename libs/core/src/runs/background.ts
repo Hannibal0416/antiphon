@@ -87,13 +87,13 @@ export class Background {
     }));
   }
 
-  /** Starts it at once, or puts it in line. */
-  start(workflow: string, request: string, place: 'copy' | 'project', auto = false): void {
+  /** Starts it at once, or puts it in line. `agent` leads it, if not the one that usually would. */
+  start(workflow: string, request: string, place: 'copy' | 'project', auto = false, agent = this.host.agent(auto), id: string = randomUUID()): { inLine: boolean } {
     const team = this.host.team(workflow);
     if (!team) throw new Error(`there is no workflow /${workflow}`);
     const now = Date.now();
     this.add({
-      id: randomUUID(),
+      id,
       workflow: `/${workflow}`,
       steps: team.track.steps,
       ...(team.track.flow && { flow: team.track.flow }),
@@ -101,7 +101,7 @@ export class Background {
       state: 'queued',
       title: titleOf(request),
       request,
-      agent: this.host.agent(auto),
+      agent,
       folder: this.host.folder,
       background: place,
       agents: [],
@@ -109,6 +109,7 @@ export class Background {
       updated: now,
       ...(auto && { auto }),
     });
+    return { inLine: !this.jobs.get(id)?.busy };
   }
 
   resume(run: Run): void {

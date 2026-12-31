@@ -10,13 +10,14 @@ import { normalize, type Answers, type AskView, type PermissionAnswer, type Ques
 import { MODE_NOTES } from './agents/common/modeNotes';
 import { sessionMeta } from './agents/common/sessionMeta';
 import { LocalBoard } from './board/localBoard';
-import { WorkTracker, type FollowChanges } from './board/workTracker';
+import { titleOf, WorkTracker, type FollowChanges } from './board/workTracker';
 import type { Failure, ProjectCopy, Run } from '@antiphon/shared/runs/api';
 import { MODEL_SETTING, readConfig, type VoiceConfig } from './config';
 import { AssistantCalls, answersNote, ASSISTANTS_OFF, assistantsNote, type ChatAssistants } from './assistants/inChat';
 import type { AgentInfo } from '@antiphon/shared/library/api';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import { Helpers } from './agents/common/helpers';
+import type { StartsApart } from './runs/apart';
 import { StepHooks } from './runs/stepHooks';
 import { claudeName, ourTools, TextCalls, toolAnswers, toolsNote } from './agents/common/ourTools';
 import { StartBlocks, type WorkflowUse } from './agents/common/startBlocks';
@@ -108,6 +109,10 @@ export class Conversation extends EventEmitter {
   roles: () => AgentInfo[] = () => [];
   /** Lets Claude find, make and switch workflows. */
   workflowTools: WorkflowTools | undefined;
+  /** Starts workflows that work next to this one. Not in the background, where a run would start others. */
+  apart: StartsApart | undefined;
+  /** The question whether to start one. */
+  private askingApart = new AbortController();
   /** Those the agent can ask by itself. Nothing in the background, where nobody asks questions. */
   assistants: ChatAssistants | undefined;
   /** The user reads along, so the agent may suggest what they could answer. Not in the background. */
@@ -1283,6 +1288,8 @@ export class Conversation extends EventEmitter {
     const shareMatch = spoken ? SHARE_START.exec(norm) : null;
     if (shareMatch) return this.share.startByVoice(/window|窗口/.test(shareMatch[1] ?? shareMatch[2]) ? 'window' : 'screen');
 
+    const other = spoken ? undefined : this.besideRun(text);
+    if (other) return this.startBeside(other);
     if (this.asks.pending) return this.asks.answerInWords(text, spoken);
 
     if (!spoken && text.startsWith('/')) return this.runSlashCommand(text);
@@ -1374,7 +1381,54 @@ export class Conversation extends EventEmitter {
     }
   }
 
+  /** A workflow that the user calls while another run isn't over here. In this conversation, the two would get mixed up. */
+  private besideRun(text: string): { workflow: string; request: string } | undefined {
+    const state = this.run?.state;
+    // Its first agent may not have started yet, and then there is no run.
+    const isPlanned = this.started && this.session?.busy && state !== 'done';
+    if (!this.apart || !this.agent.can.teams || (state !== 'working' && state !== 'waiting' && !isPlanned)) return undefined;
+    const [, workflow, request] = /^\/(\S+)\s+([\s\S]*\S)\s*$/.exec(text) ?? [];
+    return workflow && this.workflow(workflow) ? { workflow, request } : undefined;
+  }
+
+  private async startBeside({ workflow, request }: { workflow: string; request: string }): Promise<void> {
+    const here = this.run?.workflow ?? this.tracker.workflow;
+    try {
+      if (await this.startApart(workflow, request, `${here} is not finished in this chat. `)) return;
+      this.emit('info', `/${workflow} was not started. To add something to the work of ${here} here, write it without the command.`);
+    } catch (err) {
+      this.emit('error', `Couldn't start /${workflow} in the background: ${errMessage(err)}`);
+    }
+  }
+
+  /**
+   * Starts a workflow in the background, if the user says yes. They are asked in every mode: it uses their limits, and what
+   * the agent read could have made it want this. As it is a permission, nobody can give it from a chat app or a phone.
+   */
+  async startApart(name: string, request: string, why = ''): Promise<{ inLine: boolean } | undefined> {
+    const { apart, askingApart, agent } = this;
+    const workflow = name.replace(/^\//, '').trim();
+    if (!apart) throw new Error('no workflow can be started in the background here');
+    if (!this.workflow(workflow)) throw new Error(`there is no workflow named ${workflow}`);
+    if (!request.trim()) throw new Error('say what it should do');
+    if (this.config.permissionMode === 'readOnly') throw new Error('read-only mode is on, so nothing is started');
+    const about = await apart.about();
+    const asked = {
+      tool: 'mcp__workflows__start',
+      input: { name: workflow, request },
+      action: `start ${workflow} in the background`,
+      detail: `${request.trim()}\n\n${why}${about} You answer its questions on the Runs page.`,
+    };
+    const { answer } = await this.askPermission(this.session, asked, askingApart.signal);
+    if (answer === 'no') return undefined;
+    const started = apart.start(workflow, request.trim(), agent.id as AgentId);
+    this.emit('news', `/${workflow} ${started.inLine ? 'is in line and starts by itself' : 'works in the background'}: ${titleOf(request)}`);
+    return started;
+  }
+
   private async interruptTurn(): Promise<void> {
+    this.askingApart.abort();
+    this.askingApart = new AbortController();
     this.helpers.stopAll();
     this.asking.stopAll();
     this.textCalls.stopAll();

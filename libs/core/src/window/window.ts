@@ -56,6 +56,7 @@ import { limitsOf, modelsOf } from '../accounts/models';
 import { whenReset } from '../agents/common/limits';
 import { runsHandlers } from '../runs/handlers';
 import { carryOut } from '../runs/manage';
+import { aboutPlace } from '../runs/apart';
 import { Background } from '../runs/background';
 import { readBranch } from '../branch';
 import { Copies, usesWorktrees, warnWithoutGit } from '../runs/copies';
@@ -189,6 +190,17 @@ export function openWindow(app: WindowApp): AntiphonWindow {
           ),
           { assistants: chatAssistants, suggests: true },
         ),
+      apart: (chat) =>
+        openFolder
+          ? {
+              about: () => aboutPlace(openFolder, usesWorktrees(), copies),
+              start: (workflow, request, agent) => {
+                const id = randomUUID();
+                startedIn.set(id, chat); // first, as it can begin at once
+                return background!.start(workflow, request, usesWorktrees() ? 'copy' : 'project', false, agent, id);
+              },
+            }
+          : undefined,
       trackPlugin: () => memory.project.recall<boolean>(TRACK_PLUGIN) !== false,
       opened: (chat) => {
         chat.page.post(agentsEvent());
@@ -345,7 +357,8 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   async function startWork(workflow: string, request: string, where: Where, auto = false): Promise<void> {
     if (where !== 'chat') {
       if (!background) throw new Error('open a folder first');
-      return background.start(workflow, request, where === 'copy' && !usesWorktrees() ? 'project' : where, auto);
+      background.start(workflow, request, where === 'copy' && !usesWorktrees() ? 'project' : where, auto);
+      return;
     }
     const { page, conversation: c } = all.mine;
     if (c.waitingForAnswer) throw new Error(`${c.agent.name} is waiting for your answer in the chat. Answer that first`);
@@ -486,6 +499,8 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   const openFolder = host().folder();
   // Without a space in the path, which some build tools can't take.
   const copies = new Copies(path.join(os.homedir(), '.antiphon', 'copies'));
+  /** The chats from which runs in the background were started. They get the news of them. */
+  const startedIn = new Map<string, Chat>();
   const background = openFolder
     ? new Background({
         folder: openFolder,
@@ -507,11 +522,14 @@ export function openWindow(app: WindowApp): AntiphonWindow {
           c.setReplyMode('text');
           // What a stranger wrote may have started it: it may edit its copy, and asks for the rest, also if the chat needs no asking.
           // Without a copy, it would edit the user's own files, so it asks for that too.
-          void c.setPermissionMode(run.auto ? (run.background === 'copy' ? 'acceptEdits' : 'ask') : (all.current.opened?.meta.permissionMode ?? readConfig().permissionMode));
+          void c.setPermissionMode(
+            run.auto ? (run.background === 'copy' ? 'acceptEdits' : 'ask') : ((startedIn.get(run.id) ?? all.current).opened?.meta.permissionMode ?? readConfig().permissionMode),
+          );
           c.on('error', (message: string) => log.appendLine(`${name}: ${message}`));
           return c;
         },
         news: async (run) => {
+          startedIn.get(run.id)?.page.post({ type: 'info', text: `${run.workflow} ${newsOf(run)}: ${run.title}`, runs: true });
           const open = 'Open Runs';
           if ((await host().tell('info', `${run.workflow} ${newsOf(run)}: ${run.title}`, open)) === open) openHub('runs');
         },

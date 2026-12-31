@@ -130,8 +130,15 @@ export function messageSent(id: string): void {
   if (el) rewindable(el);
 }
 
-export function note(text: string, cls = ''): void {
-  append(make('p', `note ${cls}`.trim(), text));
+/** `runs`: with a button to them. A phone has no such page. */
+export function note(text: string, cls = '', runs = false): void {
+  const p = make('p', `note ${cls}`.trim(), text);
+  if (runs && has('mac'))
+    p.append(
+      ' ',
+      button(tr('Open Runs'), 'link', () => post({ type: 'openHub', tab: 'runs' })),
+    );
+  append(p);
 }
 
 // ------------------------------------------------- the reply being streamed

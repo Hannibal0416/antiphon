@@ -41,6 +41,8 @@ export interface WorkflowTools {
   save(idea: WorkflowIdea): string;
   /** `request` is what the user asked for. */
   use(name: string, request?: string): string;
+  /** Lets one work in the background, after the user's yes. Missing where that can't be. */
+  start?(name: string, request: string): Promise<string>;
   /** After `use`, once its MCP servers are there. Resolves with what to add to the answer. */
   settled?(): Promise<string | undefined>;
 }
@@ -52,6 +54,8 @@ interface Host {
   choose(file: string | undefined): void;
   /** With Auto: leads it for this request only. */
   useOnce(name: string, request?: string): Team;
+  /** See WorkflowTools. */
+  start?(name: string, request: string): Promise<string>;
   saved(): void;
   /** Gives the agent the MCP servers of the workflow that counts now, see Conversation.serversSwitched. */
   switched?(): Promise<string | undefined>;
@@ -137,6 +141,11 @@ export class WorkflowHelper implements WorkflowTools {
     return this.host.switched?.();
   }
 
+  get start(): WorkflowTools['start'] {
+    const { start } = this.host;
+    return start && ((name, request) => start(name, request));
+  }
+
   /** By the names that agents know them by. */
   private skills(): { name: string; description: string }[] {
     const all = listSkills(this.host.places()).map((s) => ({ name: s.plugin ? `${s.plugin}:${s.name}` : s.name, description: s.description }));
@@ -218,8 +227,8 @@ export function workflowRequest(idea: string, personal: boolean): { text: string
 }
 
 /** For a regular chat; a team lead is told in its brief. */
-export const suggestWorkflows = (w: { list: string; use: string; ask: string; never: string }): string =>
+export const suggestWorkflows = (w: { list: string; use: string; start?: string; ask: string; never: string }): string =>
   `
 # Workflows
-The user can save workflows: teams of agents with steps. Before you start bigger work in a regular chat (several parts, or worth an independent check), call \`${w.list}\` once. If one of the workflows fits, ask with ${w.ask} whether to use it, and say in a few words why. If none fits and the user is likely to do this kind of work again, offer to make one, with any agents, skills or hooks it needs. Going on without one is always an option. Workflows are among your skills too, as commands. Never start one ${w.never}: the user decides whether to use a workflow, and only \`${w.use}\` lets them follow its work. Offer at most once for a piece of work, not again after a no, and never for small tasks or questions.
+The user can save workflows: teams of agents with steps. Before you start bigger work in a regular chat (several parts, or worth an independent check), call \`${w.list}\` once. If one of the workflows fits, ask with ${w.ask} whether to use it, and say in a few words why. If none fits and the user is likely to do this kind of work again, offer to make one, with any agents, skills or hooks it needs. Going on without one is always an option. Workflows are among your skills too, as commands. Never start one ${w.never}: the user decides whether to use a workflow, and only \`${w.use}\` lets them follow its work. Offer at most once for a piece of work, not again after a no, and never for small tasks or questions.${w.start ? ` If they want one to work in the background or next to this conversation, call \`${w.start}\` instead: another agent leads it, so do not do that work or wait for it.` : ''}
 `.trim();

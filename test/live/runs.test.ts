@@ -254,7 +254,7 @@ test('a new issue is sorted, starts its workflow and is finished without anybody
     sources: { github: { check: async () => ({ items: [issue] }) }, channel: { check: async () => ({ items: [] }) } },
     workflows: () => [{ name: 'fix-typo', description: 'Corrects spelling mistakes in text files', steps: ['Fix'] }],
     ask: (q) => askOnce(q, readConfig('claude')),
-    start: async (workflow, request, where, auto) => b.start(workflow, request, where as 'copy', auto),
+    start: async (workflow, request, where, auto) => void b.start(workflow, request, where as 'copy', auto),
     canStart: () => copies.possible(cwd),
     started: () => {},
     runs: list,

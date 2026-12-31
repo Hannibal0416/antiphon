@@ -26,6 +26,7 @@ import { WorkflowHelper } from '../workflows/helper';
 import { listReady } from '../workflows/ready';
 import { TeamChoice } from '../workflows/teamChoice';
 import type { KeptChat, PanelCommand, PanelEvent } from '@antiphon/shared/panel/messages';
+import type { StartsApart } from '../runs/apart';
 import type { ElsewhereChat } from '../together/following';
 import { Following, NotNow } from '../together/following';
 import { TakenError } from '../together/keeper';
@@ -54,6 +55,8 @@ export interface ChatHost {
   /** The conversation of a chat, before anything is said. */
   create(chat: Chat): Conversation;
   trackPlugin(): boolean;
+  /** Starts workflows in the background. Undefined without an open folder. */
+  apart(chat: Chat): StartsApart | undefined;
   /** Shows a new page what all of them show. */
   opened(chat: Chat): void;
   /** The user went to this chat. */
@@ -144,6 +147,12 @@ export class Chat implements Watched {
       },
       useOnce: (workflow, request) => this.conversation.useOnce({ workflow, request }),
       saved: () => host.workflowSaved(),
+      start: async (name, request) => {
+        const started = await this.conversation.startApart(name, request);
+        if (!started) return 'The user said no, so nothing was started. Ask them what they want instead, and do not try it in another way.';
+        const now = started.inLine ? 'It is in line, and starts by itself once there is a place' : 'It works now';
+        return `${now}. Another agent leads it. The user answers its questions on the Runs page, and this chat tells them when it waits, is done or failed. You do not hear of it, so do not wait for it and do none of its work. Say in one sentence that it was started.`;
+      },
       switched: () => this.conversation.serversSwitched(),
       maker: () => makerOf(this.agent),
     });
@@ -193,6 +202,7 @@ export class Chat implements Watched {
     c.team = () => this.teams.current;
     c.findTeam = (name) => this.teams.find(name);
     c.workflowTools = this.helper;
+    c.apart = host.apart(this);
     c.reviewer = {
       open: (id, tool, input, cwd) => {
         const shown = host.review.open(id, tool, input, cwd);
