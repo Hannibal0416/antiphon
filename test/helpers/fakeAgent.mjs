@@ -16,7 +16,8 @@ const ask = (method, params) => new Promise((resolve) => (waiting.set(++nextId, 
 
 const option = (id, values, category) => ({ id, category, currentValue: values[0], options: values.map((value) => ({ value, name: value.toUpperCase() })) });
 const config = [
-  option('mode', ['agent', 'plan']),
+  // In a whole window Antiphon takes it for Copilot, which has these names. Without them, every mode would be “ask”.
+  option('mode', process.env.FAKE_WINDOW ? ['agent', 'plan'].map((x) => `https://agentclientprotocol.com/protocol/session-modes#${x}`) : ['agent', 'plan']),
   option('allow_all', ['off', 'auto', 'on']),
   option('model', ['auto', 'big-sonnet']),
   option(process.env.FAKE_EFFORT ?? 'reasoning_effort', ['low', 'high', 'ultra'], 'thought_level'),

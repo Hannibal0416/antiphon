@@ -113,6 +113,8 @@ export class Conversation extends EventEmitter {
   apart: StartsApart | undefined;
   /** The question whether to start one. */
   private askingApart = new AbortController();
+  /** The user stopped the agent, and hasn't given it anything to do since. */
+  private wasStopped = false;
   /** Those the agent can ask by itself. Nothing in the background, where nobody asks questions. */
   assistants: ChatAssistants | undefined;
   /** The user reads along, so the agent may suggest what they could answer. Not in the background. */
@@ -688,6 +690,8 @@ export class Conversation extends EventEmitter {
   }
 
   async setPermissionMode(permissionMode: PermissionSetting): Promise<void> {
+    // At once, as a session that starts right after this has to begin with it, and not with the one in the settings.
+    if (!this.session && !this.sessionStarting) this.config = { ...this.config, permissionMode };
     await Promise.all([this.liveSession().then((s) => s?.setPermissionMode(permissionMode)), this.helpers.setPermissionMode(permissionMode)]);
     this.config = { ...this.config, permissionMode };
     this.emit('setting', 'permissionMode', permissionMode);
@@ -966,7 +970,7 @@ export class Conversation extends EventEmitter {
 
   private leaveSession(): void {
     this.helpers.clear();
-    this.asking.stopAll();
+    this.stopAsking();
     this.switchTeamMemory();
     this.speaker.cancel();
     void this.stopProgram(this.session);
@@ -1216,7 +1220,7 @@ export class Conversation extends EventEmitter {
     this.emit('disposed');
     this.sessionGen++;
     this.helpers.clear();
-    this.asking.stopAll();
+    this.stopAsking();
     this.textCalls.stopAll();
     this.tracker.left();
     this.stop();
@@ -1336,7 +1340,7 @@ export class Conversation extends EventEmitter {
       this.fail(`Couldn't start ${this.agent.name}: ${errMessage(err)}`);
       return;
     }
-    this.interrupted = false;
+    this.interrupted = this.wasStopped = false;
     this.sendToAgent(session, text, id, look, note);
     this.changed();
   }
@@ -1361,7 +1365,7 @@ export class Conversation extends EventEmitter {
       const workflow = name && this.agent.can.teams && this.workflow(name);
       if (workflow) {
         this.started = { lead: workflow, over: this.activeTeam()?.brief }; // first, because the session starts with its limit
-        this.workOver = false;
+        this.workOver = this.wasStopped = false;
       }
       const session = await this.ensureSession();
       const late = workflow && (await this.serversSwitched());
@@ -1383,18 +1387,30 @@ export class Conversation extends EventEmitter {
 
   /** A workflow that the user calls while another run isn't over here. In this conversation, the two would get mixed up. */
   private besideRun(text: string): { workflow: string; request: string } | undefined {
-    const state = this.run?.state;
-    // Its first agent may not have started yet, and then there is no run.
-    const isPlanned = this.started && this.session?.busy && state !== 'done';
-    if (!this.apart || !this.agent.can.teams || (state !== 'working' && state !== 'waiting' && !isPlanned)) return undefined;
-    const [, workflow, request] = /^\/(\S+)\s+([\s\S]*\S)\s*$/.exec(text) ?? [];
-    return workflow && this.workflow(workflow) ? { workflow, request } : undefined;
+    if (!this.apart || !this.agent.can.teams || !this.leadsWork) return undefined;
+    const [, workflow, request = ''] = /^\/(\S+)\s*([\s\S]*)$/.exec(text) ?? [];
+    return workflow && this.workflow(workflow) ? { workflow, request: request.trim() } : undefined;
+  }
+
+  /** The work of a workflow goes on here, or is being planned: before the first agent starts, there is no run yet. */
+  private get leadsWork(): boolean {
+    const { run, tracker } = this;
+    if (run) return run.state === 'working' || run.state === 'waiting';
+    if (!tracker.workflow) return false;
+    // The lead may have ended its turn to ask about the plan. The team of the whole chat has nothing to do between two requests.
+    return !!this.session?.busy || (tracker.isForOneRequest && !this.wasStopped);
   }
 
   private async startBeside({ workflow, request }: { workflow: string; request: string }): Promise<void> {
     const here = this.run?.workflow ?? this.tracker.workflow;
+    if (!request) {
+      this.emit('info', `${here} is not finished in this chat. To start /${workflow} next to it, in the background, also write what it should do.`);
+      return;
+    }
+    const { signal } = this.askingApart;
     try {
       if (await this.startApart(workflow, request, `${here} is not finished in this chat. `)) return;
+      if (signal.aborted) return;
       this.emit('info', `/${workflow} was not started. To add something to the work of ${here} here, write it without the command.`);
     } catch (err) {
       this.emit('error', `Couldn't start /${workflow} in the background: ${errMessage(err)}`);
@@ -1406,13 +1422,18 @@ export class Conversation extends EventEmitter {
    * the agent read could have made it want this. As it is a permission, nobody can give it from a chat app or a phone.
    */
   async startApart(name: string, request: string, why = ''): Promise<{ inLine: boolean } | undefined> {
-    const { apart, askingApart, agent } = this;
+    const { apart, askingApart, agent, sessionGen } = this;
+    const mayStart = () => {
+      if (this.config.permissionMode === 'readOnly') throw new Error('read-only mode is on, so nothing is started');
+    };
     const workflow = name.replace(/^\//, '').trim();
     if (!apart) throw new Error('no workflow can be started in the background here');
     if (!this.workflow(workflow)) throw new Error(`there is no workflow named ${workflow}`);
     if (!request.trim()) throw new Error('say what it should do');
-    if (this.config.permissionMode === 'readOnly') throw new Error('read-only mode is on, so nothing is started');
-    const about = await apart.about();
+    mayStart();
+    const { where, about } = await apart.place();
+    // Another conversation began meanwhile, where nobody would know what this is about.
+    if (sessionGen !== this.sessionGen) return undefined;
     const asked = {
       tool: 'mcp__workflows__start',
       input: { name: workflow, request },
@@ -1420,17 +1441,24 @@ export class Conversation extends EventEmitter {
       detail: `${request.trim()}\n\n${why}${about} You answer its questions on the Runs page.`,
     };
     const { answer } = await this.askPermission(this.session, asked, askingApart.signal);
-    if (answer === 'no') return undefined;
-    const started = apart.start(workflow, request.trim(), agent.id as AgentId);
+    if (answer === 'no' || sessionGen !== this.sessionGen) return undefined;
+    mayStart(); // the mode can have changed while it waited
+    const started = apart.start(workflow, request.trim(), agent.id as AgentId, where);
     this.emit('news', `/${workflow} ${started.inLine ? 'is in line and starts by itself' : 'works in the background'}: ${titleOf(request)}`);
     return started;
   }
 
-  private async interruptTurn(): Promise<void> {
+  /** Nobody waits for these answers any more. */
+  private stopAsking(): void {
+    this.asking.stopAll();
     this.askingApart.abort();
     this.askingApart = new AbortController();
+  }
+
+  private async interruptTurn(): Promise<void> {
+    this.wasStopped = true;
     this.helpers.stopAll();
-    this.asking.stopAll();
+    this.stopAsking();
     this.textCalls.stopAll();
     const session = this.session;
     // Only the commands after a step are at work, and then nothing else says that it was stopped.
@@ -1635,7 +1663,7 @@ export class Conversation extends EventEmitter {
       }
       if (session === this.tasksOf) this.helpers.stopAll(); // nobody is left to read their reports
       if (!this.session) {
-        this.asking.stopAll();
+        this.stopAsking();
         this.textCalls.stopAll();
       }
       this.asks.declineAll(session);

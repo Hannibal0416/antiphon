@@ -46,7 +46,7 @@ import type { Chat } from '../panel/chat';
 import { Chats } from '../panel/chats';
 import type { HomeChat, TabId } from '@antiphon/shared/hub/messages';
 import type { PanelEvent } from '@antiphon/shared/panel/messages';
-import type { VoiceState } from '@antiphon/shared/types';
+import type { PermissionSetting, VoiceState } from '@antiphon/shared/types';
 import type { Run, Where } from '@antiphon/shared/runs/api';
 import { AskOutside, isAboutRun, isRunAnswer } from '../runs/askOutside';
 import { RunNotices } from '../runs/runNotices';
@@ -56,7 +56,7 @@ import { limitsOf, modelsOf } from '../accounts/models';
 import { whenReset } from '../agents/common/limits';
 import { runsHandlers } from '../runs/handlers';
 import { carryOut } from '../runs/manage';
-import { aboutPlace } from '../runs/apart';
+import { placeForRun } from '../runs/apart';
 import { Background } from '../runs/background';
 import { readBranch } from '../branch';
 import { Copies, usesWorktrees, warnWithoutGit } from '../runs/copies';
@@ -178,8 +178,8 @@ export function openWindow(app: WindowApp): AntiphonWindow {
       review,
       share,
       output: log,
-      create: (chat) =>
-        Object.assign(
+      create: (chat) => {
+        const c = Object.assign(
           equip(
             new Conversation(
               workspaceDir(),
@@ -189,15 +189,19 @@ export function openWindow(app: WindowApp): AntiphonWindow {
             () => chat.teams,
           ),
           { assistants: chatAssistants, suggests: true },
-        ),
+        );
+        for (const event of ['newConversation', 'disposed']) c.on(event, () => forgetStarts(chat));
+        return c;
+      },
       apart: (chat) =>
         openFolder
           ? {
-              about: () => aboutPlace(openFolder, usesWorktrees(), copies),
-              start: (workflow, request, agent) => {
+              place: () => placeForRun(openFolder, usesWorktrees(), copies),
+              start: (workflow, request, agent, where) => {
                 const id = randomUUID();
-                startedIn.set(id, chat); // first, as it can begin at once
-                return background!.start(workflow, request, usesWorktrees() ? 'copy' : 'project', false, agent, id);
+                // First, as it can begin at once.
+                startedIn.set(id, { chat, mode: chat.conversation.meta.permissionMode });
+                return background!.start(workflow, request, where, false, agent, id);
               },
             }
           : undefined,
@@ -499,8 +503,11 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   const openFolder = host().folder();
   // Without a space in the path, which some build tools can't take.
   const copies = new Copies(path.join(os.homedir(), '.antiphon', 'copies'));
-  /** The chats from which runs in the background were started. They get the news of them. */
-  const startedIn = new Map<string, Chat>();
+  /** For the runs that were started from a chat: the mode it had then, and the chat, which gets the news while it has the same conversation. */
+  const startedIn = new Map<string, { chat?: Chat; mode: PermissionSetting }>();
+  function forgetStarts(chat: Chat): void {
+    for (const from of startedIn.values()) if (from.chat === chat) from.chat = undefined;
+  }
   const background = openFolder
     ? new Background({
         folder: openFolder,
@@ -523,13 +530,14 @@ export function openWindow(app: WindowApp): AntiphonWindow {
           // What a stranger wrote may have started it: it may edit its copy, and asks for the rest, also if the chat needs no asking.
           // Without a copy, it would edit the user's own files, so it asks for that too.
           void c.setPermissionMode(
-            run.auto ? (run.background === 'copy' ? 'acceptEdits' : 'ask') : ((startedIn.get(run.id) ?? all.current).opened?.meta.permissionMode ?? readConfig().permissionMode),
+            run.auto ? (run.background === 'copy' ? 'acceptEdits' : 'ask') : (startedIn.get(run.id)?.mode ?? all.current.opened?.meta.permissionMode ?? readConfig().permissionMode),
           );
           c.on('error', (message: string) => log.appendLine(`${name}: ${message}`));
           return c;
         },
         news: async (run) => {
-          startedIn.get(run.id)?.page.post({ type: 'info', text: `${run.workflow} ${newsOf(run)}: ${run.title}`, runs: true });
+          startedIn.get(run.id)?.chat?.page.post({ type: 'info', text: `${run.workflow} ${newsOf(run)}: ${run.title}`, runs: true });
+          if (run.state !== 'waiting') startedIn.delete(run.id);
           const open = 'Open Runs';
           if ((await host().tell('info', `${run.workflow} ${newsOf(run)}: ${run.title}`, open)) === open) openHub('runs');
         },

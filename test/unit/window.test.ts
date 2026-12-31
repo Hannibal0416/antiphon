@@ -282,6 +282,122 @@ test('window: stopping the agent takes back its question about a workflow', asyn
   assert.deepEqual(await w.runs(), []);
 });
 
+/** Long enough for a look at git, and for what must not come after it. */
+const later = () => new Promise((r) => setTimeout(r, 600));
+
+test('window: a workflow is kept apart also while the first one is only planned, and when it comes without a request', async (t) => {
+  const w = await chatWithWorkflow(t);
+  await w.hub.ask('workflows.save', { source: 'project', workflow: flow('other') });
+  const send = (text: string) => w.page.say({ type: 'send', text });
+  const isKept = () => assert.equal(w.c.workflowName, '/look', 'the first one is still led here');
+  // The lead ends its turn with a question about its plan, before any agent has started.
+  send(`/look ${steps({ say: 'Shall I?' })}`);
+  await until(() => w.page.of('assistantEnd').length, 'the question of the lead');
+  assert.equal(w.c.busy, false);
+  send('/other');
+  await until(() => w.infos().some((x) => /^\/look is not finished in this chat\. To start \/other next to it/.test(x)), 'what is missing');
+  isKept();
+  send(`/other ${steps({ say: 'x' })}`);
+  assert.match((await w.asked('the offer')).detail, /look is not finished/);
+  await w.answer('no');
+  await until(() => !w.c.waitingForAnswer, 'the answer');
+  isKept();
+});
+
+test('window: a workflow is kept apart from the team of the chat only while that works, and what was stopped is over', async (t) => {
+  const w = await chatWithWorkflow(t);
+  await w.hub.ask('workflows.save', { source: 'project', workflow: flow('other') });
+  const send = (text: string) => w.page.say({ type: 'send', text });
+  const { teams } = w.window.chats.all[0];
+  teams.choose(teams.state.items.find((x) => x.name === 'look')!.file);
+  send(steps({ say: 'Planning' }, { sleep: 8000 }));
+  await until(() => w.page.of('assistantText').length, 'the plan');
+  send(`/other ${steps({ say: 'x' })}`);
+  assert.match((await w.asked('the offer')).detail, /look is not finished/);
+  await w.answer('no');
+  await until(() => !w.c.waitingForAnswer, 'the answer');
+  assert.equal(w.c.workflowName, '/look');
+  w.page.say({ type: 'interrupt' });
+  await until(() => !w.c.busy, 'the stop');
+  send(`/other ${steps({ say: 'Now here' }, { sleep: 8000 })}`);
+  await until(() => w.c.workflowName === '/other', 'it works in the chat, as nothing else does');
+  w.page.say({ type: 'interrupt' });
+  await until(() => !w.c.busy, 'the stop');
+  send(`/look ${steps({ say: 'Again here' })}`);
+  await until(() => w.c.workflowName === '/look', 'the one that was stopped is not in the way');
+  assert.deepEqual(await w.runs(), []);
+});
+
+test('window: a question about a workflow never moves to another conversation', async (t) => {
+  const w = await chatWithWorkflow(t);
+  w.page.say({ type: 'send', text: steps({ say: 'On it' }, { sleep: 8000 }) });
+  await until(() => w.c.busy, 'the work');
+  // While Antiphon still looks at git, and once the question is there.
+  for (const isAsked of [false, true]) {
+    const started = w.c.workflowTools!.start!('look', 'x');
+    if (isAsked) await w.asked('the question');
+    w.page.say({ type: 'newSession' });
+    assert.match(await started, /said no/);
+    await later();
+    assert.equal(w.c.waitingForAnswer, false);
+  }
+  assert.deepEqual(await w.runs(), []);
+});
+
+test('window: a workflow starts where the user agreed to, and not if the chat is read-only by then', async (t) => {
+  const w = await chatWithWorkflow(t);
+  const start = () => w.c.workflowTools!.start!('look', steps({ sleep: 8000 }));
+  const first = start();
+  await w.asked('the question');
+  w.settings.worktrees = false;
+  await w.answer('yes');
+  await first;
+  assert.deepEqual(
+    (await w.runs()).map((r) => r.background),
+    ['copy'],
+  );
+  const second = assert.rejects(start(), /read-only mode/);
+  await w.asked('the second question');
+  await w.c.setPermissionMode('readOnly');
+  await w.answer('yes');
+  await second;
+  assert.equal((await w.runs()).length, 1);
+});
+
+test('window: a run has the mode of the chat that started it, and only that conversation gets its news', async (t) => {
+  const w = await chatWithWorkflow(t);
+  w.window.commands.newChat();
+  const tab = w.window.chats.all[1];
+  const page = w.pages[1].look();
+  await tab.conversation.setPermissionMode('acceptEdits');
+  const news = (from = page) => from.of('info').filter((e) => /is waiting for you/.test(e.text)).length;
+  const start = async (...work: object[]) => {
+    const started = tab.conversation.workflowTools!.start!('look', steps(...work));
+    await until(() => page.of('ask').at(-1)?.ask, 'the question');
+    page.say({ type: 'answerPermission', id: page.of('ask').at(-1)!.ask!.id, answer: 'yes' });
+    await started;
+  };
+  const edit = { tool: { ...tool, title: 'Edit a.txt', kind: 'edit', rawInput: { path: 'a.txt' }, locations: [{ path: 'a.txt' }], write: ['a.txt', 'made'] } };
+  // The user goes to another chat, which asks before each edit.
+  await start({ sleep: 300 }, edit);
+  w.page.say({ type: 'focus' });
+  assert.equal(w.window.chats.current, w.window.chats.all[0]);
+  await until(news, 'the news');
+  assert.equal(news(w.page), 0, 'not in the other chat');
+  const [run] = await w.runs();
+  assert.ok(fs.existsSync(path.join(run.cwd!, 'a.txt')), 'the edit needed no yes');
+  await start({ sleep: 500 });
+  page.say({ type: 'newSession' });
+  await until(() => w.app.shown().filter((x) => /is waiting for you/.test(x)).length === 2, 'the notification about the second one');
+  await later();
+  assert.equal(news(), 1, 'the new conversation knows nothing of it');
+  // The mode of the other chat is in the settings by now, and counts for new conversations only.
+  const asking = w.c.workflowTools!.start!('look', steps(edit));
+  await w.answer('yes');
+  await asking;
+  await until(() => w.app.shown().some((x) => /wants to edit a\.txt/.test(x)), 'the question before the edit');
+});
+
 test('window: a workflow can’t start in the background in read-only mode, without git, or if there is none; and it waits for a place', async (t) => {
   const w = await chatWithWorkflow(t, { maxBackgroundRuns: 1 }, false);
   const start = (name = 'look', request = steps({ sleep: 8000 })) => w.c.workflowTools!.start!(name, request);
