@@ -5,7 +5,7 @@ import { AUTO } from '@antiphon/shared/workflows/api';
 import { has } from './app';
 import { $, button, form, input, make, post } from './dom';
 import { closeMenu, EFFORTS, inputTyped, menuKey, MODES } from './menus';
-import { busy, ui } from './state';
+import { busy, modelName, ui } from './state';
 import { locale, tr, trMany } from './words';
 
 const labels = (name: string): Record<VoiceState, string> => ({
@@ -122,7 +122,7 @@ export function renderBar(): void {
   mic.classList.toggle('live', live);
   mic.classList.toggle('off', !tap && active && muted);
   mic.title = !active ? tr('Start talking') : tap ? (live ? tr('Tap to send') : tr('Tap to talk')) : muted ? tr('Microphone is muted. Click to unmute') : tr('Mute the microphone');
-  $('modelName').textContent = meta.modelLabel;
+  $('modelName').textContent = modelName();
   $('effortName').textContent = meta.effort ? EFFORTS[meta.effort] : '';
   $('mode').textContent = MODES.find((m) => m.value === meta.permissionMode)?.label ?? meta.permissionMode;
   renderSuggestion();

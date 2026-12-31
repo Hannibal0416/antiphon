@@ -1,7 +1,7 @@
 import type { AppHas } from '@antiphon/shared/app';
 import { displayLanguage } from '../i18n';
 import { WORDS } from '@antiphon/shared/i18n/languages';
-import { fill, translator } from '@antiphon/shared/i18n/translate';
+import { fill, translator, type Words } from '@antiphon/shared/i18n/translate';
 import { host } from '../host';
 import { aboutApp, escaped } from '../page';
 
@@ -17,6 +17,9 @@ export interface PageOptions {
   /** Where it is shown, if that isn't the app of this window. */
   app?: { name: string; has: AppHas };
 }
+
+/** The words for the page, as data that isn't run. No text in it can end the element. */
+export const wordsElement = (words: Words): string => `<script type="application/json" id="words">${JSON.stringify(words).replaceAll('<', '\\u003c')}</script>`;
 
 /** The panel's page. libs/ui/src fills it. */
 export function pageHtml(o: PageOptions): string {
@@ -125,7 +128,7 @@ ${o.theme ? `<link rel="stylesheet" href="${o.theme}">\n` : ''}<link rel="styles
     <div id="mapBody"></div>
   </div>
 </dialog>
-${language === 'en' ? '' : `<script type="application/json" id="words">${JSON.stringify(WORDS[language]).replaceAll('<', '\\u003c')}</script>\n`}<script nonce="${o.nonce}" src="${o.script}"></script>
+${language === 'en' ? '' : `${wordsElement(WORDS[language])}\n`}<script nonce="${o.nonce}" src="${o.script}"></script>
 </body>
 </html>`;
 }

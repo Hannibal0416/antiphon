@@ -1,5 +1,4 @@
 import type { VoiceConfig } from '../../config';
-import { tr } from '../../i18n';
 import type { SessionMeta } from '@antiphon/shared/types';
 import type { Abilities } from '@antiphon/shared/agents/common/abilities';
 import type { AgentCommand, AgentModel, CodingAgent } from './agent';
@@ -31,7 +30,7 @@ export function sessionMeta(
   return {
     agent: { id: agent.id, name: agent.name, can },
     model,
-    modelLabel: named?.label ?? (model || tr('Default model')),
+    modelLabel: named?.label ?? (model || 'Default model'),
     effort,
     permissionMode,
     micMode,

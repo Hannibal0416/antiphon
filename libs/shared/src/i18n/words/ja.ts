@@ -56,7 +56,7 @@ export default {
   Deny: '拒否',
   'Show changes': '変更を表示',
   'You can edit the right side of the diff, or undo single changes there, before you allow it.': '許可する前に、差分の右側を編集したり、変更を個別に取り消したりできます。',
-  "“Don't ask again” will also {0}.": '「今後は確認しない」を選ぶと、次も適用されます: {0}',
+  "“Don't ask again” will also {0}.": '「今後は確認しない」を選ぶと、次の内容も適用されます: {0}',
   'Allow this on your Mac.': 'Mac で許可してください。',
   'This phone may not allow commands. You can switch that on for it on your Mac: on the Connectors page, under Your iPhone and iPad.':
     'この端末ではコマンドを許可できません。Mac の Connectors ページにある Your iPhone and iPad で有効にできます。',

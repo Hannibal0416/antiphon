@@ -2,7 +2,7 @@ import { placeText } from '@antiphon/shared/git';
 import type { BackgroundRun, TaskInfo, TaskNote } from '@antiphon/shared/types';
 import { has } from './app';
 import { $, button, input, make, post } from './dom';
-import { ui } from './state';
+import { modelName, ui } from './state';
 import { hasTool, showTool } from './tools';
 import { formatTokens } from './usage';
 import { tr, trMany } from './words';
@@ -102,7 +102,7 @@ function map(): HTMLElement[] {
   const { tasks, meta, context, state } = ui;
   const agents = tasks.filter((t) => t.kind === 'agent');
   const others = tasks.filter((t) => t.kind !== 'agent');
-  const about = [meta.modelLabel, context && tr('{0} tokens in context', formatTokens(context.usedTokens))].filter(Boolean).join(' · ');
+  const about = [modelName(), context && tr('{0} tokens in context', formatTokens(context.usedTokens))].filter(Boolean).join(' · ');
   const working = state === 'thinking' || state === 'speaking' || state === 'waiting';
   const main = box({ key: 'main', status: working ? 'running' : 'idle', title: tr('Main agent'), about }, () => dialog.close());
 

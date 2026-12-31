@@ -13,7 +13,7 @@ export const ui = {
   meta: {
     agent: { id: 'claude', name: 'Claude', can: { teams: true, tools: true, rewind: true, fork: true, background: true, stopTasks: true, claudePanel: true, compactAt: true } },
     model: '',
-    modelLabel: tr('Default model'),
+    modelLabel: 'Default model',
     effort: '',
     permissionMode: 'ask',
     micMode: 'handsFree',
@@ -37,6 +37,9 @@ export const ui = {
   /** The app of the window that runs this chat, if it isn't this one. */
   runsIn: undefined as string | undefined,
 };
+
+/** The engine names it in English, because chat apps and other windows show it too. */
+export const modelName = () => (ui.meta.modelLabel === 'Default model' ? tr('Default model') : ui.meta.modelLabel);
 
 /** Claude is doing something that can be stopped. */
 export const busy = () => ui.state === 'thinking' || ui.state === 'speaking' || ui.state === 'waiting';

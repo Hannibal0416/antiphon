@@ -3,7 +3,7 @@ import { has } from './app';
 import { $, input, make, post } from './dom';
 import { level, limitBars } from './limits';
 import { closeMenu } from './menus';
-import { ui } from './state';
+import { modelName, ui } from './state';
 import { tr } from './words';
 
 const dialog = $<HTMLDialogElement>('usageDialog');
@@ -44,8 +44,8 @@ export function openUsage(): void {
 /** The pop-up, if it is open. */
 export function renderUsage(): void {
   if (!dialog.open) return;
-  const { context, meta } = ui;
-  $('usageModel').textContent = meta.modelLabel;
+  const { context } = ui;
+  $('usageModel').textContent = modelName();
   if (context) {
     renderCategories(context);
   } else {

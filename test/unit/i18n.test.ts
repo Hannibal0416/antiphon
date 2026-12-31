@@ -3,6 +3,11 @@ import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import { test } from 'node:test';
+import { JSDOM } from 'jsdom';
+import { agents } from '@antiphon/core/agents/index';
+import { sessionMeta } from '@antiphon/core/agents/common/sessionMeta';
+import { readConfig } from '@antiphon/core/config';
+import { wordsElement } from '@antiphon/core/panel/html';
 import { languageFor, WORDS } from '@antiphon/shared/i18n/languages';
 import { translator } from '@antiphon/shared/i18n/translate';
 import { otherApp } from '../helpers/app';
@@ -114,7 +119,7 @@ test('languages: values are put in, also more than once, and what has no transla
   );
 });
 
-test('languages: the chat is shown in the chosen one, and nothing in it can end the script', (t) => {
+test('languages: the chat is shown in the chosen one', (t) => {
   otherApp(t, { antiphon: { displayLanguage: 'de' } });
   const p = openPanel();
   t.after(() => p.close());
@@ -128,7 +133,17 @@ test('languages: the chat is shown in the chosen one, and nothing in it can end 
   assert.match(p.text('#menu'), /Erst fragen.*Frei bearbeiten/);
   p.post({ type: 'changes', count: 2 });
   assert.equal(p.text('#changes'), '2 Dateien geändert · Ansehen');
-  assert.doesNotMatch(p.text('#words'), /</);
+  // The engine names it in English, also for chat apps.
+  const { modelLabel } = sessionMeta(agents.claude, readConfig('claude'), undefined, undefined, undefined);
+  assert.equal(modelLabel, 'Default model');
+  assert.equal(p.text('#modelName'), 'Standardmodell');
+});
+
+test('languages: no text can end the element with the words', () => {
+  const words = { Open: 'a</script><b id="out">', Close: '<!--<script>' };
+  const { document } = new JSDOM(`<body>${wordsElement(words)}</body>`).window;
+  assert.equal(document.querySelector('#out'), null);
+  assert.deepEqual(JSON.parse(document.querySelector('#words')!.textContent), words);
 });
 
 test('languages: an English page has no words with it', (t) => {

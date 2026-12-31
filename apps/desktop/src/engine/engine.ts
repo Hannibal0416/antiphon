@@ -101,7 +101,15 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
       },
     });
     project = { window, pages, review };
-    // The same for each chat. What is in it comes as messages.
+    sendPages();
+    pages.allAtOnce(() => {
+      for (const chat of o.chats) window.chats.reopen(pages.restored(chat), chat);
+    });
+    log(`Antiphon started for ${o.folder}, from ${shipped()}, as ${process.pid}\n`);
+  }
+
+  /** The same for each chat. What is in it comes as messages. Those that are open stay as they are. */
+  function sendPages(): void {
     const nonce = randomBytes(16).toString('base64');
     const file = (name: string) => `${APP}/dist/${name}`;
     const common = { theme: file('styles/theme.css'), cspSource: APP, nonce };
@@ -112,10 +120,6 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
         hub: hubHtml({ ...common, css: [...HUB_STYLES.map((s) => file(`styles/${s}.css`)), file('hub.css')], dist: `${APP}/dist`, script: file('hub.js'), menuElsewhere: true }),
       },
     });
-    pages.allAtOnce(() => {
-      for (const chat of o.chats) window.chats.reopen(pages.restored(chat), chat);
-    });
-    log(`Antiphon started for ${o.folder}, from ${shipped()}, as ${process.pid}\n`);
   }
 
   let usedAt = 0;
@@ -168,6 +172,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
       case 'settings': {
         settings = command.settings;
         const changed = command.changed.map((name) => `antiphon.${name}`);
+        if (command.changed.includes('displayLanguage')) sendPages();
         return window.settingsChanged((name) => changed.some((c) => c === name || c.startsWith(`${name}.`)));
       }
       case 'memory':

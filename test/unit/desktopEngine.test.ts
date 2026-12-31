@@ -115,6 +115,16 @@ test('engine: its pages have the colors of the app and leave out what it hasn’
   assert.deepEqual([host().app.name, host().app.windowsPid()], ['Antiphon', 42]);
 });
 
+test('engine: chats that are opened after a change of the language are in the new one', (t) => {
+  const e = start(t);
+  e.send({ type: 'settings', settings: { agent: 'copilot', maxBackgroundRuns: 7 }, changed: ['maxBackgroundRuns'] });
+  assert.equal(e.of('open').length, 1, 'only the language is in the page');
+  e.send({ type: 'settings', settings: { agent: 'copilot', displayLanguage: 'de' }, changed: ['displayLanguage'] });
+  const [before, after] = e.of('open').map((x) => x.pages.chat);
+  assert.match(before, /<html lang="en"/);
+  assert.match(after, /<html lang="de"[^]*title="Senden"/);
+});
+
 test('engine: a chat says when it works, waits and is done, and only one that nobody looks at stays done', async (t) => {
   const e = start(t);
   e.send({ type: 'newChat' });
