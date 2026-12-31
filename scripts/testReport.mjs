@@ -108,7 +108,14 @@ const FEATURES = [
     title: 'The app on your iPhone and iPad',
     plain:
       'We checked the list and the chat, and that nothing you type is lost when the internet is away. The phone can always say No. It can say Yes only to a command, only if it shows the whole command, and only if you turned that on at your Mac. A change to a file needs your Yes at the Mac.',
-    match: [/^phone app: /, /^the phone’s page has nothing/, /^the package has the phone/, /^phone: (?:it allows a command only|it can say no|a yes from there)/, /^on a phone, the chat offers/],
+    match: [
+      /^phone app: /,
+      /^the phone’s page has nothing/,
+      /^the package has the phone/,
+      /^phone: (?:it allows a command only|it can say no|a yes from there)/,
+      /^on a phone, the chat offers/,
+      /^(?:app: )?phone runs: /,
+    ],
   },
   {
     title: 'Alerts on your phone',

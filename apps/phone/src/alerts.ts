@@ -1,4 +1,4 @@
-import type { AlertChat, PhoneAlerts, PushAddress } from '@antiphon/shared/phone/messages';
+import type { AlertChat, PhoneAlerts, PushAddress, RunRef } from '@antiphon/shared/phone/messages';
 import { button, make } from '@antiphon/ui/elements';
 import type { Mac } from './mac';
 import { onHomeScreen, phoneName } from './phone';
@@ -34,10 +34,10 @@ const text64 = (data: ArrayBuffer | null): string =>
     .replace(/=+$/, '');
 
 /** `opens`: the user tapped an alert, while the page was there. */
-export function startWorker(opens: (chat: AlertChat | undefined) => void): () => void {
+export function startWorker(opens: (it: AlertChat | RunRef | undefined) => void): () => void {
   if (!('serviceWorker' in navigator)) return () => {};
   void navigator.serviceWorker.register('/sw.js').catch(() => {});
-  const heard = ({ data }: MessageEvent<{ openChat?: AlertChat }>) => 'openChat' in data && opens(data.openChat);
+  const heard = ({ data }: MessageEvent<{ openChat?: AlertChat; openRun?: RunRef }>) => ('openChat' in data || 'openRun' in data) && opens(data.openChat ?? data.openRun);
   navigator.serviceWorker.addEventListener('message', heard);
   return () => navigator.serviceWorker.removeEventListener('message', heard);
 }

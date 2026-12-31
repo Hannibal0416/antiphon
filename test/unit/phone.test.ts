@@ -124,6 +124,27 @@ test('phone: what is only for the Mac is refused', async (t) => {
   );
 });
 
+test('phone: a run takes even less than a chat does', async (t) => {
+  const w = await door(t);
+  const p = await w.phone();
+  const run = { window: 'w1', run: 'r1' };
+  const no = [
+    { type: 'answerPermission', id: 1, answer: 'always' },
+    { type: 'model', value: 'opus' },
+    { type: 'effort', value: 'high' },
+    { type: 'permissionMode', value: 'bypassPermissions' },
+    { type: 'stopTask', id: 'x' },
+    { type: 'newSession' },
+    { type: 'resume' },
+    { type: 'runs.end', id: 'r1' },
+    null,
+  ];
+  for (const command of no) {
+    const answered = await p.do({ type: 'do', run, command: command as never });
+    assert.deepEqual([answered.status, answered.body.error], [422, 'That only works on your Mac'], JSON.stringify(command));
+  }
+});
+
 test('phone: it allows a command only if the user switched that on for it, and never in words', async (t) => {
   const w = await door(t);
   const { here } = await w.chat('Hello');

@@ -1,3 +1,4 @@
+import type { AskView } from '@antiphon/shared/agents/common/asks';
 import type { PanelCommand } from '@antiphon/shared/panel/messages';
 
 /** More than anybody types. */
@@ -31,4 +32,17 @@ export function phoneCommand(asked: unknown): PanelCommand | undefined {
     default:
       return undefined;
   }
+}
+
+/** What a run in the background takes of that: its model and effort are only for the Mac. */
+const FOR_RUN = new Set<PanelCommand['type']>(['interrupt', 'send', 'answerPermission', 'answerQuestion']);
+
+export function phoneRunCommand(asked: unknown): PanelCommand | undefined {
+  const command = phoneCommand(asked);
+  return command && FOR_RUN.has(command.type) ? command : undefined;
+}
+
+/** Yes only to the request that is open, and only to a command that the phone shows in full. No is always possible. */
+export function mayAnswer({ id, answer }: Extract<PanelCommand, { type: 'answerPermission' }>, ask: AskView | undefined, mayAllow: boolean): boolean {
+  return answer === 'no' || (answer === 'yes' && mayAllow && ask?.kind === 'permission' && ask.id === id && ask.command !== undefined);
 }

@@ -3,8 +3,9 @@ import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as path from 'node:path';
 import type { PhoneDevice } from '@antiphon/shared/phone/api';
-import type { AlertChat, FromPhone } from '@antiphon/shared/phone/messages';
+import type { FromPhone } from '@antiphon/shared/phone/messages';
 import { errMessage } from '../util';
+import type { About } from './alerts';
 import { keyFrom, type Devices, type PublicKey } from './devices';
 import { NotOpen, PhoneLine, Unknown, type PhoneDesk } from './line';
 
@@ -126,8 +127,8 @@ export class PhoneDoor {
   }
 
   /** When one of its pages last had this in front. 0 for never, or if it isn't there. */
-  sawAt(device: string, chat: AlertChat | undefined): number {
-    return Math.max(0, ...[...this.lines.values()].filter((l) => l.device.id === device).map((l) => l.sawAt(chat)));
+  sawAt(device: string, about: About): number {
+    return Math.max(0, ...[...this.lines.values()].filter((l) => l.device.id === device).map((l) => l.sawAt(about)));
   }
 
   /** At once after the user changed something on this window. */

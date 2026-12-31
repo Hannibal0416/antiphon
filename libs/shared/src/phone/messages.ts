@@ -1,8 +1,13 @@
+import type { AskView } from '../agents/common/asks';
 import type { DiffRow } from '../desk/messages';
 import type { PanelCommand, PanelEvent } from '../panel/messages';
+import type { RunState } from '../runs/api';
 
 /** Raise it when a page that the phone still has open couldn't talk to the Mac any more. It loads itself again then. */
-export const PHONE_VERSION = 1;
+export const PHONE_VERSION = 2;
+
+/** Why a message to a run isn't sent while it asks something. The phone's page knows it by these words. */
+export const ASKS_FIRST = 'It asks something. Answer that first.';
 
 /** A chat that is open on the Mac. `window` and `chat` count only while that window is open, `session` also in another one. */
 export interface PhoneChat {
@@ -25,6 +30,10 @@ export interface PhoneRun {
   /** The titles of its steps and the one it is at, while it works. */
   steps?: string[];
   at?: number;
+  /** A question or permission of it is open, also in its chat, or it waits for something else of the user. */
+  waits?: true;
+  /** It runs in this chat. */
+  chat?: ChatRef;
 }
 
 /** A folder that is open on the Mac, in one window or several. */
@@ -41,6 +50,34 @@ export interface PhoneProject {
 }
 
 export type ChatRef = Pick<PhoneChat, 'window' | 'chat'>;
+
+export interface RunRef {
+  window: string;
+  run: string;
+}
+
+/** What a message is about, where it can be either. */
+export type Watched = { chat: ChatRef; run?: never } | { run: RunRef; chat?: never };
+
+/** The page of a run. */
+export interface PhoneRunView {
+  workflow: string;
+  title: string;
+  state: RunState;
+  /** `missing`: agents of it were stopped, and nobody did their work. */
+  steps: { title: string; state: 'done' | 'now' | 'skipped' | 'missing' | '' }[];
+  /** Those that work now, each with what it does, where that is known. */
+  agents: { name: string; title: string; now?: string }[];
+  /** Why work is missing. */
+  lost?: string;
+  problem?: string;
+  /** What the lead said last, or its summary at the end. */
+  said?: string;
+  /** What a run in the background asks. One in a chat asks there. */
+  ask?: AskView;
+  /** It runs in this chat. */
+  chat?: ChatRef;
+}
 
 /** An edit that is asked about, for the phone to show. */
 export interface PhoneEdit {
@@ -69,6 +106,8 @@ export interface PhoneAlert {
   body: string;
   /** A tap opens it. */
   chat?: AlertChat;
+  /** A tap opens its page: a run that has no chat. */
+  run?: RunRef;
   /** A newer one about the same takes its place. */
   tag: string;
 }
@@ -91,17 +130,19 @@ export type ToPhone =
   | { type: 'open'; chat: ChatRef; agent: string; session?: string }
   | { type: 'event'; chat: ChatRef; event: PanelEvent }
   | { type: 'edit'; chat: ChatRef; edit: PhoneEdit }
+  /** The whole page of a run, again after each change. */
+  | { type: 'run'; run: RunRef; view: PhoneRunView; edit?: PhoneEdit }
   /** It can't be shown, or not any more. `soon`: it is just moving to another window, so it can be there in a moment. */
-  | { type: 'closed'; chat: ChatRef; why: string; soon?: boolean }
+  | ({ type: 'closed'; why: string; soon?: boolean } & Watched)
   /** The user took this phone off the list on the Mac. */
   | { type: 'removed' };
 
 /** From the phone to the Mac. */
 export type FromPhone =
-  | { type: 'open'; chat: ChatRef }
-  | { type: 'leave'; chat: ChatRef }
-  /** The answer comes once it has arrived in the chat. */
-  | { type: 'do'; chat: ChatRef; command: PanelCommand }
+  | ({ type: 'open' } & Watched)
+  | ({ type: 'leave' } & Watched)
+  /** The answer comes once it has arrived in the chat, or the run has taken it. */
+  | ({ type: 'do'; command: PanelCommand } & Watched)
   /** Gives back a `ChatRef`. */
   | { type: 'newChat'; window: string }
   /** The folder is made if it isn't there. Gives back a `ChatRef` once it is open, which can take a minute. */
@@ -110,5 +151,5 @@ export type FromPhone =
   | { type: 'resume'; window: string; run: string }
   /** Where it takes alerts from now on. Null for nowhere. */
   | { type: 'alerts'; to: PushAddress | null; /** The user has just turned them on, so the first one comes at once. */ isNew?: boolean }
-  /** What the user has in front now, so that no alert is about that: the list, or one chat. Null for nothing of it. */
-  | { type: 'sees'; what: 'list' | ChatRef | null };
+  /** What the user has in front now, so that no alert is about that: the list, a chat or a run. Null for nothing of it. */
+  | { type: 'sees'; what: 'list' | ChatRef | RunRef | null };

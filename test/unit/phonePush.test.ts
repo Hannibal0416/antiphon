@@ -5,7 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { LiveChat, LiveRun, LiveWindow } from '../../libs/core/src/live/registry';
-import { Alerts } from '../../libs/core/src/phone/alerts';
+import { Alerts, type AlertsOptions } from '../../libs/core/src/phone/alerts';
 import { Devices } from '../../libs/core/src/phone/devices';
 import { addressFrom, encrypted, Push } from '../../libs/core/src/phone/push';
 
@@ -125,8 +125,9 @@ function mac(t: TestContext) {
   const phone = add('one');
   const w: LiveWindow = { id: 'w1', pid: 1, app: 'Visual Studio Code', folder: '/work/shop', project: '', chats: [], runs: [] } as unknown as LiveWindow;
   const saw: Record<string, number> = {};
+  const about: Parameters<AlertsOptions['sawAt']>[1][] = [];
   const problems: string[] = [];
-  const make = () => new Alerts({ dir, devices, sawAt: (id) => saw[id] ?? 0, problem: (text) => problems.push(text), now: () => now });
+  const make = () => new Alerts({ dir, devices, sawAt: (id, it) => (about.push(it), saw[id] ?? 0), problem: (text) => problems.push(text), now: () => now });
   let alerts = make();
   /** Every two seconds, as in the window with the door. */
   const goes = async (seconds: number, windows = () => [w]) => {
@@ -140,7 +141,7 @@ function mac(t: TestContext) {
   };
   const told = (p = phone) => it.got.filter((g) => g.url === p.to.endpoint).map((g) => p.read(g.body));
   const greet = (id: string) => alerts.greet(id);
-  return { w, it, greet, devices, phone, add, saw, problems, goes, told, now: () => now, next: () => (alerts = make()), dir };
+  return { w, it, greet, devices, phone, add, saw, about, problems, goes, told, now: () => now, next: () => (alerts = make()), dir };
 }
 const chat = (more: Partial<LiveChat> = {}): LiveChat => ({ id: 'c1', title: 'Fix the cart', agent: 'Claude', model: '', busy: true, waiting: false, session: 's1', ...more });
 const run = (more: Partial<LiveRun> = {}): LiveRun => ({ id: 'r1', workflow: 'ship', title: 'Ship it', state: 'working', agent: 'Claude', steps: ['Plan'], at: 0, ...more });
@@ -410,4 +411,45 @@ test('alerts: a window that closes right after it sent one leaves a note for the
   m.next();
   await m.goes(30);
   assert.equal(m.told().length, 1);
+});
+
+test('alerts: a run in the background that asks is told though it counts as working, with its page to open, and each question anew', async (t) => {
+  const m = mac(t);
+  const cart = { workflow: '/ship', title: 'Fix the cart' };
+  m.w.runs = [run(cart)];
+  await m.goes(4);
+  m.w.runs = [run({ ...cart, ask: 1 })];
+  await m.goes(20);
+  const [first] = m.told();
+  assert.deepEqual({ ...first, tag: '' }, { title: 'Fix the cart', body: 'shop: /ship waits for you.', tag: '', run: { window: 'w1', run: 'r1' } });
+  assert.equal(m.told().length, 1);
+  // Another question in the same step.
+  m.w.runs = [run({ ...cart, ask: 2 })];
+  await m.goes(20);
+  assert.equal(m.told().length, 2);
+  assert.equal(m.told()[1].tag, first.tag, 'it takes the place of the first');
+});
+
+test('alerts: a finished run opens its chat, or without one its page', async (t) => {
+  const m = mac(t);
+  m.w.chats = [chat({ run: 'r2' })];
+  m.w.runs = [run(), run({ id: 'r2', title: 'Two' })];
+  await m.goes(4);
+  ends(m.w, { r1: 'done', r2: 'done' });
+  await m.goes(20);
+  const told = Object.fromEntries(m.told().map((a) => [a.title, a]));
+  assert.deepEqual([told['Ship it'].run, told['Ship it'].chat], [{ window: 'w1', run: 'r1' }, undefined]);
+  assert.deepEqual([told.Two.run, told.Two.chat?.chat], [undefined, 'c1']);
+});
+
+test('alerts: the Mac is asked about the run too, so that none comes while the phone shows its page', async (t) => {
+  const m = mac(t);
+  m.w.chats = [chat({ run: 'r2' })];
+  m.w.runs = [run(), run({ id: 'r2' })];
+  await m.goes(4);
+  m.w.chats = [chat({ run: 'r2', waiting: true, ask: 1 })];
+  m.w.runs = [run({ ask: 3 }), run({ id: 'r2', state: 'waiting' })];
+  await m.goes(20);
+  const asked = m.about.map((a) => `${a.chat?.chat ?? '-'} ${a.run?.run ?? '-'}`);
+  assert.deepEqual([...new Set(asked)].sort(), ['- r1', 'c1 r2']);
 });

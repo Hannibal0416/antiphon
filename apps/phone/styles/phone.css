@@ -7,7 +7,7 @@ body { margin: 0; color: var(--vscode-foreground); background: var(--vscode-edit
 .bad { color: var(--vscode-errorForeground); }
 p { margin: 0 0 12px; }
 button { font: inherit; touch-action: manipulation; }
-:root[data-style="choirs"] button:not(.row, .tool, .second, .link) { min-height: 46px; padding: 8px 20px; border: 2px solid var(--c-acc); border-radius: 999px; font-weight: 700; color: var(--c-ink); background: var(--c-acc); }
+:root[data-style="choirs"] button:not(.row, .run, .tool, .second, .link, .option, .secondary) { min-height: 46px; padding: 8px 20px; border: 2px solid var(--c-acc); border-radius: 999px; font-weight: 700; color: var(--c-ink); background: var(--c-acc); }
 :root[data-style="choirs"] button.second { min-height: 40px; padding: 5px 16px; border: 2px solid currentColor; border-radius: 999px; font-weight: 700; color: inherit; background: none; }
 button:disabled { opacity: 0.5; }
 :root[data-style="choirs"] input { width: 100%; min-height: 48px; margin: 0 0 12px; padding: 8px 14px; font: 18px var(--vscode-font-family); color: var(--vscode-input-foreground); background: var(--vscode-input-background); }
@@ -33,10 +33,25 @@ body.app > * { grid-area: 1 / 1; min-width: 0; min-height: 0; }
 .app .projectHead h2 { overflow: hidden; margin: 0; font-size: 18px; text-overflow: ellipsis; white-space: nowrap; }
 .app .tool { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 999px; font-size: 26px; line-height: 1; color: inherit; background: none; }
 .app :is(.row, .run) { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 8px 14px; border: 0; border-radius: 16px; text-align: left; color: inherit; background: none; }
-.app .row:active { background: var(--c-step1); }
+.app :is(.row, .run):active { background: var(--c-step1); }
+/* The theme makes a pill of a button, whose ends the lines of a tall one would cross. */
+:root .app .run { border-radius: 16px; }
 /* On an iPhone, the chat is in front of the list. */
-@media (min-width: 760px) { .app .row[aria-current] { color: var(--c-ink); background: var(--c-day); --vscode-descriptionForeground: var(--c-ink); --vscode-charts-orange: currentColor; --vscode-charts-blue: currentColor; } }
-.app .run { border: 2px dashed var(--c-step1); margin-top: 6px; }
+@media (min-width: 760px) { .app :is(.row, .run)[aria-current] { color: var(--c-onDay); background: var(--c-day); --vscode-descriptionForeground: var(--c-onDay); --vscode-charts-orange: currentColor; --vscode-charts-blue: currentColor; } }
+
+.app .runs > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+/* The whole of what a run says is read, so it wraps. */
+.app .run .rowText > * {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .rowText { flex: 1; display: grid; min-width: 0; }
 .rowText > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rowText .dim { font-size: 15px; font-weight: 400; }
@@ -59,6 +74,35 @@ main.chat { display: none; grid-template-rows: auto auto minmax(0, 1fr); backgro
 .place { grid-row: 3; display: grid; min-height: 0; padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: var(--c-day); }
 /* The keyboard is where the bar of the iPhone was. */
 .typing .place { padding-bottom: 0; }
+.runPage { overflow: auto; overscroll-behavior: contain; padding: 16px; overflow-wrap: anywhere; }
+/* The header has only one line for it. */
+.runPage h2 { margin: 0 0 4px; font-size: 19px; line-height: 1.3; }
+.runPage .steps { padding-left: 24px; }
+.runPage .steps li { margin-bottom: 6px; }
+.runPage .steps li .dim { margin-left: 8px; font-size: 14px; }
+.runPage .steps li[data-state="now"] .step { font-weight: 700; }
+.runPage .steps li[data-state="missing"] .dim { color: var(--vscode-errorForeground); }
+.runPage .agents { padding: 0; list-style: none; }
+.runPage .agents li { display: grid; margin-bottom: 8px; }
+.runPage .last { white-space: pre-wrap; }
+.runPage .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.runPage .ask { min-width: 0; margin: 0; padding: 0; border: 0; }
+.runPage .ask:not(:empty) { margin-bottom: 14px; padding: 12px 14px; border: 2px solid var(--c-acc); border-radius: 16px; }
+.runPage .askTitle { margin-bottom: 8px; font-weight: 700; }
+/* The page scrolls as a whole, so whoever comes to Allow has seen all of the command, as in a chat. */
+.runPage .askDetail { white-space: pre-wrap; }
+.runPage .askDetail.diff span { display: block; }
+.runPage .askDetail .added { color: var(--vscode-gitDecoration-addedResourceForeground, #3a3); }
+.runPage .askDetail .removed { color: var(--vscode-errorForeground); }
+.runPage .ask .detail { margin-bottom: 8px; font-size: 14px; }
+.runPage .ask .option { display: flex; gap: 10px; width: 100%; min-height: 44px; margin-bottom: 8px; padding: 8px 12px; text-align: left; border: 1px solid currentColor; border-radius: 12px; color: inherit; background: none; }
+.runPage .optionLabel, .runPage .optionText { display: block; }
+.runPage .optionText { font-size: 14px; }
+.runPage .ask .option input { width: auto; min-height: 0; margin: 0; }
+.runPage .ask button:not(.option) { min-height: 40px; padding: 5px 16px; }
+.runPage .box { display: flex; align-items: end; gap: 8px; }
+.runPage .box[hidden] { display: none; }
+.runPage textarea { flex: 1; min-width: 0; padding: 8px 12px; font: inherit; border: 1px solid currentColor; border-radius: 12px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); }
 .place iframe { width: 100%; height: 100%; border: 0; background: var(--vscode-editor-background); }
 .place .empty { place-self: center; }
 @media (min-width: 760px) {

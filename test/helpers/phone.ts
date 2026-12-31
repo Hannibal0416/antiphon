@@ -192,12 +192,12 @@ export class PretendPhone {
   }
 }
 
-/** A window with the door for phones, which is still closed. */
-export async function door(t: TestContext) {
+/** A window with the door for phones, which is still closed. `root` has the built page that the door serves. */
+export async function door(t: TestContext, root = 'dist/vscode') {
   const first = 20_000 + (process.pid % 2800) * 10;
   process.env.ANTIPHON_PHONE_PORT = String(first);
   const w = startWindow(t);
-  Object.assign(w.app.host, { root: path.resolve('dist/vscode') });
+  Object.assign(w.app.host, { root: path.resolve(root) });
   const tailscale = fakeTailscale(w.dir);
   const hub = w.hubView();
   const view = (): Promise<PhoneView> => hub.ask('phone.read');

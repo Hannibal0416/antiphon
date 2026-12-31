@@ -3,7 +3,7 @@ import type { PanelCommand } from '@antiphon/shared/panel/messages';
 import type { Host } from '../host';
 import type { ChatPage, PageView } from '../panel/page';
 import { phoneHost } from '../phone/host';
-import { phoneCommand } from '../phone/may';
+import { mayAnswer, phoneCommand } from '../phone/may';
 import { AskingThere } from './asking';
 import type { Line } from './line';
 import type { AskedEdit, ChatNow, FileToAdd, FromRunner, FromWatcher } from './messages';
@@ -146,8 +146,7 @@ export class Watcher {
   /** Yes only to a command that the phone shows in full. No is always possible. */
   private isAllowed(command: PanelCommand, mayAllow: boolean): boolean {
     const ask = this.chat.openAsk;
-    if (command.type === 'answerPermission')
-      return command.answer === 'no' || (command.answer === 'yes' && mayAllow && ask?.kind === 'permission' && ask.id === command.id && ask.command !== undefined);
+    if (command.type === 'answerPermission') return mayAnswer(command, ask, mayAllow);
     if (command.type !== 'send' || ask?.kind !== 'permission') return true;
     // In words it would be an answer to that, also "always".
     this.view.post({ type: 'info', text: 'Your message was not sent, because a permission waits. Answer that first, here or on your Mac. Your message is in the box again.' });

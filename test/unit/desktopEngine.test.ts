@@ -816,7 +816,7 @@ async function readyToTalk(t: TestContext) {
 
 test('engine: the microphone always has a sign, also while the agent works', async (t) => {
   const { e, id, isOn, page } = await readyToTalk(t);
-  e.say(id, { type: 'send', text: steps({ sleep: 2500 }, { say: 'Done working' }) });
+  e.say(id, { type: 'send', text: steps({ sleep: 60_000 }, { say: 'Done working' }) });
   await until(() => page()?.state === 'thinking', 'it works');
   e.send({ type: 'voice', does: 'start' });
   await until(() => isOn() && page().active, 'the sign');

@@ -3,16 +3,17 @@ import type { ServerResponse } from 'node:http';
 import * as path from 'node:path';
 import { diffRows } from '../editor/diffRows';
 import { propose } from '../editor/edits';
-import { DOOR_VERSION, type AskedEdit, type FromRunner, type FromWatcher, type PhoneWish } from '../together/messages';
+import { DOOR_VERSION, OTHER_VERSION, type AskedEdit, type FromRunner, type FromWatcher, type PhoneWish } from '../together/messages';
 import { knock } from '../together/door';
 import type { Line } from '../together/line';
 import type { LiveWindow } from '../live/registry';
-import type { AlertChat, ChatRef, FromPhone, PhoneAlerts, PhoneEdit, PhoneProject, PushAddress, ToPhone } from '@antiphon/shared/phone/messages';
+import type { ChatRef, FromPhone, PhoneAlerts, PhoneEdit, PhoneProject, PushAddress, RunRef, ToPhone, Watched } from '@antiphon/shared/phone/messages';
 import { PHONE_VERSION } from '@antiphon/shared/phone/messages';
 import type { PanelEvent } from '@antiphon/shared/panel/messages';
 import type { PhoneDevice } from '@antiphon/shared/phone/api';
 import { errMessage, tilde } from '../util';
-import { phoneCommand } from './may';
+import type { About } from './alerts';
+import { phoneCommand, phoneRunCommand } from './may';
 
 /** What belongs to a window of the Mac, or to a page there. */
 const NOT_THERE = new Set<PanelEvent['type']>(['keep', 'editor', 'sharing', 'shared', 'openMap', 'openMenu', 'agents']);
@@ -23,7 +24,7 @@ const MOST = { messages: 5000, letters: 8_000_000, waiting: 64_000_000 };
 const TAKES_MS = 10_000;
 /** A run or a chat can take a while to start. */
 const WISH_MS = 90_000;
-/** A page shows one chat, and keeps a few. */
+/** A page shows one chat or run, and keeps a few. */
 const MOST_CHATS = 20;
 /** Of an edit. Nobody reads more on a phone. */
 const MOST_ROWS = 600;
@@ -44,6 +45,7 @@ export interface PhoneDesk {
 }
 
 interface Shown {
+  ref: Ref;
   line?: Line<FromWatcher, FromRunner>;
   /** Waits until the window has taken the command with this number. */
   taking: Map<number, { done(): void; failed(err: Error): void }>;
@@ -56,10 +58,14 @@ interface Shown {
 /** The window didn't say whether it took a message. */
 export class Unknown extends Error {}
 
-/** The page has a new line, on which this chat isn't open yet. */
+/** The page has a new line, on which this chat or run isn't open yet. */
 export class NotOpen extends Error {}
 
-const keyOf = ({ window, chat }: ChatRef) => `${window} ${chat}`;
+/** A chat or a run. */
+type Ref = ChatRef | RunRef;
+
+const keyOf = (of: Ref) => ('run' in of ? `${of.window} run ${of.run}` : `${of.window} ${of.chat}`);
+const watched = (of: Ref): Watched => ('run' in of ? { run: of } : { chat: of });
 
 /** One page of a phone. It has a number for each thing it is told, so that it can go on where it was after the connection broke. */
 export class PhoneLine {
@@ -73,7 +79,7 @@ export class PhoneLine {
   private readonly chats = new Map<string, Shown>();
   private may: string;
   /** What the phone had in front, and when it said so. */
-  private sees: { what: 'list' | ChatRef | null; at: number } = { what: null, at: 0 };
+  private sees: { what: 'list' | Ref | null; at: number } = { what: null, at: 0 };
   private aliveAt = 0;
   /** When nobody was there any more. */
   leftAt: number | undefined;
@@ -94,10 +100,10 @@ export class PhoneLine {
   }
 
   /** When the phone last said that it shows this. The list shows all that waits, and all runs. */
-  sawAt(chat: AlertChat | undefined): number {
+  sawAt({ chat, run }: About): number {
     const { what, at } = this.sees;
     if (!this.res || !what) return 0;
-    if (what === 'list' || (chat && keyOf(what) === keyOf(chat))) return at;
+    if (what === 'list' || [chat, run].some((it) => it && keyOf(what) === keyOf(it))) return at;
     return 0;
   }
 
@@ -161,14 +167,14 @@ export class PhoneLine {
   async do(what: FromPhone, key: string, device: PhoneDevice): Promise<unknown> {
     switch (what.type) {
       case 'open':
-        return this.open(refOf(what.chat));
+        return this.open(refOf(what));
       case 'leave':
-        return this.leave(refOf(what.chat));
+        return this.leave(refOf(what));
       case 'do': {
-        const command = phoneCommand(what.command);
+        const command = (what.run ? phoneRunCommand : phoneCommand)(what.command);
         if (!command) throw new Error('That only works on your Mac');
         if (command.type === 'answerPermission' && command.answer === 'yes' && !device.mayAllow) throw new Error('This phone may not allow commands. You can switch that on for it on your Mac');
-        const ref = refOf(what.chat);
+        const ref = refOf(what);
         const shown = this.chats.get(keyOf(ref));
         if (!shown) throw new NotOpen('Open the chat again');
         await shown.ready;
@@ -192,7 +198,7 @@ export class PhoneLine {
       case 'alerts':
         return this.desk.setAlerts(device.id, what.to, what.isNew === true);
       case 'sees':
-        this.sees = { what: what.what && what.what !== 'list' ? refOf(what.what) : what.what, at: Date.now() };
+        this.sees = { what: what.what && what.what !== 'list' ? refOf('run' in what.what ? { run: what.what } : { chat: what.what }) : what.what, at: Date.now() };
         return undefined;
       case 'resume':
         return this.wish(String(what.window), { do: 'resume', run: String(what.run) }, key);
@@ -218,74 +224,79 @@ export class PhoneLine {
     return w.door;
   }
 
-  /** Shows a chat from here on, with all that came so far. */
-  private async open(chat: ChatRef): Promise<void> {
-    this.leave(chat);
+  /** Shows a chat or a run from here on, with all that came so far. */
+  private async open(ref: Ref): Promise<void> {
+    this.leave(ref);
     if (this.chats.size >= MOST_CHATS) {
-      const oldest = this.oldest();
+      const { ref: oldest } = this.chats.values().next().value!;
       this.leave(oldest);
-      this.send({ type: 'closed', chat: oldest, why: 'Too many chats are open here.' });
+      this.send({ type: 'closed', ...watched(oldest), why: 'Too many chats are open here.' });
     }
-    const shown: Shown = { taking: new Map(), last: 0, isGone: false, ready: Promise.resolve() };
-    this.chats.set(keyOf(chat), shown);
+    const shown: Shown = { ref, taking: new Map(), last: 0, isGone: false, ready: Promise.resolve() };
+    this.chats.set(keyOf(ref), shown);
     const gone = (why: string, soon?: boolean) => {
       if (shown.isGone) return;
       shown.isGone = true;
       // It was closed on this side: by a door that moves, or because the page opened it again. The page asks once more.
-      const isOurs = this.chats.get(keyOf(chat)) !== shown;
+      const isOurs = this.chats.get(keyOf(ref)) !== shown;
       const failed = isOurs ? new Unknown('The connection was lost') : new Error('The chat was closed on your Mac, and that may not have arrived');
       for (const t of shown.taking.values()) t.failed(failed);
       if (isOurs) return;
-      this.chats.delete(keyOf(chat));
-      this.send({ type: 'closed', chat, why, ...(soon && { soon }) });
+      this.chats.delete(keyOf(ref));
+      const said = 'run' in ref && why === OTHER_VERSION ? `This run can’t be shown: ${why}` : why;
+      this.send({ type: 'closed', ...watched(ref), why: said, ...(soon && { soon }) });
     };
     shown.ready = (async () => {
-      const line = (shown.line = await knock(this.doorOf(chat.window)));
-      if (shown.isGone || this.chats.get(keyOf(chat)) !== shown) return line.end();
+      const line = (shown.line = await knock(this.doorOf(ref.window)));
+      if (shown.isGone || this.chats.get(keyOf(ref)) !== shown) return line.end();
       await new Promise<void>((resolve) => {
         line.onMessage((message) => {
           if (message.type === 'no') {
             gone(message.why, message.soon);
             line.end();
-          } else this.heard(chat, shown, message);
+          } else this.heard(shown, message);
           resolve();
         });
         line.onEnd(() => {
           gone('It was closed on your Mac.', true);
           resolve();
         });
-        line.send({ type: 'watch', version: DOOR_VERSION, app: this.device.name, chat: chat.chat, phone: true });
+        if ('run' in ref) line.send({ type: 'watchRun', version: DOOR_VERSION, run: ref.run });
+        else line.send({ type: 'watch', version: DOOR_VERSION, app: this.device.name, chat: ref.chat, phone: true });
       });
     })().catch((err: unknown) => gone(errMessage(err), true));
     await shown.ready;
   }
 
-  private heard(chat: ChatRef, shown: Shown, message: FromRunner): void {
-    if (this.chats.get(keyOf(chat)) !== shown) return;
+  private heard(shown: Shown, message: FromRunner): void {
+    const { ref } = shown;
+    if (this.chats.get(keyOf(ref)) !== shown) return;
+    if (message.type === 'took') {
+      const taken = shown.taking.get(message.n);
+      shown.taking.delete(message.n);
+      return message.error === undefined ? taken?.done() : taken?.failed(new Error(message.error));
+    }
+    if ('run' in ref) {
+      if (message.type !== 'run') return;
+      const edit = message.edit && editOf(message.edit);
+      return this.send({ type: 'run', run: ref, view: message.view, ...(edit && { edit }) });
+    }
     switch (message.type) {
       case 'chat':
-        return this.send({ type: 'open', chat, agent: message.agent, ...(message.session && { session: message.session }) });
+        return this.send({ type: 'open', chat: ref, agent: message.agent, ...(message.session && { session: message.session }) });
       case 'event':
-        return NOT_THERE.has(message.event.type) ? undefined : this.send({ type: 'event', chat, event: message.event });
+        return NOT_THERE.has(message.event.type) ? undefined : this.send({ type: 'event', chat: ref, event: message.event });
       case 'edit': {
         const edit = editOf(message);
-        return edit && this.send({ type: 'edit', chat, edit });
+        return edit && this.send({ type: 'edit', chat: ref, edit });
       }
-      case 'took':
-        shown.taking.get(message.n)?.done();
-        return void shown.taking.delete(message.n);
     }
   }
 
-  private leave(chat: ChatRef): void {
-    const shown = this.chats.get(keyOf(chat));
-    this.chats.delete(keyOf(chat));
+  private leave(ref: Ref): void {
+    const shown = this.chats.get(keyOf(ref));
+    this.chats.delete(keyOf(ref));
     shown?.line?.end();
-  }
-
-  private oldest(): ChatRef {
-    const [window, chat] = this.chats.keys().next().value!.split(' ');
-    return { window, chat };
   }
 
   private async wish(window: string, wish: PhoneWish, key: string): Promise<string> {
@@ -315,7 +326,8 @@ function editOf({ id, tool, input, cwd }: AskedEdit): PhoneEdit | undefined {
   return { id, file: below.startsWith('..') ? tilde(it.file) : below, rows, ...(isCut && { isCut }) };
 }
 
-const refOf = (chat: ChatRef | undefined): ChatRef => ({ window: String(chat?.window), chat: String(chat?.chat) });
+/** From what a phone sent, which can be anything. */
+const refOf = ({ chat, run }: { chat?: ChatRef; run?: RunRef }): Ref => (run ? { window: String(run.window), run: String(run.run) } : { window: String(chat?.window), chat: String(chat?.chat) });
 
 /** JSON has no line breaks, so it is always one line. */
 const write = (res: ServerResponse, n: number, text: string) => void res.write(`id: ${n}\ndata: ${text}\n\n`);

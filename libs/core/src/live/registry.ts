@@ -46,6 +46,8 @@ export interface LiveRun {
   updated?: number;
   /** The agents that work on it now. */
   working?: string[];
+  /** Which question of a run in the background is open. Its state stays "working" then. */
+  ask?: number;
 }
 
 /** A question of this window that waits in a messenger for an answer. */

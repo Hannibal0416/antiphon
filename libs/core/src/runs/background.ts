@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import type { AskView } from '@antiphon/shared/agents/common/asks';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
+import type { AskedEdit } from '../together/messages';
 import { readBranch } from '../branch';
 import type { Conversation } from '../conversation';
 import type { TaskInfo } from '@antiphon/shared/types';
@@ -43,6 +44,8 @@ interface Job {
   /** It is being started, or it works. */
   busy: boolean;
   ask?: AskView;
+  /** The last request that the lead or one of its agents made, with what it would do. */
+  asked?: AskedEdit;
   said: string;
   tasks: TaskInfo[];
 }
@@ -67,6 +70,12 @@ export class Background {
     if (!job) return undefined;
     const now = job.tasks.flatMap((t) => (t.kind === 'agent' && t.status === 'running' && t.now ? [`${t.agentType ?? 'Agent'}: ${t.now}`] : []));
     return { ask: job.ask, said: job.said.trim().slice(-MAX_SAID), now };
+  }
+
+  /** What the open request of a run would change, if that is an edit. */
+  edit(id: string): AskedEdit | undefined {
+    const job = this.jobs.get(id);
+    return job?.ask && job.asked?.id === job.ask.id ? job.asked : undefined;
   }
 
   /** For the agent map: what is here now, and what ended lately, unless the user gave it up, deleted it or goes on with it elsewhere. */
@@ -255,6 +264,8 @@ export class Background {
       job.tasks = tasks;
       this.changed();
     });
+    // Only to know what an edit would change, for a phone. Nothing here shows the edit or changes it.
+    c.reviewer = { open: (ask, tool, input, cwd) => ((job.asked = { id: ask, tool, input, cwd }), false), finish: () => ({}) };
     c.on('ask', (ask: AskView | undefined) => {
       job.ask = ask;
       this.changed();

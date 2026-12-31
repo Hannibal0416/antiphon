@@ -11,13 +11,15 @@ import { openPhone } from '../helpers/phoneWindow';
 const steps = (...all: object[]) => JSON.stringify(all);
 const PICTURES = process.env.PICTURES;
 
-test('the phone app: adding it, the list, a chat, permissions, a tunnel, a new chat, and an iPad next to it', async (t) => {
+test('the phone app: adding it, the list, a chat, permissions, a tunnel, a new chat, an iPad next to it, and a run', async (t) => {
   const home = newHome();
   const shop = path.join(home, 'work/shop');
   fs.mkdirSync(shop, { recursive: true });
   fs.writeFileSync(path.join(shop, 'cart.ts'), 'one\ntwo\nthree\n');
   fs.writeFileSync(path.join(home, 'data/projects.json'), JSON.stringify({ recent: [shop] }));
   fakeTailscale(home);
+  // The app takes the PATH of a login shell, where macOS puts a Tailscale that is installed before the pretended one.
+  fs.writeFileSync(path.join(home, '.profile'), 'PATH="$HOME/bin:$PATH"\n');
   const app: Desktop = await openDesktop(home);
   const phones: Awaited<ReturnType<typeof openPhone>>[] = [];
   t.after(async () => {
@@ -25,10 +27,11 @@ test('the phone app: adding it, the list, a chat, permissions, a tunnel, a new c
     await app.quit();
     fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
-  const picture = async (name: string) => {
+  // Of the phone that was opened last, unless said otherwise.
+  const picture = async (name: string, of = phones.at(-1)) => {
     if (!PICTURES) return;
     fs.mkdirSync(PICTURES, { recursive: true });
-    await phones.at(-1)?.picture(path.join(PICTURES, `phone-${name}.png`));
+    await of?.picture(path.join(PICTURES, `phone-${name}.png`));
   };
 
   await app.press('shop');
@@ -166,6 +169,29 @@ test('the phone app: adding it, the list, a chat, permissions, a tunnel, a new c
     await pad.run(`$('.row').click()`);
     await pad.until('list and chat', `chat('.msg.assistant') && $('.side').getBoundingClientRect().right <= $('main.chat').getBoundingClientRect().left + 1`);
     await picture('ipad');
+
+    // A run in the background: opened on the phone, answered there, and stopped there.
+    await app.press('Workflows');
+    await app.page.until('the ways to start', `$('.page-workflows:not([hidden]) [data-key="way.ready"]')`);
+    await app.page.run(`$('[data-key="way.ready"]').click(); $('[data-key="ready.fix-bug"]').click()`);
+    await app.page.press('Add');
+    await app.page.press('Run');
+    await app.page.until('what it is for', `$('dialog[open] textarea')`);
+    const request = steps({ tool: { ...command, toolCallId: 't3' } }, { sleep: 60_000 });
+    await app.page.run(`$('dialog[open] textarea').value = ${JSON.stringify(request)};
+      const where = $('dialog[open] select'); where.value = 'project'; where.dispatchEvent(new Event('change'))`);
+    await app.page.press('Start');
+    await phone.run(`$('.back').click()`);
+    await phone.until('the run in the list', `$('button.run')`);
+    await phone.run(`$('button.run').click()`);
+    const button = (name: string) => `[...document.querySelectorAll('.runPage button')].find((b) => b.textContent === '${name}')`;
+    await phone.until('what it asks', `$('.runPage')?.innerText.includes('ls -la') && ${button('Allow')}`);
+    await picture('run-asks', phone);
+    await phone.run(`${button('Allow')}.click()`);
+    await phone.until('it is answered', `!${button('Allow')} && ${button('Stop')}`);
+    await phone.run(`${button('Stop')}.click()`);
+    await phone.until('it has stopped', `${button('Resume')} && !${button('Stop')}`);
+    await picture('run-stopped', phone);
     assert.deepEqual([...phone.wrong, ...pad.wrong], []);
   } catch (err) {
     await picture('failed').catch(() => {});

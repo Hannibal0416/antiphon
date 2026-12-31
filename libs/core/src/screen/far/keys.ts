@@ -33,6 +33,7 @@ export class FarKeys {
   constructor(o: FarKeysOptions) {
     this.door = new Door(sharedDir('live', 'doors'), this.id, {
       letIn: () => ({ why: 'its chats are on another computer' }),
+      showRun: () => ({ why: 'its runs are on another computer' }),
       wish: async (wish) => {
         if (wish.do !== 'comment') throw new Error('its project is on another computer');
         await o.comment();

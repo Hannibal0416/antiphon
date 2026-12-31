@@ -5,7 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { errMessage } from '../util';
 import { Line } from './line';
-import { DOOR_VERSION, type FromRunner, type FromWatcher, type Refusal, type Wish } from './messages';
+import { DOOR_VERSION, OTHER_VERSION, type FromRunner, type FromWatcher, type Refusal, type Wish } from './messages';
 
 /** macOS allows 104 letters for the address of a socket, with one that ends it. */
 const LONGEST = 103;
@@ -24,6 +24,8 @@ export class Door {
     private readonly o: {
       /** Lets the other window in, or says why not. */
       letIn(line: Line<FromRunner, FromWatcher>, chat: string, app: string, isPhone: boolean): Refusal | undefined;
+      /** Shows a run to a phone from here on, or says why not. */
+      showRun(line: Line<FromRunner, FromWatcher>, run: string): Refusal | undefined;
       /** Does what a phone or another window wants. Fails in words for the user. */
       wish(wish: Wish, key: string): Promise<string>;
       problem(text: string): void;
@@ -49,12 +51,11 @@ export class Door {
     line.onMessage((message) => {
       if (!isFirst) return;
       isFirst = false;
-      const isOther = (message.type !== 'watch' && message.type !== 'wish') || message.version !== DOOR_VERSION;
-      if (!isOther && message.type === 'wish') return void this.fulfil(line, message.wish, String(message.key));
-      const refusal =
-        isOther || message.type !== 'watch'
-          ? { why: 'it has another version of Antiphon. Restart both apps after an update' }
-          : this.o.letIn(line, String(message.chat), String(message.app), message.phone === true);
+      const isKnown = (message.type === 'watch' || message.type === 'watchRun' || message.type === 'wish') && message.version === DOOR_VERSION;
+      if (isKnown && message.type === 'wish') return void this.fulfil(line, message.wish, String(message.key));
+      let refusal: Refusal | undefined = { why: OTHER_VERSION };
+      if (isKnown && message.type === 'watch') refusal = this.o.letIn(line, String(message.chat), String(message.app), message.phone === true);
+      if (isKnown && message.type === 'watchRun') refusal = this.o.showRun(line, String(message.run));
       if (!refusal) return;
       line.send({ type: 'no', ...refusal });
       line.end();

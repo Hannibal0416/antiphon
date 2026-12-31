@@ -1,7 +1,7 @@
 import { type TestContext } from 'node:test';
 import { JSDOM } from 'jsdom';
 import type { PanelEvent } from '@antiphon/shared/panel/messages';
-import type { AlertChat, FromPhone, PhoneChat, PhoneProject, ToPhone } from '@antiphon/shared/phone/messages';
+import type { AlertChat, FromPhone, PhoneChat, PhoneProject, RunRef, ToPhone } from '@antiphon/shared/phone/messages';
 
 export const CHAT: PhoneChat = { window: 'w1', chat: 'c1', session: 's1', title: 'Fix the cart', agent: 'Claude', model: 'Opus', state: 'you' };
 export const SHOP: PhoneProject = {
@@ -19,7 +19,7 @@ export const KEY = 'BKey';
 export const wait = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 
 /** The phone's page in a simulated browser, with a Mac that the test plays. */
-export async function app(t: TestContext, { isWide = false, more = {} as Record<string, unknown>, first = undefined as AlertChat | undefined } = {}) {
+export async function app(t: TestContext, { isWide = false, more = {} as Record<string, unknown>, first = undefined as AlertChat | RunRef | undefined } = {}) {
   const dom = new JSDOM('<!doctype html><html data-app="Antiphon"><body><main id="app"></main></body></html>', { url: 'https://my-mac.ts.net:47610/', pretendToBeVisual: true });
   const { window } = dom;
   const wanted = {
@@ -61,7 +61,7 @@ export async function app(t: TestContext, { isWide = false, more = {} as Record<
     },
     first,
   );
-  heard({ type: 'hello', line: 'l', version: 1, mac: 'My Mac', device: 'iPhone', mayAllow: false, alerts: { key: KEY } });
+  heard({ type: 'hello', line: 'l', version: 2, mac: 'My Mac', device: 'iPhone', mayAllow: false, alerts: { key: KEY } });
   // As from the real one: it is there once something came.
   connected(true);
   heard({ type: 'list', projects: [SHOP] });
