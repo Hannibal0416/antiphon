@@ -217,6 +217,15 @@ body.empty .top { position: absolute; z-index: 1; width: 100%; border: 0; }
 /* It takes room before it is there, so that those further down are only loaded when the user comes to them. */
 .filePage img[data-picture]:not([src]) { min-width: 40%; min-height: 160px; }
 .filePage a { color: var(--vscode-textLink-foreground); }
+/* A web page of the project. The page itself lies over .viewPlace, see libs/ui/src/desk/view.ts */
+.fileView { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.viewPlace { flex: 1; min-height: 0; background: #fff 0 0 / 100% 100% no-repeat; }
+.viewPlace:focus-visible { outline: none; }
+.viewNotes { flex: none; }
+.viewNote { display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 14px; border-top: 1px solid var(--line); font-size: 12px; }
+.viewNote > span { flex: 1; max-height: 6em; overflow: auto; overflow-wrap: anywhere; }
+.viewNote > button { flex: none; }
+
 /* The colors of code, as in a chat (libs/ui/styles/panel.css) */
 .hljs-keyword, .hljs-literal, .hljs-built_in, .hljs-type, .hljs-selector-tag, .hljs-name { color: var(--vscode-symbolIcon-classForeground, #569cd6); }
 .hljs-string, .hljs-regexp, .hljs-addition { color: var(--vscode-debugTokenExpression-string, #ce9178); }
@@ -280,7 +289,7 @@ dialog.picker { width: 600px; margin-top: 70px; padding: 12px; gap: 8px; }
 .setting { display: grid; justify-items: start; gap: 4px; }
 .setting .field { width: 100%; }
 .setting p { font-size: 12px; -webkit-user-select: text; user-select: text; }
-.toasts { position: fixed; z-index: 6; right: 16px; bottom: 16px; display: grid; gap: 8px; width: 380px; max-width: calc(100vw - 32px); }
+.toasts { position: fixed; z-index: 6; right: calc(16px + var(--viewed, 0px)); bottom: 16px; display: grid; gap: 8px; width: 380px; max-width: calc(100vw - 32px); }
 .toast { display: flex; align-items: flex-start; gap: 8px; padding: 10px 10px 10px 14px; border: 1px solid var(--vscode-menu-border); border-left: 4px solid var(--vscode-charts-blue); border-radius: 7px; background: var(--vscode-editorWidget-background); box-shadow: 0 6px 22px var(--vscode-widget-shadow); }
 .toast.warning { border-left-color: var(--vscode-charts-orange); }
 .toast.error { border-left-color: var(--vscode-charts-red); }

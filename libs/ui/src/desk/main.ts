@@ -500,6 +500,9 @@ function openFiles(project: string): FilesPane {
     read: (file) => app.send({ type: 'readFile', project, ...(file !== undefined && { file }) }),
     browse: (url) => app.send({ type: 'openLink', url }),
     picture: (file) => app.send({ type: 'readPicture', project, file }),
+    browseFile: (file) => app.send({ type: 'browseFile', project, file }),
+    openView: (view, file, part) => app.send({ type: 'openView', project, view, file, ...(part && { part }) }),
+    view: (command) => app.send(command),
     edit: (file, line) => app.send({ type: 'openFile', project, file, ...(line && { line }) }),
     close: () => {
       closeFiles(project);
@@ -518,7 +521,7 @@ function closeFiles(project: string): void {
 }
 
 function dropFiles(project: string): void {
-  files.get(project)?.element.remove();
+  files.get(project)?.close();
   files.delete(project);
 }
 
@@ -657,6 +660,8 @@ function hear(event: DeskEvent): void {
       it.show(event.file, event.line);
       return draw();
     }
+    case 'view':
+      return void [...files.values()].some((pane) => pane.hearView(event));
     case 'settings':
       return settingsChanged(event.items);
     case 'said':

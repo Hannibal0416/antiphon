@@ -37,9 +37,11 @@ export function openDesk(o: { width?: number; moves?: boolean } = {}) {
   // Missing from the simulated browser.
   window.matchMedia = (query: string) => ({ matches: !(o.moves && /reduced-motion/.test(query)), addEventListener() {} });
   window.HTMLElement.prototype.scrollIntoView = () => {};
+  window.requestAnimationFrame = (draw: () => void) => window.setTimeout(draw, 5);
   window.CSS = { escape: (s: string) => s.replace(/["\\]/g, '\\$&') };
   window.ResizeObserver = class {
     observe() {}
+    disconnect() {}
   };
   Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', { get: () => o.width ?? 0 });
   window.HTMLDialogElement.prototype.showModal = function () {

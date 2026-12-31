@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { isWebPage } from '@antiphon/shared/previews';
 import * as vscode from 'vscode';
 import type { Choice, Host, ListButton, ListOptions, Message, Picked, Secrets, Tone } from '@antiphon/core/host';
 import { runInTerminal } from './accounts/terminal';
@@ -123,7 +124,15 @@ export const vscodeHost = (secrets: Secrets, review?: () => Pick<DiffReview, 'ke
     }),
 
   openFile: async (file, line, how) => {
-    if (how === 'preview') return void (await vscode.commands.executeCommand('markdown.showPreview', vscode.Uri.file(file)));
+    if (how === 'preview') {
+      const uri = vscode.Uri.file(file);
+      if (!isWebPage(file)) return void (await vscode.commands.executeCommand('markdown.showPreview', uri));
+      // Newer versions have a browser of their own.
+      const own = 'workbench.action.browser.openFile';
+      if ((await vscode.commands.getCommands(true)).includes(own)) await vscode.commands.executeCommand(own, uri);
+      else await vscode.env.openExternal(uri);
+      return;
+    }
     const selection = line ? new vscode.Range(line - 1, 0, line - 1, 0) : undefined;
     await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(file), { selection, preview: true });
   },

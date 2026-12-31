@@ -205,10 +205,18 @@ test('in VS Code, questions, lists and files are what VS Code has for them', asy
   await h.openFile('/p/a', 3);
   await h.openFile('/p/a');
   await h.openFile('/p/a.md', undefined, 'preview');
+  code.env.openExternal = async (uri: unknown) => void calls.push(['outside', uri]);
+  code.commands.getCommands = async () => [];
+  await h.openFile('/p/a.html', undefined, 'preview');
+  code.commands.getCommands = async () => ['workbench.action.browser.openFile'];
+  await h.openFile('/p/a.html', undefined, 'preview');
   assert.deepEqual(calls.splice(0), [
     ['run', 'vscode.open', { fsPath: '/p/a' }, { selection: new code.Range(2, 0), preview: true }],
     ['run', 'vscode.open', { fsPath: '/p/a' }, { selection: undefined, preview: true }],
     ['run', 'markdown.showPreview', { fsPath: '/p/a.md' }],
+    // In its own browser, if this version has one.
+    ['outside', { fsPath: '/p/a.html' }],
+    ['run', 'workbench.action.browser.openFile', { fsPath: '/p/a.html' }],
   ]);
   await h.run('trustFolders');
   await h.run('antiphon.remoteChat');

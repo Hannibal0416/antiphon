@@ -144,7 +144,7 @@ export interface AppFacts {
   mayListen?(): Promise<boolean>;
 }
 
-/** `read`: the user only wants to see what is in it, so an app may show it itself. `preview`: as Markdown is meant to be seen. */
+/** `read`: the user only wants to see what is in it, so an app may show it itself. `preview`: as Markdown or a web page is meant to be seen. */
 export type Opens = 'read' | 'preview';
 
 /**

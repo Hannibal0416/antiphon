@@ -10,6 +10,6 @@ export type FileShown = { file: string } & (
   | { kind: 'text'; text: string }
   /** `data` is in base64. */
   | { kind: 'picture'; type: string; data: string }
-  /** `why` is for the user. */
-  | { kind: 'none'; why: string }
+  /** `why` is for the user. `isLarge`: a web page can be shown all the same, because it isn't read for that. */
+  | { kind: 'none'; why: string; isLarge?: boolean }
 );

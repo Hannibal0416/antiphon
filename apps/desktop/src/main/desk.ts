@@ -2,6 +2,7 @@ import * as path from 'node:path';
 import { makeProject, projectsFolder } from '@antiphon/core/projects';
 import { errMessage, tilde } from '@antiphon/core/util';
 import type { DeskCommand, DeskEvent, DeskProject, EngineCalls, EngineCommand, EngineEvent, EngineStart, ForDesk, ForEngine, Front, Layout, MenuCommand, Tone } from '@antiphon/shared/desk/messages';
+import type { ViewCommand } from '@antiphon/shared/desk/views';
 import type { KeptChat } from '@antiphon/shared/panel/messages';
 import { isObject, texts, type JsonFile } from './files';
 import { brings, isEmpty, namesOf, realFolder, recentOf } from './projects';
@@ -51,6 +52,8 @@ export interface DeskHost {
   calls: Omit<Calls, 'saveSetting' | 'openFolder' | 'openSettings' | 'isInFront'>;
   /** Opens an address of the web in the browser. */
   openLink(url: string): Promise<void>;
+  /** Pages of their own over the window. */
+  views: { openFile(view: string, folder: string, file: string, part?: string): void; act(command: ViewCommand): void; closeAll(): void };
   /** For the page in the window. */
   send(event: DeskEvent): void;
   closeWindow(): void;
@@ -99,6 +102,7 @@ const FOR_ENGINE = new Set<string>([
   'files',
   'readFile',
   'readPicture',
+  'browseFile',
   'voice',
 ] satisfies ForEngine['type'][]);
 /** These need no project, so they also work while the app starts. */
@@ -161,6 +165,7 @@ export class Desk {
       if (!project) return;
       if (command.type === 'closeProject') return this.close(project);
       if (command.type === 'front') return this.goTo(project, command.page);
+      if (command.type === 'openView') return this.host.views.openFile(command.view, project.folder, command.file, command.part);
       const { project: _, ...rest } = command;
       if (command.type === 'answer') project.asks.delete(`question ${command.id}`);
       if (SHOWS.has(command.type) && this.front?.project !== project.id) this.goTo(project);
@@ -206,6 +211,11 @@ export class Desk {
         return this.host.send({ type: 'settings', items: this.host.settings.items });
       case 'setting':
         return this.set(command.name, command.value);
+      case 'placeView':
+      case 'stillView':
+      case 'focusView':
+      case 'closeView':
+        return this.host.views.act(command);
     }
   }
 
@@ -244,6 +254,7 @@ export class Desk {
 
   windowClosed(): void {
     this.listens = false;
+    this.host.views.closeAll();
     // Nobody would see that the microphone is on. One that only waits for macOS must not come on later.
     for (const p of this.projects) p.engine?.send({ type: 'quiet' });
   }

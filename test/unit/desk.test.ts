@@ -750,6 +750,83 @@ test('preview: where a link in a file leads', () => {
   for (const out of ['../../b.md', '..%2F..%2Fb.md', '/../b.md', '..']) assert.equal(pathFrom('docs/a.md', out), undefined, out);
 });
 
+test('desk: a web page is a view in its place, and only the user leads out of it', async () => {
+  const d = openDesk();
+  const { HTMLElement } = d.window;
+  let box = { left: 500, top: 100, right: 900, bottom: 600, width: 400, height: 500 };
+  const seen = (el: any): boolean => !el || (!el.hidden && seen(el.parentElement));
+  HTMLElement.prototype.getBoundingClientRect = function () {
+    const isPlace = this.classList.contains('viewPlace') && this.isConnected && seen(this);
+    return isPlace ? box : this.classList.contains('menu') ? { left: 600, top: 0, right: 800, bottom: 200, width: 200, height: 200 } : { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+  };
+  const drawn = () => new Promise((r) => setTimeout(r, 60));
+  const views = () => d.said().filter((c) => /View$/.test(c.type));
+  const projects = [projectOf('shop', { chats: [chat('c1')] }), projectOf('blog', { chats: [chat('c1')] })];
+  d.state({ projects, front: { project: 'shop', page: 'c1' } });
+  d.hear({ type: 'showFile', project: 'shop', file: 'docs/a.html' });
+  d.hear({ type: 'file', project: 'shop', file: { file: 'docs/a.html', kind: 'text', text: '<p>one' } });
+  const [opened] = views() as { view: string }[];
+  const { view } = opened;
+  assert.deepEqual(opened, { type: 'openView', project: 'shop', view, file: 'docs/a.html' });
+  await drawn();
+  assert.deepEqual(views(), [{ type: 'placeView', view, place: { x: 500, y: 100, width: 400, height: 500 } }]);
+  // It loads itself again after a change, and follows its place.
+  d.hear({ type: 'file', project: 'shop', file: { file: 'docs/a.html', kind: 'text', text: '<p>two' } });
+  box = { ...box, left: 600, width: 300 };
+  d.window.dispatchEvent(new d.window.Event('resize'));
+  await drawn();
+  assert.deepEqual(views(), [{ type: 'placeView', view, place: { x: 600, y: 100, width: 300, height: 500 } }]);
+  // A menu goes in front: first a picture, then it goes.
+  d.$('.top .layout').click();
+  await drawn();
+  assert.deepEqual(views(), [{ type: 'stillView', view }]);
+  d.hear({ type: 'view', view, says: 'still', picture: 'data:image/png;base64,AAAA' });
+  assert.deepEqual(views(), [{ type: 'placeView', view }]);
+  assert.match(d.$('.viewPlace').style.backgroundImage, /data:image\/png/);
+  d.$('.top .layout').click();
+  await drawn();
+  assert.deepEqual(views(), [{ type: 'placeView', view, place: { x: 600, y: 100, width: 300, height: 500 } }]);
+  // Another project is in front, and this one again: it was there all the time.
+  d.state({ projects, front: { project: 'blog', page: 'c1' } });
+  await drawn();
+  assert.deepEqual(views(), [{ type: 'placeView', view }]);
+  d.state({ projects, front: { project: 'shop', page: 'c1' } });
+  await drawn();
+  assert.equal(views().length, 1);
+  d.$('.viewPlace').focus();
+  assert.deepEqual(views(), [{ type: 'focusView', view }]);
+  // What it says is text, whatever it is.
+  d.hear({ type: 'view', view, says: 'misses', hosts: ['<img src=x>.com'] });
+  assert.match(d.text('.viewNote.misses'), /<img src=x>\.com/);
+  d.said();
+  d.$('.viewNote.misses button').click();
+  assert.deepEqual(d.said(), [{ type: 'browseFile', project: 'shop', file: 'docs/a.html' }]);
+  d.hear({ type: 'view', view, says: 'leads', url: 'https://example.com/?a' });
+  assert.deepEqual(d.said(), [], 'not before the user says so');
+  d.$('.viewNote.leads button').click();
+  assert.deepEqual([d.said(), d.$('.viewNote.leads')], [[{ type: 'openLink', url: 'https://example.com/?a' }], null]);
+  // To another file, and back.
+  d.hear({ type: 'view', view, says: 'goes', file: 'docs/b.html', part: 'x' });
+  assert.deepEqual(d.said().slice(0, 2), [
+    { type: 'closeView', view },
+    { type: 'readFile', project: 'shop', file: 'docs/b.html' },
+  ]);
+  d.hear({ type: 'file', project: 'shop', file: { file: 'docs/b.html', kind: 'none', why: 'Too large.', isLarge: true } });
+  const next = views()[0] as { view: string };
+  assert.deepEqual(next, { type: 'openView', project: 'shop', view: next.view, file: 'docs/b.html', part: 'x' });
+  assert.notEqual(next.view, view);
+  // Late news of the first one doesn't count.
+  d.hear({ type: 'view', view, says: 'goes', file: 'docs/c.html' });
+  assert.equal(d.text('.files h2'), 'b.html');
+  d.press('Code');
+  assert.deepEqual([views(), d.text('.fileNone p')], [[{ type: 'closeView', view: next.view }], 'Too large.']);
+  d.press('Preview');
+  assert.equal(views()[0].type, 'openView');
+  d.press('Close the files');
+  assert.equal(views()[0].type, 'closeView');
+  assert.deepEqual(d.errors, []);
+});
+
 test('tree: a folder with very many files shows the first ones, and all of them are found', () => {
   const names = Array.from({ length: MOST_IN_FOLDER + 5 }, (_, i) => `many/f${i}`);
   const tree = new Tree(names);

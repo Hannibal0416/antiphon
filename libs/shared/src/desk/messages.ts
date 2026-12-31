@@ -2,6 +2,7 @@ import type { HubEvent, HubRequest, TabId } from '../hub/messages';
 import type { FileShown, ProjectFiles } from './files';
 import type { KeptChat, PanelCommand, PanelEvent } from '../panel/messages';
 import type { Style } from './style';
+import type { ViewCommand, ViewEvent } from './views';
 
 // The desktop app has three kinds of programs. Each open project has an engine, a process of its own with the chats, runs and
 // agents of that project, as a window of VS Code has. The main process has the window, the files with settings, and the Keychain.
@@ -241,6 +242,8 @@ export type ForEngine =
   | { type: 'review'; proposal: number; yes: boolean }
   /** In the user's editor. The path begins in the project, or is a whole one. */
   | { type: 'openFile'; file: string; line?: number }
+  /** A web page of the project, in the user's browser. */
+  | { type: 'browseFile'; file: string }
   /** The user opened the list of files, or closed it. */
   | { type: 'files'; open: boolean }
   /** The path begins in the project. Without one, the user looks at none any more. */
@@ -261,7 +264,8 @@ export type DeskEvent =
   /** Said by the app itself, not by a project. */
   | { type: 'said'; tone: Tone; text: string }
   /** From the menu bar of the Mac. */
-  | { type: 'menu'; does: MenuCommand };
+  | { type: 'menu'; does: MenuCommand }
+  | ViewEvent;
 
 export type MenuCommand = 'newProject' | 'newChat' | 'closeChat' | 'savedChats' | 'settings' | 'nextChat' | 'previousChat' | 'files' | 'waiting' | 'talk' | Exclude<VoiceCommand, 'start' | 'stop'>;
 
@@ -283,7 +287,10 @@ export type DeskCommand =
   | { type: 'update' }
   | { type: 'loadSettings' }
   /** Without a value, the usual one counts again. */
-  | { type: 'setting'; name: string; value?: unknown };
+  | { type: 'setting'; name: string; value?: unknown }
+  /** Shows a web page of this project as a view. */
+  | { type: 'openView'; project: string; view: string; file: string; part?: string }
+  | ViewCommand;
 
 // --------------------------------------------------- an engine and the app
 

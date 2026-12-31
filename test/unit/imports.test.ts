@@ -49,7 +49,7 @@ const USES_VSCODE = [
 ].map((f) => `apps/vscode/src/${f}`);
 
 /** The same for the desktop app and `electron`. Its engines run without a window, and what the window decides is in desk.ts. */
-const USES_ELECTRON = ['main/main.ts', 'main/menu.ts', 'preload.ts'].map((f) => `apps/desktop/src/${f}`);
+const USES_ELECTRON = ['main/main.ts', 'main/menu.ts', 'main/views.ts', 'preload.ts'].map((f) => `apps/desktop/src/${f}`);
 
 const read = (file: string) => fs.readFileSync(path.resolve(file), 'utf8');
 /** What is really there. macOS leaves a .DS_Store in libs/, and after a change of branches the folder of a lib can stay without its files. */

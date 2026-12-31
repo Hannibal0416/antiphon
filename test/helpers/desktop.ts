@@ -49,9 +49,90 @@ export async function openDesktop(home: string, more: string[] = []) {
   const host = await address;
   const page = await soon(async () => {
     const all = (await (await fetch(`http://${host}/json`)).json()) as { type: string; url: string; webSocketDebuggerUrl: string }[];
-    return all.find((p) => p.type === 'page' && p.url.startsWith('antiphon://'));
+    return all.find((p) => p.type === 'page' && p.url.startsWith('antiphon://app'));
   }, 'the window');
-  const socket = new WebSocket(page.webSocketDebuggerUrl);
+  const { ask, frames } = await talkTo(page.webSocketDebuggerUrl);
+  await ask('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+
+  const evaluate = evaluator(ask);
+  /** What can be done in the window itself, or in the page of the chat or of the settings that the user sees. */
+  const place = (session: () => Promise<string | undefined>, evaluate: ReturnType<typeof evaluator>, tell: typeof ask) => {
+    const run = async <T>(code: string): Promise<T> => evaluate(code, await session());
+    /** Waits until this is true in the page. */
+    const until = (what: string, code: string) =>
+      soon(
+        () => run<boolean>(`return !!(${code})`),
+        what,
+        async () => `The page: ${await run('return document.body.innerText.slice(0, 3000)').catch(String)}\n${said}\n${path.join(home, 'data')}`,
+      );
+    /** Presses the button with this text, once it is there and can be pressed. On a slow Mac, a toolbar can be behind what it is for. */
+    const press = async (text: string) => {
+      const at = `byText(${JSON.stringify(text)})`;
+      await until(`a button "${text}"`, `${at} && !${at}.disabled`);
+      await run(`${at}.click()`);
+    };
+    /** Something of the developer tools. */
+    const tools = async (method: string, params: object) => tell(method, params, await session());
+    return { run, until, press, tools };
+  };
+  const top = place(async () => undefined, evaluate, ask);
+  const shown = place(
+    async () => {
+      const src = await evaluate<string | undefined>(`return ($('.tile.front iframe') ?? $('.tile:not([hidden]) iframe'))?.src`);
+      for (const { session } of frames.values()) {
+        const at = await evaluate<string>('return location.href', session).catch(() => '');
+        if (src && at === src) return session;
+      }
+      throw new Error(`no page is in front (${src}, ${frames.size} frames)`);
+    },
+    evaluate,
+    ask,
+  );
+  /** The pages that lie over the window. */
+  const viewsNow = async () => ((await (await fetch(`http://${host}/json`)).json()) as { url: string; webSocketDebuggerUrl: string }[]).filter((p) => /^(?:antiphon-page|https?):/.test(p.url));
+  /** One of them, by a part of its address. */
+  const view = async (address: string) => {
+    const it = await soon(
+      async () => (await viewsNow()).find((p) => p.url.includes(address)),
+      `a view of ${address}`,
+      () => said,
+    );
+    const own = await talkTo(it.webSocketDebuggerUrl);
+    return place(async () => undefined, evaluator(own.ask), own.ask);
+  };
+  /** Writes to the agent in front. */
+  const write = async (text: string) => {
+    await shown.until('the chat', `document.getElementById('input') && document.readyState === 'complete'`);
+    await shown.run(`document.getElementById('input').value = ${JSON.stringify(text)};
+      document.getElementById('input').dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('form').requestSubmit();`);
+  };
+  const shot = async (file: string) => fs.writeFileSync(file, Buffer.from((await ask('Page.captureScreenshot')).data, 'base64'));
+  /** `asking` = as the user does it, so that it asks if something is at work. */
+  const quit = async (asking = false) => {
+    child.kill(asking ? 'SIGINT' : 'SIGTERM');
+    const late = setTimeout(() => child.kill('SIGKILL'), 15_000);
+    const code = await ended;
+    clearTimeout(late);
+    return code;
+  };
+  return { ...top, page: shown, view, views: async () => (await viewsNow()).length, write, shot, quit, ask, said: () => said, home, child };
+}
+
+const evaluator =
+  (ask: (method: string, params?: object, sessionId?: string) => Promise<any>) =>
+  async <T>(code: string, sessionId?: string): Promise<T> => {
+    const helpers = `const $ = (q, d = document) => d.querySelector(q);
+      const all = (q, d = document) => [...d.querySelectorAll(q)];
+      const byText = (text) => all('button').find((b) => (b.textContent.trim().startsWith(text) || b.ariaLabel?.startsWith(text)) && b.offsetParent);`;
+    const { result, exceptionDetails } = await ask('Runtime.evaluate', { expression: `(async () => { ${helpers}\n${code} })()`, awaitPromise: true, returnByValue: true }, sessionId);
+    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    return result.value as T;
+  };
+
+/** Speaks with a page as the developer tools do. */
+async function talkTo(address: string) {
+  const socket = new WebSocket(address);
   await new Promise((resolve, reject) => {
     socket.onopen = resolve;
     socket.onerror = reject;
@@ -73,62 +154,7 @@ export async function openDesktop(home: string, more: string[] = []) {
       waiting.set(++id, (m) => (m.error ? reject(new Error(m.error.message)) : resolve(m.result)));
       socket.send(JSON.stringify({ id, method, params, ...(sessionId && { sessionId }) }));
     });
-  await ask('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
-
-  const evaluate = async <T>(code: string, sessionId?: string): Promise<T> => {
-    const helpers = `const $ = (q, d = document) => d.querySelector(q);
-      const all = (q, d = document) => [...d.querySelectorAll(q)];
-      const byText = (text) => all('button').find((b) => (b.textContent.trim().startsWith(text) || b.ariaLabel?.startsWith(text)) && b.offsetParent);`;
-    const { result, exceptionDetails } = await ask('Runtime.evaluate', { expression: `(async () => { ${helpers}\n${code} })()`, awaitPromise: true, returnByValue: true }, sessionId);
-    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
-    return result.value as T;
-  };
-  /** What can be done in the window itself, or in the page of the chat or of the settings that the user sees. */
-  const place = (session: () => Promise<string | undefined>) => {
-    const run = async <T>(code: string): Promise<T> => evaluate(code, await session());
-    /** Waits until this is true in the page. */
-    const until = (what: string, code: string) =>
-      soon(
-        () => run<boolean>(`return !!(${code})`),
-        what,
-        async () => `The page: ${await run('return document.body.innerText.slice(0, 3000)').catch(String)}\n${said}\n${path.join(home, 'data')}`,
-      );
-    /** Presses the button with this text, once it is there and can be pressed. On a slow Mac, a toolbar can be behind what it is for. */
-    const press = async (text: string) => {
-      const at = `byText(${JSON.stringify(text)})`;
-      await until(`a button "${text}"`, `${at} && !${at}.disabled`);
-      await run(`${at}.click()`);
-    };
-    /** Something of the developer tools. */
-    const tools = async (method: string, params: object) => ask(method, params, await session());
-    return { run, until, press, tools };
-  };
-  const top = place(async () => undefined);
-  const shown = place(async () => {
-    const src = await evaluate<string | undefined>(`return ($('.tile.front iframe') ?? $('.tile:not([hidden]) iframe'))?.src`);
-    for (const { session } of frames.values()) {
-      const at = await evaluate<string>('return location.href', session).catch(() => '');
-      if (src && at === src) return session;
-    }
-    throw new Error(`no page is in front (${src}, ${frames.size} frames)`);
-  });
-  /** Writes to the agent in front. */
-  const write = async (text: string) => {
-    await shown.until('the chat', `document.getElementById('input') && document.readyState === 'complete'`);
-    await shown.run(`document.getElementById('input').value = ${JSON.stringify(text)};
-      document.getElementById('input').dispatchEvent(new Event('input', { bubbles: true }));
-      document.getElementById('form').requestSubmit();`);
-  };
-  const shot = async (file: string) => fs.writeFileSync(file, Buffer.from((await ask('Page.captureScreenshot')).data, 'base64'));
-  /** `asking` = as the user does it, so that it asks if something is at work. */
-  const quit = async (asking = false) => {
-    child.kill(asking ? 'SIGINT' : 'SIGTERM');
-    const late = setTimeout(() => child.kill('SIGKILL'), 15_000);
-    const code = await ended;
-    clearTimeout(late);
-    return code;
-  };
-  return { ...top, page: shown, write, shot, quit, ask, said: () => said, home, child };
+  return { ask, frames };
 }
 
 export type Desktop = Awaited<ReturnType<typeof openDesktop>>;

@@ -611,15 +611,20 @@ test('engine: the name of a file in a chat opens it next to the chat, and what c
       .filter((c) => c.name === 'openFile')
       .map((c) => c.args[0]);
   e.say(id, { type: 'openFile', path: 'x.bin' });
-  // A page is to be seen, not read.
-  fs.writeFileSync(path.join(e.project, 'page.html'), '<p>x');
+  // A page is shown there too, also one that is too large to read.
+  fs.writeFileSync(path.join(e.project, 'page.html'), '<p>x'.repeat(1_000_000));
   e.say(id, { type: 'openFile', path: 'page.html' });
   e.say(id, { type: 'openFile', path: path.join(e.dir, 'outside.txt') });
-  await until(() => opened().length === 3, 'the others');
-  assert.deepEqual(opened(), [path.join(e.project, 'x.bin'), path.join(e.project, 'page.html'), path.join(e.dir, 'outside.txt')]);
-  // The button next to it is for the editor.
+  await until(() => opened().length === 2, 'the others');
+  assert.deepEqual(opened(), [path.join(e.project, 'x.bin'), path.join(e.dir, 'outside.txt')]);
+  assert.deepEqual(e.of('showFile').at(-1), { type: 'showFile', file: 'page.html' });
+  // The button next to it is for the editor, and another one for the browser.
+  e.send({ type: 'browseFile', file: 'page.html' });
+  e.send({ type: 'browseFile', file: '../outside.txt' });
+  await until(() => e.of('call').some((c) => c.name === 'openOutside'), 'the browser');
+  assert.match(String(e.of('call').find((c) => c.name === 'openOutside')!.args[0]), /^file:.*page\.html$/);
   e.send({ type: 'openFile', file: 'cart.ts', line: 7 });
-  await until(() => opened().length === 4, 'the editor');
+  await until(() => opened().length === 3, 'the editor');
   assert.deepEqual(e.of('call').at(-1)!.args, [file, 7]);
   e.send({ type: 'files', open: true });
   await until(() => e.of('files').length, 'the list');
