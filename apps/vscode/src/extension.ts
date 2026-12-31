@@ -1,7 +1,7 @@
-import * as os from 'node:os';
 import * as vscode from 'vscode';
 import { setHost } from '@antiphon/core/host';
 import type { HubPage } from '@antiphon/core/hub/hubPage';
+import { computerId } from '@antiphon/core/live/computer';
 import type { Chats } from '@antiphon/core/panel/chats';
 import type { Memory, StatusItem } from '@antiphon/core/window/app';
 import { menuIsFolded, openWindow, type AntiphonWindow } from '@antiphon/core/window/window';
@@ -24,7 +24,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   const isFar = !!vscode.env.remoteName;
   const far = isFar ? screenOverThere(context, (text) => output.appendLine(text)) : undefined;
   /** VS Code keeps these on the user's own computer, for all computers together. But each has its own accounts, and must not get the keys of another. */
-  const its = (key: string) => (isFar ? `${key}@${os.hostname()}` : key);
+  const end = isFar ? `@${computerId()}` : '';
+  const its = (key: string) => key + end;
   const { secrets } = context;
   const kept = { get: (key: string) => secrets.get(its(key)), store: (key: string, value: string) => secrets.store(its(key), value), delete: (key: string) => secrets.delete(its(key)) };
   setHost(vscodeHost(kept, () => review, { isAtThisMac: !isFar && process.platform === 'darwin', farScreen: far }));

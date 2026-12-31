@@ -130,7 +130,7 @@ export class FarScreen implements UserScreen {
     let got: unknown;
     this.asks.set(ask, (comments) => (got = comments));
     try {
-      const answer = await this.wanted('comments', { ask, chat: o.chat, texts: o.texts });
+      const answer = await this.wanted('comments', { ask, chat: o.chat });
       if (answer?.problem) throw toProblem(answer.problem);
     } finally {
       this.asks.delete(ask);
@@ -144,7 +144,7 @@ export class FarScreen implements UserScreen {
   live(o: LiveOptions): LiveComments {
     const live = ++this.last;
     this.lives.set(live, o);
-    this.ask('live', { live, target: { kind: o.target.kind, id: o.target.id }, chat: o.chat, texts: o.texts }).catch((err: unknown) => o.failed(new NoComments('failed', errMessage(err))));
+    this.ask('live', { live, target: { kind: o.target.kind, id: o.target.id }, chat: o.chat }).catch((err: unknown) => o.failed(new NoComments('failed', errMessage(err))));
     return {
       name: (chat) => this.tell('name', { live, chat }),
       // The user can still finish a comment, so it stays in the list. There are only a few in the life of a window.

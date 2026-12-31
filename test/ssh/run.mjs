@@ -64,7 +64,16 @@ function installed(from, folder) {
   fs.cpSync(from, path.join(folder, `${publisher}.${name}-${version}`.toLowerCase()), { recursive: true, verbatimSymlinks: true });
 }
 
+/** Again, once, if the window said nothing at all: VS Code's own server may not have come up. What it says went wrong is never tried again. */
 export async function overSsh(code) {
+  const first = await once(code);
+  if (first !== undefined) return first;
+  console.log('Once more, because it did not get as far as the first check.');
+  return (await once(code)) ?? 1;
+}
+
+/** The exit code. Undefined if not even the first check was made. */
+async function once(code) {
   // Short, because macOS limits the length of a socket's path.
   const dir = fs.mkdtempSync('/tmp/cvs-');
   const at = (...parts) => path.join(dir, ...parts);
@@ -145,6 +154,7 @@ export async function overSsh(code) {
       ? fs.readFileSync(report, 'utf8')
       : `FAIL the window over SSH said nothing\n${partOf(report)}${ssh.said()}\n${logsOf(at('data/logs'))}\n${logsOf(at('far/.vscode-server/data/logs'))}`;
     console.log(text);
+    if (!fs.existsSync(report) && !fs.existsSync(`${report}.part`)) return undefined;
     return /^FAIL/m.test(text) ? 1 : 0;
   } finally {
     stopServer(dir);

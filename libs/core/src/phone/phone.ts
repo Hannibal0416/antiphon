@@ -529,7 +529,7 @@ const chatHtml = (): string =>
     nonce: randomBytes(16).toString('hex'),
     inTab: true,
     theme: '/theme.css',
-    app: { name: 'Antiphon', has: { voice: false, screen: false, editor: false, claudePanel: false, trustPage: false, mac: false, trash: true } },
+    app: { name: 'Antiphon', has: { voice: false, screen: false, editor: false, claudePanel: false, trustPage: false, mac: false, phone: false, trash: true } },
   }).replace('<html ', '<html data-style="choirs" data-colors="paper" ');
 
 const STILL_THERE = 'Tailscale could not be told, so its entry for Antiphon is still there. Nothing answers there now. Antiphon tries again until it is gone.';

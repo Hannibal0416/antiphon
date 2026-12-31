@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { giveBack } from '@antiphon/core/commands/commentOnScreen';
+import { giveBack, overlayTexts } from '@antiphon/core/commands/commentOnScreen';
 import { host, setHost } from '@antiphon/core/host';
 import { tr } from '@antiphon/core/i18n';
 import { Eyes } from '@antiphon/core/screen/far/eyes';
@@ -65,6 +65,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const eyes = new Eyes({
     tell,
     isInFront: () => vscode.window.state.focused,
+    texts: overlayTexts,
     begun,
     sees: (labels) => {
       sign.text = `$(broadcast) ${tr('The other computer sees your screen')}`;
@@ -73,7 +74,7 @@ export function activate(context: vscode.ExtensionContext): void {
       else sign.hide();
     },
     pictured: () => void vscode.window.setStatusBarMessage(`$(device-camera) ${tr('The other computer got a picture of this window')}`, NOTE_MS),
-    lost: (text) => void giveBack(tr('Antiphon on the other computer did not answer, so your comments may not have arrived.'), text),
+    lost: (text) => void giveBack(tr('Antiphon on the other computer stopped or did not answer, so your comments may not have arrived.'), text),
     debug,
   });
   context.subscriptions.push(

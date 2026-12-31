@@ -17,6 +17,8 @@ export interface EyesOptions {
   tell(event: FarEvent): PromiseLike<unknown>;
   /** The user is in this window, so its picture is the one that they mean. */
   isInFront(): boolean;
+  /** The words on the overlay. Not from the other computer, which could give a button the name of another one. */
+  texts(): OverlayTexts;
   /** Antiphon runs over there now. Only then the keys for comments are of use. */
   begun(): void;
   /** What the other computer sees now, for a sign on the Mac. Only this side can be sure of it. */
@@ -31,16 +33,14 @@ export interface EyesOptions {
   hearsMs?: number;
 }
 
-const isText = (x: unknown): x is string => typeof x === 'string';
 const problemOf = (err: NoComments): FarProblem => ({ why: err.why, detail: err.message, ...(err.unsent && { unsent: err.unsent }) });
 const keyOf = ({ kind, id }: Pick<ShareTarget, 'kind' | 'id'>) => `${kind} ${id}`;
-/** What isn't a text stays as the overlay has it. */
-const textsOf = (texts: unknown): Partial<OverlayTexts> => (texts && typeof texts === 'object' ? Object.fromEntries(Object.entries(texts).filter(([, text]) => isText(text))) : {});
 
 /**
- * Antiphon Screen's side: it does on the user's Mac what Antiphon wants of the screen. The other computer is one that the
- * user works on, but what it asks for is still not taken on trust: it sees only what the user has chosen here in a list,
- * the window they are in, and what they send from the overlay.
+ * Antiphon Screen's side: it does on the user's Mac what Antiphon wants of the screen. Antiphon over there
+ * sees only what the user has chosen here in a list, the window they are in, and what they send from the overlay. This guards
+ * against mistakes, and not against a computer that somebody took over: VS Code lets every extension there run its commands, also
+ * the one that chooses in a list.
  */
 export class Eyes {
   private run: string | undefined;
@@ -118,17 +118,19 @@ export class Eyes {
       try {
         const file = path.join(dir, 'window.png');
         if (!(await this.screen.picture(file))) return 'denied';
+        // All windows of VS Code are one app for macOS, which takes the one in front. The user can have gone to another project meanwhile.
+        if (!this.o.isInFront()) throw new Error('go to this window first');
         this.o.pictured();
         return { data: fs.readFileSync(file, 'base64') };
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
       }
     },
-    comments: async ({ ask, chat, texts }) => {
+    comments: async ({ ask, chat }) => {
       if (this.isLate) throw new Error('the shortcut was pressed too long ago');
       const { run } = this;
       try {
-        const comments = await this.screen.comments({ chat: String(chat), texts: textsOf(texts) });
+        const comments = await this.screen.comments({ chat: String(chat), texts: this.o.texts() });
         // Not as the answer: nobody would know if that got lost.
         if (comments) await this.tell({ event: 'commented', run, ask, comments }, commentsText(comments));
         return {};
@@ -139,13 +141,13 @@ export class Eyes {
         return { problem: problemOf(err) };
       }
     },
-    live: ({ live, target, chat, texts }) => {
+    live: ({ live, target, chat }) => {
       const { kind, id } = this.chosenOne(target);
       const { run } = this;
       const it = this.screen.live({
         target: { kind, id },
         chat: String(chat),
-        texts: textsOf(texts),
+        texts: this.o.texts(),
         ready: () => void this.tell({ run, live, event: 'ready' }),
         said: (comments) => void this.tell({ run, live, event: 'said', comments }, commentsText(comments)),
         failed: (problem) => void this.tell({ run, live, event: 'failed', problem: problemOf(problem) }, problem.unsent),
@@ -155,9 +157,9 @@ export class Eyes {
     },
     name: ({ live, chat }) => this.lives.get(live)?.name(String(chat)),
     end: ({ live, now }) => {
-      this.lives.get(live)?.end(now === true);
-      // Otherwise the user can still finish a comment, and if Antiphon starts again meanwhile, that ends too.
-      if (now === true) this.lives.delete(live);
+      if (now === true) return this.endNow(live);
+      // The user can still finish a comment, and if Antiphon starts again meanwhile, that ends too.
+      this.lives.get(live)?.end();
     },
   };
 
@@ -165,6 +167,13 @@ export class Eyes {
   stopSharing(): void {
     for (const share of [...this.shares.keys()]) void this.does.stop({ share });
     for (const live of this.lives.values()) live.end();
+  }
+
+  /** The chat is gone, or all of Antiphon. What the user is writing would be for nobody. */
+  private endNow(live: number): void {
+    const unsent = this.lives.get(live)?.end(true);
+    this.lives.delete(live);
+    if (unsent) this.o.lost(unsent);
   }
 
   /** This isn't shared by this one any more. What nobody shares now has to be chosen again. */
@@ -212,9 +221,8 @@ export class Eyes {
   /** Nothing is shared any more. A screen that is frozen stays so until the user is done, because they may be writing. */
   dispose(): void {
     for (const { share } of this.shares.values()) share.dispose();
-    for (const live of this.lives.values()) live.end(true);
+    for (const live of [...this.lives.keys()]) this.endNow(live);
     this.shares.clear();
-    this.lives.clear();
     this.chosen.clear();
     this.o.sees([]);
   }

@@ -307,8 +307,8 @@ export default {
   'Antiphon runs on the computer that this window is connected to, and your screen is on your Mac. To show it to your agent, Antiphon needs a small extension there: Antiphon Screen. It needs a Mac with Apple silicon.':
     'Antiphon läuft auf dem Computer, mit dem dieses Fenster verbunden ist, und dein Bildschirm ist an deinem Mac. Um ihn deinem Agenten zu zeigen, braucht Antiphon dort eine kleine Erweiterung: Antiphon Screen. Sie braucht einen Mac mit Apple-Chip.',
   'Antiphon Screen is not running on your Mac yet. Reload the window, and try again.': 'Antiphon Screen läuft auf deinem Mac noch nicht. Lade das Fenster neu und versuche es noch einmal.',
-  'Antiphon on the other computer did not answer, so your comments may not have arrived.':
-    'Antiphon auf dem anderen Computer hat nicht geantwortet, deshalb sind deine Kommentare vielleicht nicht angekommen.',
+  'Antiphon on the other computer stopped or did not answer, so your comments may not have arrived.':
+    'Antiphon auf dem anderen Computer wurde beendet oder hat nicht geantwortet, deshalb sind deine Kommentare vielleicht nicht angekommen.',
   'The other computer sees your screen': 'Der andere Computer sieht deinen Bildschirm',
   'It sees: {0}. Click to stop.': 'Er sieht: {0}. Klicke, um es zu beenden.',
   'The other computer got a picture of this window': 'Der andere Computer hat ein Bild dieses Fensters bekommen',

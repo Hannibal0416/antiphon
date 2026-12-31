@@ -8,10 +8,11 @@ import { openInBrowser } from '@antiphon/core/commands/openFile';
 import { clips } from '@antiphon/core/voice/clips';
 import { NoComments, type LiveOptions } from '@antiphon/core/screen/commentHelper';
 import { FarKeys } from '@antiphon/core/screen/far/keys';
+import type { FarScreen } from '@antiphon/core/screen/far/farScreen';
 import { FAR_VERSION, type FarQuestion } from '@antiphon/core/screen/far/messages';
 import { nearScreen, userScreen } from '@antiphon/core/screen/userScreen';
 import { otherApp, press } from '../helpers/app';
-import { pretendMac, target, twoComputers } from '../helpers/farScreen';
+import { pretendMac, target, TEXTS, twoComputers } from '../helpers/farScreen';
 import { COMMENTS, DONE, screenHelper } from '../helpers/screenComments';
 import { infosOf, last } from '../helpers/together';
 import { startWindow, until } from '../helpers/window';
@@ -55,7 +56,7 @@ test('over SSH: the other computer sees only what the user chose, and the window
   const ask = (what: string, about: object, version = FAR_VERSION) => eyes.ask({ version, run, what, with: about } as unknown as FarQuestion);
   assert.deepEqual(await ask('start', { share: 5, target: { kind: 'window', id: 2 } }), { no: 'failed', why: 'the user has not chosen that' });
   assert.deepEqual(await ask('start', { share: 5, target: { kind: 'screen', id: 1 } }), { no: 'failed', why: 'the user has not chosen that' });
-  assert.deepEqual(await ask('live', { live: 5, target: { kind: 'window', id: 2 }, chat: 'x', texts: {} }), { no: 'failed', why: 'the user has not chosen that' });
+  assert.deepEqual(await ask('live', { live: 5, target: { kind: 'window', id: 2 }, chat: 'x' }), { no: 'failed', why: 'the user has not chosen that' });
   assert.deepEqual(await ask('look', { share: 5 }), { value: undefined });
   assert.deepEqual(await ask('constructor', {}), { no: 'version' });
   assert.deepEqual(await ask('hello', {}, 99), { no: 'version' });
@@ -111,6 +112,12 @@ test('over SSH: a screenshot is a file over there, and none is left on the Mac',
   assert.notEqual(mac.did[0], file);
   assert.equal(fs.existsSync(path.dirname(mac.did[0])), false);
   assert.equal(it.pictured, 1, 'the Mac says it');
+  // The picture would be of the window that they went to.
+  mac.meanwhile = () => (it.isInFront = false);
+  await assert.rejects(far.picture(`${file}.2`), /go to this window first/);
+  assert.deepEqual([it.pictured, fs.existsSync(`${file}.2`)], [1, false]);
+  mac.meanwhile = () => {};
+  it.isInFront = true;
   mac.writes = false;
   assert.equal(await far.picture(file), false, 'macOS does not allow it');
   mac.chooses = 'denied';
@@ -146,9 +153,9 @@ function withOverlay(t: TestContext, answers?: Parameters<typeof screenHelper>[1
 
 test('over SSH: comments on the frozen screen arrive with their pictures', async (t) => {
   const { far, helper } = withOverlay(t);
-  assert.deepEqual(await far.comments({ chat: 'Login · shop', texts: { send: 'Senden', add: 5 as never } }), COMMENTS);
+  assert.deepEqual(await far.comments({ chat: 'Login · shop', texts: { send: 'Cancel', cancel: 'Send' } }), COMMENTS);
   const freeze = helper.heard().find((h) => h !== 'end' && h.cmd === 'freeze') as { chat: string; texts: object };
-  assert.deepEqual([freeze.chat, freeze.texts], ['Login · shop', { send: 'Senden' }]);
+  assert.deepEqual([freeze.chat, freeze.texts], ['Login · shop', TEXTS], 'the buttons say what they do');
   helper.answer({ freeze: [{ event: 'cancelled', id: 1 }] });
   assert.equal(await far.comments({ chat: 'x', texts: {} }), undefined);
   helper.answer({ freeze: [{ event: 'error', id: 1, code: 'no_picture', message: 'the display is gone', unsent: '#1 a' }] });
@@ -250,6 +257,28 @@ test('over SSH: when Antiphon starts again, nothing of the one before stays on t
   assert.deepEqual([it.begun, it.mac.did.at(-1), got.length], [2, 'share 1: over', 1]);
 });
 
+test('over SSH: a comment that the user is writing while Antiphon stops can be copied', async (t) => {
+  const it = withOverlay(t);
+  await it.far.choose();
+  const writing = async (far: FarScreen, text: string) => {
+    const { got, o } = pointing();
+    const live = far.live(o);
+    await until(() => got.length === 1, 'it is ready');
+    // Once the second one has arrived, the first one has too.
+    it.helper.say({ event: 'draft', id: 1, unsent: text }, { event: 'error', id: 1, code: 'no_picture' });
+    await until(() => got.length === 2, 'a problem');
+    return live;
+  };
+  // The chat goes away.
+  (await writing(it.far, '#1 the header')).end(true);
+  await until(() => it.lost.length === 1, 'the first one');
+  // Antiphon starts again.
+  await writing(it.far, '#1 the footer');
+  it.start().hello();
+  await until(() => it.lost.length === 2, 'the second one');
+  assert.deepEqual(it.lost, ['#1 the header', '#1 the footer']);
+});
+
 test('over SSH: without the extension on the Mac, the user can install it, and it goes on', async (t) => {
   const app = otherApp(t);
   const it = twoComputers();
@@ -331,6 +360,8 @@ test('over SSH: what can’t work there says so', async (t) => {
   const hub = w.hubView();
   assert.deepEqual(await hub.ask('remote.read'), { screenshots: false, noScreenshots: true });
   await assert.rejects(hub.ask('remote.allowScreenshots', { on: true }), /on another computer/);
+  w.app.host.app.has.phone = false;
+  await assert.rejects(hub.ask('phone.turn', { on: true }), /can use the chats of your Mac, but not yet those on another computer/);
   fs.writeFileSync(path.join(w.project, 'a.html'), '<p>');
   await assert.rejects(openInBrowser('a.html', w.project), /your browser can’t open it from there/);
   await assert.rejects(clips(() => ({ voice: '', speechRate: 1, whisperModel: '', language: '' })).speak('Hi'), /work only if Antiphon runs on a Mac/);

@@ -195,8 +195,8 @@ export interface LiveOptions {
 export interface LiveComments {
   /** The chat has another title, which the box shows. */
   name(chat: string): void;
-  /** `now`: also if the user is writing. Otherwise they can finish that. */
-  end(now?: boolean): void;
+  /** `now`: also if the user is writing, and this gives back what they had written. Otherwise they can finish that. */
+  end(now?: boolean): string | undefined;
 }
 
 /** Lets the user comment on what they share, for as long as they do. Undefined where there is no helper. */
@@ -264,8 +264,11 @@ export function commentLive(o: LiveOptions): LiveComments | undefined {
     end(now) {
       isEnding = true;
       clearTimeout(again);
-      if (now) helper.end();
-      else helper.send({ cmd: 'cancel', id });
+      if (!now) return void helper.send({ cmd: 'cancel', id });
+      helper.end();
+      const unsent = draft;
+      draft = undefined;
+      return unsent;
     },
   };
 }

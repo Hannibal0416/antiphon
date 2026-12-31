@@ -70,6 +70,7 @@ import type { ElsewhereChat } from '../together/following';
 import { Keeper } from '../together/keeper';
 import { Together } from '../together/together';
 import { Here, macName } from '../live/here';
+import { NO_PHONE } from '../phone/handlers';
 import { Phone } from '../phone/phone';
 import { BotOwners } from '../live/lease';
 import { BEAT_MS, type LiveRun } from '../live/registry';
@@ -972,7 +973,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     changed: () => hub.changed('phone'),
     problem: logOf('phone'),
   });
-  phone.start();
+  if (host().app.has.phone) phone.start();
   ending.push(phone);
   ending.push({ dispose: () => (clearInterval(lookingAround), clearInterval(checking), clearTimeout(beating)) }, together, { dispose: () => here?.dispose() });
 
@@ -1123,7 +1124,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     newSession: () => all.current.newSession(),
     chooseVoice: () => chooseVoice(() => all.all.forEach((chat) => chat.opened?.reloadVoice())),
     chooseModel: () => all.current.chooseModel(),
-    addPhone: () => openHub('connectors', 'phone'),
+    addPhone: () => (host().app.has.phone ? openHub('connectors', 'phone') : void host().tell('info', `${NO_PHONE}.`)),
     remoteChat: () => here && chooseRemoteChat(here.remote, messengers),
     mainChat: async () => {
       if (!openFolder) return void host().tell('info', 'Open a folder first: the main chat app belongs to a project.');

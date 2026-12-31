@@ -303,7 +303,8 @@ export default {
   'Antiphon runs on the computer that this window is connected to, and your screen is on your Mac. To show it to your agent, Antiphon needs a small extension there: Antiphon Screen. It needs a Mac with Apple silicon.':
     'Antiphon はこのウィンドウの接続先のコンピューターで動いていて、画面はあなたの Mac にあります。画面をエージェントに見せるには、Mac 側に小さな拡張機能 Antiphon Screen が必要です。Apple シリコン搭載の Mac が必要です。',
   'Antiphon Screen is not running on your Mac yet. Reload the window, and try again.': 'Antiphon Screen はまだ Mac で動いていません。ウィンドウを再読み込みして、もう一度試してください。',
-  'Antiphon on the other computer did not answer, so your comments may not have arrived.': '接続先のコンピューターの Antiphon が応答しなかったため、コメントが届いていない可能性があります。',
+  'Antiphon on the other computer stopped or did not answer, so your comments may not have arrived.':
+    '接続先のコンピューターの Antiphon が停止したか応答しなかったため、コメントが届いていない可能性があります。',
   'The other computer sees your screen': '接続先のコンピューターに画面を共有中',
   'It sees: {0}. Click to stop.': '見えているもの：{0}。クリックすると停止します。',
   'The other computer got a picture of this window': '接続先のコンピューターがこのウィンドウの画像を受け取りました',

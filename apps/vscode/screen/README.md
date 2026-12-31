@@ -6,6 +6,7 @@ Antiphon then runs over there, next to your project and your agents, and that co
 
 - **Install it** from Antiphon: the first time you press one of the screen buttons in a connected window, it offers that. You need nothing else, and there is nothing to set up.
 - **What the other computer can see:** the window or screen that you chose in the list on your Mac, until you stop sharing it, the comments that you send, and the connected VS Code window while you are in it. The status bar says when it sees something that you share, where a click stops it, and when it gets a picture of the VS Code window.
+- **Connect only to computers that you trust.** VS Code gives the extensions on the other computer more than Antiphon uses. Whoever has taken that computer over could press the buttons in your window, also in the list where you choose what to share.
 - **You need** a Mac with Apple silicon, and macOS 14 for comments. macOS asks once whether VS Code may record the screen.
 
 In a window that isn't connected to another computer, it does nothing. [The guide](https://github.com/Hannibal0416/antiphon/blob/main/docs/guide.md#on-another-computer-over-ssh) says more.

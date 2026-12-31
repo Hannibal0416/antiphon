@@ -1,5 +1,5 @@
 import type { ScreenComments } from '@antiphon/shared/screen/comments';
-import type { OverlayTexts, Problem } from '../commentHelper';
+import type { Problem } from '../commentHelper';
 import type { Pointer, ShareTarget } from '../screenShare';
 
 /**
@@ -44,8 +44,8 @@ export interface FarCalls {
   /** The window that the user is in, as a PNG. */
   picture(o: object): { data: string } | 'denied';
   /** Ends when the overlay is gone. What the user has written comes before that, as `commented`. `ask` is a number too. */
-  comments(o: { ask: number; chat: string; texts: Partial<OverlayTexts> }): { problem?: FarProblem };
-  live(o: { live: number; target: Pick<ShareTarget, 'kind' | 'id'>; chat: string; texts: Partial<OverlayTexts> }): void;
+  comments(o: { ask: number; chat: string }): { problem?: FarProblem };
+  live(o: { live: number; target: Pick<ShareTarget, 'kind' | 'id'>; chat: string }): void;
   name(o: { live: number; chat: string }): void;
   end(o: { live: number; now: boolean }): void;
 }

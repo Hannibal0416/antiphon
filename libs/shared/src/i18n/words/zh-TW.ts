@@ -302,7 +302,7 @@ export default {
   'Antiphon runs on the computer that this window is connected to, and your screen is on your Mac. To show it to your agent, Antiphon needs a small extension there: Antiphon Screen. It needs a Mac with Apple silicon.':
     'Antiphon 在這個視窗所連線的電腦上執行，而你的螢幕在你的 Mac 上。要把螢幕給代理看，Antiphon 需要在 Mac 上安裝一個小擴充功能：Antiphon Screen。它需要搭載 Apple 晶片的 Mac。',
   'Antiphon Screen is not running on your Mac yet. Reload the window, and try again.': 'Antiphon Screen 還沒有在你的 Mac 上執行。請重新載入視窗，然後再試一次。',
-  'Antiphon on the other computer did not answer, so your comments may not have arrived.': '另一台電腦上的 Antiphon 沒有回應，所以你的留言可能沒有送達。',
+  'Antiphon on the other computer stopped or did not answer, so your comments may not have arrived.': '另一台電腦上的 Antiphon 已停止或沒有回應，所以你的留言可能沒有送達。',
   'The other computer sees your screen': '另一台電腦看得到你的螢幕',
   'It sees: {0}. Click to stop.': '它看得到：{0}。按一下即可停止。',
   'The other computer got a picture of this window': '另一台電腦收到了這個視窗的圖片',

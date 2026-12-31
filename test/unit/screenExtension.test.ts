@@ -4,6 +4,7 @@ import Module from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { computerId } from '@antiphon/core/live/computer';
 import { commentsText } from '@antiphon/core/screen/comments';
 import type { PanelEvent } from '@antiphon/shared/panel/messages';
 import { BUILT, BUILT_SCREEN } from '../helpers/built';
@@ -98,7 +99,7 @@ for (const first of ['Antiphon', 'Antiphon Screen'])
     await until(() => helper.heard().some((h) => h !== 'end' && h.cmd === 'shortcut'), 'the keys');
     assert.deepEqual(commands().filter((c) => /screen/i.test(c)).sort(), ['antiphon-screen.ask', 'antiphon-screen.stop', 'antiphon.commentOnScreen', 'antiphon.fromScreen', 'antiphon.screenshot', 'antiphon.shareScreen'].sort()); // prettier-ignore
     // VS Code keeps them for all computers together, but those of the Mac are not for this one.
-    assert.ok(asked.length && asked.every((key) => key.endsWith(`@${os.hostname()}`)), asked.join());
+    assert.ok(asked.length && asked.every((key) => key.endsWith(`@${computerId()}`)), asked.join());
     const got: PanelEvent[] = [];
     chats.current.page.opened({ post: (e: PanelEvent) => got.push(e) })({ type: 'ready' });
     helper.say({ event: 'shortcut' });

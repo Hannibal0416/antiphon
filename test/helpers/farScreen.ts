@@ -1,6 +1,7 @@
 import { Eyes } from '@antiphon/core/screen/far/eyes';
 import { FarScreen, NoEyes } from '@antiphon/core/screen/far/farScreen';
 import type { FarEvent, FarQuestion } from '@antiphon/core/screen/far/messages';
+import type { OverlayTexts } from '@antiphon/core/screen/commentHelper';
 import type { Look, ShareTarget } from '@antiphon/core/screen/screenShare';
 import { nearScreen, type Shares, type UserScreen } from '@antiphon/core/screen/userScreen';
 
@@ -8,6 +9,9 @@ import { nearScreen, type Shares, type UserScreen } from '@antiphon/core/screen/
 export const sent = <T>(x: T): T => (x === undefined ? x : (JSON.parse(JSON.stringify(x)) as T));
 
 export const target = (id: number, label = `App: ${id}`): ShareTarget => ({ kind: 'window', id, label, bounds: { x: 0, y: 0, width: 800, height: 600 }, pid: 7 });
+
+/** What the buttons of the overlay say on the Mac. */
+export const TEXTS: OverlayTexts = { to: 'An', hint: 'Klick', placeholder: 'Kommentar', add: 'Dazu', save: 'Sichern', delete: 'Weg', cancel: 'Abbrechen', send: 'Senden' };
 
 /** The user's Mac, whose user always chooses `chooses`. The overlay is the one of the host, which a test can replace. */
 export function pretendMac() {
@@ -20,6 +24,8 @@ export function pretendMac() {
     /** Answers no question about the picture any more. */
     sleeps: false,
     writes: true as boolean,
+    /** What happens while the picture of the window is taken. */
+    meanwhile: () => {},
   };
   let count = 0;
   const share = (): Shares => {
@@ -54,6 +60,7 @@ export function pretendMac() {
     picture: async (file) => {
       mac.did.push(file);
       if (mac.writes) (await import('node:fs')).writeFileSync(file, 'the window');
+      mac.meanwhile();
       return mac.writes;
     },
   };
@@ -90,6 +97,7 @@ export function twoComputers(mac = pretendMac()) {
       return it.listens.heard(sent(event));
     },
     isInFront: () => it.isInFront,
+    texts: () => TEXTS,
     begun: () => void it.begun++,
     sees: (labels) => void (it.sees = labels),
     pictured: () => void it.pictured++,
