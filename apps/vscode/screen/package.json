@@ -1,0 +1,46 @@
+{
+  "name": "antiphon-screen",
+  "displayName": "Antiphon Screen",
+  "description": "Shows your Mac's screen to Antiphon while VS Code is connected to another computer, such as a Linux VM over SSH.",
+  "version": "",
+  "preview": true,
+  "icon": "media/logo.png",
+  "publisher": "Hannibal0416",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Hannibal0416/antiphon.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Hannibal0416/antiphon/issues"
+  },
+  "homepage": "https://github.com/Hannibal0416/antiphon#readme",
+  "keywords": [
+    "antiphon",
+    "screen sharing",
+    "remote",
+    "ssh"
+  ],
+  "engines": {
+    "vscode": "^1.106.0"
+  },
+  "categories": [
+    "AI",
+    "Other"
+  ],
+  "extensionKind": [
+    "ui"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": true
+  },
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished",
+    "onCommand:antiphon-screen.ask"
+  ]
+}

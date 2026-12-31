@@ -103,6 +103,8 @@ async function take(id: number): Promise<string> {
 
 /** When the user allows screenshots: macOS shows its own question the first time. False if it doesn't allow it yet. */
 export async function askScreenAccess(): Promise<boolean> {
+  // There are none of a screen on another computer, and nothing to ask on this one.
+  if (host().farScreen) return true;
   return (await run('osascript', ['-l', 'JavaScript', '-e', ASK_ACCESS])).trim() === 'yes';
 }
 

@@ -3,7 +3,8 @@ import type { CodingAgent } from '../agents/common/agent';
 import { host } from '../host';
 import { tr } from '../i18n';
 import { projectName } from '../live/registry';
-import { askForComments, NoComments, type OverlayTexts } from '../screen/commentHelper';
+import { NoComments, type OverlayTexts } from '../screen/commentHelper';
+import { userScreen, type UserScreen } from '../screen/userScreen';
 import { explainScreenAccess } from './shareScreen';
 
 /** The user wrote something that can't be sent. They can copy it, so that it isn't lost. */
@@ -47,7 +48,7 @@ export function chatName({ agent, title }: Pick<CommentsFor, 'agent' | 'title'>)
 }
 
 /** Freezes the display under the pointer, lets the user comment on what is there, and passes that on. */
-export async function commentOnScreen(o: CommentsFor, ask = askForComments): Promise<void> {
+export async function commentOnScreen(o: CommentsFor, ask: UserScreen['comments'] = (x) => userScreen().comments(x)): Promise<void> {
   if (!o.agent.can.pictures) return void host().tell('info', tr('{0} can’t take pictures, so you can’t send it comments on your screen.', o.agent.name));
   let comments: ScreenComments | undefined;
   try {

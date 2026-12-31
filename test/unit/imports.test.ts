@@ -34,9 +34,19 @@ const LIBS: Record<string, Lib> = {
  * The only files that may use `vscode`: what is about its editor, its windows and its dialogs. Everything else asks the
  * `Host` in libs/core/src/host.ts. Take a file out when it no longer needs it, and think twice before you add one.
  */
-const USES_VSCODE = ['accounts/terminal.ts', 'editor/diffReview.ts', 'editor/editorContext.ts', 'extension.ts', 'hub/hub.ts', 'oldName.ts', 'panel/panel.ts', 'panel/sideMenu.ts', 'vscodeHost.ts'].map(
-  (f) => `apps/vscode/src/${f}`,
-);
+const USES_VSCODE = [
+  'accounts/terminal.ts',
+  'editor/diffReview.ts',
+  'editor/editorContext.ts',
+  'extension.ts',
+  'hub/hub.ts',
+  'oldName.ts',
+  'panel/panel.ts',
+  'panel/sideMenu.ts',
+  'screen/extension.ts',
+  'screen/farScreen.ts',
+  'vscodeHost.ts',
+].map((f) => `apps/vscode/src/${f}`);
 
 /** The same for the desktop app and `electron`. Its engines run without a window, and what the window decides is in desk.ts. */
 const USES_ELECTRON = ['main/main.ts', 'main/menu.ts', 'preload.ts'].map((f) => `apps/desktop/src/${f}`);

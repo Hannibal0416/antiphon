@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { Choice, Host, ListButton, ListOptions, Message, Picked, Secrets, Tone } from '@antiphon/core/host';
 import { runInTerminal } from './accounts/terminal';
+import type { UserScreen } from '@antiphon/core/screen/userScreen';
 import type { DiffReview } from './editor/diffReview';
 
 /** A line as VS Code takes it, with ours in it. */
@@ -57,8 +58,19 @@ function message(tone: Tone, what: string | Message, modal: boolean, actions: st
 /** What the settings page is asked to look for. */
 const ALL_SETTINGS = 'antiphon.';
 
+/** Where the user sits. */
+export interface UsersPlace {
+  /** At a Mac on which this runs too, so that it can use the microphone and the screen. */
+  isAtThisMac: boolean;
+  /** At another computer, whose screen it can use. */
+  farScreen?: UserScreen;
+}
+
+/** VS Code's own words, for a file system without a Trash. */
+const NO_TRASH = /trash/i;
+
 /** Antiphon as an extension of VS Code. `review` keeps the left side of a diff; it is asked for only when one is shown. */
-export const vscodeHost = (secrets: Secrets, review?: () => Pick<DiffReview, 'keepOriginal'>): Host => ({
+export const vscodeHost = (secrets: Secrets, review?: () => Pick<DiffReview, 'keepOriginal'>, { isAtThisMac, farScreen }: UsersPlace = { isAtThisMac: true }): Host => ({
   app: {
     name: 'VS Code',
     macName: 'Visual Studio Code',
@@ -68,13 +80,14 @@ export const vscodeHost = (secrets: Secrets, review?: () => Pick<DiffReview, 'ke
       '- If VS Code asks whether you trust the authors, tick the box for the parent folder and say yes.',
       `- If it doesn’t ask, click Restricted Mode at the bottom left. Under Trusted Folders & Workspaces, press Add Folder and choose ${projects}.`,
     ],
-    has: { voice: true, screen: true, editor: true, claudePanel: true, trustPage: true, mac: true },
+    has: { voice: isAtThisMac, screen: isAtThisMac || !!farScreen, editor: true, claudePanel: true, trustPage: true, mac: true },
     picksToTalk: true,
     windowsPid: () => Number(process.env.VSCODE_PID) || process.ppid,
   },
   // This file ends up in dist/extension.js.
   root: path.join(__dirname, '..'),
   secrets,
+  ...(farScreen && { farScreen }),
   get language() {
     return vscode.env.language;
   },
@@ -117,8 +130,21 @@ export const vscodeHost = (secrets: Secrets, review?: () => Pick<DiffReview, 'ke
     await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(file), { selection, preview: true });
   },
   showFolder: async (folder) => void (await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.file(folder))),
-  showInFinder: async (file) => void (await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(file))),
-  trash: (file) => vscode.workspace.fs.delete(vscode.Uri.file(file), { recursive: true, useTrash: true }),
+  // The Finder shows only files of the Mac itself.
+  showInFinder: async (file) => void (await vscode.commands.executeCommand(vscode.env.remoteName ? 'revealInExplorer' : 'revealFileInOS', vscode.Uri.file(file))),
+  trash: async (file) => {
+    const uri = vscode.Uri.file(file);
+    try {
+      return await vscode.workspace.fs.delete(uri, { recursive: true, useTrash: true });
+    } catch (err) {
+      // Over SSH, VS Code has none. Only the user may say that it is gone for good.
+      if (!vscode.env.remoteName || !NO_TRASH.test(String(err))) throw err;
+    }
+    const forGood = 'Delete for Good';
+    const detail = 'The computer that this window is connected to has no Trash, so you can’t get it back.';
+    if ((await vscode.window.showWarningMessage(`Delete ${path.basename(file)}?`, { modal: true, detail }, forGood)) !== forGood) throw new Error('it was not deleted');
+    await vscode.workspace.fs.delete(uri, { recursive: true });
+  },
   watch: (folder, pattern, changed) => {
     const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(folder), pattern));
     const all = [w.onDidChange(changed), w.onDidCreate(changed), w.onDidDelete(changed), w];

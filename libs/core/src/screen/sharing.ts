@@ -1,6 +1,7 @@
 import { appName } from '../host';
 import { errMessage } from '../util';
-import { currentScreen, ScreenShare, shareTargets, ownWindow, type Look, type ShareTarget } from './screenShare';
+import { currentScreen, shareTargets, ownWindow, type Look, type ShareTarget } from './screenShare';
+import { userScreen } from './userScreen';
 
 export interface SharingHost {
   /** What Claude can see now, or nothing. */
@@ -14,7 +15,7 @@ export interface SharingHost {
 
 /** Sharing a window or screen during a conversation: starting, stopping, and a picture for each message. */
 export class Sharing {
-  private readonly share = new ScreenShare();
+  private readonly share = userScreen().share();
   /** Follows the window's title. */
   private title = '';
   /** What was on screen as the user finished talking; taken while Whisper works. */

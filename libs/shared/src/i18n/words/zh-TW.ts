@@ -297,4 +297,10 @@ export default {
   'Allow {0} under System Settings → Privacy & Security → Screen & System Audio Recording. Then quit and reopen {1}.':
     '請在「系統設定 → 隱私權與安全性 → 螢幕與系統錄音」中允許 {0}，然後結束並重新打開 {1}。',
   'Is it on already? Then remove {0} from that list with −, add it again with +, and reopen it.': '已經開啟了嗎？那就在清單中用 − 移除 {0}，再用 + 重新加入，然後重新打開它。',
+  'Antiphon and Antiphon Screen are from different versions. Update both extensions, and reload the window.': 'Antiphon 和 Antiphon Screen 的版本不同。請更新這兩個擴充功能，然後重新載入視窗。',
+  Install: '安裝',
+  'Antiphon runs on the computer that this window is connected to, and your screen is on your Mac. To show it to your agent, Antiphon needs a small extension there: Antiphon Screen. It needs a Mac with Apple silicon.':
+    'Antiphon 在這個視窗所連線的電腦上執行，而你的螢幕在你的 Mac 上。要把螢幕給代理看，Antiphon 需要在 Mac 上安裝一個小擴充功能：Antiphon Screen。它需要搭載 Apple 晶片的 Mac。',
+  'Antiphon Screen is not running on your Mac yet. Reload the window, and try again.': 'Antiphon Screen 還沒有在你的 Mac 上執行。請重新載入視窗，然後再試一次。',
+  'Antiphon is no longer there, so your comments were not sent.': 'Antiphon 已經不在了，所以你的留言沒有送出。',
 } satisfies Words;

@@ -255,7 +255,7 @@ export function runCommand(command: string, cwd: string, max = MAX_MS): { done: 
   const env = { ...process.env };
   // Of the app that this is part of. With it, a program made with Electron would start as plain Node.
   delete env.ELECTRON_RUN_AS_NODE;
-  const child = spawn(process.env.SHELL || '/bin/zsh', ['-lc', command], { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/sh'), ['-lc', command], { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   const take = (part: string) => (output = (output + part).slice(-4 * MAX_OUTPUT));
   for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', take);

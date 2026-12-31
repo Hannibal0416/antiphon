@@ -18,6 +18,12 @@ const FEATURES = [
     match: [/^comments(?: in a window)?: /],
   },
   {
+    title: 'Your screen, when you work on another computer',
+    plain:
+      'You sit at your Mac, and your agents work on another computer. We put a pretend wire between the two and checked that pictures and comments get over it, that the other computer sees only what you chose, and that you hear why when something is missing.',
+    match: [/^over SSH: /, /Antiphon Screen/, /^in a browser, Antiphon has no screen/, /^VS Code runs each extension/, /^the packages for a Linux/],
+  },
+  {
     title: 'The chat in your language',
     plain: 'The chat speaks English, Chinese (two ways of writing it), Japanese and German. We checked that no text was forgotten in any of them.',
     match: [/^languages: /],

@@ -76,10 +76,11 @@ import { BEAT_MS, type LiveRun } from '../live/registry';
 import type { DeskChat } from '../remote/desk';
 import { chatName, explainNoComments, overlayTexts } from '../commands/commentOnScreen';
 import { tr } from '../i18n';
-import { commentLive, type LiveComments } from '../screen/commentHelper';
+import type { LiveComments } from '../screen/commentHelper';
 import type { ShareTarget } from '../screen/screenShare';
 import { CommentShortcut } from '../screen/commentShortcut';
-import { wishAt } from '../together/door';
+import { commentInLast, farWindows } from '../screen/lastWindow';
+import { userScreen } from '../screen/userScreen';
 import { windowPicture } from '../screen/windowPicture';
 import { chooseRemoteChat } from '../remote/choose';
 import { CloseNotifier, runningHere, runningStatus, shutDown } from '../runs/closing';
@@ -188,7 +189,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     pointing?.live.end();
     pointing = undefined;
     if (!target || !chat.agent.can.pictures) return;
-    const live = commentLive({
+    const live = userScreen().live({
       target,
       chat: chatName(chat),
       texts: overlayTexts(),
@@ -920,7 +921,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     },
     makeProject: (name) => makeProject(projectsFolder(host().settings('antiphon').get('projectsFolder', PROJECTS_FOLDER)), name),
     openProject: async (folder) => app.openFolder(folder),
-    screenshot: () => windowPicture(openFolder ? path.basename(openFolder) : '', app.name, !!here?.hasTwin()),
+    screenshot: async () => (host().farScreen ? { text: NO_FAR_SCREENSHOT } : windowPicture(openFolder ? path.basename(openFolder) : '', app.name, !!here?.hasTwin())),
     answered: (c, answer) => askOutside.answeredThere(c, answer),
     used: () => app.usedAt(),
     messenger: (on) => messengers[on].api(),
@@ -1131,25 +1132,19 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     schedules: () => openHub('schedules'),
   };
 
-  /** The shortcut was pressed, in whatever app. The comments are for the window that the user was in last. */
-  async function commentInLast(): Promise<void> {
-    here?.registry.beat();
-    const windows = (here?.registry.list() ?? []).filter((w) => w.door).sort((a, b) => (b.used ?? 0) - (a.used ?? 0));
-    for (const w of windows) {
-      if (w.id === windowId) break;
-      try {
-        return void (await wishAt(w.door!, { do: 'comment' }));
-      } catch (err) {
-        // It is just closing, or from before an update. The next one was used before it.
-        log.appendLine(`Comments on the screen: the window of ${w.project || 'no folder'} was used last, but ${errMessage(err)}`);
-      }
-    }
-    all.current.commentOnScreen();
-  }
   const shortcut = new CommentShortcut({
     window: windowId,
-    keys: () => (host().app.has.screen ? host().settings('antiphon').get('commentShortcut', '') : ''),
-    pressed: () => void commentInLast(),
+    // The keys belong to the computer with the screen. There, Antiphon Screen has them for this window.
+    keys: () => (host().app.has.screen && !host().farScreen ? host().settings('antiphon').get('commentShortcut', '') : ''),
+    pressed: () => {
+      here?.registry.beat();
+      void commentInLast({
+        me: windowId,
+        windows: [...(here?.registry.list() ?? []), ...farWindows(windowId)],
+        mine: () => all.current.commentOnScreen(),
+        debug: (text) => log.appendLine(text),
+      });
+    },
     problem: (text) => void host().tell('warning', text),
     debug: (text) => log.appendLine(text),
   });
@@ -1207,6 +1202,8 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   return { chats: all, follow, hub, commands, quiet: () => all.all.forEach((c) => c.quiet()), used: beatSoon, settingsChanged, dispose, leave };
 }
 
+/** Whoever writes from a phone can't choose at the Mac what the other computer may see. */
+const NO_FAR_SCREENSHOT = 'This window is connected to another computer, and that one gets no screenshots of your Mac from here. /status still works.';
 const MENU_FOLDED = 'hub.menuFolded';
 /** Whether the menu of the settings page shows only signs. An app needs it before the page is there. */
 export const menuIsFolded = (everywhere: Memory): boolean => everywhere.recall<boolean>(MENU_FOLDED) ?? true;

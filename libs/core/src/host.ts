@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import * as path from 'node:path';
 import type { AppHas } from '@antiphon/shared/app';
 import type { Program } from './agents/common/agent';
+import type { UserScreen } from './screen/userScreen';
 
 /** Reads what the user set. */
 export interface Settings {
@@ -153,6 +154,8 @@ export interface Host {
   /** The folder with what ships with Antiphon: `helpers/`, `ready-made/` and `dist/`. */
   readonly root: string;
   readonly secrets: Secrets;
+  /** Only if the user sits at another computer than the one on which this runs. Ask `userScreen()`. */
+  readonly farScreen?: UserScreen;
   /** The user's language, such as `en` or `de-CH`. */
   readonly language: string;
   /** The project that is open. */

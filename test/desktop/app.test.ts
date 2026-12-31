@@ -81,7 +81,7 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     assert.equal(await app.run(`return typeof window.require`), 'undefined');
     // Neither GitHub's Macs nor Linux have the programs that listen. A Mac that has them still needs the model, as this home is new.
     await app.page.run(`document.getElementById('mic').click()`);
-    await app.until('what is missing', `/needs sox and whisper-cpp|supports macOS only|speech model isn't downloaded/.test($('.toast')?.textContent ?? '')`);
+    await app.until('what is missing', `/needs sox and whisper-cpp|Talking needs a Mac|speech model isn't downloaded/.test($('.toast')?.textContent ?? '')`);
     await app.run(`$('.toast .close, .toast button[aria-label]')?.click()`);
   });
 

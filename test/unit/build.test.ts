@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
+import { createRequire } from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -37,6 +38,7 @@ function smallProject(t: TestContext) {
     'apps/desktop/styles/fonts/BricolageGrotesque-LICENSE.txt',
     'apps/desktop/styles/fonts/DelaGothicOne-LICENSE.txt',
     'apps/vscode/.vscodeignore',
+    'apps/vscode/.vscodeignore-remote',
     'libs/ui/styles/panel.css',
     'LICENSE',
     'docs/guide.md',
@@ -73,6 +75,7 @@ function smallProject(t: TestContext) {
 
 const FILES = [
   '.vscodeignore',
+  '.vscodeignore-remote',
   'CHANGELOG.md',
   'LICENSE',
   'README.md',
@@ -136,6 +139,22 @@ test('only the package for others refuses a Claude plan, and no package has the 
   assert.equal(fs.readFileSync(p.at(SDK), 'utf8'), 'the real one', 'only the link to it is deleted');
   // publish.yml looks into the package once more.
   assert.ok(JSON.parse(fs.readFileSync('package.json', 'utf8')).scripts.package.startsWith(`node ${BUILD} --public && `));
+});
+
+test('the packages for a Linux have everything but the helpers for the Mac', async (t) => {
+  const { listFiles, PackageManager } = createRequire(path.resolve('package.json'))('@vscode/vsce') as typeof import('@vscode/vsce');
+  const p = smallProject(t);
+  for (const name of ['.vscodeignore', '.vscodeignore-remote']) p.write(`apps/vscode/${name}`, fs.readFileSync(`apps/vscode/${name}`, 'utf8'));
+  p.write('apps/vscode/media/logo.svg');
+  p.write('apps/vscode/package.json', JSON.stringify({ name: 'a', publisher: 'b', version: '1.0.0', engines: { vscode: '^1.106.0' }, main: 'dist/extension.js', activationEvents: [] }));
+  await p.build(['--public']);
+  // On another system than the Mac, the build has none.
+  for (const [name] of HELPERS) p.write(`dist/vscode/dist/${name}`);
+  const packed = (ignoreFile?: string) => listFiles({ cwd: p.at('dist/vscode'), packageManager: PackageManager.None, ...(ignoreFile && { ignoreFile: p.at(`dist/vscode/${ignoreFile}`) }) });
+  const mac = await packed();
+  assert.ok(!mac.some((f) => /\.map$|logo\.svg|vscodeignore/.test(f)), mac.join());
+  for (const [name] of HELPERS) assert.ok(mac.includes(`dist/${name}`), name);
+  assert.deepEqual((await packed('.vscodeignore-remote')).sort(), mac.filter((f) => !HELPERS.some(([name]) => f === `dist/${name}`)).sort());
 });
 
 test('several builds at the same time all work', async (t) => {

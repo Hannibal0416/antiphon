@@ -297,4 +297,11 @@ export default {
   'Allow {0} under System Settings → Privacy & Security → Screen & System Audio Recording. Then quit and reopen {1}.':
     'システム設定 → プライバシーとセキュリティ → 画面収録とシステムオーディオ録音 で {0} を許可してください。その後 {1} を終了して開き直してください。',
   'Is it on already? Then remove {0} from that list with −, add it again with +, and reopen it.': 'すでにオンですか？その場合は一覧で {0} を − で削除し、+ で追加し直してから開き直してください。',
+  'Antiphon and Antiphon Screen are from different versions. Update both extensions, and reload the window.':
+    'Antiphon と Antiphon Screen のバージョンが違います。両方の拡張機能を更新して、ウィンドウを再読み込みしてください。',
+  Install: 'インストール',
+  'Antiphon runs on the computer that this window is connected to, and your screen is on your Mac. To show it to your agent, Antiphon needs a small extension there: Antiphon Screen. It needs a Mac with Apple silicon.':
+    'Antiphon はこのウィンドウの接続先のコンピューターで動いていて、画面はあなたの Mac にあります。画面をエージェントに見せるには、Mac 側に小さな拡張機能 Antiphon Screen が必要です。Apple シリコン搭載の Mac が必要です。',
+  'Antiphon Screen is not running on your Mac yet. Reload the window, and try again.': 'Antiphon Screen はまだ Mac で動いていません。ウィンドウを再読み込みして、もう一度試してください。',
+  'Antiphon is no longer there, so your comments were not sent.': 'Antiphon がもう動いていないため、コメントは送信されませんでした。',
 } satisfies Words;

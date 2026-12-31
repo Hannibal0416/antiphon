@@ -8,7 +8,8 @@ export interface AgentCard {
   can: Abilities;
   /** The user talks to this one. */
   current: boolean;
-  install?: { line: string; url: string };
+  /** Without a line, only its page says how. */
+  install?: { line?: string; url: string };
   /** `here`: VS Code asks for it, without a terminal. */
   signIn: { label: string; about: string; here?: boolean }[];
   shared: string;

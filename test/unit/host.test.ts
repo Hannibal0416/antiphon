@@ -13,7 +13,8 @@ import { claudeEnv, readBackground, readConfig } from '@antiphon/core/config';
 import { host, shipped } from '@antiphon/core/host';
 import { workspaceDir } from '@antiphon/core/util';
 import { Duplex } from '@antiphon/core/voice/duplex';
-import { vscodeHost } from '../../apps/vscode/src/vscodeHost';
+import { nearScreen } from '@antiphon/core/screen/userScreen';
+import { vscodeHost, type UsersPlace } from '../../apps/vscode/src/vscodeHost';
 import { otherApp } from '../helpers/app';
 import { BUILT } from '../helpers/built';
 
@@ -215,6 +216,60 @@ test('in VS Code, questions, lists and files are what VS Code has for them', asy
     ['run', 'antiphon.remoteChat'],
     ['run', 'revealFileInOS', { fsPath: '/p/a' }],
   ]);
+});
+
+test('in VS Code over SSH, nothing is offered that is only on the user’s Mac', async (t) => {
+  const code = vscode as any;
+  const { fs: files } = code.workspace;
+  const { showWarningMessage } = code.window;
+  const { executeCommand } = code.commands;
+  const { file } = code.Uri;
+  t.after(() => {
+    delete code.env.remoteName;
+    code.workspace.fs = files;
+    code.window.showWarningMessage = showWarningMessage;
+    code.commands.executeCommand = executeCommand;
+    code.Uri.file = file;
+  });
+  const { secrets } = host();
+  const has = (place: UsersPlace) => {
+    const h = vscodeHost(secrets, undefined, place);
+    return [h.app.has.voice, h.app.has.screen, !!h.farScreen];
+  };
+  assert.deepEqual(has({ isAtThisMac: true }), [true, true, false]);
+  assert.deepEqual(has({ isAtThisMac: false, farScreen: nearScreen }), [false, true, true]);
+  assert.deepEqual(has({ isAtThisMac: false }), [false, false, false]);
+
+  // VS Code has no Trash over there, and says so only when it is asked for one.
+  const calls: unknown[][] = [];
+  let answer: string | undefined;
+  let error = new Error("Unable to delete file '/p/a' via trash because provider does not support it.");
+  code.Uri.file = (fsPath: string) => ({ fsPath });
+  code.commands.executeCommand = async (...args: unknown[]) => void calls.push(args);
+  code.window.showWarningMessage = async (...args: unknown[]) => (calls.push(args), answer);
+  code.workspace.fs = {
+    delete: async (uri: { fsPath: string }, options: { useTrash?: boolean }) => {
+      calls.push(['delete', uri.fsPath, options]);
+      if (options.useTrash) throw error;
+    },
+  };
+  const h = vscodeHost(secrets, undefined, { isAtThisMac: false });
+  const trash = async () => h.trash('/p/a');
+  await assert.rejects(trash, /via trash/, 'on the Mac itself, that is an error');
+  code.env.remoteName = 'ssh-remote';
+  calls.length = 0;
+  await assert.rejects(trash, /it was not deleted/);
+  assert.equal(calls.length, 2, 'the user was asked, and nothing was deleted');
+  assert.match(JSON.stringify(calls[1]), /Delete a\?.*has no Trash/);
+  answer = 'Delete for Good';
+  await trash();
+  assert.deepEqual(calls.at(-1), ['delete', '/p/a', { recursive: true }]);
+  error = new Error('no permission');
+  calls.length = 0;
+  await assert.rejects(trash, /no permission/);
+  assert.equal(calls.length, 1);
+  await h.showInFinder('/p/a');
+  assert.equal(calls.at(-1)![0], 'revealInExplorer');
 });
 
 test('the agents are started with the helpers that ship with Antiphon', (t) => {

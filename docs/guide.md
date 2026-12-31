@@ -24,6 +24,7 @@ Everything Antiphon can do, topic by topic. For a short start, see the [README](
 - [Schedules](#schedules)
 - [Sharing your screen](#sharing-your-screen)
 - [Commenting on your screen](#commenting-on-your-screen)
+- [On another computer, over SSH](#on-another-computer-over-ssh)
 - [Text-only replies](#text-only-replies)
 - [Sharing sessions with the Claude Code panel](#sharing-sessions-with-the-claude-code-panel)
 - [Which Claude account it uses](#which-claude-account-it-uses)
@@ -623,6 +624,24 @@ While you [share](#sharing-your-screen) a window or a screen, the app keeps runn
 - **Only from your Mac:** a phone or a chat app can't start it.
 - **Other keys:** change `antiphon.commentShortcut`, such as `ctrl+cmd+m`, or leave it empty for none. They need Control or Command, or a key such as `f13`. If another app uses the same keys, macOS often tells both, so choose others. VS Code and the desktop app each have this setting. With the same keys in both, the comments go to the one you used last.
 - **macOS doesn't let you?** Allow the app under System Settings → Privacy & Security → Screen & System Audio Recording, and reopen it. If the switch is on already, it may belong to an older copy: remove the app from that list with **−**, add it again with **+**, and reopen it.
+
+## On another computer, over SSH
+
+With **Remote-SSH** or **Dev Containers**, VS Code on your Mac works on another computer, such as a Linux VM. Antiphon then runs over there too, next to your project, and so do your agents. That computer can be one without a screen.
+
+1. Connect to it as usual, and install **Antiphon** in the Extensions view of that window. VS Code offers *Install in SSH: …*.
+2. Set up an agent on **Accounts**. Its program and its sign-in are those of the other computer, not the ones of your Mac.
+3. The first time you press a screen button there, Antiphon offers to install **Antiphon Screen** on your Mac. It is a small extension that takes the pictures, because the other computer can't see your screen.
+
+After that, [sharing your screen](#sharing-your-screen), [comments on it](#commenting-on-your-screen), also with **Control+Command+C** in every app, and screenshots work as they do on your Mac.
+
+- **What the other computer can see:** the window or screen that you chose in the list, until you stop sharing it, the comments that you send, and the VS Code window when you add a screenshot. It can't ask for anything else.
+- **How it gets there:** through the connection of VS Code. Pictures aren't kept as files there, except for a screenshot that you add, which is deleted when the window closes.
+- **What it runs on:** Linux with an Intel, AMD or ARM processor, but not Alpine Linux, and another Mac with Apple silicon. Your screen has to be on a Mac with Apple silicon. In a browser, as with Codespaces, there are no screen buttons.
+- **What doesn't work there:** talking, because the microphone is on your Mac, and `/screenshot` in the [remote chat](#remote-chat). Its pictures of `/status` need a Mac, so you get the words alone.
+- **Other windows:** chats, runs and the remote chat of that computer are its own. The windows and the desktop app on your Mac don't show them.
+
+If Antiphon says that the two extensions are from different versions, update both, and reload the window.
 
 ## Text-only replies
 

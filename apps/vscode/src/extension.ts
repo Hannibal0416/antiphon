@@ -11,14 +11,18 @@ import { LastUsed } from '@antiphon/core/window/lastUsed';
 import { takeOver } from './oldName';
 import { ChatTab, VoicePanel } from './panel/panel';
 import { sideMenu } from './panel/sideMenu';
+import { screenOverThere } from './screen/farScreen';
 import { vscodeHost } from './vscodeHost';
 
 let open: AntiphonWindow | undefined;
 
 /** What it returns is only for the tests: VS Code allows one diff view of this kind. */
 export async function activate(context: vscode.ExtensionContext): Promise<{ review: DiffReview; chats: Chats; hub: HubPage }> {
-  setHost(vscodeHost(context.secrets, () => review));
   const output = vscode.window.createOutputChannel('Antiphon');
+  // Such as "ssh-remote". The project is on another computer then, and Antiphon runs there with it.
+  const isFar = !!vscode.env.remoteName;
+  const far = isFar ? screenOverThere(context, (text) => output.appendLine(text)) : undefined;
+  setHost(vscodeHost(context.secrets, () => review, { isAtThisMac: !isFar && process.platform === 'darwin', farScreen: far }));
   await takeOver(context, (text) => output.appendLine(text));
   const { extensionUri } = context;
 
@@ -74,6 +78,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     usedAt: () => used.time,
   });
   open = window;
+  far?.hello();
 
   context.subscriptions.push(
     output,

@@ -301,4 +301,11 @@ export default {
     'Erlaube {0} unter Systemeinstellungen → Datenschutz & Sicherheit → Bildschirm- & Systemaudioaufnahme. Beende dann {1} und öffne es wieder.',
   'Is it on already? Then remove {0} from that list with −, add it again with +, and reopen it.':
     'Ist es schon eingeschaltet? Dann entferne {0} mit − aus der Liste, füge es mit + wieder hinzu und öffne es neu.',
+  'Antiphon and Antiphon Screen are from different versions. Update both extensions, and reload the window.':
+    'Antiphon und Antiphon Screen sind aus verschiedenen Versionen. Aktualisiere beide Erweiterungen und lade das Fenster neu.',
+  Install: 'Installieren',
+  'Antiphon runs on the computer that this window is connected to, and your screen is on your Mac. To show it to your agent, Antiphon needs a small extension there: Antiphon Screen. It needs a Mac with Apple silicon.':
+    'Antiphon läuft auf dem Computer, mit dem dieses Fenster verbunden ist, und dein Bildschirm ist an deinem Mac. Um ihn deinem Agenten zu zeigen, braucht Antiphon dort eine kleine Erweiterung: Antiphon Screen. Sie braucht einen Mac mit Apple-Chip.',
+  'Antiphon Screen is not running on your Mac yet. Reload the window, and try again.': 'Antiphon Screen läuft auf deinem Mac noch nicht. Lade das Fenster neu und versuche es noch einmal.',
+  'Antiphon is no longer there, so your comments were not sent.': 'Antiphon ist nicht mehr da, deshalb wurden deine Kommentare nicht gesendet.',
 } satisfies Words;

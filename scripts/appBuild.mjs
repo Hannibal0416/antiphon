@@ -18,9 +18,9 @@ const NATIVE = {
   'screen-comments': { from: 'native/screen-comments', flags: ['-target', 'arm64-apple-macos13.0'], missing: 'You will not be able to comment on the screen.' },
 };
 
-function nativeHelpers(out) {
+function nativeHelpers(out, names) {
   if (process.platform !== 'darwin') return [];
-  return Object.entries(NATIVE).flatMap(([name, helper]) => nativeHelper(out, name, helper));
+  return names.flatMap((name) => nativeHelper(out, name, NATIVE[name]));
 }
 
 function nativeHelper(out, name, { from, flags = [], missing }) {
@@ -150,12 +150,13 @@ export const forNode = ({ isPublic, ...o }) => {
 
 /**
  * Builds all of it into `out`, and deletes what else is there. `isPackage`: for a package, without the Agent SDK. The folder
- * isn't emptied first, because a window that was started from it may be using its helpers.
+ * isn't emptied first, because a window that was started from it may be using its helpers. `natives`: the programs for the Mac
+ * that it needs. `usesAgents`: whether it starts any.
  */
-export async function buildApp({ out, watch = false, isPackage, parts }) {
+export async function buildApp({ out, watch = false, isPackage, parts, natives = Object.keys(NATIVE), usesAgents = true }) {
   fs.mkdirSync(`${out}/dist`, { recursive: true });
   /** Everything that belongs there. */
-  const kept = new Set([...nativeHelpers(out), ...(isPackage ? [] : agentSdk(out))]);
+  const kept = new Set([...nativeHelpers(out, natives), ...(isPackage || !usesAgents ? [] : agentSdk(out))]);
   const all = await Promise.all(parts.map((part) => esbuild.context({ ...part, metafile: true })));
   const built = await Promise.allSettled(all.map((c) => c.rebuild()));
   const failed = built.find((b) => b.status === 'rejected');

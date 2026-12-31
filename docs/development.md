@@ -19,6 +19,22 @@ The build puts the whole extension, as it is in the package, into `dist/vscode/`
 
 Anthropic's Agent SDK is only in `node_modules`, for F5 and the tests. The package doesn't contain it; `libs/core/src/agents/claude/sdk.ts` gets it from npm. After an update of the SDK, change the version and check sum there; a test compares them with `package-lock.json`.
 
+## Antiphon Screen, the second extension
+
+VS Code runs an extension on one side of a connection only. So when it is connected to another computer, over SSH or in a container, Antiphon runs there with the project, and a second extension, Antiphon Screen, runs on the user's Mac and shows it the screen. `libs/core/src/screen/far/messages.ts` says how the two talk, and [the guide](guide.md#on-another-computer-over-ssh) what the user sees. In a window of the Mac itself, it does nothing.
+
+`npm run package` makes four packages:
+
+| Package | For |
+| --- | --- |
+| `antiphon-darwin-arm64-….vsix` | your Mac |
+| `antiphon-linux-x64-….vsix`, `antiphon-linux-arm64-….vsix` | the computer that VS Code is connected to |
+| `antiphon-screen-darwin-arm64-….vsix` | your Mac, for such windows |
+
+**Try it before a release:** open a window that is connected to a VM, and choose **Extensions → … → Install from VSIX** there twice, once for the package of the VM's Linux and once for Antiphon Screen. VS Code puts each on its side. `uname -m` on the VM says which Linux it is: `x86_64` is x64, and `aarch64` is arm64. `npm run test:ssh` does the same on your Mac alone, with a connection from the Mac to itself.
+
+**Publishing:** the workflow **Publish** publishes all four, with the version of `apps/vscode/package.json`. On the Marketplace, Antiphon Screen is an extension of its own, with the same publisher. If your trusted publishing policy there names only `antiphon`, add `antiphon-screen` before its first release.
+
 ## The desktop app
 
 ```sh
@@ -82,11 +98,14 @@ These can't be taken over: the Slack token (connect once more under **Connectors
 ```
 apps/vscode/         the extension: its package.json, with its version, and what is about VS Code
   esbuild.mjs        puts the package together in dist/vscode/
+  screen/            the package.json, page and build of Antiphon Screen, see above
+  package.mjs        makes the packages of both
   media/             icons
   src/               in folders named like those in libs/core/src/
     extension.ts     entry point: gives a window what VS Code has for it, such as the status bar and the commands
     vscodeHost.ts    the settings, secrets and folder of VS Code, for host.ts below
     editor/          open file and selection, diffs
+    screen/          both ends of the way to the user's screen over SSH, and what Antiphon Screen starts with
     panel/, hub/     show the two pages in VS Code
 apps/desktop/        the desktop app, built by its esbuild.mjs into dist/desktop/
   src/main/          the window: files, settings, tokens, the menu, and the programs of the projects
@@ -205,6 +224,7 @@ npm run test:report  # runs the type check, npm test and npm run test:desktop, a
 npm run test:vscode  # opens a real VS Code window that closes by itself
 npm run test:native  # on a Mac: compiles the helper for comments on the screen, and points and clicks in it
 npm run test:desktop # opens the real desktop app and uses it with a pretend agent
+npm run test:ssh     # on a Mac: opens VS Code connected to the same Mac over SSH, with both extensions
 npm run test:live    # talks to the real Claude Code, and to the other agents you are signed in to, which uses a little of your limits
 ```
 
