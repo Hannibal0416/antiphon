@@ -76,6 +76,7 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 /* Narrow: the signs stay, and what the list or a hint says too goes */
 @container top (max-width: 860px) { .pill:is(.voice, .sharing, .update) span { display: none; } }
 @container top (max-width: 560px) { .top:has(.pill:is(.voice, .sharing, .update)) > .title + .dim { display: none; } }
+@container top (max-width: 760px) { .top > .tool { margin-inline: -3px; } }
 .onlyHeard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .pill .menuIcon { flex: none; }
 .pill:is(.voice, .sharing) .menuIcon { color: var(--vscode-charts-red); }
@@ -149,7 +150,7 @@ body.empty .top { position: absolute; z-index: 1; width: 100%; border: 0; }
 .entry > * { overflow: hidden; text-overflow: ellipsis; }
 
 /* Next to a page: the files of the project, and the changes of an agent */
-.beside { display: flex; flex-direction: column; flex: none; width: min(46%, 720px); min-width: 320px; border-left: 1px solid var(--line); }
+.beside { position: relative; display: flex; flex-direction: column; flex: none; width: var(--width, min(46%, 720px)); min-width: 320px; max-width: calc(100% - 300px); border-left: 1px solid var(--line); }
 .beside > aside { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .beside header { display: flex; flex: none; align-items: center; gap: 8px; padding: 9px 10px 9px 14px; border-bottom: 1px solid var(--line); }
 .beside header h2 { flex: 1; font-size: 13px; }
@@ -158,9 +159,14 @@ body.empty .top { position: absolute; z-index: 1; width: 100%; border: 0; }
 .besideTabs .link:hover { text-decoration: none; }
 .besideTabs .link[aria-pressed="true"] { border-bottom-color: var(--vscode-focusBorder); color: var(--vscode-foreground); }
 
+/* To pull it wider */
+.besideEdge { position: absolute; z-index: 1; inset: 0 auto 0 -4px; width: 7px; cursor: col-resize; touch-action: none; }
+.besideEdge:hover, .besideEdge:active, .besideEdge:focus-visible { outline: none; background: linear-gradient(90deg, transparent 2px, var(--vscode-focusBorder) 2px 5px, transparent 5px); }
+
 /* In a narrow window, there is only room for one of them. */
 @container (max-width: 640px) {
-  .beside { position: absolute; z-index: 2; inset: 0; width: auto; border: 0; background: var(--vscode-editor-background); }
+  .beside { position: absolute; z-index: 2; inset: 0; width: auto; max-width: none; border: 0; background: var(--vscode-editor-background); }
+  .besideEdge { display: none; }
 }
 
 /* The files */
@@ -224,6 +230,14 @@ body.empty .top { position: absolute; z-index: 1; width: 100%; border: 0; }
 .viewBar { display: flex; flex: none; align-items: center; gap: 10px; height: 34px; padding: 0 8px 0 14px; border-top: 1px solid var(--line); font-size: 12px; }
 .viewBar > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
 .viewBar > button { flex: none; }
+
+/* The running page of the project */
+.page header { gap: 2px; padding: 7px 8px; }
+.pageAddress { flex: 1; min-width: 0; margin: 0 6px; }
+.pageAddress input { width: 100%; height: 28px; font-size: 12px; }
+.page.busy .viewBar { background: linear-gradient(90deg, transparent, var(--vscode-focusBorder), transparent) 0 0 / 40% 2px no-repeat; animation: loads 1.1s linear infinite; }
+@keyframes loads { from { background-position: -70% 0; } to { background-position: 170% 0; } }
+.page .fileNone { flex: 1; align-content: start; }
 
 /* The colors of code, as in a chat (libs/ui/styles/panel.css) */
 .hljs-keyword, .hljs-literal, .hljs-built_in, .hljs-type, .hljs-selector-tag, .hljs-name { color: var(--vscode-symbolIcon-classForeground, #569cd6); }
@@ -294,4 +308,4 @@ dialog.picker { width: 600px; margin-top: 70px; padding: 12px; gap: 8px; }
 .toast.error { border-left-color: var(--vscode-charts-red); }
 .said { display: grid; flex: 1; gap: 8px; min-width: 0; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 
-@media (prefers-reduced-motion: reduce) { .dot.live { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .dot.live, .page.busy .viewBar { animation: none; } }

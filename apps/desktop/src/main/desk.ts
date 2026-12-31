@@ -4,6 +4,7 @@ import { errMessage, tilde } from '@antiphon/core/util';
 import type { DeskCommand, DeskEvent, DeskProject, EngineCalls, EngineCommand, EngineEvent, EngineStart, ForDesk, ForEngine, Front, Layout, MenuCommand, Tone } from '@antiphon/shared/desk/messages';
 import type { ViewCommand } from '@antiphon/shared/desk/views';
 import type { KeptChat } from '@antiphon/shared/panel/messages';
+import { isOwnPage } from '../ownPage';
 import { isObject, texts, type JsonFile } from './files';
 import { brings, isEmpty, namesOf, realFolder, recentOf } from './projects';
 import type { Settings } from './settings';
@@ -17,6 +18,8 @@ export interface Kept {
   open: { folder: string; chats: KeptChat[] }[];
   /** Which of them was in front. */
   front?: string;
+  /** The page of each project that the user looked at last. */
+  runs: Record<string, string>;
 }
 
 export const checkKept = (x: Record<string, unknown>): Kept => ({
@@ -26,6 +29,7 @@ export const checkKept = (x: Record<string, unknown>): Kept => ({
     ? x.open.flatMap((p) => (isObject(p) && typeof p.folder === 'string' ? [{ folder: p.folder, chats: Array.isArray(p.chats) ? (p.chats.filter(isObject) as unknown as KeptChat[]) : [] }] : []))
     : [],
   ...(typeof x.front === 'string' && { front: x.front }),
+  runs: isObject(x.runs) ? Object.fromEntries(Object.entries(x.runs).filter((e): e is [string, string] => typeof e[1] === 'string' && isOwnPage(e[1]))) : {},
 });
 
 /** What the projects remember for themselves: `''` for all of them, and each by its folder. */
@@ -53,7 +57,14 @@ export interface DeskHost {
   /** Opens an address of the web in the browser. */
   openLink(url: string): Promise<void>;
   /** Pages of their own over the window. */
-  views: { openFile(view: string, folder: string, file: string, to: { part?: string; at?: [number, number] }): void; act(command: ViewCommand): void; closeAll(): void };
+  views: {
+    openFile(view: string, folder: string, file: string, to: { part?: string; at?: [number, number] }): void;
+    /** `went` = where it is after the user went somewhere in it. */
+    openPage(view: string, folder: string, url: string, went: (url: string) => void): void;
+    forgetPages(folder: string): Promise<void>;
+    act(command: ViewCommand): void;
+    closeAll(): void;
+  };
   /** For the page in the window. */
   send(event: DeskEvent): void;
   closeWindow(): void;
@@ -166,6 +177,8 @@ export class Desk {
       if (command.type === 'closeProject') return this.close(project);
       if (command.type === 'front') return this.goTo(project, command.page);
       if (command.type === 'openView') return this.host.views.openFile(command.view, project.folder, command.file, command);
+      if (command.type === 'openPage') return this.openPage(project, command.view, command.url);
+      if (command.type === 'forgetPages') return this.host.views.forgetPages(project.folder);
       const { project: _, ...rest } = command;
       if (command.type === 'answer') project.asks.delete(`question ${command.id}`);
       if (SHOWS.has(command.type) && this.front?.project !== project.id) this.goTo(project);
@@ -213,10 +226,25 @@ export class Desk {
         return this.set(command.name, command.value);
       case 'placeView':
       case 'stillView':
+      case 'steerView':
       case 'focusView':
       case 'closeView':
         return this.host.views.act(command);
     }
+  }
+
+  private openPage({ folder }: Project, view: string, url: string): void {
+    if (!isOwnPage(url)) throw new Error('only pages of this computer can be shown here');
+    const keep = (now: string) => {
+      // What follows the path can be a secret, such as the code of a sign-in.
+      const { origin, pathname } = new URL(now);
+      const { runs } = this.host.kept.now;
+      if (runs[folder] === origin + pathname) return;
+      this.host.kept.change({ runs: { ...runs, [folder]: origin + pathname } });
+      this.changed();
+    };
+    keep(url);
+    this.host.views.openPage(view, folder, url, keep);
   }
 
   /** From the menu bar of the Mac, which the page answers. */
@@ -546,6 +574,7 @@ export class Desk {
     if (!this.begun) return;
     const { projects, front, host } = this;
     const trust = this.trust[0];
+    const { runs } = host.kept.now;
     const names = namesOf(projects.map((p) => p.folder));
     const open = new Set(projects.map((p) => p.folder));
     const nearby = this.nearby.filter((n) => !open.has(n.folder));
@@ -553,7 +582,7 @@ export class Desk {
     host.send({
       type: 'state',
       state: {
-        projects: projects.map((p, i) => ({ id: p.id, name: names[i], path: tilde(p.folder), folder: p.folder, ...p.shown, asks: asksOf(p) })),
+        projects: projects.map((p, i) => ({ id: p.id, name: names[i], path: tilde(p.folder), folder: p.folder, ...(p.folder in runs && { runs: runs[p.folder] }), ...p.shown, asks: asksOf(p) })),
         recent: recentOf(host.kept.now.recent.filter((f) => !open.has(f))),
         nearby: recentOf(nearby.map((n) => n.folder)).map((r, i) => ({ ...r, app: nearby[i].app })),
         layout: host.settings.all.layout as Layout,

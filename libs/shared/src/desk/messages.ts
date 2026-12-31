@@ -61,6 +61,8 @@ export interface DeskProject {
   path: string;
   /** The whole path of it, which an agent may write into a file. */
   folder: string;
+  /** The page that the user looked at last, such as http://localhost:3000/. */
+  runs?: string;
   /** `ended`: its engine stopped by itself, and `problem` says why. */
   state: 'opening' | 'open' | 'ended';
   problem?: string;
@@ -267,7 +269,8 @@ export type DeskEvent =
   | { type: 'menu'; does: MenuCommand }
   | ViewEvent;
 
-export type MenuCommand = 'newProject' | 'newChat' | 'closeChat' | 'savedChats' | 'settings' | 'nextChat' | 'previousChat' | 'files' | 'waiting' | 'talk' | Exclude<VoiceCommand, 'start' | 'stop'>;
+export type MenuCommand =
+  'newProject' | 'newChat' | 'closeChat' | 'savedChats' | 'settings' | 'nextChat' | 'previousChat' | 'files' | 'page' | 'waiting' | 'talk' | Exclude<VoiceCommand, 'start' | 'stop'>;
 
 export type DeskCommand =
   | ({ project: string } & ForEngine)
@@ -290,6 +293,10 @@ export type DeskCommand =
   | { type: 'setting'; name: string; value?: unknown }
   /** Shows a web page of this project as a view. */
   | { type: 'openView'; project: string; view: string; file: string; part?: string; at?: [number, number] }
+  /** Shows a page that runs on this computer as a view, or goes there with that view. */
+  | { type: 'openPage'; project: string; view: string; url: string }
+  /** What these pages stored for this project, such as a sign-in. */
+  | { type: 'forgetPages'; project: string }
   | ViewCommand;
 
 // --------------------------------------------------- an engine and the app

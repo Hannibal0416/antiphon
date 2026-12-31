@@ -15,6 +15,8 @@ export type ViewCommand =
   | { type: 'placeView'; view: string; place?: Place }
   /** It lies over everything in the window, so the window shows a picture of it while something is to be in front of it. */
   | { type: 'stillView'; view: string }
+  /** Only for a page that runs. */
+  | { type: 'steerView'; view: string; to: 'back' | 'reload' }
   /** Puts the cursor into it. */
   | { type: 'focusView'; view: string }
   | { type: 'closeView'; view: string };
@@ -30,8 +32,12 @@ export type ViewEvent = { type: 'view'; view: string } & (
   | { says: 'left' }
   /** The user pressed a link to a file of the project. */
   | { says: 'goes'; file: string; part?: string }
-  /** The user pressed a link to the web. */
+  /** A page that runs is here now. `back` = there is one to go back to. */
+  | { says: 'is'; url: string; title: string; back: boolean; busy: boolean }
+  /** The user pressed a link to the web, or the page wants to go there. */
   | { says: 'leads'; url: string }
+  /** Only a browser can do what it wants now, for one that runs. Without an address, the browser can't either. */
+  | { says: 'needs'; what: string; url?: string }
   /** What it wanted from the web, and didn't get. */
   | { says: 'misses'; hosts: string[] }
   | { says: 'fails'; why: string }
