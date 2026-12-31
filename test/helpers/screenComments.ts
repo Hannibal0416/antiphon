@@ -35,7 +35,9 @@ export function screenHelper(t: TestContext, answers: Partial<Record<ToHelper['c
     answer,
     heard: (): (ToHelper | 'end')[] => {
       const at = path.join(dir, 'heard');
-      return fs.existsSync(at) ? fs.readFileSync(at, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as ToHelper | 'end') : []; // prettier-ignore
+      // Without what comes after the last end of a line, because that is still being written.
+      const lines = fs.existsSync(at) ? fs.readFileSync(at, 'utf8').split('\n').slice(0, -1) : [];
+      return lines.map((l) => JSON.parse(l) as ToHelper | 'end');
     },
     /** Says this now, as when the user does something. */
     say(...lines: object[]) {
