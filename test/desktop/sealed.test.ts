@@ -179,6 +179,16 @@ test('a web page of a project is shown next to its chat, and tells nobody anythi
   await page.until('the new color', `document.readyState === 'complete' && getComputedStyle($('#p')).color === 'rgb(3, 2, 1)' && scrollY === 900`);
   put('late.css', 'p { font-size: 77px; }');
   await page.until('the late one', `document.readyState === 'complete' && getComputedStyle($('#p')).fontSize === '77px' && scrollY === 900`);
+  // While the user comments on it, the tools of the browser look into it, and still nothing gets out.
+  await app.press('Comment on the page');
+  put('late.css', 'p { font-size: 78px; }');
+  await page.until('all was tried again', `window.done && getComputedStyle($('#p')).fontSize === '78px'`);
+  assert.deepEqual(
+    Object.entries(await page.run<Record<string, string>>('return window.said')).filter(([name, what]) => what !== 'no' && name !== 'beacon'),
+    [],
+  );
+  await page.run('clearInterval(going)');
+  await app.press('Stop commenting');
   // One that never ends holds up nothing but itself.
   put('own.js', 'for (;;) {}');
   await new Promise((r) => setTimeout(r, 1000));

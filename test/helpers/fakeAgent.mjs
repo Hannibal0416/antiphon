@@ -45,6 +45,8 @@ async function useTool(s) {
 }
 
 async function run(prompt) {
+  // For a test that wants to see what really arrives, with the pictures.
+  if (process.env.FAKE_PROMPTS) fs.appendFileSync(process.env.FAKE_PROMPTS, `${JSON.stringify(prompt)}\n`);
   cancelled = false;
   let steps;
   try {

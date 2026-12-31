@@ -1,3 +1,5 @@
+import type { Picked } from '../screen/picked';
+
 /** Where something is in the window, in the pixels of its page. */
 export interface Place {
   x: number;
@@ -17,6 +19,8 @@ export type ViewCommand =
   | { type: 'stillView'; view: string }
   /** Only for a page that runs. */
   | { type: 'steerView'; view: string; to: 'back' | 'reload' }
+  /** The user picks a part of it to comment on. After each one, this is said again for the next. */
+  | { type: 'pickIn'; view: string; is: boolean }
   /** Puts the cursor into it. */
   | { type: 'focusView'; view: string }
   | { type: 'closeView'; view: string };
@@ -41,4 +45,9 @@ export type ViewEvent = { type: 'view'; view: string } & (
   /** What it wanted from the web, and didn't get. */
   | { says: 'misses'; hosts: string[] }
   | { says: 'fails'; why: string }
+  | { says: 'picked'; it: Picked }
+  /** Where the one with this id is written, once it was found. */
+  | { says: 'source'; id: number; source: string }
+  /** Nothing can be picked any more: the user pressed Escape, or it went wrong. */
+  | { says: 'unpicked'; isWrong?: true }
 );

@@ -227,6 +227,7 @@ export class Desk {
       case 'placeView':
       case 'stillView':
       case 'steerView':
+      case 'pickIn':
       case 'focusView':
       case 'closeView':
         return this.host.views.act(command);

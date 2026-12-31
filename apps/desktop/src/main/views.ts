@@ -1,6 +1,8 @@
 import * as fs from 'node:fs';
 import { Readable } from 'node:stream';
 import type { Place, ViewCommand, ViewEvent } from '@antiphon/shared/desk/views';
+import { Picker } from '@antiphon/core/design/picker';
+import { MOST_BYTES } from '@antiphon/core/design/source';
 import type { Watch } from '@antiphon/core/host';
 import { session, WebContentsView, type BrowserWindow, type Session, type WebContents, type WebPreferences } from 'electron';
 import { watchFolder } from '../engine/watch';
@@ -42,6 +44,8 @@ interface View {
   coming?: { url: string; failed?: boolean };
   /** Ended by us, for a moment. */
   isEnded?: boolean;
+  /** While the user comments on it. */
+  picker?: Picker;
   /** Only for one that runs. */
   went?: (url: string) => void;
   /** Only for one that is locked in. */
@@ -175,6 +179,8 @@ export class Views {
       case 'steerView':
         if (it.file) return;
         return command.to === 'back' ? it.page.navigationHistory.goBack() : it.page.reload();
+      case 'pickIn':
+        return void this.pick(it, command.is).catch(() => this.unpick(it, true));
       case 'focusView':
         return it.page.focus();
       case 'closeView':
@@ -238,6 +244,42 @@ export class Views {
     this.tell(it, { says: 'still', picture });
   }
 
+  private async pick(it: View, is: boolean): Promise<void> {
+    if (!is) return this.unpick(it);
+    if (!it.picker) {
+      const tools = it.page.debugger;
+      if (!tools.isAttached()) tools.attach('1.3');
+      const picker: Picker = new Picker(
+        { send: (method, params) => tools.sendCommand(method, params), hears: (listener) => tools.on('message', (_, method, params) => it.picker === picker && listener(method, params)) },
+        {
+          folder: it.folder,
+          read: (url, signal) => read(it.page.session, url, signal),
+          isOwn: !it.file,
+          // The one that is locked in has an address that says nothing to anyone.
+          ...(it.file && { name: (url: string) => fileAt(it.name, url)?.file ?? '' }),
+          picked: (picked) => this.tell(it, { says: 'picked', it: picked }),
+          source: (id, source) => this.tell(it, { says: 'source', id, source }),
+          failed: () => it.picker === picker && this.unpick(it, true),
+          canceled: () => this.unpick(it),
+        },
+      );
+      it.picker = picker;
+    }
+    await it.picker.start();
+  }
+
+  private unpick(it: View, isWrong = false): void {
+    const { picker } = it;
+    if (!picker && !isWrong) return;
+    it.picker = undefined;
+    // With the end of the tools, all that they did to the page is undone.
+    void picker?.stop().catch(() => {});
+    const tools = it.page.isDestroyed() ? undefined : it.page.debugger;
+    tools?.removeAllListeners('message');
+    if (tools?.isAttached()) tools.detach();
+    this.tell(it, { says: 'unpicked', ...(isWrong && { isWrong }) });
+  }
+
   /** Nothing leads out of the pages that are locked in. The rules in each page's headers say the same, and each has to hold if the other one doesn't. */
   private seal(all: Session): Session {
     all.protocol.handle(SEALED, (request) => this.answer(request.url));
@@ -296,7 +338,9 @@ export class Views {
     });
     // The Tab key goes round in the page, so there has to be a way out, also of one that is busy for ever.
     page.on('before-input-event', (e, { type, key, shift }) => {
-      if (type !== 'keyDown' || !leadsOut(key, shift)) return;
+      if (type !== 'keyDown') return;
+      if (key === 'Escape' && it.picker) this.unpick(it);
+      else if (!leadsOut(key, shift)) return;
       e.preventDefault();
       left();
     });
@@ -315,9 +359,13 @@ export class Views {
       // It broke off on the way. As in a browser, the user sees what came.
       if (!it.file && !it.coming) return;
       if (it.coming) it.coming.failed = true;
+      this.unpick(it);
       this.tell(it, { says: 'fails', why: wordsFor(code, why) });
     });
-    page.on('render-process-gone', (_, { reason }) => reason !== 'clean-exit' && !it.isEnded && this.tell(it, { says: 'fails', why: 'it stopped by itself.' }));
+    page.on('render-process-gone', (_, { reason }) => {
+      this.unpick(it);
+      if (reason !== 'clean-exit' && !it.isEnded) this.tell(it, { says: 'fails', why: 'it stopped by itself.' });
+    });
     // A page may close itself.
     page.on('destroyed', () => {
       if (!it.file) this.tell(it, { says: 'is', url: '', title: '', back: false, busy: false });
@@ -428,6 +476,22 @@ export class Views {
     if (to) this.tell(it, { says: 'goes', ...to });
     else this.leads(it, url);
   }
+}
+
+/** A script of a page that runs here, or what goes with it, to find where a part of the page is written. */
+async function read(from: Session, url: string, signal: AbortSignal): Promise<string | undefined> {
+  if (!isOwnPage(url)) return undefined;
+  const answer = await from.fetch(url, { signal, redirect: 'error' });
+  if (!answer.ok || !answer.body) return undefined;
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  // An answer can go on for ever.
+  for await (const part of answer.body as unknown as AsyncIterable<Uint8Array>) {
+    size += part.length;
+    if (size > MOST_BYTES) return undefined;
+    parts.push(part);
+  }
+  return Buffer.concat(parts).toString();
 }
 
 /** What went wrong is told in guard(). */

@@ -863,6 +863,167 @@ test('desk: the running page of a project is next to its chats in every layout, 
   assert.deepEqual(d.errors, []);
 });
 
+test('desk: comments on a page are written in the window, and stay until they are sent', async () => {
+  const d = openDesk();
+  const shop = projectOf('shop', { chats: [chat('c1', '', 'Fix the cart')], runs: 'http://localhost:3000/' });
+  d.state({ projects: [shop], front: { project: 'shop', page: 'c1' }, layout: 'side' });
+  d.press('Page');
+  const { view } = d.said().find((c) => c.type === 'openPage') as { view: string };
+  const picks = () => d.said().flatMap((c) => (c.type === 'pickIn' ? [c.is] : []));
+  let id = 0;
+  const at = (name: string) => ({
+    id: ++id,
+    element: { tag: '<b>', selector: '#a', page: 'http://localhost:3000/' },
+    name,
+    box: { x: 10, y: 10, width: 20, height: 20 },
+    view: { width: 400, height: 500 },
+    place: 'here',
+    title: 'Shop',
+    picture: 'aa==',
+  });
+  const picked = (name: string) => d.hear({ type: 'view', view, says: 'picked', it: at(name) });
+  const chips = () => d.all('.pointChip').map((b: any) => b.textContent);
+  const write = (text: string) => {
+    d.type('.pointCard textarea', text);
+    d.$('.pointCard').dispatchEvent(new d.window.Event('submit', { cancelable: true, bubbles: true }));
+  };
+  picked('Nobody');
+  assert.equal(d.$('.pointCard'), null, 'nobody asked for it');
+  d.press('Comment on the page');
+  assert.deepEqual(picks(), [true]);
+  assert.match(d.text('.page .points'), /Click something to comment on it/);
+  picked('SaveButton');
+  assert.equal(d.text('.pointCard'), 'SaveButtonAddCancel');
+  d.hear({ type: 'view', view, says: 'source', id, source: 'src/a.tsx:1:2' });
+  assert.equal(d.text('.pointCard'), 'SaveButtonsrc/a.tsx:1:2AddCancel');
+  assert.match(d.$('.viewPlace').style.backgroundImage, /data:image\/jpeg;base64,aa==/);
+  write('  ');
+  assert.ok(d.$('.pointCard'), 'an empty one is none');
+  write('Make it blue');
+  assert.equal(d.$('.pointCard'), null);
+  assert.equal(d.$('.viewPlace').style.backgroundImage, '');
+  assert.deepEqual(picks(), [true], 'and on to the next one');
+  picked('Title');
+  write('Shorter');
+  assert.deepEqual(chips(), ['1SaveButton', '2Title']);
+  // Each can be changed, and taken away.
+  d.all('.pointChip')[0].click();
+  assert.equal(d.$('.pointCard textarea').value, 'Make it blue');
+  write('Make it red');
+  assert.equal(d.all('.pointChip')[0].title, 'Make it red');
+  d.all('.pointChip')[1].click();
+  d.press('Delete');
+  assert.deepEqual(chips(), ['1SaveButton']);
+  // Without a chat, there is nobody to send them to.
+  assert.deepEqual([d.button('Send').disabled, d.button('Send').title], [false, 'To “Fix the cart”']);
+  d.state({ projects: [shop], front: { project: 'shop', page: 'hub' }, layout: 'side' });
+  assert.equal(d.button('Send').disabled, true);
+  d.state({ projects: [shop], front: { project: 'shop', page: 'c1' }, layout: 'side' });
+  // The buttons stay the same ones while an agent works, and the page's own questions come first.
+  const chip = d.$('.pointChip');
+  d.state({ projects: [shop], front: { project: 'shop', page: 'c1' }, layout: 'side' });
+  assert.equal(d.$('.pointChip'), chip);
+  d.hear({ type: 'view', view, says: 'leads', url: 'https://a.example/' });
+  assert.match(d.text('.page .viewBar'), /Leads to “a\.example”/);
+  assert.equal(d.$('.points'), null);
+  await new Promise((r) => setTimeout(r, 850));
+  d.press('Stay here');
+  assert.ok(d.$('.points'));
+  // Another number, or the end of it, doesn't lose what is written now. Cancel and Escape do.
+  d.press('Comment on the page');
+  picked('Late');
+  assert.equal(d.$('.pointCard'), null);
+  d.press('Comment on the page');
+  picked('Footer');
+  d.type('.pointCard textarea', 'Smaller');
+  d.$('.pointChip').click();
+  assert.deepEqual(chips(), ['1SaveButton', '2Footer']);
+  d.type('.pointCard textarea', 'No');
+  const escape = (on: any, more: object = {}) => on.dispatchEvent(new d.window.KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true, ...more }));
+  // One that takes back half a word in Chinese or Japanese, and one that is for something else in the window.
+  escape(d.$('.pointCard textarea'), { isComposing: true });
+  escape(d.$('.top button'));
+  assert.ok(d.$('.pointCard'));
+  escape(d.$('.pointCard textarea'));
+  assert.equal(d.$('.pointCard'), null);
+  assert.equal(d.all('.pointChip')[0].title, 'Make it red');
+  d.all('.pointChip')[1].click();
+  d.press('Delete');
+  // Its page can fail while the user writes.
+  picked('Header');
+  d.type('.pointCard textarea', 'Later');
+  d.hear({ type: 'view', view, says: 'unpicked' });
+  d.hear({ type: 'view', view, says: 'fails', why: 'it stopped by itself.' });
+  assert.ok(d.$('.pointCard'));
+  d.press('Cancel');
+  assert.match(d.text('.page .fileNone'), /it stopped by itself/);
+  assert.equal(d.button('Comment on the page').disabled, true);
+  d.hear({ type: 'view', view, says: 'picked', it: at('Nobody') });
+  assert.equal(d.$('.pointCard'), null);
+  d.hear({ type: 'view', view, says: 'loads' });
+  d.press('Comment on the page');
+  // Escape in the page ends it, and the comments are still there.
+  d.hear({ type: 'view', view, says: 'unpicked' });
+  assert.equal(d.button('Comment on the page').getAttribute('aria-pressed'), 'false');
+  assert.deepEqual(chips(), ['1SaveButton']);
+  // Nothing that was written is lost.
+  d.press('Comment on the page');
+  picked('Title');
+  d.type('.pointCard textarea', 'Half a thought');
+  d.press('Close the page');
+  assert.match(d.text('.toast'), /The page was closed, so your comments were not sent\.#1 Make it red\n#2 Half a thought/);
+  assert.deepEqual(d.errors, []);
+});
+
+test('desk: comments on a web page of the project wait while the user looks at another file', () => {
+  const d = openDesk();
+  d.state({ projects: [projectOf('shop', { chats: [chat('c1')] })], front: { project: 'shop', page: 'c1' }, layout: 'side' });
+  d.hear({ type: 'showFile', project: 'shop', file: 'a.html' });
+  d.hear({ type: 'file', project: 'shop', file: { file: 'a.html', kind: 'text', text: '<p>one' } });
+  const { view } = d.said().find((c) => c.type === 'openView') as { view: string };
+  d.press('Comment on the page');
+  const it = {
+    id: 1,
+    element: { tag: '<p>', selector: 'p', page: 'a.html' },
+    name: '<p>',
+    box: { x: 1, y: 1, width: 2, height: 2 },
+    view: { width: 9, height: 9 },
+    place: 'here',
+    title: '',
+    picture: 'aa==',
+  };
+  d.hear({ type: 'view', view, says: 'picked', it });
+  d.type('.pointCard textarea', 'Longer');
+  d.press('Code');
+  // They can be sent from there too.
+  assert.equal(d.$('.fileView'), null);
+  assert.deepEqual([d.text('.rest .points b'), d.$('.pointChip').disabled, d.button('Send').disabled], ['1', true, false]);
+  d.press('Back to the list');
+  assert.ok(d.$('.files .rest .points'));
+  d.hear({ type: 'showFile', project: 'shop', file: 'b.html' });
+  d.hear({ type: 'file', project: 'shop', file: { file: 'b.html', kind: 'text', text: '<p>two' } });
+  d.press('Preview');
+  assert.ok(d.$('.fileView > .points') && !d.$('.rest .points') && !d.$('.pointChip').disabled);
+  // A page that can't be shown says so, and they are still there.
+  const other = d.$('.fileView');
+  d.hear({
+    type: 'view',
+    view: (
+      d
+        .said()
+        .filter((c) => c.type === 'openView')
+        .at(-1) as { view: string }
+    ).view,
+    says: 'fails',
+    why: 'no.',
+  });
+  assert.ok(other.querySelector('.viewBar:not(.points)') && d.$('.rest .points'));
+  d.press('Throw these comments away');
+  assert.match(d.text('.toast'), /Longer/);
+  assert.equal(d.$('.points'), null);
+  assert.deepEqual(d.errors, []);
+});
+
 test('desk: what is next to a chat can be made wider, with the keys too', () => {
   const d = openDesk();
   d.state({ projects: [projectOf('shop', { chats: [chat('c1')] })], front: { project: 'shop', page: 'c1' }, layout: 'side' });

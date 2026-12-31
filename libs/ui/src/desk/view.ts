@@ -25,6 +25,8 @@ export class ViewPlace {
   readonly name = newName();
   private placed = '';
   private isStill = false;
+  /** A picture that stands here until it is taken away. */
+  private isFrozen = false;
   private isDue = false;
   private readonly sizes = new ResizeObserver(() => this.soon());
   private readonly changes = new MutationObserver(() => this.soon());
@@ -38,6 +40,7 @@ export class ViewPlace {
     this.element.setAttribute('aria-label', label);
     // The keys go on in the page. When the window gets them back, this must not send them there again.
     this.element.addEventListener('focus', () => {
+      if (this.isFrozen) return;
       this.element.blur();
       send({ type: 'focusView', view: this.name });
     });
@@ -61,6 +64,15 @@ export class ViewPlace {
     this.send({ type: 'closeView', view: this.name });
     this.element.remove();
     this.makeRoom(false);
+  }
+
+  /** The page goes out of sight, and this picture of it stands here. */
+  freeze(picture: string | undefined): void {
+    this.isFrozen = !!picture;
+    this.isStill = false;
+    this.element.style.backgroundImage = picture ? `url(${picture})` : '';
+    if (picture) this.put(undefined);
+    else this.soon();
   }
 
   /** Once for all that changes at the same time, after it was drawn. */
@@ -88,7 +100,7 @@ export class ViewPlace {
     const { left, top, right, bottom, width, height } = this.element.getBoundingClientRect();
     const isSeen = this.element.isConnected && width >= 1 && height >= 1;
     this.makeRoom(isSeen, left);
-    if (!isSeen) {
+    if (!isSeen || this.isFrozen) {
       this.isStill = false;
       return this.put(undefined);
     }
@@ -127,6 +139,8 @@ export interface BarHost {
   browseFile?(): void;
   /** Said of another one, when there is nothing else to say. */
   about?: string;
+  /** It asks something, or doesn't any more. */
+  changed?(): void;
 }
 
 /** A page can change what stands here when it likes, also right under a click. */
@@ -149,6 +163,16 @@ export class ViewBar {
     this.draw();
   }
 
+  /** The user has to read this now, whatever else stands here. */
+  get isAsking(): boolean {
+    return this.leads !== undefined || !!this.needs || this.isFailing;
+  }
+
+  /** It says that the page can't be shown. */
+  get isFailing(): boolean {
+    return this.host.about === undefined && this.fails !== undefined;
+  }
+
   hear(event: ViewEvent): void {
     if (event.says === 'loads') {
       this.misses = [];
@@ -163,6 +187,7 @@ export class ViewBar {
   }
 
   private draw(): void {
+    this.host.changed?.();
     const { leads } = this;
     const own = button('Open in the browser', 'link', () => this.host.browseFile!());
     own.title = 'In the browser, nothing holds this page back: it can load from the web, and send something there.';

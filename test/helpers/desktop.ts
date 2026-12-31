@@ -27,7 +27,16 @@ export function newHome(): string {
 /** Opens the real app and looks into its window, as the developer tools do. */
 export async function openDesktop(home: string, more: string[] = []) {
   const electron = createRequire(path.resolve('package.json'))('electron') as unknown as string;
-  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, SHELL: '/bin/sh', ANTIPHON_DATA: path.join(home, 'data'), ANTIPHON_LOG: '1', ANTIPHON_OPEN: 'log', FAKE_WINDOW: '1' };
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    HOME: home,
+    SHELL: '/bin/sh',
+    ANTIPHON_DATA: path.join(home, 'data'),
+    ANTIPHON_LOG: '1',
+    ANTIPHON_OPEN: 'log',
+    FAKE_WINDOW: '1',
+    FAKE_PROMPTS: path.join(home, 'prompts.jsonl'),
+  };
   delete env.NODE_OPTIONS;
   delete env.ELECTRON_RUN_AS_NODE;
   // One that is packaged brings its own Electron.
