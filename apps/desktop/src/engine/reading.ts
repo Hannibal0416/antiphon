@@ -100,6 +100,12 @@ export class Reading {
     this.sayShown();
   }
 
+  /** Of a Markdown file. Only a picture: the file says what it wants, not the user. */
+  picture(file: string): void {
+    const shown = readShown(this.folder, file);
+    this.send({ type: 'picture', file: shown.kind === 'text' ? { file, kind: 'none', why: 'This is not a picture.' } : shown });
+  }
+
   /** The user pressed the name of a file. False if it can't be shown here, because it is somewhere else or no text. */
   show(file: string, line?: number): boolean {
     const name = pathInProject(this.folder, file);

@@ -767,7 +767,7 @@ export class Chat implements Watched {
       case 'ready':
         return this.showShared();
       case 'openFile':
-        return this.attempt("Couldn't open the file", openFile(cmd.path, following.now.cwd ?? workspaceDir(), true));
+        return this.attempt("Couldn't open the file", openFile(cmd.path, following.now.cwd ?? workspaceDir(), cmd.preview ? 'preview' : 'read'));
       case 'showEdit':
         return this.attempt("Couldn't show the changes", this.host.review.show(cmd.id));
       case 'addFile':
@@ -874,7 +874,7 @@ export class Chat implements Watched {
       case 'rewind':
         return this.rewind(cmd.id);
       case 'openFile':
-        return this.attempt("Couldn't open the file", openFile(cmd.path, this.c?.workingDir ?? workspaceDir(), true));
+        return this.attempt("Couldn't open the file", openFile(cmd.path, this.c?.workingDir ?? workspaceDir(), cmd.preview ? 'preview' : 'read'));
       case 'runInBackground':
         return this.attempt("Couldn't move the command to the background", this.conversation.runInBackground(cmd.id));
       case 'stopCommand':

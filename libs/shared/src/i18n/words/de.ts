@@ -225,6 +225,7 @@ export default {
   'In background': 'Im Hintergrund',
   'Run in background': 'Im Hintergrund ausführen',
   'Open file': 'Datei öffnen',
+  Preview: 'Vorschau',
   'New messages. Go to the latest one': 'Neue Nachrichten. Zur neuesten springen',
   'Go to the latest message': 'Zur neuesten Nachricht springen',
   You: 'Du',

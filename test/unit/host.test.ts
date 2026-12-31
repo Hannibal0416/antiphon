@@ -204,9 +204,11 @@ test('in VS Code, questions, lists and files are what VS Code has for them', asy
   code.commands.executeCommand = say('run');
   await h.openFile('/p/a', 3);
   await h.openFile('/p/a');
+  await h.openFile('/p/a.md', undefined, 'preview');
   assert.deepEqual(calls.splice(0), [
     ['run', 'vscode.open', { fsPath: '/p/a' }, { selection: new code.Range(2, 0), preview: true }],
     ['run', 'vscode.open', { fsPath: '/p/a' }, { selection: undefined, preview: true }],
+    ['run', 'markdown.showPreview', { fsPath: '/p/a.md' }],
   ]);
   await h.run('trustFolders');
   await h.run('antiphon.remoteChat');

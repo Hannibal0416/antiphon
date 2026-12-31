@@ -195,6 +195,21 @@ test('a finished edit shows its diff', (t) => {
   assert.deepEqual(p.sent, [{ type: 'openFile', path: '/x/a.ts' }, { type: 'showChanges' }]);
 });
 
+test('a finished edit of a Markdown file has a preview in VS Code, and the desktop app shows one by itself', () => {
+  for (const inDesktop of [false, true]) {
+    const p = openPanel();
+    // As the desktop app writes it into the page.
+    if (inDesktop) p.document.documentElement.dataset.without = 'editor';
+    p.post({ type: 'tool', id: '2', name: 'Edit', summary: '/x/a.md', title: '' }, { type: 'toolResult', id: '2', text: '', isError: false, file: '/x/a.md', diff: ['+c'] });
+    assert.deepEqual(
+      p.all('.openFile').map((a: any) => a.textContent),
+      inDesktop ? ['Open file'] : ['Open file', 'Preview'],
+    );
+    p.all('.openFile').at(-1).click();
+    assert.deepEqual(p.sent.at(-1), { type: 'openFile', path: '/x/a.md', ...(!inDesktop && { preview: true }) });
+  }
+});
+
 test('code blocks can be copied', (t) => {
   const p = panel(t);
   p.post({ type: 'history', role: 'assistant', text: '```js\nlet a;\n```', id: 'x' });

@@ -29,6 +29,7 @@
 - **Workflows go on after a usage limit:** a run that stopped at a limit (429) now resumes by itself once the limit has reset, if the project is open. This works with every agent whose plan says when it resets. Reply *no* to its message or press **Abort** to leave it stopped. To be asked first, as before, turn off **Resume after a usage limit** under **Preferences**.
 - **Plan limits of every agent:** the **Accounts** page shows how much of each agent's plan is used and when it resets, for Claude, Copilot, Codex, Antigravity and Grok. The usage window of a chat now shows them for all of these too, not only for Claude.
 - **One chat app is enough to be asked:** with only Slack, Discord or Telegram connected, Antiphon now asks once whether to use it for the project, when a workflow starts. Before, nothing was posted until you found **Where to ask me** yourself.
+- **See a Markdown file as a page:** next to **Open file** at an agent's edit, **Preview** opens it in VS Code's own preview.
 - **A chat is at its end** when you come back to it, also if its answer came while its tab was in the back.
 
 ## 0.0.3 (beta)

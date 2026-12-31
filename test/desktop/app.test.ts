@@ -14,6 +14,7 @@ const SEEN = ['--force-prefers-no-reduced-motion', ...(process.platform === 'lin
 
 test('the desktop app: projects, chats, a permission, changes, pages, a restart, and an engine that falls over', async (t) => {
   const home = newHome();
+  if (process.env.PICTURES) fs.mkdirSync(process.env.PICTURES, { recursive: true });
   let app!: Desktop;
   t.after(async () => {
     await app?.quit();
@@ -186,6 +187,26 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     // It follows what happens in the folder.
     fs.writeFileSync(path.join(shop, 'new.md'), '# New');
     await app.until('the new one', `$('[data-path="new.md"]')`);
+    fs.mkdirSync(path.join(shop, 'docs'));
+    fs.copyFileSync(path.join(shop, 'dot.svg'), path.join(shop, 'docs/dot 2.svg'));
+    const long = Array.from({ length: 60 }, (_, i) => `Paragraph ${i}`).join('\n\n');
+    fs.writeFileSync(
+      path.join(shop, 'docs/plan.md'),
+      `# The plan\n\nSee [the end](#the-end) and [the code](../src/long.ts#L100).\n\n![Dot](../dot.svg)\n\n- [x] first\n- [ ] then\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n${long}\n\n## The end\n\n![Dot again](/docs/dot%202.svg)\n`,
+    );
+    await app.until('the folder', `$('[data-path="docs"]')`);
+    await app.run(`$('[data-path="docs"]').click(); $('[data-path="docs/plan.md"]').click()`);
+    await app.until('its picture', `$('.filePage img')?.naturalWidth === 40`);
+    if (process.env.PICTURES) await app.shot(path.join(process.env.PICTURES, 'markdown.png'));
+    assert.equal(await app.run(`return all('.filePage img')[1].getAttribute('src')`), null, 'the one far below isn’t loaded yet');
+    await app.run(`all('.filePage a')[0].click()`);
+    await app.until('the end', `$('.filePage').scrollTop > 1000 && all('.filePage img')[1].naturalWidth === 40`);
+    const down = await app.run<number>(`return $('.filePage').scrollTop`);
+    await app.run(`all('.filePage a')[1].click()`);
+    await app.until('the code', `$('.fileText .mark')?.offsetParent && $('.fileText').scrollTop > 100`);
+    await app.press('Back to plan.md');
+    await app.until('the page', `$('.filePage')?.scrollTop === ${down}`);
+    await app.press('Back to the list');
     await app.run(`$('[data-path="dot.svg"]').click()`);
     await app.until('the picture', `$('.filePicture img')?.naturalWidth === 40`);
     for (const layout of ['tabs', 'read', 'wall', 'side']) {
@@ -194,7 +215,6 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
       if (layout !== 'wall') await app.until(`the picture in ${layout}`, `$('.filePicture img')?.offsetParent && $('.tile:not([hidden])').offsetWidth > 300`);
     }
     if (process.env.PICTURES) {
-      fs.mkdirSync(process.env.PICTURES, { recursive: true });
       for (const style of ['plain', 'walk', 'ink', 'choirs']) {
         await app.run(`antiphonApp.send({ type: 'setting', name: 'style', value: '${style}' })`);
         await app.page.until(style, `document.documentElement.dataset.style === '${style}'`);

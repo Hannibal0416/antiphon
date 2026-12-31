@@ -98,6 +98,7 @@ const FOR_ENGINE = new Set<string>([
   'openFile',
   'files',
   'readFile',
+  'readPicture',
   'voice',
 ] satisfies ForEngine['type'][]);
 /** These need no project, so they also work while the app starts. */

@@ -1,33 +1,34 @@
-import hljs from 'highlight.js/lib/common';
 import type { FileShown, ProjectFiles } from '@antiphon/shared/desk/files';
+import { isMarkdown } from '@antiphon/shared/markdown';
+import { coloredFile } from '../colors';
 import { button, make } from '../elements';
 import { icon } from './icons';
+import { MOST_PREVIEW, preview } from './preview';
 import { iconButton, row } from './side';
 import { Tree, type Row } from './tree';
 
 export interface FilesHost {
   /** Asks for what is in a file. The answer comes to `shown()`, also each time the file changes. Undefined: the user has left it. */
   read(file?: string): void;
+  /** Asks for a picture of the project that a Markdown file shows. The answer comes to `picture()`. */
+  picture(file: string): void;
+  /** A web page, in the browser. */
+  browse(url: string): void;
   /** In the user's editor. */
   edit(file: string, line?: number): void;
   close(): void;
 }
 
-/** Longer ones stay in one color, because finding the colors would hold up the window. */
-const MOST_COLORED = 200_000;
-/** A word that is twice as long takes four times as long. This is for the words of a file together, and about half a second. */
-const MOST_WORDS = 10_000_000;
-
-const isSlow = (text: string) => text.length > MOST_COLORED || (text.match(/\S+/g) ?? []).reduce((sum, word) => sum + word.length ** 2, 0) > MOST_WORDS;
-
 const nameOf = (file: string) => file.slice(file.lastIndexOf('/') + 1);
 const folderOf = (file: string) => file.slice(0, Math.max(0, file.lastIndexOf('/')));
 
-/** The text with its colors as HTML, or undefined if it has none. All that is in the file comes out escaped. */
-function colored(file: string, text: string): string | undefined {
-  const name = nameOf(file).toLowerCase();
-  const language = [name, name.slice(name.lastIndexOf('.') + 1)].find((l) => hljs.getLanguage(l));
-  return language && !isSlow(text) ? hljs.highlight(text, { language, ignoreIllegals: true }).value : undefined;
+/** One that is or was open. `part` = the heading of a Markdown file that the user came for. */
+interface Open {
+  file: string;
+  line?: number;
+  part?: string;
+  /** How far the user was in it, also for one that is gone for a moment. */
+  place?: [number, number];
 }
 
 /** The files of a project next to the chats: a list, and what is in the one that was chosen. They can only be read here. */
@@ -39,12 +40,17 @@ export class FilesPane {
   private more = false;
   private readonly open = new Set<string>();
   /** The one that is shown, and which line the user came for. */
-  private chosen: { file: string; line?: number } | undefined;
+  private chosen: Open | undefined;
+  /** The files whose links led to it. */
+  private trail: Open[] = [];
+  /** What is in it, as the engine said it last. */
+  private last: FileShown | undefined;
+  /** The user wants to see the code of a file that has a preview. */
+  private asCode = false;
+  private readonly pictures = new Map<string, FileShown>();
   /** What is in it is there, and the marked line was brought into sight. */
   private isShown = false;
   private isThere = false;
-  /** How far the user was in it, for one that is gone for a moment. */
-  private place: [number, number] = [0, 0];
 
   constructor(private readonly host: FilesHost) {
     this.element.setAttribute('aria-label', 'Files');
@@ -76,40 +82,118 @@ export class FilesPane {
 
   /** The user wants to see this one. */
   show(file: string, line?: number): void {
-    this.chosen = { file, line };
+    this.trail = [];
+    this.pictures.clear();
+    this.go({ file, line });
+  }
+
+  /** Also over a link in another file, or back from there. */
+  private go(to: Open): void {
+    this.chosen = to;
+    this.last = undefined;
     this.isShown = this.isThere = false;
-    this.place = [0, 0];
+    const { file } = to;
     // So that the user finds it in the list afterwards.
     for (let at = folderOf(file); at; at = folderOf(at)) this.open.add(at);
     this.drawAll();
     this.host.read(file);
   }
 
+  private follow(file: string, part?: string): void {
+    const from = this.keepPlace();
+    // In GitHub's way, #L7 is a line.
+    const line = Number(/^L(\d+)/.exec(part ?? '')?.[1]) || undefined;
+    if (file === from.file && !line) {
+      this.isThere = false;
+      from.part = part;
+      return this.seen();
+    }
+    this.trail.push(from);
+    this.go({ file, line, part });
+    this.focus();
+  }
+
+  private keepPlace(): Open {
+    const now = this.chosen!;
+    const place = this.element.querySelector('.fileText, .filePage, .filePicture');
+    if (place && this.isShown) now.place = [place.scrollLeft, place.scrollTop];
+    return now;
+  }
+
   /** What is in the file, now or after it changed. */
   shown(file: FileShown): void {
     if (this.chosen?.file !== file.file) return;
-    const old = this.element.querySelector<HTMLElement>('.fileText, .filePicture, .fileNone')!;
-    if (this.isShown) this.place = [old.scrollLeft, old.scrollTop];
+    this.last = file;
+    this.keepPlace();
+    const old = this.element.querySelector<HTMLElement>('.fileText, .filePage, .filePicture, .fileNone')!;
     this.isShown = file.kind !== 'none';
-    if (file.kind === 'text' && old.matches('.fileText')) return this.write(old, file.file, file.text);
+    this.drawSwitch();
+    if (file.kind === 'text' && old.matches(this.isPreview ? '.filePage' : '.fileText')) return this.write(old, file);
     const now = this.content(file);
     const had = old.contains(document.activeElement);
     old.replaceWith(now);
     if (had) this.focus();
-    [now.scrollLeft, now.scrollTop] = this.place;
+    const { place } = this.chosen;
+    if (place) {
+      now.scrollLeft = place[0];
+      this.aimAt(now, () => place[1]);
+    }
+    // It was there before, so the user isn't brought to the line again.
+    this.isThere = !!place;
     this.seen();
+  }
+
+  /** What was asked for a Markdown file. */
+  picture(file: FileShown): void {
+    this.pictures.set(file.file, file);
+    this.drawPictures();
+  }
+
+  private drawPictures(): void {
+    for (const img of this.element.querySelectorAll<HTMLImageElement>('.filePage img[data-picture]')) {
+      const now = this.pictures.get(img.dataset.picture!);
+      if (now?.kind === 'picture') img.src = `data:${now.type};base64,${now.data}`;
+      else if (now?.kind === 'none') img.title = now.why;
+    }
   }
 
   /** The user sees it again, or for the first time. While it is out of sight, a line can't be looked for. */
   seen(): void {
-    const text = this.element.querySelector<HTMLElement>('.fileText');
-    if (this.isThere || !text?.offsetParent) return;
+    const place = this.element.querySelector<HTMLElement>('.fileText, .filePage');
+    if (this.isThere || !place?.offsetParent) return;
     this.isThere = true;
-    const { line } = this.chosen!;
-    if (!line) return;
-    const numbers = text.querySelector<HTMLElement>('.n')!;
-    const all = numbers.textContent!.split('\n').length;
-    text.scrollTop = Math.max(0, ((Math.min(line, all) - 1) * numbers.clientHeight) / all - text.clientHeight / 3);
+    const { line, part } = this.chosen!;
+    if (this.isPreview) {
+      if (part === undefined) return;
+      const headings = [...place.querySelectorAll<HTMLElement>('[data-part]')];
+      const to = headings.find((h) => h.dataset.part === part) ?? headings.find((h) => h.dataset.part === part.toLowerCase());
+      this.aimAt(place, () => (to ? to.offsetTop - 10 : 0));
+    } else if (line) {
+      const numbers = place.querySelector<HTMLElement>('.n')!;
+      const all = numbers.textContent!.split('\n').length;
+      place.scrollTop = Math.max(0, ((Math.min(line, all) - 1) * numbers.clientHeight) / all - place.clientHeight / 3);
+    }
+  }
+
+  /** Pictures come later and move what is below them, so this counts until they are there or the user moves on. */
+  private aimAt(place: HTMLElement, top: () => number): void {
+    const aim = () => (place.scrollTop = top());
+    aim();
+    this.aiming?.abort();
+    const done = (this.aiming = new AbortController());
+    place.addEventListener('load', aim, { capture: true, signal: done.signal });
+    for (const moves of ['wheel', 'pointerdown', 'keydown']) place.addEventListener(moves, () => done.abort(), { signal: done.signal, passive: true });
+  }
+
+  private aiming: AbortController | undefined;
+
+  private get canPreview(): boolean {
+    return this.last?.kind === 'text' && isMarkdown(this.last.file) && this.last.text.length <= MOST_PREVIEW;
+  }
+
+  /** Who comes for a line wants to see that one. */
+  private get isPreview(): boolean {
+    return this.canPreview && !this.asCode && !this.chosen?.line;
   }
 
   /** Puts the cursor where the user goes on: in the search, or on the way back to the list. */
@@ -130,15 +214,42 @@ export class FilesPane {
       return;
     }
     const { file, line } = this.chosen;
-    const back = iconButton('back', 'Back to the list', () => this.toList());
+    const before = this.trail.at(-1);
+    const back = before ? iconButton('back', `Back to ${nameOf(before.file)}`, () => this.goBack()) : iconButton('back', 'Back to the list', () => this.toList());
     back.classList.add('back');
     const title = make('h2', '', nameOf(file));
     title.title = file;
     const where = make('span', 'dim where', folderOf(file));
     where.title = file;
     const edit = iconButton('edit', 'Open in your editor', () => this.host.edit(file, line));
-    head.append(back, title, where, edit, close);
+    head.append(back, title, where, this.switch, edit, close);
+    this.drawSwitch();
     this.element.replaceChildren(head, make('p', 'fileNone dim', 'Reading…'));
+  }
+
+  /** Between the page and its code. */
+  private readonly switch = make('div', 'asWhat');
+  private drawSwitch(): void {
+    this.switch.hidden = !this.canPreview;
+    const { isPreview } = this;
+    if (this.switch.childElementCount) return this.switch.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(isPreview === !i)));
+    this.switch.setAttribute('role', 'group');
+    this.switch.setAttribute('aria-label', 'Show as');
+    for (const name of ['Preview', 'Code']) this.switch.append(button(name, 'link', () => this.as(name === 'Code')));
+    this.drawSwitch();
+  }
+
+  private as(code: boolean): void {
+    this.asCode = code;
+    const { file } = this.chosen!;
+    this.chosen = { file };
+    this.isShown = false;
+    if (this.last) this.shown(this.last);
+  }
+
+  private goBack(): void {
+    this.go(this.trail.pop()!);
+    this.focus();
   }
 
   private toList(): void {
@@ -258,26 +369,29 @@ export class FilesPane {
       place.append(picture);
       return place;
     }
-    const place = make('div', 'fileText');
+    const place = make('div', this.isPreview ? 'filePage md' : 'fileText');
     // The user can walk through it with the keys.
     place.tabIndex = 0;
     place.setAttribute('role', 'region');
     place.setAttribute('aria-label', `What is in ${nameOf(shown.file)}`);
-    const numbers = make('pre', 'n');
-    numbers.setAttribute('aria-hidden', 'true');
-    place.append(make('div', 'mark'), numbers, make('pre', 'lines'));
-    this.write(place, shown.file, shown.text);
+    if (!this.isPreview) {
+      const numbers = make('pre', 'n');
+      numbers.setAttribute('aria-hidden', 'true');
+      place.append(make('div', 'mark'), numbers, make('pre', 'lines'));
+    }
+    this.write(place, shown);
     return place;
   }
 
   /** Into the same place again after a change, so that the cursor and how far the user was stay. */
-  private write(place: HTMLElement, file: string, all: string): void {
+  private write(place: HTMLElement, { file, text: all }: FileShown & { kind: 'text' }): void {
+    if (this.isPreview) return this.writePage(place, file, all);
     const text = all.replace(/\n$/, '');
     const count = text.split('\n').length;
     const lines = place.querySelector<HTMLElement>('.lines')!;
     const selected = selectionIn(lines);
     place.querySelector('.n')!.textContent = Array.from({ length: count }, (_, i) => i + 1).join('\n');
-    const html = colored(file, text);
+    const html = coloredFile(nameOf(file), text);
     if (html === undefined) lines.textContent = text;
     else lines.innerHTML = html;
     if (selected) select(lines, selected);
@@ -286,6 +400,36 @@ export class FilesPane {
     mark.hidden = !line;
     if (line) mark.style.top = `calc(${Math.min(line, count) - 1} * var(--row))`;
   }
+
+  private writePage(place: HTMLElement, file: string, text: string): void {
+    const had = place.contains(document.activeElement);
+    const { scrollTop } = place;
+    place.replaceChildren(
+      preview(file, text, {
+        show: (to, part) => this.follow(to, part),
+        browse: (url) => this.host.browse(url),
+      }),
+    );
+    // A link that had the cursor is another one now.
+    if (had) place.focus({ preventScroll: true });
+    // Those it had are there at once, and are asked for again, because one may have changed.
+    this.drawPictures();
+    if (scrollTop) this.aimAt(place, () => scrollTop);
+    const near =
+      typeof IntersectionObserver === 'undefined' ? undefined : new IntersectionObserver((all) => all.forEach((one) => one.isIntersecting && ask(one.target)), { root: place, rootMargin: '600px' });
+    const asked = new Set<string>();
+    const ask = (img: Element) => {
+      const { picture } = (img as HTMLElement).dataset;
+      near?.unobserve(img);
+      if (!asked.has(picture!)) this.host.picture(picture!);
+      asked.add(picture!);
+    };
+    this.near?.disconnect();
+    this.near = near;
+    for (const img of place.querySelectorAll('img[data-picture]')) (near?.observe.bind(near) ?? ask)(img);
+  }
+  /** Looks which pictures the user comes to. */
+  private near: IntersectionObserver | undefined;
 }
 
 interface Selected {

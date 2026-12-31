@@ -620,6 +620,13 @@ test('engine: the name of a file in a chat opens it next to the chat, and what c
   e.send({ type: 'readFile', file: 'cart.ts' });
   await until(() => e.of('file').length, 'what is in it');
   assert.deepEqual(e.of('file'), [{ type: 'file', file: { file: 'cart.ts', kind: 'text', text: 'one' } }]);
+  // A Markdown file can ask for pictures, and gets nothing else.
+  fs.writeFileSync(path.join(e.project, 'dot.png'), 'png');
+  for (const name of ['dot.png', 'cart.ts', '../outside.png']) e.send({ type: 'readPicture', file: name });
+  assert.deepEqual(
+    e.of('picture').map((x) => x.file.kind),
+    ['picture', 'none', 'none'],
+  );
   // The window is closed, and nobody looks.
   e.send({ type: 'quiet' });
   fs.writeFileSync(file, 'two');

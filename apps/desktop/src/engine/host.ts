@@ -64,7 +64,7 @@ export function desktopHost({ start, settings, calls, questions, review, reading
     progress,
 
     // What can't be shown next to the chat opens as any other file.
-    openFile: async (file, line, toRead) => (toRead && reading.show(file, line) ? undefined : calls.call('openFile', file, line)),
+    openFile: async (file, line, how) => (how && reading.show(file, line) ? undefined : calls.call('openFile', file, line)),
     // Not opened: on the Mac, a folder can be a program.
     showFolder: (dir) => calls.call('showInFinder', dir),
     showInFinder: (file) => calls.call('showInFinder', file),

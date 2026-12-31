@@ -2,11 +2,11 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { host } from '../host';
+import { host, type Opens } from '../host';
 import { tilde } from '../util';
 
-/** Opens a file Claude mentioned, such as src/panel.ts:42 or src/panel.ts#L42-L50. For `toRead`, see `Host`. */
-export async function openFile(target: string, cwd: string, toRead?: boolean): Promise<void> {
+/** Opens a file Claude mentioned, such as src/panel.ts:42 or src/panel.ts#L42-L50. */
+export async function openFile(target: string, cwd: string, how?: Opens): Promise<void> {
   let name = target;
   try {
     name = decodeURIComponent(target);
@@ -20,7 +20,7 @@ export async function openFile(target: string, cwd: string, toRead?: boolean): P
     return;
   }
   if (fs.statSync(file).isDirectory()) return host().showFolder(file);
-  await host().openFile(file, Number(m?.[2] ?? m?.[3] ?? 0) || undefined, toRead);
+  await host().openFile(file, Number(m?.[2] ?? m?.[3] ?? 0) || undefined, how);
 }
 
 /**

@@ -497,6 +497,8 @@ function openFiles(project: string): FilesPane {
   if (there) return there;
   const made = new FilesPane({
     read: (file) => app.send({ type: 'readFile', project, ...(file !== undefined && { file }) }),
+    browse: (url) => app.send({ type: 'openLink', url }),
+    picture: (file) => app.send({ type: 'readPicture', project, file }),
     edit: (file, line) => app.send({ type: 'openFile', project, file, ...(line && { line }) }),
     close: () => {
       closeFiles(project);
@@ -644,6 +646,8 @@ function hear(event: DeskEvent): void {
       return files.get(event.project)?.files(event.files);
     case 'file':
       return files.get(event.project)?.shown(event.file);
+    case 'picture':
+      return files.get(event.project)?.picture(event.file);
     case 'showFile': {
       const it = openFiles(event.project);
       filesFirst(event.project);
