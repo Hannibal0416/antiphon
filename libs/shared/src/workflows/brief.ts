@@ -2,6 +2,8 @@ import { START_FENCE, type AgentId } from '../agents/common/abilities';
 import { CLAUDE_LEADS } from '../agents/claude/leading';
 import type { Block, FlowNode, Member, Step, Workflow } from './api';
 import { MODELS, stepName } from './edit';
+import { agentsCall } from '../mcp/api';
+import { serverPlan, withStepServers } from './servers';
 import { around, blocksIn, blockText, isBlock, whereIs } from './flow';
 
 /** How an agent leads: what its tools are called. */
@@ -35,7 +37,7 @@ export interface AgentFile {
  * puts the brief in front of the user's own message. `files` are those of its agents, for a lead that may not know them, and `leadFile` the one it leads by. `skillFiles` are those of the skills that it hands to its agents.
  */
 export function leadBrief(from: Workflow, words = CLAUDE_LEADS, files: AgentFile[] = [], leadFile?: string, skillFiles: AgentFile[] = []): string {
-  const w = { ...from, steps: from.steps.map((s) => ({ ...s, members: s.members.map((m) => ownOf(m, words.id)) })) };
+  const w = { ...from, steps: from.steps.map((s) => ({ ...s, members: withStepServers(s.members, s.mcp).map((m) => ownOf(m, words.id)) })) };
   const parts = [
     'You are the team lead. The user talks only to you. You hand out the work to the agents named below and pass their results on.',
     'Follow the steps below when the user asks for work that fits them. For small talk, a simple question or a quick follow-up, just answer: do not start the team.',
@@ -52,6 +54,7 @@ export function leadBrief(from: Workflow, words = CLAUDE_LEADS, files: AgentFile
   if (w.track && !words.numbered) rules.push(`Begin the \`description\` of every ${words.call} with the number of its step, such as "Step 2: review the report".`);
   rules.push(...flowRules(w, words));
   if (w.steps.some((s) => s.members.some((m) => m.skills?.length))) rules.push(useSkills(skillFiles));
+  if (serverPlan(w)) rules.push(useServers(w.lead.mcp));
   if (w.steps.some((s) => s.hooks?.length)) rules.push(hooksRule(words));
   rules.push(!w.track ? LAST_WORDS : words.claudeTools ? ON_THE_BOARD : onOurBoard);
   parts.push(`## How to lead\n\n${rules.map((r) => `- ${r}`).join('\n')}`, ...(w.flow ? [order(w, w.flow)] : []), '## Steps');
@@ -117,6 +120,15 @@ function flowRules(w: Workflow, words: LeadWords): string[] {
 const useSkills = (files: AgentFile[]) =>
   'Where skills are named for an agent, its brief has to begin with them: it loads each one before it starts, and works as it says. If it is not offered a skill, it reads the SKILL.md of that name instead, ' +
   `${files.length ? `from here: ${files.map((f) => `${f.name}: ${f.file}`).join('; ')}` : 'in the `skills` folder of the project or of the user'}. If it cannot find one, it says so in its report.`;
+
+/** Antiphon connects them, so nobody has to install anything. */
+const useServers = (ofLead: string[] = []) =>
+  'Antiphon connects MCP servers for this work. The names of their tools have the name of the server in them. Where MCP servers are named for an agent, its brief has to name them too, and say: use their tools for the task, look for them first if they are not listed, and do not install or start such a server yourself. If an agent cannot reach one, it says so in its report, and you tell the user. ' +
+  (ofLead.length
+    ? `You may use ${serverNames(ofLead)} yourself, and so may every agent: name ${ofLead.length > 1 ? 'them' : 'it'} in the briefs where it helps. `
+    : 'Do not use them yourself: they are for these agents. ') +
+  'No other agent uses a server that is not named for it.';
+const serverNames = (names: string[]) => names.map((n) => `\`${agentsCall(n)}\``).join(', ');
 
 /** The commands are run from outside, and the text also has to make sense where nobody does that. */
 const hooksRule = (words: LeadWords) =>
@@ -234,7 +246,7 @@ function startBlock(members: Member[], index: number, first: boolean, items: str
     }),
   );
   const tasks = members.flatMap((m) => {
-    const what = [m.task.trim(), skillsOf(m)].filter(Boolean).join(' ');
+    const what = [m.task.trim(), skillsOf(m), serversOf(m)].filter(Boolean).join(' ');
     return what ? [`- \`${m.agent}\` with ${m.by}: ${what.replace(/\n/g, '\n  ')}`] : [];
   });
   return `${first ? 'First write' : 'Write'} this block into your reply, which starts ${members.length === 1 ? 'an agent' : `${members.length} agents`} of another program:\n\n${START_FENCE}\n[${entries.join(',\n ')}]\n\`\`\`${tasks.length ? `\n\nWhat it is for:\n\n${tasks.join('\n')}` : ''}`;
@@ -260,11 +272,12 @@ export function ownOf(m: Member, lead: AgentId): Member {
 }
 
 const skillsOf = (m: Member) => (m.skills?.length ? `Skills: ${m.skills.map((s) => `\`${s}\``).join(', ')}.` : '');
+const serversOf = (m: Member) => (m.mcp?.length ? `MCP servers: ${serverNames(m.mcp)}.` : '');
 
 function member(m: Member, words: LeadWords): string {
   const other = m.by ? undefined : words.agents?.[m.agent];
   // The names of models are Claude's, or those of the agents it can start.
   const settings = words.claudeTools ? [m.by && `with: \`${m.by}\``, m.model && `model: \`${m.model}\``, m.effort && `effort: \`${m.effort}\``].filter(Boolean).join(', ') : '';
-  const task = [m.task.trim(), other?.task, skillsOf(m)].filter(Boolean).join(' ').replace(/\n/g, '\n  ');
+  const task = [m.task.trim(), other?.task, skillsOf(m), serversOf(m)].filter(Boolean).join(' ').replace(/\n/g, '\n  ');
   return `- \`${other?.name ?? m.agent}\`${settings && ` (${settings})`}${task && `: ${task}`}`;
 }

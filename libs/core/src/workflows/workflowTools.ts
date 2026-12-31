@@ -21,6 +21,7 @@ export function workflowTools(t: WorkflowTools, lead: AgentId): AgentTool[] {
       .optional()
       .describe(claude ? 'Works with this program instead of Claude; only if the user wants that' : 'Works with this program, whoever leads; only if the user wants that'),
     skills: z.array(z.string()).optional().describe('Skills that it uses in this workflow, besides its own, exactly as in the list'),
+    mcp: z.array(z.string()).optional().describe('MCP servers that it gets'),
   });
   const command = z.object({
     command: z.string().describe('In the shell of the user, such as "npm test"'),
@@ -61,7 +62,7 @@ export function workflowTools(t: WorkflowTools, lead: AgentId): AgentTool[] {
     name: 'use',
     description: 'Switches the conversation to a workflow, once the user agreed. An empty name goes back to a regular chat. If the user has Auto on, it counts only for this request.',
     input: wanted,
-    run: async ({ name, request }) => t.use(name, request),
+    run: async ({ name, request }) => [t.use(name, request), await t.settled?.()].filter(Boolean).join('\n\n'),
   };
   return [list, howToCreate, save, use];
 }

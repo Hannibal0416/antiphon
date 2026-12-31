@@ -222,11 +222,33 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await drag('approval', () => place(block('.is-if .blocklyPath'), 30, 40));
     await app.page.until('it is in the condition', block('.is-if .is-approval'));
     // A command goes below the agent of a step, and gets its settings beside the blocks.
-    await drag('hook', () => place(block('.is-step .is-member .blocklyPath'), 8, -2), 3);
+    await drag('hook', () => place(block('.is-step .is-member .blocklyPath'), 8, -2), 4);
     await app.page.until('it is in the step', block('.is-step .is-hook'));
     const command = `$('.blocksDetails [data-key$=".command"]')`;
     await app.page.until('its command', command);
     await app.page.run(`const i = ${command}; i.value = 'npm test'; i.dispatchEvent(new Event('input', { bubbles: true }))`);
+    const picture = async (name: string) => {
+      if (!process.env.PICTURES) return;
+      const { data } = (await app.tools('Page.captureScreenshot', { format: 'png' })) as { data: string };
+      fs.mkdirSync(process.env.PICTURES, { recursive: true });
+      fs.writeFileSync(path.join(process.env.PICTURES, `${name}.png`), Buffer.from(data, 'base64'));
+    };
+    // An MCP server snaps to the right of an agent, of a step and of the lead.
+    const rightOf = (what: string) => async () => {
+      const [x, y] = await place(what, 0, 12);
+      return [x + (await app.page.run<number>(`return (${what}).getBoundingClientRect().width`)) + 6, y];
+    };
+    // The right side of a long one is out of sight, or below a notification.
+    await app.run(`byText('Not Now')?.click()`);
+    for (let i = 0; i < 3; i++) await app.page.run(`$('.blocksBar [data-key="blocks.Smaller"]').click()`);
+    const highest = (kind: string) => `all('.is-${kind} > .blocklyPath').filter((b) => !b.closest('.blocklyFlyout')).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0]`;
+    for (const kind of ['member', 'step', 'lead']) {
+      await drag('server', rightOf(highest(kind)), 3);
+      await picture(`mcp-${kind}`);
+      await app.page.until(`it is beside the ${kind}`, `all('.is-${kind} > .is-server').some((b) => !b.closest('.blocklyFlyout'))`);
+    }
+    await app.page.until('its settings', `$('.blocksDetails [data-key="server.playwright.test"]')`);
+    await picture('mcp-blocks');
     const at = await place(block('.is-if .blocklyPath'), 6, 10);
     await press(at);
     await mouse('mouseReleased', at, 0);
@@ -238,12 +260,15 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     // It asks before the command could ever run.
     await app.until('the question', `document.body.textContent.includes('npm test') && byText('Allow')`);
     await app.press('Allow');
+    await app.until('the question about the server', `document.body.textContent.includes('@playwright/mcp') && byText('Allow')`);
+    await app.press('Allow');
     const garden = path.join(home, 'projects/garden');
     const files = fs.readdirSync(garden, { recursive: true, encoding: 'utf8' }).filter((f) => /fix-bug[^/]*\.md$/.test(f) || /fix-bug\/SKILL\.md$/.test(f));
     const text = files.map((f) => fs.readFileSync(path.join(garden, f), 'utf8')).join('\n');
     assert.match(text, /If “the cause is not sure”/, files.join());
     assert.match(text, /"flowSteps"/);
     assert.match(text, /"command": "npm test"/);
+    assert.equal(text.match(/"mcp": \[/g)?.length, 3);
     assert.match(text, /Antiphon runs `npm test`/);
     assert.deepEqual(await app.page.run(`return refused`), []);
   });

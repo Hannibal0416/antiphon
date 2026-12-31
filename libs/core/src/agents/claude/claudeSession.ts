@@ -14,7 +14,8 @@ import type {
   SDKResultMessage,
   SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
-import type { AgentCommand, AgentModel, AgentSession, Failure, RewindResult, SessionEvents, SessionOptions } from '../common/agent';
+import type { AgentCommand, AgentModel, AgentSession, Failure, McpEntry, RewindResult, SessionEvents, SessionOptions } from '../common/agent';
+import { agentsCall } from '@antiphon/shared/mcp/api';
 import type { UsageByModel } from '@antiphon/shared/runs/api';
 import type { Picture } from '../../screen/screenShare';
 import type { CacheInfo, ContextInfo, EffortSetting, PermissionSetting, PlanLimit, ToolCall, ToolResult } from '@antiphon/shared/types';
@@ -175,7 +176,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
         SubagentStop: [{ hooks: [this.whereItWorks] }, { hooks: [this.beforeEnd] }],
         Stop: [{ hooks: [this.beforeEnd] }],
         ...(this.opts.afterCompact && { SessionStart: [{ matcher: 'compact', hooks: [this.summarized] }] }),
-        ...(this.opts.helpers && { PreToolUse: [{ matcher: 'Agent|Task', hooks: [this.runsElsewhere] }] }),
+        PreToolUse: [{ matcher: `mcp__${agentsCall('')}.*`, hooks: [this.serverIsForIt] }, ...(this.opts.helpers ? [{ matcher: 'Agent|Task', hooks: [this.runsElsewhere] }] : [])],
       },
     };
     if (this.opts.suggests) options.promptSuggestions = true;
@@ -206,16 +207,40 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
       this.sessionId = this.opts.resume;
     }
 
+    const given = (await this.opts.servers?.entries()) ?? [];
+    this.ours = options.mcpServers;
     if (this.ended) throw new Error('Session has ended');
     this.query = sdk.query({ prompt: this.messages(), options });
     void this.pump(this.query);
     try {
       await checkAccount(this.query);
+      if (given.length) await this.setServers(given);
     } catch (err) {
       this.close();
       throw err;
     }
   }
+
+  /** Those of the extension itself, which have to be named again with each change. */
+  private ours: Options['mcpServers'];
+
+  /** Not among the options of the start: these are on the command line, where other programs could read the keys. */
+  async setServers(entries: McpEntry[]): Promise<void> {
+    if (!this.query) throw new Error('Session not started');
+    const given = Object.fromEntries(entries.map(({ name, ...s }) => [name, { type: 'stdio' as const, ...s }]));
+    const { errors } = await this.query.setMcpServers({ ...this.ours, ...given });
+    const [failed] = entries.filter((e) => errors[e.name]);
+    if (failed) throw new Error(`Claude Code can't use the MCP server ${failed.name}: ${errors[failed.name]}`);
+  }
+
+  /** Subagents have all that the lead has, so what isn't meant for one is refused here. */
+  private readonly serverIsForIt: HookCallback = async (input) => {
+    if (input.hook_event_name !== 'PreToolUse' || !this.opts.servers) return {};
+    const server = input.tool_name.split('__')[1];
+    if (this.opts.servers.mayUse(server, input.agent_id ? (input.agent_type ?? '') : undefined)) return {};
+    const permissionDecisionReason = `The workflow gives the MCP server ${server} to other agents. Do your part without it. If you can't, say so in your report.`;
+    return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason } };
+  };
 
   /**
    * Send what the user said. Returns immediately; listen for 'turnEnd'.

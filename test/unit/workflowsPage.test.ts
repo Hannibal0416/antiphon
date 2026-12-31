@@ -48,6 +48,7 @@ async function open(t: TestContext, files: SavedWorkflow[] = [], more: Partial<H
     'accounts.signedIn': () => [],
     'agents.list': () => ({ agents: [agent('dev'), agent('reviewer', 'user')], projectDir: '', userDir: '' }),
     'skills.list': () => ({ skills: [skill('tdd'), skill('style', 'crew')], sources: ['project'] }),
+    'mcp.list': () => [{ name: 'playwright', command: 'npx it', keys: [], about: 'Opens pages', builtIn: true, allowed: true }],
     'workflows.list': () => ({ workflows: state.files, projectDir: '', userDir: '', drafts }),
     'workflows.keepDrafts': () => {},
     'workflows.teamSettings': () => [],
@@ -709,7 +710,7 @@ test('blocks: chosen with the switch, changed beside them, and saved', async (t)
   await p.settle(10);
   assert.deepEqual(set, [{ workflowEditor: 'blocks' }]);
   assert.deepEqual([p.all('.flow').length, p.$('.palette').hidden, p.button('Blocks').getAttribute('aria-pressed')], [0, true, 'true']);
-  assert.deepEqual([...b.groups], ['Steps', 'Sub-agents', 'Skills', 'Hooks']);
+  assert.deepEqual([...b.groups], ['Steps', 'Sub-agents', 'Skills', 'MCP servers', 'Hooks']);
   assert.equal(b.notes[0].split(' ')[0], '1');
 
   // The settings beside the blocks change the block, and the blocks change the workflow.
@@ -789,7 +790,7 @@ test('a new sub-agent is made in the editor, for where the workflow works, and w
   assert.deepEqual([...b.list[1].parts.map((x: any) => x.label)], ['In this project', 'Personal, in all projects', 'Always there']);
   assert.equal(b.list[1].parts[0].blocks[0].fields.NOTE, 'About dev');
 
-  b.told.create();
+  b.told.create(1);
   assert.equal(p.$('[data-key="newAgent.source"]').value, 'user');
   p.fill('[data-key="newAgent.name"]', 'link-checker');
   p.fill('[data-key="newAgent.about"]', 'Checks links');
@@ -868,7 +869,7 @@ test('blocks: skills and hooks can be dragged in, and have their settings beside
   p.button('Edit').click();
   script(p)?.dispatchEvent(new p.window.Event('load'));
   await p.settle(10);
-  assert.deepEqual([...b.groups], ['Steps', 'Sub-agents', 'Skills', 'Hooks']);
+  assert.deepEqual([...b.groups], ['Steps', 'Sub-agents', 'Skills', 'MCP servers', 'Hooks']);
   assert.deepEqual(
     [...b.list[2].parts].map((x: any) => `${x.label}: ${x.blocks.map((y: any) => y.extraState.skill).join()}`),
     ['In this project: tdd', 'From the plugin crew: crew:style'],
@@ -879,4 +880,86 @@ test('blocks: skills and hooks can be dragged in, and have their settings beside
   assert.match(p.$('.blocksDetails').textContent!, /asks you once/);
   b.told.chosen({ kind: 'skill', step, member: 0, index: 1 });
   assert.match(p.$('.blocksDetails').textContent!, /gone[\s\S]*was not found/);
+});
+
+test('blocks: an MCP server beside an agent, a step or the lead has its settings, and says what is wrong', async (t) => {
+  const one = savedOne('build');
+  one.lead.mcp = ['playwright'];
+  one.steps[0].mcp = ['gone'];
+  one.steps[0].members = [{ agent: 'dev', model: '', effort: '', task: '', skills: ['tdd'], mcp: ['playwright'] }];
+  const calls: string[] = [];
+  let allowed = false;
+  const list = () => [{ name: 'playwright', command: 'npx it', keys: [], about: 'Opens pages', builtIn: true, allowed }];
+  const p = await open(t, [], {
+    'workflows.list': () => ({ workflows: [one], projectDir: '', userDir: '', drafts: [] }),
+    'agents.list': () => ({ agents: [{ ...agent('dev'), tools: ['Read'] }], projectDir: '', userDir: '' }),
+    'preferences.read': () => ({ look: 'map', workflowEditor: 'blocks' }) as any,
+    'mcp.list': list,
+    'mcp.allow': ({ name }) => {
+      calls.push(name);
+      allowed = true;
+      return list();
+    },
+    'mcp.test': () => ({ tools: ['a', 'b'] }),
+  });
+  const b = pretendBlocks(p);
+  p.$('.main .template').click();
+  p.button('Edit').click();
+  script(p)?.dispatchEvent(new p.window.Event('load'));
+  await p.settle(10);
+  assert.deepEqual(
+    [...b.list[3].parts[0].blocks].map((x: any) => x.extraState.server),
+    ['playwright'],
+  );
+  const step = one.steps[0].id;
+  const details = () => p.$('.blocksDetails').textContent!;
+  b.told.chosen({ kind: 'server', index: 0 });
+  assert.match(details(), /playwright.*whole team/);
+  assert.doesNotMatch(details(), /lists the tools/);
+  p.button('Allow…').click();
+  await p.settle(10);
+  assert.deepEqual(calls, ['playwright']);
+  p.button('Test').click();
+  await p.settle(10);
+  assert.match(details(), /It works, and has 2 tools/);
+  b.told.chosen({ kind: 'server', step, index: 0 });
+  assert.match(details(), /gone.*all agents of step 1.*no MCP server called gone/);
+  b.told.chosen({ kind: 'server', step, member: 0, index: 0 });
+  assert.match(details(), /for dev.*Add mcp__workflow-playwright to its tools/);
+});
+
+test('cards: MCP servers are added to an agent, a step and the lead, also a new one', async (t) => {
+  const kept: unknown[] = [];
+  const p = await open(t, [savedOne('build')], {
+    'mcp.save': ({ server }) => {
+      if (server.name === 'taken') throw new Error('no');
+      kept.push(server);
+      return [{ ...server, builtIn: false, allowed: true }];
+    },
+  });
+  const id = p.state.files[0].steps[0].id;
+  const choose = (key: string, value: string) => {
+    const el = p.$(`[data-key="${key}"]`) as any;
+    el.value = value;
+    el.dispatchEvent(new p.window.Event('change', { bubbles: true }));
+  };
+  choose('lead.servers', 'playwright');
+  choose(`${id}.servers`, 'playwright');
+  p.$(`[data-key="${id}.member0"]`).click();
+  choose(`${id}.0.servers`, '+');
+  p.window.HTMLDialogElement.prototype.showModal ??= () => {};
+  await p.settle(5);
+  p.fill('[data-key="newServer.name"]', 'My Server');
+  p.$('.newServer .actions button').click();
+  assert.match(p.$('.newServer [role=alert]').textContent!, /lower case/);
+  p.fill('[data-key="newServer.name"]', 'mine');
+  p.fill('[data-key="newServer.command"]', 'node "/a b/it.js"');
+  p.fill('[data-key="newServer.keys"]', 'TOKEN, OTHER');
+  p.$('.newServer .actions button').click();
+  await p.settle(10);
+  assert.deepEqual(JSON.parse(JSON.stringify(kept)), [{ name: 'mine', command: 'node "/a b/it.js"', keys: ['TOKEN', 'OTHER'] }]);
+  p.button('Save').click();
+  await p.settle(10);
+  const w = p.state.files[0];
+  assert.deepEqual(JSON.parse(JSON.stringify([w.lead.mcp, w.steps[0].mcp, w.steps[0].members[0].mcp])), [['playwright'], ['playwright'], ['mine']]);
 });

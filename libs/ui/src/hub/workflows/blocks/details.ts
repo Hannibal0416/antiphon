@@ -3,13 +3,21 @@ import * as order from '@antiphon/shared/workflows/flow';
 import { make } from '../../../elements';
 import { blockFields, lead, makesField, memberSettings, repeat, stepTexts, type BuilderHost } from '../builder';
 import { BLOCK_NAMES } from '../blockNames';
-import { ABOUT_HOOKS, addHook, hookFields, isKnownSkill, skillRef, skillsField } from '../extras';
+import { aboutServer, ABOUT_HOOKS, addHook, hookFields, isKnownSkill, skillRef, stepServers, skillsField } from '../extras';
 import { agentSelect, field } from '../parts';
 import type { Chosen } from './scene';
 
 /** The settings of the chosen block, with the same fields as in the cards. Without one, those of the team lead. */
 export function drawDetails(host: BuilderHost, what: Chosen | undefined): HTMLElement[] {
   const w = host.workflow();
+  if (what?.kind === 'server') {
+    const s = w.steps.find((x) => x.id === what.step);
+    const m = what.member === undefined ? undefined : s?.members[what.member];
+    const name = (what.step === undefined ? w.lead : what.member === undefined ? s : m)?.mcp?.[what.index];
+    if (!name) return LOOSE();
+    const who = m ? `for ${m.agent || 'this agent'}` : s ? `for all agents of ${edit.stepName(w, w.steps.indexOf(s)).replace('Step', 'step')}` : 'for the whole team';
+    return [heading(name, who), ...aboutServer(host, name, m)];
+  }
   if (!what || what.kind === 'lead') return [lead(host, w, false)];
   if (what.kind === 'block') {
     const b = order.blocksIn(w.flow ?? []).find((x) => x.id === what.id);
@@ -53,14 +61,18 @@ export function drawDetails(host: BuilderHost, what: Chosen | undefined): HTMLEl
       },
       host.newAgent,
     );
-    parts.push(field(s.members.length ? 'Add an agent at the same time' : 'Add an agent', add), ...makesField(host, w, s), addHook(host, s));
+    parts.push(field(s.members.length ? 'Add an agent at the same time' : 'Add an agent', add), ...makesField(host, w, s), stepServers(host, s), addHook(host, s));
   }
   return [...parts, ...repeat(w, s, change)];
 }
 
 const LOOSE = () => [
   heading('Not connected'),
-  make('p', 'hint', 'This block is not part of the workflow yet. Drag it to where it belongs, or delete it: agents and commands go into a step, and skills to the right of an agent.'),
+  make(
+    'p',
+    'hint',
+    'This block is not part of the workflow yet. Drag it to where it belongs, or delete it: agents and commands go into a step, skills to the right of an agent, and MCP servers to the right of an agent, a step or the lead.',
+  ),
 ];
 
 function heading(title: string, about = ''): HTMLElement {

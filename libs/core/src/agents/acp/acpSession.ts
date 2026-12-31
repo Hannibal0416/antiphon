@@ -361,7 +361,9 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
       await greet(this.connection, this.profile);
       const tools = ourTools(this.opts, this.profile.id);
       if (tools.length) this.tools = new ToolServer(tools, (tool, input) => this.mayRun(tool, input));
-      this.place = { cwd, mcpServers: this.tools ? [await this.tools.open()] : [] };
+      const given = (await this.opts.servers?.entries()) ?? [];
+      const servers = given.map(({ env, ...s }) => ({ ...s, env: Object.entries(env).map(([name, value]) => ({ name, value })) }));
+      this.place = { cwd, mcpServers: [...(this.tools ? [await this.tools.open()] : []), ...servers] };
       this.opening = this.profile.ownModes?.[this.mode].opening;
       this.id = resume ?? '';
       const s = await this.open(resume);

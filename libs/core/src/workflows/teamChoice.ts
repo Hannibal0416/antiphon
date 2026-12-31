@@ -9,6 +9,7 @@ import { autoBrief } from './auto';
 import { CLAUDE_LEADS } from '@antiphon/shared/agents/claude/leading';
 import { leadBrief, ownOf, type AgentFile, type LeadWords } from '@antiphon/shared/workflows/brief';
 import { asInFile, COMPACT_AT } from '@antiphon/shared/workflows/edit';
+import { serverPlan, withStepServers, type ServerPlan } from '@antiphon/shared/workflows/servers';
 import { listWorkflows } from './store';
 import { openspecTeam } from './openspecTeam';
 
@@ -18,6 +19,8 @@ export interface Lead {
   track: TrackedTeam;
   /** How many tokens the conversation may take before it is summarized. Missing = the agent decides. */
   compactAt?: number;
+  /** Which of its agents get which MCP servers. */
+  servers?: ServerPlan;
 }
 
 /** The team that is led now. With Auto there is none until one is found for a request. */
@@ -145,7 +148,7 @@ export class TeamChoice {
     // No limit of its own: until a workflow is found for a request, this is the user's regular chat, with their own setting.
     if (chosen === AUTO) return teams.length ? { name: 'Auto', auto: true, brief: this.auto(teams) } : undefined;
     const team = teams.find((x) => x.file === chosen);
-    return team && { name: team.name, brief: team.brief, track: team.track, compactAt: team.compactAt };
+    return team && { name: team.name, brief: team.brief, track: team.track, compactAt: team.compactAt, ...(team.servers && { servers: team.servers }) };
   }
 
   /** By its name in the menu, for Auto. */
@@ -179,18 +182,24 @@ export class TeamChoice {
   }
 
   private lead(w: Workflow): Lead {
-    return { brief: this.brief(w), track: trackedTeam(w), compactAt: limitOf(w) };
+    const servers = serverPlan(this.withPrograms(w));
+    return { brief: this.brief(w), track: trackedTeam(w), compactAt: limitOf(w), ...(servers && { servers }) };
   }
 
   private get leads(): LeadWords {
     return this.o.leads?.() ?? CLAUDE_LEADS;
   }
 
+  /** With the program of each agent, as this lead sees it. */
+  private withPrograms(w: Workflow, agents = listAgents({ cwd: this.o.cwd(), configDir: this.o.configDir() })): Workflow {
+    return { ...w, steps: w.steps.map((s) => ({ ...s, members: withStepServers(s.members, s.mcp).map((m) => ownOf(asInFile(m, agents), this.leads.id)) })) };
+  }
+
   /** Claude Code knows all agents by name; another lead may not know personal ones and those of plugins. */
   private brief(saved: Workflow): string {
     const { leads } = this;
     const agents = listAgents({ cwd: this.o.cwd(), configDir: this.o.configDir() });
-    const w = { ...saved, steps: saved.steps.map((s) => ({ ...s, members: s.members.map((m) => ownOf(asInFile(m, agents), leads.id)) })) };
+    const w = this.withPrograms(saved, agents);
     const lead = agents.find((a) => a.ref === w.lead.agent && !a.hidden)?.file;
     const wanted = new Set(w.steps.flatMap((s) => s.members.flatMap((m) => m.skills ?? [])));
     const skills = wanted.size ? listSkills({ cwd: this.o.cwd(), configDir: this.o.configDir() }).map((s): AgentFile => ({ name: s.plugin ? `${s.plugin}:${s.name}` : s.name, file: s.file })) : [];

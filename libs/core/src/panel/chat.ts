@@ -144,6 +144,7 @@ export class Chat implements Watched {
       },
       useOnce: (workflow, request) => this.conversation.useOnce({ workflow, request }),
       saved: () => host.workflowSaved(),
+      switched: () => this.conversation.serversSwitched(),
       maker: () => makerOf(this.agent),
     });
     this.byText = new WorkflowByText({ places: () => host.places(), helper: this.helper, signedIn: () => host.signedIn.ids });

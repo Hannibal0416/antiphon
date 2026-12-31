@@ -21,6 +21,8 @@ import { field, select, textInput, limitField, limitText, trackToggle } from './
 import type { Connected } from './messengers';
 import { askError, askFields, askProjectFields, askText, forgetMessengers } from './workflows/askFields';
 import { drawImport, type Importing } from './workflows/importView';
+import type { McpServerInfo } from '@antiphon/shared/mcp/api';
+import { askNewServer } from './workflows/newServerDialog';
 import { askNewAgent } from './workflows/newAgentDialog';
 import { chooseReady } from './workflows/readyDialog';
 import { askRequest } from './workflows/runDialog';
@@ -91,6 +93,7 @@ let saved: SavedWorkflow[] = [];
 let dirs = { projectDir: '', userDir: '' };
 let agents: AgentInfo[] | undefined;
 let skills: SkillInfo[] | undefined;
+let servers: McpServerInfo[] | undefined;
 let teams: TeamSettings[] = [];
 let ready: ReadyWorkflow[] = [];
 let teamTrack = true;
@@ -169,7 +172,7 @@ export const workflowsPage: Page = {
       // The blocks that aren't connected would be lost without a word.
       if (!blocks?.editor.loose) void loadStyle().then(() => style !== was && draw());
     }
-    if (topic === 'workflows') void attempt('Could not load the workflows', loadWorkflows);
+    if (topic === 'workflows') void attempt('Could not load the workflows', async () => void (await Promise.all([loadWorkflows(), loadServers()])));
     if (topic === 'signedIn') void together(loadSignedIn()).then(() => isTypingSetting() || main.contains(document.activeElement) || draw());
     if (topic === 'agents') void together(loadAgents(), loadSkills(), loadTeams()).then(() => (isTypingSetting() ? drawSide() : draw()));
   },
@@ -185,7 +188,7 @@ function openWanted(): void {
 }
 
 async function load(): Promise<void> {
-  await together(loadWorkflows(true), loadAgents(), loadSkills(), loadSignedIn(), loadTeams(), loadReady(), runs.load(), loadStyle());
+  await together(loadWorkflows(true), loadAgents(), loadSkills(), loadServers(), loadSignedIn(), loadTeams(), loadReady(), runs.load(), loadStyle());
   draw();
   openWanted();
 }
@@ -249,6 +252,28 @@ async function loadAgents(): Promise<void> {
 
 async function loadSkills(): Promise<void> {
   skills = (await call('skills.list')).skills;
+}
+
+async function loadServers(): Promise<void> {
+  servers = await call('mcp.list');
+}
+
+/** What the editors can do with MCP servers, see BuilderHost. */
+async function withServer(what: 'new' | 'allow' | 'test' | 'remove', name = ''): Promise<string | undefined> {
+  if (what === 'test') {
+    try {
+      const { tools } = await call('mcp.test', { name });
+      await loadServers();
+      return `It works, and has ${tools.length === 1 ? 'one tool' : `${tools.length} tools`}.`;
+    } catch (err) {
+      return `It doesn't work: ${err instanceof Error ? err.message : String(err)}.`;
+    }
+  }
+  const made = what === 'new' ? await askNewServer(root, async (server) => void (servers = await call('mcp.save', { server }))) : name;
+  if (what === 'allow') await attempt("Couldn't allow it", async () => void (servers = await call('mcp.allow', { name })));
+  if (what === 'remove') await attempt("Couldn't remove it", async () => void (servers = await call('mcp.remove', { name })));
+  if (made && view === 'builder') draw();
+  return made;
 }
 
 async function loadTeams(): Promise<void> {
@@ -637,6 +662,8 @@ function drawBlocks(o: Open, head: HTMLElement[]): void {
       workflow: () => o.workflow,
       agents: () => agents,
       skills: () => skills,
+      servers: () => servers,
+      withServer,
       newAgent: () => newAgent(o.source),
       change: (w) => change(w, false),
       looseChanged: drawStatus,
@@ -686,7 +713,7 @@ function styleSwitch(): HTMLElement {
 }
 
 function drawBuilder(o: Open): void {
-  const host: BuilderHost = { workflow: () => o.workflow, agents: () => agents, skills: () => skills, change, newAgent: () => newAgent(o.source) };
+  const host: BuilderHost = { workflow: () => o.workflow, agents: () => agents, skills: () => skills, servers: () => servers, withServer, change, newAgent: () => newAgent(o.source) };
   const about = make('div', 'about');
   const name = textInput('name', o.workflow.name, 'build-and-review', (v) => change({ ...o.workflow, name: v.trim() }, false));
   name.spellcheck = false;

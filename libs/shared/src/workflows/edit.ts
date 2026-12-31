@@ -2,6 +2,7 @@ import type { AgentInfo } from '../library/api';
 import { runsWith } from '../agents/common/abilities';
 import type { EffortSetting } from '../types';
 import type { Block, BlockKind, FlowNode, Member, OnFail, Place, Step, StepHook, Workflow } from './api';
+import { LONGEST_SERVER } from '../mcp/api';
 import { around, backTargets, blocksIn, blockText, changeNode, flowOf, insertNode, listsBefore, MAX_DEPTH, MAX_ITEMS, moveNode, newBlock, removeNode, stepsIn, unwrap, withFlow } from './flow';
 
 /**
@@ -155,8 +156,10 @@ export function findErrors(w: Workflow): string[] {
       if (!m.agent) errors.push(`${name}: choose an agent for every place.`);
       else if (!isAgent(m.agent)) errors.push(`${name}: "${m.agent}" is not the name of an agent.`);
       for (const skill of m.skills ?? []) if (!isAgent(skill)) errors.push(`${name}: "${skill}" is not the name of a skill.`);
+      errors.push(...serverErrors(name, m.mcp));
       if (m.model && !m.by && !MODELS.includes(m.model)) errors.push(`${name}: the model of ${m.agent} must be one of ${MODELS.join(', ')}.`);
     }
+    errors.push(...serverErrors(name, s.mcp));
     for (const h of s.hooks ?? []) {
       if (!h.command.trim()) errors.push(`${name}: a hook has no command. Say what to run, or remove it.`);
       if (h.onFail === 'fix' && !isCount(h.maxRounds ?? FIX_ROUNDS, MAX_ROUNDS)) errors.push(`${name}: choose 1 to ${MAX_ROUNDS} rounds for its hook.`);
@@ -169,6 +172,7 @@ export function findErrors(w: Workflow): string[] {
     if (!Number.isInteger(maxRounds) || maxRounds < 1 || maxRounds > MAX_ROUNDS) errors.push(`${name}: choose 1 to ${MAX_ROUNDS} rounds.`);
   });
   for (const b of blocksIn(w.flow ?? [])) errors.push(...blockErrors(w, b));
+  errors.push(...serverErrors('Team lead', w.lead.mcp));
   if (w.lead.agent && !isAgent(w.lead.agent)) errors.push(`"${w.lead.agent}" is not the name of an agent.`);
   return [...new Set(errors)];
 }
@@ -217,6 +221,9 @@ export function asInFile(m: Member, agents: AgentInfo[] | undefined): Member {
   return { ...m, by: file.agent, model: m.model || file.model, effort: (m.by && m.effort) || file.effort };
 }
 
+export const isServerName = (name: string) => isName(name) && name.length <= LONGEST_SERVER;
+const serverErrors = (where: string, names: string[] = []) => names.filter((n) => !isServerName(n)).map((n) => `${where}: "${n}" can't be the name of an MCP server.`);
+
 export const isName = (name: string) => /^[a-z0-9]+(-[a-z0-9]+)*$/.test(name) && name.length <= 64;
 /** It goes into the instructions between backticks. */
 const isAgent = (ref: string) => !/[`\r\n]/.test(ref);
@@ -239,10 +246,13 @@ export function cleanWorkflow(data: unknown): Workflow | undefined {
     if (kind === 'agents' && typeof s.makes === 'string') step.makes = s.makes.trim();
     const hooks = kind === 'agents' && Array.isArray(s.hooks) ? s.hooks.filter(isObject).map(cleanHook) : [];
     if (hooks.length) step.hooks = hooks;
+    const mcp = kind === 'agents' ? names(s.mcp) : [];
+    if (mcp.length) step.mcp = mcp;
     if (isObject(s.repeat)) step.repeat = { step: text(s.repeat.step), maxRounds: Number(s.repeat.maxRounds) || 1 };
     return step;
   });
   const compactAt = cleanLimit(data.compactAt);
+  const mcp = names(lead.mcp);
   const flow = data.flow === undefined ? undefined : cleanFlow(data.flow, ids);
   // Without its conditions, all branches would be done. So one that can't be understood is no workflow.
   if (data.flow !== undefined && (!flow || stepsIn(flow).length !== steps.length || new Set(stepsIn(flow)).size !== steps.length || stepsIn(flow).some((id) => !ids.has(id)))) return undefined;
@@ -250,7 +260,7 @@ export function cleanWorkflow(data: unknown): Workflow | undefined {
     name: text(data.name),
     description: oneLine(text(data.description)),
     track: data.track !== false, // workflows from before there was a choice don't say
-    lead: { agent: text(lead.agent), instructions: text(lead.instructions) },
+    lead: { agent: text(lead.agent), instructions: text(lead.instructions), ...(mcp.length && { mcp }) },
     steps,
     ...(compactAt !== undefined && { compactAt }),
   };
@@ -306,9 +316,12 @@ function cleanMember(m: Record<string, unknown>): Member {
   const effort = text(m.effort);
   const other = runsWith({ ...m, agent: m.by });
   const own = other ? { model: other.model, effort: other.effort, by: other.agent } : { model: text(m.model), effort: (EFFORTS.includes(effort) ? effort : '') as EffortSetting };
-  const skills = Array.isArray(m.skills) ? [...new Set(m.skills.map((s) => text(s).trim()).filter(Boolean))] : [];
-  return { agent: text(m.agent), ...own, task: text(m.task), ...(skills.length && { skills }) };
+  const [skills, mcp] = [names(m.skills), names(m.mcp)];
+  return { agent: text(m.agent), ...own, task: text(m.task), ...(skills.length && { skills }), ...(mcp.length && { mcp }) };
 }
+
+/** Each once. */
+const names = (list: unknown): string[] => (Array.isArray(list) ? [...new Set(list.map((s) => text(s).trim()).filter(Boolean))] : []);
 
 const ON_FAIL: unknown[] = ['fix', 'ask', 'note'] satisfies OnFail[];
 function cleanHook(h: Record<string, unknown>): StepHook {

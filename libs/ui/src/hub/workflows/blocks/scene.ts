@@ -19,13 +19,18 @@ export interface Group {
 }
 /** The block that was chosen, by what it is about. Agents, their skills and the commands have none of their own: they are counted in their step. */
 export type Chosen =
-  { kind: 'lead' } | { kind: 'step' | 'block'; id: string } | { kind: 'member' | 'hook'; step: string; index: number } | { kind: 'skill'; step: string; member: number; index: number };
+  | { kind: 'lead' }
+  | { kind: 'step' | 'block'; id: string }
+  | { kind: 'member' | 'hook'; step: string; index: number }
+  | { kind: 'skill'; step: string; member: number; index: number }
+  /** Beside the lead without a step, and beside the step without a member. */
+  | { kind: 'server'; step?: string; member?: number; index: number };
 export interface Told {
   /** By the user, or by undo. */
   changed(): void;
   chosen(what: Chosen | undefined): void;
   /** The button of a group was pressed. */
-  create(): void;
+  create(group: number): void;
 }
 export interface Workspace {
   state(): SavedBlocks;
@@ -109,6 +114,7 @@ function shownIn(d: BlockData): Partial<Record<string, string>> {
   if (d.kind === 'step') return { [FIELD.title]: d.step.title };
   if (d.kind === 'member') return { [FIELD.name]: d.member.agent || 'Choose an agent' };
   if (d.kind === 'skill') return { [FIELD.name]: d.skill };
+  if (d.kind === 'server') return { [FIELD.name]: d.server };
   if (d.kind === 'hook') return { [FIELD.command]: d.hook.command };
   if (d.kind !== 'block') return {};
   return d.block.kind === 'each' ? { [FIELD.item]: d.block.item } : { [FIELD.condition]: d.block.condition };
@@ -172,13 +178,14 @@ function defineAll(): void {
     b.setNextStatement(true, what);
   };
   define('lead', (b) => {
-    b.appendDummyInput().appendField(new Blockly.FieldLabel('Team lead', 'blockTitle'));
+    b.appendValueInput(INSIDE.servers).setCheck('server').appendField(new Blockly.FieldLabel('Team lead', 'blockTitle'));
     b.setNextStatement(true, 'step');
     b.setDeletable(false);
   });
   for (const type of ['step', 'approval'] as const) {
     define(type, (b) => {
-      const row = b.appendDummyInput().appendField(new Blockly.FieldLabel(type === 'step' ? 'Step' : '', 'blockTitle'), FIELD.number);
+      const line = type === 'step' ? b.appendValueInput(INSIDE.servers).setCheck('server') : b.appendDummyInput();
+      const row = line.appendField(new Blockly.FieldLabel(type === 'step' ? 'Step' : '', 'blockTitle'), FIELD.number);
       if (type === 'approval') row.appendField('You approve:');
       row.appendField(input(FIELD.title, 'name', 'Name of this step'), FIELD.title);
       if (type === 'step') b.appendStatementInput(INSIDE.members).setCheck('member');
@@ -186,13 +193,18 @@ function defineAll(): void {
     });
   }
   define('member', (b) => {
-    b.appendValueInput(INSIDE.skills).setCheck('skill').appendField(new Blockly.FieldLabel('', 'blockTitle'), FIELD.name);
+    b.appendValueInput(INSIDE.skills).setCheck(['skill', 'server']).appendField(new Blockly.FieldLabel('', 'blockTitle'), FIELD.name);
     between(b, 'member');
   });
   // Beside its agent, so that it goes along when the agent is dragged somewhere else.
   define('skill', (b) => {
-    b.appendValueInput(INSIDE.skills).setCheck('skill').appendField('uses').appendField(new Blockly.FieldLabel('', 'blockTitle'), FIELD.name);
+    b.appendValueInput(INSIDE.skills).setCheck(['skill', 'server']).appendField('uses').appendField(new Blockly.FieldLabel('', 'blockTitle'), FIELD.name);
     b.setOutput(true, 'skill');
+  });
+  // Only another one fits behind it, so that no skill ends up beside a step or the lead.
+  define('server', (b) => {
+    b.appendValueInput(INSIDE.servers).setCheck('server').appendField('gets').appendField(new Blockly.FieldLabel('', 'blockTitle'), FIELD.name);
+    b.setOutput(true, 'server');
   });
   define('hook', (b) => {
     b.appendDummyInput()
@@ -242,13 +254,14 @@ function prepare(): void {
 }
 
 const CREATE = 'create';
+/** Each group with a button has one of its own. */
 const toolboxOf = (groups: Group[]): Blockly.utils.toolbox.ToolboxInfo => ({
   kind: 'categoryToolbox',
-  contents: groups.map((g) => ({
+  contents: groups.map((g, at) => ({
     kind: 'category',
     name: g.title,
     contents: [
-      ...(g.create ? [{ kind: 'button', text: g.create, callbackkey: CREATE }] : []),
+      ...(g.create ? [{ kind: 'button', text: g.create, callbackkey: `${CREATE}${at}` }] : []),
       ...(g.empty && !g.parts.length ? [{ kind: 'label', text: g.empty }] : []),
       ...g.parts.flatMap((p) => [
         ...(p.label
@@ -275,6 +288,15 @@ const chosenOf = (b: OurBlock | null | undefined): Chosen | undefined => {
     for (; left?.about?.kind === 'skill'; left = left.getParent() as OurBlock | null) index++;
     const of = chosenOf(left);
     return of?.kind === 'member' ? { kind: 'skill', step: of.step, member: of.index, index } : undefined;
+  }
+  if (d.kind === 'server') {
+    let index = 0;
+    let left = b.getParent() as OurBlock | null;
+    for (; left?.about?.kind === 'server' || left?.about?.kind === 'skill'; left = left.getParent() as OurBlock | null) if (left.about.kind === 'server') index++;
+    const of = chosenOf(left);
+    if (of?.kind === 'lead') return { kind: 'server', index };
+    if (of?.kind === 'step') return { kind: 'server', step: of.id, index };
+    return of?.kind === 'member' ? { kind: 'server', step: of.step, member: of.index, index } : undefined;
   }
   // Both can be in any order, and each is counted by itself.
   let index = 0;
@@ -305,7 +327,7 @@ window.antiphonBlocks = {
       move: { scrollbars: true, drag: true, wheel: true },
       zoom: { controls: false, wheel: false, startScale: 0.95, minScale: 0.4, maxScale: 1.6 },
     });
-    workspace.registerButtonCallback(CREATE, () => told.create());
+    groups.forEach((g, at) => g.create && workspace.registerButtonCallback(`${CREATE}${at}`, () => told.create(at)));
     /** Those that have an id already. */
     const known = new Set<string>();
     let shown: string | undefined;

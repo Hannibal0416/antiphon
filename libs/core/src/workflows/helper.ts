@@ -9,6 +9,8 @@ import { BUILT_IN, EFFORTS, MODELS, cleanWorkflow, emptyWorkflow, missingAgents 
 import { flowText } from '@antiphon/shared/workflows/flow';
 import { ABOUT_BLOCKS, arrange, type AroundSteps } from './arrange';
 import { listWorkflows, saveWorkflow } from './store';
+import { knownServers } from '../mcp/servers';
+import { allServers, serverPlan } from '@antiphon/shared/workflows/servers';
 import type { Team, TeamChoice } from './teamChoice';
 
 /** A workflow as Claude describes it: without IDs, and with steps counted from 1. */
@@ -20,7 +22,7 @@ export interface WorkflowIdea {
     title: string;
     approval?: boolean;
     instructions?: string;
-    agents?: { agent: string; task: string; model?: string; effort?: string; with?: string; skills?: string[] }[];
+    agents?: { agent: string; task: string; model?: string; effort?: string; with?: string; skills?: string[]; mcp?: string[] }[];
     back_to?: number;
     max_rounds?: number;
     makes?: string;
@@ -39,6 +41,8 @@ export interface WorkflowTools {
   save(idea: WorkflowIdea): string;
   /** `request` is what the user asked for. */
   use(name: string, request?: string): string;
+  /** After `use`, once its MCP servers are there. Resolves with what to add to the answer. */
+  settled?(): Promise<string | undefined>;
 }
 
 interface Host {
@@ -49,6 +53,8 @@ interface Host {
   /** With Auto: leads it for this request only. */
   useOnce(name: string, request?: string): Team;
   saved(): void;
+  /** Gives the agent the MCP servers of the workflow that counts now, see Conversation.serversSwitched. */
+  switched?(): Promise<string | undefined>;
   /** The agent that makes them with the user; Claude if this is missing. */
   maker?(): Maker;
 }
@@ -79,6 +85,7 @@ export class WorkflowHelper implements WorkflowTools {
     const skills = this.skills();
     return [
       `## Workflows\n${workflows.join('\n') || 'None yet.'}`,
+      `## MCP servers\n${knownServers().join(', ')}`,
       ...(skills.length ? [`## Skills\n${skills.map((s) => `- ${s.name}: ${oneLine(s.description)}`).join('\n')}`] : []),
       `## Agents\n${[...agents, ...BUILT_IN].map((a: { ref: string; description: string; by?: RunsWith }) => `- ${a.ref}${worksWith(a)}: ${oneLine(a.description)}`).join('\n')}`,
     ].join('\n\n');
@@ -102,6 +109,8 @@ export class WorkflowHelper implements WorkflowTools {
     const skills = new Set(this.skills().map((s) => s.name));
     const unknown = [...new Set(w.steps.flatMap((s) => s.members.flatMap((m) => m.skills ?? [])))].filter((s) => !skills.has(s));
     if (unknown.length) throw new Error(`there is no skill named ${unknown.join(', ')}. Use one from the list, or make it first`);
+    const strangers = allServers(serverPlan(w)).filter((s) => !knownServers().includes(s));
+    if (strangers.length) throw new Error(`there is no MCP server named ${strangers.join(', ')}. Use one from the list, or ask the user to add it on the Workflows page first`);
     const { name } = saveWorkflow(this.host.places(), { source: idea.personal ? 'user' : 'project', workflow: w });
     this.host.saved();
     return `Saved as /${name}. It is on the Workflows page, where the user can change it. Offer to use it now; if they want that, call \`use\`.`;
@@ -122,6 +131,10 @@ export class WorkflowHelper implements WorkflowTools {
     if (!item) throw new Error(`there is no workflow named ${name}`);
     this.host.choose(item.file);
     return `The user is switched to ${item.name}. If you made any of its agents in this conversation, they can only be started from the user's next message on: ask them to say "go". Otherwise go on with their request right away. From now on, only this counts for leading:\n\n${(this.host.teams.current as Team).brief}`;
+  }
+
+  async settled(): Promise<string | undefined> {
+    return this.host.switched?.();
   }
 
   /** By the names that agents know them by. */
@@ -151,6 +164,7 @@ export function workflowOf(idea: WorkflowIdea): Workflow {
         effort: (m.effort ?? '') as '',
         by: m.with as AgentId,
         ...(m.skills?.length && { skills: m.skills }),
+        ...(m.mcp?.length && { mcp: m.mcp }),
       })),
       ...(s.makes && { makes: s.makes }),
       ...(s.run_after?.length && { hooks: s.run_after.map((h) => ({ command: h.command, onFail: h.if_it_fails ?? 'fix', ...(h.max_rounds !== undefined && { maxRounds: h.max_rounds }) })) }),
@@ -161,7 +175,14 @@ export function workflowOf(idea: WorkflowIdea): Workflow {
     steps.map((s) => s.id),
     idea.blocks ?? [],
   );
-  return cleanWorkflow({ ...emptyWorkflow(), name: idea.name, description: idea.description, lead: { agent: '', instructions: idea.lead ?? '' }, steps, ...(flow && { flow }) })!;
+  return cleanWorkflow({
+    ...emptyWorkflow(),
+    name: idea.name,
+    description: idea.description,
+    lead: { agent: '', instructions: idea.lead ?? '' },
+    steps,
+    ...(flow && { flow }),
+  })!;
 }
 
 /** Also given when the user starts from the Workflows page. */
@@ -171,6 +192,7 @@ const howTo = (claude: boolean) =>
     "Keep it small: usually two to five steps. Agents that do not need each other's results go in one step and work at the same time. Let another agent check the result, and send problems back to the step that can fix them (`back_to`). Add an approval where a wrong turn would be costly.",
     ABOUT_BLOCKS,
     'If a step has to pass a check that a command can do, such as the tests or the linter, put that command in its `run_after`: it then runs every time, whatever the lead decides, and its output goes back to the step until it passes. Use only commands that the project has.',
+    'If an agent needs an MCP server, such as one that controls a browser, name it in its `mcp`; Antiphon connects it for this work. Use only those from the list. If another one is needed, the user adds it in the editor of a workflow: leave that to them.',
     'If an agent needs a skill only for this work, name it in its `skills`, instead of making another agent.',
     'Use agents from the list above where they fit. `general-purpose` with a clear task is often enough. Make a new agent only for a role that needs instructions of its own; a skill for knowledge or a way of working that several agents or conversations need; a hook for something that must happen every time without anyone thinking of it, such as formatting. Most workflows need no new skills or hooks: suggest one only if you can say what it is good for here.',
     'Show the user the steps, who does what, and what would be new, and get their OK. For each new agent, skill or hook, call `how_to_create` and follow it, before you save the workflow. Then call `save`.',

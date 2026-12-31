@@ -1,5 +1,8 @@
 import type { SkillInfo } from '@antiphon/shared/library/api';
-import type { Member, OnFail, Step, StepHook } from '@antiphon/shared/workflows/api';
+import type { AgentInfo } from '@antiphon/shared/library/api';
+import type { McpServerInfo } from '@antiphon/shared/mcp/api';
+import { agentsCall } from '@antiphon/shared/mcp/api';
+import type { Member, OnFail, Step, StepHook, Workflow } from '@antiphon/shared/workflows/api';
 import * as edit from '@antiphon/shared/workflows/edit';
 import { button, make } from '../../elements';
 import type { BuilderHost } from './builder';
@@ -66,6 +69,99 @@ export function skillsField(host: BuilderHost, s: Step, m: Member, index: number
   if (own.length) el.append(make('p', 'hint', `It always has these, from its own file: ${own.join(', ')}.`));
   return el;
 }
+
+// ---- MCP servers
+
+/** Claude Code gives a subagent whose file lists its tools only those. */
+const isShutOut = (m: Member | undefined, server: string, agents: AgentInfo[] | undefined): boolean => {
+  const file = m && edit.fileOf(m.agent, agents);
+  const as = m && edit.asInFile(m, agents);
+  return !!file?.tools && (!as?.by || as.by === 'claude') && !file.tools.some((t) => t === '*' || t.startsWith(`mcp__${agentsCall(server)}`));
+};
+
+/** What keeps an agent from using it, in a few words. Empty if nothing does. */
+export function serverProblem(servers: McpServerInfo[] | undefined, name: string, m?: Member, agents?: AgentInfo[]): string {
+  const s = servers?.find((x) => x.name === name);
+  if (servers && !s) return 'Not set up on this Mac';
+  if (isShutOut(m, name, agents)) return 'Its own file allows other tools only';
+  return s && !s.allowed ? 'You have not allowed it yet' : '';
+}
+
+/** The settings of one server, beside the blocks and below its name in the cards. */
+export function aboutServer(host: BuilderHost, name: string, m?: Member): HTMLElement[] {
+  const s = host.servers()?.find((x) => x.name === name);
+  const parts: HTMLElement[] = [];
+  const said = make('p', 'hint');
+  said.setAttribute('role', 'status');
+  const act = (label: string, what: 'allow' | 'test' | 'remove' | 'new', busy = '') => {
+    const b = button(label, 'secondary', async () => {
+      b.disabled = true;
+      said.textContent = busy;
+      const text = await host.withServer(what, name);
+      b.disabled = false;
+      said.textContent = what === 'test' ? (text ?? '') : '';
+    });
+    b.dataset.key = `server.${name}.${what}`;
+    return b;
+  };
+  const bar = make('div', 'toolbar');
+  if (!s) {
+    if (host.servers()) parts.push(make('p', 'warn', `There is no MCP server called ${name} on this Mac. Add it under this name, and the workflow can begin.`));
+    bar.append(act('Add your own…', 'new'));
+    return [...parts, bar, said];
+  }
+  if (s.about) parts.push(make('p', '', `${s.about}.`));
+  parts.push(make('code', 'serverCommand', s.command));
+  if (s.keys.length) parts.push(make('p', 'hint', `It gets ${s.keys.join(', ')} from the Keychain.`));
+  if (!s.allowed) parts.push(make('p', 'warn', 'You have not allowed workflows to start it yet. Antiphon asks you before the first run, or now:'));
+  if (isShutOut(m, name, host.agents()))
+    parts.push(make('p', 'warn', `The file of ${m!.agent} lists the tools it may use, so Claude Code does not give it this server. Add mcp__${agentsCall(name)} to its tools on the Sub-agents page.`));
+  if (!s.allowed) bar.append(act('Allow…', 'allow'));
+  else if (s.keys.length) bar.append(act('Change its keys…', 'allow'));
+  bar.append(act('Test', 'test', 'Starting it. The first time, it has to be downloaded…'));
+  if (!s.builtIn) bar.append(act('Remove…', 'remove'));
+  parts.push(bar, said, make('p', 'hint', 'Antiphon gives it to the agent for this workflow only. The settings of the agent stay as they are.'));
+  return parts;
+}
+
+/** Names of servers, and a menu to add one. */
+function serversField(host: BuilderHost, key: string, who: string, about: string, here: string[] = [], set: (names: string[] | undefined) => void, m?: Member): HTMLElement {
+  const el = make('div', 'extras servers');
+  const change = (names: string[]) => set(names.length ? names : undefined);
+  if (here.length) el.append(make('span', 'extrasTitle', about));
+  for (const name of here) {
+    const row = make('div', 'extra');
+    const problem = serverProblem(host.servers(), name, m, host.agents());
+    row.append(make('strong', '', name));
+    if (problem) row.append(make('span', 'warn', problem));
+    row.append(remove(`${key}.server.${name}`, `Remove the MCP server ${name} from ${who}`, () => change(here.filter((x) => x !== name))));
+    const more = make('details', 'serverMore');
+    more.append(make('summary', '', 'Set up and test'), ...aboutServer(host, name, m));
+    el.append(row, more);
+  }
+  const add = select(`${key}.servers`, [['', here.length ? '+ Another MCP server' : '+ Add an MCP server']], '', (name) => {
+    if (!name) return;
+    if (name !== '+') return change([...here, name]);
+    add.value = '';
+    void host.withServer('new').then((made) => made && change([...new Set([...here, made])]));
+  });
+  add.setAttribute('aria-label', `Add an MCP server to ${who}`);
+  add.append(...(host.servers() ?? []).filter((s) => !here.includes(s.name)).map((s) => option(s.name, s.name)), option('+', 'Add your own…'));
+  el.append(add);
+  return el;
+}
+
+export const memberServers = (host: BuilderHost, s: Step, m: Member, index: number): HTMLElement =>
+  serversField(host, `${s.id}.${index}`, m.agent || 'this agent', 'MCP servers in this workflow', m.mcp, (mcp) => host.change(edit.changeMember(host.workflow(), s.id, index, { mcp })), m);
+
+export const stepServers = (host: BuilderHost, s: Step): HTMLElement =>
+  serversField(host, s.id, 'all agents of this step', 'MCP servers for all agents of this step', s.mcp, (mcp) => host.change(edit.changeStep(host.workflow(), s.id, { mcp })));
+
+export const leadServers = (host: BuilderHost, w: Workflow): HTMLElement =>
+  serversField(host, 'lead', 'the whole team', 'MCP servers for the lead and the whole team', w.lead.mcp, (mcp) => {
+    const now = host.workflow();
+    host.change({ ...now, lead: { ...now.lead, mcp } });
+  });
 
 const ON_FAIL: [OnFail, string][] = [
   ['fix', 'the step fixes it'],

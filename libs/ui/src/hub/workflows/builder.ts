@@ -1,4 +1,5 @@
 import type { AgentInfo, SkillInfo } from '@antiphon/shared/library/api';
+import type { McpServerInfo } from '@antiphon/shared/mcp/api';
 import type { EffortSetting } from '@antiphon/shared/types';
 import type { Block, FlowNode, Member, Place, Step, Workflow } from '@antiphon/shared/workflows/api';
 import * as edit from '@antiphon/shared/workflows/edit';
@@ -7,7 +8,7 @@ import { button, make } from '../../elements';
 import { draggable, dropZone, type Dragged } from './drag';
 import { EFFORT_NAMES, nameOf } from '../otherAgents';
 import { BLOCK_NAMES } from './blockNames';
-import { hooksField, skillsField } from './extras';
+import { hooksField, leadServers, memberServers, skillsField, stepServers } from './extras';
 import { agentSelect, byField, byModelFields, byNote, capital, field, numberInput, option, select, textArea, textInput } from './parts';
 
 export interface BuilderHost {
@@ -15,6 +16,10 @@ export interface BuilderHost {
   /** Undefined while they are not known. */
   agents(): AgentInfo[] | undefined;
   skills(): SkillInfo[] | undefined;
+  /** The MCP servers that are set up on this Mac, and those that come with Antiphon. */
+  servers(): McpServerInfo[] | undefined;
+  /** new: asks for one, and gives back its name. The others are about one that there is; test gives back what to say. */
+  withServer(what: 'new' | 'allow' | 'test' | 'remove', name?: string): Promise<string | undefined>;
   /** Keeps the change. `draw: false` while typing, so the field stays as it is. */
   change(w: Workflow, draw?: boolean): void;
   /** Asks for a new sub-agent, and gives back what it is called. */
@@ -214,7 +219,7 @@ export function lead(host: BuilderHost, w: Workflow, drops = true): HTMLElement 
   const who = agentSelect('lead.agent', host.agents(), 'No agent in particular', w.lead.agent, (agent) => setLead({ agent }), host.newAgent);
   const text = textArea('lead.instructions', w.lead.instructions, 'What the lead should pay attention to (optional)', 2, (instructions) => setLead({ instructions }, false));
   text.setAttribute('aria-label', 'Instructions for the team lead');
-  el.append(head, field('Leads like', who, w.lead.agent ? 'The lead takes on the instructions of this agent.' : drops ? 'Drop an agent here to lead in its way.' : ''), text);
+  el.append(head, field('Leads like', who, w.lead.agent ? 'The lead takes on the instructions of this agent.' : drops ? 'Drop an agent here to lead in its way.' : ''), text, leadServers(host, w));
   if (!drops) return el;
   dropZone(el, 'Lead with this agent', {
     accepts: (d) => d.kind === 'agent',
@@ -314,7 +319,7 @@ function step(host: BuilderHost, w: Workflow, i: number): HTMLElement {
       },
     });
   }
-  if (s.kind === 'agents') el.append(...makesField(host, w, s), hooksField(host, s));
+  if (s.kind === 'agents') el.append(...makesField(host, w, s), stepServers(host, s), hooksField(host, s));
   el.append(...repeat(w, s, change));
   return el;
 }
@@ -352,6 +357,7 @@ function memberCard(host: BuilderHost, s: Step, m: Member, index: number): HTMLE
   const settings = [real.by ? `With ${nameOf(real.by, real.model)}` : m.model && capital(m.model), real.effort && `${EFFORT_NAMES[real.effort]} effort`].filter(Boolean).join(' · ');
   if (settings) b.append(make('span', 'dim', settings));
   if (m.skills?.length) b.append(make('span', 'dim', `Skills: ${m.skills.join(', ')}`));
+  if (m.mcp?.length) b.append(make('span', 'dim', `MCP servers: ${m.mcp.join(', ')}`));
   b.append(make('span', 'task', m.task || 'No task yet: the lead decides from the step.'));
   const agents = host.agents();
   if (
@@ -425,7 +431,7 @@ export function memberSettings(host: BuilderHost, w: Workflow, s: Step, m: Membe
     host.change(host.workflow());
   };
   if (closes) actions.append(button('Done', 'secondary', close));
-  el.append(row, ...byNote(m, file), field('Task', task), skillsField(host, s, m, index), actions);
+  el.append(row, ...byNote(m, file), field('Task', task), skillsField(host, s, m, index), memberServers(host, s, m, index), actions);
   return el;
 }
 

@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { askingAt, host } from './host';
 import type { SessionKeeper } from './together/keeper';
-import type { AgentCommand, AgentModel, AgentSession, CodingAgent, RewindResult, SavedConversations, SessionOptions } from './agents/common/agent';
+import type { AgentCommand, AgentModel, AgentSession, CodingAgent, McpEntry, RewindResult, SavedConversations, SessionOptions } from './agents/common/agent';
+import { agentsCall } from '@antiphon/shared/mcp/api';
+import { allServers, forHelper, inLead, mayUse } from '@antiphon/shared/workflows/servers';
 import { AskQueue, type EditReviewer, type PermissionUi } from './agents/common/askQueue';
 import { normalize, type Answers, type AskView, type PermissionAnswer, type Question } from '@antiphon/shared/agents/common/asks';
 import { MODE_NOTES } from './agents/common/modeNotes';
@@ -112,6 +114,8 @@ export class Conversation extends EventEmitter {
   suggests = false;
   /** Asks the user whether these commands of a workflow may run by themselves. */
   allowCommands: (commands: string[], workflow: string) => Promise<string[]> = async () => [];
+  /** The MCP servers of a workflow, by their names in it. Asks the user first where needed, and throws if one can't be had. */
+  readyServers: (names: string[], cwd: string) => Promise<McpEntry[]> = async () => [];
   /** Runs the commands after the steps of a workflow. */
   private readonly hooks: StepHooks = new StepHooks({
     run: () => this.tracker.run,
@@ -174,6 +178,8 @@ export class Conversation extends EventEmitter {
   private workOver = false;
   /** The limit that the session was started with. */
   private compactAt: number | undefined;
+  /** The MCP servers of the workflow that the session has. */
+  private servers = '';
   /** Tells Claude, with the next message, that files changed under it. */
   private rewindNote: string | undefined;
   private active = false;
@@ -263,6 +269,10 @@ export class Conversation extends EventEmitter {
       role: (ref) => this.role(ref),
       roles: () => this.roles(),
       compactAt: () => this.led()?.compactAt,
+      servers: (step, role, by) => {
+        const names = forHelper(this.led()?.servers, step, role, by);
+        return names.length ? { entries: () => askingAt(undefined, () => this.readyServers(names, this.cwd)), mayUse: () => true } : undefined;
+      },
       askPermission: (session, by, request, signal) => this.askPermission(session, { ...request, by }, signal),
       askQuestions: (session, by, questions, signal) =>
         this.askQuestions(
@@ -492,10 +502,45 @@ export class Conversation extends EventEmitter {
   }
 
   /** Whose instructions and limit count now. */
-  private led(): Pick<Lead, 'brief' | 'compactAt'> | undefined {
+  private led(): Pick<Lead, 'brief' | 'compactAt' | 'servers'> | undefined {
     const team = this.activeTeam();
     if (this.started && this.started.over === team?.brief) return this.started.lead;
     return team?.auto ? (this.found ?? team) : team;
+  }
+
+  /** All of the workflow are tried, also those of agents that start later. Only what the lead's conversation needs is given to it. */
+  private async leadServers(): Promise<McpEntry[]> {
+    const plan = this.led()?.servers;
+    const all = await askingAt(undefined, () => this.readyServers(allServers(plan), this.cwd));
+    const names = new Set(inLead(plan).map(agentsCall));
+    return all.filter((e) => names.has(e.name));
+  }
+
+  private get wantedServers(): string {
+    const plan = this.led()?.servers;
+    return plan ? JSON.stringify([allServers(plan), inLead(plan)]) : '';
+  }
+
+  /**
+   * The agent switched to another workflow in the middle of its turn. Claude gets the MCP servers at once. Resolves with what
+   * to tell the agent if it can't have them yet.
+   */
+  async serversSwitched(): Promise<string | undefined> {
+    const wanted = this.wantedServers;
+    const { session } = this;
+    if (!session || wanted === this.servers) return undefined;
+    // Those that are left over are taken away before the next message.
+    if (!wanted) return undefined;
+    if (!session.setServers) {
+      return 'The MCP servers of this workflow reach you and your own agents only with the next message. So tell the user your plan now, ask them to say "go", and end your turn. Start no agent before that.';
+    }
+    try {
+      await session.setServers(await this.leadServers());
+      this.servers = wanted;
+      return undefined;
+    } catch (err) {
+      return `This does not work yet: ${errMessage(err)}. Tell the user, start no agent, and end your turn.`;
+    }
   }
 
   /** What to tell Claude if the team was switched on, off or changed since its last message. */
@@ -1312,12 +1357,16 @@ export class Conversation extends EventEmitter {
         this.workOver = false;
       }
       const session = await this.ensureSession();
+      const late = workflow && (await this.serversSwitched());
       this.chosen = true;
       if (!session.busy) this.chunker = new SpeechChunker();
       if (workflow) this.tracker.requested(request || text, workflow.track, true);
       // The command's file is written for Claude, and Copilot doesn't know the personal ones.
       if (workflow && !this.agent.leads.claudeTools)
-        session.send(request || `Let's use the workflow ${name}. Ask me what to work on.`, [this.toolsChange(session), commandNote(workflow.brief)].filter(Boolean).join('\n'));
+        session.send(
+          request || `Let's use the workflow ${name}. Ask me what to work on.`,
+          [this.toolsChange(session), commandNote([workflow.brief, late].filter(Boolean).join('\n\n'))].filter(Boolean).join('\n'),
+        );
       else session.send(text);
       this.changed();
     } catch (err) {
@@ -1378,8 +1427,9 @@ export class Conversation extends EventEmitter {
       this.found = this.started = undefined;
     }
     const compactAt = this.agent.can.compactAt ? this.led()?.compactAt : undefined;
+    const servers = this.wantedServers;
     // Not while something is running: starting again would stop it.
-    if (this.session && (this.setupIsOld || compactAt !== this.compactAt) && idle) {
+    if (this.session && (this.setupIsOld || compactAt !== this.compactAt || servers !== this.servers) && idle) {
       this.restarting ??= this.restart().finally(() => (this.restarting = undefined));
     }
     if (this.restarting) return this.restarting.then(() => this.ensureSession());
@@ -1389,6 +1439,7 @@ export class Conversation extends EventEmitter {
     // A new session only has the voice instructions if we created it; a resumed one gets a note.
     this.notifiedMode = this.resumeId ? undefined : 'voice';
     this.compactAt = compactAt;
+    this.servers = servers;
     const options: SessionOptions = {
       cwd: this.cwd,
       model: this.config.model || undefined,
@@ -1401,6 +1452,13 @@ export class Conversation extends EventEmitter {
       helpers: this.agent.leads.claudeTools ? this.helpers : undefined,
       assistants: this.assistants ? this.asking : undefined,
       compactAt,
+      servers: {
+        entries: () => this.leadServers(),
+        mayUse: (server, agent) => {
+          const plan = this.led()?.servers;
+          return !!plan && inLead(plan).some((name) => agentsCall(name) === server && mayUse(plan, name, agent));
+        },
+      },
       afterCompact: () => this.afterCompact(),
       suggests: this.suggests,
       resume: this.resumeId,
@@ -1618,6 +1676,15 @@ export class Conversation extends EventEmitter {
     this.tracker.turnStarted();
     try {
       const { name, brief } = this.useOnce(use);
+      if (this.wantedServers !== this.servers) {
+        try {
+          session = await this.ensureSession();
+        } catch (err) {
+          const why = errMessage(err);
+          this.tracker.turnEnded(true, why);
+          return void this.emit('error', `Couldn't use ${name}: ${why}`);
+        }
+      }
       session.send(`Use ${name}.`, commandNote([brief, use.request && `The request: ${use.request}`].filter(Boolean).join('\n\n')));
     } catch (err) {
       session.send('Go on without a workflow.', autoNote(`That did not work: ${errMessage(err)}.`));

@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { toolEnv } from '@antiphon/core/config';
 
 /** What a subagent gets for a request: an answer, or an error as Anthropic's API sends it. `reset`: in how many seconds the limit resets. */
-export type Answer = 'report' | { status: number; type: string; message: string; reset?: number; again?: boolean };
+export type Answer = 'report' | { tool: string; input: object } | { status: number; type: string; message: string; reset?: number; again?: boolean };
 
 export const claudeIsInstalled = (): boolean =>
   toolEnv()
@@ -24,6 +24,8 @@ export async function standInClaude(agents: number, answer: (agent: number, time
   const asked = new Map<number, number>();
   let id = 0;
   const lead = { rounds: 1 };
+  /** What tools gave to the agents, by their number. */
+  const gave = new Map<number, string>();
   const server = http.createServer((req, res) => {
     let text = '';
     req.on('data', (d) => (text += d));
@@ -36,8 +38,10 @@ export async function standInClaude(agents: number, answer: (agent: number, time
       if (agent) {
         const time = (asked.get(agent) ?? 0) + 1;
         asked.set(agent, time);
+        gave.set(agent, textOf(body.messages.at(-1)?.content));
         const a = answer(agent, time);
         if (a === 'report') return say(res, body.model, [{ text: `Part ${agent} is done.` }]);
+        if ('tool' in a) return say(res, body.model, [{ name: a.tool, input: a.input }]);
         const reset = a.reset && String(Math.floor(Date.now() / 1000) + a.reset);
         const plan = reset && {
           'anthropic-ratelimit-unified-status': 'rejected',
@@ -80,6 +84,7 @@ export async function standInClaude(agents: number, answer: (agent: number, time
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   return {
     lead,
+    gave,
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     close: () => {
       server.closeAllConnections();
