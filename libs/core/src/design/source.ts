@@ -10,7 +10,7 @@ import { originals, type Original, type SourceMapFile } from './map';
 const MOST_LINES = 6;
 const MOST_SCRIPTS = 4;
 /** Larger ones would hold up the app. */
-export const MOST_BYTES = 12_000_000;
+const MOST_BYTES = 12_000_000;
 /** An app can be somewhere in a project with several. */
 const DEPTH = 3;
 const MOST_FOLDERS = 1000;
@@ -23,13 +23,15 @@ export interface SourceFrom {
   /** The address of the page. Only its own server is asked for anything. */
   page: string;
   folder: string;
-  /** Not more than MOST_BYTES. */
+  /** As bodyOf() does. */
   read(url: string, signal: AbortSignal): Promise<string | undefined>;
 }
 
 /** Such as `src/Cart.tsx:12:5`. */
-export async function sourceOf(places: Made['places'], from: SourceFrom, signal: AbortSignal): Promise<string | undefined> {
-  const files = new ProjectFiles(from.folder);
+export async function sourceOf(places: Made['places'], of: SourceFrom, signal: AbortSignal): Promise<string | undefined> {
+  // The project can be opened through a link, and then a server may say either name.
+  const from = { ...of, folder: await fs.promises.realpath(of.folder).catch(() => of.folder) };
+  const files = new ProjectFiles(from.folder, of.folder);
   const calls = places.map((p) => ('stack' in p ? linesOf(p.stack).slice(0, MOST_LINES) : []));
   const scripts = new Map<string, Promise<Map<Line, Original> | undefined>>();
   for (const [i, place] of places.entries()) {
@@ -139,7 +141,11 @@ async function readBuilt(url: string, folder: string): Promise<string | undefine
 export class ProjectFiles {
   private folders: Promise<{ names: string[]; isAll: boolean }> | undefined;
 
-  constructor(private readonly folder: string) {}
+  constructor(
+    private readonly folder: string,
+    /** How the user opened it, if that is another name. */
+    private readonly opened = folder,
+  ) {}
 
   /** From the project's folder, as the agent knows it. `content` = what is in it, which tells it from others with the same name. */
   async named(name: string, content?: string): Promise<string | undefined> {
@@ -156,10 +162,10 @@ export class ProjectFiles {
         .replace(/^\/@fs\//, '/')
         .replace(/^(?:\.\/)+/, ''),
     );
-    const isWhole = whole.startsWith(folder + path.sep);
-    const inside = path.posix.normalize(isWhole ? whole.slice(folder.length + 1) : whole).replace(/^\/+/, '');
+    const root = [folder, this.opened].find((f) => whole.startsWith(f + path.sep));
+    const inside = path.posix.normalize(root ? whole.slice(root.length + 1) : whole).replace(/^\/+/, '');
     if (!inside || inside === '.' || inside.startsWith('../') || NOT_OWN.test(`/${inside}`)) return undefined;
-    if (isWhole) return (await isIn(folder, inside)) ? inside : undefined;
+    if (root) return (await isIn(folder, inside)) ? inside : undefined;
     // The server says /src/a.tsx for a file in its own folder, which may be only a part of the project.
     const { names, isAll } = await (this.folders ??= foldersOf(folder));
     const found: string[] = [];
@@ -209,4 +215,17 @@ async function isIn(folder: string, name: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** What a server answers, unless it is too much. It can go on for ever. */
+export async function bodyOf(answer: Response): Promise<string | undefined> {
+  if (!answer.ok || !answer.body) return undefined;
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for await (const part of answer.body as unknown as AsyncIterable<Uint8Array>) {
+    size += part.length;
+    if (size > MOST_BYTES) return undefined;
+    parts.push(part);
+  }
+  return Buffer.concat(parts).toString();
 }

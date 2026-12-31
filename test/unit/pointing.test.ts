@@ -9,7 +9,7 @@ import { Picker } from '@antiphon/core/design/picker';
 import { originals } from '@antiphon/core/design/map';
 import { linesOf, ProjectFiles, sourceOf } from '@antiphon/core/design/source';
 import { commentsNote, wholeComments } from '@antiphon/core/screen/comments';
-import { boxIn, cropOf, placeCard, shotsOf, stacked } from '@antiphon/ui/desk/pointing/rules';
+import { boxIn, cropOf, placeCard, shotsOf, stacked } from '@antiphon/ui/pointing/rules';
 
 // Comments on the parts of a page: where they are written, what the agent hears, and the rules for the pictures.
 
@@ -42,6 +42,11 @@ test('pointing: the calls in an error lead to the user’s own file', async (t) 
   assert.deepEqual(asked, ['http://localhost:3000/src/Card.jsx?t=12'], 'what is in packages is nobody’s own');
   // Without a map, the file is as it was written.
   assert.equal(await look([{ stack }], 'x'), 'src/Card.jsx:5:10');
+  // Through a link, whichever name the server says.
+  fs.symlinkSync(folder, `${folder}-link`);
+  t.after(() => fs.rmSync(`${folder}-link`));
+  for (const said of [folder, `${folder}-link`])
+    assert.equal(await sourceOf([{ file: `${said}/src/A.vue`, line: 2 }], { ...from('x'), folder: `${folder}-link` }, AbortSignal.timeout(5000)), 'src/A.vue:2', said);
   // Another server is asked for nothing, and what can't be read leads nowhere.
   asked.length = 0;
   for (const url of ['http://localhost:9/a.js', 'https://a.example/a.js', 'https://localhost:3000/a.js']) assert.equal(await look([{ stack: `at x (${url}:1:1)` }], 'x'), undefined, url);
@@ -216,7 +221,7 @@ test('pointing: the picker says what was picked once, also of a page that lies',
   const host = {
     folder,
     read: async () => undefined,
-    isOwn: true,
+    isOwn: () => true,
     picked: (p: Picked) => picked.push(p),
     source: (id: number, s: string) => sources.push([id, s]),
     failed: () => failed++,

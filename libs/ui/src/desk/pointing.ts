@@ -1,12 +1,13 @@
 import type { ViewCommand, ViewEvent } from '@antiphon/shared/desk/views';
 import type { ScreenComments } from '@antiphon/shared/screen/comments';
 import type { Picked } from '@antiphon/shared/screen/picked';
-import { button, make } from '../../elements';
-import { toast } from '../dialogs';
-import { iconButton } from '../side';
-import type { ViewBar, ViewPlace } from '../view';
-import { commentsOf, isOther } from './picture';
-import { placeCard, type Remark } from './rules';
+import { button, make } from '../elements';
+import { Card, chips, textOf } from '../pointing/card';
+import { commentsOf, isOther } from '../pointing/picture';
+import type { Remark } from '../pointing/rules';
+import { toast } from './dialogs';
+import { iconButton } from './side';
+import type { ViewBar, ViewPlace } from './view';
 
 export interface PointingHost {
   view(command: ViewCommand): void;
@@ -16,15 +17,7 @@ export interface PointingHost {
   deliver(comments: ScreenComments): void;
 }
 
-/** What the user writes now, about something new or about one of the list. */
-interface Open {
-  picked: Picked;
-  before?: Remark;
-  card: HTMLElement;
-  box: HTMLElement;
-  source: HTMLElement;
-  write: HTMLTextAreaElement;
-}
+const WORDS = { placeholder: 'Your comment', label: (name: string) => `Your comment on ${name}`, add: 'Add', save: 'Save', cancel: 'Cancel', delete: 'Delete' };
 
 /**
  * Comments on the parts of a page. While the user picks one, the page runs and its parts light up. Then a picture of the
@@ -41,7 +34,8 @@ export class Pointing {
   /** `below` = what has the line below the page as the last thing in it. */
   private page: { place: ViewPlace; bar: ViewBar; below: HTMLElement } | undefined;
   private isOn = false;
-  private open: Open | undefined;
+  /** What the user writes now, about something new or about one of the list. */
+  private open: Card | undefined;
   private isSending = false;
   private drawn = '';
   private lastPlace = 0;
@@ -80,9 +74,9 @@ export class Pointing {
     this.sizes.observe(place.element);
     // Else a click beside the box takes the cursor out of it.
     place.element.addEventListener('mousedown', (e) => {
-      if (!this.open || this.open.card.contains(e.target as Node)) return;
+      if (!this.open || this.open.element.contains(e.target as Node)) return;
       e.preventDefault();
-      this.open.write.focus();
+      this.open.refocus();
     });
     window.addEventListener('keydown', this.keys);
     this.draw();
@@ -123,7 +117,9 @@ export class Pointing {
       const picked = [this.open?.picked, ...this.remarks.map((r) => r.picked)].find((p) => p?.id === event.id);
       if (!picked) return;
       picked.element.source = event.source;
-      if (this.open?.picked === picked) this.sayWhere(this.open);
+      if (this.open?.picked !== picked) return;
+      this.open.sayWhere();
+      this.placeOpen();
     } else if (event.says === 'unpicked') {
       if (event.isWrong && this.isOn) toast('warning', 'Nothing can be picked on this page now.');
       this.isOn = false;
@@ -162,65 +158,29 @@ export class Pointing {
   private write(picked: Picked, before?: Remark): void {
     if (!this.page) return;
     this.shut();
-    const card = make('form', 'pointCard');
-    const title = make('strong', '', picked.name);
-    title.title = picked.element.selector;
-    const source = make('p', 'dim mono');
-    const write = make('textarea', '');
-    write.rows = 2;
-    write.placeholder = 'Your comment';
-    write.setAttribute('aria-label', `Your comment on ${picked.name}`);
-    write.value = before?.text ?? '';
-    const keep = button(before ? 'Save' : 'Add', '', () => {});
-    keep.type = 'submit';
-    const take = button('Delete', 'link', () => {
-      this.remarks.splice(this.remarks.indexOf(before!), 1);
-      this.goOn(false);
-    });
-    const buttons = make('div', 'bar');
-    buttons.append(
-      keep,
-      button('Cancel', 'secondary', () => this.goOn(false)),
-      ...(before ? [take] : []),
+    const card = new Card(
+      picked,
+      before,
+      WORDS,
+      (keeps) => this.goOn(keeps),
+      (remark) => {
+        this.remarks.splice(this.remarks.indexOf(remark), 1);
+        this.goOn(false);
+      },
     );
-    card.append(title, source, write, buttons);
-    card.addEventListener('submit', (e) => {
-      e.preventDefault();
-      if (write.value.trim()) this.goOn();
-      else write.focus();
-    });
-    write.addEventListener('keydown', (e) => {
-      // The Enter that ends a word in Chinese or Japanese is part of it.
-      if (e.isComposing || e.key !== 'Enter' || e.shiftKey) return;
-      e.preventDefault();
-      card.requestSubmit();
-    });
-    const box = make('div', 'pointBox');
-    this.open = { picked, before, card, box, source, write };
+    this.open = card;
     this.page.place.freeze(`data:image/jpeg;base64,${picked.picture}`);
-    this.page.place.element.append(box, card);
-    this.sayWhere(this.open);
+    this.page.place.element.append(card.box, card.element);
+    this.placeOpen();
     this.draw();
     this.changed();
-    write.focus();
-    write.setSelectionRange(write.value.length, write.value.length);
-  }
-
-  private sayWhere({ picked, source }: Open): void {
-    source.textContent = source.title = picked.element.source ?? '';
-    source.hidden = !picked.element.source;
-    this.placeOpen();
+    card.focus();
   }
 
   private placeOpen(): void {
     if (!this.open || !this.page) return;
-    const { picked, card, box } = this.open;
     const { clientWidth: width, clientHeight: height } = this.page.place.element;
-    const [kx, ky] = [width / picked.view.width, height / picked.view.height];
-    const thing = { x: picked.box.x * kx, y: picked.box.y * ky, width: picked.box.width * kx, height: picked.box.height * ky };
-    Object.assign(box.style, { left: `${thing.x}px`, top: `${thing.y}px`, width: `${thing.width}px`, height: `${thing.height}px` });
-    const { x, y } = placeCard({ width: card.offsetWidth, height: card.offsetHeight }, thing, { width, height });
-    Object.assign(card.style, { left: `${x}px`, top: `${y}px` });
+    this.open.place({ x: 0, y: 0, width, height }, { width, height });
   }
 
   /** Back to the page, for the next one. */
@@ -233,14 +193,12 @@ export class Pointing {
   /** What was written counts, unless the user said no to it. */
   private shut(keeps = true): void {
     if (!this.open) return;
-    const { picked, before, card, box, write } = this.open;
-    const text = write.value.trim();
+    const { picked, before, text } = this.open;
     if (keeps && text) {
       if (before) before.text = text;
       else this.remarks.push({ text, picked });
     }
-    card.remove();
-    box.remove();
+    this.open.remove();
     this.open = undefined;
     this.page?.place.freeze(undefined);
     this.changed();
@@ -266,7 +224,7 @@ export class Pointing {
   private giveBack(why: string): void {
     const texts = this.remarks.splice(0).map((r) => r.text);
     if (!texts.length) return;
-    const text = texts.length > 1 ? texts.map((t, i) => `#${i + 1} ${t}`).join('\n') : texts[0];
+    const text = textOf(texts);
     toast('warning', why, text, ['Copy'], (action) => action && void navigator.clipboard.writeText(text));
   }
 
@@ -289,15 +247,13 @@ export class Pointing {
     if (now === this.drawn) return;
     this.drawn = now;
     this.list.replaceChildren(
-      ...remarks.map((r, i) => {
-        const b = button('', 'pointChip', () => this.write(r.picked, r));
-        b.append(make('b', '', String(i + 1)), make('span', '', r.picked.name));
-        b.title = r.text;
-        b.setAttribute('aria-label', `Comment ${i + 1} on ${r.picked.name}: ${r.text}`);
-        b.disabled = isSending || !bar || bar.isFailing;
-        if (open?.before === r) b.setAttribute('aria-current', 'true');
-        return b;
-      }),
+      ...chips(
+        remarks,
+        open?.before,
+        isSending || !bar || bar.isFailing,
+        (n, r) => `Comment ${n} on ${r.picked.name}: ${r.text}`,
+        (r) => this.write(r.picked, r),
+      ),
     );
     const hint = make('span', 'dim', open ? 'Enter keeps your comment' : isOn ? 'Click something to comment on it' : '');
     const send = button('Send', '', () => void this.send());

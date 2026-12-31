@@ -29,7 +29,7 @@ function smallProject(t: TestContext) {
   };
   for (const file of [BUILD, 'apps/vscode/nls.mjs', 'scripts/appBuild.mjs']) write(file, fs.readFileSync(file, 'utf8'));
   write('apps/vscode/src/extension.ts', "console.log('is public:', ANTIPHON_PUBLIC);");
-  for (const page of ['main.ts', 'hub/main.ts']) write(`libs/ui/src/${page}`, 'console.log(1);');
+  for (const page of ['main.ts', 'hub/main.ts', 'comments/main.ts']) write(`libs/ui/src/${page}`, 'console.log(1);');
   write('apps/phone/src/main.ts', 'console.log(1);');
   write('apps/phone/src/worker.ts', 'console.log(2);');
   for (const style of ['theme', 'phone']) write(`apps/phone/styles/${style}.css`, 'a { b: c }');
@@ -79,6 +79,7 @@ const FILES = [
   'CHANGELOG.md',
   'LICENSE',
   'README.md',
+  'dist/comments.js',
   'dist/extension.js',
   'dist/extension.js.map',
   'dist/hub.js',

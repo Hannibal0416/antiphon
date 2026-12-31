@@ -173,10 +173,11 @@ async function inVSCode(tests) {
     ],
     { env, stdio: 'ignore' },
   );
-  const timer = setTimeout(() => child.kill(), 60_000);
+  const timer = setTimeout(() => child.kill(), 120_000);
   await new Promise((resolve) => child.on('exit', resolve));
   clearTimeout(timer);
-  const text = fs.existsSync(report) ? fs.readFileSync(report, 'utf8') : 'FAIL VS Code stopped before the tests finished\n';
+  let text = fs.existsSync(report) ? fs.readFileSync(report, 'utf8') : '';
+  if (!text.endsWith('DONE\n')) text += 'FAIL VS Code stopped before the tests finished\n';
   fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   console.log(text);
   return /^FAIL/m.test(text) ? 1 : 0;

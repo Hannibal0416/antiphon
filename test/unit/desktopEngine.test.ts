@@ -105,7 +105,7 @@ test('engine: its pages have the colors of the app and leave out what it hasn’
   const e = start(t);
   const { chat, hub } = e.of('open')[0].pages;
   for (const html of [chat, hub]) {
-    assert.match(html, /data-app="Antiphon" data-without="editor claudePanel trustPage"/);
+    assert.match(html, /data-app="Antiphon" data-without="editor pages claudePanel trustPage"/);
     assert.match(html, /<link rel="stylesheet" href="antiphon:\/\/app\/dist\/styles\/theme\.css">\n<link rel="stylesheet"/, 'the others can use its colors');
     assert.match(html, /style-src antiphon:\/\/app;/);
     // Every file that the page asks for is in the app.

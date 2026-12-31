@@ -99,6 +99,7 @@ test('phone: what is only for the Mac is refused', async (t) => {
     { type: 'shareScreen' },
     { type: 'screenshot' },
     { type: 'commentOnScreen' },
+    { type: 'commentOnPage' },
     { type: 'comments', comments: COMMENTS },
     { type: 'rewind' },
     { type: 'useSession' },

@@ -10,6 +10,7 @@ import { fork, pickRewind } from '../commands/rewindPicker';
 import { chooseModel } from '../commands/modelPicker';
 import { pickSession, showHistory } from '../commands/sessionPicker';
 import { checkPrerequisites } from '../commands/setup';
+import { commentOnPage } from '../commands/commentOnPage';
 import { commentOnScreen, giveBack } from '../commands/commentOnScreen';
 import { shareScreen } from '../commands/shareScreen';
 import { panelConfigDir, readConfig, voiceConfigDir } from '../config';
@@ -527,6 +528,10 @@ export class Chat implements Watched {
     this.attempt("Couldn't take comments on the screen", commentOnScreen({ agent: this.agent, title: this.title, said: (comments) => this.commented(comments, true) }));
   }
 
+  commentOnPage(): void {
+    this.attempt("Couldn't take comments on the page", commentOnPage({ id: this, agent: this.agent, title: this.title, said: (comments) => this.commented(comments, true) }));
+  }
+
   /** Comments on a frozen screen, or on what this chat shares. `shows`: the user may not see this chat, and wants to know what comes of them. */
   commented(comments: ScreenComments, shows = false): void {
     if (!this.isClosed) {
@@ -823,6 +828,8 @@ export class Chat implements Watched {
         return this.shareScreen();
       case 'commentOnScreen':
         return this.commentOnScreen();
+      case 'commentOnPage':
+        return this.commentOnPage();
     }
     if (this.following) return this.receiveThere(cmd, this.following);
     switch (cmd.type) {

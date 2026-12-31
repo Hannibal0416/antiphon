@@ -83,6 +83,8 @@ export type PanelCommand =
   | { type: 'stopSharing' }
   /** Freezes the screen, and lets the user comment on what is there. */
   | { type: 'commentOnScreen' }
+  /** On a page in the app's own browser. */
+  | { type: 'commentOnPage' }
   /** What they said there, or about something that they share. */
   | { type: 'comments'; comments: ScreenComments }
   | { type: 'pasteImage'; mediaType: string; data: string }

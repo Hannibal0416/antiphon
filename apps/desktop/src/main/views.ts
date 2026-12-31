@@ -1,13 +1,14 @@
 import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { Readable } from 'node:stream';
 import type { Place, ViewCommand, ViewEvent } from '@antiphon/shared/desk/views';
 import { Picker } from '@antiphon/core/design/picker';
-import { MOST_BYTES } from '@antiphon/core/design/source';
+import { bodyOf } from '@antiphon/core/design/source';
 import type { Watch } from '@antiphon/core/host';
 import { session, WebContentsView, type BrowserWindow, type Session, type WebContents, type WebPreferences } from 'electron';
 import { watchFolder } from '../engine/watch';
 import { pathInProject } from '../inProject';
-import { isOwnPage } from '../ownPage';
+import { isOwnPage } from '@antiphon/core/design/ownPage';
 import { forget, sessionOf, wordsFor } from './running';
 import { addressOf, fileAt, rulesFor, SEALED, servedAt } from './sealed';
 
@@ -254,7 +255,7 @@ export class Views {
         {
           folder: it.folder,
           read: (url, signal) => read(it.page.session, url, signal),
-          isOwn: !it.file,
+          isOwn: () => !it.file,
           // The one that is locked in has an address that says nothing to anyone.
           ...(it.file && { name: (url: string) => fileAt(it.name, url)?.file ?? '' }),
           picked: (picked) => this.tell(it, { says: 'picked', it: picked }),
@@ -394,10 +395,11 @@ export class Views {
     });
     page.on('did-navigate', () => {
       const now = fileAt(it.name, page.getURL())?.file;
-      const own = now && pathInProject(it.folder, now);
+      const name = now && pathInProject(it.folder, now);
+      const own = name && path.join(fs.realpathSync(it.folder), name);
       // What it needs can have been asked for already, after itself.
       for (const part of [...file.parts.keys()]) {
-        if (own && part.endsWith(own)) break;
+        if (part === own) break;
         file.parts.delete(part);
       }
     });
@@ -487,20 +489,7 @@ export class Views {
 }
 
 /** A script of a page that runs here, or what goes with it, to find where a part of the page is written. */
-async function read(from: Session, url: string, signal: AbortSignal): Promise<string | undefined> {
-  if (!isOwnPage(url)) return undefined;
-  const answer = await from.fetch(url, { signal, redirect: 'error' });
-  if (!answer.ok || !answer.body) return undefined;
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  // An answer can go on for ever.
-  for await (const part of answer.body as unknown as AsyncIterable<Uint8Array>) {
-    size += part.length;
-    if (size > MOST_BYTES) return undefined;
-    parts.push(part);
-  }
-  return Buffer.concat(parts).toString();
-}
+const read = async (from: Session, url: string, signal: AbortSignal): Promise<string | undefined> => (isOwnPage(url) ? bodyOf(await from.fetch(url, { signal, redirect: 'error' })) : undefined);
 
 /** What went wrong is told in guard(). */
 const go = ({ page }: View, url: string): void => void page.loadURL(url).catch(() => {});

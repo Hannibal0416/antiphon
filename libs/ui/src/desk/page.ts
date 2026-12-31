@@ -3,7 +3,7 @@ import { button, make } from '../elements';
 import { ownPage } from './address';
 import { openMenu } from './menu';
 import { iconButton } from './side';
-import { Pointing, type PointingHost } from './pointing/pointing';
+import { Pointing, type PointingHost } from './pointing';
 import { ViewBar, ViewPlace } from './view';
 
 export interface PageHost extends PointingHost {
