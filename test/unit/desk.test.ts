@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { DeskChat, DeskState, DeskStatus, Question, DeskOther } from '@antiphon/shared/desk/messages';
 import { EMPTY } from '@antiphon/ui/desk/state';
+import { MOST_IN_FOLDER, Tree } from '@antiphon/ui/desk/tree';
 import { onWall } from '@antiphon/ui/desk/wall';
 import { openDesk, projectOf } from '../helpers/desk';
 
@@ -371,6 +372,139 @@ test('desk: changes stand next to their chat, and are accepted there', () => {
   d.hear({ type: 'changesGone', project: 'shop', proposal: 7 });
   assert.equal(d.$('.changes'), null);
   assert.deepEqual(d.errors, []);
+});
+
+const FILES = { names: ['readme.md', 'src/a10.ts', 'src/a9.ts', 'src/deep/ä b.ts', 'Makefile'], more: false };
+const rowsOf = (d: ReturnType<typeof openDesk>) => d.all('.fileList .row').map((r) => r.querySelector('.rowText').textContent);
+
+test('desk: the files of a project are next to its chats in every layout, once the user wants them', () => {
+  const d = openDesk();
+  for (const layout of ['side', 'tabs', 'read', 'wall'] as const) {
+    d.state({ layout, projects: [projectOf('shop', { chats: [chat('c1'), chat('c2')] }), projectOf('blog', { chats: [chat('c1')] })], front: { project: 'shop', page: 'c1' } });
+    assert.equal(d.$('.files'), null, layout);
+    d.said();
+    d.press('Files');
+    assert.deepEqual(d.said(), [{ type: 'files', project: 'shop', open: true }]);
+    assert.equal(d.document.activeElement, d.$('.findFile input'), layout);
+    // On the wall, the chat gets the room first.
+    assert.equal(d.all('.tile:not([hidden])').length, 1, layout);
+    d.hear({ type: 'files', project: 'shop', files: FILES });
+    assert.deepEqual(rowsOf(d), ['src', 'Makefile', 'readme.md']);
+    d.button('Files').click();
+    assert.deepEqual(d.said(), [{ type: 'files', project: 'shop', open: false }]);
+    assert.equal(d.$('.files'), null);
+    if (layout === 'wall') d.press('All chats');
+  }
+  assert.deepEqual(d.errors, []);
+});
+
+test('desk: folders open and close, with the mouse or the arrows, and stay open when a file comes', () => {
+  const d = openDesk();
+  d.state({ projects: [projectOf('shop', { chats: [chat('c1')] })], front: { project: 'shop', page: 'c1' } });
+  d.press('Files');
+  d.hear({ type: 'files', project: 'shop', files: FILES });
+  d.button('src').click();
+  assert.deepEqual(rowsOf(d), ['src', 'deep', 'a9.ts', 'a10.ts', 'Makefile', 'readme.md']);
+  const active = () => d.document.activeElement.dataset.path;
+  const press = (key: string) => d.document.activeElement.dispatchEvent(new d.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  d.$('.fileList .row').focus();
+  press('ArrowDown');
+  assert.equal(active(), 'src/deep');
+  press('ArrowRight');
+  assert.deepEqual([active(), rowsOf(d)[2]], ['src/deep', 'ä b.ts']);
+  press('ArrowRight');
+  assert.equal(active(), 'src/deep/ä b.ts');
+  // A file comes while the user is on another one.
+  d.hear({ type: 'files', project: 'shop', files: { ...FILES, names: [...FILES.names, 'src/a1.ts'] } });
+  assert.equal(active(), 'src/deep/ä b.ts');
+  assert.ok(rowsOf(d).includes('a1.ts'));
+  press('ArrowLeft');
+  press('ArrowLeft');
+  assert.deepEqual([active(), rowsOf(d).includes('ä b.ts')], ['src/deep', false]);
+  assert.equal(d.$('[data-path="src/deep"]').getAttribute('aria-expanded'), 'false');
+  // The user goes to a chat of another project and back.
+  d.state({ projects: [projectOf('shop', { chats: [chat('c1')] }), projectOf('blog', { chats: [chat('c1')] })], front: { project: 'blog', page: 'c1' } });
+  assert.equal(d.$('.files'), null);
+  d.state({ projects: [projectOf('shop', { chats: [chat('c1')] }), projectOf('blog', { chats: [chat('c1')] })], front: { project: 'shop', page: 'c1' } });
+  assert.ok(rowsOf(d).includes('a1.ts'));
+  assert.deepEqual(d.errors, []);
+});
+
+test('desk: a file is found by its name, read in colors, and opened in the editor', () => {
+  const d = openDesk();
+  d.state({ projects: [projectOf('shop', { chats: [chat('c1')] })], front: { project: 'shop', page: 'c1' } });
+  d.press('Files');
+  d.hear({ type: 'files', project: 'shop', files: FILES });
+  d.type('.findFile input', 'SRC a1');
+  assert.deepEqual(rowsOf(d), ['a10.ts']);
+  d.type('.findFile input', 'nothing');
+  assert.match(d.text('.fileList'), /No file has this/);
+  d.type('.findFile input', '.ts');
+  assert.deepEqual(rowsOf(d), ['a9.ts', 'a10.ts', 'ä b.ts']);
+  d.said();
+  d.key('.findFile input', 'Enter');
+  assert.deepEqual(d.said(), [{ type: 'readFile', project: 'shop', file: 'src/a9.ts' }]);
+  assert.match(d.text('.files'), /Reading…/);
+  // The answer about another file comes too late.
+  d.hear({ type: 'file', project: 'shop', file: { file: 'Makefile', kind: 'text', text: 'late' } });
+  assert.doesNotMatch(d.text('.files'), /late/);
+  d.hear({ type: 'file', project: 'shop', file: { file: 'src/a9.ts', kind: 'text', text: 'const a = "<img src=x>";\n// b\n' } });
+  assert.equal(d.text('.fileText .lines'), 'const a = "<img src=x>";\n// b');
+  assert.equal(d.text('.fileText .n'), '1\n2');
+  assert.equal(d.$('.fileText img'), null);
+  assert.equal(d.text('.fileText .hljs-keyword'), 'const');
+  // It changes while it is open.
+  d.hear({ type: 'file', project: 'shop', file: { file: 'src/a9.ts', kind: 'text', text: 'new' } });
+  assert.equal(d.text('.fileText .lines'), 'new');
+  d.said();
+  d.press('Open in your editor');
+  assert.deepEqual(d.said(), [{ type: 'openFile', project: 'shop', file: 'src/a9.ts' }]);
+  d.press('Back to the list');
+  assert.equal(d.document.activeElement.dataset.path, 'src/a9.ts');
+  assert.deepEqual(d.errors, []);
+});
+
+test('desk: a file that was pressed in a chat opens at its line, also beside the changes and from the wall', () => {
+  const d = openDesk();
+  const chats = [chat('c1'), chat('c2')];
+  d.state({ layout: 'wall', projects: [projectOf('shop', { chats })], front: { project: 'shop', page: 'c1' } });
+  d.hear({ type: 'showFile', project: 'shop', file: 'src/a9.ts', line: 2 });
+  assert.deepEqual(d.said().slice(-2), [
+    { type: 'files', project: 'shop', open: true },
+    { type: 'readFile', project: 'shop', file: 'src/a9.ts' },
+  ]);
+  d.hear({ type: 'file', project: 'shop', file: { file: 'src/a9.ts', kind: 'text', text: 'a\nb\nc' } });
+  assert.match(d.$('.fileText .mark').style.top, /1 \* var\(--row\)/);
+  const rows = [{ kind: 'added' as const, n: 1, text: 'x' }];
+  d.hear({ type: 'changes', project: 'shop', page: 'c1', changes: { title: 'A change', files: [{ file: '/w/a', shown: 'a', isNew: false, isGone: false, rows }] } });
+  assert.ok(d.$('.changes') && !d.$('.files'));
+  d.$('.besideTabs button').click();
+  assert.ok(d.$('.files .mark') && !d.$('.changes'), 'the file is as it was');
+  d.all('.besideTabs button')[1].click();
+  d.press('Close the changes');
+  assert.ok(d.$('.files') && !d.$('.besideTabs'));
+  // What can't be shown says why.
+  d.hear({ type: 'showFile', project: 'shop', file: 'x.bin' });
+  d.hear({ type: 'file', project: 'shop', file: { file: 'x.bin', kind: 'none', why: 'This file is not text.' } });
+  assert.match(d.text('.fileNone'), /not text/);
+  d.hear({ type: 'showFile', project: 'shop', file: 'a.svg' });
+  d.hear({ type: 'file', project: 'shop', file: { file: 'a.svg', kind: 'picture', type: 'image/svg+xml', data: 'PHN2Zy8+' } });
+  assert.equal(d.$('.filePicture img').src, 'data:image/svg+xml;base64,PHN2Zy8+');
+  // The program of the project ends, and with it all it had open.
+  d.state({ layout: 'side', projects: [projectOf('shop', { state: 'ended', chats: [] })], front: { project: 'shop' } });
+  assert.equal(d.$('.files'), null);
+  assert.deepEqual(d.errors, []);
+});
+
+test('tree: a folder with very many files shows the first ones, and all of them are found', () => {
+  const names = Array.from({ length: MOST_IN_FOLDER + 5 }, (_, i) => `many/f${i}`);
+  const tree = new Tree(names);
+  assert.equal(tree.rows(new Set()).length, 1);
+  const rows = tree.rows(new Set(['many']));
+  assert.deepEqual(rows.at(-1), { left: 5, depth: 1 });
+  assert.deepEqual(tree.find('f1004'), { found: ['many/f1004'], more: false });
+  assert.equal(tree.find('many').more, true);
+  assert.deepEqual(tree.find('  ').found.length > 0, true);
 });
 
 test('desk: all settings, and what the user types is not taken away by an answer', () => {

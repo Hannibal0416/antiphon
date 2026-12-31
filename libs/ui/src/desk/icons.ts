@@ -28,6 +28,7 @@ const SHAPES: Record<string, string> = {
   mic: 'M8 1.8a2 2 0 0 1 2 2v4a2 2 0 0 1-4 0v-4a2 2 0 0 1 2-2zM3.8 7.5a4.2 4.2 0 0 0 8.4 0M8 11.7v2.5M5.8 14.2h4.4',
   update: 'M8 2v7.5M4.8 6.5L8 9.7l3.2-3.2M2.8 11v2.6h10.4V11',
   file: 'M4 1.8h5.2L12 4.6v9.6H4zM9 1.8v3h3',
+  files: 'M5.5 1.8h4.2l2.8 2.8v6.6h-7zM9.5 1.8v3h3M5.5 4.5h-2v9.7h7v-3',
 };
 
 /** Undefined for one that nobody has drawn: the text next to it says enough. */

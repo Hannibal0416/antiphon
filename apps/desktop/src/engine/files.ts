@@ -8,9 +8,9 @@ const MAX_FILES = 5000;
 const BUILT = new Set(['node_modules', '.git', 'dist', 'out', 'build', 'target', '.venv']);
 
 /** Files that a user may want to add to a message, without what is built or downloaded. */
-export async function projectFiles(folder: string): Promise<ProjectFile[]> {
-  const names = (await fromGit(folder)) ?? walk(folder);
-  return names.slice(0, MAX_FILES).map((name) => ({ file: path.join(folder, name), shown: name }));
+export async function projectFiles(folder: string, most = MAX_FILES): Promise<ProjectFile[]> {
+  const names = (await fromGit(folder)) ?? walk(folder, most);
+  return names.slice(0, most).map((name) => ({ file: path.join(folder, name), shown: name }));
 }
 
 /** Undefined if the folder isn't in a repository. Git knows what the project ignores. */
@@ -22,7 +22,7 @@ function fromGit(folder: string): Promise<string[] | undefined> {
   });
 }
 
-function walk(folder: string): string[] {
+function walk(folder: string, most: number): string[] {
   const found: string[] = [];
   const look = [''];
   for (const dir of look) {
@@ -35,7 +35,7 @@ function walk(folder: string): string[] {
     for (const e of entries) {
       const name = dir ? `${dir}/${e.name}` : e.name;
       if (e.isDirectory() && !BUILT.has(e.name)) look.push(name);
-      else if (e.isFile() && found.push(name) >= MAX_FILES) return found;
+      else if (e.isFile() && found.push(name) >= most) return found;
     }
   }
   return found;

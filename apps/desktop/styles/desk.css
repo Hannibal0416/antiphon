@@ -148,12 +148,48 @@ body.empty .top { position: absolute; z-index: 1; width: 100%; border: 0; }
 .entry strong { font-weight: 500; }
 .entry > * { overflow: hidden; text-overflow: ellipsis; }
 
+/* Next to a page: the files of the project, and the changes of an agent */
+.beside { display: flex; flex-direction: column; flex: none; width: min(46%, 720px); min-width: 320px; border-left: 1px solid var(--line); }
+.beside > aside { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.beside header { display: flex; flex: none; align-items: center; gap: 8px; padding: 9px 10px 9px 14px; border-bottom: 1px solid var(--line); }
+.beside header h2 { flex: 1; font-size: 13px; }
+.besideTabs { display: flex; flex: none; gap: 14px; padding: 8px 14px 0; }
+.besideTabs .link { padding: 3px 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--dim); }
+.besideTabs .link:hover { text-decoration: none; }
+.besideTabs .link[aria-pressed="true"] { border-color: var(--vscode-focusBorder); color: var(--vscode-foreground); }
+
+/* The files */
+.files header h2 { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files header h2:first-child { flex: 1; }
+.files .where { flex: 1 1 0; min-width: 0; margin-left: 0; overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.findFile { flex: none; padding: 10px 14px 6px; }
+.fileList { flex: 1; min-height: 0; padding: 4px 8px 12px; overflow: auto; }
+.fileList .row { min-height: 25px; padding: 2px 8px 2px calc(8px + var(--depth, 0) * 15px); }
+.fileList .rowText { flex: 0 1 auto; }
+.fileList > p { padding: 4px 8px 4px calc(8px + var(--depth, 0) * 15px); }
+.fileNone { display: grid; justify-items: start; gap: 10px; padding: 14px; }
+.filePicture { display: grid; flex: 1; min-height: 0; place-items: center; padding: 14px; overflow: auto; }
+/* Squares behind what is see-through, as in other apps for pictures. */
+.filePicture img { max-width: 100%; background: repeating-conic-gradient(#8882 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
+.fileText { --row: calc(var(--vscode-editor-font-size) * 1.6); position: relative; display: flex; flex: 1; align-items: flex-start; min-height: 0; padding-bottom: 24px; overflow: auto; }
+.fileText:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: -2px; }
+.fileText pre { margin: 0; font: var(--vscode-editor-font-size)/var(--row) var(--vscode-editor-font-family); tab-size: 4; }
+.fileText .n { position: sticky; z-index: 1; left: 0; flex: none; min-width: 46px; padding: 0 10px 0 14px; text-align: right; color: var(--dim); background: var(--vscode-editor-background); }
+.fileText .lines { flex: 1 0 auto; padding-right: 14px; -webkit-user-select: text; user-select: text; }
+/* The line that the user came for */
+.fileText .mark { position: absolute; left: 0; width: 100%; height: var(--row); background: var(--vscode-list-activeSelectionBackground); opacity: 0.5; pointer-events: none; }
+/* The colors of code, as in a chat (libs/ui/styles/panel.css) */
+.hljs-keyword, .hljs-literal, .hljs-built_in, .hljs-type, .hljs-selector-tag, .hljs-name { color: var(--vscode-symbolIcon-classForeground, #569cd6); }
+.hljs-string, .hljs-regexp, .hljs-addition { color: var(--vscode-debugTokenExpression-string, #ce9178); }
+.hljs-number, .hljs-symbol { color: var(--vscode-debugTokenExpression-number, #b5cea8); }
+.hljs-title, .hljs-section { color: var(--vscode-symbolIcon-functionForeground, #b180d7); }
+.hljs-attr, .hljs-variable, .hljs-property, .hljs-params { color: var(--vscode-debugTokenExpression-name, #9cdcfe); }
+.hljs-comment, .hljs-quote, .hljs-meta { color: var(--vscode-descriptionForeground); font-style: italic; }
+.hljs-deletion { color: var(--vscode-errorForeground); }
+
 /* The changes of an agent */
-.changes { display: flex; flex-direction: column; flex: none; width: min(46%, 720px); min-width: 320px; border-left: 1px solid var(--line); }
-.changes header { display: flex; align-items: center; gap: 8px; padding: 9px 10px 9px 14px; border-bottom: 1px solid var(--line); }
-.changes header h2 { flex: 1; font-size: 13px; }
 .changes .answer { padding: 10px 14px; border-bottom: 1px solid var(--line); }
-.files { flex: 1; min-height: 0; overflow: auto; }
+.changedFiles { flex: 1; min-height: 0; overflow: auto; }
 .file summary { display: flex; align-items: center; gap: 8px; padding: 7px 14px; border-bottom: 1px solid var(--line); background: var(--vscode-sideBar-background); }
 .file summary strong { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
 .plus { color: var(--vscode-gitDecoration-addedResourceForeground); }

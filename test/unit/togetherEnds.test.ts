@@ -130,6 +130,7 @@ test('together: a list to choose from is shown where the user is', async (t) => 
   await until(() => app.did.length, 'the file opens here');
   assert.equal(app.did[0][0], 'openFile');
   assert.ok(fs.existsSync(String(app.did[0][1])));
+  assert.equal(app.did[0][3], true, 'it is only to read');
 });
 
 test('together: a window that stood still for minutes doesn’t go on with a conversation that another one has now', async (t) => {

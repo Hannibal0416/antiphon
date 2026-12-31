@@ -12,7 +12,7 @@ export const deskHtml = (nonce: string): string => `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${APP}; img-src ${APP}; font-src ${APP}; frame-src antiphon:; script-src 'nonce-${nonce}';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${APP}; img-src ${APP} data:; font-src ${APP}; frame-src antiphon:; script-src 'nonce-${nonce}';">
 <link rel="stylesheet" href="${APP}/dist/styles/theme.css">
 <link rel="stylesheet" href="${APP}/dist/styles/desk.css">
 <title>Antiphon</title>

@@ -23,7 +23,7 @@ export function changesPane(c: DeskChanges, on: { close(): void; open(file: stri
     );
     pane.append(bar);
   }
-  const files = make('div', 'files');
+  const files = make('div', 'changedFiles');
   for (const f of c.files) {
     const part = make('details', 'file');
     part.open = c.files.length <= 10;

@@ -19,7 +19,7 @@
 [data-style="choirs"] :is(h1, h2, .top .title) { font-family: var(--display); font-weight: 400; }
 [data-style="choirs"] h1 { font-size: 30px; }
 [data-style="choirs"] h2 { font-size: 18px; }
-[data-style="choirs"] :is(.top .title, .changes header h2) { font-size: 17px; line-height: 1.2; }
+[data-style="choirs"] :is(.top .title, .beside header h2) { font-size: 17px; line-height: 1.2; }
 
 [data-style="choirs"] body > nav button.row { border-radius: 999px; }
 [data-style="choirs"] .side .row { padding: 4px 11px; }
@@ -106,8 +106,8 @@
 [data-style="choirs"] .wall .tile.you { border-color: var(--c-call); box-shadow: 0 0 0 2px var(--c-call); }
 [data-style="choirs"] .tile header { min-height: 38px; padding: 5px 8px 5px 14px; }
 [data-style="choirs"] .tile header strong { font: 800 15px var(--c-font); }
-[data-style="choirs"] .changes { border: 0; }
-[data-style="choirs"] .changes header { min-height: 48px; border: 0; background: var(--box); }
+[data-style="choirs"] .beside { border: 0; }
+[data-style="choirs"] .beside header { min-height: 48px; border: 0; background: var(--box); }
 [data-style="choirs"] .startLeft .dim { color: var(--c-onNight2); }
 [data-style="choirs"] .startLeft .bar button:not(.secondary) { border-color: var(--c-acc); color: var(--c-ink); background: var(--c-acc); }
 [data-style="choirs"] .startLeft .bar button.secondary { border-color: var(--c-onNight); color: var(--c-onNight); background: none; }

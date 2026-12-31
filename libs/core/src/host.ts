@@ -188,8 +188,8 @@ export interface Host {
 
   // ----------------------------------------------------- files and the Mac
 
-  /** `line` counts from 1. */
-  openFile(file: string, line?: number): PromiseLike<void>;
+  /** `line` counts from 1. `toRead`: the user only wants to see what is in it, so an app may show it itself. */
+  openFile(file: string, line?: number, toRead?: boolean): PromiseLike<void>;
   /** In the list of files, or the Finder. */
   showFolder(folder: string): PromiseLike<void>;
   showInFinder(file: string): PromiseLike<void>;

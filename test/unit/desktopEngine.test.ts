@@ -10,6 +10,7 @@ import type { Answer, DeskChat, EngineCommand, EngineEvent } from '@antiphon/sha
 import { engine } from '../../apps/desktop/src/engine/engine';
 import { projectFiles } from '../../apps/desktop/src/engine/files';
 import { Questions } from '../../apps/desktop/src/engine/questions';
+import { Reading, readShown } from '../../apps/desktop/src/engine/reading';
 import { Review } from '../../apps/desktop/src/engine/review';
 import { runInTerminal, typeInTerminal } from '../../apps/desktop/src/engine/terminal';
 import { fits, watchFolder } from '../../apps/desktop/src/engine/watch';
@@ -451,6 +452,95 @@ test('files of the project: without what is ignored or built, also outside of a 
   fs.writeFileSync(path.join(dir, '.gitignore'), '*.log\n');
   execFileSync('git', ['init', '-q'], { cwd: dir });
   assert.deepEqual(await names(), ['.gitignore', 'a.ts', 'src/ä b.ts']);
+});
+
+test('reading: only what is in the project is shown, and never what a link leads to elsewhere', (t) => {
+  const dir = folder(t);
+  const project = path.join(dir, 'p');
+  fs.mkdirSync(path.join(project, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'secret.txt'), 'secret');
+  fs.writeFileSync(path.join(project, 'src/a.ts'), '\uFEFFone\r\ntwo\r\n');
+  fs.writeFileSync(path.join(project, '..b.txt'), 'b');
+  fs.writeFileSync(path.join(project, 'x.bin'), Buffer.from([1, 0, 2]));
+  fs.writeFileSync(path.join(project, 'latin.txt'), Buffer.from([0xe4]));
+  fs.writeFileSync(path.join(project, 'big.txt'), Buffer.alloc(2 * 1024 * 1024 + 1, 'a'));
+  fs.writeFileSync(path.join(project, 'dot.PNG'), 'png');
+  fs.symlinkSync(path.join(dir, 'secret.txt'), path.join(project, 'link.txt'));
+  fs.symlinkSync(dir, path.join(project, 'up'));
+  fs.symlinkSync(path.join(project, 'src'), path.join(project, 'inner'));
+  const kind = (file: string) => {
+    const shown = readShown(project, file);
+    return shown.kind === 'none' ? shown.why : shown.kind === 'text' ? shown.text : shown.type;
+  };
+  assert.equal(kind('src/a.ts'), 'one\ntwo\n');
+  assert.equal(kind('inner/a.ts'), 'one\ntwo\n');
+  assert.equal(kind('..b.txt'), 'b');
+  assert.equal(kind('dot.PNG'), 'image/png');
+  for (const file of ['../secret.txt', path.join(dir, 'secret.txt'), 'link.txt', 'up/secret.txt', '.', 'up']) assert.match(kind(file), /not in the project/, file);
+  assert.match(kind('src'), /not a file/);
+  assert.match(kind('gone.ts'), /isn’t there any more/);
+  for (const file of ['x.bin', 'latin.txt']) assert.match(kind(file), /not text/, file);
+  assert.match(kind('big.txt'), /too large/);
+});
+
+test('reading: the list and the open file follow what changes, until the user closes them', async (t) => {
+  const dir = folder(t);
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'one');
+  const said: any[] = [];
+  const reading = new Reading((e) => said.push(structuredClone(e)), dir, 3);
+  t.after(() => reading.close());
+  const lists = () => said.filter((e) => e.type === 'files').map((e) => e.files);
+  const texts = () => said.filter((e) => e.type === 'file').map((e) => e.file.text ?? e.file.why);
+  reading.open();
+  await until(() => lists().length === 1, 'the list');
+  assert.deepEqual(lists(), [{ names: ['a.txt'], more: false }]);
+  reading.read('a.txt');
+  assert.deepEqual(texts(), ['one']);
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'two');
+  await until(() => texts().at(-1) === 'two', 'the new text');
+  for (const name of ['b', 'c', 'd']) fs.writeFileSync(path.join(dir, name), '');
+  await until(() => lists().at(-1)!.more, 'that there are more');
+  assert.equal(lists().at(-1)!.names.length, 3);
+  fs.rmSync(path.join(dir, 'a.txt'));
+  await until(() => /isn’t there/.test(texts().at(-1)!), 'that it is gone');
+  reading.close();
+  const before = said.length;
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'three');
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(said.length, before);
+});
+
+test('engine: the name of a file in a chat opens it next to the chat, and what can’t be shown there opens as before', async (t) => {
+  const e = start(t);
+  e.send({ type: 'newChat' });
+  const id = 'chat1';
+  e.send({ type: 'front', page: id });
+  e.say(id, { type: 'ready' });
+  const file = path.join(e.project, 'cart.ts');
+  fs.writeFileSync(file, 'one');
+  fs.writeFileSync(path.join(e.project, 'x.bin'), Buffer.from([0]));
+  fs.writeFileSync(path.join(e.dir, 'outside.txt'), 'x');
+  e.say(id, { type: 'openFile', path: 'cart.ts:7' });
+  await until(() => e.of('showFile').length, 'the file');
+  assert.deepEqual(e.of('showFile'), [{ type: 'showFile', file: 'cart.ts', line: 7 }]);
+  const opened = () =>
+    e
+      .of('call')
+      .filter((c) => c.name === 'openFile')
+      .map((c) => c.args[0]);
+  e.say(id, { type: 'openFile', path: 'x.bin' });
+  e.say(id, { type: 'openFile', path: path.join(e.dir, 'outside.txt') });
+  await until(() => opened().length === 2, 'the others');
+  assert.deepEqual(opened(), [path.join(e.project, 'x.bin'), path.join(e.dir, 'outside.txt')]);
+  // The button next to it is for the editor.
+  e.send({ type: 'openFile', file: 'cart.ts', line: 7 });
+  await until(() => opened().length === 3, 'the editor');
+  assert.deepEqual(e.of('call').at(-1)!.args, [file, 7]);
+  e.send({ type: 'files', open: true });
+  await until(() => e.of('files').length, 'the list');
+  e.send({ type: 'readFile', file: 'cart.ts' });
+  await until(() => e.of('file').length, 'what is in it');
+  assert.deepEqual(e.of('file'), [{ type: 'file', file: { file: 'cart.ts', kind: 'text', text: 'one' } }]);
 });
 
 test('terminal: a program runs in the project with its own environment, and its script is gone at once', async (t) => {

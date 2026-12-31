@@ -8,6 +8,7 @@ import { keepFocus } from '../hub/split';
 import { changesPane } from './changes';
 import { ask, newProjectDialog, toast, trustDialog, type Asked } from './dialogs';
 import { keepingFocus, named } from './again';
+import { FilesPane } from './files';
 import { Frames } from './frames';
 import { icon } from './icons';
 import { closeMenu, openMenu } from './menu';
@@ -29,6 +30,10 @@ let state: DeskState = EMPTY;
 const asked = new Map<string, Asked & { waits?: boolean }>();
 /** What is shown next to a chat, by project and chat. */
 const changes = new Map<string, DeskChanges>();
+/** The files next to the chats, by project, while the user has them open. */
+const files = new Map<string, FilesPane>();
+/** Which of the two is seen, if there are both. */
+let beside: 'files' | 'changes' = 'files';
 let trusting: { folder: string; asked?: Asked } | undefined;
 
 const frames = new Frames({
@@ -336,6 +341,14 @@ function drawTop(): void {
       eye.setAttribute('aria-pressed', String(!calm));
       parts.push(eye);
     }
+    // On the wall, it is the chat in front that gets them beside it.
+    if (project?.state === 'open' && (here || !hasWall() || isLarge)) {
+      const isSeen = !!besides('files');
+      const b = iconButton('files', 'Files', toggleFiles);
+      b.title = isSeen ? 'Hide the files of the project' : 'Show the files of the project';
+      b.setAttribute('aria-pressed', String(isSeen));
+      parts.push(b);
+    }
     // The arrows that made it large were on this side, so here the user looks for the way back.
     if (hidesWall) parts.push(iconButton('small', 'Back to all chats', toWall));
     parts.push(layoutButton());
@@ -452,24 +465,94 @@ function drawMiddle(): void {
   if (start) middle.prepend(start);
 }
 
-function drawPane(key: string): void {
+/** What is seen next to the page: only this, or whatever there is. */
+function besides(only?: typeof beside): typeof beside | undefined {
+  const { front } = state;
   // A tile has no room for it.
-  const now = isWall() ? undefined : changes.get(key);
-  if (pane?.dataset.key === key && now && shownChanges === now) return;
+  if (!front || isWall()) return undefined;
+  const there = { files: files.has(front.project), changes: changes.has(`${front.project}/${front.page}`) };
+  const seen = there[beside] ? beside : there.files ? 'files' : there.changes ? 'changes' : undefined;
+  return only && seen !== only ? undefined : seen;
+}
+
+function openFiles(project: string): FilesPane {
+  const there = files.get(project);
+  if (there) return there;
+  const made = new FilesPane({
+    read: (file) => app.send({ type: 'readFile', project, file }),
+    edit: (file, line) => app.send({ type: 'openFile', project, file, ...(line && { line }) }),
+    close: () => {
+      closeFiles(project);
+      top.querySelector<HTMLElement>('[aria-label="Files"]')?.focus();
+    },
+  });
+  files.set(project, made);
+  app.send({ type: 'files', project, open: true });
+  return made;
+}
+
+function closeFiles(project: string): void {
+  files.delete(project);
+  app.send({ type: 'files', project, open: false });
+  draw();
+}
+
+function toggleFiles(): void {
+  const project = projectOf(state);
+  if (project?.state !== 'open') return void toast('info', 'Open a project first.');
+  if (besides('files')) return closeFiles(project.id);
+  if (isWall()) {
+    if (!chatOf(state)) return void toast('info', 'Go to a chat of the project first.');
+    isLarge = true;
+  }
+  const it = openFiles(project.id);
+  beside = 'files';
+  draw();
+  it.focus();
+}
+
+/** Next to the page: the files of the project, what an agent changed, or one of them with a way to the other. */
+function drawPane(key: string): void {
+  const seen = besides();
+  const now = changes.get(key);
+  const both = !!now && files.has(state.front?.project ?? '');
+  const what = seen && `${seen} ${both} ${seen === 'files' ? state.front!.project : key}`;
+  if (pane && pane.dataset.what === what && (seen === 'files' || shownChanges === now)) return;
   pane?.remove();
   pane = undefined;
   shownChanges = now;
-  if (!now) return;
+  if (!seen) return;
   const { project } = state.front!;
-  pane = changesPane(now, {
-    close: () => {
-      changes.delete(key);
-      draw();
-    },
-    open: (file) => app.send({ type: 'openFile', project, file }),
-    answer: (yes) => app.send({ type: 'review', project, proposal: now.proposal!, yes }),
-  });
-  pane.dataset.key = key;
+  pane = make('div', 'beside');
+  pane.dataset.what = what;
+  if (both) {
+    const tabs = make('div', 'besideTabs');
+    for (const [id, name] of [
+      ['files', 'Files'],
+      ['changes', 'Changes'],
+    ] as const) {
+      const b = button(name, 'link', () => {
+        beside = id;
+        draw();
+        pane?.querySelector<HTMLElement>('.besideTabs [aria-pressed="true"]')?.focus();
+      });
+      b.setAttribute('aria-pressed', String(id === seen));
+      tabs.append(b);
+    }
+    pane.append(tabs);
+  }
+  if (seen === 'files') pane.append(files.get(project)!.element);
+  else
+    pane.append(
+      changesPane(now!, {
+        close: () => {
+          changes.delete(key);
+          draw();
+        },
+        open: (file) => app.send({ type: 'openFile', project, file }),
+        answer: (yes) => app.send({ type: 'review', project, proposal: now!.proposal!, yes }),
+      }),
+    );
   middle.append(pane);
 }
 let shownChanges: DeskChanges | undefined;
@@ -503,6 +586,8 @@ function hear(event: DeskEvent): void {
         a.close();
       }
       for (const key of changes.keys()) if (!chatsOf(state).some(({ project, chat }) => key === `${project.id}/${chat.id}`)) changes.delete(key);
+      // Its engine starts with nothing open.
+      for (const id of files.keys()) if (state.projects.find((p) => p.id === id)?.state !== 'open') files.delete(id);
       draw();
       return drawTrust();
     case 'page':
@@ -528,10 +613,23 @@ function hear(event: DeskEvent): void {
     }
     case 'changes':
       changes.set(`${event.project}/${event.page}`, event.changes);
+      beside = 'changes';
       return draw();
     case 'changesGone':
       for (const [key, c] of changes) if (key.startsWith(`${event.project}/`) && c.proposal === event.proposal) changes.delete(key);
       return draw();
+    case 'files':
+      return files.get(event.project)?.files(event.files);
+    case 'file':
+      return files.get(event.project)?.shown(event.file);
+    case 'showFile': {
+      const it = openFiles(event.project);
+      beside = 'files';
+      // It was pressed in a chat, which needs room for a file beside it.
+      if (isWall() && state.front?.project === event.project) isLarge = true;
+      it.show(event.file, event.line);
+      return draw();
+    }
     case 'settings':
       return settingsChanged(event.items);
     case 'said':
@@ -558,6 +656,8 @@ function menu(does: MenuCommand): void {
       return project && savedChats(project, side.querySelector<HTMLElement>('.saved') ?? top);
     case 'settings':
       return openSettings((command) => app.send(command));
+    case 'files':
+      return toggleFiles();
     case 'waiting':
       return goToWaiting();
     case 'talk': {
