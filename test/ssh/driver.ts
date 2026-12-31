@@ -6,6 +6,8 @@ import type { PanelEvent } from '@antiphon/shared/panel/messages';
 
 // Runs next to Antiphon on the computer behind the connection, and uses it as the user does.
 
+/** Less than the runner waits. */
+const MOST_MS = 2 * 60_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function soon(isSo: () => unknown, ms = 20_000): Promise<boolean> {
   for (const end = Date.now() + ms; !isSo(); await sleep(100)) if (Date.now() > end) return false;
@@ -13,16 +15,16 @@ async function soon(isSo: () => unknown, ms = 20_000): Promise<boolean> {
 }
 
 export async function activate(): Promise<void> {
-  const lines: string[] = [];
-  const check = (ok: unknown, name: string, detail = '') => lines.push(`${ok ? 'PASS' : 'FAIL'} over SSH: ${name}${ok ? '' : ` ${detail}`}`);
-  try {
-    await use(check);
-  } catch (err) {
-    check(false, 'no error', (err as Error).stack);
-  }
   // The runner doesn't give its environment to this side.
   const report = JSON.parse(fs.readFileSync(path.join(__dirname, 'report.json'), 'utf8')) as string;
-  fs.writeFileSync(`${report}.part`, `${lines.join('\n')}\n`);
+  let last = '';
+  // Written at once, so that the runner can tell how far it came.
+  const check = (ok: unknown, name: string, detail = '') => {
+    last = name;
+    fs.appendFileSync(`${report}.part`, `${ok ? 'PASS' : 'FAIL'} over SSH: ${name}${ok ? '' : ` ${detail}`}\n`);
+  };
+  const late = sleep(MOST_MS).then(() => check(false, 'it goes on', `after “${last}”`));
+  await Promise.race([use(check).catch((err: Error) => check(false, 'no error', err.stack)), late]);
   fs.renameSync(`${report}.part`, report);
   await vscode.commands.executeCommand('workbench.action.quit');
 }

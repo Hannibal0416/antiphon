@@ -110,6 +110,7 @@ export async function overSsh(code) {
       'security.workspace.trust.enabled': false,
       'telemetry.telemetryLevel': 'off',
       'extensions.autoUpdate': false,
+      'update.mode': 'none',
       'antiphon.commentShortcut': '',
       'antiphon.agent': 'copilot',
       'antiphon.replyMode': 'text',
@@ -140,7 +141,9 @@ export async function overSsh(code) {
     // It closes itself, and with it the connection.
     for (const end = Date.now() + 10_000; window.exitCode === null && Date.now() < end;) await new Promise((r) => setTimeout(r, 200));
     window.kill();
-    const text = fs.existsSync(report) ? fs.readFileSync(report, 'utf8') : `FAIL the window over SSH said nothing\n${ssh.said()}\n${logsOf(at('data/logs'))}`;
+    const text = fs.existsSync(report)
+      ? fs.readFileSync(report, 'utf8')
+      : `FAIL the window over SSH said nothing\n${partOf(report)}${ssh.said()}\n${logsOf(at('data/logs'))}\n${logsOf(at('far/.vscode-server/data/logs'))}`;
     console.log(text);
     return /^FAIL/m.test(text) ? 1 : 0;
   } finally {
@@ -180,6 +183,9 @@ function stopServer(dir) {
     // There is none.
   }
 }
+
+/** What it had checked before it stopped. */
+const partOf = (report) => (fs.existsSync(`${report}.part`) ? fs.readFileSync(`${report}.part`, 'utf8') : 'It checked nothing.\n');
 
 /** The end of each log, to see what went wrong. */
 function logsOf(folder) {

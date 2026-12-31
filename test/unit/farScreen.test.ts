@@ -338,12 +338,14 @@ test('over SSH: what can’t work there says so', async (t) => {
 
 test('over SSH: the keys work in every app, and the comments go to the window that was used last', async (t) => {
   // A window of the Mac, with a chat.
-  const w = startWindow(t, { settings: { commentShortcut: 'ctrl+cmd+c' } });
+  const w = startWindow(t);
   const helper = screenHelper(t);
   Object.assign(w.app.host, { root: helper.root });
   w.window.commands.newChat();
   const page = w.pages.at(-1)!.look();
   const nearComments = () => page.of('user').filter((e) => e.text === commentsText(COMMENTS)).length;
+  // Not from the start, because on a Mac the window would take the real helper.
+  w.settings.commentShortcut = 'ctrl+cmd+c';
   w.window.settingsChanged((name) => name === 'antiphon.commentShortcut');
   await until(() => commandsOf(helper).includes('shortcut'), 'the window has the keys');
   // And one that is connected to another computer.
