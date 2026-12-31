@@ -310,7 +310,7 @@ const scenes = {
         {
           id: 'refactor-safely',
           description: 'Improves the structure of code in small steps, with tests that prove it still does the same',
-          steps: ['Pin down what it does', 'Plan small steps', 'You approve the plan', 'Refactor', 'Check that nothing changed'],
+          steps: ['Pin down what it does', 'Plan small steps', 'You approve the plan', 'Refactor', 'Check that nothing changed', 'Fix what was found'],
         },
         {
           id: 'review-change',
@@ -320,7 +320,7 @@ const scenes = {
         {
           id: 'spec-driven',
           description: 'Builds a feature from a written spec that you approve first, with small tasks, code review and tests',
-          steps: ['Write the spec', 'Review the spec', 'You approve the spec', 'Plan the tasks', 'Build', 'Review the code', 'Test'],
+          steps: ['Write the spec', 'Review the spec', 'You approve the spec', 'Plan the tasks', 'Build', 'Review the code', 'Test', 'Fix what was found'],
         },
       ],
     });

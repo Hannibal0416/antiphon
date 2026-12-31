@@ -1,4 +1,4 @@
-schema_version: "1.0"
+schema_version: "2.0"
 workflow:
   id: refactor-safely
   description: Improves the structure of code in small steps, with tests that prove it still does the same
@@ -36,10 +36,11 @@ steps:
         task: Write down with tests what this code does today, also where that looks odd. The tests go through what other code uses, not through inner details, so that they still fit after the change. All of them must pass on the code as it is now. Add only what existing tests don't cover.
   - id: plan
     title: Plan small steps
+    makes: changes
     instructions: Pass on which tests there are now. If this step comes again, pass on what the user said.
     agents:
       - agent: Plan
-        task: Plan the change in small steps, in order. After each one, the code works and all tests pass. Say for each step which files it touches and why the code is better after it. Leave out steps that don't help with what the user wants to improve.
+        task: Plan the change in small steps, in order. After each one, the code works and all tests pass. Say for each step which files it touches and why the code is better after it. Leave out steps that don't help with what the user wants to improve, and put small ones that belong together into one. Somebody new does each step, so at most five are best.
   - id: approve
     type: gate
     title: You approve the plan
@@ -47,18 +48,36 @@ steps:
     repeat:
       from: plan
       max_rounds: 3
-  - id: refactor
-    title: Refactor
-    instructions: Do the steps of the plan one after the other. One developer can do several that belong together, but never two at the same time. If this step comes again, pass on the findings of the review.
-    agents:
-      - agent: developer
-        task: Do these steps of the plan without changing what the code does. Run the tests before you begin and after each step. If one fails, undo your last step and find out why, and don't change the test.
-  - id: review
-    title: Check that nothing changed
-    instructions: Only what must or should be fixed goes back. Mention small things at the end.
-    agents:
-      - agent: code-reviewer
-        task: Compare the code before and after. Look for behavior that is different now, also in errors, order, timing and what others import. Check that the tests from the first step weren't changed since, and that the code is really better in the way the user wanted.
-    repeat:
-      from: refactor
-      max_rounds: 3
+  - id: each-change
+    type: for-each
+    item: change
+    list: changes
+    max_items: 10
+    steps:
+      - id: refactor
+        title: Refactor
+        instructions: Pass on this step of the plan in full, and what the steps before it changed.
+        agents:
+          - agent: developer
+            task: Do {change} of the plan, and nothing of the others, without changing what the code does. Run the tests before you begin and at the end. If one fails, undo what you did last and find out why, and don't change the test.
+  - id: until-same
+    type: until
+    condition: the last review found nothing that must or should be fixed
+    max_rounds: 3
+    steps:
+      - id: review
+        title: Check that nothing changed
+        instructions: If this step comes again, pass on what was found and fixed in the round before.
+        agents:
+          - agent: code-reviewer
+            task: Compare the code before and after. Look for behavior that is different now, also in errors, order, timing and what others import. Check that the tests from the first step weren't changed since, and that the code is really better in the way the user wanted.
+      - id: if-found
+        type: if
+        condition: the review of this round found something that must or should be fixed
+        then:
+          - id: fix
+            title: Fix what was found
+            instructions: Only what must or should be fixed. Mention small things at the end.
+            agents:
+              - agent: developer
+                task: Fix these findings, word for word from the review, without changing what the code did before the refactoring. Run the tests before you begin and at the end, and don't change them.
