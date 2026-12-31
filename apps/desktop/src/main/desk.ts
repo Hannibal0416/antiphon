@@ -59,7 +59,8 @@ export interface DeskHost {
   /** Pages of their own over the window. */
   views: {
     openFile(view: string, folder: string, file: string, to: { part?: string; at?: [number, number] }): void;
-    openPage(view: string, folder: string, url: string): void;
+    /** `went` = where it is after the user went somewhere in it. */
+    openPage(view: string, folder: string, url: string, went: (url: string) => void): void;
     forgetPages(folder: string): Promise<void>;
     act(command: ViewCommand): void;
     closeAll(): void;
@@ -234,14 +235,16 @@ export class Desk {
 
   private openPage({ folder }: Project, view: string, url: string): void {
     if (!isOwnPage(url)) throw new Error('only pages of this computer can be shown here');
-    // What follows the path can be a secret, such as the code of a sign-in.
-    const { origin, pathname } = new URL(url);
-    const { runs } = this.host.kept.now;
-    if (runs[folder] !== origin + pathname) {
+    const keep = (now: string) => {
+      // What follows the path can be a secret, such as the code of a sign-in.
+      const { origin, pathname } = new URL(now);
+      const { runs } = this.host.kept.now;
+      if (runs[folder] === origin + pathname) return;
       this.host.kept.change({ runs: { ...runs, [folder]: origin + pathname } });
       this.changed();
-    }
-    this.host.views.openPage(view, folder, url);
+    };
+    keep(url);
+    this.host.views.openPage(view, folder, url, keep);
   }
 
   /** From the menu bar of the Mac, which the page answers. */

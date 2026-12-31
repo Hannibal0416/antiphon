@@ -28,9 +28,15 @@ export class PagePane {
   private readonly none = make('div', 'fileNone');
   private readonly bar: ViewBar;
   private place: ViewPlace | undefined;
+  private readonly retry = button('Try again', 'link', () => {
+    this.steer('reload');
+    this.focus();
+  });
   /** Where it is, or wants to be. */
   private url = '';
   private fails: string | undefined;
+  /** The user typed one that doesn't open here. */
+  private isRefused = false;
 
   /** `last` = the page that was open the last time. */
   constructor(
@@ -46,12 +52,17 @@ export class PagePane {
     address.setAttribute('aria-label', 'Address of your running page');
     address.addEventListener('focus', () => address.select());
     // Without a new one, it says again where the page is.
-    address.addEventListener('blur', () => this.draw());
+    address.addEventListener('blur', () => {
+      this.isRefused = false;
+      this.draw();
+    });
     address.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || e.isComposing) return;
       e.preventDefault();
+      this.isRefused = false;
       address.value = shortOf(this.url);
       address.select();
+      this.draw();
     });
     const where = make('form', 'pageAddress');
     where.append(address);
@@ -94,8 +105,10 @@ export class PagePane {
       this.back.disabled = !event.back;
       this.element.classList.toggle('busy', event.busy);
       this.address.title = event.title;
-    } else if (event.says === 'loads') this.fails = undefined;
-    else if (event.says === 'fails') this.fails = event.why;
+    } else if (event.says === 'loads') {
+      this.fails = undefined;
+      this.bar.leave();
+    } else if (event.says === 'fails') this.fails = event.why;
     else if (event.says === 'left') this.address.focus();
     this.bar.hear(event);
     this.draw();
@@ -114,12 +127,14 @@ export class PagePane {
 
   private goTo(typed: string): void {
     const url = ownPage(typed);
-    if (!url) return this.say('Only pages that run on this computer open here, such as localhost:3000. For others, there is your browser.');
+    this.isRefused = !url;
+    if (!url) return this.draw();
     this.go(url);
     this.focus();
   }
 
   private go(url: string): void {
+    this.isRefused = false;
     this.url = url;
     this.fails = undefined;
     this.bar.leave();
@@ -140,15 +155,13 @@ export class PagePane {
     this.back.disabled ||= !place;
     this.again.disabled = !place;
     if (document.activeElement !== this.address) this.address.value = shortOf(this.url);
+    if (this.isRefused) return this.say('Only pages that run on this computer open here, such as localhost:3000. For others, there is your browser.');
     if (place && fails === undefined) {
       if (!place.element.isConnected) this.none.replaceWith(place.element);
       return place.soon();
     }
     if (fails === undefined) return this.say('Start the server of your project, for example in a terminal, and type its address above.');
-    this.say(
-      `${hostOf(this.url)} can’t be shown: ${fails}`,
-      button('Try again', 'link', () => this.steer('reload')),
-    );
+    this.say(`${hostOf(this.url)} can’t be shown: ${fails}`, this.retry);
   }
 
   /** In place of the page. */

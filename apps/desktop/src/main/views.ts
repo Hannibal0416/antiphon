@@ -6,7 +6,7 @@ import { session, WebContentsView, type BrowserWindow, type Session, type WebCon
 import { watchFolder } from '../engine/watch';
 import { pathInProject } from '../inProject';
 import { isOwnPage } from '../ownPage';
-import { forget, sessionOf } from './running';
+import { forget, sessionOf, wordsFor } from './running';
 import { addressOf, fileAt, rulesFor, SEALED, servedAt } from './sealed';
 
 /** A page that saves several files at once loads again only once. */
@@ -19,6 +19,10 @@ const MOST_ASKED = 5000;
 const ASKED_MS = 60_000;
 /** One that runs can go somewhere all the time without a click. */
 const SAYS_MS = 100;
+/** Where the user stays for a while is where it opens the next time. */
+const STAYS_MS = 1000;
+/** A sign-in of a company can have a long address. */
+const MOST_LONG = 100_000;
 
 /** What the window hears besides the name of the view. */
 type Says = ViewEvent extends infer E ? (E extends ViewEvent ? Omit<E, 'type' | 'view'> : never) : never;
@@ -34,6 +38,12 @@ interface View {
   used: number;
   zoom: number;
   timer?: NodeJS.Timeout;
+  /** For one that runs: the address it goes to, until it is there. It stays that one if it fails. */
+  coming?: { url: string; failed?: boolean };
+  /** Ended by us, for a moment. */
+  isEnded?: boolean;
+  /** Only for one that runs. */
+  went?: (url: string) => void;
   /** Only for one that is locked in. */
   file?: Sealed;
 }
@@ -94,21 +104,39 @@ export class Views {
   }
 
   /** A page that runs on this computer. */
-  openPage(name: string, folder: string, url: string): void {
+  openPage(name: string, folder: string, url: string, went: (url: string) => void): void {
     if (!isOwnPage(url)) return;
     let it = this.all.get(name);
     if (!it) {
-      it = this.add(name, folder, { session: sessionOf(folder), safeDialogs: true });
+      it = this.add(name, folder, { session: this.running(folder), safeDialogs: true });
       if (!it) return;
+      it.went = went;
       this.lead(it);
     }
     go(it, url);
   }
 
+  private running(folder: string): Session {
+    return sessionOf(folder, (page, name, url) => {
+      for (const it of this.all.values())
+        if (it.page === page) this.tell(it, { says: 'needs', what: `It wants to save “${name.slice(0, 80)}”.`, ...(/^https?:/i.test(url) && url.length < MOST_LONG && { url }) });
+    });
+  }
+
   /** What the pages of this project stored. */
   async forgetPages(folder: string): Promise<void> {
-    await forget(folder);
-    for (const it of this.all.values()) if (!it.file && it.folder === folder) it.page.reload();
+    const those = [...this.all.values()].filter((it) => !it.file && it.folder === folder);
+    // At once, because a page can store something again while it is asked to leave.
+    for (const it of those) {
+      it.isEnded = true;
+      it.page.forcefullyCrashRenderer();
+    }
+    await forget(this.running(folder)).finally(() => {
+      for (const it of those) {
+        it.isEnded = false;
+        if (this.all.get(it.name) === it) it.page.reload();
+      }
+    });
   }
 
   private add(name: string, folder: string, how: WebPreferences): View | undefined {
@@ -272,15 +300,21 @@ export class Views {
       page.setZoomFactor(it.zoom);
       // The click was for the page before.
       it.used = 0;
+      it.coming = undefined;
       this.tell(it, { says: 'loads' });
     });
     page.on('did-fail-load', (_, code, why, _url, isMain) => {
       // -3: another page took its place, or nothing did.
-      if (isMain && code !== -3) this.tell(it, { says: 'fails', why: code === REFUSED ? 'nothing answers there.' : why });
+      if (!isMain || code === -3) return;
+      // It broke off on the way. As in a browser, the user sees what came.
+      if (!it.file && !it.coming) return;
+      if (it.coming) it.coming.failed = true;
+      this.tell(it, { says: 'fails', why: wordsFor(code, why) });
     });
-    page.on('render-process-gone', (_, { reason }) => reason !== 'clean-exit' && this.tell(it, { says: 'fails', why: 'it stopped by itself.' }));
+    page.on('render-process-gone', (_, { reason }) => reason !== 'clean-exit' && !it.isEnded && this.tell(it, { says: 'fails', why: 'it stopped by itself.' }));
     // A page may close itself.
     page.on('destroyed', () => {
+      if (!it.file) this.tell(it, { says: 'is', url: '', title: '', back: false, busy: false });
       this.tell(it, { says: 'fails', why: 'it closed itself.' });
       if (this.all.get(it.name) === it) this.close(it.name);
     });
@@ -343,11 +377,28 @@ export class Views {
       else return;
       e.preventDefault();
     });
+    page.on('did-start-navigation', (e) => {
+      if (e.isMainFrame && !e.isSameDocument && isOwnPage(e.url)) it.coming = { url: e.url };
+    });
+    // It went nowhere, such as for a file to save.
+    page.on('did-stop-loading', () => {
+      if (!it.coming?.failed) it.coming = undefined;
+    });
+    // The answer without a password comes right after this.
+    page.on('login', (_, { url: asks }) => {
+      if (asks === it.coming?.url) page.once('did-navigate', (_e, url) => this.tell(it, { says: 'needs', what: 'It asks for a name and a password.', url }));
+    });
+    let stays: NodeJS.Timeout | undefined;
     const tell = () => {
       it.timer ??= setTimeout(() => {
         it.timer = undefined;
         if (page.isDestroyed()) return;
-        this.tell(it, { says: 'is', url: page.getURL(), title: page.getTitle(), back: page.navigationHistory.canGoBack(), busy: page.isLoadingMainFrame() });
+        const now = it.coming?.url ?? page.getURL();
+        // A page can go to about:blank too.
+        const url = isOwnPage(now) ? now : '';
+        this.tell(it, { says: 'is', url, title: page.getTitle(), back: page.navigationHistory.canGoBack(), busy: page.isLoadingMainFrame() });
+        clearTimeout(stays);
+        if (url && !it.coming) stays = setTimeout(() => this.all.get(it.name) === it && it.went?.(url), STAYS_MS);
       }, SAYS_MS);
     };
     page.on('did-start-loading', tell);
@@ -359,7 +410,7 @@ export class Views {
 
   /** The window asks the user first. */
   private leads(it: View, url: string): void {
-    if (/^(?:https?|mailto):/i.test(url)) this.tell(it, { says: 'leads', url: url.slice(0, 2000) });
+    if (/^(?:https?|mailto):/i.test(url) && url.length < MOST_LONG) this.tell(it, { says: 'leads', url });
   }
 
   /** The page that is locked in wants to be somewhere else. The window decides, as for a link in a Markdown file. */
@@ -375,9 +426,6 @@ export class Views {
 
 /** What went wrong is told in guard(). */
 const go = ({ page }: View, url: string): void => void page.loadURL(url).catch(() => {});
-
-/** What Chromium calls it when no server is there. */
-const REFUSED = -102;
 
 const leadsOut = (key: string, shift: boolean) => key === 'F6' || (key === 'Escape' && shift);
 

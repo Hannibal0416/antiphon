@@ -131,6 +131,7 @@ export interface BarHost {
 
 /** A page can change what stands here when it likes, also right under a click. */
 const WAITS_MS = 800;
+const MOST_SHOWN = 2000;
 
 /**
  * Below a page: what one that is locked in lacks, and the ways out of it. It is always there and always as high, so that
@@ -141,6 +142,7 @@ export class ViewBar {
   private misses: string[] = [];
   private fails: string | undefined;
   private leads: string | undefined;
+  private needs: { what: string; url?: string } | undefined;
 
   constructor(private readonly host: BarHost) {
     this.element.setAttribute('role', 'status');
@@ -154,6 +156,9 @@ export class ViewBar {
     } else if (event.says === 'misses') this.misses = event.hosts;
     else if (event.says === 'fails') this.fails = event.why;
     else if (event.says === 'leads') this.leads = event.url;
+    else if (event.says === 'needs') this.needs = event;
+    // The buttons are new each time, and nobody could press one that a page has drawn again and again.
+    else return;
     this.draw();
   }
 
@@ -173,6 +178,14 @@ export class ViewBar {
         iconButton('close', 'Stay here', () => this.leave()),
       );
     }
+    if (this.needs) {
+      const { what, url } = this.needs;
+      return this.say(
+        `${what} ${url ? 'Only your browser can do that.' : 'That can’t be done here.'}`,
+        ...(url ? [button('Open it in the browser', 'link', () => this.host.browse(url))] : []),
+        iconButton('close', 'Stay here', () => this.leave()),
+      );
+    }
     if (this.host.about !== undefined) return this.say(this.host.about);
     if (this.fails !== undefined) return this.say(`This page could not be shown: ${this.fails}`, own);
     if (this.misses.length) return this.say(`Not loaded from the web: ${this.misses.map((host) => `“${host}”`).join(', ')}`, own);
@@ -180,12 +193,13 @@ export class ViewBar {
   }
 
   leave(): void {
-    if (this.leads === undefined) return;
-    this.leads = undefined;
+    if (this.leads === undefined && !this.needs) return;
+    this.leads = this.needs = undefined;
     this.draw();
   }
 
-  private say(text: string, ...buttons: HTMLButtonElement[]): void {
+  private say(all: string, ...buttons: HTMLButtonElement[]): void {
+    const text = all.slice(0, MOST_SHOWN);
     // The first time, nobody can be about to click here.
     if (this.element.childElementCount) {
       for (const b of buttons) b.disabled = true;

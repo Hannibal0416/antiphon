@@ -36,6 +36,8 @@ export type ViewEvent = { type: 'view'; view: string } & (
   | { says: 'is'; url: string; title: string; back: boolean; busy: boolean }
   /** The user pressed a link to the web, or the page wants to go there. */
   | { says: 'leads'; url: string }
+  /** Only a browser can do what it wants now, for one that runs. Without an address, the browser can't either. */
+  | { says: 'needs'; what: string; url?: string }
   /** What it wanted from the web, and didn't get. */
   | { says: 'misses'; hosts: string[] }
   | { says: 'fails'; why: string }

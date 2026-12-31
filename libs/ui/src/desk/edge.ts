@@ -13,10 +13,17 @@ export function edgeOf(pane: HTMLElement): HTMLElement {
   edge.setAttribute('aria-orientation', 'vertical');
   edge.setAttribute('aria-label', 'Width of what is next to the chat');
   edge.title = 'Pull to make it wider. A double click sets it back.';
-  const set = (width: number) => {
-    const most = Math.max(LEAST, (pane.parentElement?.clientWidth ?? 0) - FOR_CHAT);
-    pane.style.setProperty('--width', `${Math.round(Math.min(Math.max(width, LEAST), most))}px`);
+  const most = () => Math.max(LEAST, (pane.parentElement?.clientWidth ?? 0) - FOR_CHAT);
+  const say = (now: number) => {
+    for (const [name, n] of Object.entries({ now, min: LEAST, max: most() })) edge.setAttribute(`aria-value${name}`, String(n));
   };
+  const set = (width: number) => {
+    const now = Math.round(Math.min(Math.max(width, LEAST), most()));
+    pane.style.setProperty('--width', `${now}px`);
+    say(now);
+  };
+  say(LEAST);
+  edge.addEventListener('focus', () => say(pane.offsetWidth));
   edge.addEventListener('pointerdown', (e) => {
     if (e.button) return;
     // Else the chat's frame would take the pointer.

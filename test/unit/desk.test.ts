@@ -525,9 +525,9 @@ test('desk: a file that was pressed in a chat opens at its line, also beside the
   d.hear({ type: 'changes', project: 'blog', page: 'c1', changes: { title: 'Another', files: [] } });
   assert.deepEqual([seen('.changes'), seen('.files')], [false, true]);
   d.state({ layout: 'side', projects, front: { project: 'blog', page: 'c1' } });
-  assert.match(d.text('.beside > :not([hidden])'), /Another/);
+  assert.match(d.text('.beside > aside:not([hidden])'), /Another/);
   d.state({ layout: 'side', projects, front: { project: 'shop', page: 'c1' } });
-  d.all('.besideTabs button')[1].click();
+  d.all('.besideTabs button:not([hidden])')[1].click();
   d.press('Close the changes');
   assert.deepEqual([seen('.files'), seen('.besideTabs')], [true, false]);
   // What can't be shown says why.
@@ -775,6 +775,8 @@ test('desk: the running page of a project is next to its chats in every layout, 
   };
   go('example.com');
   assert.match(d.text('.fileNone'), /Only pages that run on this computer/);
+  d.$('.pageAddress input').blur();
+  assert.match(d.text('.fileNone'), /Start the server/);
   go('3000/cart');
   const opened = d.said().find((c) => c.type === 'openPage') as { view: string };
   const { view } = opened;
@@ -801,6 +803,22 @@ test('desk: the running page of a project is next to its chats in every layout, 
       { type: 'steerView', view, to: 'reload' },
     ],
   );
+
+  // A page that changes its title all the time doesn't take away what the user reads or presses.
+  d.hear({ type: 'view', view, says: 'leads', url: 'https://a.example/' });
+  const yes = d.button('Open it in the browser');
+  go('example.com');
+  is({ title: 'Cart 2' });
+  assert.equal(d.button('Open it in the browser'), yes);
+  assert.match(d.text('.page .fileNone'), /Only pages that run on this computer/);
+  d.$('.pageAddress input').dispatchEvent(new d.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.ok(d.$('.page .viewPlace'));
+  d.$('.pageAddress input').blur();
+  d.hear({ type: 'view', view, says: 'loads' });
+  assert.doesNotMatch(d.text('.page .viewBar'), /a\.example/);
+  d.hear({ type: 'view', view, says: 'needs', what: 'It wants to save “a.pdf”.', url: 'http://localhost:3000/a.pdf' });
+  assert.match(d.text('.page .viewBar'), /It wants to save “a\.pdf”\. Only your browser can do that\./);
+  d.press('Stay here');
 
   // Without its server, it says so.
   d.hear({ type: 'view', view, says: 'fails', why: 'nothing answers there.' });
@@ -842,6 +860,27 @@ test('desk: the running page of a project is next to its chats in every layout, 
     d.said().flatMap((c) => (c.type === 'openPage' ? [c.url] : [])),
     ['http://localhost:3000/cart'],
   );
+  assert.deepEqual(d.errors, []);
+});
+
+test('desk: what is next to a chat can be made wider, with the keys too', () => {
+  const d = openDesk();
+  d.state({ projects: [projectOf('shop', { chats: [chat('c1')] })], front: { project: 'shop', page: 'c1' }, layout: 'side' });
+  d.press('Files');
+  const pane = d.$('.beside');
+  const edge = d.$('.besideEdge');
+  const width = () => pane.style.getPropertyValue('--width');
+  Object.defineProperty(pane, 'offsetWidth', { get: () => parseInt(width()) || 400 });
+  Object.defineProperty(pane.parentElement, 'clientWidth', { value: 1000 });
+  const key = (k: string) => edge.dispatchEvent(new d.window.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+  key('ArrowLeft');
+  assert.deepEqual([width(), edge.getAttribute('aria-valuenow'), edge.getAttribute('aria-valuemax')], ['440px', '440', '700']);
+  for (let i = 0; i < 9; i++) key('ArrowLeft');
+  assert.equal(width(), '700px', 'the chat keeps its room');
+  for (let i = 0; i < 20; i++) key('ArrowRight');
+  assert.equal(width(), '320px');
+  edge.dispatchEvent(new d.window.Event('dblclick'));
+  assert.equal(width(), '');
   assert.deepEqual(d.errors, []);
 });
 

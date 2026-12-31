@@ -56,6 +56,7 @@ function app(t: TestContext, dir = folder(t), begins = true) {
     chosen: undefined as string | undefined,
     /** What a click on the last notification does. */
     go: undefined as (() => void) | undefined,
+    went: undefined as ((url: string) => void) | undefined,
     desk: undefined as unknown as Desk,
     async send(...commands: DeskCommand[]) {
       for (const c of commands) await it.desk.receive(c);
@@ -99,7 +100,7 @@ function app(t: TestContext, dir = folder(t), begins = true) {
     openLink: async (url) => void copied.push(url),
     views: {
       openFile: (view, folder, file, { part }) => void copied.push(`view ${view} ${folder} ${file} ${part}`),
-      openPage: (view, folder, url) => void copied.push(`page ${view} ${folder} ${url}`),
+      openPage: (view, folder, url, went) => void (copied.push(`page ${view} ${folder} ${url}`), (it.went = went)),
       forgetPages: async (folder) => void copied.push(`forget ${folder}`),
       act: (c) => void copied.push(`${c.type} ${c.view}`),
       closeAll: () => void copied.push('no views'),
@@ -739,6 +740,10 @@ test('desktop: a view gets the folder of its project, and all go with the window
   for (const other of ['https://example.com/', 'file:///etc/passwd', 'antiphon://app/', 'no address']) await open(other);
   assert.equal(it.state.projects[0].runs, 'http://localhost:3000/cart');
   assert.equal(it.copied.length, 3);
+  // The user went on from there.
+  it.went?.('http://localhost:3000/pay?a=1');
+  await it.send();
+  assert.equal(it.state.projects[0].runs, 'http://localhost:3000/pay');
   await it.send({ type: 'forgetPages', project: id });
   assert.equal(it.copied.at(-1), `forget ${folder}`);
   assert.deepEqual(checkKept({ runs: { '/a': 'http://localhost:1/', '/b': 'https://example.com/', '/c': 3 } }).runs, { '/a': 'http://localhost:1/' });

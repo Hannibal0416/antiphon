@@ -30,6 +30,16 @@ test('the page that the user works on runs next to its chat, and only pages of t
           <script>onbeforeunload = (e) => { e.preventDefault(); return 'x'; }; open('/own'); open('https://ad.example/');</script>`,
         ),
       );
+    if (q.url === '/file') r.setHeader('content-disposition', 'attachment; filename="report.pdf"');
+    if (q.url === '/asks') r.writeHead(401, { 'www-authenticate': 'Basic realm="x"' });
+    // It stops in the middle of its answer.
+    if (q.url === '/half') {
+      r.writeHead(200, { 'content-length': 9999 });
+      r.write(PAGE('half'));
+      return void setTimeout(() => r.destroy(), 100);
+    }
+    if (q.url === '/stores')
+      return void r.end(PAGE('stores', `<script>addEventListener('beforeunload', () => localStorage.setItem('who', 'me')); localStorage.setItem('was', localStorage.getItem('who'));</script>`));
     r.end(PAGE(String(q.url).slice(1)));
   };
   let server = http.createServer(answer);
@@ -116,6 +126,16 @@ test('the page that the user works on runs next to its chat, and only pages of t
   await goTo(`https://localhost:${(safe.address() as AddressInfo).port}/safe`);
   await (await app.view('/safe')).until('it', `$('h1')?.textContent === 'safe'`);
 
+  await goTo(`${port}/half`);
+  await (await app.view('/half')).until('what came of it', `$('h1')?.textContent === 'half'`);
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(await app.run(`return !!$('.page .viewPlace')`), true);
+  // What only a browser can do, it says.
+  await goTo(`${port}/asks`);
+  await app.until('it is said', `$('.page .viewBar').textContent.includes('It asks for a name and a password. Only your browser can do that.')`);
+  await goTo(`${port}/file`);
+  await app.until('it is said', `$('.page .viewBar').textContent.includes('It wants to save “report.pdf”. Only your browser can do that.')`);
+
   // Its files are next to it, and it stays as it is meanwhile.
   await app.press('Files');
   await app.until('both', `$('.beside > .files:not([hidden])') && $('.beside > .page').hidden && byText('Page')`);
@@ -129,7 +149,7 @@ test('the page that the user works on runs next to its chat, and only pages of t
   server.closeAllConnections();
   await new Promise((r) => server.close(r));
   await app.press('Load it again');
-  await app.until('what is wrong', `$('.page .fileNone')?.textContent.includes('localhost:${port} can’t be shown: nothing answers there.')`);
+  await app.until('what is wrong', `$('.page .fileNone')?.textContent.includes('localhost:${port} can’t be shown: nothing answers there. Is its server running?')`);
   server = http.createServer(answer);
   await new Promise<void>((r) => server.listen(port, '127.0.0.1', r));
   await app.press('Try again');
@@ -150,6 +170,25 @@ test('the page that the user works on runs next to its chat, and only pages of t
   await app.press('Forget its sign-ins');
   for (let i = 0; i < 100 && !heard.slice(1).includes('/sign-in'); i++) await new Promise((r) => setTimeout(r, 50));
   assert.ok(heard.slice(1).includes('/sign-in'));
+  // Also one that wants to keep it when it goes.
+  await goTo(`${port}/stores`);
+  await (await app.view('/stores')).until('it', `localStorage.getItem('was')`);
+  heard.length = 0;
+  await app.press('More');
+  await app.press('Forget its sign-ins');
+  for (let i = 0; i < 100 && !heard.includes('/stores'); i++) await new Promise((r) => setTimeout(r, 50));
+  await (await app.view('/stores')).until('it', `localStorage.getItem('was') === 'null'`);
+  // The next time, it opens where the user went, not only what they typed.
+  await goTo(String(port));
+  page = await app.view(`localhost:${port}`);
+  await page.until('it', `$('h1')?.textContent === 'Shop'`);
+  await press('next');
+  await address(`localhost:${port}/next?secret=1`);
+  for (let i = 0; i < 100 && !fs.readFileSync(path.join(home, 'data/projects.json'), 'utf8').includes('/next"'); i++) await new Promise((r) => setTimeout(r, 50));
+  await app.press('Close the page');
+  await app.until('it is closed', `!$('.beside > .page')`);
+  await app.press('Page');
+  await address(`localhost:${port}/next`);
   await app.press('Close the page');
   await app.until('it is closed', `!$('.beside > .page')`);
   for (let i = 0; i < 100 && (await app.views()); i++) await new Promise((r) => setTimeout(r, 50));
