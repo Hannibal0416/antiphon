@@ -33,6 +33,8 @@ import { SecretFile } from './secrets';
 import { declaredIn, EDITORS, Settings } from './settings';
 import { shellEnv, withoutOthers } from './shellEnv';
 import { isNewer, Updates } from './updates';
+import { SEALED } from './sealed';
+import { Views } from './views';
 
 // The main process: the window, the menu bar, what is kept, and one engine for each open project.
 
@@ -43,7 +45,10 @@ const nonce = randomBytes(16).toString('base64');
 app.setName('Antiphon');
 // For a second one next to it, such as in the tests.
 if (process.env.ANTIPHON_DATA) app.setPath('userData', path.resolve(process.env.ANTIPHON_DATA));
-protocol.registerSchemesAsPrivileged([{ scheme: 'antiphon', privileges: { standard: true, secure: true, corsEnabled: true } }]);
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'antiphon', privileges: { standard: true, secure: true, corsEnabled: true } },
+  { scheme: SEALED, privileges: { standard: true, corsEnabled: true, stream: true } },
+]);
 
 let window: BrowserWindow | undefined;
 let desk: Desk | undefined;
@@ -301,6 +306,7 @@ function main(): void {
         mayListen: async () => process.platform !== 'darwin' || systemPreferences.askForMediaAccess('microphone'),
       },
       send,
+      views: new Views(() => window, path.join(root, 'dist/sealedPreload.js'), send),
       closeWindow: () => window?.close(),
       restart: () => quit(true, true),
       chooseFolder: async () => (await choose({ title: 'Open project', buttonLabel: 'Open', properties: ['openDirectory', 'createDirectory'] }))?.[0],

@@ -1,11 +1,13 @@
 import type { FileShown, ProjectFiles } from '@antiphon/shared/desk/files';
-import { isMarkdown } from '@antiphon/shared/markdown';
+import { isMarkdown, isWebPage } from '@antiphon/shared/previews';
+import type { ViewCommand, ViewEvent } from '@antiphon/shared/desk/views';
 import { coloredFile } from '../colors';
 import { button, make } from '../elements';
 import { icon } from './icons';
 import { MOST_PREVIEW, preview } from './preview';
 import { iconButton, row } from './side';
 import { Tree, type Row } from './tree';
+import { ViewBar, ViewPlace } from './view';
 
 export interface FilesHost {
   /** The whole path of the project's folder. */
@@ -16,6 +18,11 @@ export interface FilesHost {
   picture(file: string): void;
   /** A web page, in the browser. */
   browse(url: string): void;
+  /** One of the project, in the browser. */
+  browseFile(file: string): void;
+  /** One of the project as a view, which nothing leads out of. */
+  openView(view: string, file: string, to: { part?: string; at?: [number, number] }): void;
+  view(command: ViewCommand): void;
   /** In the user's editor. */
   edit(file: string, line?: number): void;
   close(): void;
@@ -60,6 +67,8 @@ export class FilesPane {
   private readonly pictures = new Map<string, FileShown>();
   /** Asked for since the file was opened. The engine tells by itself when one changes. */
   private readonly asked = new Set<string>();
+  /** The web page that is shown, and what is said about it. */
+  private view: { place: ViewPlace; bar: ViewBar } | undefined;
   /** What is in it is there, and the marked line was brought into sight. */
   private isShown = false;
   private isThere = false;
@@ -139,9 +148,12 @@ export class FilesPane {
     if (this.chosen?.file !== file.file) return;
     this.last = file;
     this.keepPlace();
-    const old = this.element.querySelector<HTMLElement>('.fileText, .filePage, .filePicture, .fileNone')!;
+    const old = this.element.querySelector<HTMLElement>('.fileText, .filePage, .fileView, .filePicture, .fileNone')!;
     this.isShown = file.kind !== 'none';
     this.drawSwitch();
+    if (!this.isPreview) this.closeView();
+    // It loads itself again when it changes.
+    if (this.isPreview && this.view) return;
     if (file.kind === 'text' && old.matches(this.isPreview ? '.filePage' : '.fileText')) return this.write(old, file);
     const now = this.content(file);
     const had = old.contains(document.activeElement);
@@ -210,6 +222,7 @@ export class FilesPane {
   private aiming: AbortController | undefined;
 
   private get canPreview(): boolean {
+    if (this.last && isWebPage(this.last.file)) return this.last.kind === 'text' || (this.last.kind === 'none' && !!this.last.isFile);
     return this.last?.kind === 'text' && isMarkdown(this.last.file) && this.last.text.length <= MOST_PREVIEW;
   }
 
@@ -223,7 +236,31 @@ export class FilesPane {
     else this.search.focus();
   }
 
+  /** Said by a view. False if it is that of another project. */
+  hearView(event: ViewEvent): boolean {
+    if (!this.view || event.view !== this.view.place.name) return false;
+    const { place, bar } = this.view;
+    if (event.says === 'still') place.hear(event);
+    else if (event.says === 'goes') this.follow(event.file, event.part);
+    else if (event.says === 'at') this.chosen!.place = event.at;
+    else if (event.says === 'left') this.switch.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
+    else bar.hear(event);
+    return true;
+  }
+
+  /** The pane goes away. */
+  close(): void {
+    this.closeView();
+    this.element.remove();
+  }
+
+  private closeView(): void {
+    this.view?.place.close();
+    this.view = undefined;
+  }
+
   private drawAll(): void {
+    this.closeView();
     const head = make('header', '');
     const close = iconButton('close', 'Close the files', () => this.host.close());
     if (!this.chosen) {
@@ -376,6 +413,7 @@ export class FilesPane {
   }
 
   private content(shown: FileShown): HTMLElement {
+    if (this.isPreview && isWebPage(shown.file)) return this.webPage(shown.file);
     if (shown.kind === 'none') {
       const none = make('div', 'fileNone');
       none.append(
@@ -406,6 +444,17 @@ export class FilesPane {
     }
     this.write(place, shown);
     return place;
+  }
+
+  private webPage(file: string): HTMLElement {
+    const page = make('div', 'fileView');
+    const place = new ViewPlace(`The page ${nameOf(file)}. Shift and Escape lead out of it.`, (command) => this.host.view(command));
+    const bar = new ViewBar({ browse: (url) => this.host.browse(url), browseFile: () => this.host.browseFile(file) });
+    this.view = { place, bar };
+    page.append(place.element, bar.element);
+    const { part, place: at } = this.chosen!;
+    this.host.openView(place.name, file, { part, at });
+    return page;
   }
 
   /** Into the same place again after a change, so that the cursor and how far the user was stay. */

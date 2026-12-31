@@ -1,4 +1,4 @@
-import { isMarkdown } from '@antiphon/shared/markdown';
+import { isMarkdown, isWebPage } from '@antiphon/shared/previews';
 import type { ToolCall, ToolOutput, ToolResult } from '@antiphon/shared/types';
 import { has } from './app';
 import { button, make, post } from './dom';
@@ -141,8 +141,8 @@ function showDiff(el: HTMLDetailsElement, actions: HTMLElement, diff: string[], 
     return a;
   };
   el.append(link(tr('Open file')));
-  // The desktop app shows Markdown that way by itself.
-  if (has('editor') && isMarkdown(file)) {
+  // The desktop app shows both that way by itself.
+  if (has('editor') && (isMarkdown(file) || isWebPage(file))) {
     const preview = link(tr('Preview'));
     preview.dataset.preview = '';
     el.append(preview);

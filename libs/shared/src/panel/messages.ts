@@ -90,7 +90,7 @@ export type PanelCommand =
   | { type: 'dismissEditor' }
   | { type: 'shareEditor'; value: boolean }
   | { type: 'rewind'; id?: string }
-  /** `preview`: only for Markdown. */
+  /** `preview`: only for Markdown and web pages. */
   | { type: 'openFile'; path: string; preview?: boolean }
   | { type: 'copy'; text: string }
   | { type: 'runInBackground'; id: string }

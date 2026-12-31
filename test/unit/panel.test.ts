@@ -195,17 +195,21 @@ test('a finished edit shows its diff', (t) => {
   assert.deepEqual(p.sent, [{ type: 'openFile', path: '/x/a.ts' }, { type: 'showChanges' }]);
 });
 
-test('a finished edit of a Markdown file has a preview in VS Code, and the desktop app shows one by itself', (t) => {
-  for (const inDesktop of [false, true]) {
+test('a finished edit of a Markdown file or a web page has a preview in VS Code, and the desktop app shows one by itself', (t) => {
+  for (const [inDesktop, file] of [
+    [false, '/x/a.md'],
+    [false, '/x/a.html'],
+    [true, '/x/a.md'],
+  ] as const) {
     const p = openPanel({ without: inDesktop ? 'editor' : undefined });
     t.after(() => p.close());
-    p.post({ type: 'tool', id: '2', name: 'Edit', summary: '/x/a.md', title: '' }, { type: 'toolResult', id: '2', text: '', isError: false, file: '/x/a.md', diff: ['+c'] });
+    p.post({ type: 'tool', id: '2', name: 'Edit', summary: file, title: '' }, { type: 'toolResult', id: '2', text: '', isError: false, file, diff: ['+c'] });
     assert.deepEqual(
       p.all('.openFile').map((a: any) => a.textContent),
       inDesktop ? ['Open file'] : ['Open file', 'Preview'],
     );
     p.all('.openFile').at(-1).click();
-    assert.deepEqual(p.sent.at(-1), { type: 'openFile', path: '/x/a.md', ...(!inDesktop && { preview: true }) });
+    assert.deepEqual(p.sent.at(-1), { type: 'openFile', path: file, ...(!inDesktop && { preview: true }) });
   }
 });
 

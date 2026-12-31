@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import { agents } from '@antiphon/core/agents/index';
+import { openInBrowser } from '@antiphon/core/commands/openFile';
 import { setHost, shipped } from '@antiphon/core/host';
 import { hubHtml } from '@antiphon/core/hub/html';
 import { HUB_STYLES, type HubView } from '@antiphon/core/hub/hubPage';
@@ -233,6 +234,8 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
         return review.answering(command.proposal, () => void window.commands[command.yes ? 'acceptEdit' : 'rejectEdit']());
       case 'openFile':
         return void calls.call('openFile', path.resolve(project.folder, command.file), command.line).catch((err: Error) => questions.showError(`The file could not be opened: ${err.message}.`));
+      case 'browseFile':
+        return void openInBrowser(command.file, project.folder).catch((err: Error) => questions.showError(`The page could not be opened: ${err.message}.`));
       case 'files':
         return command.open ? reading.open() : reading.close();
       case 'readFile':

@@ -48,7 +48,7 @@ const FEATURES = [
       /^Preferences leaves out/,
       /^the Claude key is asked for/,
       /^the settings, the open folder and the shipped files/,
-      /^desk: (?:without a project|a folder is opened|the list has|a chat that works or waits|the menu bar|questions of an engine|a question says|it takes from a page|a secret|a list can|changes stand|all settings|an engine that|what the user types never|whatever is pressed|a button that is gone|what is drawn again|the files of a project|folders open|a file is found|a file that was pressed|a Markdown file|the user switches|chats and projects of VS Code)/,
+      /^desk: (?:without a project|a folder is opened|the list has|a chat that works or waits|the menu bar|questions of an engine|a question says|it takes from a page|a secret|a list can|changes stand|all settings|an engine that|what the user types never|whatever is pressed|a button that is gone|what is drawn again|the files of a project|folders open|a file is found|a file that was pressed|a Markdown file|the user switches|a web page is a view|chats and projects of VS Code)/,
     ],
   },
   {
