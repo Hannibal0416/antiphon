@@ -31,6 +31,9 @@ jobs:
         if: ${{ !cancelled() }}
       - run: npm test
         if: ${{ !cancelled() }}
+      # Compiles the helper for comments on the screen, and points and clicks in it.
+      - run: npm run test:native
+        if: ${{ !cancelled() }}
       - run: brew install --cask visual-studio-code
         if: ${{ !cancelled() }}
       # A window that opens and closes by itself.

@@ -43,8 +43,11 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run package
-      - name: The voice helper is in the package
-        run: unzip -l antiphon-darwin-arm64-*.vsix | grep dist/voice-io
+      - name: The helpers for the Mac are in the package
+        run: |
+          unzip -l antiphon-darwin-arm64-*.vsix > files.txt
+          grep dist/voice-io files.txt
+          grep dist/screen-comments files.txt
       # Only this one refuses a Claude plan; see libs/core/src/agents/claude/apiKey.ts.
       - name: The package is the one for others
         run: unzip -p antiphon-darwin-arm64-*.vsix extension/dist/extension.js | grep 'PLAN_ALLOWED = false'

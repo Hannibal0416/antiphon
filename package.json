@@ -16,6 +16,7 @@
     "format": "prettier --write .",
     "prepare": "git config core.hooksPath .githooks || exit 0",
     "test": "npm run build && npm run build:desktop && node test/run.mjs",
+    "test:native": "node test/run.mjs native",
     "test:report": "node scripts/testReport.mjs",
     "test:vscode": "npm run build && node test/run.mjs vscode",
     "test:desktop": "npm run build:desktop && node test/run.mjs desktop",

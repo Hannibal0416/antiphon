@@ -1,0 +1,36 @@
+{
+  "toHelper": [
+    { "cmd": "check" },
+    { "cmd": "freeze", "id": 1, "chat": "Fix login · shop", "texts": { "send": "Senden", "to": "An" }, "lock": "/tmp/comments.lock" },
+    { "cmd": "live", "id": 2, "chat": "Fix login · shop", "texts": { "send": "Senden" }, "lock": "/tmp/comments.lock", "window": 4711 },
+    { "cmd": "live", "id": 2, "chat": "Fix login · shop", "texts": {}, "lock": "/tmp/comments.lock", "display": 1 },
+    { "cmd": "cancel", "id": 1 },
+    { "cmd": "shortcut", "keys": "ctrl+cmd+c" }
+  ],
+  "fromHelper": [
+    { "event": "state", "version": 1, "can": ["text", "rectangle"], "problems": ["screen-recording"] },
+    { "event": "frozen", "id": 1, "display": { "id": 1, "width_pt": 1728, "height_pt": 1117, "scale": 2, "origin": [-1728, 0] } },
+    {
+      "event": "done",
+      "id": 1,
+      "window": "Chrome: Dashboard",
+      "picture": { "width": 1600, "height": 1034, "data": "UElD" },
+      "comments": [
+        {
+          "id": 1,
+          "comment": "This button does nothing when clicked. Please check why.",
+          "found_by": "text",
+          "text": "Export CSV",
+          "box": { "x": 840, "y": 120, "width": 110, "height": 36 },
+          "crop": 1
+        },
+        { "id": 2, "comment": "Too much room here", "found_by": "drawn", "box": { "x": 10, "y": 200, "width": 900, "height": 700 } },
+        { "id": 3, "comment": "顏色不對", "found_by": "rectangle", "text": "登入", "box": { "x": 0, "y": 0, "width": 60, "height": 20 }, "crop": 2 }
+      ],
+      "crops": ["Q1JPUDE=", "Q1JPUDI="]
+    },
+    { "event": "cancelled", "id": 1 },
+    { "event": "error", "id": 1, "code": "no_picture", "message": "it could not be written" },
+    { "event": "shortcut" }
+  ]
+}

@@ -44,6 +44,7 @@ jobs:
           cd dist/Antiphon-darwin-arm64/Antiphon.app/Contents
           grep -q 'PLAN_ALLOWED = false' Resources/app/dist/engine.js
           test -x Resources/app/dist/voice-io
+          test -x Resources/app/dist/screen-comments
           test ! -e Resources/app/node_modules
           plutil -p Info.plist | grep NSMicrophoneUsageDescription
           plutil -p Info.plist | grep -E 'ElectronSquirrelPreventDowngrades.*(1|true)'
