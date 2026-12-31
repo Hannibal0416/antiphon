@@ -183,6 +183,18 @@ test('comments: while sharing, each problem is said once, and what was written n
   await until(() => helper.heard().at(-1) === 'end', 'it ended');
 });
 
+test('comments: while sharing, what the user has back already isn’t given back again at the end', async (t) => {
+  const draft = (unsent: string) => ({ event: 'draft', id: 1, unsent });
+  const lost = (unsent: string) => ({ event: 'error', id: 1, code: 'no_picture', unsent });
+  const one = live(screenHelper(t, { live: [LIVE, draft('Too wide'), lost('Too wide')] }));
+  await until(() => one.problems.length === 1, 'the first one');
+  assert.equal(one.end(true), undefined);
+  // The picture took so long that they are writing the next one.
+  const two = live(screenHelper(t, { live: [LIVE, draft('Too wide'), draft('Too high'), lost('Too wide')] }));
+  await until(() => two.problems.length === 1, 'the first one');
+  assert.equal(two.end(true), 'Too high');
+});
+
 test('comments: while sharing, a helper that ends is started again, but not without end', async (t) => {
   const helper = screenHelper(t, { live: [LIVE, 'exit'] });
   const it = live(helper);

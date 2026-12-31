@@ -24,6 +24,7 @@ Everything Antiphon can do, topic by topic. For a short start, see the [README](
 - [Schedules](#schedules)
 - [Sharing your screen](#sharing-your-screen)
 - [Commenting on your screen](#commenting-on-your-screen)
+- [On another computer, over SSH](#on-another-computer-over-ssh)
 - [Text-only replies](#text-only-replies)
 - [Sharing sessions with the Claude Code panel](#sharing-sessions-with-the-claude-code-panel)
 - [Which Claude account it uses](#which-claude-account-it-uses)
@@ -623,6 +624,29 @@ While you [share](#sharing-your-screen) a window or a screen, the app keeps runn
 - **Only from your Mac:** a phone or a chat app can't start it.
 - **Other keys:** change `antiphon.commentShortcut`, such as `ctrl+cmd+m`, or leave it empty for none. They need Control or Command, or a key such as `f13`. If another app uses the same keys, macOS often tells both, so choose others. VS Code and the desktop app each have this setting. With the same keys in both, the comments go to the one you used last.
 - **macOS doesn't let you?** Allow the app under System Settings → Privacy & Security → Screen & System Audio Recording, and reopen it. If the switch is on already, it may belong to an older copy: remove the app from that list with **−**, add it again with **+**, and reopen it.
+
+## On another computer, over SSH
+
+With **Remote-SSH** or **Dev Containers**, VS Code on your Mac works on another computer, such as a Linux VM. Antiphon then runs over there too, next to your project, and so do your agents. That computer can be one without a screen.
+
+1. Connect to it as usual, and install **Antiphon** in the Extensions view of that window. VS Code offers *Install in SSH: …*.
+2. Set up an agent on **Accounts**. Its program, its sign-in and its API key are those of the other computer, not the ones of your Mac. The same goes for chat apps and the keys of MCP servers, so Antiphon uses nothing there that you gave it on your Mac. For the [remote chat](#remote-chat), take another Telegram bot there than on your Mac.
+3. The first time you press a screen button there, Antiphon offers to install **Antiphon Screen** on your Mac. It is a small extension that takes the pictures, because the other computer can't see your screen.
+
+After that, [sharing your screen](#sharing-your-screen), [comments on it](#commenting-on-your-screen), also with **Control+Command+C** in every app, and screenshots work as they do on your Mac.
+
+- **What the other computer can see:** the window or screen that you chose in the list, until you stop sharing it, the comments that you send, and that VS Code window while you are in it. While it sees something you share, the status bar says *The other computer sees your screen*, and a click there stops it. When it gets a picture of the VS Code window, the status bar says that too.
+- **Connect only to computers that you trust.** What is above is what Antiphon itself does. VS Code gives the extensions on the other computer more than that: whoever has taken that computer over could press the buttons in your window, also in the list where you choose what to share, and read the keys that Antiphon keeps on your Mac. Microsoft says the same of Remote-SSH, and Antiphon can't prevent it.
+- **How it gets there:** through the connection of VS Code. Antiphon keeps no picture as a file there, except for a screenshot that you add, which is deleted when the window closes. But the agent saves its conversation on that computer, with the pictures in it.
+- **What it runs on:** Linux with an Intel, AMD or ARM processor, but not Alpine Linux, and another Mac with Apple silicon. Your screen has to be on a Mac with Apple silicon: if you sit at Windows, at a Linux or at an Intel Mac, Antiphon Screen can't be installed. In a browser, as with Codespaces, there are no screen buttons. On a Linux that you sit at yourself, Antiphon can be installed too, but only for writing.
+- **Settings:** the paths of the agents, `antiphon.configDir`, `antiphon.projectsFolder` and `antiphon.permissionMode` belong to each computer. In a connected window, set them on the tab **Remote** of the settings.
+- **How it knows a computer again:** by the file `~/.antiphon/computer` there. If a container gets a new home folder each time it is rebuilt, sign in and give your keys again, or keep that folder. If you copy a VM on which Antiphon ran, delete the file in the copy, or both use the same keys. Computers that share one home folder count as one and use the same keys, and the remote chat then has only the chats of one of them at a time.
+- **What doesn't work there:** talking, because the microphone is on your Mac, and in the [remote chat](#remote-chat) voice messages and `/screenshot`, and [your iPhone and iPad](#your-iphone-and-ipad), which reach only the chats of your Mac. The picture of `/status` needs a Mac, so you get the words alone. **Open in browser** can't show a page that is on the other computer. And there is no Trash: what you delete on Antiphon's pages is gone for good, and they say so before.
+- **Other windows:** chats, runs and the remote chat of that computer are its own. The windows and the desktop app on your Mac don't show them.
+
+If the connection breaks while you write a comment, press **Send** before you reload the window. If it doesn't arrive, Antiphon gives you its text to copy. A reload takes away what you haven't sent.
+
+If Antiphon says that the two extensions are from different versions, update both, and reload the window.
 
 ## Text-only replies
 

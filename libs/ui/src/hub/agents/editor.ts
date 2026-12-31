@@ -2,7 +2,7 @@ import type { AgentInfo, AgentSettings, ReadAgent } from '@antiphon/shared/libra
 import { IGNORED_IN_PLUGINS } from '@antiphon/shared/library/fields';
 import { button, make } from '../../elements';
 import { chatBox } from '../chatBox';
-import { askDelete } from '../otherAgents';
+import { askDelete, toTrash } from '../otherAgents';
 import { attempt } from '../page';
 import { more } from '../split';
 import { call } from '../rpc';
@@ -273,7 +273,7 @@ export class Editor {
 
   private async delete(agent: AgentInfo): Promise<void> {
     const done = await attempt("Couldn't delete the agent", async () => {
-      const sure = await askDelete(`Delete the sub-agent “${agent.name}”?`, `This file moves to the Trash: ${agent.file}.`, agent.file);
+      const sure = await askDelete(`Delete the sub-agent “${agent.name}”?`, `${toTrash(`The file ${agent.file}`)}.`, agent.file);
       return sure ? call('agents.delete', sure) : false;
     });
     if (done) this.on.deleted();

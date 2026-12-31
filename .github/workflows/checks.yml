@@ -42,6 +42,9 @@ jobs:
       # VS Code twice, to see that the chats come back.
       - run: node test/run.mjs restart
         if: ${{ !cancelled() }}
+      # A window that is connected to this Mac over SSH, as if it were another computer.
+      - run: node test/run.mjs ssh
+        if: ${{ !cancelled() }}
       # Downloads Electron, then opens the app and uses it with a pretend agent.
       - run: npm run test:desktop
         if: ${{ !cancelled() }}

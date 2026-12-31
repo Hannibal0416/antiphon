@@ -1,4 +1,5 @@
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { createOnce, isAlive, readJson, writeJson } from './files';
 import { BEAT_MS, STALE_MS } from './registry';
@@ -10,6 +11,8 @@ interface Holder {
   n: number;
   window: string;
   pid: number;
+  /** The name of its computer. Several can have one home folder, and each sees only its own programs. Missing: from an Antiphon before that. */
+  on?: string;
 }
 
 /**
@@ -123,17 +126,17 @@ export class OwnerLease {
   }
 
   private take(n: number): void {
-    if (createOnce(this.leaseFile(n), { n, window: this.window, pid: process.pid } satisfies Holder)) {
+    if (createOnce(this.leaseFile(n), { n, window: this.window, pid: process.pid, on: os.hostname() } satisfies Holder)) {
       writeJson(this.beatFile(n), { at: this.now() });
       this.held = n;
     }
   }
 
-  /** Its window stopped beating, or its process is gone. A lease that was just created gets a moment to beat. */
+  /** Its window stopped beating, or its process is gone, if that can be seen from here. A lease that was just created gets a moment to beat. */
   private isStale(h: Holder): boolean {
     const beat = readJson<{ at: number }>(this.beatFile(h.n))?.at;
     const since = beat ?? fileTime(this.leaseFile(h.n));
-    return this.now() - since > (this.o.staleMs ?? STALE_MS) || !isAlive(h.pid);
+    return this.now() - since > (this.o.staleMs ?? STALE_MS) || ((h.on ?? os.hostname()) === os.hostname() && !isAlive(h.pid));
   }
 
   /** Old leases are of no use, and broken ones below the lease that counts neither, but the newest few stay, so that a number is never taken twice. */

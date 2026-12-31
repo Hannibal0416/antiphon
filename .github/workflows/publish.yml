@@ -43,18 +43,24 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run package
-      - name: The helpers for the Mac are in the package
+      - name: The helpers for the Mac are in the packages for it, and only there
         run: |
           unzip -l antiphon-darwin-arm64-*.vsix > files.txt
           grep dist/voice-io files.txt
           grep dist/screen-comments files.txt
+          unzip -l antiphon-screen-darwin-arm64-*.vsix | grep dist/screen-comments
+          for file in antiphon-linux-x64-*.vsix antiphon-linux-arm64-*.vsix; do
+            unzip -l "$file" > files.txt
+            grep dist/extension.js files.txt
+            if grep -E 'dist/(voice-io|screen-comments)' files.txt; then exit 1; fi
+          done
       # Only this one refuses a Claude plan; see libs/core/src/agents/claude/apiKey.ts.
-      - name: The package is the one for others
-        run: unzip -p antiphon-darwin-arm64-*.vsix extension/dist/extension.js | grep 'PLAN_ALLOWED = false'
+      - name: The packages are the ones for others
+        run: for file in antiphon-darwin-*.vsix antiphon-linux-*.vsix; do unzip -p "$file" extension/dist/extension.js | grep 'PLAN_ALLOWED = false' || exit 1; done
       - uses: actions/upload-artifact@v7
         with:
           name: package
-          path: antiphon-darwin-arm64-*.vsix
+          path: antiphon-*.vsix
           if-no-files-found: error
 
   # Apart from the build, so that nothing that runs there can publish.
@@ -79,4 +85,7 @@ jobs:
         with:
           name: package
           path: package
-      - run: npx vsce publish --oidc --packagePath package/*.vsix
+      # Those that are published already are left out, so that this can be run again. Antiphon Screen comes first: Antiphon offers it, and
+      # alone it does no harm. If the Marketplace refuses it, as when the policy there doesn't know it, nothing is published.
+      - run: npx vsce publish --oidc --skip-duplicate --packagePath package/antiphon-screen-*.vsix
+      - run: npx vsce publish --oidc --skip-duplicate --packagePath package/antiphon-darwin-*.vsix package/antiphon-linux-*.vsix

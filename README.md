@@ -41,7 +41,7 @@ Your agent gets a picture with each message if something has changed, not a vide
 
 ## Get started
 
-You need a **Mac with Apple silicon**, **VS Code 1.106** or newer, and [Homebrew](https://brew.sh).
+You need a **Mac with Apple silicon**, **VS Code 1.106** or newer, and [Homebrew](https://brew.sh). The project can also be [on another computer, over SSH](docs/guide.md#on-another-computer-over-ssh).
 
 1. Install Antiphon, and the two programs it listens with:
 

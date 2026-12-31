@@ -1,7 +1,7 @@
 import type { Conversation } from '../conversation';
-import { appName, host, pickOne, type Choice } from '../host';
+import { appName, host } from '../host';
 import { tr } from '../i18n';
-import { shareTargets, ownWindow, type ShareTarget } from '../screen/screenShare';
+import { userScreen } from '../screen/userScreen';
 
 /** What the user wanted when macOS didn't let us. */
 type Wanted = 'share' | 'screenshot' | 'comment';
@@ -24,30 +24,9 @@ export async function explainScreenAccess(what: Wanted): Promise<void> {
   }
 }
 
-interface ShareItem extends Choice {
-  target?: ShareTarget;
-}
-
 /** Lets the user choose what Claude can see, then shares it until they stop. */
 export async function shareScreen(c: Conversation): Promise<void> {
-  const targets = await shareTargets();
-  if (!targets) return explainScreenAccess('share');
-  const own = ownWindow(targets);
-  const item = (t: ShareTarget, icon: string): ShareItem => ({ label: t.label, icon, target: t });
-  const separator = (label: string): ShareItem => ({ label, heading: true });
-  const picked = await pickOne(
-    [
-      ...(own ? [{ ...item(own, 'window'), label: `This ${appName()} window`, description: own.label }] : []),
-      separator('Other windows'),
-      ...targets.filter((t) => t.kind === 'window' && t !== own).map((t) => item(t, 'browser')),
-      separator('Everything on a screen, including notifications'),
-      ...targets.filter((t) => t.kind === 'screen').map((t) => item(t, 'device-desktop')),
-    ],
-    {
-      title: 'Antiphon: what should Claude see?',
-      placeHolder: 'Claude gets a picture with your messages until you stop sharing',
-      matchOnDescription: true,
-    },
-  );
-  if (picked?.target) c.startSharing(picked.target);
+  const target = await userScreen().choose();
+  if (target === 'denied') return explainScreenAccess('share');
+  if (target) c.startSharing(target);
 }

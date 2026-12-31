@@ -92,9 +92,11 @@ export function readBackground(): { agent: AgentId; config: VoiceConfig; model: 
  * tools (rec, whisper-cli) would not be found. Prepend the usual locations.
  */
 export function toolEnv(): NodeJS.ProcessEnv {
+  // Where the installers of most agents put them on a Linux. Last, because it is the user's own.
+  const own = path.join(os.homedir(), '.local/bin');
   const extra = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'];
   const current = (process.env.PATH ?? '').split(':').filter(Boolean);
-  const merged = [...extra.filter((p) => !current.includes(p)), ...current];
+  const merged = [...extra.filter((p) => !current.includes(p)), ...current, ...(current.includes(own) ? [] : [own])];
   return { ...process.env, PATH: merged.join(':') };
 }
 

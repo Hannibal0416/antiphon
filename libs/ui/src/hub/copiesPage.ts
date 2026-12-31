@@ -1,7 +1,7 @@
 import type { CopyItem, CopyRow } from '@antiphon/shared/library/api';
 import { HELPER_AGENTS, type AgentId } from '@antiphon/shared/agents/common/abilities';
 import { button, make } from '../elements';
-import { loadSignedIn, signedInAgents } from './otherAgents';
+import { loadSignedIn, signedInAgents, toTrash } from './otherAgents';
 import { attempt, goTo, showProblem, type Page } from './page';
 import { call } from './rpc';
 import { head, Split } from './split';
@@ -170,7 +170,7 @@ async function remove(item: CopyItem, c: Cell): Promise<void> {
       return load();
     }
     const shared = item.kind === 'skill' || item.kind === 'command' ? ' The other agents share this copy.' : '';
-    const detail = `${item.kind === 'hook' ? 'It is taken out of' : 'This moves to the Trash:'} ${c.path}.${shared} The original stays.`;
+    const detail = `${item.kind === 'hook' ? `It is taken out of ${c.path}` : toTrash(c.path ?? 'It')}.${shared} The original stays.`;
     if (!(await call('hub.confirm', { message: `Remove the copy of ${item.name}?`, detail, action: 'Remove' }))) return;
     await call('copies.remove', { item });
     await load();

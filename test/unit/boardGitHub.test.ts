@@ -97,7 +97,9 @@ test('a change that only partly worked is an error', async () => {
 
 test('says in plain words what is wrong', async () => {
   const say = (code: number | string, stderr: string) => explain({ code, stdout: '', stderr });
-  assert.match(say('ENOENT', ''), /brew install gh/);
+  const missing = (platform: NodeJS.Platform) => explain({ code: 'ENOENT', stdout: '', stderr: '' }, [], platform);
+  assert.match(missing('darwin'), /brew install gh/);
+  assert.match(missing('linux'), /as cli\.github\.com says/);
   assert.match(say(4, 'To get started with GitHub CLI, please run:  gh auth login'), /not signed in/);
   assert.match(say(1, 'gh: Bad credentials (HTTP 401)'), /not signed in/);
   assert.match(

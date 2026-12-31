@@ -3,6 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { run } from '../board/gh';
 import { toolEnv, type VoiceConfig } from '../config';
+import { host } from '../host';
 import { oggOf } from './ogg';
 import { SpeechChunker } from '@antiphon/shared/voice/speechText';
 import { transcribe } from './transcriber';
@@ -32,9 +33,15 @@ export interface Clips {
   hear(sound: Uint8Array): Promise<string>;
 }
 
+/** Both ways take programs of a Mac. */
+function needsMac(): void {
+  if (!host().app.has.voice) throw new Error('voice messages work only if Antiphon runs on a Mac, and this project is on another computer. Write instead');
+}
+
 export const clips = (config: () => Pick<VoiceConfig, 'voice' | 'speechRate' | 'whisperModel' | 'language'>): Clips => ({
   speak: (text, as = 'ogg') =>
     inFolder(async (dir) => {
+      needsMac();
       const words = speakable(text);
       if (!words) return undefined;
       const { voice, speechRate } = config();
@@ -56,6 +63,7 @@ export const clips = (config: () => Pick<VoiceConfig, 'voice' | 'speechRate' | '
     }),
   hear: (sound) =>
     inFolder(async (dir) => {
+      needsMac();
       const { whisperModel, language } = config();
       // sox can't open these, and not every macOS can open Ogg.
       const isMp4 = Buffer.from(sound.subarray(4, 8)).toString('latin1') === 'ftyp';

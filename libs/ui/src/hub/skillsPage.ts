@@ -4,7 +4,7 @@ import { button, make } from '../elements';
 import { SOURCES, type Source } from './agents/editor';
 import { field, select } from './agents/form';
 import { chat, chatBox } from './chatBox';
-import { askDelete } from './otherAgents';
+import { askDelete, toTrash } from './otherAgents';
 import { attempt, showProblem, type Page } from './page';
 import { call } from './rpc';
 import { settingsBox } from './settingsBox';
@@ -90,7 +90,7 @@ function skill(s: SkillInfo): HTMLElement[] {
 
 async function remove(s: SkillInfo): Promise<void> {
   await attempt("Couldn't delete the skill", async () => {
-    const sure = await askDelete(`Delete the skill “${s.name}”?`, 'Its folder goes to the Trash, with everything in it.', s.file);
+    const sure = await askDelete(`Delete the skill “${s.name}”?`, `${toTrash('Its folder, with everything in it,')}.`, s.file);
     if (!sure) return;
     await call('skills.delete', sure);
     typed.delete(s.file);

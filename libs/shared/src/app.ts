@@ -12,4 +12,8 @@ export interface AppHas {
   trustPage: boolean;
   /** It is on the Mac itself. A phone shows a chat too, but not what changes the Mac or belongs to its windows. */
   mac: boolean;
+  /** The page for the user's iPhone and iPad can reach it. */
+  phone: boolean;
+  /** What the user deletes can be brought back. */
+  trash: boolean;
 }

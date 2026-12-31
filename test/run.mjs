@@ -5,6 +5,7 @@
 //   node test/run.mjs programs   the real agents, if installed, with a stand-in for their models (no account needed)
 //   node test/run.mjs live     talks to the real Claude Code (uses a little of your limit)
 //   node test/run.mjs restart  opens VS Code twice, to see that the chats come back
+//   node test/run.mjs ssh      opens VS Code connected to this Mac over SSH, as if it were another computer
 //   node test/run.mjs desktop  opens the real desktop app and uses it ("npm run build:desktop" makes it)
 //   node test/run.mjs vscode   inside a real VS Code window that opens and closes by itself
 import { spawn } from 'node:child_process';
@@ -39,6 +40,7 @@ if (kind === 'vscode') {
 }
 
 if (kind === 'restart') process.exit(await restart());
+if (kind === 'ssh') process.exit(await (await import('./ssh/run.mjs')).overSsh(vscodeApp()));
 
 const dir = path.join(root, 'test', kind);
 const files = fs.readdirSync(dir).filter((f) => f.endsWith('.test.ts') && f.startsWith(only));

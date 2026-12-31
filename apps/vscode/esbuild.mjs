@@ -14,7 +14,7 @@ await buildApp({
   watch: process.argv.includes('--watch'),
   isPackage,
   parts: [
-    copied(OUT, APP, ['.vscodeignore', 'media/*'], [`${APP}/.vscodeignore`]),
+    copied(OUT, APP, ['.vscodeignore', '.vscodeignore-remote', 'media/*'], [`${APP}/.vscodeignore`, `${APP}/.vscodeignore-remote`]),
     manifestFiles(OUT, APP),
     // Also the pages that the README and the Marketplace link to. docs/tla/ is only for whoever changes the remote chat.
     copied(OUT, '.', ['README.md', 'CHANGELOG.md', 'LICENSE', 'docs/*', 'docs/images/*', ...HELPERS]),

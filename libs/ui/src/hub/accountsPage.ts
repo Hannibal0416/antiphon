@@ -155,7 +155,8 @@ function row(...buttons: HTMLElement[]): HTMLElement {
   return el;
 }
 
-function installing(a: AgentCard, { line, url }: { line: string; url: string }): HTMLElement[] {
+function installing(a: AgentCard, { line, url }: { line?: string; url: string }): HTMLElement[] {
+  if (!line) return [row(action(a, 'How to install it', '', () => void attempt("Couldn't open the page", () => call('hub.openUrl', { url }))))];
   return [
     make('p', '', 'This runs in a terminal:'),
     make('code', 'line', line),
