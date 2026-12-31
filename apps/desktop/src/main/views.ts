@@ -228,8 +228,14 @@ export class Views {
   }
 
   private async still(it: View): Promise<void> {
-    const picture = await it.page.capturePage().catch(() => undefined);
-    this.tell(it, { says: 'still', picture: picture && !picture.isEmpty() ? picture.toDataURL() : '' });
+    let picture = '';
+    // Right after it began, there is nothing to take a picture of yet.
+    for (let n = 0; !picture && n < 5 && this.all.get(it.name) === it; n++) {
+      if (n) await new Promise((r) => setTimeout(r, 50));
+      const now = await it.page.capturePage().catch(() => undefined);
+      if (now && !now.isEmpty()) picture = now.toDataURL();
+    }
+    this.tell(it, { says: 'still', picture });
   }
 
   /** Nothing leads out of the pages that are locked in. The rules in each page's headers say the same, and each has to hold if the other one doesn't. */
