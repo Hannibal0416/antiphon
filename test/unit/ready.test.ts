@@ -113,6 +113,20 @@ test('what a review finds after a loop is fixed in a step of its own, only if th
   }
 });
 
+test('ship-feature merges only after a yes of its own, and never past a check, whoever leads', () => {
+  const { workflow } = readReady('ship-feature');
+  const [last] = workflow.steps.slice(-1);
+  assert.equal(last.kind, 'approval');
+  assert.match(workflow.description, /Commits and pushes.*merges after your yes/, 'said before anybody adds it');
+  for (const words of LEADS) {
+    const merge = told(leadBrief(workflow, words), 'Pull request and merge');
+    assert.match(merge, /The yes to the spec doesn't count[^]*After a clear yes[^]*gh pr merge[^]*Never use `--admin`/, words.id);
+    assert.match(merge, /Do not go on without a clear yes/, words.id);
+    // Two reviews at most, before the user is asked.
+    assert.match(told(leadBrief(workflow, words), 'Review'), /Do this at most once/, words.id);
+  }
+});
+
 test('an agent or skill that is in several of them is the same everywhere, and comes in only once', (t) => {
   const at = places(t);
   const texts = new Map<string, string>();
