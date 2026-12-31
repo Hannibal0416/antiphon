@@ -529,7 +529,7 @@ export class Chat implements Watched {
   }
 
   commentOnPage(): void {
-    this.attempt("Couldn't take comments on the page", commentOnPage({ agent: this.agent, title: this.title, said: (comments) => this.commented(comments, true) }));
+    this.attempt("Couldn't take comments on the page", commentOnPage({ id: this, agent: this.agent, title: this.title, said: (comments) => this.commented(comments, true) }));
   }
 
   /** Comments on a frozen screen, or on what this chat shares. `shows`: the user may not see this chat, and wants to know what comes of them. */

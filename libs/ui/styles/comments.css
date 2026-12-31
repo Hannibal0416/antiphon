@@ -5,7 +5,8 @@ body { display: flex; flex-direction: column; height: 100vh; margin: 0; overflow
 #still { position: absolute; background: 0 0 / 100% 100% no-repeat; }
 #bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 10px; padding: 7px 12px; border-top: 1px solid var(--line); }
 #bar > .pointList { flex-basis: auto; margin-inline-end: auto; }
-#bar > span:empty { display: none; }
+/* Not hidden, because a screen reader has to know it before something is in it. */
+#bar > span:empty { margin-inline-start: -10px; }
 #bar > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #bar > .to { flex: 1 1 120px; min-width: 0; text-align: end; }
 #bar > button { flex: none; }

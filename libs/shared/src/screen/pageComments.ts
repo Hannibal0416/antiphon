@@ -9,6 +9,8 @@ export type PageCommentsEvent =
   | { type: 'picked'; it: Picked }
   /** Where the one with this id is written. */
   | { type: 'source'; id: number; source: string }
+  /** What went wrong with the web page. */
+  | { type: 'problem'; text: string }
   /** The web page was closed. What was written can still be sent. */
   | { type: 'gone' };
 

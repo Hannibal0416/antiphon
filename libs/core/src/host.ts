@@ -147,6 +147,8 @@ export interface AppFacts {
 
 /** Who gets the comments on a web page. */
 export interface PageCommentsFor {
+  /** The chat itself. Its name can change. */
+  id: object;
   /** The name of the chat, for the user. */
   chat: string;
   /** Where the page may be written. */

@@ -1,4 +1,5 @@
 import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { Readable } from 'node:stream';
 import type { Place, ViewCommand, ViewEvent } from '@antiphon/shared/desk/views';
 import { Picker } from '@antiphon/core/design/picker';
@@ -394,10 +395,11 @@ export class Views {
     });
     page.on('did-navigate', () => {
       const now = fileAt(it.name, page.getURL())?.file;
-      const own = now && pathInProject(it.folder, now);
+      const name = now && pathInProject(it.folder, now);
+      const own = name && path.join(fs.realpathSync(it.folder), name);
       // What it needs can have been asked for already, after itself.
       for (const part of [...file.parts.keys()]) {
-        if (own && part.endsWith(own)) break;
+        if (part === own) break;
         file.parts.delete(part);
       }
     });

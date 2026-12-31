@@ -28,6 +28,8 @@ export interface PickerHost {
 
 /** A page that never ends doesn't answer. */
 const ANSWERS_MS = 4000;
+/** The second click of two comes in this time. */
+const SECOND_CLICK_MS = 600;
 /** In one with more frames than this, nothing can be picked in the last ones. */
 const MOST_FRAMES = 20;
 const LOOK = {
@@ -75,12 +77,13 @@ export class Picker {
     await this.light(true);
   }
 
+  /** Whatever the page answers, it hears the user again. */
   async stop(): Promise<void> {
-    this.turn++;
+    const turn = ++this.turn;
     this.isOn = false;
-    await this.light(false);
-    await this.hold(false);
-    await this.ask('Overlay.disable');
+    await Promise.allSettled([this.hold(false), this.light(false)]);
+    // It may have been started again meanwhile.
+    if (turn === this.turn) await this.ask('Overlay.disable').catch(() => {});
   }
 
   private async light(is: boolean): Promise<void> {
@@ -106,6 +109,7 @@ export class Picker {
       const it = await this.look(backendNodeId, made);
       if (!isNow()) return;
       this.host.picked(it);
+      setTimeout(() => isNow() && void this.hold(false).catch(() => {}), SECOND_CLICK_MS);
       const { places } = await made;
       const signal = AbortSignal.timeout(ANSWERS_MS);
       const source = places.length ? await sourceOf(places, { ...this.host, page: it.page }, signal).catch(() => undefined) : undefined;

@@ -23,7 +23,12 @@ export async function run(): Promise<void> {
   // The tests are a bundle of their own, next to the extension's, so they need one too.
   setHost(vscodeHost(noSecrets));
   const lines: string[] = [];
-  const check: Check = (ok, name, detail = '') => lines.push(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : ` ${detail}`}`);
+  // At once, so that it is known how far it came.
+  const write = () => fs.writeFileSync(process.env.TEST_REPORT!, `${lines.join('\n')}\n`);
+  const check: Check = (ok, name, detail = '') => {
+    lines.push(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : ` ${detail}`}`);
+    write();
+  };
   for (const tests of [diffReviewTests, rewindTests, extensionTests, agentFilesTests, pageCommentsTests]) {
     try {
       await tests(check);
@@ -31,5 +36,6 @@ export async function run(): Promise<void> {
       check(false, tests.name, (err as Error).stack);
     }
   }
-  fs.writeFileSync(process.env.TEST_REPORT!, `${lines.join('\n')}\n`);
+  lines.push('DONE');
+  write();
 }

@@ -18,6 +18,9 @@ const [room, still, bar] = ['room', 'still', 'bar'].map((id) => document.getElem
 /** Such as "To Fix the cart · shop". */
 const to = room.dataset.to!;
 
+/** It stays there, or a screen reader wouldn't say what is new in it. */
+const said = make('span', 'dim');
+said.setAttribute('role', 'status');
 const remarks: Remark[] = [];
 let card: Card | undefined;
 /** What the picture shows. */
@@ -118,11 +121,18 @@ async function send(): Promise<void> {
 
 function draw(problem = ''): void {
   place();
-  const said = make('span', problem ? 'problem' : 'dim', problem || (card ? tr('Enter keeps your comment') : isGone ? tr('The page was closed') : ''));
-  said.setAttribute('role', 'status');
-  const next = button(tr('Comment on something else'), 'secondary', () => post({ type: 'next' }));
+  const now = problem || (card ? tr('Enter adds your comment') : isGone ? tr('The connection to the page has ended') : '');
+  said.className = problem ? 'problem' : 'dim';
+  if (said.textContent !== now) said.textContent = now;
+  const next = button(tr('Comment on something else'), 'secondary', () => {
+    // What went wrong before counts no more.
+    draw();
+    post({ type: 'next' });
+  });
   const go = button(tr('Send'), '', () => void send());
   const drop = button(tr('Discard'), 'link', () => post({ type: 'drop' }));
+  // The Enter that added the comment may still be held down.
+  go.addEventListener('keydown', (e) => e.repeat && e.preventDefault());
   next.disabled = !!card || isGone || isSending;
   go.disabled = !!card || !remarks.length || isSending;
   go.title = to;
@@ -137,7 +147,11 @@ function draw(problem = ''): void {
       (r) => write(r.picked, r),
     ),
   );
-  bar.replaceChildren(list, said, make('span', 'to dim', to), drop, next, go);
+  while (bar.firstChild && bar.firstChild !== said) bar.firstChild.remove();
+  while (said.nextSibling) said.nextSibling.remove();
+  if (!said.isConnected) bar.append(said);
+  said.before(list);
+  said.after(make('span', 'to dim', to), drop, next, go);
   if (!card && remarks.length && !isSending) go.focus();
 }
 
@@ -150,7 +164,8 @@ window.addEventListener('message', ({ data }: MessageEvent<PageCommentsEvent>) =
     if (card?.picked !== it) return;
     card.sayWhere();
     place();
-  } else if (data.type === 'gone') {
+  } else if (data.type === 'problem') draw(data.text);
+  else if (data.type === 'gone') {
     isGone = true;
     draw();
   }

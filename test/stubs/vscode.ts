@@ -35,3 +35,5 @@ export const ViewColumn = { Active: -1 };
 /** Filled by the tests that need them. */
 export const debug: Record<string, unknown> = {};
 export const extensions: Record<string, unknown> = {};
+export const ThemeColor = ThemeIcon;
+export const StatusBarAlignment = { Left: 1, Right: 2 };

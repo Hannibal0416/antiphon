@@ -308,7 +308,7 @@
         },
         {
           "command": "antiphon.commentOnPage",
-          "when": "activeEditor == workbench.editor.browser",
+          "when": "activeEditor == workbench.editor.browser && !remoteName",
           "group": "navigation@-10"
         },
         {

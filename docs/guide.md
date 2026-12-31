@@ -629,16 +629,16 @@ While you [share](#sharing-your-screen) a window or a screen, the app keeps runn
 
 You build a page, and want to say “this button, but larger”. In the browser of VS Code, click the button and write that. Your agent gets a picture with your comments, and which part of the page each one means: with React, Vue or Svelte also its component, and often the file and line where it is written. You need VS Code 1.117 or newer, and the project has to be on this Mac.
 
-1. Open your page in VS Code's own browser, such as `http://localhost:3000`, with **Browser: Open Integrated Browser** in the command palette. Then press the speech bubble at the top right of that tab. **+** in the chat and **Antiphon: Comment on a Web Page** in the command palette do the same, and ask for the address if no page is open. With several pages open, VS Code asks which one.
+1. Open your page in VS Code's own browser, such as `http://localhost:3000`, with **Browser: Open Integrated Browser** in the command palette. Then press the speech bubble at the top right of that tab. **+** in the chat and **Antiphon: Comment on a Web Page** in the command palette do the same, and ask for the address if no page is open. With several pages open, or another tab of VS Code itself such as its settings, VS Code asks which page you mean. There, **Open new…** wants the whole address, with `http://`.
 2. The parts of the page light up under the pointer. Click one. The page doesn't notice the click.
 3. A picture of the page opens in its place, with a box beside the part. Write your comment and press Return. Shift+Return starts a new line.
 4. **Comment on something else** leads back to the page, where you can also scroll or go to another page first. To change or delete a comment, click its number.
-5. **Send** gives all of them to the chat that you used last. **Discard** throws them away.
+5. **Send** gives all of them to the chat where you pressed **+**, or else to the one that you used last. Its name is next to the button. **Discard** throws them away.
 
-- **To stop,** press Esc in the page or **Cancel** in the note at the bottom right. What you have written stays until you send it.
+- **To stop,** press Esc in the page, the speech bubble again, or the yellow note in the status bar. What you have written stays until you send it.
 - **Files and lines** come from a page on your own computer while you develop it, through what your server says about the code. For any other page, the agent gets the tag, a selector and how the part looks.
 - **What goes along:** the picture shows the page as you see it, also what is typed into its fields. The text of fields and what follows a `?` in the address are left out.
-- **How it works:** VS Code lets an extension look into its browser only while the page is debugged, so for that time it is. Your breakpoints don't stop it. If you debug the same page yourself, end that first if something doesn't work.
+- **The small toolbar with Restart and Stop** is that of VS Code's debugger. VS Code lets an extension look into its browser only while the page is debugged, so for that time it is, though no breakpoint of yours holds it. **Stop** there ends commenting too, and what you have written can still be sent. If you debug the same page yourself, its breakpoints do hold it, so end that first.
 
 ## On another computer, over SSH
 
