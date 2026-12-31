@@ -6,31 +6,32 @@ import { $, button, form, input, make, post } from './dom';
 import { setInput } from './inputBar';
 import { ui } from './state';
 import { openUsage } from './usage';
+import { tr } from './words';
 
 export type MenuName = 'add' | 'mode' | 'mic' | 'chat' | 'settings' | 'team' | 'who' | 'model' | 'slash';
 
 export const EFFORTS: Record<string, string> = {
-  '': 'Default',
-  low: 'Low',
-  medium: 'Medium',
-  high: 'High',
-  xhigh: 'Extra high',
-  max: 'Max',
+  '': tr('Default'),
+  low: tr('Low'),
+  medium: tr('Medium'),
+  high: tr('High'),
+  xhigh: tr('Extra high'),
+  max: tr('Max'),
 };
 export const MODES = [
-  { value: 'ask', label: 'Ask first', description: 'Asks before edits and commands' },
-  { value: 'acceptEdits', label: 'Edit freely', description: 'Edits project files without asking; other commands ask' },
-  { value: 'plan', label: 'Plan', description: 'Explores and proposes a plan before changing anything' },
-  { value: 'auto', label: 'Auto', description: "Decides by itself what's safe, and asks when unsure" },
-  { value: 'readOnly', label: 'Read only', description: 'Refuses edits and commands that need permission' },
+  { value: 'ask', label: tr('Ask first'), description: tr('Asks before edits and commands') },
+  { value: 'acceptEdits', label: tr('Edit freely'), description: tr('Edits project files without asking; other commands ask') },
+  { value: 'plan', label: tr('Plan'), description: tr('Explores and proposes a plan before changing anything') },
+  { value: 'auto', label: tr('Auto'), description: tr("Decides by itself what's safe, and asks when unsure") },
+  { value: 'readOnly', label: tr('Read only'), description: tr('Refuses edits and commands that need permission') },
 ];
 const MIC_MODES = [
-  { value: 'handsFree', label: 'Hands-free', description: 'Mic stays on; a pause ends your turn' },
-  { value: 'tapToTalk', label: 'Tap to talk', description: 'Tap to talk, tap again to send; pauses never cut you off' },
+  { value: 'handsFree', label: tr('Hands-free'), description: tr('Mic stays on; a pause ends your turn') },
+  { value: 'tapToTalk', label: tr('Tap to talk'), description: tr('Tap to talk, tap again to send; pauses never cut you off') },
 ];
 const REPLY_MODES = [
-  { value: 'voice', label: 'Spoken', description: 'Answers are read aloud' },
-  { value: 'text', label: 'Text only', description: 'Answers are on screen; you still talk' },
+  { value: 'voice', label: tr('Spoken'), description: tr('Answers are read aloud') },
+  { value: 'text', label: tr('Text only'), description: tr('Answers are on screen; you still talk') },
 ];
 
 const menu = $('menu');
@@ -43,13 +44,13 @@ const MENUS: Record<MenuName, () => boolean | void> = {
   add() {
     // What is open in the editor goes along by itself only where the chat runs.
     if (has('editor') && (!ui.shareEditor || ui.runsIn)) {
-      row({ label: 'Current file or selection', description: 'From the editor you used last' }, () => post({ type: 'addFile', from: 'editor' }));
+      row({ label: tr('Current file or selection'), description: tr('From the editor you used last') }, () => post({ type: 'addFile', from: 'editor' }));
     }
-    row({ label: 'Project files…', description: 'Search this folder' }, () => post({ type: 'addFile', from: 'project' }));
-    row({ label: 'From computer…', description: 'Any file, image or PDF' }, () => post({ type: 'addFile', from: 'computer' }));
+    row({ label: tr('Project files…'), description: tr('Search this folder') }, () => post({ type: 'addFile', from: 'project' }));
+    row({ label: tr('From computer…'), description: tr('Any file, image or PDF') }, () => post({ type: 'addFile', from: 'computer' }));
     if (!has('editor') || ui.runsIn) return;
-    heading('Editor');
-    row({ label: 'Share open file and selection', description: `Tells ${ui.meta.agent.name} what you are looking at`, checked: ui.shareEditor }, () =>
+    heading(tr('Editor'));
+    row({ label: tr('Share open file and selection'), description: tr('Tells {0} what you are looking at', ui.meta.agent.name), checked: ui.shareEditor }, () =>
       post({ type: 'shareEditor', value: !ui.shareEditor }),
     );
   },
@@ -60,11 +61,11 @@ const MENUS: Record<MenuName, () => boolean | void> = {
   },
   mic() {
     if (ui.active) {
-      row({ label: 'End conversation', description: 'Turns the microphone off. Or say "goodbye"' }, () => post({ type: 'stop' }));
+      row({ label: tr('End conversation'), description: tr('Turns the microphone off. Or say "goodbye"') }, () => post({ type: 'stop' }));
     }
-    heading('Microphone');
+    heading(tr('Microphone'));
     for (const m of MIC_MODES) row({ ...m, checked: m.value === ui.meta.micMode }, () => post({ type: 'micMode', value: m.value }));
-    heading('Replies');
+    heading(tr('Replies'));
     for (const m of REPLY_MODES) {
       row({ ...m, checked: m.value === ui.replyMode }, () => {
         if (m.value !== ui.replyMode) post({ type: 'replyMode' });
@@ -74,26 +75,28 @@ const MENUS: Record<MenuName, () => boolean | void> = {
   chat() {
     const { agent } = ui.meta;
     if (!has('mac')) {
-      row({ label: 'Agent map', description: 'Subagents, and what they are doing' }, openMap);
-      return row({ label: 'Context and plan usage', description: 'How full the conversation is, and your limits' }, openUsage);
+      row({ label: tr('Agent map'), description: tr('Subagents, and what they are doing') }, openMap);
+      return row({ label: tr('Context and plan usage'), description: tr('How full the conversation is, and your limits') }, openUsage);
     }
-    row({ label: 'New conversation', description: 'Start fresh' }, () => post({ type: 'newSession' }));
-    row({ label: 'New chat in a tab', description: has('editor') ? 'Next to this one, in the editor area' : 'Next to this one, in this project' }, () => post({ type: 'newTab' }));
-    if (agent.can.rewind) row({ label: 'Rewind…', description: 'Go back to an earlier message. Or press Esc twice' }, () => post({ type: 'rewind' }));
-    if (agent.can.fork) row({ label: 'Fork', description: 'Continue in a copy; this one stays as it is' }, () => post({ type: 'send', text: '/fork' }));
-    row({ label: 'Conversations…', description: agent.id === 'claude' ? 'Switch, rename, archive or delete' : `Switch to an earlier one with ${agent.name}` }, () => post({ type: 'useSession' }));
-    row({ label: 'Agent map', description: 'Subagents of all agents you talk to, and what they are doing' }, openMap);
-    row({ label: 'Context and plan usage', description: 'How full the conversation is, and your limits' }, openUsage);
+    row({ label: tr('New conversation'), description: tr('Start fresh') }, () => post({ type: 'newSession' }));
+    row({ label: tr('New chat in a tab'), description: has('editor') ? tr('Next to this one, in the editor area') : tr('Next to this one, in this project') }, () => post({ type: 'newTab' }));
+    if (agent.can.rewind) row({ label: tr('Rewind…'), description: tr('Go back to an earlier message. Or press Esc twice') }, () => post({ type: 'rewind' }));
+    if (agent.can.fork) row({ label: tr('Fork'), description: tr('Continue in a copy; this one stays as it is') }, () => post({ type: 'send', text: '/fork' }));
+    row({ label: tr('Conversations…'), description: agent.id === 'claude' ? tr('Switch, rename, archive or delete') : tr('Switch to an earlier one with {0}', agent.name) }, () =>
+      post({ type: 'useSession' }),
+    );
+    row({ label: tr('Agent map'), description: tr('Subagents of all agents you talk to, and what they are doing') }, openMap);
+    row({ label: tr('Context and plan usage'), description: tr('How full the conversation is, and your limits') }, openUsage);
     if (agent.can.claudePanel && has('claudePanel') && !ui.runsIn)
-      row({ label: 'Open in Claude Code', description: 'Pause voice and continue in the Claude Code panel' }, () => post({ type: 'openInClaudeCode' }));
+      row({ label: tr('Open in Claude Code'), description: tr('Pause voice and continue in the Claude Code panel') }, () => post({ type: 'openInClaudeCode' }));
   },
   who() {
     const { agent } = ui.meta;
-    heading('Talk to');
+    heading(tr('Talk to'));
     // The one in this conversation is always there, even if it was signed out meanwhile.
     for (const a of ui.agents.some((x) => x.id === agent.id) ? ui.agents : [agent, ...ui.agents]) {
       const current = a.id === agent.id;
-      row({ label: a.name, description: current ? 'In this conversation' : 'Starts a new conversation; this one is kept', checked: current }, () => {
+      row({ label: a.name, description: current ? tr('In this conversation') : tr('Starts a new conversation; this one is kept'), checked: current }, () => {
         if (!current) post({ type: 'agent', value: a.id });
       });
     }
@@ -101,41 +104,41 @@ const MENUS: Record<MenuName, () => boolean | void> = {
   },
   settings() {
     const page = (label: string, description: string, tab: Extract<Parameters<typeof post>[0], { type: 'openHub' }>['tab']) => row({ label, description }, () => post({ type: 'openHub', tab }));
-    page('Home', 'What is connected, what works now, and what waits for you', 'home');
-    page('Sub-agents', 'Helpers with their own instructions, model and tools', 'agents');
-    page('Assistants', 'Answer questions about the project, also in a channel, and remember', 'assistants');
-    page('Workflows', 'Which agents work on what, in which order', 'workflows');
-    page('Runs', 'What workflows work on, and what they did', 'runs');
-    page('Inbox', 'Work that came in, such as GitHub issues, for your workflows', 'inbox');
-    page('Project board', 'Cards for this project, or a GitHub board you link', 'board');
-    page('Connectors', 'Where work comes from: GitHub, Slack, Discord and Telegram', 'connectors');
-    page('Preferences', has('voice') ? 'Look, voice, microphone and permissions' : 'Look, permissions and projects', 'preferences');
+    page(tr('Home'), tr('What is connected, what works now, and what waits for you'), 'home');
+    page(tr('Sub-agents'), tr('Helpers with their own instructions, model and tools'), 'agents');
+    page(tr('Assistants'), tr('Answer questions about the project, also in a channel, and remember'), 'assistants');
+    page(tr('Workflows'), tr('Which agents work on what, in which order'), 'workflows');
+    page(tr('Runs'), tr('What workflows work on, and what they did'), 'runs');
+    page(tr('Inbox'), tr('Work that came in, such as GitHub issues, for your workflows'), 'inbox');
+    page(tr('Project board'), tr('Cards for this project, or a GitHub board you link'), 'board');
+    page(tr('Connectors'), tr('Where work comes from: GitHub, Slack, Discord and Telegram'), 'connectors');
+    page(tr('Preferences'), has('voice') ? tr('Look, voice, microphone and permissions') : tr('Look, permissions and projects'), 'preferences');
     accountsRow();
-    row({ label: 'All settings…', description: has('voice') ? `Voice, microphone and more, in ${appName}` : 'What Preferences leaves out' }, () => post({ type: 'openSettings' }));
+    row({ label: tr('All settings…'), description: has('voice') ? tr('Voice, microphone and more, in {0}', appName) : tr('What Preferences leaves out') }, () => post({ type: 'openSettings' }));
   },
   team() {
-    row({ label: 'Regular chat', description: `${ui.meta.agent.name} works on its own`, checked: !ui.team }, () => post({ type: 'team' }));
+    row({ label: tr('Regular chat'), description: tr('{0} works on its own', ui.meta.agent.name), checked: !ui.team }, () => post({ type: 'team' }));
     if (ui.teams.length)
-      row({ label: 'Auto', description: `${ui.meta.agent.name} suggests a workflow when one fits your request`, checked: ui.team === AUTO }, () => post({ type: 'team', file: AUTO }));
-    heading(ui.teams.length ? `Agent team, led by ${ui.meta.agent.name}` : 'Agent team: no workflows yet');
+      row({ label: tr('Auto'), description: tr('{0} suggests a workflow when one fits your request', ui.meta.agent.name), checked: ui.team === AUTO }, () => post({ type: 'team', file: AUTO }));
+    heading(ui.teams.length ? tr('Agent team, led by {0}', ui.meta.agent.name) : tr('Agent team: no workflows yet'));
     for (const t of ui.teams) {
       row({ label: t.name, description: t.description, checked: t.file === ui.team }, () => post({ type: 'team', file: t.file }));
     }
-    row({ label: ui.teams.length ? 'Edit workflows…' : 'Create a workflow…', description: 'Choose agents and put them in order' }, () => post({ type: 'openHub', tab: 'workflows' }));
+    row({ label: ui.teams.length ? tr('Edit workflows…') : tr('Create a workflow…'), description: tr('Choose agents and put them in order') }, () => post({ type: 'openHub', tab: 'workflows' }));
   },
   model() {
     const { models, model, effort } = ui.meta;
     if (!models) return loading();
     const efforts = models.find((m) => m.value === model)?.efforts ?? [];
     if (efforts.length) {
-      heading('Effort');
+      heading(tr('Effort'));
       const group = make('div', 'efforts');
       for (const e of ['', ...efforts]) {
         group.append(button(EFFORTS[e] ?? e, e === effort ? 'on' : '', () => post({ type: 'effort', value: e })));
       }
       menu.append(group);
     }
-    heading('Model');
+    heading(tr('Model'));
     for (const m of models) row({ ...m, checked: m.value === model }, () => post({ type: 'model', value: m.value, label: m.label }));
   },
   slash() {
@@ -150,15 +153,15 @@ const MENUS: Record<MenuName, () => boolean | void> = {
     const others = has('mac') ? matches.filter((c) => !teams.has(c.name)) : [];
     // The first one is what Enter runs, so the group with the better match comes first.
     const groups: [string, typeof matches][] = [
-      ['Workflows', flows],
-      ['Commands', others],
+      [tr('Workflows'), flows],
+      [tr('Commands'), others],
     ];
     if (typed && flows.length && others.length && rank(others[0]) < rank(flows[0])) groups.reverse();
     for (const [title, list] of groups) {
       if (flows.length && list.length) heading(title);
       for (const c of list) row({ label: `/${c.name}${c.hint ? ` ${c.hint}` : ''}`, description: c.description }, () => pickCommand(c));
     }
-    if (!has('mac') && !flows.length) heading(teams.size ? 'No workflow of yours has this name' : 'You have no workflows yet. Make them on your Mac');
+    if (!has('mac') && !flows.length) heading(teams.size ? tr('No workflow of yours has this name') : tr('You have no workflows yet. Make them on your Mac'));
     return matches.length > 0;
   },
 };
@@ -225,7 +228,7 @@ function toInput(): void {
 }
 
 function accountsRow(): void {
-  row({ label: 'Accounts…', description: 'Add another agent, sign in and test' }, () => post({ type: 'openHub', tab: 'accounts' }));
+  row({ label: tr('Accounts…'), description: tr('Add another agent, sign in and test') }, () => post({ type: 'openHub', tab: 'accounts' }));
 }
 
 function heading(text: string): void {
@@ -246,7 +249,7 @@ function row(item: { label: string; description?: string; checked?: boolean }, r
 }
 
 function loading(): void {
-  heading(`Loading from ${ui.meta.agent.id === 'claude' ? 'Claude Code' : ui.meta.agent.name}…`);
+  heading(tr('Loading from {0}…', ui.meta.agent.id === 'claude' ? 'Claude Code' : ui.meta.agent.name));
   post({ type: 'loadMeta' });
 }
 

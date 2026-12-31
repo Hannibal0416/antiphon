@@ -65,7 +65,7 @@ test('the package has the helpers and all that comes with Antiphon, and nothing 
     packed.filter(
       (file) =>
         !top.includes(file) &&
-        !/^(dist\/([\w-]+\.(js|css)|blockly-LICENSE\.txt|voice-io|styles\/\w+\.css|phone\/([\w-]+\.(html|js|css|png|woff2)|\w+-LICENSE\.txt))|docs\/(images\/\w+\.gif|[\w-]+\.(md|html))|helpers\/.+|media\/\w+\.(svg|png)|ready-made\/.+)$/.test(
+        !/^(package\.nls(\.[\w-]+)?\.json|dist\/([\w-]+\.(js|css)|blockly-LICENSE\.txt|voice-io|styles\/\w+\.css|phone\/([\w-]+\.(html|js|css|png|woff2)|\w+-LICENSE\.txt))|docs\/(images\/\w+\.gif|[\w-]+\.(md|html))|helpers\/.+|media\/\w+\.(svg|png)|ready-made\/.+)$/.test(
           file,
         ),
     ),

@@ -20,7 +20,7 @@ function smallProject(t: TestContext) {
     fs.mkdirSync(path.dirname(at(file)), { recursive: true });
     fs.writeFileSync(at(file), text);
   };
-  for (const file of [BUILD, 'scripts/appBuild.mjs']) write(file, fs.readFileSync(file, 'utf8'));
+  for (const file of [BUILD, 'apps/vscode/nls.mjs', 'scripts/appBuild.mjs']) write(file, fs.readFileSync(file, 'utf8'));
   write('apps/vscode/src/extension.ts', "console.log('is public:', ANTIPHON_PUBLIC);");
   for (const page of ['main.ts', 'hub/main.ts']) write(`libs/ui/src/${page}`, 'console.log(1);');
   write('apps/phone/src/main.ts', 'console.log(1);');
@@ -41,7 +41,8 @@ function smallProject(t: TestContext) {
   ])
     write(file);
   for (const file of ['README.md', 'CHANGELOG.md', 'apps/vscode/media/icon.svg']) write(file);
-  write('apps/vscode/package.json', '{}');
+  write('apps/vscode/package.json', '{"contributes":{"commands":[{"command":"a","title":"Open"}]}}');
+  write('apps/vscode/l10n/de.json', '{"Open":"Öffnen"}');
   // Without the compiler: what is built already is newer than its code.
   write('native/voice-io.swift');
   write('dist/voice-io', 'first');
@@ -85,6 +86,8 @@ const FILES = [
   'helpers/tools.mjs',
   'media/icon.svg',
   'package.json',
+  'package.nls.de.json',
+  'package.nls.json',
   'ready-made/workflows/w/workflow.yml',
 ];
 

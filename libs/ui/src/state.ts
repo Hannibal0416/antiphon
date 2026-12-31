@@ -1,5 +1,6 @@
 import type { TeamItem } from '@antiphon/shared/workflows/api';
 import type { BackgroundRun, EarlierTasks, CacheInfo, ContextInfo, SessionMeta, TaskInfo, UsageInfo, VoiceState } from '@antiphon/shared/types';
+import { tr } from './words';
 
 /** What the extension last told the page. */
 export const ui = {
@@ -12,7 +13,7 @@ export const ui = {
   meta: {
     agent: { id: 'claude', name: 'Claude', can: { teams: true, tools: true, rewind: true, fork: true, background: true, stopTasks: true, claudePanel: true, compactAt: true } },
     model: '',
-    modelLabel: 'Default model',
+    modelLabel: tr('Default model'),
     effort: '',
     permissionMode: 'ask',
     micMode: 'handsFree',

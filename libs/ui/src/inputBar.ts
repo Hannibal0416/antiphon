@@ -6,16 +6,17 @@ import { has } from './app';
 import { $, button, form, input, make, post } from './dom';
 import { closeMenu, EFFORTS, inputTyped, menuKey, MODES } from './menus';
 import { busy, ui } from './state';
+import { locale, tr, trMany } from './words';
 
 const labels = (name: string): Record<VoiceState, string> => ({
-  off: 'Off',
-  ready: 'Tap the mic to talk',
-  listening: 'Listening…',
-  transcribing: 'Got it…',
-  thinking: `${name} is thinking…`,
-  speaking: `${name} is speaking`,
-  waiting: 'Waiting for your answer',
-  muted: 'Microphone muted',
+  off: tr('Off'),
+  ready: tr('Tap the mic to talk'),
+  listening: tr('Listening…'),
+  transcribing: tr('Got it…'),
+  thinking: tr('{0} is thinking…', name),
+  speaking: tr('{0} is speaking', name),
+  waiting: tr('Waiting for your answer'),
+  muted: tr('Microphone muted'),
 });
 
 const mic = $('mic');
@@ -60,7 +61,7 @@ function resize(): void {
 function renderSend(): void {
   const stop = busy() && !input.value.trim();
   send.classList.toggle('stop', stop);
-  send.title = stop ? `Stop ${ui.meta.agent.name}` : 'Send';
+  send.title = stop ? tr('Stop {0}', ui.meta.agent.name) : tr('Send');
   send.setAttribute('aria-label', send.title);
 }
 
@@ -117,10 +118,10 @@ export function renderBar(): void {
   const live = active && state === 'listening';
   $('status').hidden = state === 'off';
   document.body.dataset.state = state;
-  $('label').textContent = state === 'listening' && tap ? 'Listening… tap the mic to send' : labels(ui.meta.agent.name)[state];
+  $('label').textContent = state === 'listening' && tap ? tr('Listening… tap the mic to send') : labels(ui.meta.agent.name)[state];
   mic.classList.toggle('live', live);
   mic.classList.toggle('off', !tap && active && muted);
-  mic.title = !active ? 'Start talking' : tap ? (live ? 'Tap to send' : 'Tap to talk') : muted ? 'Microphone is muted. Click to unmute' : 'Mute the microphone';
+  mic.title = !active ? tr('Start talking') : tap ? (live ? tr('Tap to send') : tr('Tap to talk')) : muted ? tr('Microphone is muted. Click to unmute') : tr('Mute the microphone');
   $('modelName').textContent = meta.modelLabel;
   $('effortName').textContent = meta.effort ? EFFORTS[meta.effort] : '';
   $('mode').textContent = MODES.find((m) => m.value === meta.permissionMode)?.label ?? meta.permissionMode;
@@ -136,12 +137,12 @@ export function renderCache(): void {
   const size = cache.tokens >= 1000 ? `${Math.round(cache.tokens / 1000)}k` : String(cache.tokens);
   el.classList.toggle('expired', left <= 0);
   if (left <= 0) {
-    el.textContent = '◷ expired';
-    el.title = `The prompt cache has expired. Your next message re-reads the whole conversation (about ${size} tokens), which uses more of your limit.`;
+    el.textContent = `◷ ${tr('expired')}`;
+    el.title = tr('The prompt cache has expired. Your next message re-reads the whole conversation (about {0} tokens), which uses more of your limit.', size);
   } else {
     const minutes = Math.ceil(left / 60000);
     el.textContent = `◷ ${minutes}m`;
-    el.title = `Prompt cache: Claude remembers this conversation (about ${size} tokens) cheaply for ${minutes} more min. Every message resets it to ${cache.ttlMinutes} min.`;
+    el.title = tr('Prompt cache: Claude remembers this conversation (about {0} tokens) cheaply for {1} more min. Every message resets it to {2} min.', size, minutes, cache.ttlMinutes);
   }
 }
 setInterval(renderCache, 5000);
@@ -161,21 +162,21 @@ export function renderTeam(): void {
   const leads = agent.can.teams;
   const who = $('who');
   who.dataset.agent = agent.id;
-  who.title = `You are talking to ${agent.name}.${has('mac') ? ' Click to switch' : ''}`;
+  who.title = has('mac') ? tr('You are talking to {0}. Click to switch', agent.name) : tr('You are talking to {0}.', agent.name);
   who.setAttribute('aria-label', who.title);
   $('whoName').textContent = agent.name;
   $('hintName').textContent = agent.name;
-  $('mode').title = `What ${agent.name} may do without asking`;
-  $('changes').title = `Compare the files ${agent.name} edited with how they were before`;
-  $('chatKind').textContent = !leads ? '' : auto ? 'Team: Auto' : team ? `Team: ${team.name}` : 'Regular chat';
+  $('mode').title = tr('What {0} may do without asking', agent.name);
+  $('changes').title = tr('Compare the files {0} edited with how they were before', agent.name);
+  $('chatKind').textContent = !leads ? '' : auto ? tr('Team: Auto') : team ? tr('Team: {0}', team.name) : tr('Regular chat');
   const el = $('team');
   el.hidden = !leads;
   el.classList.toggle('on', auto || !!team);
   el.title = auto
-    ? `${agent.name} suggests a workflow when one fits your request. Click to change`
+    ? tr('{0} suggests a workflow when one fits your request. Click to change', agent.name)
     : team
-      ? `${agent.name} leads the agent team ${team.name}. Click to change`
-      : 'Use an agent team instead of a regular chat';
+      ? tr('{0} leads the agent team {1}. Click to change', agent.name, team.name)
+      : tr('Use an agent team instead of a regular chat');
   el.setAttribute('aria-label', el.title);
 }
 
@@ -187,7 +188,7 @@ function chip(label: string, title: string, remove: () => void): HTMLElement {
   const el = make('span', 'chip');
   el.title = title;
   const x = button('×', '', remove);
-  x.setAttribute('aria-label', `Remove ${label}`);
+  x.setAttribute('aria-label', tr('Remove {0}', label));
   el.append(make('span', '', label), x);
   return el;
 }
@@ -198,7 +199,7 @@ export function renderAttachments(items: Event<'attachments'>['items']): void {
 
 export function renderEditor(item: Event<'editor'>['item']): void {
   if (!item) return $('editorChip').replaceChildren();
-  const el = chip(item.label, `Shared with your next message: ${item.title}`, () => post({ type: 'dismissEditor' }));
+  const el = chip(item.label, tr('Shared with your next message: {0}', item.title), () => post({ type: 'dismissEditor' }));
   el.classList.add(item.selection ? 'selection' : 'file');
   $('editorChip').replaceChildren(el);
 }
@@ -209,7 +210,13 @@ export function renderBranch(place: Event<'branch'>['place']): void {
   if (!place) return;
   const { branch, commit, worktree } = place;
   $('branchName').textContent = placeText(place);
-  el.title = `The agent works ${branch ? `on the git branch ${branch}` : `at the commit ${commit}, on no branch`}${worktree ? `, in the worktree ${worktree}` : ''}`;
+  el.title = branch
+    ? worktree
+      ? tr('The agent works on the git branch {0}, in the worktree {1}', branch, worktree)
+      : tr('The agent works on the git branch {0}', branch)
+    : worktree
+      ? tr('The agent works at the commit {0}, on no branch, in the worktree {1}', commit ?? '', worktree)
+      : tr('The agent works at the commit {0}, on no branch', commit ?? '');
 }
 
 /** One chat in two windows of this Mac. */
@@ -217,23 +224,23 @@ export function renderShared({ runsIn, alsoIn }: Event<'shared'>): void {
   ui.runsIn = runsIn;
   // The microphone, the screen and the editor are those of the window that runs it.
   document.body.classList.toggle('runsElsewhere', !!runsIn);
-  hint = `${has('voice') && !runsIn ? 'Talk or type' : 'Type'}, / for commands`;
+  hint = has('voice') && !runsIn ? tr('Talk or type, / for commands') : tr('Type, / for commands');
   renderSuggestion();
   const el = $('shared');
-  const text = runsIn ? `Runs in ${runsIn}` : alsoIn.length ? `Also open in ${alsoIn.join(' and ')}` : '';
+  const text = runsIn ? tr('Runs in {0}', runsIn) : alsoIn.length ? tr('Also open in {0}', new Intl.ListFormat(locale ?? 'en').format(alsoIn)) : '';
   el.hidden = !text;
   el.textContent = text;
-  el.title = runsIn ? `You can write and answer here too. If you close the chat in ${runsIn}, it goes on here.` : 'You can write and answer in both. If you close it here, it goes on there.';
+  el.title = runsIn ? tr('You can write and answer here too. If you close the chat in {0}, it goes on here.', runsIn) : tr('You can write and answer in both. If you close it here, it goes on there.');
   closeMenu();
 }
 
 export function renderSharing(label: string | undefined): void {
   $('sharing').hidden = !label;
-  $('sharingLabel').textContent = label ? `${ui.meta.agent.name} can see: ${label}` : '';
+  $('sharingLabel').textContent = label ? tr('{0} can see: {1}', ui.meta.agent.name, label) : '';
   $('sharingLabel').title = label ?? '';
   const share = $('share');
   share.classList.toggle('on', !!label);
-  share.title = label ? 'Stop sharing' : 'Share a window or your screen';
+  share.title = label ? tr('Stop sharing') : tr('Share a window or your screen');
   share.setAttribute('aria-label', share.title);
 }
 $('share').addEventListener('click', () => {
@@ -245,6 +252,6 @@ $('stopSharing').addEventListener('click', () => post({ type: 'stopSharing' }));
 export function renderChanges(count: number): void {
   const b = $('changes');
   b.hidden = !count;
-  b.textContent = `${count === 1 ? '1 file changed' : `${count} files changed`} · Review`;
+  b.textContent = `${trMany(count, '{0} file changed', '{0} files changed')} · ${tr('Review')}`;
 }
 $('changes').addEventListener('click', () => post({ type: 'showChanges' }));

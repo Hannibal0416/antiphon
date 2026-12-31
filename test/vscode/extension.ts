@@ -1,6 +1,6 @@
 import { CHAT_TAB } from '../../apps/vscode/src/editor/editorContext';
 import type { Chats } from '@antiphon/core/panel/chats';
-import { ROWS } from '../../apps/vscode/src/panel/sideMenu';
+import { rows } from '../../apps/vscode/src/panel/sideMenu';
 import * as vscode from 'vscode';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -33,7 +33,7 @@ export async function extensionTests(check: Check): Promise<void> {
   const shown = vscode.window.tabGroups.activeTabGroup.activeTab?.label;
   check(shown === 'Antiphon', 'extension: the logo in the activity bar opens the settings page', shown);
   await chatTabs(check);
-  const known = ROWS.filter((r) => !registered.has(`antiphon.${r.command}`));
+  const known = rows().filter((r) => !registered.has(`antiphon.${r.command}`));
   check(registered.has('workbench.view.extension.antiphonMenu') && !known.length, 'extension: the logo in the activity bar opens a menu whose commands exist', known.map((r) => r.command).join());
 
   for (const command of ['home', 'runs', 'preferences', 'agents', 'skills', 'commands', 'hooks', 'workflows', 'connectors', 'inbox', 'board', 'schedules', 'accounts'])

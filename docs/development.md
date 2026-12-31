@@ -143,6 +143,16 @@ test/                see below
 
 The extension and the libs are npm workspaces. Import one of the libs' files by its name, such as `@antiphon/shared/runs/api`. They have no build of their own, because esbuild takes their TypeScript. `test/unit/imports.test.ts` and the linter check what each part may use.
 
+## Languages
+
+The English text is the name of a text: write `tr('Open file')`, or `trMany(n, '{0} file', '{0} files')` where the number counts, with `{0}`, `{1}` for what is put in. A page takes both from `libs/ui/src/words.ts`, everything else `tr` from `libs/core/src/i18n.ts`, and calls it when the text is shown. Then add the text to each file in `libs/shared/src/i18n/words/`. The page of a chat gets the words of the user's language with its HTML. The hub, the phone's own pages, the desktop app's window and what the engine says aren't translated yet.
+
+What an agent reads stays in English, and so does what is compared or stored.
+
+The commands and settings are in English in `apps/vscode/package.json`, and translated in `apps/vscode/l10n/`. The build makes VS Code's `package.nls.*.json` of both (`apps/vscode/nls.mjs`).
+
+For a new language, add a file in both folders, and name it in `libs/shared/src/i18n/languages.ts` and in the setting `antiphon.displayLanguage`. `test/unit/i18n.test.ts` says which texts are missing or no longer used.
+
 ## The door for a phone
 
 `libs/core/src/phone/` lets a phone in. It is off until the user turns it on, and then one window has it, by a lease in `~/.antiphon/phone/`. From there it goes the way of [one chat in two windows](guide.md#one-chat-in-two-windows): the window with the door is one more window that shows the chat, and the window that runs the chat knows that it is a phone.

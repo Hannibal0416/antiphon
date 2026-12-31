@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { tr } from '@antiphon/core/i18n';
 
 interface Row {
   label: string;
@@ -8,21 +9,22 @@ interface Row {
   about: string;
 }
 
-export const ROWS: Row[] = [
-  { label: 'Start talking', icon: 'mic', command: 'start', about: 'Opens the chat and listens' },
-  { label: 'Open the chat', icon: 'comment-discussion', command: 'showPanel', about: 'Without the microphone' },
-  { label: 'New chat in a tab', icon: 'add', command: 'newChat', about: 'In the editor area, next to the other chats' },
-  { label: 'Home', icon: 'home', command: 'home', about: 'What is connected, what works now, and what waits for you' },
-  { label: 'Sub-agents', icon: 'organization', command: 'agents', about: 'Helpers with their own instructions, model and tools' },
-  { label: 'Assistants', icon: 'question', command: 'assistants', about: 'Answer questions about the project, also in a channel, and remember' },
-  { label: 'Workflows', icon: 'type-hierarchy', command: 'workflows', about: 'Which agents work on what, in which order' },
-  { label: 'Runs', icon: 'pulse', command: 'runs', about: 'What workflows work on, and what they did' },
-  { label: 'Inbox', icon: 'inbox', command: 'inbox', about: 'Work that came in, such as GitHub issues, for your workflows' },
-  { label: 'Project board', icon: 'project', command: 'board', about: 'Cards for this project, or a GitHub board you link' },
-  { label: 'Schedules', icon: 'calendar', command: 'schedules', about: 'Start workflows and ask assistants at set times' },
-  { label: 'Connectors', icon: 'plug', command: 'connectors', about: 'Where work comes from: GitHub, Slack, Discord and Telegram' },
-  { label: 'Accounts', icon: 'account', command: 'accounts', about: 'Install, sign in to and test each agent' },
-  { label: 'Preferences', icon: 'settings-gear', command: 'preferences', about: 'Look, voice, microphone and permissions' },
+/** In the language that counts now. */
+export const rows = (): Row[] => [
+  { label: tr('Start talking'), icon: 'mic', command: 'start', about: tr('Opens the chat and listens') },
+  { label: tr('Open the chat'), icon: 'comment-discussion', command: 'showPanel', about: tr('Without the microphone') },
+  { label: tr('New chat in a tab'), icon: 'add', command: 'newChat', about: tr('In the editor area, next to the other chats') },
+  { label: tr('Home'), icon: 'home', command: 'home', about: tr('What is connected, what works now, and what waits for you') },
+  { label: tr('Sub-agents'), icon: 'organization', command: 'agents', about: tr('Helpers with their own instructions, model and tools') },
+  { label: tr('Assistants'), icon: 'question', command: 'assistants', about: tr('Answer questions about the project, also in a channel, and remember') },
+  { label: tr('Workflows'), icon: 'type-hierarchy', command: 'workflows', about: tr('Which agents work on what, in which order') },
+  { label: tr('Runs'), icon: 'pulse', command: 'runs', about: tr('What workflows work on, and what they did') },
+  { label: tr('Inbox'), icon: 'inbox', command: 'inbox', about: tr('Work that came in, such as GitHub issues, for your workflows') },
+  { label: tr('Project board'), icon: 'project', command: 'board', about: tr('Cards for this project, or a GitHub board you link') },
+  { label: tr('Schedules'), icon: 'calendar', command: 'schedules', about: tr('Start workflows and ask assistants at set times') },
+  { label: tr('Connectors'), icon: 'plug', command: 'connectors', about: tr('Where work comes from: GitHub, Slack, Discord and Telegram') },
+  { label: tr('Accounts'), icon: 'account', command: 'accounts', about: tr('Install, sign in to and test each agent') },
+  { label: tr('Preferences'), icon: 'settings-gear', command: 'preferences', about: tr('Look, voice, microphone and permissions') },
 ];
 
 /** VS Code shows the side bar again as it was, which is no click on the logo. */
@@ -32,7 +34,7 @@ const STARTING_MS = 2000;
 export function sideMenu(opened: () => void): vscode.Disposable {
   const since = Date.now();
   const treeDataProvider: vscode.TreeDataProvider<Row> = {
-    getChildren: (row) => (row ? [] : ROWS),
+    getChildren: (row) => (row ? [] : rows()),
     getTreeItem: (row) => {
       const item = new vscode.TreeItem(row.label);
       item.iconPath = new vscode.ThemeIcon(row.icon);

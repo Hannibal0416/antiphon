@@ -4,6 +4,7 @@ import { $, input, make, post } from './dom';
 import { level, limitBars } from './limits';
 import { closeMenu } from './menus';
 import { ui } from './state';
+import { tr } from './words';
 
 const dialog = $<HTMLDialogElement>('usageDialog');
 
@@ -25,7 +26,11 @@ export function renderContext(): void {
   el.hidden = percent < 50;
   used.style.strokeDasharray = `${percent} 100`;
   el.className = `tool ${context ? level(context.percentLeft) : ''}`;
-  el.title = context ? `${context.percentLeft}% of context remaining${context.autoCompact ? ' until auto-compact' : ''}. Click to see usage or compact.` : 'Context and plan usage';
+  el.title = !context
+    ? tr('Context and plan usage')
+    : context.autoCompact
+      ? tr('{0}% of context remaining until auto-compact. Click to see usage or compact.', context.percentLeft)
+      : tr('{0}% of context remaining. Click to see usage or compact.', context.percentLeft);
   el.setAttribute('aria-label', el.title);
 }
 
@@ -44,7 +49,7 @@ export function renderUsage(): void {
   if (context) {
     renderCategories(context);
   } else {
-    $('usageTotal').textContent = 'Loading…';
+    $('usageTotal').textContent = tr('Loading…');
     $('usageBar').replaceChildren();
     $('usageRows').replaceChildren();
   }
@@ -57,7 +62,7 @@ function renderCategories({ usedTokens, windowTokens, categories }: ContextInfo)
   const colour = (c: ContextInfo['categories'][number]) => `cat ${c.kind} ${c.id.replace(/[^a-z_]/g, '')}`;
   const sorted = [...categories].sort((a, b) => order[a.kind] - order[b.kind]);
   const percent = windowTokens > 0 ? Math.round((usedTokens / windowTokens) * 100) : 0;
-  $('usageTotal').textContent = `${formatTokens(usedTokens)} / ${formatTokens(windowTokens).replace('.0', '')} tokens (${percent}%)`;
+  $('usageTotal').textContent = tr('{0} / {1} tokens ({2}%)', formatTokens(usedTokens), formatTokens(windowTokens).replace('.0', ''), percent);
   $('usageBar').replaceChildren(
     ...sorted.map((c) => {
       const part = make('span', colour(c));
@@ -81,12 +86,12 @@ function renderLimits(): void {
   const box = $('planLimits');
   if (!usage?.limits?.length) {
     const text = !usage
-      ? 'Loading…'
+      ? tr('Loading…')
       : usage.error
-        ? "Couldn't load plan limits."
+        ? tr("Couldn't load plan limits.")
         : usage.signedOut
-          ? "You're not signed in. Click the agent's name in the upper left and choose Accounts."
-          : 'This account has no plan limits to show.';
+          ? tr("You're not signed in. Click the agent's name in the upper left and choose Accounts.")
+          : tr('This account has no plan limits to show.');
     box.replaceChildren(make('div', 'detail', text));
     return;
   }
