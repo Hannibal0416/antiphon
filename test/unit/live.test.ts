@@ -291,6 +291,17 @@ test('lease: a window whose process is gone loses the lease at once, even with a
   assert.equal(me.current()?.n, 2);
 });
 
+test('lease: a window on another computer with the same home folder keeps the lease while it beats', (t) => {
+  const dir = tmp(t);
+  // Its process can't be seen from here.
+  writeJson(path.join(dir, 'lease-1.json'), { n: 1, window: 'far', pid: 999_999_999, on: 'another-computer' });
+  writeJson(path.join(dir, 'beat-1.json'), { at: Date.now() });
+  const me = new OwnerLease(dir, 'me');
+  assert.equal(me.tick(), false);
+  writeJson(path.join(dir, 'beat-1.json'), { at: Date.now() - 60_000 });
+  assert.equal(me.tick(), true, 'it stopped');
+});
+
 test('review: many small journal files become one, and the journal of a version before comes along once', (t) => {
   const dir = tmp(t);
   const journal = new TakenUpdates(path.join(dir, 'journal'));

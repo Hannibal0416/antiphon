@@ -234,6 +234,8 @@ export function commentLive(o: LiveOptions): LiveComments | undefined {
         return o.said(comments);
       }
       case 'error':
+        // The user has it back now. They may be writing the next one already.
+        if (draft === e.unsent) draft = undefined;
         return failed(new NoComments(e.code === 'macos' ? 'macos' : e.code === 'screen-recording' ? 'denied' : 'failed', e.message || e.code, e.unsent));
       case 'cancelled':
         return helper.end();
