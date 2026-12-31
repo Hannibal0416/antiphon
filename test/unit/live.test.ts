@@ -89,6 +89,19 @@ test('registry: a window whose process is gone is not listed, and a file with an
   me.dispose();
 });
 
+test('registry: a window on another computer with the same home folder isn’t listed, but this one isn’t alone', (t) => {
+  const dir = tmp(t);
+  const me = new LiveRegistry(dir, { id: 'me', app: 'Code' }, () => EMPTY);
+  me.beat();
+  assert.equal(me.isAlone, true);
+  const far = (beat: number) => writeJson(path.join(dir, 'far.json'), { ...EMPTY, id: 'far', pid: 999_999_999, app: 'Code', beat });
+  far(Date.now());
+  assert.deepEqual([me.others().length, me.isAlone], [0, false]);
+  far(Date.now() - 60_000);
+  assert.equal(me.isAlone, true, 'it stopped');
+  me.dispose();
+});
+
 test('registry: the questions that wait in one chat, in all windows', () => {
   const w = (id: string, asks: any[]) => ({ ...EMPTY, id, pid: 1, app: 'Code', beat: 0, asks });
   const found = asksIn(
