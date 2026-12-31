@@ -103,7 +103,7 @@ export class Phone {
 
   constructor(private readonly o: PhoneOptions) {
     this.devices = new Devices(this.dir);
-    this.alerts = new Alerts({ dir: this.dir, devices: this.devices, sawAt: (device, chat) => this.door?.sawAt(device, chat) ?? 0, problem: (text) => o.problem(text) });
+    this.alerts = new Alerts({ dir: this.dir, devices: this.devices, sawAt: (device, about) => this.door?.sawAt(device, about) ?? 0, problem: (text) => o.problem(text) });
     this.lease = new OwnerLease(path.join(this.dir, 'owner'), o.window, { changed: () => void this.tick() });
   }
 
@@ -555,7 +555,18 @@ function runsOf(windows: LiveWindow[], latest: LiveWindow): PhoneRun[] {
   for (const w of [latest, ...windows.filter((x) => x !== latest)])
     for (const r of w.runs) {
       if (all.has(r.id) && !r.steps) continue;
-      all.set(r.id, { window: w.id, id: r.id, workflow: r.workflow, title: r.title, state: r.state, ...(r.steps && { steps: r.steps, at: r.at }) });
+      const [chat] = windows.flatMap((x) => x.chats.filter((c) => c.run === r.id).map((c) => ({ window: x.id, chat: c })));
+      const waits = r.state === 'waiting' || r.ask !== undefined || chat?.chat.waiting;
+      all.set(r.id, {
+        window: w.id,
+        id: r.id,
+        workflow: r.workflow,
+        title: r.title,
+        state: r.state,
+        ...(r.steps && { steps: r.steps, at: r.at }),
+        ...(waits && { waits: true as const }),
+        ...(chat && { chat: { window: chat.window, chat: chat.chat.id } }),
+      });
     }
   return [...all.values()];
 }

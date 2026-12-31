@@ -1,19 +1,21 @@
 import type { PanelCommand } from '@antiphon/shared/panel/messages';
-import type { AlertChat, ChatRef, PhoneChat, PhoneProject, PhoneRun, ToPhone } from '@antiphon/shared/phone/messages';
+import type { AlertChat, ChatRef, PhoneChat, PhoneProject, PhoneRun, RunRef, ToPhone } from '@antiphon/shared/phone/messages';
 import { mark } from '@antiphon/ui/desk/side';
 import { button, make } from '@antiphon/ui/elements';
 import { AlertsPart, startWorker, stopAlerts } from './alerts';
 import { ChatPage } from './chat';
 import { Drafts } from './drafts';
-import { keyOf, type Mac, type MacEvents } from './mac';
+import { keyOf, watched, type Mac, type MacEvents } from './mac';
+import { RunPage } from './runPage';
+import { forgetFolds, RUN, runParts, stepText } from './runs';
 
-/** The chat that is shown, or was last shown. */
+/** The chat or run that is shown, or was last shown. */
 interface Shown {
-  ref: ChatRef;
+  ref: ChatRef | RunRef;
   /** Which conversation it is, also when it goes on in another window of the Mac. */
   session?: string;
   title: string;
-  page: ChatPage;
+  page: ChatPage | RunPage;
   /** Since when its page is loading, and how long it gets for that. */
   loadedAt: number;
   loadsMs: number;
@@ -35,26 +37,23 @@ const LOADS_MOST_MS = 60_000;
 /** The Mac takes it that the user still looks at it for a little longer than this. */
 const SEES_MS = 15_000;
 const LOST = 'This chat was closed on your Mac. Looking for it in another window…';
+const LOST_RUN = 'This run’s window was closed on your Mac. Looking for it in another window…';
 const AWAY = 'Your Mac isn’t there now. Is it awake, with VS Code or Antiphon open? Trying again…';
 /** An iPad shows the list and a chat. The styles have the same number. */
 const BOTH = '(min-width: 760px)';
 /** Only what takes longer than this is worth a word. */
 const SOON_MS = 1500;
 
-const RUN: Record<string, string> = { queued: 'Waits in line', working: 'Works', waiting: 'Waits for you', suspended: 'Suspended', done: 'Finished', aborted: 'Given up', failed: 'Failed' };
-/** Those can go on. */
-const CAN_RESUME = new Set(['suspended', 'failed', 'aborted']);
-
 /** The list of chats and one of them: next to each other on an iPad, one after the other on an iPhone. */
 /** `first`: of the alert that the user tapped to come here. */
-export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Mac, 'do'>, first?: AlertChat): void {
+export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Mac, 'do'>, first?: AlertChat | RunRef): void {
   let macName = '';
   let isThere = false;
   let mayAllow = false;
   let projects: PhoneProject[] | undefined;
   let shown: Shown | undefined;
   /** Of an alert. It can take a moment until the list has it. */
-  let wanted = first && { chat: first, since: Date.now() };
+  let wanted = first && { it: first, since: Date.now() };
   /** What is on its way to the Mac, by chat, and what takes long there. */
   const under = new Map<string, number>();
   const slow = new Set<{ chat: Shown }>();
@@ -121,8 +120,8 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
 
   const alerts = new AlertsPart(mac);
   newProject.before(alerts.element);
-  const endWorker = startWorker((chat) => {
-    if (chat) wanted = { chat, since: Date.now() };
+  const endWorker = startWorker((it) => {
+    if (it) wanted = { it, since: Date.now() };
     goToWanted();
   });
 
@@ -141,13 +140,13 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
       case 'hello':
         macName = message.mac;
         mayAllow = message.mayAllow;
-        shown?.page.show({ type: 'onPhone', mayAllow });
+        tellPage();
         alerts.heard(message.alerts);
         return say();
       case 'may':
         mayAllow = message.mayAllow;
         alerts.heard(message.alerts);
-        return shown?.page.show({ type: 'onPhone', mayAllow });
+        return tellPage();
       case 'list':
         projects = message.projects;
         drawList();
@@ -163,23 +162,32 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
         void stopAlerts().catch(() => {});
         clearInterval(looking);
         drafts.end();
+        forgetFolds();
         return removed();
     }
-    // The rest is about one chat. Of another one, it was on its way when the user left it.
-    if (!shown || keyOf(message.chat) !== keyOf(shown.ref)) return;
+    // The rest is about one chat or run. Of another one, it was on its way when the user left it.
+    if (!shown || keyOf(message.type === 'run' ? message.run : message.type === 'closed' ? (message.run ?? message.chat) : message.chat) !== keyOf(shown.ref)) return;
+    const { page } = shown;
     switch (message.type) {
       case 'open':
+        if (page instanceof RunPage) return;
         shown.lostAt = shown.closed = undefined;
         shown.session = message.session ?? shown.session;
         // All of it comes again.
-        shown.page.show({ type: 'clear' });
-        shown.page.show({ type: 'ask' });
-        shown.page.show({ type: 'onPhone', mayAllow });
+        page.show({ type: 'clear' });
+        page.show({ type: 'ask' });
+        page.show({ type: 'onPhone', mayAllow });
         return drawNews();
       case 'event':
-        return shown.page.show(message.event);
+        return page instanceof ChatPage ? page.show(message.event) : undefined;
       case 'edit':
-        return shown.page.show({ type: 'proposal', ...message.edit });
+        return page instanceof ChatPage ? page.show({ type: 'proposal', ...message.edit }) : undefined;
+      case 'run':
+        if (!(page instanceof RunPage)) return;
+        shown.lostAt = shown.closed = undefined;
+        title.textContent = shown.title = message.view.title;
+        page.show(message.view, message.edit);
+        return drawNews();
       case 'closed':
         if (!message.soon) return gone(message.why);
         shown.lostAt ??= Date.now();
@@ -187,10 +195,25 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
     }
   }
 
-  /** The user tapped an alert. The chat can be in another window of the Mac by now. */
+  /** A run's page has nothing that depends on it. */
+  function tellPage(): void {
+    if (shown?.page instanceof ChatPage) shown.page.show({ type: 'onPhone', mayAllow });
+    else shown?.page.redraw();
+  }
+
+  /** The user tapped an alert. The chat or run can be in another window of the Mac by now. */
   function goToWanted(): void {
     if (!wanted || !projects) return;
-    const { chat, since } = wanted;
+    const { it: of, since } = wanted;
+    if ('run' in of) {
+      const rows = projects.flatMap((p) => p.runs).filter((r) => r.id === of.run);
+      const row = rows.find((r) => r.window === of.window) ?? rows[0];
+      // A run that has ended isn't in the list, and its window still has its page.
+      openRun(row ? { window: row.window, run: row.id } : of, row);
+      wanted = undefined;
+      return;
+    }
+    const chat = of;
     const all = projects.flatMap((p) => p.chats);
     const it = all.find((c) => keyOf(c) === keyOf(chat)) ?? all.find((c) => chat.session && c.session === chat.session);
     if (it) openChat(it);
@@ -208,13 +231,15 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
     drawNews();
     // If it isn't ready yet, the Mac says at once that it is still closed.
     if (Date.now() - triedAt < LOOKS_MS) return;
-    const all = (projects ?? []).flatMap((p) => p.chats);
-    const same = all.filter((c) => (session ? c.session === session : keyOf(c) === keyOf(ref)));
+    const same: (ChatRef | RunRef)[] =
+      'run' in ref
+        ? (projects ?? []).flatMap((p) => p.runs.flatMap((r) => (r.id === ref.run ? [{ window: r.window, run: r.id }] : [])))
+        : (projects ?? []).flatMap((p) => p.chats.filter((c) => (session ? c.session === session : keyOf(c) === keyOf(ref))).map((c) => ({ window: c.window, chat: c.chat })));
     const next = same.find((c) => keyOf(c) !== keyOf(ref)) ?? same[0];
     // One that is under way brings all of the chat, or says why not.
     if (!next || shown.asking === keyOf(next)) return;
     shown.triedAt = Date.now();
-    shown.ref = { window: next.window, chat: next.chat };
+    shown.ref = next;
     askFor(shown);
   }
   const looking = setInterval(() => {
@@ -231,7 +256,7 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
   function askFor(chat: Shown): void {
     const asking = (chat.asking = keyOf(chat.ref));
     void mac
-      .do({ type: 'open', chat: chat.ref })
+      .do({ type: 'open', ...watched(chat.ref) })
       .catch((err: Error) => shown === chat && chat.asking === asking && gone(err.message))
       .finally(() => chat.asking === asking && (chat.asking = undefined));
   }
@@ -257,15 +282,11 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
     drawNews();
   }
 
-  // ------------------------------------------------------------- the chat
+  // ------------------------------------------------------- the chat or run
 
   function openChat(chat: ChatRef & Partial<PhoneChat>): void {
-    visit++;
-    if (shown && (keyOf(shown.ref) === keyOf(chat) || (chat.session && shown.session === chat.session))) {
-      loadAgain();
-      reopen();
-    } else {
-      if (shown) leave(shown);
+    const isShown = !!shown && (keyOf(shown.ref) === keyOf(chat) || (!!chat.session && shown.session === chat.session));
+    open(isShown, () => {
       const page: ChatPage = new ChatPage({
         ready: () => {
           page.show({ type: 'onPhone', mayAllow });
@@ -284,8 +305,38 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
         loadsMs: LOADS_MS,
         ...(chat.session && { session: chat.session }),
       };
-      shown = now;
-      place.replaceChildren(page.element);
+      return now;
+    });
+  }
+
+  /** `row`: what the list knows of it, which needn't have it. */
+  function openRun(ref: RunRef, row?: PhoneRun): void {
+    open(!!shown && keyOf(shown.ref) === keyOf(ref), () => {
+      const draft = [`run ${ref.run}`];
+      const page = new RunPage(row, {
+        mayAllow: () => mayAllow,
+        // Where the run is now: it can have moved to another window of the Mac.
+        send: (command) => mac.do({ type: 'do', run: now.ref as RunRef, command }),
+        draft: { of: () => drafts.of(draft), keep: (text) => drafts.keep(draft, text) },
+        resume: () => mac.do({ type: 'resume', window: now.ref.window, run: ref.run }),
+        openChat,
+      });
+      const now: Shown = { ref, title: row?.title ?? 'Run', page, loadedAt: Date.now(), loadsMs: LOADS_MS };
+      askFor(now);
+      return now;
+    });
+  }
+
+  /** Shows it where the one before was, or goes back to it if it is still there. */
+  function open(isShown: boolean, start: () => Shown): void {
+    visit++;
+    if (isShown) {
+      loadAgain();
+      reopen();
+    } else {
+      if (shown) leave(shown);
+      shown = start();
+      place.replaceChildren(shown.page.element);
     }
     drawHead();
     drawNews();
@@ -302,7 +353,7 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
     if (!under.get(keyOf(chat.ref))) forget(chat.ref);
   }
 
-  const forget = (chat: ChatRef) => void mac.do({ type: 'leave', chat }).catch(() => {});
+  const forget = (ref: ChatRef | RunRef) => void mac.do({ type: 'leave', ...watched(ref) }).catch(() => {});
 
   async function send(chat: Shown, command: PanelCommand): Promise<void> {
     const { ref } = chat;
@@ -313,11 +364,11 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
     const it = { chat };
     const takesLong = setTimeout(() => (slow.add(it), drawNews()), SOON_MS);
     try {
-      await mac.do({ type: 'do', chat: ref, command });
+      await mac.do({ type: 'do', ...watched(ref), command });
     } catch (err) {
       const why = (err as Error).message;
       // So that it isn't lost. The user can have left the chat, and opened it again.
-      const here = shown && isSame(shown, chat) ? shown.page : undefined;
+      const here = shown && isSame(shown, chat) && shown.page instanceof ChatPage ? shown.page : undefined;
       if (here?.isReady) {
         here.show({ type: 'error', text: why });
         // The phone can be locked by now, and iOS can end the page.
@@ -342,7 +393,7 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
 
   /** A page that isn't there yet has nothing to say about it. */
   function keepDraft(): void {
-    if (shown?.page.isReady) drafts.keep(namesOf(shown), shown.page.draft);
+    if (shown?.page instanceof ChatPage && shown.page.isReady) drafts.keep(namesOf(shown), shown.page.draft);
   }
   // iOS can end the page without a word once it is in the background.
   document.addEventListener('visibilitychange', keepDraft);
@@ -351,10 +402,11 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
   /** A line above the chat: the most important thing of now. */
   function drawNews(): void {
     if (!shown) return;
-    const { closed, lostAt, page, loadedAt } = shown;
+    const { closed, lostAt, page, loadedAt, ref } = shown;
+    if (page instanceof RunPage) page.still(!isThere || !!closed || !!lostAt);
     const isSlow = [...slow].some(({ chat }) => isSame(chat, shown!));
     const isLoading = !page.isReady && Date.now() - loadedAt > LOOKS_MS;
-    const text = !isThere ? AWAY : closed ? closed : lostAt ? LOST : isLoading ? 'Loading…' : isSlow ? 'Sending…' : '';
+    const text = !isThere ? AWAY : closed ? closed : lostAt ? ('run' in ref ? LOST_RUN : LOST) : isLoading ? 'Loading…' : isSlow ? 'Sending…' : '';
     if (news.firstChild?.textContent === text) return;
     news.replaceChildren(...(text ? [make('span', '', text)] : []), ...(text && text === closed ? [button('Open again', 'second', reopen)] : []));
     news.hidden = !text;
@@ -370,7 +422,14 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
 
   function drawHead(): void {
     if (!shown) return;
-    const { ref, session } = shown;
+    const { ref, session, page } = shown;
+    if (page instanceof RunPage) {
+      const found = (projects ?? []).flatMap((p) => p.runs.map((row) => ({ p, row }))).find(({ row }) => 'run' in ref && row.id === ref.run);
+      page.listed(found?.row);
+      if (found) about.textContent = found.p.name;
+      title.textContent = shown.title;
+      return;
+    }
     for (const p of projects ?? []) {
       const chat = p.chats.find((c) => keyOf(c) === keyOf(ref)) ?? p.chats.find((c) => session && c.session === session);
       if (!chat) continue;
@@ -395,8 +454,9 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
     add.disabled = making.has(p.folder);
     add.setAttribute('aria-label', `New chat in ${p.name}`);
     top.append(make('h2', '', p.name), add);
-    part.append(top, ...p.chats.map(drawChat), ...p.runs.map(drawRun));
-    if (!p.chats.length && !p.runs.length) part.append(make('p', 'dim', 'No open chats.'));
+    const runs = runParts(p, drawRun);
+    part.append(top, ...p.chats.map(drawChat), ...runs);
+    if (!p.chats.length && !runs.length) part.append(make('p', 'dim', 'No open chats.'));
     return part;
   }
 
@@ -426,16 +486,12 @@ export function openApp(removed: () => void, connect: (on: MacEvents) => Pick<Ma
   }
 
   function drawRun(run: PhoneRun): HTMLElement {
-    const box = make('div', 'run');
+    const row = button('', 'run', () => openRun({ window: run.window, run: run.id }, run));
+    if (shown && keyOf({ window: run.window, run: run.id }) === keyOf(shown.ref)) row.setAttribute('aria-current', 'true');
     const text = make('span', 'rowText');
-    const step = run.steps && run.at !== undefined && run.at >= 0 ? `Step ${run.at + 1} of ${run.steps.length}: ${run.steps[run.at] ?? ''}` : '';
-    text.append(make('strong', '', run.title), make('span', 'dim', [run.workflow, RUN[run.state] ?? run.state, step].filter(Boolean).join(' · ')));
-    box.append(text);
-    if (CAN_RESUME.has(run.state) && !run.steps) {
-      const go = button('Resume', 'second', () => act(go, async () => note(String(await mac.do({ type: 'resume', window: run.window, run: run.id })))));
-      box.append(go);
-    }
-    return box;
+    text.append(make('strong', '', run.title), make('span', 'dim', [run.workflow, RUN[run.state] ?? run.state, stepText(run)].filter(Boolean).join(' · ')));
+    row.append(text);
+    return row;
   }
 
   /** Something that takes a moment, by a button that can't be pressed again meanwhile. */

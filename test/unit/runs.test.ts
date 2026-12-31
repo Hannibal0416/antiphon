@@ -229,6 +229,28 @@ test('a conversation suspends, and goes on with what it knows', async () => {
   assert.equal(saved.at(-1)!.state, 'working');
 });
 
+test('a conversation suspends also when a sub-agent can’t be stopped by itself', async () => {
+  const { conversation, permission, asked } = fakeConversation();
+  const inside = conversation as any;
+  const saved: Run[] = [];
+  let interrupted = 0;
+  conversation.saveRun = (r) => saved.push(r);
+  conversation.workflow = () => ({ brief: 'The brief', track: TEAM });
+  inside.session.stopTask = async () => {
+    throw new Error("Copilot can't stop a single task here");
+  };
+  inside.session.interrupt = async () => void interrupted++;
+  inside.session.once = (_turnEnd: string, ended: () => void) => ended();
+  await conversation.sendText('/look find dogs');
+  inside.showTasks(inside.session, [{ id: 'a', kind: 'agent', title: 'x', agentType: 'Explore', status: 'running', startedAt: 1, steps: [] }]);
+  inside.session.busy = true;
+  permission('a.txt');
+  await tick();
+  assert.ok(asked());
+  await conversation.endRun('suspended');
+  assert.deepEqual([interrupted, saved.at(-1)!.state, asked()], [1, 'suspended', undefined]);
+});
+
 async function page(t: TestContext, runs: ListedRun[]) {
   const state = { runs };
   const p = await openHub('runs', {

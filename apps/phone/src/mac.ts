@@ -1,4 +1,4 @@
-import { PHONE_VERSION, type ChatRef, type FromPhone, type ToPhone } from '@antiphon/shared/phone/messages';
+import { PHONE_VERSION, type ChatRef, type FromPhone, type RunRef, type ToPhone, type Watched } from '@antiphon/shared/phone/messages';
 import { hashOf, makeKeys, publicHalf, signed, type Me } from './key';
 
 /** The Mac says every 15 seconds that it is there. */
@@ -119,8 +119,8 @@ export class Mac {
   private isOver = false;
   private isConnected = false;
   private readonly watching: number;
-  /** The chats that are open, which a new line has to open again. */
-  private readonly open = new Map<string, ChatRef>();
+  /** The chats and runs that are open, which a new line has to open again. */
+  private readonly open = new Map<string, ChatRef | RunRef>();
   private readonly opening = new Map<string, Promise<unknown>>();
   private waiting: (() => void)[] = [];
 
@@ -181,20 +181,20 @@ export class Mac {
       if (message.version !== PHONE_VERSION) return location.reload();
       this.line = message.line;
       this.opening.clear();
-      for (const chat of this.open.values()) void this.openAgain(chat);
+      for (const ref of this.open.values()) void this.openAgain(ref);
       for (const go of this.waiting.splice(0)) go();
     }
-    if (message.type === 'closed') this.open.delete(keyOf(message.chat));
+    if (message.type === 'closed') this.open.delete(keyOf(message.run ?? message.chat));
     if (message.type === 'removed') return this.end();
     this.on.heard(message);
   }
 
   /** On a new line. What is done in the chat waits for this. */
-  private openAgain(chat: ChatRef): Promise<unknown> {
-    const key = keyOf(chat);
+  private openAgain(ref: ChatRef | RunRef): Promise<unknown> {
+    const key = keyOf(ref);
     let opening = this.opening.get(key);
     if (!opening) {
-      opening = this.do({ type: 'open', chat }).catch(() => {});
+      opening = this.do({ type: 'open', ...watched(ref) }).catch(() => {});
       this.opening.set(key, opening);
       void opening.then(() => this.opening.get(key) === opening && this.opening.delete(key));
     }
@@ -218,21 +218,22 @@ export class Mac {
 
   /** Ends once it has arrived. Sent again with the same key, so it is done once, however often the connection breaks. */
   async do(what: FromPhone): Promise<unknown> {
-    if (what.type === 'open') this.open.set(keyOf(what.chat), what.chat);
-    if (what.type === 'leave') this.open.delete(keyOf(what.chat));
+    const ref = what.type === 'open' || what.type === 'leave' || what.type === 'do' ? (what.run ?? what.chat) : undefined;
+    if (what.type === 'open') this.open.set(keyOf(ref!), ref!);
+    if (what.type === 'leave') this.open.delete(keyOf(ref!));
     const key = newId();
     /** The Mac may have it, but nobody said so. */
     let isUnknown = false;
     const starts = what.type === 'newChat' || what.type === 'newProject' || what.type === 'resume';
-    const chat = what.type === 'do' ? what.chat : undefined;
+    const into = what.type === 'do' ? ref : undefined;
     // What is in front now is no news later.
     const triesMs = what.type === 'sees' ? 0 : starts ? START_TRIES_MS : TRIES_MS;
     for (const end = Date.now() + triesMs; ;) {
       let answer: Answer | undefined;
       // The user opened it again meanwhile, or left it.
-      if (what.type === 'leave' && this.open.has(keyOf(what.chat))) return undefined;
-      if (what.type === 'open' && this.open.get(keyOf(what.chat)) !== what.chat) return undefined;
-      if (chat) await this.opening.get(keyOf(chat));
+      if (what.type === 'leave' && this.open.has(keyOf(ref!))) return undefined;
+      if (what.type === 'open' && this.open.get(keyOf(ref!)) !== ref) return undefined;
+      if (into) await this.opening.get(keyOf(into));
       try {
         answer = await answerOf(await this.door.ask('/api/do', { page: this.page, key, what }, AbortSignal.timeout(starts ? STARTS_MS : ANSWERS_MS)));
       } catch (err) {
@@ -242,17 +243,19 @@ export class Mac {
       // The line is a new one, which comes with "hello".
       const isLost = answer?.status === 409;
       /** Nor does it know the chat on that line yet. */
-      const isShut = answer?.why === 'chat' && !!chat && this.open.has(keyOf(chat));
+      const isShut = answer?.why === 'chat' && !!into && this.open.has(keyOf(into));
       const maybe = isUnknown ? ' That may have arrived all the same, so look before you do it again.' : '';
       if (answer && answer.status < 500 && !(isLost && (isShut || answer.why !== 'chat'))) throw new Error((answer.error ?? 'That didn’t work') + maybe);
       // 503: nobody was there to take it.
       isUnknown ||= !isLost && answer?.status !== 503;
       if (Date.now() > end || this.isOver) throw new Error(NOBODY + maybe);
-      if (isShut) await Promise.all([this.openAgain(chat!), sleep(PAUSE_MS / 10)]);
+      if (isShut) await Promise.all([this.openAgain(into!), sleep(PAUSE_MS / 10)]);
       else if (isLost) await Promise.race([new Promise<void>((r) => this.waiting.push(r)), sleep(2 * PAUSE_MS)]);
       else await sleep(PAUSE_MS);
     }
   }
 }
 
-export const keyOf = ({ window, chat }: ChatRef): string => `${window} ${chat}`;
+export const keyOf = (ref: ChatRef | RunRef): string => ('run' in ref ? `${ref.window} run ${ref.run}` : `${ref.window} ${ref.chat}`);
+/** How a message names it. */
+export const watched = (ref: ChatRef | RunRef): Watched => ('run' in ref ? { run: ref } : { chat: ref });

@@ -774,7 +774,8 @@ export class Conversation extends EventEmitter {
   /** Stops the run and everything that works on it. */
   async endRun(how: 'suspended' | 'aborted'): Promise<void> {
     const running = this.tasks.filter((t) => t.kind === 'agent' && t.status === 'running' && !t.parent);
-    await Promise.all(running.map((t) => this.stopTask(t.id)));
+    // Not every agent can stop each of them by itself. Interrupting the turn stops those.
+    await Promise.allSettled(running.map((t) => this.stopTask(t.id)));
     await this.interrupt();
     this.tracker.end(how);
     this.changed();

@@ -122,11 +122,16 @@ app.whenReady().then(() => new BrowserWindow({ width: ${width}, height: ${height
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
     return result.value;
   };
+  // The browser lists the page before it is there, and in between it has no place to run code in.
+  const there = () => run<boolean>(`return location.host === '${NAME}:${port}' && document.readyState === 'complete'`).catch(() => false);
+  for (const end = Date.now() + MAX_MS; !(await there()); await new Promise((r) => setTimeout(r, 50))) if (Date.now() > end) throw new Error('the page of the phone took too long to load');
   return {
     run,
     line,
     /** What the browser complained about: an error in the page, or something that its rules don't allow. */
     wrong,
+    /** As if the system of the user was set to this. */
+    scheme: (name: 'light' | 'dark') => call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: name }] }),
     async until(what: string, code: string): Promise<void> {
       for (const end = Date.now() + MAX_MS; !(await run(`return !!(${code})`)); await new Promise((r) => setTimeout(r, 50)))
         if (Date.now() > end) throw new Error(`it took too long: ${what}. The page: ${(await run('return document.body.innerText + " | " + (inside?.body.innerText ?? "")')).slice(0, 800)}`);

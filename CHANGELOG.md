@@ -2,7 +2,7 @@
 
 ## Not released yet
 
-- **Antiphon on your iPhone and iPad:** under **Connectors**, turn on **Your iPhone and iPad** and add one by scanning a picture. You get the open chats of all your projects with the answers as they are written, write and stop, answer questions, choose the model, start a chat or a project, and resume a run. Permissions stay on the Mac, unless you let a phone allow commands. Turn on alerts there, and it tells you when a chat waits for you or a run has ended, also while it is closed. It goes through Tailscale, so only your own devices reach your Mac. It is off until you turn it on.
+- **Antiphon on your iPhone and iPad:** under **Connectors**, turn on **Your iPhone and iPad** and add one by scanning a picture. You get the open chats of all your projects with the answers as they are written, write and stop, answer questions, choose the model, and start a chat or a project. Your workflow runs are listed there, and each has a page with its steps and agents, where you answer what a run in the background asks, write to it, stop it and resume it. Permissions stay on the Mac, unless you let a phone allow commands. Turn on alerts there, and it tells you when a chat or a run waits for you or a run has ended, also while it is closed. It goes through Tailscale, so only your own devices reach your Mac. It is off until you turn it on.
 - **The chat in your language:** the chat, the menu behind the logo, and the commands and settings in VS Code are now also in Traditional Chinese, Simplified Chinese, Japanese and German. The chat follows the language of VS Code, or choose one with `antiphon.displayLanguage`. The other pages, notifications and messages in chat apps are still in English.
 - **Schedules belong to the project, not to one VS Code:** they are now kept in `~/.antiphon`, so VS Code, VS Code Insiders and later the desktop app show the same ones, and each still runs only once. Those you have are brought over.
 - **Work from GitHub starts once:** if two apps have the same project open, each with a connector that may start workflows by itself, only one of them starts it.
@@ -28,6 +28,7 @@
 - **Plan limits of every agent:** the **Accounts** page shows how much of each agent's plan is used and when it resets, for Claude, Copilot, Codex, Antigravity and Grok. The usage window of a chat now shows them for all of these too, not only for Claude.
 - **One chat app is enough to be asked:** with only Slack, Discord or Telegram connected, Antiphon now asks once whether to use it for the project, when a workflow starts. Before, nothing was posted until you found **Where to ask me** yourself.
 - **A chat is at its end** when you come back to it, also if its answer came while its tab was in the back.
+- **Stopping a workflow in a chat always stops it:** with an agent that can't stop a sub-agent by itself, such as Copilot without Antiphon's extension, **Suspend** and **Abort** showed an error and the workflow went on.
 
 ## 0.0.3 (beta)
 

@@ -69,8 +69,11 @@ import { sharedDir } from '../live/files';
 import type { ElsewhereChat } from '../together/following';
 import { Keeper } from '../together/keeper';
 import { Together } from '../together/together';
+import { RunWatchers, type RunNow } from '../together/runWatcher';
+import type { Refusal } from '../together/messages';
 import { Here, macName } from '../live/here';
 import { Phone } from '../phone/phone';
+import { runView } from '../phone/runView';
 import { BotOwners } from '../live/lease';
 import { BEAT_MS, type LiveRun } from '../live/registry';
 import type { DeskChat } from '../remote/desk';
@@ -249,6 +252,13 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   );
   /** This window, among all windows of all apps on the Mac. */
   const windowId = `${process.pid}-${randomUUID().slice(0, 8)}`;
+  /** The pages of runs that the user's phone has open. */
+  const runPages = new RunWatchers({
+    look: (id) => runNow(id),
+    answer: (id, ask, answer) => background?.answer(id, ask, answer),
+    stop: (id) => stopRun(id),
+    say: (id, text) => sayToRun(id, text),
+  });
   const together = new Together({
     window: windowId,
     folder: host().folder() ?? '',
@@ -259,6 +269,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
       const isWork = 'session' in which && keeper.isUsed(which.session) && !leaving;
       return isWork ? { why: 'a workflow works on it there. See it on the Runs page' } : { why: 'it was just closed', soon: true };
     },
+    showRun: (line, run) => runPages.show(line, run),
     wish: async (wish) => {
       if (!here || leaving) throw new Error('the window is just closing');
       if (wish.do === 'resume') return remoteResume(wish.run);
@@ -805,6 +816,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
         state: r.state,
         agent: r.agent,
         ...(r.model && { model: r.model }),
+        ...(background?.talk(r.id)?.ask && { ask: background.talk(r.id)!.ask!.id }),
         ...(r.live === 'here' && {
           steps: r.steps.map((s, i) => (i === r.at ? s.title + itemPart(r) : s.title)),
           at: r.at,
@@ -923,11 +935,36 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   share?.refresh();
   ending.push(all, runs.watch(runsChanged), { dispose: () => (clearInterval(ticking), clearTimeout(firstTick)) }, { dispose: () => background?.dispose() }, askOutside);
 
+  function runNow(id: string): RunNow | Refusal {
+    const run = openFolder ? runs.list(openFolder, isHere).find((r) => r.id === id) : undefined;
+    if (!run) return { why: 'That run was deleted on your Mac.' };
+    if (run.live === 'elsewhere') return { why: 'It goes on in another window.', soon: true };
+    const chat = all.withRun(id);
+    const view = runView({ ...run, talk: background?.talk(id) }, chat && here && { window: windowId, chat: here.desk.idOf(chat) });
+    const edit = background?.edit(id);
+    return { view, ...(edit && { edit }) };
+  }
+
+  /** The same handler as Suspend on the Runs page. A phone doesn't wait for it: the page of the run shows it. */
+  function stopRun(id: string): void {
+    const { 'runs.end': end } = runsHandlers({ ...hubContext, changed: (topic) => hub.changed(topic) });
+    void Promise.resolve(end({ id, how: 'suspended' })).catch((err: unknown) => log.appendLine(`Stop from the phone: ${errMessage(err)}`));
+  }
+
+  /** It doesn't wait for the lead's turn to end, which can take long. */
+  function sayToRun(id: string, text: string): void {
+    if (!background?.has(id)) throw new Error('it is not running in the background here');
+    background.say(id, text).catch((err: unknown) => log.appendLine(`Message from the phone: ${errMessage(err)}`));
+  }
+
   /** The list of runs, the agent map in the chat, and the count in the status bar. */
   function runsChanged(): void {
     hub.changed('runs');
+    runPages.look();
     if (background) all.post(backgroundEvent(background));
     renderRunsStatus();
+    // As for a chat: the other windows and the phone's list have it from the live file.
+    beatSoon();
   }
 
   function renderRunsStatus(): void {

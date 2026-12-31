@@ -223,6 +223,28 @@ test('phone alerts: one that opens the page leads to its chat', async (t) => {
   assert.equal(a.text('.title'), 'Other');
 });
 
+const SHIP_ROW = SHOP.runs[0];
+
+test('phone alerts: a tap on one of a run opens its page, also one that the list no longer has', async (t) => {
+  const a = await ready(t);
+  const tap = (run: object) => a.push.heard.get('message')!({ data: { openRun: run } });
+  a.heard({ type: 'list', projects: [{ ...SHOP, runs: [{ ...SHIP_ROW, window: 'w7' }] }] });
+  // It moved to another window of the Mac since the alert.
+  tap({ window: 'w1', run: SHIP_ROW.id });
+  assert.equal(a.text('.title'), SHIP_ROW.title);
+  assert.deepEqual(a.did.at(-1), { type: 'open', run: { window: 'w7', run: SHIP_ROW.id } });
+  tap({ window: 'w1', run: 'finished' });
+  assert.ok(a.$('.runPage'));
+  assert.deepEqual(a.did.at(-1), { type: 'open', run: { window: 'w1', run: 'finished' } });
+});
+
+test('phone alerts: an alert of a run that opens the page leads to the run', async (t) => {
+  const a = await app(t, { first: { window: 'w1', run: 'r1' } });
+  a.heard({ type: 'list', projects: [SHOP] });
+  assert.ok(a.$('.runPage'));
+  assert.deepEqual(a.did.at(-1), { type: 'open', run: { window: 'w1', run: 'r1' } });
+});
+
 test('phone alerts: the worker shows each one, and a tap goes to the page or opens it', async (t) => {
   const on: Record<string, (e: object) => void> = {};
   const shown: [string, Record<string, unknown>][] = [];
@@ -261,6 +283,16 @@ test('phone alerts: the worker shows each one, and a tap goes to the page or ope
   const [frame, whole] = [page('https://my-mac.ts.net:47610/chat.html'), page('https://my-mac.ts.net:47610/')];
   await does('notificationclick', { notification });
   assert.deepEqual([frame.got, whole.got, whole.isFront, opened.length], [[], [{ openChat: chat }], true, 1]);
+  // Of a run without a chat.
+  const run = { window: 'w1', run: 'r1' };
+  await does('push', { data: { json: () => ({ title: 'Fix the cart', body: 'It waits.', tag: 'y', run }) } });
+  assert.deepEqual(shown[2][1].data, run);
+  const ofRun = { notification: { data: run, close: () => {} } };
+  await does('notificationclick', ofRun);
+  assert.deepEqual(whole.got.at(-1), { openRun: run });
+  pages.length = 0;
+  await does('notificationclick', ofRun);
+  assert.deepEqual(JSON.parse(decodeURIComponent(/^\/#run=(.+)$/.exec(opened.at(-1)!)![1])), run);
 });
 
 test('phone alerts: with the real door, the phone gives its address, and gets the first one at once', async (t) => {

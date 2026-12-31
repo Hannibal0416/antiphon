@@ -1,7 +1,11 @@
 import type { PanelCommand, PanelEvent } from '@antiphon/shared/panel/messages';
+import type { PhoneRunView } from '@antiphon/shared/phone/messages';
 
 /** Raise it when a window that was not reloaded after an update couldn't take part any more. */
 export const DOOR_VERSION = 2;
+
+/** Said to whoever speaks another version, also to who wants what this one doesn't know yet. */
+export const OTHER_VERSION = 'it has another version of Antiphon. Restart both apps after an update';
 
 /** What the chat works on, and with whom. */
 export interface ChatNow {
@@ -42,12 +46,14 @@ export type PhoneWish =
 
 /** From the window that runs a chat to one that also shows it. */
 export type FromRunner =
+  /** The whole page of a run for a phone, again after each change. */
+  | { type: 'run'; view: PhoneRunView; edit?: AskedEdit }
   | ({ type: 'chat' } & ChatNow)
   | { type: 'event'; event: PanelEvent }
   /** Comes just before the question about it. */
   | ({ type: 'edit' } & AskedEdit)
-  /** The command with this number arrived. */
-  | { type: 'took'; n: number }
+  /** The command with this number arrived. `error`: why it wasn't done, in words for the user. */
+  | { type: 'took'; n: number; error?: string }
   /** Something to ask or show in front of the user, who is at the other window. See `asking.ts`. */
   | { type: 'call'; id: number; name: string; args: unknown[] }
   /** The work that call was about is done. */
@@ -62,7 +68,9 @@ export type FromWatcher =
   /** The first message: which version it speaks, which app it is, and which chat it wants. */
   /** `phone`: it is for the user's phone, which may do less. `app` is its name then. */
   | { type: 'watch'; version: number; app: string; chat: string; phone?: true }
-  /** Also a first message, in place of that one. */
+  /** Also a first message: the door for phones wants to show a run. An older window refuses it, like anything it doesn't know. */
+  | { type: 'watchRun'; version: number; run: string }
+  /** Also a first message, in place of those. */
   | { type: 'wish'; version: number; wish: PhoneWish; key: string }
   /**
    * `input`: how the user changed an edit before allowing it. `key`: a phone can lose the answer and send it again, so what

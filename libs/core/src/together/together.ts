@@ -18,6 +18,8 @@ export interface TogetherOptions {
   registry(): LiveRegistry | undefined;
   /** Another window wants to show the chat with this id, or the one with this conversation. Gives back why it can't. */
   letWatch(chat: { id: string } | { session: string }, line: Line<FromRunner, FromWatcher>, app: string, isPhone: boolean): Refusal | undefined;
+  /** A phone wants to see the run with this id. Gives back why it can't. */
+  showRun(line: Line<FromRunner, FromWatcher>, run: string): Refusal | undefined;
   /** Does what the user wants from their phone, see `phone/`. */
   wish(wish: PhoneWish): Promise<string>;
   /** The chats of other windows that this one shows. */
@@ -47,6 +49,7 @@ export class Together {
     try {
       this.door = new Door(sharedDir('live', 'doors'), o.window, {
         letIn: (line, chat, app, isPhone) => o.letWatch(chat.startsWith(BY_SESSION) ? { session: chat.slice(BY_SESSION.length) } : { id: chat }, line, app, isPhone),
+        showRun: (line, run) => o.showRun(line, run),
         wish: (wish, key) => this.wish(wish, key),
         problem: o.problem,
       });

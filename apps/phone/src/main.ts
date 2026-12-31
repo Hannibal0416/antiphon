@@ -1,4 +1,4 @@
-import type { AlertChat } from '@antiphon/shared/phone/messages';
+import type { AlertChat, RunRef } from '@antiphon/shared/phone/messages';
 import { button, make } from '@antiphon/ui/elements';
 import { openApp } from './app';
 import { forgetMe, keepMe, readMe, type Me } from './key';
@@ -13,7 +13,7 @@ const code = /^#([A-Z0-9]{1,20})$/i.exec(location.hash)?.[1].toUpperCase() ?? ''
 if (code) (document.getElementById('manifest') as HTMLLinkElement).href = `/app.webmanifest?code=${code}`;
 
 /** The user tapped an alert, and the page wasn't there. */
-const wanted = chatOf(/^#chat=(.+)$/.exec(location.hash)?.[1]);
+const wanted = chatOf(/^#chat=(.+)$/.exec(location.hash)?.[1]) ?? runOf(/^#run=(.+)$/.exec(location.hash)?.[1]);
 
 void begin();
 
@@ -21,6 +21,14 @@ function chatOf(text: string | undefined): AlertChat | undefined {
   try {
     const { window, chat, session } = JSON.parse(decodeURIComponent(text ?? '')) as Partial<AlertChat>;
     if (typeof window === 'string' && typeof chat === 'string') return { window, chat, ...(typeof session === 'string' && { session }) };
+  } catch {}
+  return undefined;
+}
+
+function runOf(text: string | undefined): RunRef | undefined {
+  try {
+    const { window, run } = JSON.parse(decodeURIComponent(text ?? '')) as Partial<RunRef>;
+    if (typeof window === 'string' && typeof run === 'string') return { window, run };
   } catch {}
   return undefined;
 }

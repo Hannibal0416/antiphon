@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { AlertChat, PhoneAlert } from '@antiphon/shared/phone/messages';
+import type { AlertChat, PhoneAlert, RunRef } from '@antiphon/shared/phone/messages';
 import { readJson, writeJson } from '../live/files';
 import { projectName, type LiveChat, type LiveRun, type LiveWindow } from '../live/registry';
 import { errMessage } from '../util';
@@ -43,11 +43,16 @@ interface News {
   title: string;
   body: string;
   chat?: AlertChat;
+  /** The run that it is about, also where a tap opens its chat: the phone can have the run's page in front. */
+  run?: RunRef;
   /** When the user was last in the window that it is from. */
   used: number;
   /** A run that has ended, by window and id. */
-  run?: string;
+  ended?: string;
 }
+
+/** What the phone can have in front. */
+export type About = Pick<News, 'chat' | 'run'>;
 
 /** What the window with the door knew. The next one goes on from there, so nothing is told twice, or not at all. */
 interface Known {
@@ -63,8 +68,8 @@ const isKnown = (it: Known | undefined): it is Known =>
 export interface AlertsOptions {
   dir: string;
   devices: Devices;
-  /** When this phone last said that it has this in front, in the list or as the open chat. */
-  sawAt(device: string, chat: AlertChat | undefined): number;
+  /** When this phone last said that it has this in front: the list, the chat or the run's page. */
+  sawAt(device: string, about: About): number;
   problem(text: string): void;
   now?: () => number;
 }
@@ -113,8 +118,8 @@ export class Alerts {
       // What is there when the user turns them on is no news.
       const who = (told[news.key] ??= []);
       for (const id of devices) if (!who.includes(id) && (!before || this.fresh.has(id) || this.isDone(news, id))) who.push(id);
-      if (news.run && devices.every((id) => who.includes(id))) delete runs[news.run];
-      if (news.run && !runs[news.run]) delete told[news.key];
+      if (news.ended && devices.every((id) => who.includes(id))) delete runs[news.ended];
+      if (news.ended && !runs[news.ended]) delete told[news.key];
     }
     this.fresh.clear();
     this.tidy(all);
@@ -159,12 +164,12 @@ export class Alerts {
     const isHere = at - news.used < JUST_NOW_MS;
     if (at - since < (isHere ? PATIENT_MS.here : PATIENT_MS.usual)) return false;
     // The user was in its window after it had ended.
-    if (news.run && news.used >= since + NOTICED_MS) return true;
-    const saw = this.o.sawAt(device, news.chat);
+    if (news.ended && news.used >= since + NOTICED_MS) return true;
+    const saw = this.o.sawAt(device, { ...(news.chat && { chat: news.chat }), ...(news.run && { run: news.run }) });
     if (saw >= since + NOTICED_MS) return true;
     // It showed it when it came. It can be in a pocket by now, or say in a moment that it still does.
     if (at - saw < SEES_MS) return false;
-    if (news.run && at - since > OLD_MS) return true;
+    if (news.ended && at - since > OLD_MS) return true;
     const way = this.deliver(id, news, device, sending?.failed ?? 0).finally(() => this.under.delete(way));
     this.under.add(way);
     return false;
@@ -198,16 +203,17 @@ export class Alerts {
   }
 
   /** False if it should be tried again. */
-  private async send(device: string, { key, title, body, chat, run }: Pick<News, 'key' | 'title' | 'body' | 'chat' | 'run'>): Promise<boolean> {
+  private async send(device: string, { key, title, body, chat, run, ended }: Pick<News, 'key' | 'title' | 'body' | 'chat' | 'run' | 'ended'>): Promise<boolean> {
     // As it is now: the user can have turned it off, or removed the phone.
     const to = this.o.devices.alertsTo(device);
     if (!to) return true;
     const tag = createHash('sha256')
       // The end of a run doesn't take the place of a question in its chat.
-      .update(chat && !run ? `${chat.window} ${chat.chat}` : key)
+      // Another question of a run without a chat takes the place of the one before.
+      .update(ended ? key : chat ? `${chat.window} ${chat.chat}` : run ? `${run.window} ${run.run}` : key)
       .digest('base64url')
       .slice(0, 32);
-    const alert: PhoneAlert = { title: short(title), body, tag, ...(chat && { chat }) };
+    const alert: PhoneAlert = { title: short(title), body, tag, ...(chat ? { chat } : run && { run }) };
     try {
       const sent = await this.push.send(to, alert, { topic: tag, keeps: KEEPS_S });
       if (sent === 'gone') this.o.devices.alert(device, undefined, to.endpoint);
@@ -237,15 +243,17 @@ function waiting(w: LiveWindow): News[] {
     title: c.title,
     body: inProject(project, `${c.agent} waits for your answer.`),
     chat: refOf(w, c),
+    ...(c.run && { run: { window: w.id, run: c.run } }),
     used,
   });
   // It has ended its turn on the way, such as to have a plan approved. One in the background has no chat.
   const ofRun = (r: LiveRun): News => {
-    const at = chatOf(w, r.id);
-    return { key: `${w.id} ${r.id} run ${r.at ?? ''}`, title: r.title, body: inProject(project, `${r.workflow} waits for you${at.chat ? '' : ' on your Mac'}.`), ...at, used };
+    // Another question in the same step is news again.
+    const key = `${w.id} ${r.id} run ${r.at ?? ''}${r.ask === undefined ? '' : ` ${r.ask}`}`;
+    return { key, title: r.title, body: inProject(project, `${r.workflow} waits for you.`), ...chatOf(w, r.id), run: { window: w.id, run: r.id }, used };
   };
   const chats = w.chats.filter((c) => c.waiting);
-  return [...chats.map(ofChat), ...w.runs.filter((r) => r.state === 'waiting' && !chats.some((c) => c.run === r.id)).map(ofRun)];
+  return [...chats.map(ofChat), ...w.runs.filter((r) => (r.state === 'waiting' || r.ask !== undefined) && !chats.some((c) => c.run === r.id)).map(ofRun)];
 }
 
 /** Undefined if its window is gone, or the user stopped it: they know. */
@@ -257,5 +265,6 @@ function endOf(id: string, windows: LiveWindow[]): 'done' | 'failed' | undefined
 
 function ended(id: string, { title, workflow, project, chat }: Run, how: 'done' | 'failed', windows: LiveWindow[]): News {
   const used = windows.find((w) => id.startsWith(`${w.id} `))?.used ?? 0;
-  return { key: `${id} ended`, title, body: inProject(project, `${workflow} ${how === 'failed' ? 'has failed.' : 'has finished.'}`), ...(chat && { chat }), used, run: id };
+  const [window, run] = id.split(' ');
+  return { key: `${id} ended`, title, body: inProject(project, `${workflow} ${how === 'failed' ? 'has failed.' : 'has finished.'}`), ...(chat && { chat }), run: { window, run }, used, ended: id };
 }
