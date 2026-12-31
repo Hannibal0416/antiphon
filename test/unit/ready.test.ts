@@ -14,6 +14,7 @@ import { listSkills } from '@antiphon/core/library/skills';
 import { listAgents } from '@antiphon/core/library/store';
 import type { PackageView } from '@antiphon/shared/workflows/api';
 import { leadBrief } from '@antiphon/shared/workflows/brief';
+import { isBlock, nextSteps, stepsIn } from '@antiphon/shared/workflows/flow';
 import { importPackage, viewPackage } from '@antiphon/core/workflows/package';
 import { listReady, readReady } from '@antiphon/core/workflows/ready';
 import { searchReady } from '@antiphon/ui/hub/workflows/readyDialog';
@@ -74,18 +75,42 @@ test('every ready-made workflow brings all it needs, for any agent that leads', 
   }
 });
 
-test('spec-driven has several developers build at the same time, whoever leads', () => {
+const LEADS = [CLAUDE_LEADS, COPILOT_LEADS, CODEX_LEADS, ANTIGRAVITY_LEADS];
+/** What the lead is told about the step with this title. */
+const told = (brief: string, title: string) => brief.split(/^### /m).find((s) => s.split('\n')[0].endsWith(title))!;
+
+test('spec-driven goes through the groups, and several developers build each at the same time, whoever leads', () => {
   const p = readReady('spec-driven');
-  for (const words of [CLAUDE_LEADS, COPILOT_LEADS, CODEX_LEADS, ANTIGRAVITY_LEADS]) {
-    const build = leadBrief(p.workflow, words)
-      .split(/^### /m)
-      .find((s) => s.includes('several tasks of a group'))!;
+  for (const words of LEADS) {
+    const brief = leadBrief(p.workflow, words);
+    assert.match(told(brief, 'Plan the tasks'), /makes the list `groups`/, words.id);
+    const build = told(brief, 'Build');
+    assert.match(build, /For each group in groups/, words.id);
     // Right below "Start this agent", or a lead may take it to mean only one.
     assert.match(build, /Start this agent:\n\n- `developer`: One of these for each task of the group, all started together/, words.id);
     assert.match(build, /others are working in the same folder[\s\S]*checks of the whole project once/, words.id);
   }
   const { text } = p.agents.find((a) => a.name === 'developer')!;
   assert.match(text, /run only the tests of your own files/);
+});
+
+test('what a review finds after a loop is fixed in a step of its own, only if there is something, and reviewed again', () => {
+  for (const [id, loop, item] of [
+    ['spec-driven', 'groups', 'group'],
+    ['refactor-safely', 'changes', 'change'],
+  ]) {
+    const { flow, steps } = readReady(id).workflow;
+    const [each, until] = flow!.filter(isBlock);
+    assert.ok(each.kind === 'each' && until.kind === 'until', id);
+    assert.deepEqual([each.list, each.item, steps.find((s) => s.makes)?.title.startsWith('Plan')], [loop, item, true], id);
+    // The review comes first, so the last thing that is done is never a fix that nobody looked at, but for the last round.
+    const last = until.do.at(-1)!;
+    assert.ok(!isBlock(until.do[0]) && isBlock(last) && last.kind === 'if' && !last.else.length, id);
+    // Good at once: the fix is left out, and the work can be over.
+    const before = stepsIn(until.do).at(-2)!;
+    assert.deepEqual([nextSteps(flow!, before).end, nextSteps(flow!, before).steps.includes('fix')], [true, true], id);
+    for (const words of LEADS) assert.match(told(leadBrief(readReady(id).workflow, words), 'Fix what was found'), /Only as part of: .*If/, `${id} ${words.id}`);
+  }
 });
 
 test('an agent or skill that is in several of them is the same everywhere, and comes in only once', (t) => {

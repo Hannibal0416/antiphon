@@ -283,12 +283,14 @@ These come ready-made:
 | Workflow | What the team does |
 |---|---|
 | **suggest-features** | Brainstorms what to build next. Three agents look for ideas from different sides, and the ideas are checked against your code: what is there already, the work and the risk. You choose one, and it is written up on one page in `antiphon/ideas/`, which you can give to spec-driven. Changes no code |
-| **spec-driven** | Writes a spec and has it reviewed. After your yes, it is split into small tasks, built with the tests first, reviewed and tested against the spec. Tasks that share no files are built at the same time, by up to three developers in one folder; more developers use up your limits faster. The files are in `antiphon/specs/<name>/` in your project, so you can commit them with the code. To keep them elsewhere, change the folder in the instructions of the team lead |
+| **spec-driven** | Writes a spec and has it reviewed. After your yes, it is split into small tasks in groups, built group by group with the tests first, then reviewed and tested against the spec until nothing is left to fix. Tasks that share no files are built at the same time, by up to three developers in one folder; more developers use up your limits faster. The files are in `antiphon/specs/<name>/` in your project, so you can commit them with the code. To keep them elsewhere, change the folder in the instructions of the team lead |
 | **fix-bug** | Makes the bug happen and finds its cause. After your yes, it is fixed with a test, and reviewed |
 | **review-change** | Three reviewers look at your open changes, a branch or a pull request, each at something else. Then their findings are checked, so false alarms don't reach you. Changes and posts nothing |
-| **refactor-safely** | Pins down with tests what the code does, plans small steps, and after your yes changes the structure without changing the behavior |
+| **refactor-safely** | Pins down with tests what the code does, plans small steps, and after your yes does them one by one without changing the behavior. A review compares before and after until nothing is left to fix |
 
 Their agents share three skills, which come along and are yours to change: **test-first**, **root-cause** and **simple-design**. Your agent may also use them in a regular chat when they fit, such as `root-cause` for a failing test.
+
+A ready-made workflow brings no commands to run, because nobody but you should allow those. If your project has tests, add them yourself: press **Edit** and put a [hook](#cards-and-blocks) such as `npm test` after **Build** in spec-driven, or after **Refactor** in refactor-safely.
 
 They don't commit or push unless you ask for it. The ideas behind them owe much to [Superpowers](https://github.com/obra/superpowers) and [OpenSpec](https://github.com/Fission-AI/OpenSpec).
 

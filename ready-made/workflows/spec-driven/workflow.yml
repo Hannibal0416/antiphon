@@ -1,4 +1,4 @@
-schema_version: "1.0"
+schema_version: "2.0"
 workflow:
   id: spec-driven
   description: Builds a feature from a written spec that you approve first. Several developers work at the same time, and their code is reviewed and tested.
@@ -62,41 +62,54 @@ steps:
       max_rounds: 3
   - id: plan
     title: Plan the tasks
+    makes: groups
     agents:
       - agent: spec-writer
         task: Write `tasks.md` from the approved `spec.md`, in groups whose tasks can be built at the same time. Leave the spec as it is; if a decision is missing in it, report that.
-  - id: build
-    title: Build
-    instructions: |-
-      This step can need many developers: one for each open task in `tasks.md`. Don't give one developer several tasks of a group to do one after the other.
+  - id: each-group
+    type: for-each
+    item: group
+    list: groups
+    max_items: 10
+    steps:
+      - id: build
+        title: Build
+        instructions: |-
+          This step can need several developers: one for each open task of {group} in `tasks.md`. Don't give one developer several tasks of a group to do one after the other.
 
-      Take one group after the other:
+          1. Look at the files of its tasks. If two tasks name the same file, or one needs the other, let these two follow each other. All others can go together.
+          2. Start the developers of the group together, in one message, at most three at a time. If the group has more tasks, start the next one as soon as a developer has reported. Tell each one the number of its task, that others are working in the same folder right now, that it may change only the files of its task, and that it must not touch `tasks.md`.
+          3. When all of them have reported, run the checks of the whole project once yourself: types, lint and tests. While they work this would only show half-finished code. If something fails, start a developer for it before you go on, also if it is where two tasks meet.
+          4. Tick the tasks that are done in `tasks.md` yourself.
 
-      1. Look at the files of its tasks. If two tasks name the same file, or one needs the other, let these two follow each other. All others can go together.
-      2. Start the developers of the group together, in one message, at most three at a time. If the group has more tasks, start the next one as soon as a developer has reported. Tell each one the number of its task, that others are working in the same folder right now, that it may change only the files of its task, and that it must not touch `tasks.md`.
-      3. When all of them have reported, run the checks of the whole project once yourself: types, lint and tests. While they work this would only show half-finished code. If something fails, start a developer for it before you go on, also if it is where two tasks meet.
-      4. Tick the tasks that are done in `tasks.md` yourself, then begin the next group.
-
-      If one developer is stuck, let the others finish, and settle it before the next group.
-
-      If this step comes again, only the findings are done. Put those for the same files together, start one developer for each of these sets, at the same time, and run the checks of the project afterwards.
-    agents:
-      - agent: developer
-        task: One of these for each task of the group, all started together. Each reads `spec.md`, then does its own task from `tasks.md`.
-  - id: code-review
-    title: Review the code
-    instructions: Only what must or should be fixed goes back. Mention small things at the end.
-    agents:
-      - agent: code-reviewer
-        task: Review the whole change against `spec.md` and `tasks.md`. Also check that the parts fit together.
-    repeat:
-      from: build
-      max_rounds: 3
-  - id: test
-    title: Test
-    agents:
-      - agent: tester
-        task: Check every scenario in `spec.md`, and write a test for each one without one.
-    repeat:
-      from: build
-      max_rounds: 3
+          If one developer is stuck, let the others finish, and settle it before the next group.
+        agents:
+          - agent: developer
+            task: One of these for each task of the group, all started together. Each reads `spec.md`, then does its own task from `tasks.md`.
+  - id: until-good
+    type: until
+    condition: the last review and the last test found nothing that must or should be fixed
+    max_rounds: 3
+    steps:
+      - id: code-review
+        title: Review the code
+        instructions: If this step comes again, pass on what was found and fixed in the round before.
+        agents:
+          - agent: code-reviewer
+            task: Review the whole change against `spec.md` and `tasks.md`. Also check that the parts fit together.
+      - id: test
+        title: Test
+        instructions: Do this also if the review found something, so that everything is fixed in one go.
+        agents:
+          - agent: tester
+            task: Check every scenario in `spec.md`, and write a test for each one without one.
+      - id: if-found
+        type: if
+        condition: the review or the test of this round found something that must or should be fixed
+        then:
+          - id: fix
+            title: Fix what was found
+            instructions: Only what must or should be fixed. Mention small things at the end. Put the findings for the same files together, start one developer for each of these sets, at the same time, tell each which files are its own, and run the checks of the project yourself afterwards.
+            agents:
+              - agent: developer
+                task: Fix the findings it is given, word for word from the review and the test, and nothing else.
