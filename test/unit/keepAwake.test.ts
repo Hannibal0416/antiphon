@@ -12,18 +12,20 @@ import { startWindow, steps, until } from '../helpers/window';
 
 // The setting that keeps the Mac awake, with a program that stands in for caffeinate, and on a Mac with the real one.
 
+/** The one of the Mac. A test can have several others in its place, so each brings back this one. */
+const real = caffeinate.file;
+
 /** Stands in for caffeinate: it writes down how it was started, and goes on until it is stopped, or ends at once. */
 function pretend(t: TestContext, ends = false) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'awake-'));
   const file = path.join(dir, 'caffeinate');
   const log = path.join(dir, 'log');
   fs.writeFileSync(file, `#!/bin/sh\necho "$$ $*" >> '${log}'\n${ends ? 'exit 1' : 'exec sleep 60'}\n`, { mode: 0o755 });
-  const before = caffeinate.file;
   caffeinate.file = file;
   const starts = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : []).map((l) => ({ pid: Number(l.split(' ')[0]), args: l.split(' ').slice(1) }));
   const alive = () => starts().filter(({ pid }) => isThere(pid));
   t.after(() => {
-    caffeinate.file = before;
+    caffeinate.file = real;
     for (const { pid } of alive()) process.kill(pid);
     fs.rmSync(dir, { recursive: true, force: true });
   });
@@ -224,6 +226,7 @@ test('keep awake: a window stays awake for a run that goes on by itself after it
 });
 
 test('keep awake: macOS takes the wish, and forgets it with the program', { skip: process.platform !== 'darwin' && 'needs a Mac' }, async (t) => {
+  assert.equal(caffeinate.file, '/usr/bin/caffeinate');
   const wishes = () => execFileSync('/usr/bin/pmset', ['-g', 'assertions'], { encoding: 'utf8' });
   const { now, awake } = keeper(t, 'always');
   awake.look();
