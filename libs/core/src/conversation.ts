@@ -21,9 +21,11 @@ import { StepHooks } from './runs/stepHooks';
 import { claudeName, ourTools, TextCalls, toolAnswers, toolsNote } from './agents/common/ourTools';
 import { StartBlocks, type WorkflowUse } from './agents/common/startBlocks';
 import type { AgentTool } from './agents/common/tools';
+import type { ScreenComments } from '@antiphon/shared/screen/comments';
 import { summarizeTool } from './agents/common/toolText';
 import { attachmentLabel, mention, type Attachment } from './editor/attachments';
 import { editorNote, type EditorContext } from './editor/editorNote';
+import { commentsNote, commentsText, picturesOf } from './screen/comments';
 import { screenNote, type Look, type ShareTarget } from './screen/screenShare';
 import { Sharing } from './screen/sharing';
 import type { EarlierTasks, EffortSetting, MicMode, PermissionSetting, ReplyMode, SessionMeta, TaskInfo, UsageInfo, VoiceState } from '@antiphon/shared/types';
@@ -42,6 +44,15 @@ const MAX_SUGGESTION = 300;
 /** An agent that hangs while it starts is given up after this. Its program was killed long before. */
 const STOPS_MS = 10_000;
 const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
+
+const counted = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
+
+/** What goes to the agent with a message, besides what the user said. */
+interface Along {
+  look?: Look;
+  note?: string;
+  comments?: ScreenComments;
+}
 
 /** What is said of a failed turn. A limit has words of its own, and an error that was the reply is already on the screen. */
 function failureSpeech(error: string, failure: Failure | undefined, isReply: boolean | undefined): string {
@@ -438,7 +449,7 @@ export class Conversation extends EventEmitter {
     else this.emit('info', text);
   }
 
-  private sendToAgent(session: AgentSession, text: string, id: string, look?: Look, note?: string): void {
+  private sendToAgent(session: AgentSession, text: string, id: string, { look, note, comments }: Along): void {
     this.chosen = true;
     let message = text;
     if (this.attached.length) {
@@ -464,14 +475,27 @@ export class Conversation extends EventEmitter {
     const seen = look && this.share.stillShown(look) ? look : undefined;
     this.tracker.requested(text, this.activeTeam()?.track);
     this.asking.newRequest();
-    const notes = [this.toolsChange(session), this.teamChange(), this.assistantsChange(session), note, this.rewindNote, editor && editorNote(editor), seen && screenNote(seen)]
+    const notes = [
+      this.toolsChange(session),
+      this.teamChange(),
+      this.assistantsChange(session),
+      note,
+      this.rewindNote,
+      editor && editorNote(editor),
+      seen && screenNote(seen),
+      comments && commentsNote(comments),
+    ]
       .filter(Boolean)
       .join('\n');
     this.rewindNote = undefined;
     if (seen?.type === 'picture') {
       this.emit('info', `🖥 Picture sent: ${seen.label}`);
-      session.send(message, notes, seen.picture, id);
+      session.send(message, notes, [seen.picture], id);
       this.share.sent(seen);
+    } else if (comments) {
+      const { window, crops } = comments;
+      this.emit('info', `🖥 Picture sent: ${window || 'your screen'}, with ${counted(comments.comments.length, 'comment')} and ${counted(crops.length, 'close-up')}`);
+      session.send(message, notes, picturesOf(comments), id);
     } else {
       session.send(message, notes || undefined, undefined, id);
     }
@@ -614,6 +638,10 @@ export class Conversation extends EventEmitter {
   /** What Claude can see, if the user is sharing. */
   get sharing(): string | undefined {
     return this.share.label;
+  }
+
+  get sharedTarget(): ShareTarget | undefined {
+    return this.share.target;
   }
 
   startSharing(target: ShareTarget): void {
@@ -1203,6 +1231,14 @@ export class Conversation extends EventEmitter {
     await this.handleUtterance(text, false, note);
   }
 
+  /** What the user said about things on the frozen screen. It is no answer to a question that waits, so it goes to the agent besides that. */
+  async sendComments(comments: ScreenComments): Promise<void> {
+    const text = commentsText(comments);
+    const id = randomUUID();
+    this.emit('user', text, id);
+    await this.deliver(text, id, false, { comments });
+  }
+
   /** After `dispose`: once the agent has stopped, so that another window can go on with the conversation. */
   stopped: Promise<void> = Promise.resolve();
 
@@ -1307,12 +1343,14 @@ export class Conversation extends EventEmitter {
       return;
     }
 
-    const look = await this.share.look(glimpse);
+    await this.deliver(text, id, spoken, { look: await this.share.look(glimpse), note });
+  }
 
+  private async deliver(text: string, id: string, spoken: boolean, along: Along): Promise<void> {
     if (this.session?.busy && !this.replaces(spoken)) {
       // Claude is working: add this as a follow-up instead of throwing the work away.
       // (Say "stop" to interrupt.)
-      this.sendToAgent(this.session, text, id, look, note);
+      this.sendToAgent(this.session, text, id, along);
       this.changed();
       return;
     }
@@ -1330,7 +1368,7 @@ export class Conversation extends EventEmitter {
       return;
     }
     this.interrupted = false;
-    this.sendToAgent(session, text, id, look, note);
+    this.sendToAgent(session, text, id, along);
     this.changed();
   }
 

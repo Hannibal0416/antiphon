@@ -1,0 +1,41 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import type { TestContext } from 'node:test';
+import type { FromHelper, ToHelper } from '@antiphon/core/screen/commentHelper';
+
+type Done = Extract<FromHelper, { event: 'done' }>;
+
+/** One of each message, which the tests of the helper read too. */
+export const MESSAGES = JSON.parse(fs.readFileSync(path.resolve('test/native/messages.json'), 'utf8')) as { toHelper: ToHelper[]; fromHelper: FromHelper[] };
+export const DONE = MESSAGES.fromHelper.find((m): m is Done => m.event === 'done')!;
+const { event: _, id: __, ...comments } = DONE;
+/** Three comments and two crops. */
+export const COMMENTS = comments;
+
+export const READY = { event: 'state', version: 1, can: ['text', 'rectangle'], problems: [] };
+const FROZEN = MESSAGES.fromHelper.find((m) => m.event === 'frozen')!;
+
+/** A folder as that of the app, with a stand-in for native/screen-comments. Without other answers, its user comments at once. */
+export function screenHelper(t: TestContext, answers: Partial<Record<ToHelper['cmd'], unknown[]>> = {}) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'comments-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'dist');
+  fs.mkdirSync(dir);
+  const file = path.join(dir, 'screen-comments');
+  // The name of the real one says nothing of a language, so the file that node runs is another one.
+  fs.copyFileSync(path.resolve('test/helpers/screenHelper.mjs'), path.join(dir, 'helper.mjs'));
+  fs.writeFileSync(file, `#!/bin/sh\nexec "${process.execPath}" "${path.join(dir, 'helper.mjs')}"\n`, { mode: 0o755 });
+  const answer = (a: typeof answers) => fs.writeFileSync(path.join(dir, 'answers.json'), JSON.stringify({ check: [READY], freeze: [FROZEN, DONE], ...a }));
+  answer(answers);
+  return {
+    root,
+    command: [file],
+    answer,
+    heard: (): (ToHelper | 'end')[] => {
+      const at = path.join(dir, 'heard');
+      return fs.existsSync(at) ? fs.readFileSync(at, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as ToHelper | 'end') : []; // prettier-ignore
+    },
+    press: () => fs.writeFileSync(path.join(dir, 'press'), ''),
+  };
+}

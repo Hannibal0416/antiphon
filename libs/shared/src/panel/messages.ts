@@ -2,6 +2,7 @@ import type { AskView } from '../agents/common/asks';
 import type { GitPlace } from '../git';
 import type { TabId } from '../hub/messages';
 import type { PhoneEdit } from '../phone/messages';
+import type { ScreenComments } from '../screen/comments';
 import type { TeamItem } from '../workflows/api';
 import type { BackgroundRun, EarlierTasks, CacheInfo, ContextInfo, SessionMeta, TaskInfo, ToolCall, ToolOutput, ToolResult, UsageInfo, VoiceState } from '../types';
 
@@ -79,6 +80,10 @@ export type PanelCommand =
   | { type: 'screenshot' }
   | { type: 'shareScreen' }
   | { type: 'stopSharing' }
+  /** Freezes the screen, and lets the user comment on what is there. */
+  | { type: 'commentOnScreen' }
+  /** What they said there, or about something that they share. */
+  | { type: 'comments'; comments: ScreenComments }
   | { type: 'pasteImage'; mediaType: string; data: string }
   | { type: 'removeAttachment'; id: number }
   | { type: 'dismissEditor' }

@@ -60,7 +60,7 @@ export async function addScreenshot(c: Conversation): Promise<void> {
     c.attach([{ path: file, label: 'Screenshot' }]);
     return;
   }
-  await explainScreenAccess('take screenshots');
+  await explainScreenAccess('screenshot');
 }
 
 export async function pasteImage(c: Conversation, mediaType: string, data: string): Promise<void> {

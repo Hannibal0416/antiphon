@@ -573,6 +573,7 @@ function menu(does: MenuCommand): void {
     }
     case 'shareScreen':
     case 'screenshot':
+    case 'commentOnScreen':
       return here ? app.send({ type: 'voice', project: here.project.id, does }) : void toast('info', 'Open a chat first.');
     case 'nextChat':
     case 'previousChat': {

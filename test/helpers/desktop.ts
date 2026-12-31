@@ -17,7 +17,10 @@ export function newHome(): string {
   fs.writeFileSync(agent, `#!/bin/sh\nexec "${process.execPath}" "${path.resolve('test/helpers/fakeAgent.mjs')}" "$@"\n`, { mode: 0o755 });
   fs.mkdirSync(path.join(home, 'data'));
   const none = Object.fromEntries(['claude', 'codex', 'antigravity', 'grok'].map((id) => [`${id}Path`, `/none/${id}`]));
-  fs.writeFileSync(path.join(home, 'data/settings.json'), JSON.stringify({ ...none, displayLanguage: 'en', copilotPath: agent, agent: 'copilot', projectsFolder: path.join(home, 'projects') }));
+  fs.writeFileSync(
+    path.join(home, 'data/settings.json'),
+    JSON.stringify({ ...none, displayLanguage: 'en', copilotPath: agent, agent: 'copilot', projectsFolder: path.join(home, 'projects'), commentShortcut: '' }),
+  );
   return home;
 }
 

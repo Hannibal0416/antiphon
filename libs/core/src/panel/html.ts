@@ -72,6 +72,8 @@ ${o.theme ? `<link rel="stylesheet" href="${o.theme}">\n` : ''}<link rel="styles
       <svg viewBox="0 0 16 16"><path d="M8 2.5v11M2.5 8h11"/></svg></button>
     <button type="button" class="tool needsScreen" id="screenshot" title="${say(tr('Add a screenshot of this {0} window to your next message', app.name))}" aria-label="${say(tr('Add a screenshot'))}">
       <svg viewBox="0 0 16 16"><path d="M1.5 5.5a1 1 0 0 1 1-1h2l1.2-2h4.6l1.2 2h2a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z"/><circle cx="8" cy="8.75" r="2.4"/></svg></button>
+    <button type="button" class="tool" id="comment" ${named(tr('Freeze the screen, and comment on what you click'))}>
+      <svg viewBox="0 0 16 16"><path d="M7 11.5H5.5L3 14v-2.5H2.5a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h11a1 1 0 0 1 1 1V7"/><path d="M9 8l5.5 2-2.4 1L11 13.5z"/></svg></button>
     <button type="button" class="tool needsScreen" id="share" ${named(tr('Share a window or your screen'))}>
       <svg viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="9" rx="1.5"/><path d="M5.5 14h5M8 9.5v-4M6.2 7.2L8 5.4l1.8 1.8"/></svg></button>
     <button type="button" class="tool" id="slash" ${named(tr('Slash commands'))} aria-haspopup="menu">

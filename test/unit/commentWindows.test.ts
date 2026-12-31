@@ -1,0 +1,179 @@
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+import type { ShareTarget } from '@antiphon/core/screen/screenShare';
+import { commentsText } from '@antiphon/core/screen/comments';
+import { CommentShortcut } from '@antiphon/core/screen/commentShortcut';
+import { wishAt } from '@antiphon/core/together/door';
+import { otherApp } from '../helpers/app';
+import { COMMENTS, DONE, MESSAGES, screenHelper } from '../helpers/screenComments';
+import { infosOf, last, twoWindows, type Looks } from '../helpers/together';
+import { startWindow, until } from '../helpers/window';
+
+// Comments on the screen in whole windows. The overlay is a stand-in, and the user comments at once.
+
+const TEXT = commentsText(COMMENTS);
+const sentIn = (page: Looks) => page.of('user').filter((e) => e.text === TEXT).length;
+const commandsOf = (helper: ReturnType<typeof screenHelper>) => helper.heard().flatMap((h) => (h === 'end' ? [] : [h.cmd]));
+
+/** A window with a chat, in an app that has the helper. */
+function withHelper(t: TestContext, o: { settings?: Record<string, unknown>; answers?: Parameters<typeof screenHelper>[1] } = {}) {
+  const w = startWindow(t, { settings: o.settings });
+  const helper = screenHelper(t, o.answers);
+  Object.assign(w.app.host, { root: helper.root });
+  w.window.commands.newChat();
+  return { ...w, helper, chat: w.window.chats.all.at(-1)!, here: w.pages.at(-1)!.look() };
+}
+
+test('comments in a window: the button and the command send them to the chat, as one message', async (t) => {
+  const w = withHelper(t);
+  w.here.say({ type: 'commentOnScreen' });
+  await until(() => sentIn(w.here) === 1, 'the comments');
+  await until(() => w.here.of('assistantEnd').length === 1, 'the answer');
+  w.window.commands.commentOnScreen();
+  await until(() => sentIn(w.here) === 2, 'those of the command');
+  const [, freeze] = w.helper.heard() as { chat: string }[];
+  assert.match(freeze.chat, / · project$/);
+  assert.match(infosOf(w.here.got), /🖥 Picture sent: Chrome: Dashboard, with 3 comments and 2 close-ups/);
+});
+
+test('comments in a window: they are not lost with a chat that was closed meanwhile', async (t) => {
+  const w = withHelper(t);
+  w.pages.at(-1)!.close();
+  await until(() => !w.window.chats.all.includes(w.chat), 'it is closed');
+  w.app.answers.push((asked) => asked.actions[0]);
+  w.chat.commented(COMMENTS);
+  await until(() => w.app.did.some(([what]) => what === 'copy'), 'the copy');
+  assert.match(w.app.shown().at(-1)!, /The chat was closed, so your comments were not sent/);
+  assert.deepEqual(w.app.did.at(-1), ['copy', TEXT]);
+});
+
+test('comments in a window: broken ones are refused, and the user hears of it', async (t) => {
+  const w = withHelper(t);
+  w.here.say({ type: 'comments', comments: { ...COMMENTS, comments: [] } });
+  await until(() => /Your comments were not sent/.test(infosOf(w.here.got) + w.app.shown().join() + w.app.errors.join()), 'the note');
+  assert.equal(w.here.of('user').length, 0);
+});
+
+test('comments in a window: a chat that runs in another window takes them too', async (t) => {
+  const w = await twoWindows(t);
+  await until(() => w.here.of('assistantEnd').length, 'the answer');
+  Object.assign(w.app.host, { root: screenHelper(t).root });
+  const there = await w.follow();
+  await until(() => last(there, 'shared')?.runsIn, 'it is shown there');
+  there.say({ type: 'commentOnScreen' });
+  await until(() => sentIn(there) === 1 && sentIn(w.here) === 1, 'the comments in both');
+  assert.equal(w.app.shown().length, 0);
+});
+
+const window = (id: number): ShareTarget => ({ kind: 'window', id, label: `App: ${id}`, bounds: {} }) as ShareTarget;
+
+test('comments in a window: while a chat shares something, the user can point at it', async (t) => {
+  const w = withHelper(t, { answers: { live: [DONE] } });
+  const live = () => w.helper.heard().filter((h) => h !== 'end' && h.cmd === 'live') as { window: number }[];
+  w.chat.opened!.startSharing(window(1));
+  await until(() => sentIn(w.here) === 1, 'the comment');
+  assert.match(infosOf(w.here.got), /Hold Control and Command, and click something that you share/);
+  // The same window with another title needs no new helper, and another window does.
+  w.chat.opened!.startSharing({ ...window(1), label: 'App: other page' });
+  w.chat.opened!.startSharing(window(2));
+  await until(() => live().length === 2, 'the other one');
+  assert.deepEqual(
+    live().map((l) => l.window),
+    [1, 2],
+  );
+  await until(() => w.helper.heard().filter((h) => h === 'end').length === 1, 'the first one ended');
+  w.chat.opened!.stopSharing();
+  await until(() => w.helper.heard().filter((h) => h === 'end').length === 2, 'it ended with sharing');
+});
+
+test('comments in a window: the shortcut opens one overlay, for the window that was used last', async (t) => {
+  const w = await twoWindows(t);
+  await until(() => w.here.of('assistantEnd').length, 'the answer');
+  const helper = screenHelper(t);
+  Object.assign(w.app.host, { root: helper.root });
+  w.settings.commentShortcut = 'ctrl+cmd+c';
+  for (const x of [w.window, w.two]) x.settingsChanged((name) => name === 'antiphon.commentShortcut');
+  await until(() => commandsOf(helper).includes('shortcut'), 'one of them holds it');
+  w.two.commands.newChat();
+  const there = w.pages.at(-1)!.look();
+  const rounds = [
+    ['Other App', there, w.here],
+    ['Test App', w.here, there],
+  ] as const;
+  for (const [i, [name, to, other]] of rounds.entries()) {
+    w.usedAt[name] = 10 + i;
+    for (const x of [w.window, w.two]) x.used();
+    // Until the others know.
+    await new Promise((r) => setTimeout(r, 500));
+    const before = sentIn(other);
+    helper.press();
+    await until(() => sentIn(to) === 1, `the comments in ${name}`);
+    assert.equal(sentIn(other), before);
+  }
+  assert.deepEqual(
+    ['shortcut', 'freeze'].map((cmd) => commandsOf(helper).filter((c) => c === cmd).length),
+    [1, 2],
+  );
+  // Without keys, nobody listens.
+  w.settings.commentShortcut = '';
+  for (const x of [w.window, w.two]) x.settingsChanged((name) => name === 'antiphon.commentShortcut');
+  await until(() => helper.heard().filter((h) => h === 'end').length === 3, 'it ended');
+});
+
+test('comments in a window: another window can ask for them', async (t) => {
+  const w = await twoWindows(t);
+  await until(() => w.here.of('assistantEnd').length, 'the answer');
+  Object.assign(w.app.host, { root: screenHelper(t).root });
+  await wishAt(w.doorOf('Test App'), { do: 'comment' });
+  await until(() => sentIn(w.here) === 1, 'the comments');
+  await assert.rejects(wishAt('/none', { do: 'comment' }));
+});
+
+const keys = (t: TestContext, window: string, helper: ReturnType<typeof screenHelper>, wanted = 'ctrl+cmd+c') => {
+  const it = { keys: wanted, presses: 0, problems: [] as string[] };
+  const shortcut = new CommentShortcut({
+    window,
+    keys: () => it.keys,
+    pressed: () => void it.presses++,
+    problem: (text) => void it.problems.push(text),
+    debug() {},
+    command: helper.command,
+    every: 30,
+  });
+  t.after(() => shortcut.dispose());
+  shortcut.refresh();
+  return Object.assign(it, { shortcut });
+};
+
+test('comments: one window holds the keys, and the next one takes them over', async (t) => {
+  otherApp(t);
+  const helper = screenHelper(t);
+  const held = () => commandsOf(helper).length;
+  const one = keys(t, 'one', helper);
+  await until(() => held() === 1, 'the first one');
+  const two = keys(t, 'two', helper, 'Cmd+Ctrl+C');
+  const three = keys(t, 'three', helper, 'ctrl+cmd+d');
+  await until(() => held() === 2, 'other keys are free');
+  three.shortcut.dispose();
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(held(), 2);
+  helper.press();
+  await until(() => one.presses === 1, 'the press');
+  one.shortcut.dispose();
+  await until(() => held() === 3, 'the other window');
+  helper.press();
+  await until(() => two.presses === 1, 'the press there');
+  assert.equal(one.presses, 1);
+});
+
+test('comments: keys that can’t be used are named', async (t) => {
+  otherApp(t);
+  const error = (code: string) => ({ shortcut: [{ event: 'error', code }] });
+  const bad = keys(t, 'a', screenHelper(t, error('no_shortcut')), 'c');
+  await until(() => bad.problems.length, 'the note');
+  assert.match(bad.problems[0], /“c” is no shortcut that works in every app\. Write one such as ctrl\+cmd\+c in the setting antiphon\.commentShortcut/);
+  const taken = keys(t, 'b', screenHelper(t, error('shortcut_taken')), 'cmd+space');
+  await until(() => taken.problems.length, 'the other note');
+  assert.match(taken.problems[0], /Another app keeps cmd\+space for itself/);
+  assert.ok(MESSAGES.toHelper.some((m) => m.cmd === 'shortcut'));
+});

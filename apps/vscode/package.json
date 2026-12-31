@@ -210,6 +210,11 @@
         "category": "Antiphon"
       },
       {
+        "command": "antiphon.commentOnScreen",
+        "title": "Comment on the Screen",
+        "category": "Antiphon"
+      },
+      {
         "command": "antiphon.shareScreen",
         "title": "Share a Window or Your Screen…",
         "category": "Antiphon"
@@ -594,6 +599,12 @@
           "type": "boolean",
           "default": true,
           "description": "Tell Claude which file you have open, and send the lines you have selected, with each message. The panel shows what is shared."
+        },
+        "antiphon.commentShortcut": {
+          "type": "string",
+          "default": "ctrl+cmd+c",
+          "description": "Keys that freeze the screen in every app, so that you can comment on what you see. Write them such as ctrl+cmd+c. Leave it empty for none.",
+          "scope": "application"
         },
         "antiphon.schedules": {
           "type": "boolean",

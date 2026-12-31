@@ -121,6 +121,8 @@ export function startWindow(
   const hubs: { page: HubPage; tab: TabId }[] = [];
   const lines: string[] = [];
   const log = { append: (text: string) => void lines.push(text), appendLine: (text: string) => void lines.push(text) };
+  /** When the user was last in the window of the app with this name. */
+  const usedAt: Record<string, number> = {};
   /** Another name for its storage makes it another app. */
   const start = (
     storage = 'storage',
@@ -141,7 +143,7 @@ export function startWindow(
       openFolder: async (folder) => void opened.push(folder),
       openSettings: () => void opened.push('settings'),
       listening: (now) => void listened.push(now),
-      usedAt: () => 1,
+      usedAt: () => usedAt[name] ?? 1,
     });
   const mine = (window = start());
   /** Asks the settings page's side for something, as the page does. */
@@ -162,5 +164,5 @@ export function startWindow(
       },
     };
   };
-  return { app, dir, project, window: mine, pages, shown, kept, listened, opened, hubs, lines, start, hubView, settings: antiphon };
+  return { app, dir, project, window: mine, pages, shown, kept, listened, opened, hubs, lines, usedAt, start, hubView, settings: antiphon };
 }

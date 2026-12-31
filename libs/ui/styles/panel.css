@@ -142,7 +142,7 @@ form:focus-within { border-color: var(--vscode-focusBorder); }
 
 [hidden] { display: none !important; }
 /* What the app around the page doesn't have, see aboutApp() in libs/core/src/page.ts. */
-html[data-without~="voice"] .needsVoice, html[data-without~="screen"] .needsScreen, html[data-without~="mac"] .needsMac { display: none; }
+html[data-without~="voice"] .needsVoice, html[data-without~="screen"] .needsScreen, html[data-without~="screen"] #comment, html[data-without~="mac"] .needsMac { display: none; }
 /* The chat runs in another window of the Mac, whose microphone, screen and editor it uses. */
 .runsElsewhere .needsVoice, .runsElsewhere .needsScreen, .runsElsewhere #editorChip { display: none; }
 .dim { color: var(--vscode-descriptionForeground); }

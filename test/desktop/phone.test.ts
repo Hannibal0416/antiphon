@@ -66,7 +66,7 @@ test('the phone app: adding it, the list, a chat, permissions, a tunnel, a new c
     await phone.until('what was said', `chat('.msg.assistant')?.textContent.includes('Hello from the Mac')`);
     // What only works on the Mac isn't there.
     const seen = (id: string) => phone.run(`return !!chat('#${id}')?.getClientRects().length`);
-    for (const id of ['team', 'settings', 'add', 'screenshot', 'share', 'mic', 'changes']) assert.equal(await seen(id), false, id);
+    for (const id of ['team', 'settings', 'add', 'screenshot', 'comment', 'share', 'mic', 'changes']) assert.equal(await seen(id), false, id);
     for (const id of ['who', 'model', 'mode', 'send', 'slash', 'chat']) assert.equal(await seen(id), true, id);
     assert.equal(await phone.run(`return chat('#send').getBoundingClientRect().right <= innerWidth && document.documentElement.scrollWidth <= innerWidth`), true, 'all of it fits');
 

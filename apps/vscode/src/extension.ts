@@ -78,7 +78,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   context.subscriptions.push(
     output,
     ...Object.values(status).map((s) => s.bar),
-    vscode.window.onDidChangeWindowState(() => (used = Date.now())),
+    vscode.window.onDidChangeWindowState(() => {
+      used = Date.now();
+      window.used();
+    }),
     window,
     side!.register(),
     // The tabs that were there when VS Code was closed, each when the user looks at it.

@@ -275,4 +275,27 @@ export default {
   Tokens: 'Tokens',
   'Plan limits': 'Tariflimits',
   Back: 'Zurück',
+  'Freeze the screen, and comment on what you click': 'Den Bildschirm einfrieren und kommentieren, was du anklickst',
+  To: 'An',
+  'Click something to comment on it, or draw a box around it': 'Klick etwas an, um es zu kommentieren, oder zieh einen Rahmen darum',
+  'Your comment': 'Dein Kommentar',
+  Add: 'Hinzufügen',
+  Save: 'Speichern',
+  Delete: 'Löschen',
+  Cancel: 'Abbrechen',
+  'Chat with {0}': 'Chat mit {0}',
+  '{0} can’t take pictures, so you can’t send it comments on your screen.': '{0} nimmt keine Bilder an, deshalb kannst du keine Kommentare zu deinem Bildschirm senden.',
+  'Comments on the screen need macOS 14 or newer.': 'Kommentare zum Bildschirm brauchen macOS 14 oder neuer.',
+  'Comments on the screen aren’t part of this copy of Antiphon. They need a Mac with Apple silicon.':
+    'Kommentare zum Bildschirm sind in dieser Kopie von Antiphon nicht enthalten. Sie brauchen einen Mac mit Apple-Chip.',
+  'The chat was closed, so your comments were not sent.': 'Der Chat wurde geschlossen, deshalb wurden deine Kommentare nicht gesendet.',
+  'Hold Control and Command, and click something that you share, to comment on it.': 'Halte Control und Command gedrückt und klick etwas an, das du teilst, um es zu kommentieren.',
+  'Open System Settings': 'Systemeinstellungen öffnen',
+  'macOS doesn’t let Antiphon share your screen yet.': 'macOS erlaubt Antiphon noch nicht, deinen Bildschirm zu teilen.',
+  'macOS doesn’t let you comment on your screen yet.': 'macOS erlaubt noch keine Kommentare zu deinem Bildschirm.',
+  'macOS doesn’t let Antiphon take screenshots yet.': 'macOS erlaubt Antiphon noch keine Screenshots.',
+  'Allow {0} under System Settings → Privacy & Security → Screen & System Audio Recording. Then quit and reopen {1}.':
+    'Erlaube {0} unter Systemeinstellungen → Datenschutz & Sicherheit → Bildschirm- & Systemaudioaufnahme. Beende dann {1} und öffne es wieder.',
+  'Is it on already? Then remove {0} from that list with −, add it again with +, and reopen it.':
+    'Ist es schon eingeschaltet? Dann entferne {0} mit − aus der Liste, füge es mit + wieder hinzu und öffne es neu.',
 } satisfies Words;

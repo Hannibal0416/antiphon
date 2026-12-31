@@ -1,12 +1,27 @@
 import type { Conversation } from '../conversation';
 import { appName, host, pickOne, type Choice } from '../host';
+import { tr } from '../i18n';
 import { shareTargets, ownWindow, type ShareTarget } from '../screen/screenShare';
 
-export async function explainScreenAccess(what: string): Promise<void> {
-  const open = 'Open System Settings';
+/** What the user wanted when macOS didn't let us. */
+type Wanted = 'share' | 'screenshot' | 'comment';
+
+export async function explainScreenAccess(what: Wanted): Promise<void> {
+  const { macName } = host().app;
+  const open = tr('Open System Settings');
+  const why =
+    what === 'share'
+      ? tr('macOS doesn’t let Antiphon share your screen yet.')
+      : what === 'comment'
+        ? tr('macOS doesn’t let you comment on your screen yet.')
+        : tr('macOS doesn’t let Antiphon take screenshots yet.');
   const pick = await host().tell(
     'warning',
-    `To ${what}, allow ${host().app.macName} under System Settings → Privacy & Security → Screen & System Audio Recording. Then quit and reopen ${appName()}.`,
+    {
+      text: `${why} ${tr('Allow {0} under System Settings → Privacy & Security → Screen & System Audio Recording. Then quit and reopen {1}.', macName, appName())}`,
+      // After an update, the switch can belong to the copy from before.
+      detail: tr('Is it on already? Then remove {0} from that list with −, add it again with +, and reopen it.', macName),
+    },
     open,
   );
   if (pick === open) {
@@ -21,7 +36,7 @@ interface ShareItem extends Choice {
 /** Lets the user choose what Claude can see, then shares it until they stop. */
 export async function shareScreen(c: Conversation): Promise<void> {
   const targets = await shareTargets();
-  if (!targets) return explainScreenAccess('share your screen');
+  if (!targets) return explainScreenAccess('share');
   const own = ownWindow(targets);
   const item = (t: ShareTarget, icon: string): ShareItem => ({ label: t.label, icon, target: t });
   const separator = (label: string): ShareItem => ({ label, heading: true });

@@ -10,6 +10,7 @@ import { fork, pickRewind } from '../commands/rewindPicker';
 import { chooseModel } from '../commands/modelPicker';
 import { pickSession, showHistory } from '../commands/sessionPicker';
 import { checkPrerequisites } from '../commands/setup';
+import { commentOnScreen } from '../commands/commentOnScreen';
 import { shareScreen } from '../commands/shareScreen';
 import { panelConfigDir, readConfig, voiceConfigDir } from '../config';
 import type { Conversation } from '../conversation';
@@ -20,6 +21,9 @@ import type { TabId } from '@antiphon/shared/hub/messages';
 import { makerOf } from '../library/chat';
 import type { Places } from '../library/store';
 import type { EffortSetting, MicMode, PermissionSetting, SessionMeta } from '@antiphon/shared/types';
+import type { ScreenComments } from '@antiphon/shared/screen/comments';
+import { tr } from '../i18n';
+import { commentsText, wholeComments } from '../screen/comments';
 import { errMessage, tilde, workspaceDir } from '../util';
 import { WorkflowByText } from '../workflows/byText';
 import { WorkflowHelper } from '../workflows/helper';
@@ -27,7 +31,7 @@ import { listReady } from '../workflows/ready';
 import { TeamChoice } from '../workflows/teamChoice';
 import type { KeptChat, PanelCommand, PanelEvent } from '@antiphon/shared/panel/messages';
 import type { ElsewhereChat } from '../together/following';
-import { Following, NotNow } from '../together/following';
+import { Following, NotNow, writtenIn } from '../together/following';
 import { TakenError } from '../together/keeper';
 import { knock } from '../together/door';
 import type { Line } from '../together/line';
@@ -429,9 +433,10 @@ export class Chat implements Watched {
   /** What was written for a conversation that can't be opened must not begin another one. */
   private notOpened(waiting: { cmd: PanelCommand; from?: Watcher }[]): void {
     for (const { cmd, from } of waiting) {
-      if (cmd.type !== 'send') continue;
+      const text = writtenIn(cmd);
+      if (text === undefined) continue;
       this.page.postTo(from?.view, { type: 'info', text: 'Your message was not sent, because the conversation didn’t open. It is in the box again.' });
-      this.page.postTo(from?.view, { type: 'setInput', text: cmd.text, adds: true });
+      this.page.postTo(from?.view, { type: 'setInput', text, adds: true });
     }
   }
 
@@ -505,6 +510,20 @@ export class Chat implements Watched {
   shareScreen(): void {
     if (this.onlyThere('Screen sharing')) return;
     this.attempt("Couldn't share the screen", shareScreen(this.conversation));
+  }
+
+  /** The screen is the one in front of the user, also if the chat runs in another window. */
+  commentOnScreen(): void {
+    this.attempt("Couldn't take comments on the screen", commentOnScreen({ agent: this.agent, title: this.title, said: (comments) => this.commented(comments) }));
+  }
+
+  /** Comments on a frozen screen, or on what this chat shares. */
+  commented(comments: ScreenComments): void {
+    if (!this.isClosed) return this.receive({ type: 'comments', comments });
+    const copy = tr('Copy');
+    void app()
+      .tell('warning', tr('The chat was closed, so your comments were not sent.'), copy)
+      .then((picked) => picked === copy && app().copy(commentsText(comments)));
   }
 
   toggleReplyMode(): void {
@@ -764,7 +783,7 @@ export class Chat implements Watched {
     }
     this.asker = from;
     // What the agent does after a message or an answer is for all windows, also what it asks next.
-    if (cmd.type === 'send' || cmd.type === 'answerPermission' || cmd.type === 'answerQuestion') this.run(cmd);
+    if (cmd.type === 'send' || cmd.type === 'comments' || cmd.type === 'answerPermission' || cmd.type === 'answerQuestion') this.run(cmd);
     else this.atAsker(() => this.run(cmd));
   }
 
@@ -792,6 +811,8 @@ export class Chat implements Watched {
         return this.screenshot();
       case 'shareScreen':
         return this.shareScreen();
+      case 'commentOnScreen':
+        return this.commentOnScreen();
     }
     if (this.following) return this.receiveThere(cmd, this.following);
     switch (cmd.type) {
@@ -833,6 +854,11 @@ export class Chat implements Watched {
         return this.c?.stopSharing();
       case 'pasteImage':
         return this.attempt("Couldn't add the image", pasteImage(this.conversation, cmd.mediaType, cmd.data));
+      case 'comments': {
+        const comments = wholeComments(cmd.comments);
+        const sending = comments ? this.conversation.sendComments(comments) : Promise.reject(new Error('something is missing in them'));
+        return this.attempt('Your comments were not sent', sending);
+      }
       case 'removeAttachment':
         return this.conversation.removeAttachment(cmd.id);
       case 'rewind':
