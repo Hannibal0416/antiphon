@@ -111,7 +111,10 @@ function link(a: HTMLAnchorElement, file: string, host: PreviewHost): void {
   const isWeb = /^(?:https?|mailto):/i.test(href);
   const [, whole, part] = /^([^#?]*)[^#]*(?:#(.*))?$/s.exec(href)!;
   // As agents write it: src/a.ts:12, and often with the whole path.
-  const [, path = whole, line] = /^(.*[./].*):(\d+)(?:[-:]\d+)?$/s.exec(whole) ?? [];
+  const at = /:(\d+)(?:[-:]\d+)?$/.exec(whole);
+  const isAt = !!at && /[./]/.test(whole.slice(0, at.index));
+  const path = isAt ? whole.slice(0, at.index) : whole;
+  const line = isAt ? at[1] : undefined;
   const to = path ? pathFrom(file, path.startsWith(`${host.folder}/`) ? path.slice(host.folder.length) : path) : file;
   // No other kind of address is opened.
   if (!isWeb && (!to || /^[a-z][a-z\d+.-]*:/i.test(path) || href.startsWith('//'))) return void a.replaceWith(...a.childNodes);

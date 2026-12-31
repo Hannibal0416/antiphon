@@ -690,7 +690,8 @@ test('desk: a Markdown file that is hard to draw doesn’t hold up the window', 
     d.hear({ type: 'file', project: 'shop', file: { file: 'a.md', kind: 'text', text } });
     return Date.now() - began;
   };
-  for (const text of ['<!--'.repeat(100_000), `x ${'<!--'.repeat(100_000)}`]) assert.ok(say(text) < 5000);
+  for (const text of ['<!--'.repeat(100_000), `x ${'<!--'.repeat(100_000)}`, `[x](${'/'.repeat(400_000)})`, `[x](a.b${':1'.repeat(200_000)})`, `![x](${'/'.repeat(400_000)})`])
+    assert.ok(say(text) < 5000);
   const code = '\n```ts\nconst a = 1;\n```\n';
   // Only the code counts for the colors, and what is too long gets none.
   say(`![x](data:image/png;base64,${'A'.repeat(20_000)})\n${code}`);
