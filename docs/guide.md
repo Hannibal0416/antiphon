@@ -22,6 +22,7 @@ Everything Antiphon can do, topic by topic. For a short start, see the [README](
 - [Remote chat](#remote-chat)
 - [Your iPhone and iPad](#your-iphone-and-ipad)
 - [Schedules](#schedules)
+- [Keeping your Mac awake](#keeping-your-mac-awake)
 - [Sharing your screen](#sharing-your-screen)
 - [Commenting on your screen](#commenting-on-your-screen)
 - [On another computer, over SSH](#on-another-computer-over-ssh)
@@ -401,7 +402,7 @@ A picture under **Steps** shows how far a run is: the team lead, each step, and 
   - <a id="workflow-channel"></a>**Start it from a channel:** press **Edit** on a workflow, then **Add channel…** under **Start it from a channel**, and choose the channel. If others are in it, also choose yourself. Each message that you write there is then a request: the workflow starts on it in a copy of the project, one run for each message, and says so. It asks you there at once if something is unclear (answer with a reply, or with the start of the run's id), and posts the result there. Messages of others start nothing. A message that begins with the id of a run of this channel is always an answer and never starts a run, also if that run has just ended. If two windows read the channel, only one starts the work. It needs a git repository with a commit. The channel is kept for you and this project, not in the file of the workflow. A chat has one job: the one in which you talk to your agent can't be used for this, and neither can one that starts a workflow of another open project. If you choose it for your agent later, the workflow no longer reads it.
   - Only replies of the person you chose count. But everybody in the channel can read the questions, so use a private channel, or in Telegram the chat with only the bot.
   - **Permissions stay in VS Code:** if an agent wants to run a command or change a file and has to ask, the message only says that it needs your permission, not for what.
-  - Your Mac has to be awake with VS Code open. Replies are looked for every 10 seconds, later every 30. Telegram keeps a reply for 24 hours. After a restart, resume the run; an old question of a working run is no longer read, but one about a failed run still is.
+  - Your Mac has to be [awake](#keeping-your-mac-awake) with VS Code open. Replies are looked for every 10 seconds, later every 30. Telegram keeps a reply for 24 hours. After a restart, resume the run; an old question of a working run is no longer read, but one about a failed run still is.
   - <a id="completed-run"></a>**A completed run:** the channel gets a message a minute after the run is done: how long it took without its pauses, how many files changed, the start of what the team lead said at the end, the checks that failed, and what to look at first. If work is missing, you get the message about [that](#stopped-agents) instead. A run whose result is posted there anyway, as it was [started from a channel](#workflow-channel) or you lead it from the [remote chat](#remote-chat), isn't told twice. With **Voice and text**, only the first part is spoken. One that you suspend or abort yourself isn't posted.
   - **A failed run:** the channel gets a message a minute after the run failed, with a short reason, never the error text. If it failed at a usage limit, see [below](#after-a-limit). When Claude waits for a limit by itself, the channel is told once, and the run goes on.
   - <a id="after-a-limit"></a>**After a usage limit:** a run that failed at a limit with a known reset time goes on by itself a minute after the reset, with the same agent and model, also without a channel. VS Code has to be open with the project. If it was closed, the run goes on when you open it, up to 24 hours after the reset. If the chat of the run is busy, it waits until that is free. To leave it stopped, reply *no* to the failure message, or press **Abort** on the **Runs** page. You are asked instead, in the channel and in VS Code, if the reset was more than 24 hours ago, or if the run went on by itself three times in a row and hit a limit again within ten minutes each time. To always be asked, turn off **Resume after a usage limit** under **Preferences**, **Workflows** (`antiphon.resumeAfterLimit`). Then only a clear yes within 24 hours resumes it; without an answer in that time, it stays stopped. Claude says when a limit resets as it fails. For the other agents, Antiphon looks it up in the [limits of their plan](#plan-limits). If no limit there is used up, as after too many requests in a short time, the time isn't known, and you resume the run yourself. If sub-agents of several programs were stopped, such as Codex and Antigravity, the run waits for the last of their limits, and you resume it yourself if one of them isn't known. You are also asked first if the reset is more than eight days after the failure, as for a limit of a month.
@@ -548,7 +549,7 @@ Questions come to the remote chat for an hour after your last message. Permissio
 2. Press **Add a phone** and scan the picture with the camera of your iPhone or iPad. The page opens in Safari.
 3. There, press **Share**, then **Add to Home Screen**, and open Antiphon from the Home Screen. It adds itself. If it asks for the code, type the one that your Mac shows.
 
-The code counts once, and only for ten minutes and ten wrong tries. The Mac has to be awake, with VS Code or the desktop app open; one of them answers for all windows, and when it closes, the next one does.
+The code counts once, and only for ten minutes and ten wrong tries. The Mac has to be [awake](#keeping-your-mac-awake), with VS Code or the desktop app open; one of them answers for all windows, and when it closes, the next one does.
 
 **What it looks like:** on an iPhone, a list of your projects with their open chats and runs, and one chat or run at a time; on an iPad both next to each other. A raised hand means that a chat or a run waits for you. **+** next to a project starts a chat there, and **New project…** makes a folder where [your new projects](#remote-chat) go. The chat is the same one as on the Mac, live in both. Return makes a new line; the round button sends. Behind the speech bubble are the agent map and what you have used. In a tunnel it says that the Mac isn't there, and then goes on where it was. What you send there arrives if the tunnel is over within a minute; otherwise it is in the box again.
 
@@ -584,10 +585,27 @@ The code counts once, and only for ten minutes and ten wrong tries. The Mac has 
 
 <a id="schedules"></a>The scheduler is off until you turn on **Run schedules**, under **Preferences**, **Scheduler**, or at the top of the **Schedules** page. Nothing else depends on it. On that page, press **New schedule** to make one: it either starts a workflow with a request you give it, in the background in a copy of the project of its own, or asks an assistant a question. It runs every day at a time, on some days of the week, or every few hours, on this Mac's clock. Its result can also go to the [remote chat](#remote-chat).
 
-- VS Code has to be open and the Mac awake. A time missed while it was closed runs once when VS Code opens the project again within 2 hours, and is skipped after that. Several missed times run once.
+- VS Code has to be open and the Mac [awake](#keeping-your-mac-awake). A time missed while it was closed runs once when VS Code opens the project again within 2 hours, and is skipped after that. Several missed times run once.
 - Each schedule runs at most 3 times a day, so a mistake stays cheap. Change that under **At most**, up to 24. **Run now** counts too, also from another window. Each run uses your limits like any other work.
 - Two windows of the same project, also in two installs of VS Code, start a time only once.
 - The page lists them with what came of each the last time, also the whole answer of an assistant, and changes, runs, pauses or deletes one. **Antiphon: Open Schedules** in the command palette opens it too. A schedule that gets another time, or is turned on again, counts from then, so it doesn't run at once for a time that is over. The same goes for all of them when you turn on the scheduler. Schedules are kept for this project in `~/.antiphon/schedules`, not in a file of the project, so all installs of VS Code show the same ones.
+
+## Keeping your Mac awake
+
+While your Mac sleeps, your agents stop, schedules wait, and neither a chat app nor your phone can reach it. Under **Preferences**, **Sleep** (`antiphon.keepAwake`), choose when it stays awake:
+
+| | Your Mac |
+|---|---|
+| **Goes to sleep as usual** (`off`) | sleeps as you set it in macOS. This is how it is until you choose. |
+| **Stays awake while a workflow runs** (`workflows`) | stays awake while a run works, is in line or waits for you, in a chat or in the background, and for three minutes after the last one, so that the news still gets out. A run that waits for a usage limit and [goes on by itself after it](#after-a-limit) counts only if the limit resets within 6 hours. An agent that works in a chat without a workflow doesn't count. |
+| **Never sleeps while a project is open** (`always`) | stays awake as long as VS Code or the desktop app has a project open. Choose this if you want to reach it from your phone at any time, or for schedules at night. |
+
+- **Close the lid, and a MacBook sleeps** whatever you choose, unless it has power and a display is connected. So leave it open. You can also still put it to sleep yourself.
+- **The screen** turns off and locks as usual.
+- **On battery** it stays awake too, until the battery is empty. So connect it to power for a long run.
+- **Nothing on your Mac is changed:** Antiphon starts `caffeinate`, a program of macOS, which ends with the window. `pmset -g assertions` in a terminal shows it.
+- VS Code and the desktop app each have this setting. Connected [to another computer](#on-another-computer-over-ssh), Antiphon keeps neither computer awake.
+- **From your iPhone** you can't wake a Mac that sleeps. So choose **Never sleeps** before you leave it.
 
 ## Sharing your screen
 
@@ -735,6 +753,7 @@ Claude Code's "bypass permissions" mode is left out on purpose: a mis-heard sent
 | `antiphon.workflowEditor` | `blocks` | How you edit workflows: `blocks` or `cards`, see [Blocks or Cards](#cards-and-blocks) |
 | `antiphon.micMode` | `handsFree` | `tapToTalk`: tap the mic to start and to send |
 | `antiphon.commentShortcut` | `ctrl+cmd+c` | Keys that freeze the screen in every app, to [comment on it](#commenting-on-your-screen). Empty for none |
+| `antiphon.keepAwake` | `off` | When your [Mac stays awake](#keeping-your-mac-awake): `off`, `workflows` or `always` |
 | `antiphon.shareEditor` | `true` | Share the open file's name and selected lines with each message |
 | `antiphon.configDir` | same as Claude Code | Claude Code config folder, which decides the account and sessions |
 | `antiphon.claudePath` | found by itself | Use a specific `claude` executable |

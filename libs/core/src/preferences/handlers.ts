@@ -24,6 +24,7 @@ const USUAL: Preferences = {
   backgroundAgent: '',
   backgroundModel: '',
   schedules: false,
+  keepAwake: 'off',
   projectsFolder: PROJECTS_FOLDER,
 };
 const KEYS = Object.keys(USUAL) as (keyof Preferences)[];

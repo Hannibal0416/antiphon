@@ -22,7 +22,7 @@ import { startWindow, steps, until } from '../helpers/window';
 
 // The same code runs in VS Code and in an app of its own. What the user reads names the app they are in, and what it hasn't got isn't offered.
 
-const NOTHING = { voice: false, screen: false, editor: false, claudePanel: false };
+const NOTHING = { voice: false, screen: false, editor: false, claudePanel: false, awake: false };
 const can = { teams: true, rewind: true, fork: true, background: true, stopTasks: true, claudePanel: true };
 const META: SessionMeta = { agent: { id: 'claude', name: 'Claude', can }, model: '', modelLabel: 'Default', effort: '', permissionMode: 'ask', micMode: 'handsFree' };
 
@@ -55,7 +55,7 @@ test('the chat offers in VS Code what it always did, and in an app only what tha
   const app = menus();
   assert.deepEqual(app.add, ['Project files…', 'From computer…']);
   assert.ok(app.chat.includes('Rewind…') && !app.chat.includes('Open in Claude Code'));
-  assert.equal(app.p.document.documentElement.dataset.without, 'voice screen editor pages claudePanel trustPage');
+  assert.equal(app.p.document.documentElement.dataset.without, 'voice screen editor pages claudePanel trustPage awake');
   assert.match(app.p.$('#input').placeholder, /^Type,/);
   assert.doesNotMatch(app.p.document.documentElement.outerHTML, /VS Code/);
   for (const id of ['.split', '.hint', '#screenshot', '#share', '#model']) assert.deepEqual([id, code.seen(id), app.seen(id)], [id, true, id === '#model']);
@@ -138,7 +138,7 @@ test('Preferences leaves out what the app has not got', async (t) => {
     return { p, titles: p.all('.prefs h2').map((x) => x.textContent) };
   };
   const code = await titles();
-  assert.deepEqual(code.titles, ['Look', 'Agent', 'Workflows', 'Background work', 'Scheduler', 'New projects from your phone', 'Voice']);
+  assert.deepEqual(code.titles, ['Look', 'Agent', 'Workflows', 'Background work', 'Sleep', 'Scheduler', 'New projects from your phone', 'Voice']);
   assert.ok(code.p.$('[data-key=trustProjects]') && code.p.$('[data-key=shareEditor]'));
   otherApp(t, {}, NOTHING);
   const app = await titles();

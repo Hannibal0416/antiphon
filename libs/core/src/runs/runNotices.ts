@@ -32,6 +32,8 @@ const SAME_WAIT_MS = 5 * MINUTE_MS;
 const LATE_MS = 10_000;
 /** A run that fails at a limit again so soon after it went on by itself got nowhere. */
 const NOWHERE_MS = 10 * MINUTE_MS;
+/** So long the Mac may be kept awake for a limit: the usual ones reset every five hours. Nobody wants that for one of a week. */
+export const SOON_MS = 6 * HOUR_MS;
 /** After a longer wait than a week, as for a limit of a month, the project has moved on, so the user is asked. */
 const MAX_WAIT_MS = 8 * DAY_MS;
 /** After so many of those in a row the user is asked, as the reset times can't be right, or another limit holds it up. */
@@ -191,6 +193,18 @@ export class RunNotices {
     });
   }
 
+  /** Whether a run that failed at a limit goes on by itself in this window soon, so that the Mac has to be awake then. */
+  goesOnSoon(runs = this.host.runs()): boolean {
+    return runs.some((run) => {
+      const { id, ended } = run;
+      if (!this.mine.has(id) || run.state !== 'failed' || !run.failure || ended === undefined) return false;
+      const notice = this.read(id);
+      if (notice.ended !== ended || notice.over) return false;
+      const failure = withReset(run.failure, ended, notice);
+      return this.goesOnAlone(failure, notice, ended) && failure.resetsAt! - this.now() <= SOON_MS;
+    });
+  }
+
   async tick(): Promise<void> {
     if (this.busy || this.gone) return;
     this.busy = true;
@@ -316,6 +330,8 @@ export class RunNotices {
       failure = withReset(failure, ended, { ...base, ended });
       run = { ...run, failure };
     }
+    // Before it is out, which can take long without a network: when the limit resets has to be known by then, see `goesOnSoon`.
+    if (isPosted) this.write(id, { ...base, ended });
     // Nothing is posted here, so the question can go on at once.
     if (!isPosted) {
       this.write(id, { ...base, ended, told: true });

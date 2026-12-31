@@ -30,6 +30,8 @@ export interface Preferences {
   backgroundModel: string;
   /** The scheduler starts workflows and asks assistants at set times. Off until the user turns it on. */
   schedules: boolean;
+  /** When the Mac doesn't go to sleep by itself: "off" = it does as ever, "workflows" = while one runs, "always" = while a project is open. */
+  keepAwake: string;
   /** Where /newcode in the remote chat makes new projects. */
   projectsFolder: string;
 }
