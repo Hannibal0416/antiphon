@@ -11,6 +11,7 @@ import { macName } from '@antiphon/core/util';
 import { newHome, openDesktop, type Desktop } from '../helpers/desktop';
 import { freePort } from '../helpers/laptopLink';
 import { certificateFor, macInTailnet, nameOf, serveAt } from '../helpers/tailnet';
+import { talkingIn } from '../helpers/talking';
 import { soonIs, terminalOf } from '../helpers/terminal';
 
 // The real app twice, as on two laptops of the same user. Only Tailscale between them is pretended.
@@ -65,7 +66,11 @@ test('the desktop app: a project of another laptop is used from this one', async
   const tls = certificateFor(away, nameOf('Studio'));
   const net = await serveAt(port, tls);
   const server = await shopServer();
-  const env = (of: string) => ({ ANTIPHON_LAPTOP_PORT: String(port), NODE_EXTRA_CA_CERTS: tls.ca, PATH: `${path.join(of, 'bin')}:${process.env.PATH}` });
+  // Both could talk. Only where the user sits may a microphone be used, or a voice.
+  const voices = Object.fromEntries([home, away].map((h) => [h, talkingIn(path.join(h, 'bin'), 'Tell me something')]));
+  const ours = path.join(home, 'data/settings.json');
+  fs.writeFileSync(ours, JSON.stringify({ ...JSON.parse(fs.readFileSync(ours, 'utf8')), ...voices[home].settings }));
+  const env = (of: string) => ({ ANTIPHON_LAPTOP_PORT: String(port), NODE_EXTRA_CA_CERTS: tls.ca, PATH: voices[of].PATH });
   const studio = await openDesktop(away, ['--inspect=0'], { env: env(away) });
   let air: Desktop = await openDesktop(home, ['--inspect=0'], { env: env(home) });
   t.after(async () => {
@@ -233,12 +238,27 @@ test('the desktop app: a project of another laptop is used from this one', async
     await soonIs(() => /Make it larger[^]*cart\.ts:1/.test(prompts()), true, 'the comment over there');
   });
 
+  const sign = `$('.pill.voice')`;
+  await step('the user talks with the chat, with the microphone and the voice of this one', async () => {
+    // Nobody is there to answer macOS.
+    await air.main(`require('electron').systemPreferences.askForMediaAccess = async () => true`);
+    await air.page.run(`document.getElementById('mic').click()`);
+    await air.until('the sign', `${sign}?.textContent.includes('in shop on')`);
+    await air.page.until('what was said', `all('.msg.user').some((m) => m.textContent.includes('Tell me something'))`);
+    await soonIs(() => /^say .*Done\.$/m.test(voices[home].log()), true, 'the answer is spoken');
+    await air.until('it listens again', `/Listening/.test(${sign}?.textContent)`);
+    await picture('voice');
+    assert.equal(voices[away].log(), '', 'nothing was recorded or spoken over there');
+    assert.ok(!/microphone/i.test(studio.said()));
+  });
+
   await step('while it is away this is said, and then it goes on where it was', async () => {
     const page = await air.view(`${at}/cart`);
     await air.page.run(`document.getElementById('input').value = 'not sent yet'`);
     await net.cut();
     await air.until('the note', `$('.awayNote') && $('.tile.front iframe, .tile iframe').inert`);
     await picture('away');
+    await air.until('the microphone is off', `!${sign}`);
     await studio.until('nobody is there', `!$('.usedBy')`);
     await soonIs(() => server.lines.size, 0, 'the end of the line of its page');
     assert.deepEqual(await reached(page), [], 'never the server of this Mac in place of the one over there');
@@ -257,6 +277,7 @@ test('the desktop app: a project of another laptop is used from this one', async
     await line('/^still:42$/');
     await air.write(steps({ say: 'And again' }));
     await answered('And again');
+    assert.equal(await air.run(`return !!${sign}`), false, 'and stays off');
   });
 
   await step('after this app was closed, the chat is there as it was', async () => {

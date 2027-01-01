@@ -8,7 +8,7 @@ import { projectPages } from '../../pages';
 import { Desk, type DeskHost } from '../desk';
 import { LaptopDialog } from './dialog';
 import { Guests } from './guests';
-import { Laptops, type LaptopsHost } from './laptops';
+import { Laptops, quoted, type LaptopsHost } from './laptops';
 
 export interface WireOptions {
   desk: Omit<DeskHost, 'laptops'>;
@@ -44,7 +44,7 @@ export function withLaptops(o: WireOptions) {
     problem,
     pages: () => projectPages({ isGuest: true, displayLanguage: settings.all.displayLanguage, language: common.language }),
     changed: () => dialog.changed(),
-    lost: (mac, texts) => desk.say('error', `${mac} was away for too long. This may not have arrived there: ${texts.map((t) => `“${t.length > 200 ? `${t.slice(0, 200)}…` : t}”`).join(', ')}`),
+    lost: (mac, texts) => desk.say('error', `${mac} was away for too long. This may not have arrived there: ${quoted(texts)}`),
   });
   const desk: Desk = new Desk({
     ...o.desk,

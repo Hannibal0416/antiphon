@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import { expandHome } from '@antiphon/core/config';
 import type { AppCommand, Host } from '@antiphon/core/host';
 import { macName } from '@antiphon/core/util';
+import type { UserVoice } from '@antiphon/core/voice/userVoice';
 import type { EngineStart } from '@antiphon/shared/desk/messages';
 import { hasHere } from '../pages';
 import type { Calls } from './calls';
@@ -15,20 +16,22 @@ import { runInTerminal, typeInTerminal } from './terminal';
 import { watchFolder } from './watch';
 
 export interface Parts {
-  start: EngineStart;
+  start: Pick<EngineStart, 'folder' | 'root' | 'language' | 'windowsPid' | 'guest'>;
   /** As they are now. */
   settings(): Record<string, unknown>;
   calls: Calls;
   questions: Questions;
-  review: Review;
-  reading: Reading;
-  shells: Shells;
+  review: Pick<Review, 'showChanges'>;
+  reading: Pick<Reading, 'show'>;
+  shells: Pick<Shells, 'run' | 'type'>;
+  /** Only for a user at another laptop. */
+  farVoice?: UserVoice;
   /** One of our own commands, such as `antiphon.remoteChat`. */
   run(command: AppCommand): void;
 }
 
 /** Antiphon as an app of its own. This runs in the engine of a project, and what an engine can't do is asked of the main process. */
-export function desktopHost({ start, settings, calls, questions, review, reading, shells, run }: Parts): Host {
+export function desktopHost({ start, settings, calls, questions, review, reading, shells, farVoice, run }: Parts): Host {
   const { folder, root, language, windowsPid, guest } = start;
   const open = (file: string) => calls.call('openPath', file);
   const terminal = { folder, open };
@@ -54,6 +57,7 @@ export function desktopHost({ start, settings, calls, questions, review, reading
       mayListen: () => calls.call('mayListen'),
     },
     root,
+    ...(farVoice && { farVoice }),
     language,
     secrets: {
       get: (key) => calls.call('getSecret', key),

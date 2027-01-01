@@ -35,7 +35,7 @@ export interface Clips {
 
 /** Both ways take programs of a Mac. */
 function needsMac(): void {
-  if (!host().app.has.voice) throw new Error('voice messages work only if Antiphon runs on a Mac, and this project is on another computer. Write instead');
+  if (!host().app.has.voice || host().farVoice) throw new Error('voice messages work only if Antiphon runs on a Mac, and this project is on another computer. Write instead');
 }
 
 export const clips = (config: () => Pick<VoiceConfig, 'voice' | 'speechRate' | 'whisperModel' | 'language'>): Clips => ({

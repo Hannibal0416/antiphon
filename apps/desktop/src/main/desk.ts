@@ -1,7 +1,25 @@
 import * as path from 'node:path';
 import { makeProject, projectsFolder } from '@antiphon/core/projects';
 import { errMessage, tilde } from '@antiphon/core/util';
-import type { DeskCommand, DeskEvent, DeskProject, EngineCalls, EngineEvent, ForDesk, ForEngine, Front, Layout, MenuCommand, OwnWindow, TerminalCommand, Tone } from '@antiphon/shared/desk/messages';
+import {
+  EARS_ASK_FROM,
+  HUB,
+  type DeskCommand,
+  type DeskEvent,
+  type DeskProject,
+  type DeskStatus,
+  type EngineCalls,
+  type EngineCommand,
+  type EngineEvent,
+  type ForDesk,
+  type ForEngine,
+  type Front,
+  type Layout,
+  type MenuCommand,
+  type OwnWindow,
+  type TerminalCommand,
+  type Tone,
+} from '@antiphon/shared/desk/messages';
 import type { KeptPages } from '@antiphon/shared/desk/pages';
 import type { ViewCommand } from '@antiphon/shared/desk/views';
 import type { Note } from '@antiphon/shared/screen/picked';
@@ -13,7 +31,8 @@ import { isOwnPage } from '@antiphon/core/design/ownPage';
 import { Engines, keepAsk, type Asks, type Engine, type EnginesHost, type Said } from './engines';
 import { bytesOf, filesOf, nameOf, Stopped } from '@antiphon/core/laptops/files';
 import { OF_USER, whoAnswers } from './laptops/calls';
-import type { Laptops } from './laptops/laptops';
+import { UserEars, type UserEarsHost } from './laptops/ears';
+import { quoted, type Laptops } from './laptops/laptops';
 import { brings, Folders, keyOf, whereIs, realFolder, recentOf, shownNames, shownPath } from './projects';
 
 export type { EngineProgram, Memories } from './engines';
@@ -75,7 +94,9 @@ export type LaptopCommand = Extract<
 export interface DeskHost extends EnginesHost {
   kept: JsonFile<Kept>;
   /** What an engine can ask for, besides what this file does itself. */
-  calls: Omit<Calls, 'saveSetting' | 'openFolder' | 'openSettings' | 'isInFront'>;
+  calls: Omit<Calls, 'saveSetting' | 'openFolder' | 'openSettings' | 'isInFront' | 'mayTalk' | 'chooseVoice'>;
+  /** Starts a program for the microphone and the voice, see `UserEars`. */
+  startEars: UserEarsHost['start'];
   /** Opens an address of the web in the browser. */
   openLink(url: string): Promise<void>;
   /** Pages of their own over a window. Without `window`, it is the one with the chats. */
@@ -120,6 +141,8 @@ interface Project {
   page?: string;
   /** The user chooses files of this laptop for it, or they are being copied to the one that it is on. */
   bringing?: { stop: AbortController; title?: string; isLeft?: boolean };
+  /** The microphone and the voice of this laptop, for the one that it is on. */
+  ears?: UserEars;
   /** Agents that are signed in. */
   agents: { id: string; name: string }[];
   /** Which terminals are in which window of their own. The others are in the panel. */
@@ -187,7 +210,42 @@ const noneOpen = () => ({ chats: [], shells: [], others: [], status: [], work: [
 /** Its question lies over the page of any project. */
 const isAsking = ({ asks }: Project) => [...asks.values()].some((e) => e.type === 'question');
 
-const isListening = ({ shown }: Project) => shown.status.some((s) => s.name === 'voice');
+const voiceIn = ({ shown }: Project) => shown.status.find((s) => s.name === 'voice');
+const isListening = (p: Project): boolean => (p.ears ? p.ears.mic !== 'off' : !!voiceIn(p));
+/** What another laptop may say about a microphone of this one that is on. That it isn't is none of it. */
+const WHILE_ON = new Set(['Hearing', 'Thinking', 'Speaking', 'Your answer?']);
+/** What works in the background of a project. Whether the microphone is on for one on another laptop is known here. */
+function statusOf(p: Project): DeskStatus[] {
+  const { ears, shown } = p;
+  if (!ears) return shown.status;
+  const others = shown.status.filter((s) => s.name !== 'voice');
+  if (ears.mic === 'off') return others;
+  const says = String(voiceIn(p)?.text);
+  const text = ears.mic === 'muted' ? 'Muted' : ears.mic === 'ready' ? 'Tap mic to talk' : WHILE_ON.has(says) ? says : 'Listening';
+  return [{ name: 'voice', text, tooltip: 'Click to go to the chat that you talk in.' }, ...others];
+}
+/** The user may want their microphone on with this. */
+const isForMic = (command: DeskCommand): boolean =>
+  (command.type === 'page' && (command.command.type === 'mic' || command.command.type === 'micMode')) || (command.type === 'voice' && (command.does === 'start' || command.does === 'toggleMute'));
+
+/** What the user does about their microphone and their voice, for a project on another laptop. `front`: the chat in front. */
+function pressedFor(ears: UserEars, command: DeskCommand, front: string | undefined): void {
+  if (command.type === 'voice') {
+    if (command.does === 'start') ears.starts(front);
+    if (command.does === 'toggleMute') ears.pressed();
+  } else if (command.type === 'page') {
+    const { page, command: does } = command;
+    if (does.type === 'mic') ears.pressed(page);
+    if (does.type === 'micMode') ears.modeIs(does.value, page);
+    if (does.type === 'call' && does.name === 'preferences.chooseVoice') ears.chooses();
+  }
+}
+/** What ends it here at once, whatever the other laptop makes of it. That one is told first, so that it is no surprise there. */
+function endedFor(ears: UserEars, command: DeskCommand): void {
+  const isStop = (command.type === 'voice' && command.does === 'stop') || (command.type === 'page' && command.command.type === 'stop');
+  if (isStop) ears.stop('You turned the microphone off.');
+  if (command.type === 'closeChat') ears.closed(command.page);
+}
 
 /** The app without its window: which projects are open, what is in front, and who hears what. */
 export class Desk {
@@ -278,6 +336,9 @@ export class Desk {
       if (command.type === 'shellNew' && from) project.places.set(command.shell, from);
       // It was taken to another window meanwhile, and only one draws it.
       if ('shell' in command && project.places.get(command.shell) !== from) return;
+      // What they pressed last counts, and not an older one that comes late.
+      if (isForMic(command)) for (const p of this.projects) if (p !== project) p.ears?.forget();
+      if (project.ears) pressedFor(project.ears, command, this.front?.project === project.id && project.page !== HUB ? project.page : undefined);
       if (project.laptop && NOT_LATER.has(command.type)) {
         const why = this.host.laptops.away(project.laptop);
         if (why && command.type === 'shellInput') return;
@@ -288,7 +349,9 @@ export class Desk {
       if (SHOWS.has(command.type) && this.front?.project !== project.id) this.goTo(project);
       if (command.type === 'answer') this.tellWaiting();
       if (command.type === 'stopWork' && command.id === BRINGING) return project.bringing?.stop.abort();
+      if ((rest.type === 'answer' || rest.type === 'at' || rest.type === 'stopWork') && rest.id >= EARS_ASK_FROM) return project.ears?.answer(rest);
       if (FOR_ENGINE.has(command.type)) project.engine?.send(rest as ForEngine);
+      if (project.ears) endedFor(project.ears, command);
       return;
     }
     if (LAPTOP.has(command.type)) return this.aboutLaptops(command as LaptopCommand);
@@ -501,7 +564,7 @@ export class Desk {
     this.host.views.closeAll();
     // Nobody would see that the microphone is on. One that only waits for macOS must not come on later.
     for (const p of this.projects) {
-      p.engine?.send({ type: 'quiet' });
+      this.silence(p, { type: 'quiet' });
       // Those in windows of their own are still seen.
       for (const { id } of p.shown.shells) if (!p.places.has(id)) p.engine?.send({ type: 'shellLeft', shell: id });
     }
@@ -567,6 +630,7 @@ export class Desk {
 
   private add(key: string, chats: KeptChat[]): Project {
     const project: Project = { id: `p${++this.lastId}`, key, ...whereIs(key), chats, agents: [], asks: new Map(), places: new Map(), shown: { state: 'opening', ...noneOpen() } };
+    if (project.laptop) project.ears = this.earsFor(project);
     this.projects.push(project);
     this.start(project);
     return project;
@@ -581,7 +645,18 @@ export class Desk {
       heard: (event: Said) => project.engine === engine && this.heard(project, event),
       ended: (why: string) => project.engine === engine && this.ended(project, why),
     };
-    const engine: Engine = laptop ? this.host.laptops.open(laptop, { ...it, chats: () => project.chats, anew: () => this.anew(project) }) : this.engines.start({ ...it, chats: project.chats });
+    const engine: Engine = laptop
+      ? this.host.laptops.open(laptop, {
+          ...it,
+          chats: () => project.chats,
+          anew: () => this.anew(project),
+          broke: () => {
+            const words = project.ears?.stop('The connection between the two laptops broke, so the microphone went off. Press it to go on.');
+            if (words?.length)
+              this.say('error', `The connection to ${this.host.laptops.macOf(laptop)} broke, so the microphone went off. What you said last may not have arrived there: ${quoted(words)}`);
+          },
+        })
+      : this.engines.start({ ...it, chats: project.chats });
     project.engine = engine;
   }
 
@@ -597,6 +672,7 @@ export class Desk {
   /** Nobody hears the answers to its questions any more, and the next engine counts them from 1 again. */
   private emptied(project: Project): void {
     project.pages = undefined;
+    project.ears?.leave('The project began again.');
     if (project.bringing) {
       project.bringing.isLeft = true;
       project.bringing.stop.abort();
@@ -618,6 +694,7 @@ export class Desk {
   private close(project: Project): void {
     this.closeAllOf(project);
     project.bringing?.stop.abort();
+    project.ears?.leave('The project was closed.');
     this.projects = this.projects.filter((p) => p !== project);
     void project.engine?.leave();
     if (this.front?.project === project.id) {
@@ -633,6 +710,7 @@ export class Desk {
   /** The app closes. What is open now comes back next time. Projects on other laptops go on. */
   async leaveAll(): Promise<void> {
     this.ending = true;
+    for (const p of this.projects) p.ears?.leave('The app was closed.');
     await Promise.all(this.projects.filter((p) => !p.laptop).map(async (p) => p.engine?.leave()));
   }
 
@@ -719,8 +797,8 @@ export class Desk {
         const listened = isListening(project);
         shown.status = event.status;
         // Only one chat can listen and talk, whatever project it is in.
-        if (!listened && isListening(project)) for (const p of this.projects) if (p !== project && isListening(p)) p.engine?.send({ type: 'voice', does: 'stop' });
-        if (!this.listens && event.status.some((s) => s.name === 'voice' || s.name === 'sharing')) project.engine?.send({ type: 'quiet' });
+        if (!listened && isListening(project)) this.silenceOthers(project);
+        if (!this.listens && event.status.some((s) => s.name === 'voice' || s.name === 'sharing')) this.silence(project, { type: 'quiet' });
         return this.changed();
       }
       case 'work':
@@ -731,6 +809,8 @@ export class Desk {
         return this.changed();
       case 'call':
         return void this.answer(project, event);
+      case 'ears':
+        return project.ears?.heard(event.line, event.command);
       case 'log':
         return this.host.log(`[${path.basename(project.folder)}] ${event.text}`);
       default: {
@@ -746,7 +826,7 @@ export class Desk {
   }
 
   private async answer(project: Project, { id, name, args }: Extract<EngineEvent, { type: 'call' }>): Promise<void> {
-    const calls: Calls = {
+    const calls: Partial<Calls> = {
       ...this.host.calls,
       saveSetting: (setting, value) => this.set(setting, value),
       openFolder: (folder) => this.open(keyOf({ laptop: project.laptop, folder })),
@@ -761,6 +841,8 @@ export class Desk {
           return true;
         },
         chooseFiles: (question) => this.bring(project, project.laptop!, question),
+        mayTalk: () => project.ears!.mayTalk(),
+        chooseVoice: () => project.ears!.chooseVoice(),
       }),
       isInFront: () =>
         this.listens && this.front?.project === project.id && this.host.settings.all.layout !== 'wall' && !this.projects.some((p) => p !== project && (isAsking(p) || p.shown.work.length)),
@@ -773,6 +855,39 @@ export class Desk {
       result = { error: errMessage(err) };
     }
     project.engine?.send({ type: 'result', id, ...result });
+  }
+
+  // ------------------------------------------------------- the microphone
+
+  /** For a project on another laptop. */
+  private earsFor(project: Project): UserEars {
+    const { startEars, common, settings, calls, log } = this.host;
+    const ears: UserEars = new UserEars({
+      start: startEars,
+      common,
+      settings: () => settings.all,
+      tell: (line, event) => project.engine?.send({ type: 'ears', line, event }),
+      asks: (event) => this.heard(project, event),
+      call: (name, args) => (name === 'saveSetting' ? this.set(String(args[0]), args[1]) : (calls[name as keyof typeof calls] as (...args: unknown[]) => unknown)(...args)),
+      changed: (micWas) => {
+        if (micWas === 'off' && ears.mic !== 'off') this.silenceOthers(project);
+        if (!this.listens && ears.mic !== 'off') this.silence(project, { type: 'quiet' });
+        this.changed();
+      },
+      log: (text) => log(`[microphone for ${path.basename(project.folder)}] ${text}`),
+    });
+    return ears;
+  }
+
+  /** Only one chat can listen and talk, whatever project it is in. */
+  private silenceOthers(project: Project): void {
+    for (const p of this.projects) if (p !== project && (p.ears ? p.ears.isOn : isListening(p))) this.silence(p, { type: 'voice', does: 'stop' });
+  }
+
+  /** The chat first, so that it isn't surprised that its microphone is gone. */
+  private silence(project: Project, how: EngineCommand): void {
+    project.engine?.send(how);
+    project.ears?.stop('The microphone went off.');
   }
 
   /**
@@ -837,6 +952,7 @@ export class Desk {
     const { settings } = this.host;
     if (!this.engines.set(name, value)) return;
     if (OF_USER.has(name)) this.host.laptops.settingsChanged([name]);
+    for (const { ears } of this.projects) ears?.settingsChanged();
     this.host.settingsChanged([name]);
     this.host.send({ type: 'settings', items: settings.items });
     this.changed();
@@ -895,7 +1011,8 @@ export class Desk {
           folder: p.folder,
           ...(p.key in pages && { pages: pages[p.key] }),
           ...p.shown,
-          ...(p.bringing?.title && { work: [...p.shown.work, { id: BRINGING, title: p.bringing.title, canStop: true }] }),
+          status: statusOf(p),
+          work: [...p.shown.work, ...(p.bringing?.title ? [{ id: BRINGING, title: p.bringing.title, canStop: true }] : []), ...(p.ears?.work ?? [])],
           ...placed(p),
           asks: asksOf(p),
           ...(p.laptop && { laptop: { id: p.laptop, mac: macOf(p.laptop) }, away: laptops.away(p.laptop), agents: p.agents }),

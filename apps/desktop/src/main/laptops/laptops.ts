@@ -7,7 +7,7 @@ import type { OwnKey } from '@antiphon/core/laptops/pairing';
 import { errMessage } from '@antiphon/core/util';
 import type { Made } from '@antiphon/core/design/describe';
 import type { Socket } from 'node:net';
-import type { DeskLaptop, EngineEvent, ForDesk } from '@antiphon/shared/desk/messages';
+import { EARS_ASK_FROM, type DeskLaptop, type EngineEvent, type ForDesk } from '@antiphon/shared/desk/messages';
 import type { KeptChat } from '@antiphon/shared/panel/messages';
 import type { Engine, EngineOf } from '../engines';
 import { OF_USER, ofUser } from './calls';
@@ -44,6 +44,7 @@ const MAY = new Set<string>([
   'work',
   'agents',
   'call',
+  'ears',
 ] satisfies (ForDesk | EngineEvent)['type'][]);
 
 const isObject = (x: unknown): boolean => typeof x === 'object' && x !== null;
@@ -51,7 +52,10 @@ const isObject = (x: unknown): boolean => typeof x === 'object' && x !== null;
 const LISTS: { [type: string]: string[] } = { chats: ['chats', 'kept'], others: ['others'], shells: ['shells'], statuses: ['status'], work: ['work'], agents: ['agents'] };
 /** Nothing that would break the app here, now or later. */
 function makesSense(event: Record<string, unknown>): boolean {
+  // The questions of the microphone are this laptop's own.
+  if (typeof event.type === 'string' && /^(?:question|questionGone|wrong)$/.test(event.type) && !(Number(event.id) < EARS_ASK_FROM)) return false;
   if (event.type === 'question' || event.type === 'changes') return isObject(event[event.type]);
+  if (event.type === 'ears') return Number.isSafeInteger(event.line) && isObject(event.command);
   return (LISTS[String(event.type)] ?? []).every((name) => Array.isArray(event[name]) && event[name].every(isObject));
 }
 
@@ -71,7 +75,12 @@ export interface OpenThere extends Pick<EngineOf, 'folder' | 'firstSinger' | 'he
   chats(): KeptChat[];
   /** It says everything once more from here on, as after it was opened. */
   anew(): void;
+  /** The connection broke, maybe only for a moment. */
+  broke(): void;
 }
+
+/** What the user said or wrote, for a sentence about it. */
+export const quoted = (texts: string[]): string => texts.map((t) => `“${t.length > 200 ? `${t.slice(0, 200)}…` : t}”`).join(', ');
 
 export interface LaptopsHost {
   shelf: Shelf;
@@ -330,6 +339,7 @@ export class Laptops {
           else if (other.wasHere) {
             // A page with a line to its server hears that it broke, and tries again.
             for (const proxy of other.proxies.values()) proxy.cut();
+            for (const project of other.open.values()) project.broke();
             other.lostAt = Date.now();
             setTimeout(() => this.o.changed(), this.grace + 50).unref?.();
           }

@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { DeskCommand, EngineEvent } from '@antiphon/shared/desk/messages';
+import type { DeskCommand, EngineEvent, FromEars } from '@antiphon/shared/desk/messages';
 import {
   app,
   autoUpdater,
@@ -32,6 +32,7 @@ import { Tailscale } from '@antiphon/core/tailnet/tailscale';
 import { macName } from '@antiphon/core/util';
 import { checkKept, type Desk, type EngineProgram } from './desk';
 import { isObject, JsonFile, shownAsPage } from './files';
+import type { EarsProgram } from './laptops/ears';
 import { withLaptops } from './laptops/wire';
 import { menuBar } from './menu';
 import { canShow } from './pageFiles';
@@ -130,6 +131,15 @@ function startEngine(env: NodeJS.ProcessEnv, folder: string, heard: (event: Engi
   for (const out of [child.stdout, child.stderr]) out?.on('data', (text: Buffer) => log(`[${path.basename(folder)}] ${text}`));
   child.on('message', heard);
   child.on('exit', (code) => ended(`Its program ended${code ? ` with the code ${code}` : ''}. What was said in its chats is kept.`));
+  return { send: (command) => child.postMessage(command), end: () => void child.kill() };
+}
+
+/** The microphone of this laptop for a project on another one. */
+function startEars(env: NodeJS.ProcessEnv, heard: (event: FromEars) => void, ended: () => void): EarsProgram {
+  const child = utilityProcess.fork(path.join(root, 'dist/ears.js'), [], { cwd: os.homedir(), env: env as Record<string, string>, serviceName: 'Antiphon microphone', stdio: 'pipe' });
+  for (const out of [child.stdout, child.stderr]) out?.on('data', (text: Buffer) => log(`[microphone] ${text}`));
+  child.on('message', heard);
+  child.on('exit', ended);
   return { send: (command) => child.postMessage(command), end: () => void child.kill() };
 }
 
@@ -308,6 +318,7 @@ function main(): void {
       memories: new JsonFile(data('memory.json'), (x) => Object.fromEntries(Object.entries(x).filter((e): e is [string, Record<string, unknown>] => isObject(e[1])))),
       settings,
       start: (...o) => startEngine(env, ...o),
+      startEars: (...o) => startEars(env, ...o),
       openLink,
       common: { root, storage: data('storage'), language: app.getLocale() || 'en', windowsPid: process.pid },
       calls: {

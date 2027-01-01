@@ -25,6 +25,9 @@ async function listVoices(): Promise<VoiceItem[]> {
 
 /** `changed` is called once the new voice is saved. */
 export async function chooseVoice(changed: () => void): Promise<void> {
+  const { farVoice } = host();
+  // It is saved there too, and the settings that come from there have it then.
+  if (farVoice) return farVoice.choose();
   const items = await listVoices();
   const systemDefault: VoiceItem = { label: 'System default', description: '', voice: '', sample: 'Hello! This is the system voice.' };
   const all = [systemDefault, ...items];

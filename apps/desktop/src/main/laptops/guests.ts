@@ -291,6 +291,8 @@ export class Guests implements Hears {
     if (seat.resting && seat.resting !== true) clearTimeout(seat.resting);
     seat.resting = true;
     this.leaveServers(seat);
+    // The user's microphone is off since the connection broke, and no chat here may think that it still listens.
+    seat.engine.send({ type: 'quiet' });
     for (const shell of seat.shells.keys()) seat.engine.send({ type: 'shellLeft', shell });
     for (const window of seat.reading.keys()) seat.engine.send({ type: 'files', open: false, ...(window && { window }) });
   }

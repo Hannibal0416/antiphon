@@ -13,6 +13,7 @@ import type { PanelCommand } from '@antiphon/shared/panel/messages';
 import { projectPages } from '../pages';
 import { Calls } from './calls';
 import { ChatPages } from './chats';
+import { FarEars } from './farEars';
 import { desktopHost } from './host';
 import { Questions } from './questions';
 import { Reading } from './reading';
@@ -32,6 +33,7 @@ const VOICE = new Set<string>(['start', 'stop', 'toggleMute', 'shareScreen', 'st
 export function engine(send: (event: EngineEvent) => void): (command: EngineCommand) => void {
   const calls = new Calls(send);
   const questions = new Questions(send);
+  const farEars = new FarEars(calls, send);
   const log = (text: string) => send({ type: 'log', text });
   let settings: Record<string, unknown> = {};
   let everywhere: Record<string, unknown> = {};
@@ -69,6 +71,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
         review,
         reading,
         shells,
+        ...(o.guest && { farVoice: farEars }),
         run: (command) => {
           if (command === 'openSettings') return void calls.call('openSettings');
           window.commands[command.replace('antiphon.', '')]?.();
@@ -218,6 +221,8 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
         return questions.at(command.id, command);
       case 'stopWork':
         return questions.stopWork(command.id);
+      case 'ears':
+        return farEars.heard(command.line, command.event);
       case 'quiet':
         readings.get('')!.close();
         return window.quiet();

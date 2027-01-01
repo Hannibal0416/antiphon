@@ -18,9 +18,11 @@ export class Questions implements Asks {
   private readonly waiting = new Map<number, Waiting>();
   private readonly stops = new Map<number, AbortController>();
   private work: DeskWork[] = [];
-  private lastId = 0;
 
-  constructor(private readonly send: (event: EngineEvent) => void) {}
+  constructor(
+    private readonly send: (event: Extract<EngineEvent, { type: 'question' | 'wrong' | 'work' }>) => void,
+    private lastId = 0,
+  ) {}
 
   private put(question: Question, at?: (id: number, p: { line?: number; typed?: string }) => void): Promise<Answer> {
     const id = ++this.lastId;

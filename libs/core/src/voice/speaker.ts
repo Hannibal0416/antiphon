@@ -43,6 +43,11 @@ export class Speaker extends EventEmitter {
     this.opts = opts;
   }
 
+  /** Whether the user would hear it. */
+  get canSpeak(): boolean {
+    return true;
+  }
+
   get speaking(): boolean {
     return this.current !== undefined || this.queue.length > 0;
   }

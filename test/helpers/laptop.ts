@@ -4,7 +4,7 @@ import type { TestContext } from 'node:test';
 import type { DeskProject, EngineCommand, EngineStart, LaptopsView } from '@antiphon/shared/desk/messages';
 import { idOf } from '../../apps/desktop/src/main/laptops/laptops';
 import { app, folder, known, tick, type Known, type Program } from './deskMain';
-import { freePort, PACE, throughTailscale } from './laptopLink';
+import { freePort, throughTailscale } from './laptopLink';
 import { fakeTailscale, NAME } from './phone';
 import { until } from './window';
 
@@ -16,6 +16,9 @@ export const startOf = (p: Program): EngineStart => (p.got.find((c) => c.type ==
 /** What the dialog of this one shows. */
 export const viewOf = (side: Side): LaptopsView => (side.sent.filter((e) => e.type === 'laptops').at(-1) as { view: LaptopsView }).view;
 export const projectOf = (side: Side): DeskProject => side.state.projects[0];
+
+/** A busy Mac can hold up a test for longer than a moment, and that is no connection that broke. Tests break it themselves. */
+const PATIENT = { beats: 30, dead: 30_000 };
 
 /**
  * The app on two laptops of the user, both without Electron and with pretended programs: `air`, where the user sits, and `studio`
@@ -31,7 +34,7 @@ export async function twoLaptops(t: TestContext, { isAdded = true, grace = 60 } 
   const peers = async () => [{ name: NAME, mac: 'Studio', online: true }];
   const start = (name: string, who: Known, more = {}): Side => {
     fs.mkdirSync(path.join(dir, name), { recursive: true });
-    const side = app(t, path.join(dir, name), true, who, { reach: way.reach, tailscale: { peers }, link: { pace: PACE, again: [20, 50] }, grace, rests: 60, ...more });
+    const side = app(t, path.join(dir, name), true, who, { reach: way.reach, tailscale: { peers }, link: { pace: PATIENT, again: [20, 50] }, grace, rests: 60, ...more });
     side.wired.dialog.start();
     void side.send({ type: 'ready' });
     return side;

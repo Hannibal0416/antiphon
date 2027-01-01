@@ -3,9 +3,10 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import type { TestContext } from 'node:test';
 import { ownKey, type OwnKey } from '@antiphon/core/laptops/pairing';
+import type { EarsCommand } from '@antiphon/shared/voice/ears';
 import type { Shelf } from '@antiphon/core/laptops/book';
 import type { Reach } from '@antiphon/core/laptops/knock';
-import type { DeskChat, DeskCommand, DeskEvent, DeskState, EngineCalls, EngineCommand, EngineEvent } from '@antiphon/shared/desk/messages';
+import type { DeskChat, DeskCommand, DeskEvent, DeskState, EngineCalls, EngineCommand, EngineEvent, ForEars, FromEars } from '@antiphon/shared/desk/messages';
 import { checkKept, type Desk } from '../../apps/desktop/src/main/desk';
 import type { Memories } from '../../apps/desktop/src/main/engines';
 import { isObject, JsonFile } from '../../apps/desktop/src/main/files';
@@ -36,6 +37,16 @@ export interface Program {
   ended: boolean;
 }
 
+/** The program for the microphone, for a project on another laptop. */
+export interface EarsProgram {
+  got: ForEars[];
+  /** What the chats over there told it, without what the app itself says to it. */
+  told(): EarsCommand[];
+  say(event: FromEars): void;
+  crash(): void;
+  ended: boolean;
+}
+
 /** What another laptop needs to know this one again. It stays when the app starts again. */
 export interface Known {
   mac: string;
@@ -52,6 +63,7 @@ const nobody: Reach = () => {
 export function app(t: TestContext, dir = folder(t), begins = true, me = known(), more: Partial<WireOptions> = {}) {
   const data = path.join(dir, 'data');
   const programs: Program[] = [];
+  const ears: EarsProgram[] = [];
   const sent: DeskEvent[] = [];
   /** What went to windows of their own, by the window. */
   const toOwn: Record<string, DeskEvent[]> = {};
@@ -65,6 +77,7 @@ export function app(t: TestContext, dir = folder(t), begins = true, me = known()
     answer: (yes: boolean): DeskCommand => ({ type: 'trust', folder: it.state.trust?.folder ?? '', yes }),
     dir,
     programs,
+    ears,
     sent,
     toOwn,
     windows,
@@ -108,6 +121,11 @@ export function app(t: TestContext, dir = folder(t), begins = true, me = known()
       start(of, heard, ended) {
         const p: Program = { folder: of, got: [], say: heard, crash: () => ended('It fell over.'), ended: false };
         programs.push(p);
+        return { send: (c) => (p.got.push(structuredClone(c)), c.type === 'leave' && setTimeout(() => heard({ type: 'left' }))), end: () => void (p.ended = true) };
+      },
+      startEars(heard, ended) {
+        const p: EarsProgram = { got: [], told: () => p.got.flatMap((c) => (c.type === 'ears' ? [c.command] : [])), say: heard, crash: ended, ended: false };
+        ears.push(p);
         return { send: (c) => (p.got.push(structuredClone(c)), c.type === 'leave' && setTimeout(() => heard({ type: 'left' }))), end: () => void (p.ended = true) };
       },
       common: { root: '/app', storage: path.join(data, 'storage'), language: 'en', windowsPid: 1 },

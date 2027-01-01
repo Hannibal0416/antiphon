@@ -17,6 +17,7 @@ import { runInTerminal, typeInTerminal } from '../../apps/desktop/src/engine/ter
 import { fits, watchFolder } from '../../apps/desktop/src/engine/watch';
 import { otherApp } from '../helpers/app';
 import { otherWindow } from '../helpers/otherWindow';
+import { talking } from '../helpers/talking';
 import { steps, until } from '../helpers/window';
 
 // The engine of a project in the desktop app: a whole window without a page, that only says and hears messages.
@@ -721,32 +722,8 @@ test('engine: a chat of VS Code is offered, shown here too, and comes back after
   await until(() => e.chats()[0].runsIn === undefined, 'it runs here now');
 });
 
-/** What talking needs, without a sound: one sentence is said, and then it is quiet. */
-function ears(t: TestContext, sentence: string): { settings: object; log(): string } {
-  const dir = folder(t);
-  const log = path.join(dir, 'log');
-  const program = (name: string, ...lines: string[]) => fs.writeFileSync(path.join(dir, name), ['#!/bin/sh', `echo "${name} $*" >> "${log}"`, ...lines, ''].join('\n'), { mode: 0o755 });
-  // The first recording is of the noise in the room.
-  program('rec', `for f in "$@"; do case "$f" in *.wav) head -c 40000 /dev/zero > "$f";; esac; done`, `case "$*" in *utt-1.wav*|*calibrate*|*version*) exit 0;; esac`, 'exec sleep 20');
-  program('sox', 'echo "Maximum amplitude:     0.004" >&2', 'echo "RMS     amplitude:     0.001" >&2');
-  program('whisper-cli', `echo "${sentence}"`);
-  program('say');
-  const model = path.join(dir, 'model.bin');
-  fs.writeFileSync(model, '');
-  const { platform, env } = process;
-  const before = env.PATH;
-  Object.defineProperty(process, 'platform', { value: 'darwin' });
-  env.PATH = `${dir}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:${before}`;
-  t.after(() => {
-    Object.defineProperty(process, 'platform', { value: platform });
-    env.PATH = before;
-  });
-  // Without `bargeIn`, the helper for that stays out of it: it would use the real microphone.
-  return { settings: { whisperModel: model, bargeIn: false }, log: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '') };
-}
-
 test('engine: the user talks with an agent in the app, once macOS allows the microphone', async (t) => {
-  const { settings, log } = ears(t, 'Tell me something');
+  const { settings, log } = talking(t, 'Tell me something');
   const e = start(t, { settings });
   const status = () =>
     e
@@ -787,9 +764,108 @@ test('engine: the user talks with an agent in the app, once macOS allows the mic
   assert.equal(states.at(-1).state, 'off');
 });
 
+test('engine: a user at another laptop talks with an agent, and no microphone is needed here', async (t) => {
+  const e = start(t, { guest: { mac: 'Air' } });
+  e.send({ type: 'newChat' });
+  await until(() => e.of('show').length, 'a chat is in front');
+  const id = e.of('show').at(-1)!.page;
+  e.send({ type: 'front', page: id });
+  e.say(id, { type: 'ready' });
+  const ears = () => e.of('ears').map((x) => x.command);
+  const isOn = () =>
+    !!e
+      .of('statuses')
+      .at(-1)
+      ?.status.some((s) => s.name === 'voice');
+
+  // They turn it down there.
+  e.answers.mayTalk = false;
+  e.say(id, { type: 'mic' });
+  await until(() => e.of('call').some((c) => c.name === 'mayTalk'), 'their laptop is asked');
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual([isOn(), ears(), e.of('call').some((c) => c.name === 'mayListen')], [false, [], false]);
+
+  e.answers.mayTalk = true;
+  e.say(id, { type: 'mic' });
+  await until(isOn, 'it listens');
+  const { line } = e.of('ears').at(-1)!;
+  assert.deepEqual(ears().at(-1), { does: 'listen', active: true, muted: false, tap: 0, micMode: 'handsFree', asks: 0 });
+  e.send({ type: 'ears', line, event: { says: 'heard', id: 1, text: 'Tell me something' } });
+  // One that isn't there.
+  e.send({ type: 'ears', line: 99, event: { says: 'heard', id: 1, text: 'Nobody said that' } });
+  await until(() => e.page(id).some((x) => x.type === 'user' && x.text === 'Tell me something'), 'what was said');
+  await until(() => ears().some((c) => c.does === 'took' && c.id === 1) && ears().some((c) => c.does === 'say' && /Done/.test(c.text)), 'the answer is spoken there');
+  const last = ears()
+    .filter((c) => c.does === 'say')
+    .at(-1)!;
+  const state = () =>
+    e
+      .page(id)
+      .filter((x) => x.type === 'state')
+      .at(-1).state;
+  await until(() => state() === 'speaking', 'it speaks');
+  e.send({ type: 'ears', line, event: { says: 'idle', n: last.n } });
+  await until(() => state() === 'listening', 'it has said all');
+  assert.ok(!e.page(id).some((x) => x.type === 'user' && x.text === 'Nobody said that'));
+
+  // The connection broke, and the other laptop says so.
+  e.send({ type: 'ears', line, event: { says: 'gone', why: 'The connection broke.' } });
+  await until(() => !isOn(), 'it knows that');
+  assert.ok(e.page(id).some((x) => x.type === 'error' && x.text === 'The connection broke.'));
+  // Nobody is there any more.
+  e.say(id, { type: 'mic' });
+  await until(isOn, 'it listens once more');
+  assert.equal(e.of('ears').at(-1)!.line, line + 1);
+  e.send({ type: 'quiet' });
+  await until(() => !isOn(), 'and stops');
+  assert.deepEqual(ears().at(-1), { does: 'end' });
+  // The voice is theirs too.
+  e.send({ type: 'page', page: 'hub', command: { type: 'ready' } } as EngineCommand);
+  e.send({ type: 'page', page: 'hub', command: { type: 'call', id: 900, name: 'preferences.chooseVoice', args: [] } } as EngineCommand);
+  await until(() => e.of('call').some((c) => c.name === 'chooseVoice'), 'they choose it there');
+  assert.ok(!e.of('question').some((q) => q.question.kind === 'pick'));
+});
+
+test('engine: a user at another laptop answers the question that they know, by voice or in writing', async (t) => {
+  const e = start(t, { guest: { mac: 'Air' } });
+  e.answers.mayTalk = true;
+  e.send({ type: 'newChat' });
+  await until(() => e.of('show').length, 'a chat is in front');
+  const id = e.of('show').at(-1)!.page!;
+  e.send({ type: 'front', page: id });
+  e.say(id, { type: 'ready' });
+  const info = (text: string) => e.page(id).some((x) => x.type === 'info' && x.text === text);
+  e.say(id, { type: 'send', text: steps({ tool: question }) });
+  const asked = () =>
+    e
+      .page(id)
+      .filter((x) => x.type === 'ask')
+      .at(-1)?.ask?.id as number | undefined;
+  await until(asked, 'it asks');
+  // They write, so nobody would hear what it says to that.
+  e.say(id, { type: 'send', text: 'What would that do?' });
+  await until(() => info('Sorry, should I go ahead? Please say yes or no.'), 'they can read it');
+  assert.deepEqual(e.of('ears'), []);
+
+  e.say(id, { type: 'mic' });
+  const ears = () => e.of('ears').map((x) => x.command);
+  await until(() => ears().some((c) => c.does === 'listen' && c.asks === asked()), 'their laptop knows the question');
+  const { line } = e.of('ears').at(-1)!;
+  const says = (n: number, asks: number) => {
+    e.send({ type: 'ears', line, event: { says: 'recorded', tap: 0, asks } });
+    e.send({ type: 'ears', line, event: { says: 'heard', id: n, text: 'Yes.' } });
+  };
+  // That was about something else, as the question was still on its way to them.
+  says(1, 0);
+  await until(() => ears().some((c) => c.does === 'say' && /should I go ahead/i.test(c.text)), 'it asks again');
+  assert.ok(asked() && !info('Allowed.'));
+  says(2, asked()!);
+  await until(() => info('Allowed.'), 'and now it may');
+});
+
 /** A chat in front, in an engine that may listen. Nobody says a word. */
 async function readyToTalk(t: TestContext) {
-  const { settings, log } = ears(t, '');
+  const { settings, log } = talking(t, '');
   const e = start(t, { settings });
   e.answers.mayListen = true;
   e.send({ type: 'newChat' });
@@ -988,8 +1064,8 @@ test('engine: for someone at another laptop, what needs a window here runs in a 
   const e = start(t, { guest: { mac: 'Air' } });
   process.env.SHELL = '/bin/sh';
   fs.chmodSync(path.resolve('node_modules/node-pty/prebuilds', `darwin-${process.arch}`, 'spawn-helper'), 0o755);
-  // Nobody sits at this microphone and this screen.
-  for (const html of Object.values(e.of('open')[0].pages)) assert.match(html, /data-without="voice screen /);
+  // Nobody sits at this screen. The microphone is theirs.
+  for (const html of Object.values(e.of('open')[0].pages)) assert.match(html, /data-without="screen /);
   const live = path.join(process.env.HOME!, '.antiphon/live');
   const apps = () => (fs.existsSync(live) ? fs.readdirSync(live).filter((f) => f.endsWith('.json')) : []).map((f) => JSON.parse(fs.readFileSync(path.join(live, f), 'utf8')).app);
   await until(() => apps().includes('Antiphon on Air'), 'what the other windows of this Mac hear');
