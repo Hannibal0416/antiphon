@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import { run, type Ran } from '../board/gh';
 import { toolEnv } from '../config';
 import { host } from '../host';
+import { bringOver, copyIndex, QUIET, type Combined } from './combine';
 import type { ProjectCopy } from '@antiphon/shared/runs/api';
 
 /** What the agents read from the project, also if it isn't committed. */
@@ -33,17 +34,26 @@ export async function warnWithoutGit(folder: string, copies: Pick<Copies, 'possi
   if ((await host().tell('warning', text, inFolder, 'Not Now')) === inFolder) await host().saveSetting('worktrees', false, true);
 }
 
-export async function git(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}): Promise<Ran> {
-  const ran = await run('git', args, { cwd, env: { ...toolEnv(), LC_ALL: 'C', ...env } });
+export async function git(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}, input?: string): Promise<Ran> {
+  const ran = await run('git', args, { cwd, env: { ...toolEnv(), LC_ALL: 'C', ...env }, input });
   if (ran.code === 'ENOENT' && !fs.existsSync(cwd)) throw new Error(`the folder ${cwd} no longer exists`);
   return ran;
 }
 
-export async function ask(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
-  const ran = await git(cwd, args, env);
-  if (ran.code !== 0) throw new Error(`git ${args[0]} failed: ${ran.stderr.trim().split('\n').at(-1) || ran.code}`);
+export async function ask(cwd: string, args: string[], env?: NodeJS.ProcessEnv, input?: string): Promise<string> {
+  const ran = await git(cwd, args, env, input);
+  if (ran.code !== 0) {
+    const lines = ran.stderr.trim().split('\n');
+    const said = lines.filter((l) => !l.startsWith('hint:'));
+    const why = said.filter((l) => /^(fatal|error): /.test(l)).at(-1) ?? said.at(-1);
+    // Settings for this one call come before its name.
+    const name = args.find((a, i) => a !== '-c' && args[i - 1] !== '-c');
+    throw new Error(`git ${name} failed: ${why || ran.code}`);
+  }
   return ran.stdout;
 }
+
+type BroughtCopy = { copy: ProjectCopy } & Pick<Combined, 'files' | 'renamed'>;
 
 /** Copies of the project (git worktrees), so that several runs can change it at the same time. */
 export class Copies {
@@ -87,33 +97,41 @@ export class Copies {
   }
 
   /**
-   * Makes the same changes in the project, without committing them. All or nothing: if one doesn't fit,
-   * nothing is changed. Returns the copy as it counts from now on, and how many files changed.
+   * Makes the same changes in the project, without committing them. Git compares how the copy was at first, how it is now and how
+   * the project is now, so what others changed meanwhile stays. All or nothing: if both changed the same places, nothing is changed.
+   * Returns the copy as it counts from now on, how many files changed in the project, and which changes went into a renamed file.
    */
-  async bring(copy: ProjectCopy): Promise<{ copy: ProjectCopy; files: number }> {
+  bring(copy: ProjectCopy): Promise<BroughtCopy> {
+    // One after the other, or the second one would not see what the first one changes.
+    const now = this.last.then(() => this.bringNow(copy));
+    this.last = now.catch(() => {});
+    return now;
+  }
+  private last: Promise<unknown> = Promise.resolve();
+
+  private async bringNow(copy: ProjectCopy): Promise<BroughtCopy> {
     this.check(copy);
-    const patch = `${copy.root}.patch`;
+    const theirs = await this.treeOf(copy);
+    const same = (await git(copy.root, ['diff', '--quiet', '--no-ext-diff', copy.base, theirs])).code === 0;
+    if (same) return { copy, files: 0, renamed: [] };
+    const { files, renamed } = await bringOver(copy.repo, copy.base, theirs, copy.root);
+    // The next time, only what is new since then.
+    return { copy: { ...copy, base: theirs, brought: Date.now() }, files, renamed };
+  }
+
+  /** The copy as it is now, also what isn't committed. */
+  private async treeOf(copy: ProjectCopy): Promise<string> {
     // An index of its own, so the one the agents use stays as it is.
     const env = { GIT_INDEX_FILE: `${copy.root}.index` };
     try {
-      await ask(copy.root, ['read-tree', copy.base], env);
-      await ask(copy.root, ['add', '-A', '--', '.', ...copy.placed.map((f) => `:(top,exclude,literal)${f}`)], env);
-      const names = await ask(copy.root, ['diff', '--cached', '--name-only', '-z', copy.base], env);
-      const files = names.split('\0').filter(Boolean);
-      if (!files.length) return { copy, files: 0 };
-      await ask(copy.root, ['diff', '--cached', '--binary', '--no-ext-diff', '--no-textconv', '--no-color', `--output=${patch}`, copy.base], env);
-      const applied = await git(copy.repo, ['apply', '--whitespace=nowarn', patch]);
-      if (applied.code !== 0) {
-        const clash = [...new Set([...applied.stderr.matchAll(/^error: (?:patch failed: )?(.+?)(?::\d+$|: )/gm)].map((m) => m[1]))];
-        throw new Error(
-          `the changes don't fit, because the project changed at the same places${clash.length ? `: ${clash.slice(0, 5).join(', ')}` : ''}. Nothing was changed. Open the copy to take over what you need`,
-        );
-      }
-      // The next time, only what is new since then.
-      const base = (await ask(copy.root, ['write-tree'], env)).trim();
-      return { copy: { ...copy, base, brought: Date.now() }, files: files.length };
+      // It begins with theirs, which knows a file whose name only changed its capitals, also on a disk that doesn't tell them apart.
+      const own = path.resolve(copy.root, (await ask(copy.root, ['rev-parse', '--git-path', 'index'])).replace(/\n$/, ''));
+      if (fs.existsSync(own)) copyIndex(own, env.GIT_INDEX_FILE);
+      if (copy.placed.length) await ask(copy.root, [...QUIET, 'update-index', '--force-remove', '-z', '--stdin'], env, copy.placed.map((f) => `${f}\0`).join(''));
+      await ask(copy.root, [...QUIET, 'add', '-A', '--', '.', ...copy.placed.map((f) => `:(top,exclude,literal)${f}`)], env);
+      return (await ask(copy.root, ['write-tree'], env)).trim();
     } finally {
-      for (const f of [patch, env.GIT_INDEX_FILE]) fs.rmSync(f, { force: true });
+      fs.rmSync(env.GIT_INDEX_FILE, { force: true });
     }
   }
 

@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -14,27 +13,9 @@ import { Copies } from '@antiphon/core/runs/copies';
 import { RunStore } from '@antiphon/core/runs/store';
 import type { TaskInfo } from '@antiphon/shared/types';
 import { tick } from '../helpers/conversation';
+import { git, repository } from '../helpers/copies';
 import { openHub } from '../helpers/hub';
 import { until } from '../helpers/shells';
-
-const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], { cwd, encoding: 'utf8' });
-
-/** A repository whose project is in a folder of it, with an agent that isn't committed. */
-function repository(t: TestContext) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'copies-')));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const repo = path.join(dir, 'my repo');
-  const folder = path.join(repo, 'app');
-  fs.mkdirSync(path.join(folder, '.claude/agents'), { recursive: true });
-  const write = (root: string, file: string, text: string | Buffer) => fs.writeFileSync(path.join(root, file), text);
-  write(folder, 'a.txt', 'one\ntwo\nthree\n');
-  write(folder, 'old.txt', 'old\n');
-  git(repo, 'init', '-q');
-  git(repo, 'add', '-A');
-  git(repo, 'commit', '-qm', 'x');
-  write(folder, '.claude/agents/qa.md', 'qa');
-  return { dir, repo, folder, write, copies: new Copies(path.join(dir, 'copies')) };
-}
 
 test('a copy has what is in .agents and the links to it, but no link that leads out', async (t) => {
   const { folder, write, copies } = repository(t);
@@ -371,7 +352,7 @@ test('the page answers a run in the background and brings its changes over', asy
     'runs.list': () => runs,
     'runs.answer': nothing,
     'runs.say': nothing,
-    'runs.bring': () => 2,
+    'runs.bring': () => ({ files: 2, renamed: [] }),
     'runs.delete': nothing,
     'hub.confirm': ({ detail }) => (asked.push(detail!), true),
   });
