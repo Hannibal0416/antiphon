@@ -93,7 +93,7 @@ export function aboutServer(host: BuilderHost, name: string, m?: Member): HTMLEl
   const parts: HTMLElement[] = [];
   const said = make('p', 'hint');
   said.setAttribute('role', 'status');
-  const act = (label: string, what: 'allow' | 'test' | 'remove' | 'new', busy = '') => {
+  const act = (label: string, what: 'allow' | 'test' | 'remove' | 'new' | 'app', busy = '') => {
     const b = button(label, 'secondary', async () => {
       b.disabled = true;
       said.textContent = busy;
@@ -106,21 +106,40 @@ export function aboutServer(host: BuilderHost, name: string, m?: Member): HTMLEl
   };
   const bar = make('div', 'toolbar');
   if (!s) {
-    if (host.servers()) parts.push(make('p', 'warn', `There is no MCP server called ${name} on this Mac. Add it under this name, and the workflow can begin.`));
-    bar.append(act('Add your own…', 'new'));
+    if (host.servers()) parts.push(make('p', 'warn', `There is no MCP server called ${name} on this Mac, and no app. Add it under this name, and the workflow can begin.`));
+    bar.append(act('Add a server…', 'new'), act('It is an app…', 'app'));
     return [...parts, bar, said];
   }
   if (s.about) parts.push(make('p', '', `${s.about}.`));
-  parts.push(make('code', 'serverCommand', s.command));
+  if (!s.app) parts.push(make('code', 'serverCommand', s.command));
   if (s.keys.length) parts.push(make('p', 'hint', `It gets ${s.keys.join(', ')} from the Keychain.`));
-  if (!s.allowed) parts.push(make('p', 'warn', 'You have not allowed workflows to start it yet. Antiphon asks you before the first run, or now:'));
-  if (isShutOut(m, name, host.agents()))
-    parts.push(make('p', 'warn', `The file of ${m!.agent} lists the tools it may use, so Claude Code does not give it this server. Add mcp__${agentsCall(name)} to its tools on the Sub-agents page.`));
+  if (isShutOut(m, name, host.agents())) {
+    const file = edit.fileOf(m!.agent, host.agents()) as AgentInfo;
+    const why = `The file of ${m!.agent} lists the tools it may use, so Claude Code does not give it this ${s.app ? 'app' : 'server'}.`;
+    if (file.editable && host.letUse) {
+      const let_ = button(`Add it to the tools of ${m!.agent}`, '', () => void host.letUse!(file, name));
+      let_.dataset.key = `server.${name}.let`;
+      parts.push(make('p', 'warn', why), let_, make('p', 'hint', `This changes its file, ${file.name}.md, for all workflows. Workflows that don't name ${name} still don't give it.`));
+    } else parts.push(make('p', 'warn', `${why} Add mcp__${agentsCall(name)} to its tools on the Sub-agents page.`));
+  }
+  if (!s.allowed)
+    parts.push(
+      make(
+        'p',
+        'warn',
+        s.app
+          ? 'You have not let agents use it yet. Antiphon asks you before the first run, or now:'
+          : 'You have not allowed workflows to start it yet. Antiphon asks you before the first run, or now:',
+      ),
+    );
   if (!s.allowed) bar.append(act('Allow…', 'allow'));
   else if (s.keys.length) bar.append(act('Change its keys…', 'allow'));
-  bar.append(act('Test', 'test', 'Starting it. The first time, it has to be downloaded…'));
+  bar.append(act('Test', 'test', s.app ? 'Looking for it…' : 'Starting it. The first time, it has to be downloaded…'));
   if (!s.builtIn) bar.append(act('Remove…', 'remove'));
-  parts.push(bar, said, make('p', 'hint', 'Antiphon gives it to the agent for this workflow only. The settings of the agent stay as they are.'));
+  const about = s.app
+    ? 'The agent can look at the windows of this app, click, type and read the answer, and use no other app. What it types goes to the maker of the app. Say in its task what to ask there.'
+    : 'Antiphon gives it to the agent for this workflow only. The settings of the agent stay as they are.';
+  parts.push(bar, said, make('p', 'hint', about));
   return parts;
 }
 
@@ -134,31 +153,41 @@ function serversField(host: BuilderHost, key: string, who: string, about: string
     const problem = serverProblem(host.servers(), name, m, host.agents());
     row.append(make('strong', '', name));
     if (problem) row.append(make('span', 'warn', problem));
+    else if (host.servers()?.some((s) => s.name === name && s.app)) row.append(make('span', 'dim', 'app'));
     row.append(remove(`${key}.server.${name}`, `Remove the MCP server ${name} from ${who}`, () => change(here.filter((x) => x !== name))));
     const more = make('details', 'serverMore');
     more.append(make('summary', '', 'Set up and test'), ...aboutServer(host, name, m));
     el.append(row, more);
   }
-  const add = select(`${key}.servers`, [['', here.length ? '+ Another MCP server' : '+ Add an MCP server']], '', (name) => {
+  const add = select(`${key}.servers`, [['', here.length ? '+ Another app or MCP server' : '+ Add an app or MCP server']], '', (name) => {
     if (!name) return;
-    if (name !== '+') return change([...here, name]);
+    if (name !== '+' && name !== '@') return change([...here, name]);
     add.value = '';
-    void host.withServer('new').then((made) => made && change([...new Set([...here, made])]));
+    void host.withServer(name === '+' ? 'new' : 'app').then((made) => made && change([...new Set([...here, made])]));
   });
-  add.setAttribute('aria-label', `Add an MCP server to ${who}`);
-  add.append(...(host.servers() ?? []).filter((s) => !here.includes(s.name)).map((s) => option(s.name, s.name)), option('+', 'Add your own…'));
+  add.setAttribute('aria-label', `Add an app or MCP server to ${who}`);
+  const free = (host.servers() ?? []).filter((s) => !here.includes(s.name));
+  for (const [label, list, more] of [
+    ['Apps on this Mac', free.filter((s) => s.app), option('@', 'Add an app…')],
+    ['MCP servers', free.filter((s) => !s.app), option('+', 'Add your own…')],
+  ] as const) {
+    const group = make('optgroup', '');
+    group.label = label;
+    group.append(...list.map((s) => option(s.name, s.name)), more);
+    add.append(group);
+  }
   el.append(add);
   return el;
 }
 
 export const memberServers = (host: BuilderHost, s: Step, m: Member, index: number): HTMLElement =>
-  serversField(host, `${s.id}.${index}`, m.agent || 'this agent', 'MCP servers in this workflow', m.mcp, (mcp) => host.change(edit.changeMember(host.workflow(), s.id, index, { mcp })), m);
+  serversField(host, `${s.id}.${index}`, m.agent || 'this agent', 'Apps and MCP servers in this workflow', m.mcp, (mcp) => host.change(edit.changeMember(host.workflow(), s.id, index, { mcp })), m);
 
 export const stepServers = (host: BuilderHost, s: Step): HTMLElement =>
-  serversField(host, s.id, 'all agents of this step', 'MCP servers for all agents of this step', s.mcp, (mcp) => host.change(edit.changeStep(host.workflow(), s.id, { mcp })));
+  serversField(host, s.id, 'all agents of this step', 'Apps and MCP servers for all agents of this step', s.mcp, (mcp) => host.change(edit.changeStep(host.workflow(), s.id, { mcp })));
 
 export const leadServers = (host: BuilderHost, w: Workflow): HTMLElement =>
-  serversField(host, 'lead', 'the whole team', 'MCP servers for the lead and the whole team', w.lead.mcp, (mcp) => {
+  serversField(host, 'lead', 'the whole team', 'Apps and MCP servers for the lead and the whole team', w.lead.mcp, (mcp) => {
     const now = host.workflow();
     host.change({ ...now, lead: { ...now.lead, mcp } });
   });

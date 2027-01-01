@@ -343,7 +343,24 @@ Don't have an agent in it use `superpowers:subagent-driven-development` or `supe
 - **If an agent's file lists its tools,** Claude Code gives it only those, and the editor says so.
 - **Your organization can forbid MCP servers,** for example in a Copilot plan. Antiphon doesn't get around that.
 
-**Share a workflow:** **Export…** saves it as a folder with a readable `workflow.yml`, the agents it uses and their skills. **Import…** reads such a folder and shows its steps, its agents, their skills and what is missing before anything is saved. Nothing you have is replaced. Of a workflow's MCP servers, only the names come along, and the import says which ones you have to set up. Hooks, also the commands after steps, the MCP servers in an agent's own file and permissions are left out, as they can run commands or hold keys, and skills with scripts don't come along. The format is described in [workflow-format.md](workflow-format.md) and laid out like GitHub's spec-kit; extensions made for spec-kit itself can't be imported.
+<a id="apps-in-workflows"></a>**Apps in workflows:** an agent can use an app on your Mac, such as Perplexity for research. It reads the app's window as text, types a question, waits for the answer and uses it, while you work in another app.
+
+1. **Set it up once:** open the **Apps** page and choose **Cua Driver**. It is a free program by [Cua](https://cua.ai/cua-driver) that can use other apps. The page shows what is missing, with a button for each step: installing it with Homebrew, allowing it under **Accessibility** and **Screen Recording** in System Settings, and turning off its reports to its maker. It needs both permissions, also though agents only get text.
+2. **Add the app:** press **Add an app…**, choose it, and allow it. Sign in to it yourself first.
+3. **Give it to an agent:** in Blocks, plug it from **Apps** into the right side of an agent, a step or the team lead. In Cards, choose it under **+ Add an app or MCP server**.
+4. **Say what to ask** in the task of the agent, such as *Ask Perplexity how others solve this, and put the answer with its sources into the spec*. For research before the spec, add a step with `general-purpose` in front of it, or give the app to `spec-writer` itself.
+
+- **If the agent's file lists its tools,** as that of `spec-writer` does, Claude Code gives it nothing else. The settings of the block then have a button that adds the app to that list.
+- **Only this app:** Cua Driver could control your whole Mac, so an agent never talks to it. Antiphon passes on looking, clicking, typing and a few keys, for the windows of the one app. The menus of the Mac, the clipboard and fields for passwords are out of reach. A link that the agent clicks can still open in your browser.
+- **You allow each app once** on this Mac. After that, agents use it without asking, also while you are away. Not in *Plan* or read-only mode.
+- **What the agent sees and sends:** all that the app's windows show, such as the titles of your earlier chats, goes to the agent. What it types goes to the maker of the app, and stays in your history there.
+- **Apps that can't be chosen:** terminals, editors with a terminal, System Settings, password managers and Antiphon, because an agent could run commands or give itself permissions through them.
+- **One at a time:** while one conversation uses an app, others are told to wait. Don't type into the app yourself meanwhile.
+- **Your Mac has to be unlocked,** and on. It works only on a Mac, and for a project on another laptop it uses the apps there.
+- **GitHub Copilot:** the organization that pays for a Copilot plan can forbid MCP servers, and Copilot then can't use apps either. It says so in the chat: *MCP servers were blocked by policy*. Let another agent lead the workflow.
+- **Look at the terms** of the app: some services don't allow that a program uses them.
+
+**Share a workflow:** **Export…** saves it as a folder with a readable `workflow.yml`, the agents it uses and their skills. **Import…** reads such a folder and shows its steps, its agents, their skills and what is missing before anything is saved. Nothing you have is replaced. Of a workflow's MCP servers and apps, only the names come along, and the import says which ones you have to set up. Hooks, also the commands after steps, the MCP servers in an agent's own file and permissions are left out, as they can run commands or hold keys, and skills with scripts don't come along. The format is described in [workflow-format.md](workflow-format.md) and laid out like GitHub's spec-kit; extensions made for spec-kit itself can't be imported.
 
 If the `openspec-agent-teams` plugin is installed, **OpenSpec team** is in the list too. Its **Edit** changes the models, limits and other settings; its steps belong to the plugin. **Make my own copy** turns them into a workflow of yours that you can add steps to. The copy uses the same agents, but not the plugin's separate worktrees, state file and report.
 

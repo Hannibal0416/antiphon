@@ -196,6 +196,8 @@ export default {
   'Cards for this project, or a GitHub board you link': 'Karten für dieses Projekt oder ein verknüpftes GitHub-Board',
   Connectors: 'Konnektoren',
   'Where work comes from: GitHub, Slack, Discord and Telegram': 'Woher Arbeit kommt: GitHub, Slack, Discord und Telegram',
+  Apps: 'Apps',
+  'Apps on your Mac that your workflows may use, such as Perplexity': 'Apps auf deinem Mac, die deine Workflows benutzen dürfen, etwa Perplexity',
   Preferences: 'Einstellungen',
   'Look, voice, microphone and permissions': 'Aussehen, Stimme, Mikrofon und Berechtigungen',
   'Look, permissions and projects': 'Aussehen, Berechtigungen und Projekte',

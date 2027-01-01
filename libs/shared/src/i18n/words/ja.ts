@@ -194,6 +194,8 @@ export default {
   'Cards for this project, or a GitHub board you link': 'このプロジェクトのカード、またはリンクした GitHub ボード',
   Connectors: 'コネクター',
   'Where work comes from: GitHub, Slack, Discord and Telegram': '作業の入り口: GitHub、Slack、Discord、Telegram',
+  Apps: 'アプリ',
+  'Apps on your Mac that your workflows may use, such as Perplexity': 'ワークフローが使ってよい Mac のアプリ（Perplexity など）',
   Preferences: '環境設定',
   'Look, voice, microphone and permissions': '外観、音声、マイク、権限',
   'Look, permissions and projects': '外観、権限、プロジェクト',

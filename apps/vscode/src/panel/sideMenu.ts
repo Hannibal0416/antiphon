@@ -23,6 +23,7 @@ export const rows = (): Row[] => [
   { label: tr('Project board'), icon: 'project', command: 'board', about: tr('Cards for this project, or a GitHub board you link') },
   { label: tr('Schedules'), icon: 'calendar', command: 'schedules', about: tr('Start workflows and ask assistants at set times') },
   { label: tr('Connectors'), icon: 'plug', command: 'connectors', about: tr('Where work comes from: GitHub, Slack, Discord and Telegram') },
+  { label: tr('Apps'), icon: 'extensions', command: 'apps', about: tr('Apps on your Mac that your workflows may use, such as Perplexity') },
   { label: tr('Accounts'), icon: 'account', command: 'accounts', about: tr('Install, sign in to and test each agent') },
   { label: tr('Preferences'), icon: 'settings-gear', command: 'preferences', about: tr('Look, voice, microphone and permissions') },
 ];

@@ -438,7 +438,7 @@ test('window: a run in a copy of the project leaves the project alone', async (t
 
 test('window: each command opens its page, and the others hear that the window is there', (t) => {
   const { window, hubs, project, opened, pages } = startWindow(t);
-  for (const name of ['home', 'runs', 'preferences', 'agents', 'skills', 'commands', 'hooks', 'workflows', 'connectors', 'assistants', 'inbox', 'board', 'accounts', 'schedules']) {
+  for (const name of ['home', 'runs', 'preferences', 'agents', 'skills', 'commands', 'hooks', 'workflows', 'connectors', 'apps', 'assistants', 'inbox', 'board', 'accounts', 'schedules']) {
     window.commands[name]();
     assert.equal(hubs.at(-1)!.tab, name);
   }

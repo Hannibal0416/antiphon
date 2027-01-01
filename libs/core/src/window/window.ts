@@ -38,6 +38,7 @@ import { InboxStore } from '../inbox/store';
 import { clips } from '../voice/clips';
 import { WatchStatus } from '../inbox/watch';
 import type { AskPlace } from '@antiphon/shared/workflows/api';
+import { setAppServers } from '../apps/serve';
 import { readyServers } from '../mcp/servers';
 import { allowCommands } from '../workflows/hookPermits';
 import { placeFor } from '../workflows/askPlaces';
@@ -141,7 +142,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   const { log, status, memory, review } = app;
   const storage = (name: string) => path.join(app.storage, name);
   /** What ends with the window, in this order. */
-  const ending: { dispose(): void }[] = [{ dispose: () => stopPointing() }];
+  const ending: { dispose(): void }[] = [{ dispose: () => stopPointing() }, { dispose: () => setAppServers() }];
   /** Posts in the chat apps that this window's runs were suspended. */
   let closing: CloseNotifier | undefined;
 
@@ -1173,6 +1174,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     hooks: () => openHub('hooks'),
     workflows: () => openHub('workflows'),
     connectors: () => openHub('connectors'),
+    apps: () => openHub('apps'),
     assistants: () => openHub('assistants'),
     watching: () => watching.choose(),
     inbox: () => openHub('inbox'),

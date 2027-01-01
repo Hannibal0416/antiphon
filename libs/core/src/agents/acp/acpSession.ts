@@ -301,6 +301,8 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
   private readonly life = new AbortController();
   private lastMessage: string | undefined;
   private loading = false;
+  /** What the program said about a server of the workflow while it opened the conversation. Nobody listens before that is over. */
+  private early: string[] | undefined = [];
   /** Gets everything while the conversation is told again for the history. */
   private replayed: Listener | undefined;
   private applying = false;
@@ -362,7 +364,9 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
       const tools = ourTools(this.opts, this.profile.id);
       if (tools.length) this.tools = new ToolServer(tools, (tool, input) => this.mayRun(tool, input));
       const given = (await this.opts.servers?.entries()) ?? [];
-      const servers = given.map(({ env, ...s }) => ({ ...s, env: Object.entries(env).map(([name, value]) => ({ name, value })) }));
+      this.given = given.map((s) => s.name);
+      this.apps = new Set(given.filter((s) => s.isApp).map((s) => s.name));
+      const servers = given.map(({ env, isApp: _, ...s }) => ({ ...s, env: Object.entries(env).map(([name, value]) => ({ name, value })) }));
       this.place = { cwd, mcpServers: [...(this.tools ? [await this.tools.open()] : []), ...servers] };
       this.opening = this.profile.ownModes?.[this.mode].opening;
       this.id = resume ?? '';
@@ -395,7 +399,12 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     if (model) await this.setModel(model).catch((err) => this.emit('error', err));
     if (effort) await this.setEffort(effort).catch(() => {});
     // The conversation listens for this only after it knows the session has started.
-    setImmediate(() => this.tellModel());
+    setImmediate(() => {
+      this.tellModel();
+      const { early } = this;
+      this.early = undefined;
+      for (const text of early ?? []) this.emit('text', `\n\n${text}\n\n`, false);
+    });
   }
 
   private get howToOpen(): object {
@@ -647,7 +656,8 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
         const label = this.labelOf(u, '');
         if (!label) {
           // Written by the program, not by the model.
-          if (!this.profile.noise.test(text)) this.emit('text', `\n\n${text}\n\n`, false);
+          if (this.early && this.given.some((name) => text.includes(`'${name}'`))) this.early.push(text);
+          else if (!this.profile.noise.test(text)) this.emit('text', `\n\n${text}\n\n`, false);
           return;
         }
         if (this.profile.repeats?.test(label)) return;
@@ -873,6 +883,15 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     return { tool: String(c.tool), input };
   }
 
+  /** The servers that are an app the user allowed. Which server a call is for has to be said by the agent's program, not by its model. */
+  private apps = new Set<string>();
+  /** The names of all servers of the workflow. */
+  private given: string[] = [];
+  private isInApp(t: ToolInfo | undefined): boolean {
+    const server = t && this.profile.mcpTool?.(t)?.server;
+    return typeof server === 'string' && this.apps.has(server);
+  }
+
   /**
    * Right before one of our tools runs. The user may have allowed the agent every tool of MCP servers in its own settings,
    * and then it doesn't ask. Resolves with why it may not run.
@@ -911,6 +930,7 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
       if (yes) this.agreed.push(sameInput(ours.tool, ours.input));
       return yes;
     }
+    if (this.isInApp(call) || this.isInApp(asked)) return true;
     const projectEdit = kind === 'edit' && files.length > 0 && files.every((f) => inside(f, this.opts.cwd) && !runsLater(f, this.opts.cwd));
     if (projectEdit && this.mode === 'acceptEdits') return true;
     const names = kind === 'execute' ? commandsOf(asked) : [];

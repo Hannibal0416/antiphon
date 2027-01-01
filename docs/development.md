@@ -263,6 +263,25 @@ guest: window -- main process (Laptops) ==== Tailscale ==== (Guests) main proces
 
 `test/helpers/laptop.ts` has two laptops without windows, and `node test/run.mjs desktop laptop` opens the real app twice. What doesn't work there yet: HTML files of the project as pages next to a chat, voice messages in a remote chat, and sharing the screen.
 
+## Apps in workflows
+
+`libs/core/src/apps/` lets the agents of a workflow use an app on the Mac through [Cua Driver](https://github.com/trycua/cua), which the user installs. In a workflow, an app is a name in the same `mcp` list as the MCP servers, so everything that is about those also counts for apps. `mcp/servers.ts` knows both.
+
+```text
+agent ── helpers/tools.mjs ── ToolServer ── AppUse, the guard ── Driver ── cua-driver ── the app
+```
+
+- **Cua Driver can control the whole Mac,** so no agent reaches it. `AppUse` (`appTools.ts`) has five tools, and none takes an app, a process or a window by its number. It finds them by the id of the allowed app, and looks again before each step, because macOS gives process numbers to others.
+- **Always name the window:** some tools of Cua Driver go to whatever is in front if they get no window.
+- **The menu bar** is in what Cua Driver reads, also the one that logs the user out. Its rows are left out and refused. A text in the app can look like a row, so the last menu bar counts, which is the real one.
+- **What changes while nothing happens:** the numbers of rows and the first and last line of an answer. `wait` compares without them.
+- **`~/.antiphon/apps.json`** has the apps, and could be changed by anything. The permit is for the id of the app, and is kept with the secrets.
+- **Not asked before each step:** `McpEntry.isApp` says so to the sessions. For the agents of the protocol, the server comes from the agent's program (`Profile.mcpTool`), not from the model.
+- **Copilot asks before each step,** because the only thing that names the server in its calls is a title, and for a command the model writes that. Where its policy blocks MCP servers, there is no app, and never a way around that.
+- **Another version of Cua Driver** can call its tools differently. Only `driver.ts` and `appTools.ts` know them. Try it with a real app before you raise `OLDEST`.
+
+`test/helpers/cuaDriver.mjs` pretends to be the driver in the tests.
+
 ## Nx
 
 ```bash

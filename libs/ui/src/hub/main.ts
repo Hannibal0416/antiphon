@@ -2,6 +2,7 @@ import type { TabId } from '@antiphon/shared/hub/messages';
 import { button, make } from '../elements';
 import { accountsPage } from './accountsPage';
 import { agentsPage } from './agentsPage';
+import { appsPage } from './appsPage';
 import { assistantsPage } from './assistantsPage';
 import { boardPage } from './boardPage';
 import { commandsPage } from './commandsPage';
@@ -25,7 +26,7 @@ const MENU: [string, Page[]][] = [
   ['Team', [agentsPage, assistantsPage, workflowsPage]],
   ['Work', [runsPage, inboxPage, boardPage, schedulesPage]],
   ['Tools', [skillsPage, commandsPage, hooksPage]],
-  ['Connections', [connectorsPage, accountsPage, copiesPage]],
+  ['Connections', [connectorsPage, appsPage, accountsPage, copiesPage]],
   ['', [preferencesPage]],
 ];
 const PAGES = MENU.flatMap(([, pages]) => pages);

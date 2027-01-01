@@ -320,7 +320,7 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await drag('approval', () => place(block('.is-if .blocklyPath'), 30, 40));
     await app.page.until('it is in the condition', block('.is-if .is-approval'));
     // A command goes below the agent of a step, and gets its settings beside the blocks.
-    await drag('hook', () => place(block('.is-step .is-member .blocklyPath'), 8, -2), 4);
+    await drag('hook', () => place(block('.is-step .is-member .blocklyPath'), 8, -2), 5);
     await app.page.until('it is in the step', block('.is-step .is-hook'));
     const command = `$('.blocksDetails [data-key$=".command"]')`;
     await app.page.until('its command', command);
@@ -341,7 +341,7 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     for (let i = 0; i < 3; i++) await app.page.run(`$('.blocksBar [data-key="blocks.Smaller"]').click()`);
     const highest = (kind: string) => `all('.is-${kind} > .blocklyPath').filter((b) => !b.closest('.blocklyFlyout')).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0]`;
     for (const kind of ['member', 'step', 'lead']) {
-      await drag('server', rightOf(highest(kind)), 3);
+      await drag('server', rightOf(highest(kind)), 4);
       await picture(`mcp-${kind}`);
       await app.page.until(`it is beside the ${kind}`, `all('.is-${kind} > .is-server').some((b) => !b.closest('.blocklyFlyout'))`);
     }

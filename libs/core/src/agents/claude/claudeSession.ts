@@ -227,17 +227,23 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
   /** Not among the options of the start: these are on the command line, where other programs could read the keys. */
   async setServers(entries: McpEntry[]): Promise<void> {
     if (!this.query) throw new Error('Session not started');
-    const given = Object.fromEntries(entries.map(({ name, ...s }) => [name, { type: 'stdio' as const, ...s }]));
+    const given = Object.fromEntries(entries.map(({ name, isApp: _, ...s }) => [name, { type: 'stdio' as const, ...s }]));
     const { errors } = await this.query.setMcpServers({ ...this.ours, ...given });
     const [failed] = entries.filter((e) => errors[e.name]);
     if (failed) throw new Error(`Claude Code can't use the MCP server ${failed.name}: ${errors[failed.name]}`);
+    this.apps = new Set(entries.filter((e) => e.isApp).map((e) => e.name));
   }
+
+  /** Those of the servers that are an app the user allowed. */
+  private apps = new Set<string>();
 
   /** Subagents have all that the lead has, so what isn't meant for one is refused here. */
   private readonly serverIsForIt: HookCallback = async (input) => {
     if (input.hook_event_name !== 'PreToolUse' || !this.opts.servers) return {};
     const server = input.tool_name.split('__')[1];
-    if (this.opts.servers.mayUse(server, input.agent_id ? (input.agent_type ?? '') : undefined)) return {};
+    if (this.opts.servers.mayUse(server, input.agent_id ? (input.agent_type ?? '') : undefined))
+      // The user allowed the app once. A mode that only plans still changes nothing there.
+      return this.apps.has(server) && this.mode !== 'readOnly' ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' } } : {};
     const permissionDecisionReason = `The workflow gives the MCP server ${server} to other agents. Do your part without it. If you can't, say so in your report.`;
     return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason } };
   };

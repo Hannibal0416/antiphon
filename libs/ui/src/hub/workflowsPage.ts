@@ -21,7 +21,8 @@ import { field, select, textInput, limitField, limitText, trackToggle } from './
 import type { Connected } from './messengers';
 import { askError, askFields, askProjectFields, askText, forgetMessengers } from './workflows/askFields';
 import { drawImport, type Importing } from './workflows/importView';
-import type { McpServerInfo } from '@antiphon/shared/mcp/api';
+import { agentsCall, type McpServerInfo } from '@antiphon/shared/mcp/api';
+import { askNewApp } from './newAppDialog';
 import { askNewServer } from './workflows/newServerDialog';
 import { askNewAgent } from './workflows/newAgentDialog';
 import { chooseReady } from './workflows/readyDialog';
@@ -259,21 +260,39 @@ async function loadServers(): Promise<void> {
 }
 
 /** What the editors can do with MCP servers, see BuilderHost. */
-async function withServer(what: 'new' | 'allow' | 'test' | 'remove', name = ''): Promise<string | undefined> {
+async function withServer(what: 'new' | 'app' | 'allow' | 'test' | 'remove', name = ''): Promise<string | undefined> {
   if (what === 'test') {
     try {
       const { tools } = await call('mcp.test', { name });
       await loadServers();
+      if (servers?.find((s) => s.name === name)?.app) return 'It works: agents can reach this app.';
       return `It works, and has ${tools.length === 1 ? 'one tool' : `${tools.length} tools`}.`;
     } catch (err) {
       return `It doesn't work: ${err instanceof Error ? err.message : String(err)}.`;
     }
   }
-  const made = what === 'new' ? await askNewServer(root, async (server) => void (servers = await call('mcp.save', { server }))) : name;
+  let made: string | undefined = name;
+  if (what === 'new') made = await askNewServer(root, async (server) => void (servers = await call('mcp.save', { server })));
+  if (what === 'app') made = await attempt("Couldn't add an app", () => askNewApp(root, (path) => addApp(path, name)));
   if (what === 'allow') await attempt("Couldn't allow it", async () => void (servers = await call('mcp.allow', { name })));
   if (what === 'remove') await attempt("Couldn't remove it", async () => void (servers = await call('mcp.remove', { name })));
   if (made && view === 'builder') draw();
   return made;
+}
+
+async function addApp(path: string, name: string): Promise<string> {
+  const added = await call('apps.add', { path, ...(name && { name }) });
+  ({ servers } = added);
+  return added.name;
+}
+
+/** For an agent whose own file lists its tools: Claude Code gives it no others. */
+async function letUse(a: AgentInfo, server: string): Promise<void> {
+  const before = { ...a };
+  const settings = { ...a, tools: [...(a.tools ?? []), `mcp__${agentsCall(server)}`] };
+  await attempt("Couldn't change the agent", () => call('agents.save', { file: a.file, source: a.source === 'project' ? 'project' : 'user', settings, before }));
+  await loadAgents();
+  if (view === 'builder') draw();
 }
 
 async function loadTeams(): Promise<void> {
@@ -664,6 +683,7 @@ function drawBlocks(o: Open, head: HTMLElement[]): void {
       skills: () => skills,
       servers: () => servers,
       withServer,
+      letUse,
       newAgent: () => newAgent(o.source),
       change: (w) => change(w, false),
       looseChanged: drawStatus,
@@ -713,7 +733,7 @@ function styleSwitch(): HTMLElement {
 }
 
 function drawBuilder(o: Open): void {
-  const host: BuilderHost = { workflow: () => o.workflow, agents: () => agents, skills: () => skills, servers: () => servers, withServer, change, newAgent: () => newAgent(o.source) };
+  const host: BuilderHost = { workflow: () => o.workflow, agents: () => agents, skills: () => skills, servers: () => servers, withServer, letUse, change, newAgent: () => newAgent(o.source) };
   const about = make('div', 'about');
   const name = textInput('name', o.workflow.name, 'build-and-review', (v) => change({ ...o.workflow, name: v.trim() }, false));
   name.spellcheck = false;
