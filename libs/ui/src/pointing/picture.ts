@@ -1,11 +1,13 @@
 import type { ScreenComments } from '@antiphon/shared/screen/comments';
-import type { Picked } from '@antiphon/shared/screen/picked';
+import type { Picked, Shape } from '@antiphon/shared/screen/picked';
+import { LINE, pathOf } from './drawing';
 import { boxIn, cropOf, MAX_CROP, MAX_CROPS, shotsOf, stacked, type Box, type Remark, type Size } from './rules';
 
 // What the agent gets: one picture with the numbers in it, and a close-up of each thing. It looks as from the Mac's own
 // overlay (native/screen-comments/Compose.swift).
 
 export const MARK = 'rgb(255, 69, 41)';
+const EDGE = 'rgba(255, 255, 255, 0.9)';
 const RADIUS = 12;
 /** The number covers as little of the thing as it can. */
 const OUT = RADIUS * 0.7;
@@ -28,12 +30,33 @@ function canvas({ width, height }: Size): { element: HTMLCanvasElement; to: Canv
 
 const jpeg = (from: HTMLCanvasElement, quality: number) => from.toDataURL('image/jpeg', quality).split(',')[1];
 
-function mark(to: CanvasRenderingContext2D, box: Box, number: number, all: Size): void {
+/** What the user drew. `at` is where the left upper corner of the page is, and `k` how large it is shown. */
+function trace(to: CanvasRenderingContext2D, shapes: Shape[], at: { x: number; y: number }, k: number): void {
+  to.save();
+  to.translate(at.x, at.y);
+  to.scale(k, k);
+  to.lineCap = to.lineJoin = 'round';
+  // As wide as it was for the user, but still seen when the page is shown small.
+  const line = Math.max(LINE, 2 / k);
+  for (const [color, width] of [
+    [EDGE, line + 2 / k],
+    [MARK, line],
+  ] as const) {
+    to.strokeStyle = color;
+    to.lineWidth = width;
+    for (const shape of shapes) to.stroke(new Path2D(pathOf(shape)));
+  }
+  to.restore();
+}
+
+function mark(to: CanvasRenderingContext2D, box: Box, number: number, all: Size, isDrawn: boolean): void {
   // A light edge, so that it is seen on red too.
   for (const [color, width] of [
-    ['rgba(255, 255, 255, 0.9)', 4],
+    [EDGE, 4],
     [MARK, 2],
   ] as const) {
+    // A drawing is seen without a box around it.
+    if (isDrawn) break;
     to.strokeStyle = color;
     to.lineWidth = width;
     to.beginPath();
@@ -55,7 +78,8 @@ function mark(to: CanvasRenderingContext2D, box: Box, number: number, all: Size)
   to.fillText(String(number), x, y + 1);
 }
 
-export async function commentsOf(remarks: Remark[]): Promise<ScreenComments> {
+/** `withDetails`: also the HTML of each part, where it is in the page, and its size. */
+export async function commentsOf(remarks: Remark[], withDetails = false): Promise<ScreenComments> {
   const shots = shotsOf(remarks);
   const pictures = await Promise.all(shots.map((s) => pictureOf(s.picture)));
   const { at, size, scale } = stacked(pictures);
@@ -64,7 +88,7 @@ export async function commentsOf(remarks: Remark[]): Promise<ScreenComments> {
   to.fillRect(0, 0, size.width, size.height);
   pictures.forEach((picture, i) => to.drawImage(picture, at[i].x, at[i].y, at[i].width, at[i].height));
   const crops: string[] = [];
-  const comments = remarks.map(({ text, picked }, i) => {
+  const comments = remarks.map(({ text, picked, shapes }, i) => {
     const n = shots.findIndex((s) => s.place === picked.place);
     const box = boxIn(picked.box, picked.view, at[n]);
     const part = crops.length < MAX_CROPS ? cropOf(picked.box, picked.view, pictures[n], scale) : undefined;
@@ -72,11 +96,17 @@ export async function commentsOf(remarks: Remark[]): Promise<ScreenComments> {
       const k = Math.min(1, MAX_CROP / Math.max(part.width, part.height));
       const close = canvas({ width: part.width * k, height: part.height * k });
       close.to.drawImage(pictures[n], part.x, part.y, part.width, part.height, 0, 0, close.element.width, close.element.height);
+      const all = (pictures[n].width / picked.view.width) * k;
+      if (shapes) trace(close.to, shapes, { x: -part.x * k, y: -part.y * k }, all);
       crops.push(jpeg(close.element, 0.85));
     }
-    return { id: i + 1, comment: text, found_by: 'element' as const, ...(picked.text && { text: picked.text }), box, ...(part && { crop: crops.length }), element: picked.element };
+    if (shapes) trace(to, shapes, at[n], at[n].width / picked.view.width);
+    const about = shapes
+      ? { found_by: 'drawn' as const, page: picked.element.page }
+      : { found_by: 'element' as const, ...(picked.text && { text: picked.text }), element: { ...picked.element, ...(withDetails && picked.details) } };
+    return { id: i + 1, comment: text, ...about, box, ...(part && { crop: crops.length }) };
   });
-  comments.forEach(({ box }, i) => mark(to, box, i + 1, size));
+  comments.forEach(({ box }, i) => mark(to, box, i + 1, size, !!remarks[i].shapes));
   const [first] = remarks;
   return { window: [first.picked.title, first.picked.element.page].filter(Boolean).join(', '), picture: { ...size, data: jpeg(element, 0.8) }, comments, crops };
 }

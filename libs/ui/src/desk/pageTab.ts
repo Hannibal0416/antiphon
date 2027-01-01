@@ -35,6 +35,8 @@ export class PageTab {
   isBusy = false;
   fails: string | undefined;
   size: PageSize | undefined;
+  /** How high the line below the page is. */
+  private below = 0;
   private readonly name = button('', 'row', () => this.host.choose(this));
   private readonly none = make('div', 'fileNone');
   private readonly shut = iconButton('close', 'Close this page', () => this.host.close(this));
@@ -154,7 +156,9 @@ export class PageTab {
     const { style } = this.place?.element ?? {};
     if (!style) return;
     const { clientWidth: width, clientHeight: height } = this.body;
-    const to = this.size && fitted(this.size, { width, height: height - this.bar.element.offsetHeight });
+    // The line below it can be the one for comments, which takes the place of ours.
+    this.below = this.body.querySelector<HTMLElement>('.viewBar')?.offsetHeight || this.below;
+    const to = this.size && fitted(this.size, { width, height: height - this.below });
     this.body.classList.toggle('sized', !!this.size);
     style.width = to ? `${to.width}px` : '';
     style.height = to ? `${to.height}px` : '';

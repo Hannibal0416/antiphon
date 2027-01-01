@@ -39,7 +39,6 @@ export function describe(this: { parentElement: El | null }, names: string[], wa
   const parentOf = (of: El): El | null => node.parentElement.get.call(of);
   const idOf = (of: El): string => element.id.get.call(of);
   const nameOf = (of: El): string => element.localName.get.call(of);
-  const within = (selector: string): boolean => !!element.closest.value.call(el, selector) || !!element.querySelector.value.call(el, selector);
   const base: string = node.baseURI.get.call(el);
   const cut = (x: string, most: number) =>
     x
@@ -65,7 +64,7 @@ export function describe(this: { parentElement: El | null }, names: string[], wa
       }
     });
   const open = (of: El) => `<${[nameOf(of), ...attributesOf(of)].join(' ')}>`;
-  const tag = open(el);
+  const tag = open(el).replace(/&quot;/g, '"');
 
   // Each list is within a frame, or within a component of the browser.
   const levels: string[][] = [[]];
@@ -97,7 +96,8 @@ export function describe(this: { parentElement: El | null }, names: string[], wa
   // What someone typed is in a value, which isn't text here, or in an element that can be edited.
   const isHtml = el instanceof HTMLElement;
   const EDITORS = '[contenteditable], [role="textbox"], .monaco-editor, .CodeMirror, .ace_editor';
-  const isTyped = /^(?:input|textarea|select)$/.test(nameOf(el)) || (isHtml && htmlOf.isContentEditable.get.call(el)) || within(EDITORS);
+  const isInEditor = (isHtml && htmlOf.isContentEditable.get.call(el)) || !!element.closest.value.call(el, EDITORS);
+  const isTyped = /^(?:input|textarea|select)$/.test(nameOf(el)) || isInEditor || !!element.querySelector.value.call(el, EDITORS);
   const text = isTyped ? '' : cut(String((isHtml ? htmlOf.innerText : node.textContent).get.call(el) ?? ''), 300);
 
   const look = getComputedStyle(el);
@@ -117,7 +117,7 @@ export function describe(this: { parentElement: El | null }, names: string[], wa
     if (/^(?:script|style|noscript|template)$/.test(name)) return;
     written += open(of);
     if (/^(?:area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/.test(name)) return;
-    const isLeftOut = depth > 60 || /^(?:svg|iframe|textarea|select|math|object)$/.test(name) || !!element.matches.value.call(of, EDITORS) || (of === el && isTyped);
+    const isLeftOut = depth > 60 || /^(?:svg|iframe|textarea|select|math|object)$/.test(name) || !!element.matches.value.call(of, EDITORS) || (of === el && isInEditor);
     if (isLeftOut) written += '…';
     else
       for (let part = node.firstChild.get.call(of); part && written.length < MOST; part = node.nextSibling.get.call(part)) {

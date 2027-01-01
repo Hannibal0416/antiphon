@@ -5,6 +5,7 @@ import { roadBand, roomOnRoad } from '../road/band';
 import { onStage, type OnStage } from '../choirs/home';
 import { button, make } from '../elements';
 import { keepFocus } from '../hub/split';
+import type { ScreenComments } from '@antiphon/shared/screen/comments';
 import { changesPane } from './changes';
 import { ask, newProjectDialog, toast, trustDialog, type Asked } from './dialogs';
 import { keepingFocus, named } from './again';
@@ -15,6 +16,7 @@ import { icon } from './icons';
 import { closeMenu, openMenu } from './menu';
 import { PagePane } from './page';
 import { layoutPicture, LAYOUTS } from './layouts';
+import { Notes } from './notes';
 import type { PointingHost } from './pointing';
 import { listButton, rail, tabBar, type BarHost } from './bars';
 import { iconButton, jobsOfAll, mark, sideBar, tabName } from './side';
@@ -37,6 +39,19 @@ const changes = new Map<string, DeskChanges>();
 const files = new Map<string, FilesPane>();
 /** The page that the user works on, by project, while it is open. */
 const pages = new Map<string, PagePane>();
+/** What the user said about the pages of a project and didn't send yet. */
+const notes = new Map<string, Notes>();
+
+function notesOf(project: string): Notes {
+  const there = notes.get(project);
+  if (there) return there;
+  const made = new Notes(
+    () => app.send({ type: 'loadNotes', project }),
+    (all) => app.send({ type: 'keepNotes', project, notes: all }),
+  );
+  notes.set(project, made);
+  return made;
+}
 /** The projects that show them, or the page, next to their chats. */
 const opened = new Set<string>();
 /** Which of the two the user saw last. */
@@ -510,18 +525,23 @@ function besides(): Beside | undefined {
 /** Comments on a page of this project go to the chat that it is next to. */
 function pointingIn(project: string): PointingHost {
   const here = () => (state.front?.project === project ? chatOf(state)?.chat : undefined);
+  const tell = (command: { type: 'comments'; comments: ScreenComments } | { type: 'grab'; part: ScreenComments }) => {
+    const chat = here();
+    if (!chat) throw new Error('No chat is next to the page.');
+    app.send({ type: 'page', project, page: chat.id, command });
+    frames.focus(state);
+  };
   return {
     view: (command) => app.send(command),
     chat: () => {
       const chat = here();
       return chat && { name: `“${chat.title}”` };
     },
-    deliver(comments) {
-      const chat = here();
-      if (!chat) throw new Error('No chat is next to the page.');
-      app.send({ type: 'page', project, page: chat.id, command: { type: 'comments', comments } });
-      frames.focus(state);
-    },
+    deliver: (comments) => tell({ type: 'comments', comments }),
+    grab: (part) => tell({ type: 'grab', part }),
+    notes: notesOf(project),
+    withDetails: () => !!state.withDetails,
+    setDetails: (is) => app.send({ type: 'withDetails', is }),
   };
 }
 
@@ -697,6 +717,8 @@ function hear(event: DeskEvent): void {
       for (const id of opened) if (state.projects.find((p) => p.id === id)?.state !== 'open') opened.delete(id);
       for (const id of files.keys()) if (state.projects.find((p) => p.id === id)?.state !== 'open') dropFiles(id);
       for (const id of pages.keys()) if (state.projects.find((p) => p.id === id)?.state !== 'open') dropPage(id);
+      // The app has them, for when it is opened again.
+      for (const id of notes.keys()) if (!state.projects.some((p) => p.id === id)) notes.delete(id);
       draw();
       return drawTrust();
     case 'page':
@@ -742,6 +764,8 @@ function hear(event: DeskEvent): void {
       it.show(event.file, event.line);
       return draw();
     }
+    case 'notes':
+      return notes.get(event.project)?.load(event.notes);
     case 'view':
       return void [...files.values(), ...pages.values()].some((pane) => pane.hearView(event));
     case 'settings':

@@ -4,6 +4,7 @@ import { errMessage, tilde } from '@antiphon/core/util';
 import type { DeskCommand, DeskEvent, DeskProject, EngineCalls, EngineCommand, EngineEvent, EngineStart, ForDesk, ForEngine, Front, Layout, MenuCommand, Tone } from '@antiphon/shared/desk/messages';
 import type { KeptPages } from '@antiphon/shared/desk/pages';
 import type { ViewCommand } from '@antiphon/shared/desk/views';
+import type { Note } from '@antiphon/shared/screen/picked';
 import type { KeptChat } from '@antiphon/shared/panel/messages';
 import { isObject, texts, type JsonFile } from './files';
 import { canShow } from './pageFiles';
@@ -21,6 +22,8 @@ export interface Kept {
   front?: string;
   /** The page of each project that the user looked at last. */
   pages: Record<string, KeptPages>;
+  /** See `DeskState.withDetails`. */
+  withDetails?: boolean;
 }
 
 /** Without a page that can't be shown. */
@@ -50,6 +53,7 @@ export const checkKept = (x: Record<string, unknown>): Kept => ({
     ...Object.entries(isObject(x.runs) ? x.runs : {}).map(([folder, url]) => [folder, checkPages({ urls: [url], front: 0 })] as const),
     ...Object.entries(isObject(x.pages) ? x.pages : {}).map(([folder, pages]) => [folder, checkPages(pages)] as const),
   ]),
+  ...(x.withDetails === true && { withDetails: true }),
 });
 
 /** What the projects remember for themselves: `''` for all of them, and each by its folder. */
@@ -84,6 +88,8 @@ export interface DeskHost {
     act(command: ViewCommand): void;
     closeAll(): void;
   };
+  /** What the user said about pages and didn't send yet, by the folder of the project. */
+  notes: { read(folder: string): Note[]; write(folder: string, notes: Note[]): void };
   /** For the page in the window. */
   send(event: DeskEvent): void;
   closeWindow(): void;
@@ -199,6 +205,8 @@ export class Desk {
       if (command.type === 'openPage') return this.openPage(project, command.view, command.url);
       if (command.type === 'keepPages') return this.keepPages(project, command.pages);
       if (command.type === 'forgetPages') return this.host.views.forgetPages(project.folder);
+      if (command.type === 'loadNotes') return this.host.send({ type: 'notes', project: project.id, notes: this.host.notes.read(project.folder) });
+      if (command.type === 'keepNotes') return this.host.notes.write(project.folder, command.notes);
       const { project: _, ...rest } = command;
       if (command.type === 'answer') project.asks.delete(`question ${command.id}`);
       if (SHOWS.has(command.type) && this.front?.project !== project.id) this.goTo(project);
@@ -242,6 +250,9 @@ export class Desk {
         return this.host.closeWindow();
       case 'loadSettings':
         return this.host.send({ type: 'settings', items: this.host.settings.items });
+      case 'withDetails':
+        this.host.kept.change({ withDetails: command.is });
+        return this.changed();
       case 'setting':
         return this.set(command.name, command.value);
       case 'placeView':
@@ -251,6 +262,7 @@ export class Desk {
       case 'findInView':
       case 'toolsOfView':
       case 'pickIn':
+      case 'shootView':
       case 'focusView':
       case 'closeView':
         return this.host.views.act(command);
@@ -615,6 +627,7 @@ export class Desk {
         ...(trust && { trust: { folder: trust.folder, name: path.basename(trust.folder), path: tilde(trust.folder), brings: brings(trust.folder) } }),
         projectsFolder: tildeOf(host.settings.all.projectsFolder),
         agents: [...agents.values()],
+        ...(host.kept.now.withDetails && { withDetails: true }),
       },
     });
     const { chosen } = this;

@@ -7,6 +7,7 @@ import { test, type TestContext } from 'node:test';
 import type { DeskChat, DeskCommand, DeskEvent, DeskState, EngineCommand, EngineEvent } from '@antiphon/shared/desk/messages';
 import type { ViewCommand } from '@antiphon/shared/desk/views';
 import type { Style } from '@antiphon/shared/desk/style';
+import { NoteFiles } from '../../apps/desktop/src/main/notes';
 import { checkKept, Desk, type Memories } from '../../apps/desktop/src/main/desk';
 import { isObject, JsonFile, shownAsPage } from '../../apps/desktop/src/main/files';
 import { nameOf, partOf, rootOf } from '../../apps/desktop/src/main/pageFiles';
@@ -107,6 +108,7 @@ function app(t: TestContext, dir = folder(t), begins = true) {
       act: (c) => void copied.push(`${c.type} ${c.view}`),
       closeAll: () => void copied.push('no views'),
     },
+    notes: new NoteFiles(path.join(data, 'notes')),
     send: (e) => void sent.push(structuredClone(e)),
     closeWindow() {},
     restart: async () => void copied.push('restart'),
@@ -793,6 +795,7 @@ test('desktop: a view gets the folder of its project, and all go with the window
     findInView: true,
     toolsOfView: true,
     pickIn: true,
+    shootView: true,
     focusView: true,
     closeView: true,
   };
@@ -804,4 +807,54 @@ test('desktop: a view gets the folder of its project, and all go with the window
   );
   it.desk.windowClosed();
   assert.equal(it.copied.at(-1), 'no views');
+});
+
+test('desktop: what the user said about pages is there again the next time, for each project and only for the user', async (t) => {
+  const it = app(t);
+  await it.send({ type: 'ready' });
+  for (const name of ['shop', 'garden']) {
+    await it.send({ type: 'openProject', folder: it.project(name) });
+    if (it.state.trust) await it.send(it.answer(true));
+  }
+  const [shop, garden] = it.state.projects.map((p) => p.id);
+  const note = (text: string) => ({
+    text,
+    picked: {
+      id: 1,
+      name: 'Save',
+      element: { tag: '<b>', selector: '#a', page: 'x' },
+      box: { x: 1, y: 1, width: 1, height: 1 },
+      view: { width: 9, height: 9 },
+      place: 'p',
+      title: 't',
+      picture: 'aa==',
+    },
+  });
+  const kept = async (project: string) => {
+    await it.send({ type: 'loadNotes', project });
+    const said = it.sent.at(-1)!;
+    assert.ok(said.type === 'notes' && said.project === project);
+    return said.notes.map((n) => n.text);
+  };
+  assert.deepEqual(await kept(shop), []);
+  await it.send({ type: 'keepNotes', project: shop, notes: [note('Blue'), note('')] }, { type: 'keepNotes', project: garden, notes: [note('Green')] });
+  assert.deepEqual([await kept(shop), await kept(garden)], [['Blue', ''], ['Green']]);
+  const folder = path.join(it.dir, 'data/notes');
+  const files = fs.readdirSync(folder).map((f) => path.join(folder, f));
+  assert.deepEqual(
+    files.map((f) => fs.statSync(f).mode & 0o777),
+    [0o600, 0o600],
+  );
+  // Pictures of a page don't stay longer than they have to.
+  await it.send({ type: 'keepNotes', project: garden, notes: [] });
+  assert.equal(fs.readdirSync(folder).length, 1);
+  // Whatever is in the file, the window gets only what it can show.
+  fs.writeFileSync(path.join(folder, fs.readdirSync(folder)[0]), JSON.stringify([note('Blue'), { text: 'x' }, 5, null]));
+  assert.deepEqual(await kept(shop), ['Blue']);
+  fs.writeFileSync(path.join(folder, fs.readdirSync(folder)[0]), '{');
+  assert.deepEqual(await kept(shop), []);
+  assert.equal(it.state.withDetails, undefined);
+  await it.send({ type: 'withDetails', is: true });
+  assert.equal(it.state.withDetails, true);
+  assert.equal(checkKept({ withDetails: 'yes' }).withDetails, undefined);
 });

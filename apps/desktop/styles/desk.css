@@ -233,6 +233,12 @@ body.empty .top { position: absolute; z-index: 1; width: 100%; border: 0; }
 
 /* Comments on a page: over a picture of it, and in the line below it. They look as pointing.css says. */
 .viewPlace { position: relative; overflow: hidden; }
+.points { gap: 6px; padding: 0 8px; }
+.points .tools { display: flex; flex: none; gap: 1px; }
+.points .tools button { min-height: 24px; padding: 0 7px; border: 0; border-radius: 5px; background: none; color: var(--dim); font-size: 12px; }
+.points .tools button:hover:not(:disabled) { color: var(--vscode-foreground); }
+.points .tools button[aria-pressed="true"] { background: color-mix(in srgb, currentColor 14%, transparent); color: var(--vscode-foreground); }
+.points input { flex: 1; min-width: 60px; }
 
 /* The running page of the project */
 .page header { gap: 2px; padding: 7px 8px; }

@@ -26,3 +26,17 @@ export interface Picked {
 export interface Shot extends Pick<Picked, 'view' | 'place' | 'title' | 'picture'> {
   page: string;
 }
+
+/** What the user drew, in the pixels of the page. An arrow and a box have two points: where it began and where it ended. */
+export interface Shape {
+  tool: 'pen' | 'arrow' | 'box';
+  points: [number, number][];
+}
+
+/** What the user said about a part of a page, or drew on it. */
+export interface Note {
+  /** Can be empty for a drawing. */
+  text: string;
+  picked: Picked;
+  shapes?: Shape[];
+}

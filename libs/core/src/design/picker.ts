@@ -69,6 +69,10 @@ export class Picker {
     });
   }
 
+  get isPicking(): boolean {
+    return this.isOn;
+  }
+
   async start(): Promise<void> {
     this.turn++;
     this.isOn = true;

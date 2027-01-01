@@ -9,7 +9,8 @@ import { Picker } from '@antiphon/core/design/picker';
 import { originals } from '@antiphon/core/design/map';
 import { linesOf, ProjectFiles, sourceOf } from '@antiphon/core/design/source';
 import { commentsNote, commentsText, wholeComments } from '@antiphon/core/screen/comments';
-import { boxIn, cropOf, placeCard, shotsOf, stacked } from '@antiphon/ui/pointing/rules';
+import { begun, boundsOf, drawnTo, isDrawn, pathOf } from '@antiphon/ui/pointing/drawing';
+import { boxIn, cropOf, placeCard, shotsOf, stacked, wholeIn } from '@antiphon/ui/pointing/rules';
 
 // Comments on the parts of a page: where they are written, what the agent hears, and the rules for the pictures.
 
@@ -319,4 +320,42 @@ test('pointing: the pictures are below each other, and small things get a close-
     ['3', '2'],
     'the last picture of each place',
   );
+});
+
+test('pointing: what the user draws stays in the picture, and a hand that trembles makes no long list', () => {
+  const view = { width: 400, height: 300 };
+  let pen = begun('pen', [10, 10]);
+  for (const at of [
+    [10.5, 10],
+    [11, 10],
+    [20, 10],
+    [20, 30],
+  ] as [number, number][])
+    pen = drawnTo(pen, at);
+  assert.deepEqual(
+    [pen.points, pathOf(pen), isDrawn(pen)],
+    [
+      [
+        [10, 10],
+        [20, 10],
+        [20, 30],
+      ],
+      'M10 10L20 10L20 30',
+      true,
+    ],
+  );
+  for (let i = 0; i < 5000; i++) pen = drawnTo(pen, [i % 400, (i * 7) % 300]);
+  assert.ok(pen.points.length <= 2000);
+  const box = drawnTo(drawnTo(begun('box', [50, 60]), [0, 0]), [10, 20]);
+  assert.deepEqual([pathOf(box), boundsOf([box], view)], ['M50 60H10V20H50Z', { x: 7, y: 17, width: 46, height: 46 }]);
+  const arrow = drawnTo(begun('arrow', [0, 150]), [400, 150]);
+  // Its head is part of it, and nothing is outside of the page.
+  const around = boundsOf([arrow], view);
+  assert.deepEqual([around.x, around.width], [0, 400]);
+  assert.ok(around.y < 147 && around.y > 135);
+  assert.equal(isDrawn(begun('arrow', [1, 1])), false);
+  assert.equal(pathOf(begun('box', [1, 1])), '');
+  // The picture of a phone in a wide panel, and of a wide page in a narrow one.
+  assert.deepEqual(wholeIn({ width: 375, height: 600 }, { width: 775, height: 600 }), { x: 200, y: 0, width: 375, height: 600 });
+  assert.deepEqual(wholeIn({ width: 800, height: 600 }, { width: 400, height: 600 }), { x: 0, y: 0, width: 400, height: 300 });
 });

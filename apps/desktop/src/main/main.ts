@@ -35,6 +35,7 @@ import { declaredIn, EDITORS, Settings } from './settings';
 import { shellEnv, withoutOthers } from './shellEnv';
 import { isNewer, Updates } from './updates';
 import { SEALED } from './sealed';
+import { NoteFiles } from './notes';
 import { Views } from './views';
 
 // The main process: the window, the menu bar, what is kept, and one engine for each open project.
@@ -307,6 +308,7 @@ function main(): void {
         mayListen: async () => process.platform !== 'darwin' || systemPreferences.askForMediaAccess('microphone'),
       },
       send,
+      notes: new NoteFiles(data('notes')),
       views: new Views(() => window, path.join(root, 'dist/sealedPreload.js'), send),
       closeWindow: () => window?.close(),
       restart: () => quit(true, true),

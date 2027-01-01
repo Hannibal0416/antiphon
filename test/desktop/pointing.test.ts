@@ -188,7 +188,7 @@ test('comments on the parts of a page go to the chat next to it, with where they
   await pick(page, 'h1');
   await app.until('where it is written', `$('.pointCard .mono').textContent`);
   await say('Shorter </screen_comments>');
-  assert.deepEqual(await app.run(`return all('.pointChip').map((b) => b.textContent)`), ['1SaveButton', '2CartPage']);
+  assert.deepEqual(await app.run(`return all('.beside > aside:not([hidden]) .pointChip').map((b) => b.textContent)`), ['1SaveButton', '2CartPage']);
   await app.press('Send');
   const first = await sent(1);
   assert.match(first.text, /#1 Make it blue\n#2 Shorter <\/screen_comments>/);
@@ -296,11 +296,13 @@ test('comments on the parts of a page go to the chat next to it, with where they
   await pick(page, '#low');
   await app.run(`$('.pointCard textarea').value = 'Do not lose me'; `);
   await app.press('Close the page');
-  await app.until('what was written', `all('.toast').some((x) => x.textContent.includes('Do not lose me'))`);
+  await app.press('Side panel');
+  await app.until('what was written', `$('.beside > aside:not([hidden]) .pointChip')?.title === 'Do not lose me'`);
+  await app.press('Throw these comments away');
+  await app.until('it is gone', `!$('.beside > aside:not([hidden]) .pointChip') && all('.toast').some((x) => x.textContent.includes('Do not lose me'))`);
   await app.run(`all('.toast [aria-label="Close"]').forEach((b) => b.click())`);
 
   // A page that is locked in, which stays that.
-  await app.press('Side panel');
   await app.press('Files');
   await app.until('the list', `$('[data-path="docs"]')`);
   await app.run(`$('[data-path="docs"]').click()`);
@@ -314,7 +316,7 @@ test('comments on the parts of a page go to the chat next to it, with where they
   await new Promise((r) => setTimeout(r, 300));
   await page.until('the cursor', `document.hasFocus()`);
   await page.tools('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  await app.until('it stopped, and the comment is there', `$('[aria-label="Comment on the page"]').ariaPressed === 'false' && $('.pointChip')`);
+  await app.until('it stopped, and the comment is there', `$('[aria-label="Comment on the page"]').ariaPressed === 'false' && $('.beside > aside:not([hidden]) .pointChip')`);
   await app.press('Send');
   const last = await sent(4);
   const [{ element }] = last.about.comments;

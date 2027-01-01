@@ -1,5 +1,9 @@
 /* Comments on the parts of a page, over a picture of it. For the desktop app and for the page of its own that VS Code has. */
 .pointBox { position: absolute; box-sizing: border-box; border: 2px solid rgb(255, 69, 41); border-radius: 3px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9); pointer-events: none; }
+.sketch { position: absolute; overflow: hidden; pointer-events: none; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.sketch.open { pointer-events: auto; cursor: crosshair; touch-action: none; }
+.sketch .edge { stroke: rgba(255, 255, 255, 0.9); }
+.sketch .line { stroke: rgb(255, 69, 41); }
 .pointCard { position: absolute; display: grid; gap: 7px; width: min(300px, calc(100% - 16px)); padding: 11px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--vscode-editor-background); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35); font-size: 12.5px; }
 .pointCard strong, .pointCard p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pointCard p { margin: -4px 0 0; font-size: 11px; }
