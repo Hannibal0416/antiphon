@@ -4,6 +4,7 @@ import type { AppHas } from '@antiphon/shared/app';
 import type { ScreenComments } from '@antiphon/shared/screen/comments';
 import type { Program } from './agents/common/agent';
 import type { UserScreen } from './screen/userScreen';
+import type { UserVoice } from './voice/userVoice';
 
 /** Reads what the user set. */
 export interface Settings {
@@ -170,6 +171,8 @@ export interface Host {
   readonly secrets: Secrets;
   /** Only if the user sits at another computer than the one on which this runs. Ask `userScreen()`. */
   readonly farScreen?: UserScreen;
+  /** The same for their microphone and the voice that they hear. Ask `userVoice()`. */
+  readonly farVoice?: UserVoice;
   /** Only with `has.pages`. Undefined if the user sent nothing. */
   commentOnPage?(who: PageCommentsFor): Promise<ScreenComments | undefined>;
   /** The user's language, such as `en` or `de-CH`. */

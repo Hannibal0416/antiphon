@@ -40,7 +40,7 @@ const FEATURES = [
       'One window for all your projects and chats, without VS Code. We checked that it asks before it trusts a folder, brings your chats back after a restart, keeps your keys in a (pretend) keychain, and that one project that crashes doesn’t hurt the others.',
     match: [
       /^desktop: (?!only one project listens|a picture of the window|a new version)/,
-      /^engine: (?!the user talks|the microphone|only the microphone)/,
+      /^engine: (?!the user talks|the microphone|only the microphone|a user at another laptop talks)/,
       /^(?:settings: those of the extension|secrets:|questions:|watching: patterns|terminal:|pages: only what ships|files of the project:|reading:|tree:|preview:)/,
       /^the environment is that of the user/,
       /^window: /,
@@ -107,8 +107,19 @@ const FEATURES = [
   {
     title: 'Your other laptop',
     plain:
-      'You open a project that is on another of your laptops, as if it were here. We connected two pretend laptops, and two real apps with a pretend Tailscale between them. We cut the connection again and again, and nothing was lost or came twice. We tried to get in with a wrong code, with an old one and as another program, and got nothing. And a laptop that somebody took over could not read or start anything on yours. Files that you choose here arrived there as they are, only those, and were gone with the project. A page from a server over there was shown here and loaded again with each change, and never one from this laptop in its place.',
-    match: [/^laptop link: /, /^laptop files: /, /^laptop pages: /, /^laptop pairing: /, /^another laptop: /, /^laptops: /, /^app: a project of another laptop/],
+      'You open a project that is on another of your laptops, as if it were here. We connected two pretend laptops, and two real apps with a pretend Tailscale between them. We cut the connection again and again, and nothing was lost or came twice. We tried to get in with a wrong code, with an old one and as another program, and got nothing. And a laptop that somebody took over could not read or start anything on yours. Files that you choose here arrived there as they are, only those, and were gone with the project. A page from a server over there was shown here and loaded again with each change, and never one from this laptop in its place. We talked with a chat over there: this laptop listened and spoke, and the other one could neither turn the microphone on nor hide that it was. It went off as soon as the connection broke.',
+    match: [
+      /^laptop link: /,
+      /^laptop files: /,
+      /^laptop pages: /,
+      /^laptop pairing: /,
+      /^another laptop: /,
+      /^laptops: /,
+      /^app: a project of another laptop/,
+      /^far voice: /,
+      /^the ears: /,
+      /^engine: a user at another laptop talks/,
+    ],
   },
   {
     title: 'The app on your iPhone and iPad',

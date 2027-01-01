@@ -12,7 +12,7 @@ const SIDES: Record<Exclude<keyof EngineCalls, 'saveSetting'>, Side> = {
   storeSecret: 'there',
   deleteSecret: 'there',
   trash: 'there',
-  // Its window shows none of this, and its microphone is not where the user is.
+  // Its window shows none of this, and its microphone is not where the user is: `mayTalk` is about theirs.
   isInFront: 'there',
   mayListen: 'there',
   // Nothing of these can read or run something on the user's laptop.
@@ -20,6 +20,9 @@ const SIDES: Record<Exclude<keyof EngineCalls, 'saveSetting'>, Side> = {
   openSettings: 'user',
   openFolder: 'user',
   openOutside: 'user',
+  // Their microphone goes on only if they pressed it. See `UserEars`.
+  mayTalk: 'user',
+  chooseVoice: 'user',
   // The user chooses them in a dialog of their own laptop, and they are copied over there. See `bring()` in `desk.ts`.
   chooseFiles: 'user',
   // The file is there and the user isn't.

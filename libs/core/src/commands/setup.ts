@@ -15,7 +15,7 @@ function hasCommand(cmd: string, args: string[]): Promise<boolean> {
   });
 }
 
-/** Checks for everything talking needs, and offers to install what is missing. */
+/** Checks for everything a conversation needs in which the user talks, and offers to install what is missing. */
 export async function checkPrerequisites(): Promise<boolean> {
   // A mistyped folder would otherwise be created empty and look like a signed-out account.
   const { configDir } = readConfig();
@@ -23,6 +23,12 @@ export async function checkPrerequisites(): Promise<boolean> {
     void host().tell('error', `Antiphon: the folder in antiphon.configDir doesn't exist: ${configDir}`);
     return false;
   }
+  const { farVoice } = host();
+  return farVoice ? farVoice.ready() : canTalk();
+}
+
+/** What the microphone and the voice of this computer need. */
+export async function canTalk(): Promise<boolean> {
   if (process.platform !== 'darwin' || !host().app.has.voice) {
     const why = host().farScreen ? `Antiphon runs on the computer that this ${appName()} window is connected to, and your microphone is on yours.` : 'Talking needs a Mac.';
     void host().tell('error', `${why} Write to your agent instead.`);

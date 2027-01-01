@@ -31,10 +31,8 @@ import { screenNote, type Look, type ShareTarget } from './screen/screenShare';
 import { Sharing } from './screen/sharing';
 import type { EarlierTasks, EffortSetting, MicMode, PermissionSetting, ReplyMode, SessionMeta, TaskInfo, UsageInfo, VoiceState } from '@antiphon/shared/types';
 import { errMessage, sleep, counted } from './util';
-import { Duplex } from './voice/duplex';
-import { Listener } from './voice/listener';
 import { END_WORDS, MODEL_COMMAND, SHARE_START, SHARE_STOP, STOP_WORDS, TEXT_MODE, VOICE_MODE, isEcho, isNod } from './voice/phrases';
-import { Speaker } from './voice/speaker';
+import { userVoice, type Voice } from './voice/userVoice';
 import { SpeechChunker } from '@antiphon/shared/voice/speechText';
 import type { WorkflowTools } from './workflows/helper';
 import { autoNote, commandNote, compactedNote, copyNote, commandsNote, reportNote, resumeNote, TEAM_OFF, teamNote, type Lead, type Team } from './workflows/teamChoice';
@@ -201,7 +199,7 @@ export class Conversation extends EventEmitter {
   private active = false;
   private session: AgentSession | undefined;
   private sessionStarting: Promise<AgentSession> | undefined;
-  private readonly speaker: Speaker;
+  private readonly speaker: Voice['speaker'];
   private chunker = new SpeechChunker();
   private config: VoiceConfig = readConfig();
   private interrupted = false;
@@ -239,7 +237,7 @@ export class Conversation extends EventEmitter {
   private readonly earlierTasks = new Map<AgentId, TaskInfo[]>();
   private restarting: Promise<void> | undefined;
   private readonly share: Sharing;
-  private readonly listener: Listener;
+  private readonly listener: Voice['listener'];
   /** What Claude was saying when the user started to talk over it. */
   private talkedOver: string | undefined;
   private readonly asks: AskQueue;
@@ -316,38 +314,24 @@ export class Conversation extends EventEmitter {
       changed,
     });
     this.asking = new AssistantCalls({ assistants: () => this.assistants, agent: () => this.agent.name, info, changed });
-    const duplex = new Duplex();
-    this.speaker = new Speaker({ voice: this.config.voice, rate: this.config.speechRate }, duplex);
-    this.listener = new Listener(
-      {
-        config: () => this.config,
-        active: () => this.active,
-        speaking: () => this.speaker.speaking,
-        audible: () => this.speaker.audible,
-        speechStarted: () => {
-          if (this.speaker.speaking) this.talkedOver ??= this.speaker.words;
-          this.speaker.hold();
-        },
-        nothingSaid: () => this.goOn(),
-        recordingEnded: () => this.asks.recordingEnded(),
-        speechEnded: () => this.share.glance(),
-        heard: (text) => this.heard(text),
-        changed,
-        fail: (message) => this.fail(message),
-        debug: (message) => this.emit('debug', message),
+    const { speaker, listener } = userVoice({
+      config: () => this.config,
+      active: () => this.active,
+      speechStarted: () => {
+        if (this.speaker.speaking) this.talkedOver ??= this.speaker.words;
+        this.speaker.hold();
       },
-      duplex,
-    );
-    this.speaker.on('idle', () => {
-      this.listener.lastSpeechEnd = Date.now();
-      this.changed();
+      nothingSaid: () => this.goOn(),
+      recordingEnded: () => this.asks.recordingEnded(),
+      speechEnded: () => this.share.glance(),
+      heard: (text) => this.heard(text),
+      changed,
+      fail: (message) => this.fail(message),
+      problem: (message) => this.emit('error', `Text-to-speech failed: ${message}`),
+      debug: (message) => this.emit('debug', message),
     });
-    this.speaker.on('busy', () => {
-      // Close the mic before Claude starts talking, unless it can't hear that.
-      if (!duplex.ready && !this.listener.tapping) this.listener.cancel();
-      this.changed();
-    });
-    this.speaker.on('error', (err: Error) => this.emit('error', `Text-to-speech failed: ${err.message}`));
+    this.speaker = speaker;
+    this.listener = listener;
   }
 
   /** Shows proposed edits as diffs. */

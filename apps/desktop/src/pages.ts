@@ -9,8 +9,8 @@ export const APP = 'antiphon://app';
 
 /** What the app has. An editor is what the user has besides. */
 const HAS: AppHas = { voice: true, screen: true, editor: false, pages: false, claudePanel: false, trustPage: false, mac: true, phone: true, awake: true, finder: true, trash: true };
-/** In a project on another laptop, nobody sits at its screen and its microphone. */
-export const hasHere = (isGuest: boolean): AppHas => (isGuest ? { ...HAS, voice: false, screen: false, finder: false } : HAS);
+/** In a project on another laptop, nobody sits at its screen. Their microphone is with them, see `userVoice()`. */
+export const hasHere = (isGuest: boolean): AppHas => (isGuest ? { ...HAS, screen: false, finder: false } : HAS);
 
 /**
  * The page of a chat and the settings page, the same for each. What is in them comes as messages. For a project on another

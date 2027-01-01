@@ -5,6 +5,7 @@ import type { FileShown, ProjectFiles } from './files';
 import type { KeptChat, PanelCommand, PanelEvent } from '../panel/messages';
 import type { Style } from './style';
 import type { ViewCommand, ViewEvent } from './views';
+import type { EarsCommand, EarsEvent, MicState } from '../voice/ears';
 
 // The desktop app has three kinds of programs. Each open project has an engine, a process of its own with the chats, runs and
 // agents of that project, as a window of VS Code has. The main process has the window, the files with settings, and the Keychain.
@@ -488,6 +489,10 @@ export interface EngineCalls {
   openSettings(): void;
   /** Whether macOS lets Antiphon use the microphone. It asks the user the first time. */
   mayListen(): boolean;
+  /** For a project on another laptop: whether the user can talk at theirs. It asks them for what is missing. */
+  mayTalk(): boolean;
+  /** The same laptop: they choose the voice that speaks there. */
+  chooseVoice(): void;
   /** Whether the window shows this project now, and no other. */
   isInFront(): boolean;
 }
@@ -512,6 +517,8 @@ export type EngineEvent =
   | { type: 'remember'; place: 'everywhere' | 'project'; key: string; value: unknown }
   | { type: 'call'; id: number; name: keyof EngineCalls; args: unknown[] }
   | { type: 'log'; text: string }
+  /** For the ears of a user at another laptop. Each conversation has a line of its own. */
+  | { type: 'ears'; line: number; command: EarsCommand }
   /** It has stopped everything and can end. */
   | { type: 'left' };
 
@@ -526,6 +533,32 @@ export type EngineCommand =
   | { type: 'memory'; key: string; value: unknown }
   /** Nobody can see any more what is heard and shown. */
   | { type: 'quiet' }
+  /** From the ears of the user, see `EngineEvent`. */
+  | { type: 'ears'; line: number; event: EarsEvent }
   /** No window shows this terminal now, until the next `shellOpen`. `alone`: it isn't next to the others any more. */
   | { type: 'shellLeft'; shell: string; alone?: boolean }
   | { type: 'leave' };
+
+// ----------------------------------------------------- the ears and the app
+
+// The user talks with a chat of another laptop. Then the microphone and the voice of this one are in a program of their own.
+// It is no engine: it knows nothing about the project, and asks for little.
+
+/** Its questions count from here, and those of an engine from 1. Both are shown in the same window. */
+export const EARS_ASK_FROM = 1_000_000;
+
+export type ForEars =
+  | { type: 'start'; start: Pick<EngineStart, 'root' | 'language' | 'windowsPid' | 'settings'> }
+  /** Whether the user can talk now. Asks them for what is missing. */
+  | { type: 'ready'; id: number }
+  | { type: 'chooseVoice'; id: number }
+  | { type: 'ears'; line: number; command: EarsCommand }
+  | { type: 'settings'; settings: Record<string, unknown> }
+  | Extract<EngineCommand, { type: 'answer' | 'at' | 'stopWork' | 'result' | 'leave' }>;
+
+export type FromEars =
+  /** With what `ready` or `chooseVoice` ended. */
+  | { type: 'done'; id: number; value?: boolean; error?: string }
+  | { type: 'ears'; line: number; event: EarsEvent }
+  | { type: 'mic'; state: MicState }
+  | Extract<EngineEvent, { type: 'question' | 'wrong' | 'work' | 'call' | 'log' | 'left' }>;
