@@ -45,6 +45,8 @@ export class Screen {
   private readonly xterm: Terminal;
   private readonly fitting = new FitAddon();
   private readonly sheet: CSSStyleSheet;
+  /** Its shell was told how large it is. */
+  private isOpen = false;
   private hasEnded = false;
   /** How much of what was printed before is still being drawn. */
   private replaying = 0;
@@ -76,7 +78,6 @@ export class Screen {
     this.sheet = allowStyles(xterm.element!);
     // The keys of the menu, which xterm would take for itself.
     xterm.attachCustomKeyEventHandler((e) => !(e.ctrlKey && e.code === 'Backquote') && !(e.metaKey && e.code === 'Backslash'));
-    this.fit();
     xterm.onData((text) => {
       // A program once asked for something that xterm answers, and it has its answer.
       if (this.replaying) return;
@@ -85,11 +86,11 @@ export class Screen {
       this.hasEnded = false;
       this.open();
     });
-    xterm.onResize(({ cols, rows }) => send({ type: 'shellSize', cols, rows }));
-    this.open();
+    xterm.onResize(({ cols, rows }) => this.isOpen && send({ type: 'shellSize', cols, rows }));
   }
 
   private open(): void {
+    this.isOpen = true;
     const { cols, rows } = this.xterm;
     this.send({ type: 'shellOpen', cols, rows });
   }
@@ -98,8 +99,13 @@ export class Screen {
     this.xterm.focus();
   }
 
+  /**
+   * The first time, this also opens its shell, so what is around it has to have its place by then. For each other size,
+   * a shell that goes on from before prints its prompt again, and a long one then covers the output above it.
+   */
   fit(): void {
     this.fitting.fit();
+    if (!this.isOpen) this.open();
   }
 
   /** The styles around it name the colors of the page, so they come back as plain colors. */

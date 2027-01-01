@@ -869,6 +869,43 @@ test('the desktop app: its terminal goes on while the pane or the window is clos
     assert.equal(await pid('shell', '$$'), shell);
   });
 
+  await t.test('a window that opens again tells each shell only its real size, so a long prompt doesn’t cover the output', async () => {
+    await app.main(`globalThis.told = []; require('electron').ipcMain.on('desk', (_, c) => { if (c.type === 'shellOpen' || c.type === 'shellSize') told.push(c.type + ' ' + c.cols); })`);
+    const told = () => app.main<string[]>(`told.splice(0)`);
+    const width = async () => {
+      await type(`clear; echo width:$(stty size | cut -d ' ' -f 2)`);
+      await line(`/^width:\\d+$/`);
+      return Number((await lines()).find((l) => /^width:\d+$/.test(l))!.split(':')[1]);
+    };
+    // Almost as wide as the terminal. For a narrower one it takes two lines, and the shell then draws it over the line above.
+    const prompt = '-'.repeat((await width()) - 5);
+    await type(`PS1='${prompt}$ '; clear; echo one; echo two`);
+    await line(`/^two$/`);
+    await reopen();
+    await wait(1000);
+    assert.deepEqual(await lines(), ['one', 'two', `${prompt}$`]);
+    assert.deepEqual(await told(), [`shellOpen ${prompt.length + 5}`]);
+
+    // Two next to each other are both there before either has its size.
+    await type(`PS1='$ '; clear`);
+    await app.press('Split Terminal');
+    await app.until('both', `all('.bottom .screen:not([hidden])').length === 2`);
+    await wait(500);
+    await told();
+    await reopen();
+    await wait(1000);
+    const sizes = await told();
+    assert.deepEqual(
+      sizes.map((size) => size.split(' ')[0]),
+      ['shellOpen', 'shellOpen'],
+      sizes.join(', '),
+    );
+    await app.run(`all('.bottom .screen').at(-1).querySelector('textarea').focus()`);
+    await app.press('Kill Terminal');
+    await app.until('one', `all('.bottom .screen').length === 1`);
+    assert.equal(await pid('shell', '$$'), shell);
+  });
+
   await t.test('old output that is shown again doesn’t answer the program a second time', async () => {
     const typed = path.join(home, 'typed');
     await type(`clear; printf '\\033[6n'; read -rsd R position; echo answered; cat > '${typed}'`);
