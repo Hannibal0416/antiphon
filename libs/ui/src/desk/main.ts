@@ -12,6 +12,7 @@ import { BottomPanel } from './bottom';
 import { edgeOf } from './edge';
 import { FilesPane } from './files';
 import { Frames } from './frames';
+import { isOwn } from '@antiphon/shared/desk/pages';
 import { awayNote, foldersCame, laptopsChanged, laptopsNow, openLaptops, openWhere, placesCame } from './laptops';
 import { icon } from './icons';
 import { closeMenu, openMenu } from './menu';
@@ -68,6 +69,7 @@ let trusting: { folder: string; asked?: Asked } | undefined;
 
 const frames = new Frames({
   send: (command) => app.send(command),
+  browse,
   tabChanged: () => draw(),
   wentTo(project, chat) {
     if (state.front?.project !== project || state.front.page !== chat) app.send({ type: 'front', project, page: chat });
@@ -588,7 +590,7 @@ function openFiles(project: string): FilesPane {
   const made = new FilesPane({
     folder: state.projects.find((p) => p.id === project)?.folder ?? '',
     read: (file) => app.send({ type: 'readFile', project, ...(file !== undefined && { file }) }),
-    browse: (url) => app.send({ type: 'openLink', url }),
+    browse: (url) => browse(project, url),
     picture: (file) => app.send({ type: 'readPicture', project, file }),
     browseFile: (file) => app.send({ type: 'browseFile', project, file }),
     openView: (view, file, { part, at }) => app.send({ type: 'openView', project, view, file, ...(part && { part }), ...(at && { at }) }),
@@ -610,6 +612,7 @@ function openPage(project: string): PagePane {
     {
       open: (view, url) => app.send({ type: 'openPage', project, view, url }),
       ...pointingIn(project),
+      there: state.projects.find((p) => p.id === project)?.laptop?.mac,
       browse: (url) => app.send({ type: 'openLink', url }),
       keep: (now) => app.send({ type: 'keepPages', project, pages: now }),
       forget: () => app.send({ type: 'forgetPages', project }),
@@ -620,6 +623,21 @@ function openPage(project: string): PagePane {
   );
   pages.set(project, made);
   return made;
+}
+
+/** A link that the user pressed. One to a server on another laptop opens next to the chat: in the browser, its address would mean this Mac. */
+function browse(project: string, url: string): void {
+  if (state.projects.find((p) => p.id === project)?.laptop && URL.canParse(url) && isOwn(new URL(url))) showPage(project, url);
+  else app.send({ type: 'openLink', url });
+}
+
+function showPage(project: string, url: string): void {
+  const it = openPage(project);
+  showFirst(project, 'page');
+  // It was pressed in a chat, which needs room for the page beside it.
+  if (isWall() && state.front?.project === project) isLarge = true;
+  draw();
+  it.visit(url);
 }
 
 function dropPage(project: string): void {
@@ -675,7 +693,6 @@ function togglePane(id: 'files' | 'page'): void {
 function showBeside(id: 'files' | 'page'): void {
   const project = projectOf(state);
   if (project?.state !== 'open') return void toast('info', 'Open a project first.');
-  if (id === 'page' && project.laptop) return void toast('info', `A page that runs on ${project.laptop.mac} can’t be shown here yet.`);
   if (isWall()) {
     if (!chatOf(state)) return void toast('info', 'Go to a chat of the project first.');
     isLarge = true;
@@ -703,7 +720,7 @@ function drawPane(key: string): void {
   const shown = own?.element ?? (seen && shownChanges.get(key)!.element);
   for (const b of tabs.querySelectorAll('button')) {
     const id = b.dataset.name!.slice('beside '.length);
-    b.hidden = (id === 'changes' && !now) || (id === 'page' && !!projectOf(state)?.laptop);
+    b.hidden = id === 'changes' && !now;
     b.setAttribute('aria-pressed', String(id === seen));
   }
   if (shown && shown.parentElement !== pane) pane.append(shown);
@@ -808,6 +825,8 @@ function hear(event: DeskEvent): void {
       it.show(event.file, event.line);
       return draw();
     }
+    case 'showPage':
+      return state.projects.some((p) => p.id === event.project && p.state === 'open') ? showPage(event.project, event.url) : undefined;
     case 'notes':
       return notes.get(event.project)?.load(event.notes);
     case 'view':

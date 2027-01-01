@@ -1,4 +1,4 @@
-import type { KeptPages } from '@antiphon/shared/desk/pages';
+import { isOwn, type KeptPages } from '@antiphon/shared/desk/pages';
 import type { ViewEvent } from '@antiphon/shared/desk/views';
 import { button, make } from '../elements';
 import { ownPage } from './address';
@@ -10,6 +10,8 @@ import { iconButton } from './side';
 import { measures, SIZES } from './sizes';
 
 export interface PageHost extends PointingHost {
+  /** The other laptop with the project, if it isn't on this one. What `localhost` means is there, and so is every page. */
+  there?: string;
   /** Goes there with this view, or makes it. */
   open(view: string, url: string): void;
   /** In the user's browser. */
@@ -30,7 +32,10 @@ export interface PageHost extends PointingHost {
 const MOST_PAGES = 10;
 /** Where the user stays for a while is where it opens the next time. */
 const STAYS_MS = 1000;
-const REFUSED = 'Only pages of this computer open here, such as localhost:3000 or an HTML file (file:///…). For others, there is your browser.';
+const refused = (there?: string) =>
+  there
+    ? `Only pages from a server on ${there} open here, such as localhost:3000. For others, there is your browser.`
+    : 'Only pages of this computer open here, such as localhost:3000 or an HTML file (file:///…). For others, there is your browser.';
 
 /** The pages that the user works on, from a server or a file on this computer, next to the chat about them. */
 export class PagePane {
@@ -65,7 +70,7 @@ export class PagePane {
     );
     const { address } = this;
     address.type = 'text';
-    address.placeholder = 'localhost:3000 or /path/to/page.html';
+    address.placeholder = host.there ? `localhost:3000 on ${host.there}` : 'localhost:3000 or /path/to/page.html';
     address.spellcheck = false;
     address.setAttribute('aria-label', 'Address of your running page');
     address.addEventListener('focus', () => address.select());
@@ -111,6 +116,21 @@ export class PagePane {
     else this.address.focus();
   }
 
+  /** From a link next to it: where it is open already, or in a page of its own. */
+  visit(link: string): void {
+    const url = this.own(link);
+    if (!url) return;
+    const open = this.tabs.find((t) => t.url === url);
+    if (open) {
+      this.show(open);
+      // Its server may run by now.
+      if (open.fails !== undefined) open.go(url);
+    } else if (this.now.url) this.addTab(url, this.now);
+    else this.now.go(url);
+    this.focus();
+    this.keep();
+  }
+
   /** Whether it was about one of these. */
   hearView(event: ViewEvent): boolean {
     const tab = this.tabs.find((t) => t.place?.name === event.view);
@@ -153,6 +173,7 @@ export class PagePane {
         },
         close: (it) => this.closeTab(it),
         begins: (it) => it === this.now && this.pointing.on(it.place!, it.bar),
+        there: host.there,
         changed: (it) => {
           if (it !== this.now) return;
           this.pointing.draw();
@@ -210,8 +231,14 @@ export class PagePane {
     this.keepSoon();
   }
 
-  private goTo(typed: string): void {
+  /** The address of a page that opens here. */
+  private own(typed: string): string | undefined {
     const url = ownPage(typed);
+    return url && this.host.there && !isOwn(new URL(url)) ? undefined : url;
+  }
+
+  private goTo(typed: string): void {
+    const url = this.own(typed);
     this.isRefused = !url;
     if (!url) return this.draw();
     this.pointing.settle();
@@ -238,7 +265,8 @@ export class PagePane {
             { label: 'Developer tools', run: () => host.view({ type: 'toolsOfView', view: place.name }) },
           ]
         : []),
-      { label: 'Open in the browser', run: () => host.browse(now.url) },
+      // There, its address would mean this Mac.
+      ...(host.there ? [] : [{ label: 'Open in the browser', run: () => host.browse(now.url) }]),
       { label: 'Forget its sign-ins', about: 'And all else that pages stored for this project', run: () => host.forget() },
     ]);
   }
@@ -274,7 +302,7 @@ export class PagePane {
     }
     this.row.hidden = tabs.length < 2;
     if (document.activeElement !== this.address) this.address.value = shortOf(now.url);
-    for (const tab of tabs) tab.draw(tab === now, tab === now && this.pointing.isWriting, tab === now && this.isRefused ? REFUSED : undefined);
+    for (const tab of tabs) tab.draw(tab === now, tab === now && this.pointing.isWriting, tab === now && this.isRefused ? refused(this.host.there) : undefined);
   }
 }
 

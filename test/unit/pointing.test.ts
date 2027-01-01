@@ -1,16 +1,21 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
+import * as http from 'node:http';
+import * as https from 'node:https';
 import { createRequire, SourceMap, type SourceMapPayload } from 'node:module';
+import type * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import type { Picked } from '@antiphon/shared/screen/picked';
 import { Picker } from '@antiphon/core/design/picker';
 import { originals } from '@antiphon/core/design/map';
-import { linesOf, ProjectFiles, sourceOf } from '@antiphon/core/design/source';
+import { linesOf, ProjectFiles, readOwn, sourceOf } from '@antiphon/core/design/source';
 import { commentsNote, commentsText, wholeComments } from '@antiphon/core/screen/comments';
 import { begun, boundsOf, drawnTo, isDrawn, pathOf } from '@antiphon/ui/pointing/drawing';
 import { boxIn, cropOf, placeCard, shotsOf, stacked, wholeIn } from '@antiphon/ui/pointing/rules';
+import { freePort } from '../helpers/laptopLink';
+import { certificateFor } from '../helpers/tailnet';
 
 // Comments on the parts of a page: where they are written, what the agent hears, and the rules for the pictures.
 
@@ -92,6 +97,22 @@ test('pointing: the calls in an error lead to the user’s own file', async (t) 
   fs.writeFileSync(outside, inline);
   t.after(() => fs.rmSync(outside, { force: true }));
   assert.equal(await built(outside), undefined);
+});
+
+test('pointing: a script is read from a server of this computer, also if it made its certificate by itself', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antiphon-own-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const answer: http.RequestListener = (q, r) =>
+    void (q.url === '/a.js' ? r.end('the script') : q.url === '/moved' ? r.writeHead(302, { Location: 'https://example.com/' }).end() : r.writeHead(404).end('no'));
+  for (const server of [http.createServer(answer), https.createServer(certificateFor(dir, 'localhost'), answer)]) {
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    t.after(() => (server.close(), server.closeAllConnections()));
+    const at = `${server instanceof https.Server ? 'https' : 'http'}://localhost:${(server.address() as net.AddressInfo).port}`;
+    const read = (url: string) => readOwn(url, AbortSignal.timeout(5000));
+    assert.deepEqual([await read(`${at}/a.js`), await read(`${at}/moved`), await read(`${at}/b.js`)], ['the script', undefined, undefined], at);
+  }
+  assert.equal(await readOwn('https://example.com/a.js', AbortSignal.timeout(5000)), undefined);
+  await assert.rejects(readOwn(`http://localhost:${await freePort()}/`, AbortSignal.timeout(5000)));
 });
 
 test('pointing: a map leads to the same places as Node says, without reading all of it', () => {

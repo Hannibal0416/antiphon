@@ -209,8 +209,89 @@ test('laptops: only what works there is offered for its files, and its own agent
   const pane = d.$('.beside');
   assert.ok(pane, 'the files');
   assert.ok(![...pane.querySelectorAll('button')].some((b: any) => /editor/i.test(b.getAttribute('aria-label') ?? '')), 'no editor of this laptop gets there');
-  assert.ok(![...d.all('.beside [role=tab]')].some((b) => b.textContent === 'Page' && !b.hidden), 'its pages can’t be shown yet');
   assert.deepEqual(d.errors, []);
+});
+
+test('laptops: a page from a server on another one is next to its chat, and never in the browser of this one', () => {
+  for (const layout of LAYOUTS) {
+    const d = openDesk({ width: 1400 });
+    d.state({ projects: [shop()], front, layout, laptops: [studio] });
+    d.hear({ type: 'menu', does: 'page' });
+    assert.match(d.text('.page .fileNone'), /Start the server of your project on Studio/, layout);
+    assert.doesNotMatch(d.text('.page'), /HTML file/, `${layout}: those are on that laptop`);
+    const goTo = (typed: string) => {
+      d.$('.pageAddress input').focus();
+      d.type('.pageAddress input', typed);
+      d.$('.pageAddress').dispatchEvent(new d.window.Event('submit', { cancelable: true }));
+    };
+    const pages = () => d.said().flatMap((c) => (c.type === 'openPage' ? [c.url] : []));
+    d.said();
+    for (const other of ['example.com', 'file:///w/deck.html', '/w/deck.html']) {
+      goTo(other);
+      assert.match(d.text('.page .fileNone'), /Only pages from a server on Studio open here/, `${layout}: ${other}`);
+    }
+    assert.deepEqual(pages(), [], layout);
+    goTo('3000');
+    assert.deepEqual(pages(), ['http://localhost:3000/'], layout);
+    d.$('.page [aria-label="More"]').click();
+    const menu = d.$('.menu').textContent;
+    assert.ok(menu.includes('Developer tools') && !menu.includes('Open in the browser'), `${layout}: ${menu}`);
+    assert.deepEqual(d.errors, [], layout);
+  }
+});
+
+test('laptops: a link to a server on another one opens next to the chat, and any other in the browser', () => {
+  const d = openDesk({ width: 1400 });
+  const local = projectOf('bar', { chats: [{ id: 'chat2', title: 'Here', agent: 'claude', state: '', singer: 0 }] });
+  d.state({ projects: [shop(), local], front, laptops: [studio] });
+  let last = '';
+  const press = (openLink: string, from = 0) => {
+    d.said();
+    d.window.dispatchEvent(new d.window.MessageEvent('message', { data: { openLink }, source: d.all('iframe')[from].contentWindow }));
+    return d.said().flatMap((c) => (c.type === 'openLink' ? [`openLink ${c.url}`] : c.type === 'openPage' ? ((last = c.view), [`openPage ${c.project} ${c.url}`]) : []));
+  };
+  assert.deepEqual(press('https://example.com/'), ['openLink https://example.com/']);
+  assert.deepEqual(press('http://localhost:3000/cart'), ['openPage shop http://localhost:3000/cart']);
+  assert.ok(d.$('.beside:not([hidden]) .page:not([hidden])'), 'it is seen');
+  assert.deepEqual(press('http://0.0.0.0:3000/cart'), [], 'it is open already');
+  assert.deepEqual(press('http://localhost:4000/'), ['openPage shop http://localhost:4000/']);
+  assert.equal(d.all('.pageTab').length, 2);
+  // After its server was started, the same link shows it.
+  d.hear({ type: 'view', view: last, says: 'fails', why: 'nothing answers there.' });
+  assert.match(d.text('.page .fileNone'), /nothing answers there/);
+  assert.deepEqual(press('http://localhost:4000/'), ['openPage shop http://localhost:4000/']);
+  assert.deepEqual(press('http://localhost:4000/'), [], 'and now it is on its way');
+  // What an agent there opens by itself.
+  d.said();
+  d.hear({ type: 'showPage', project: 'shop', url: 'http://localhost:5000/' });
+  d.hear({ type: 'showPage', project: 'gone', url: 'http://localhost:5000/' });
+  assert.deepEqual(
+    d.said().flatMap((c) => (c.type === 'openPage' ? [c.url] : [])),
+    ['http://localhost:5000/'],
+  );
+  // On this laptop, the browser gets there.
+  d.state({ projects: [shop(), local], front: { project: 'bar', page: 'chat2' }, laptops: [studio] });
+  assert.deepEqual(press('http://localhost:3000/cart', 1), ['openLink http://localhost:3000/cart']);
+  assert.deepEqual(d.errors, []);
+});
+
+test('laptops: a page or the files of another one in a window of its own', () => {
+  const d = openDesk({ script: 'own' });
+  d.hear({ type: 'own', own: { id: 'w1', kind: 'page', project: 'shop', url: 'http://localhost:3000/' } } as never);
+  d.state({ projects: [shop()], laptops: [studio] });
+  d.$('.page [aria-label="More"]').click();
+  assert.ok(!d.$('.menu').textContent.includes('Open in the browser'));
+  const f = openDesk({ script: 'own' });
+  f.hear({ type: 'own', own: { id: 'w2', kind: 'files', project: 'shop', file: 'a.md' } } as never);
+  f.state({ projects: [shop()], laptops: [studio] });
+  f.hear({ type: 'file', project: 'shop', file: { file: 'a.md', kind: 'text', text: '[one](http://localhost:3000/a) [two](https://example.com/)' } });
+  f.said();
+  for (const a of f.all('.beside a')) a.click();
+  assert.deepEqual(f.said(), [
+    { type: 'openOwn', project: 'shop', shows: { kind: 'page', url: 'http://localhost:3000/a' } },
+    { type: 'openLink', url: 'https://example.com/' },
+  ]);
+  assert.deepEqual([...d.errors, ...f.errors], []);
 });
 
 test('laptops: in a window of its own, while the laptop of its project is away, it says so and takes nothing', () => {

@@ -4,7 +4,7 @@ import { giveBack } from '@antiphon/core/commands/commentOnScreen';
 import { COMMENTS_STYLES, commentsHtml } from '@antiphon/core/design/commentsPage';
 import { addressOf, isOwnPage } from '@antiphon/core/design/ownPage';
 import { Picker } from '@antiphon/core/design/picker';
-import { bodyOf } from '@antiphon/core/design/source';
+import { readOwn } from '@antiphon/core/design/source';
 import type { PageCommentsFor } from '@antiphon/core/host';
 import { tr } from '@antiphon/core/i18n';
 import type { ScreenComments } from '@antiphon/shared/screen/comments';
@@ -98,7 +98,7 @@ class PageComments {
     const { folder } = this.o;
     this.picker = new Picker(page, {
       folder: folder ?? '',
-      read: async (url, signal) => (isOwnPage(url) ? bodyOf(await fetch(url, { signal, redirect: 'error' })) : undefined),
+      read: readOwn,
       isOwn: (url) => !!folder && isOwnPage(url),
       picked: (it) => this.write(it),
       source: (id, source) => this.tell({ type: 'source', id, source }),

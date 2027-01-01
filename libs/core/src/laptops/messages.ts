@@ -1,5 +1,6 @@
 import type { EngineCommand, EngineEvent, LaptopPlaces } from '@antiphon/shared/desk/messages';
 import type { KeptChat } from '@antiphon/shared/panel/messages';
+import type { Made } from '../design/describe';
 
 /**
  * What the desktop apps of two laptops say to each other. The user sits at one of them, and uses projects of the other. There, each
@@ -7,7 +8,7 @@ import type { KeptChat } from '@antiphon/shared/panel/messages';
  */
 
 /** Raise it when two apps of the same version, as while you work on Antiphon, couldn't understand each other any more. */
-export const LAPTOP_VERSION = 2;
+export const LAPTOP_VERSION = 3;
 
 /** So long two apps whose versions don't fit stay connected, so that the user can have the other one start again. */
 export const OLD_MS = 60_000;
@@ -52,7 +53,7 @@ export interface StartAgain {
   startAgain: true;
 }
 
-/** A question to the other laptop that isn't about an open project. */
+/** A question to the other laptop, for the app itself and not for an engine there. */
 export interface LaptopCalls {
   /** What can be opened there. */
   places(o: object): LaptopPlaces;
@@ -64,6 +65,8 @@ export interface LaptopCalls {
   trust(o: { folder: string }): void;
   /** The folder is made if it isn't there. */
   make(o: { name: string }): { folder: string };
+  /** Where a part of a page is written, in the files of an open project there. See `sourceOf()`. */
+  source(o: { folder: string; page: string; places: Made['places'] }): string | undefined;
 }
 
 export interface LookedAt {

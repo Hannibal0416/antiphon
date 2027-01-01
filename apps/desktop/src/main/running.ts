@@ -21,9 +21,22 @@ export interface SessionHost {
   mayLoad(page: number | undefined, url: string): boolean;
 }
 
-/** Where the pages of a project keep what they store: apart from the browser, the app and the other projects. */
-export function sessionOf(folder: string, { saves, mayLoad }: SessionHost): Session {
-  const it = session.fromPartition(`persist:page-${createHash('sha256').update(folder).digest('hex').slice(0, 16)}`);
+const PROXIED = new WeakMap<Session, number>();
+
+/**
+ * All that the pages of a project on another laptop ask for goes to this proxy, which knows what is here and what is there. Without
+ * the last rule, Chromium would go to `localhost` itself, and show what runs on this Mac as if it were there. Nothing else may go
+ * past it either: many names and addresses lead to this Mac, and what a worker asks for isn't seen in `onBeforeRequest`.
+ */
+export async function goThrough(it: Session, port: number): Promise<void> {
+  if (PROXIED.get(it) === port) return;
+  await it.setProxy({ mode: 'fixed_servers', proxyRules: `http://127.0.0.1:${port}`, proxyBypassRules: '<-loopback>' });
+  PROXIED.set(it, port);
+}
+
+/** Where the pages of a project keep what they store: apart from the browser, the app and the other projects. `key`: see `keyOf()`. */
+export function sessionOf(key: string, { saves, mayLoad }: SessionHost): Session {
+  const it = session.fromPartition(`persist:page-${createHash('sha256').update(key).digest('hex').slice(0, 16)}`);
   if (prepared.has(it)) return it;
   prepared.add(it);
   // Some pages do something else in Electron.

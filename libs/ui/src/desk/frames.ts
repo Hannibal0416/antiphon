@@ -25,6 +25,8 @@ export interface Shown {
 
 export interface FramesHost {
   send(command: DeskCommand): void;
+  /** A link in a page of this project. */
+  browse(project: string, url: string): void;
   tabChanged(): void;
   /** The user writes or presses something in this chat. */
   wentTo(project: string, chat: string): void;
@@ -53,7 +55,7 @@ export class Frames {
         if (frame.contentWindow !== e.source || !frame.contentWindow) continue;
         const [project, page] = key.split('/');
         const command = e.data;
-        if ('openLink' in command) return host.send({ type: 'openLink', url: command.openLink });
+        if ('openLink' in command) return host.browse(project, command.openLink);
         if (page === HUB && command.type === 'at') {
           this.tabs.set(project, command.tab);
           host.tabChanged();

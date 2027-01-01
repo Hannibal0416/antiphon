@@ -107,8 +107,8 @@ const FEATURES = [
   {
     title: 'Your other laptop',
     plain:
-      'You open a project that is on another of your laptops, as if it were here. We connected two pretend laptops, and two real apps with a pretend Tailscale between them. We cut the connection again and again, and nothing was lost or came twice. We tried to get in with a wrong code, with an old one and as another program, and got nothing. And a laptop that somebody took over could not read or start anything on yours. Files that you choose here arrived there as they are, only those, and were gone with the project.',
-    match: [/^laptop link: /, /^laptop files: /, /^laptop pairing: /, /^another laptop: /, /^laptops: /, /^app: a project of another laptop/],
+      'You open a project that is on another of your laptops, as if it were here. We connected two pretend laptops, and two real apps with a pretend Tailscale between them. We cut the connection again and again, and nothing was lost or came twice. We tried to get in with a wrong code, with an old one and as another program, and got nothing. And a laptop that somebody took over could not read or start anything on yours. Files that you choose here arrived there as they are, only those, and were gone with the project. A page from a server over there was shown here and loaded again with each change, and never one from this laptop in its place.',
+    match: [/^laptop link: /, /^laptop files: /, /^laptop pages: /, /^laptop pairing: /, /^another laptop: /, /^laptops: /, /^app: a project of another laptop/],
   },
   {
     title: 'The app on your iPhone and iPad',

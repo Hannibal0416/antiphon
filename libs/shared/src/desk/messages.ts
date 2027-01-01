@@ -371,6 +371,8 @@ export type DeskEvent =
   | { type: 'own'; own: OwnWindow }
   /** It has just come to the panel, and the user wants to go on there. */
   | { type: 'showShell'; project: string; shell: string }
+  /** Next to the chat, because only there it is a page of the laptop with the project. */
+  | { type: 'showPage'; project: string; url: string }
   | ViewEvent;
 
 export type MenuCommand =
@@ -433,7 +435,7 @@ export type DeskCommand =
   | { type: 'setting'; name: string; value?: unknown }
   /** Shows a web page of this project as a view. */
   | { type: 'openView'; project: string; view: string; file: string; part?: string; at?: [number, number] }
-  /** Shows a page that runs on this computer as a view, or goes there with that view. */
+  /** Shows a page that runs on the computer with the project as a view, or goes there with that view. */
   | { type: 'openPage'; project: string; view: string; url: string }
   /** Which pages are open, for the next time. */
   | { type: 'keepPages'; project: string; pages: KeptPages }

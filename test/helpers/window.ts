@@ -50,7 +50,7 @@ export class TestPage extends ChatPage {
 }
 
 export const until = async (ok: () => unknown, what: string, ms = 8000): Promise<void> => {
-  for (const end = Date.now() + ms; !ok();) {
+  for (const end = Date.now() + ms; !(await ok());) {
     if (Date.now() > end) throw new Error(`it took too long: ${what}`);
     await new Promise((r) => setTimeout(r, 10));
   }
