@@ -95,13 +95,23 @@ export function brings(folder: string): string[] {
     }
   };
   const hooks = ['.claude/settings.json', '.claude/settings.local.json', '.codex/hooks.json', '.grok/hooks.json'].reduce((n, file) => n + hooksIn(path.join(folder, file)), 0);
+  const plugins = ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc'].some((file) => /"plugins?"\s*:\s*\[\s*[^\]\s]/.test(textOf(path.join(folder, file))));
   return [
     ...some(hooks, 'hook'),
+    ...(plugins || has('.opencode', 'plugins') || has('.opencode', 'plugin') ? ['plugins of OpenCode'] : []),
     ...some(files('.claude', 'commands'), 'command'),
     ...some(files('.claude', 'agents') + files('.agents', 'agents'), 'sub-agent'),
     ...(has('.claude', 'skills') || has('.agents', 'skills') ? ['skills'] : []),
     ...(has('.mcp.json') ? ['tool servers (.mcp.json)'] : []),
   ];
+}
+
+function textOf(file: string): string {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    return '';
+  }
 }
 
 function hooksIn(file: string): number {

@@ -225,7 +225,7 @@ const howTo = (claude: boolean) =>
     ...(claude
       ? [
           `Claude's models can be ${MODELS.join(', ')}, efforts ${EFFORTS.join(', ')}; leave them out unless there is a reason.`,
-          'An agent can work with Copilot, Codex, Antigravity or Grok instead of Claude (`with`), for example to review what Claude made. Each needs an account of its own, so do that only if the user wants it. `model` and `effort` are then those of that program: give them only if the user named them.',
+          'An agent can work with another program instead of Claude (`with`), for example to review what Claude made. Each needs an account of its own, so do that only if the user wants it. `model` and `effort` are then those of that program: give them only if the user named them.',
         ]
       : [
           `The agents of a step work with whoever leads. One can work with another program (\`with\`: ${Object.keys(HELPER_AGENTS).join(', ')}), for example to review what the first one made. Each needs an account of its own, so do that only if the user wants it. \`model\` and \`effort\` (${EFFORTS.join(', ')}) are then those of that program: give them only together with \`with\`, and only if the user named them.`,

@@ -20,7 +20,7 @@ test('the built extension starts and stops, and has every command of package.jso
   // What it does every minute, or soon after the start, would go on after the test.
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
   const manifest = JSON.parse(fs.readFileSync(path.join(BUILT, 'package.json'), 'utf8'));
-  const none = Object.fromEntries(['claude', 'copilot', 'codex', 'antigravity', 'grok'].map((id) => [`antiphon.${id}Path`, `/none/${id}`]));
+  const none = Object.fromEntries(['claude', 'copilot', 'codex', 'antigravity', 'grok', 'opencode'].map((id) => [`antiphon.${id}Path`, `/none/${id}`]));
   // It would hold these keys in every app of the Mac that runs this test.
   Object.assign(none, { 'antiphon.commentShortcut': '' });
   const { vscode, commands, file, told } = standInVSCode(manifest, none, project);

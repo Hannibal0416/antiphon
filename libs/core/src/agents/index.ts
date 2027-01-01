@@ -5,6 +5,7 @@ import { claude } from './claude/claude';
 import { codex } from './codex/codex';
 import { copilot } from './copilot/copilot';
 import { grok } from './grok/grok';
+import { opencode } from './opencode/opencode';
 
 /** The agents the user can choose from. */
-export const agents: Record<AgentId, CodingAgent> = { claude, copilot, codex, antigravity, grok };
+export const agents: Record<AgentId, CodingAgent> = { claude, copilot, codex, antigravity, grok, opencode };

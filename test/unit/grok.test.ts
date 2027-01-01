@@ -27,7 +27,7 @@ const GROK: Partial<Profile> = {
   noise: /^$/,
   subagents: grokSubagents,
   unlabelled: true,
-  detailsLater: true,
+  detailsLater: (x) => !x.kind,
   startsItself: true,
   news: grokNews,
   answer: grokAnswer,
@@ -35,7 +35,7 @@ const GROK: Partial<Profile> = {
   noAlways: true,
   asked: grokAsked,
   keeps: (file) => file.endsWith('/home/sessions/s1/plan.md'),
-  steer: 'own/steer',
+  steer: (sessionId, text) => ({ method: 'own/steer', params: { sessionId, text } }),
   stopSubagent: (sessionId, subagentId) => ({ method: 'own/stop', params: { sessionId, subagentId } }),
 };
 const begin = (t: TestContext, options: Partial<SessionOptions> = {}) => start(t, options, {}, undefined, GROK);

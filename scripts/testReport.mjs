@@ -155,11 +155,11 @@ const FEATURES = [
   {
     title: 'Every agent can do the same',
     plain:
-      'We gave Copilot, Codex, Antigravity and Grok the same buttons as Claude: going back to an earlier message, copying a conversation, making workflows in the chat, commands in the background, and stopping one helper. Here pretend agents were used. The real programs were tried too, with a pretend brain: run “node test/run.mjs programs”.',
+      'We gave Copilot, Codex, Antigravity, Grok and OpenCode the same buttons as Claude: going back to an earlier message, copying a conversation, making workflows in the chat, commands in the background, and stopping one helper. Here pretend agents were used. The real programs were tried too, with a pretend brain: run “node test/run.mjs programs”.',
     match: [
       /^every agent offers/,
       /^rewind:/,
-      /^(?:copilot|codex|antigravity|grok): /,
+      /^(?:copilot|codex|antigravity|grok|opencode): /,
       /^messages that were not sent/,
       /^background: /,
       /^Grok: its own/,

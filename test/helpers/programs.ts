@@ -18,6 +18,8 @@ import { standInModel, type StandIn } from './standInModel';
 export interface Words {
   /** `wait`: how long it waits for the end, in ms, if the program lets it choose. */
   run(command: string, wait?: number): string;
+  /** One that the agent starts in the background, if nobody else can move it there. */
+  runBehind?(command: string): string;
   /** From what is in the file now. */
   write(file: string, text: string): string;
   /** A tool of an MCP server. */
@@ -87,6 +89,31 @@ const PROGRAMS: Record<Exclude<AgentId, 'claude'>, { file: string; env(url: stri
       write: (file_path, content) => call('write', { file_path, content }),
       mcp: (server, tool, tool_input) => call('use_tool', { tool_name: `${server}__${tool}`, tool_input }),
       subagent: (prompt) => call('spawn_subagent', { prompt, description: 'helper', subagent_type: 'general-purpose' }),
+    },
+  },
+  opencode: {
+    file: 'opencode',
+    env: (url) => ({
+      OPENCODE_CONFIG_CONTENT: JSON.stringify({
+        model: 'stand-in/stand-in',
+        provider: {
+          'stand-in': {
+            npm: '@ai-sdk/openai-compatible',
+            name: 'Stand-in',
+            options: { baseURL: `${url}/v1`, apiKey: 'none' },
+            models: { 'stand-in': { name: 'Stand-in', limit: { context: 100_000, output: 1000 }, attachment: true, tool_call: true } },
+          },
+        },
+      }),
+      OPENCODE_DISABLE_MODELS_FETCH: '1',
+      NO_PROXY: '127.0.0.1',
+    }),
+    words: {
+      run: (command) => call('shell', { command }),
+      runBehind: (command) => call('shell', { command, background: true }),
+      write: (path, text) => (fs.existsSync(path) && before(path) ? call('edit', { path, oldString: before(path), newString: text }) : call('write', { path, content: text })),
+      mcp: (server, tool, input) => call(`${server}_${tool}`, input),
+      subagent: (prompt) => call('subagent', { agent: 'general', description: 'helper', prompt }),
     },
   },
 };

@@ -14,13 +14,13 @@ export function workflowTools(t: WorkflowTools, lead: AgentId): AgentTool[] {
     model: z
       .string()
       .optional()
-      .describe(claude ? "One of Claude's; together with `with`, one of that program" : 'Only together with `with`: one of that program'),
+      .describe(claude ? "One of Claude's; together with `with`, one of that program" : 'Only with `with`: one of that program'),
     effort: z.string().optional(),
     with: z
       .enum(others)
       .optional()
       .describe(claude ? 'Works with this program instead of Claude; only if the user wants that' : 'Works with this program, whoever leads; only if the user wants that'),
-    skills: z.array(z.string()).optional().describe('Skills that it uses in this workflow, besides its own, exactly as in the list'),
+    skills: z.array(z.string()).optional().describe('Skills for this workflow, besides its own, exactly as in the list'),
     mcp: z.array(z.string()).optional().describe('MCP servers that it gets'),
   });
   const command = z.object({

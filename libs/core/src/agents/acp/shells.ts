@@ -264,8 +264,7 @@ export class Shells {
 
   /** Whether this has to find processes, because the agent has no way of its own to stop a command. */
   private get byProcess(): boolean {
-    const { stop, look } = this.host.rules() ?? {};
-    return !stop && !look;
+    return !this.host.rules()?.stop;
   }
 
   /** Looks for the processes of new commands, often at first. */

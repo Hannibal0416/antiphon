@@ -9,6 +9,7 @@ const SHAPES: Record<string, string> = {
   codex: 'M8 2l5.2 3v6L8 14l-5.2-3V5zM6 6.3L7.7 8 6 9.7M8.8 9.7h1.9',
   antigravity: 'M2.5 13.5C5 13.5 6 2.5 8 2.5s3 11 5.5 11',
   grok: 'M13.5 2.5l-11 11M10.9 4.2A4.8 4.8 0 0 0 4.2 10.9M5.1 11.8A4.8 4.8 0 0 0 11.8 5.1',
+  opencode: 'M3.5 2.5h9v11h-9zM6.5 5.5h3v5h-3z',
   folder: 'M1.8 3.5h4.4l1.4 1.8h6.6v7.7H1.8z',
   plus: 'M8 3v10M3 8h10',
   close: 'M3.5 3.5l9 9M12.5 3.5l-9 9',

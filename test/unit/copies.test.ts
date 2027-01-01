@@ -19,7 +19,15 @@ function setup(t: TestContext) {
     fs.writeFileSync(at(file), text);
   };
   fs.mkdirSync(at('p'));
-  const places: CopyPlaces = { cwd: at('p'), configDir: at('h/.claude'), home: at('h'), copilotHome: at('h/.copilot'), codexHome: at('h/.codex'), grokHome: at('h/.grok') };
+  const places: CopyPlaces = {
+    cwd: at('p'),
+    configDir: at('h/.claude'),
+    home: at('h'),
+    copilotHome: at('h/.copilot'),
+    codexHome: at('h/.codex'),
+    grokHome: at('h/.grok'),
+    opencodeHome: at('h/.config/opencode'),
+  };
   const rows = () => listCopies(places, ALL);
   const row = (name: string) => rows().find((r) => r.name === name)!;
   const states = (name: string) => ALL.map((id) => row(name).to[id]!.state).join(' ');
@@ -162,6 +170,22 @@ test('hooks are added to what is there, where that can work', async (t) => {
   x.put('p/.codex/hooks.json', '{ oops');
   assert.match(x.make(check, 'codex')[0], /can't be read/);
   assert.equal(x.get('p/.codex/hooks.json'), '{ oops');
+});
+
+test("OpenCode reads the skills in Claude's folders, and gets its subagents in a form that it takes", (t) => {
+  const x = setup(t);
+  x.put('h/.claude/agents/look.md', '---\nname: look\ndescription: Looks\ntools: Read, Grep\nmodel: opus\n---\n\nLook.\n');
+  x.put('h/.claude/skills/tidy/SKILL.md', '---\nname: tidy\ndescription: Tidies\n---\nx\n');
+  x.put('h/.claude/commands/sum.md', 'Sum up.\n');
+  x.put('h/.claude/settings.json', JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'fmt' }] }] } }));
+  const rows = listCopies(x.places, ['opencode']);
+  assert.deepEqual(Object.fromEntries(rows.map((r) => [r.name, r.to.opencode!.state])), { look: 'missing', tidy: 'reads', '/sum': 'missing', 'Stop: fmt': 'no' });
+  assert.match(rows.find((r) => r.name === 'Stop: fmt')!.to.opencode!.why!, /plugins/);
+  assert.deepEqual(makeCopies(x.places, [{ ...rows.find((r) => r.name === 'look')!, to: 'opencode' }]), []);
+  const copy = x.get('h/.config/opencode/agents/look.md');
+  assert.match(copy, /^mode: subagent$/m);
+  // With these, it would skip the file.
+  assert.doesNotMatch(copy, /^(?:tools|model):/m);
 });
 
 test("Grok reads what is in Claude's folders, unless they are not in the usual place", (t) => {

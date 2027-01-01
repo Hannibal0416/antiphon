@@ -76,6 +76,8 @@ export const OF_LAPTOP: ReadonlySet<string> = new Set([
   'antigravityPath',
   'grokModel',
   'grokPath',
+  'opencodeModel',
+  'opencodePath',
   'backgroundAgent',
   'backgroundModel',
   'maxBackgroundRuns',
