@@ -30,6 +30,12 @@ export interface ShellRules {
   look?(shell: ShellRef): Promise<ShellNews | undefined>;
 }
 
+/** The result of a command that goes on in the background, from agents that say so in the details. */
+export function movedToShell({ rawOutput }: ToolInfo): { id?: string } | undefined {
+  const { status, shellID } = rawOutput?.metadata ?? {};
+  return status === 'running' && typeof shellID === 'string' ? { id: shellID } : undefined;
+}
+
 interface Shell extends ShellRef {
   title: string;
   startedAt: number;
@@ -264,8 +270,7 @@ export class Shells {
 
   /** Whether this has to find processes, because the agent has no way of its own to stop a command. */
   private get byProcess(): boolean {
-    const { stop, look } = this.host.rules() ?? {};
-    return !stop && !look;
+    return !this.host.rules()?.stop;
   }
 
   /** Looks for the processes of new commands, often at first. */

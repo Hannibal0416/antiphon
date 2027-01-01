@@ -41,10 +41,18 @@ export interface ToolInfo {
   rawInput?: Record<string, unknown> | string;
   /** What a command has printed so far, if the agent sends that bit by bit. */
   printed?: string;
-  rawOutput?: { content?: unknown; message?: unknown; detailedContent?: unknown; type?: unknown; task_id?: unknown; EditsApplied?: { tool_output_for_prompt?: string } };
+  rawOutput?: {
+    content?: unknown;
+    message?: unknown;
+    detailedContent?: unknown;
+    type?: unknown;
+    task_id?: unknown;
+    EditsApplied?: { tool_output_for_prompt?: string };
+    metadata?: { status?: unknown; shellID?: unknown };
+  };
   content?: ToolContent[];
   locations?: { path: string }[];
-  _meta?: { 'x.ai/requestingSessionId'?: string; is_mcp_tool_call?: boolean } | null;
+  _meta?: { 'x.ai/requestingSessionId'?: string; is_mcp_tool_call?: boolean; 'opencode/child-session'?: { id?: string }; antiphon?: { server: string; tool: string; input: unknown } } | null;
 }
 
 export interface UpdateMeta {
@@ -98,8 +106,8 @@ export interface Field {
   title?: string;
   description?: string;
   enum?: string[];
-  oneOf?: { const: string; title?: string }[];
-  items?: { enum?: string[]; anyOf?: { const: string; title?: string }[] };
+  oneOf?: { const: string; title?: string; description?: string }[];
+  items?: { enum?: string[]; anyOf?: { const: string; title?: string; description?: string }[] };
 }
 
 export interface FormParams {
@@ -115,4 +123,6 @@ export interface SessionInfo {
   cwd?: string;
   title?: string | null;
   updatedAt?: string | null;
+  /** Only a subagent's has this. */
+  _meta?: { 'opencode/child-session'?: object } | null;
 }

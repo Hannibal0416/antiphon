@@ -100,7 +100,7 @@ export function startWindow(
     Object.assign(process.env, env);
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
-  const none = Object.fromEntries(['claude', 'codex', 'antigravity', 'grok'].map((id) => [`${id}Path`, `/none/${id}`]));
+  const none = Object.fromEntries(['claude', 'codex', 'antigravity', 'grok', 'opencode', 'pi'].map((id) => [`${id}Path`, `/none/${id}`]));
   const antiphon: Record<string, unknown> = { ...none, copilotPath: program, agent: 'copilot', replyMode: 'text', ...o.settings };
   const app = otherApp(t, { antiphon }, o.has);
   Object.assign(app.host, { root: process.cwd() });

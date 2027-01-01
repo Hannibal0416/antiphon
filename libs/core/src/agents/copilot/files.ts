@@ -1,29 +1,13 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { getList, setList, setText, type Frontmatter } from '@antiphon/shared/library/frontmatter';
-import { instructions, markdown, onlyThese, rename, RUNS_WITH, unused, type CopyFiles, type HookFormat } from '../common/files';
+import { setList, setText } from '@antiphon/shared/library/frontmatter';
+import { instructions, markdown, onlyThese, ownTools, RUNS_WITH, unused, type CopyFiles, type HookFormat } from '../common/files';
 
 /** Copilot knows Claude's names for the built-in ones. */
 const forCopilotTools = (tools: string[]): string[] => [
   ...new Set(tools.map((t) => t.replace(/\(.*$/s, '').replace(/^mcp__(.+?)(?:__(.+))?$/, (_, server: string, tool?: string) => `${server}/${tool ?? '*'}`))),
 ];
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-
-function copilotTools(f: Frontmatter): void {
-  const tools = getList(f, 'tools');
-  if (!tools || same(tools, forCopilotTools(tools))) return;
-  rename(f, 'tools', 'claude-tools');
-  setList(f, 'tools', forCopilotTools(tools));
-}
-
-function claudeTools(f: Frontmatter): void {
-  const tools = getList(f, 'claude-tools');
-  if (!tools) return;
-  // One that was changed by hand counts.
-  const drop = same(forCopilotTools(tools), getList(f, 'tools')) ? 'tools' : 'claude-tools';
-  f.entries = f.entries.filter((e) => e.key !== drop);
-  rename(f, 'claude-tools', 'tools');
-}
+const tools = ownTools(forCopilotTools);
 
 /** Claude Code waits this long, and Copilot only 30 seconds. */
 const TIMEOUT = 600;
@@ -53,8 +37,7 @@ export const copilotFiles: CopyFiles = {
   personal: (p) => p.copilotHome,
   names: [...unused('model', 'skills', 'hooks', 'mcpServers'), [RUNS_WITH.model, 'model']],
   inWords: ['skills'],
-  reading: claudeTools,
-  writing: copilotTools,
+  ...tools,
   copy: (a) => ({
     file: `${a.name}.agent.md`,
     rival: `${a.name}.md`,

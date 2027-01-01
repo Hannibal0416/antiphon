@@ -88,7 +88,7 @@ steps:
 | `id` | Unique in the workflow. Needed if another step goes back to this one. |
 | `title` | |
 | `instructions` | For all agents of the step. |
-| `agents` | They work at the same time. Each has an `agent`, and may have a `task`, a `model` (`haiku`, `sonnet`, `opus`, `fable`), an `effort` (`low` to `max`) and `runs_with` (`claude`, `copilot`, `codex`, `antigravity`, `grok`). With `runs_with`, the `model` is one of that agent's, or left out for its usual one. `skills` is a list of skills that it uses in this workflow, besides those in its own file. `mcp` is a list of [MCP servers](#mcp-servers) that it gets. Just the name of the agent is enough, too. |
+| `agents` | They work at the same time. Each has an `agent`, and may have a `task`, a `model` (`haiku`, `sonnet`, `opus`, `fable`), an `effort` (`low` to `max`) and `runs_with` (`claude`, `copilot`, `codex`, `antigravity`, `grok`, `opencode`, `pi`). With `runs_with`, the `model` is one of that agent's, or left out for its usual one. `skills` is a list of skills that it uses in this workflow, besides those in its own file. `mcp` is a list of [MCP servers](#mcp-servers) that it gets. Just the name of the agent is enough, too. |
 | `repeat` | Go back to the step `from` while this one finds problems, at most `max_rounds` times (1 to 10). |
 | `mcp` | [MCP servers](#mcp-servers) for all agents of the step. |
 | `makes` | The name of a list that this step gives, such as `tasks`, for a `for-each` after it: lower case letters, digits and single dashes. |

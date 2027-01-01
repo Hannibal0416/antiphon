@@ -118,7 +118,8 @@ for (const id of INSTALLED) {
       JSON.stringify(seen.calls),
     );
     const picture = await say(words.mcp(server, 'browser_picture', {}));
-    assert.match(picture, /A picture of/);
+    // Pi passes a picture on as a message of its own, after the answer of the tool.
+    assert.match(picture, /A picture of|Attached image/);
   });
 }
 

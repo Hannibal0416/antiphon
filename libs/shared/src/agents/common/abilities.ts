@@ -1,11 +1,11 @@
 // What the pages also need to know about an agent. It must not import anything from Node.
 import type { EffortSetting } from '../../types';
 
-export type AgentId = 'claude' | 'copilot' | 'codex' | 'antigravity' | 'grok';
+export type AgentId = 'claude' | 'copilot' | 'codex' | 'antigravity' | 'grok' | 'opencode' | 'pi';
 /** Each can work in a team, whoever leads it. */
-export const HELPER_AGENTS: Record<AgentId, string> = { claude: 'Claude', copilot: 'Copilot', codex: 'Codex', antigravity: 'Antigravity', grok: 'Grok' };
+export const HELPER_AGENTS: Record<AgentId, string> = { claude: 'Claude', copilot: 'Copilot', codex: 'Codex', antigravity: 'Antigravity', grok: 'Grok', opencode: 'OpenCode', pi: 'Pi' };
 /** Those that Claude starts with a tool; its own agents it starts itself. */
-export const OTHERS_THAN_CLAUDE = ['copilot', 'codex', 'antigravity', 'grok'] as const;
+export const OTHERS_THAN_CLAUDE = ['copilot', 'codex', 'antigravity', 'grok', 'opencode', 'pi'] as const;
 
 /** The agent that does the work of a subagent, in place of the one that leads. */
 export interface RunsWith {

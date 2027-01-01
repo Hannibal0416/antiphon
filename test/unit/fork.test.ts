@@ -8,7 +8,7 @@ import { Checkpoints } from '@antiphon/core/agents/acp/checkpoints';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import { readConfig } from '@antiphon/core/config';
 
-const OTHERS = ['copilot', 'codex', 'antigravity', 'grok'] as const;
+const OTHERS = ['copilot', 'codex', 'antigravity', 'grok'] as const; // OpenCode has no request for it, see opencode.test.ts
 
 const NOTE = '\n<permission_mode>Read-only mode is off again.</permission_mode>';
 const said = (role: 'user' | 'agent', text: string, more: object = {}) => ({ sessionUpdate: `${role}_message_chunk`, content: { type: 'text', text: role === 'user' ? text + NOTE : text }, ...more });

@@ -162,7 +162,7 @@ libs/core/src/       the engine: everything that needs Node but no VS Code
   voice/             microphone, speech-to-text, spoken phrases, text-to-speech; far/ for a user who sits at another laptop
   agents/            the coding agents, one folder each, and the list of them in index.ts
     claude/          Agent SDK session, saved conversations, agent map data
-    copilot/, codex/, antigravity/, grok/   what is special about each: starting it, its subagents, its files
+    copilot/, codex/, antigravity/, grok/, opencode/, pi/   what is special about each: starting it, its subagents, its files
     acp/             any agent that speaks the Agent Client Protocol, used by those four;
                      toolServer.ts gives them tools of this extension, through helpers/tools.mjs;
                      checkpoints.ts and shells.ts do what their programs can't: rewind, and commands in the background
@@ -333,7 +333,7 @@ npm run test:live    # talks to the real Claude Code, and to the other agents yo
 
 Before each commit, which `npm install` sets up, Prettier formats the files in it, and the linter stops it if it finds something. `git commit --no-verify` skips both once. A file that you commit only in part, or with `git commit <file>`, is not formatted: `npm run format` does that. Prettier leaves CSS and Markdown alone (`.prettierignore`). On each pull request, GitHub runs the type check, the linter, the unit tests, those in a real VS Code window and those in the desktop app on a Mac (`.github/workflows/checks.yml`). The linter is [oxlint](https://oxc.rs/docs/guide/usage/linter), and `.oxlintrc.json` says which rules are off and why.
 
-`node test/run.mjs programs` starts the real Copilot, Codex, Antigravity and Grok, those that are installed, with a stand-in for their models. It needs no account and uses nothing of your limits. It checks rewind, fork, workflows in the chat, commands in the background and stopping a sub-agent. Set `TEST_NAME=copilot` to try only one of them. `node test/run.mjs programs claudeLimits` does the same with Claude Code: its sub-agents hit a pretend 429, sign-in or billing error, and the run and the chat app have to say so.
+`node test/run.mjs programs` starts the real Copilot, Codex, Antigravity, Grok, OpenCode and Pi, those that are installed, with a stand-in for their models. It needs no account and uses nothing of your limits. It checks rewind, fork, workflows in the chat, commands in the background and stopping a sub-agent. Set `TEST_NAME=copilot` to try only one of them. `node test/run.mjs programs claudeLimits` does the same with Claude Code: its sub-agents hit a pretend 429, sign-in or billing error, and the run and the chat app have to say so.
 
 `node test/run.mjs live agent` runs only the checks that every coding agent must pass before the extension offers it.
 

@@ -10,11 +10,12 @@ for (const id of INSTALLED) {
     const { c, dir, words, seen, say } = await talkTo(t, id);
     const file = path.join(dir, 'ended.txt');
     const command = `echo one; sleep 40; echo two > ${file}`;
-    const turn = say(words.run(command), words.run('echo quick'));
+    const run = words.runBehind ?? words.run;
+    const turn = say(run(command), words.run('echo quick'));
     await until(() => seen.outputs.length, 'the command is shown');
-    assert.equal(c.meta.agent.can.background, true, 'it can be done in this conversation');
+    assert.equal(c.meta.agent.can.background, !words.runBehind, 'whether it can be done in this conversation');
     const { id: call } = seen.outputs[0];
-    await c.runInBackground(call).catch((err) => assert.fail(`${err.message} ${JSON.stringify(seen)}`));
+    if (!words.runBehind) await c.runInBackground(call).catch((err) => assert.fail(`${err.message} ${JSON.stringify(seen)}`));
     await until(() => seen.outputs.some((o) => o.id === call && o.background), 'the background');
     await until(() => seen.calls.some((x) => x.summary.includes('echo quick')), 'the next command');
     await until(
@@ -38,7 +39,7 @@ for (const id of INSTALLED) {
     fs.mkdirSync(path.join(dir, 'app'));
     fs.writeFileSync(path.join(dir, 'app', 'package.json'), '{"scripts":{"dev":"sleep 41"}}');
     const commands = [`cd ${dir} && sleep 42`, 'PORT=1 sleep 43', `cd ${dir}/app && npm run dev`, 'node -e "setInterval(() => {}, 1000)"'];
-    const turn = say(...commands.map((x) => words.run(x)));
+    const turn = say(...commands.map((x) => (words.runBehind ?? words.run)(x)));
     const ids: string[] = [];
     for (const command of commands) {
       const mine = () => seen.calls.find((x) => x.summary === command)?.id;
@@ -48,7 +49,7 @@ for (const id of INSTALLED) {
       );
       ids.push(mine()!);
       // The agent can have moved it by itself.
-      if (!seen.outputs.some((o) => o.id === mine() && o.background)) await c.runInBackground(mine()!);
+      if (!words.runBehind && !seen.outputs.some((o) => o.id === mine() && o.background)) await c.runInBackground(mine()!);
     }
     await new Promise((r) => setTimeout(r, 4500));
     const states = () => ids.map((x) => seen.tasks.find((s) => s.id === x)?.status);
@@ -69,10 +70,10 @@ for (const id of INSTALLED) {
 
   test(`${id}: a command that ends in the background is reported`, async (t) => {
     const { c, words, seen, say } = await talkTo(t, id);
-    const turn = say(words.run('echo one; sleep 4; echo two'));
+    const turn = say((words.runBehind ?? words.run)('echo one; sleep 4; echo two'));
     await until(() => seen.outputs.length, 'the command is shown');
     const { id: call } = seen.outputs[0];
-    await c.runInBackground(call);
+    if (!words.runBehind) await c.runInBackground(call);
     await until(() => seen.outputs.some((o) => o.id === call && o.done), 'the end');
     const last = seen.outputs.filter((o) => o.id === call).at(-1)!;
     assert.equal(last.done, 'completed');

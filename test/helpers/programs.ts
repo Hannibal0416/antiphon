@@ -18,6 +18,8 @@ import { standInModel, type StandIn } from './standInModel';
 export interface Words {
   /** `wait`: how long it waits for the end, in ms, if the program lets it choose. */
   run(command: string, wait?: number): string;
+  /** One that the agent starts in the background, if nobody else can move it there. */
+  runBehind?(command: string): string;
   /** From what is in the file now. */
   write(file: string, text: string): string;
   /** A tool of an MCP server. */
@@ -89,7 +91,51 @@ const PROGRAMS: Record<Exclude<AgentId, 'claude'>, { file: string; env(url: stri
       subagent: (prompt) => call('spawn_subagent', { prompt, description: 'helper', subagent_type: 'general-purpose' }),
     },
   },
+  opencode: {
+    file: 'opencode',
+    env: (url) => ({
+      OPENCODE_CONFIG_CONTENT: JSON.stringify({
+        model: 'stand-in/stand-in',
+        provider: {
+          'stand-in': {
+            npm: '@ai-sdk/openai-compatible',
+            name: 'Stand-in',
+            options: { baseURL: `${url}/v1`, apiKey: 'none' },
+            models: { 'stand-in': { name: 'Stand-in', limit: { context: 100_000, output: 1000 }, attachment: true, tool_call: true } },
+          },
+        },
+      }),
+      OPENCODE_DISABLE_MODELS_FETCH: '1',
+      NO_PROXY: '127.0.0.1',
+    }),
+    words: {
+      run: (command) => call('shell', { command }),
+      runBehind: (command) => call('shell', { command, background: true }),
+      write: (path, text) => (fs.existsSync(path) && before(path) ? call('edit', { path, oldString: before(path), newString: text }) : call('write', { path, content: text })),
+      mcp: (server, tool, input) => call(`${server}_${tool}`, input),
+      subagent: (prompt) => call('subagent', { agent: 'general', description: 'helper', prompt }),
+    },
+  },
+  pi: {
+    file: 'pi',
+    env: (url) => ({ PI_CODING_AGENT_DIR: piHome(url), PI_OFFLINE: '1', NO_PROXY: '127.0.0.1' }),
+    words: {
+      run: (command) => call('bash', { command }),
+      write: (path, text) => (fs.existsSync(path) && before(path) ? call('edit', { path, edits: [{ oldText: before(path), newText: text }] }) : call('write', { path, content: text })),
+      mcp: (server, tool, input) => call(`mcp__${server.replaceAll('-', '_')}__${tool}`, input),
+      subagent: (prompt) => call('antiphon_subagent', { description: 'helper', prompt }),
+    },
+  },
 };
+
+/** Its models are in a file, so it gets a folder of its own for that. */
+function piHome(url: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antiphon-pi-'));
+  const model = { id: 'stand-in', name: 'Stand-in', input: ['text', 'image'], contextWindow: 100_000, maxTokens: 1000 };
+  fs.writeFileSync(path.join(dir, 'models.json'), JSON.stringify({ providers: { 'stand-in': { baseUrl: `${url}/v1`, apiKey: 'none', api: 'openai-completions', models: [model] } } }));
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ defaultProvider: 'stand-in', defaultModel: 'stand-in', retry: { enabled: false } }));
+  return dir;
+}
 
 /** The programs that are installed here. The tests start them for real, but only a stand-in answers them. */
 export const INSTALLED = (Object.keys(PROGRAMS) as (keyof typeof PROGRAMS)[]).filter((id) =>
@@ -136,6 +182,7 @@ export async function talkTo(t: TestContext, id: keyof typeof PROGRAMS, { noServ
     c.dispose();
     model.close();
     fs.rmSync(dir, { recursive: true, force: true });
+    if (id === 'pi') fs.rmSync(process.env.PI_CODING_AGENT_DIR!, { recursive: true, force: true });
   });
   /** Resolves when the turn is over. */
   const say = async (...lines: string[]) => {

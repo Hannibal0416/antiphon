@@ -82,7 +82,16 @@ test('workflows with the old mark are read, not taken for edited by hand, and ge
 
 test('copies with the old mark are still ours, and hooks for Copilot stay in their file', (t) => {
   const x = files(t);
-  const places = { cwd: x.at('p'), configDir: x.at('h/.claude'), home: x.at('h'), copilotHome: x.at('h/.copilot'), codexHome: x.at('h/.codex'), grokHome: x.at('h/.grok') };
+  const places = {
+    cwd: x.at('p'),
+    configDir: x.at('h/.claude'),
+    home: x.at('h'),
+    copilotHome: x.at('h/.copilot'),
+    codexHome: x.at('h/.codex'),
+    grokHome: x.at('h/.grok'),
+    opencodeHome: x.at('h/.config/opencode'),
+    piHome: x.at('h/.pi/agent'),
+  };
   x.put('h/.claude/agents/qa.md', '---\nname: qa\ndescription: d\n---\nTest.\n');
   x.put('h/.claude/settings.json', JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'fmt' }] }] } }));
   const wanted = listCopies(places, ['copilot', 'codex']).flatMap((r) => (['copilot', 'codex'] as const).map((to) => ({ kind: r.kind, key: r.key, name: r.name, source: r.source, to })));

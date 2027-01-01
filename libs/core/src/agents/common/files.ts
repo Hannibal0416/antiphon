@@ -1,5 +1,5 @@
 import type { AgentInfo, HookPlace } from '@antiphon/shared/library/api';
-import { formatFrontmatter, setText, type Frontmatter } from '@antiphon/shared/library/frontmatter';
+import { formatFrontmatter, getList, setList, setText, type Frontmatter } from '@antiphon/shared/library/frontmatter';
 import type { CopyPlaces } from '../../library/places';
 
 /**
@@ -78,6 +78,26 @@ export function rename(f: Frontmatter, from: string, to: string): void {
   entry.key = to;
   entry.lines = [to + entry.lines[0].slice(from.length), ...entry.lines.slice(1)];
 }
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** For agents with names of their own for the tools. Claude's are kept next to them, and used here. */
+export const ownTools = (named: (tools: string[]) => string[]): Pick<AgentFiles, 'reading' | 'writing'> => ({
+  writing(f) {
+    const tools = getList(f, 'tools');
+    if (!tools || same(tools, named(tools))) return;
+    rename(f, 'tools', 'claude-tools');
+    setList(f, 'tools', named(tools));
+  },
+  reading(f) {
+    const tools = getList(f, 'claude-tools');
+    if (!tools) return;
+    // One that was changed by hand counts.
+    const drop = same(named(tools), getList(f, 'tools')) ? 'tools' : 'claude-tools';
+    f.entries = f.entries.filter((e) => e.key !== drop);
+    rename(f, 'claude-tools', 'tools');
+  },
+});
 
 /** An agent that is limited to tools which change nothing. Copilot has names of its own for them. */
 export const changesNothing = (tools: string[] | undefined) => !!tools && !tools.some((t) => CHANGING.includes(t.replace(/\(.*$/s, '').toLowerCase()));
