@@ -216,6 +216,13 @@ test('the page that the user works on runs next to its chat, and only pages of t
   await app.press('Forget its sign-ins');
   for (let i = 0; i < 100 && !heard.includes('/stores'); i++) await new Promise((r) => setTimeout(r, 50));
   await (await app.view('/stores')).until('it', `localStorage.getItem('was') === 'null'`);
+  // The program of a page can end by itself, and only that page is gone.
+  void (await app.view('/stores')).tools('Page.crash', {}).catch(() => {});
+  await app.until('it says so', `$('.page .fileNone')?.textContent.includes('it stopped by itself')`);
+  for (const size of ['Phone', 'Fits the panel']) {
+    await app.press('More');
+    await app.press(size);
+  }
   // The next time, it opens where the user went, not only what they typed.
   await goTo(String(port));
   page = await app.view(`localhost:${port}`);
