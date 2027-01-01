@@ -1,9 +1,10 @@
 /** Any arguments are fine for these. */
-const ANY = new Set('ls cat pwd whoami uptime ps which head tail wc tr cut grep stat du df diff strings readlink realpath basename dirname true false uname nproc'.split(' '));
+const ANY = new Set('ls cat pwd whoami uptime which head tail wc tr cut grep stat du df diff strings readlink realpath basename dirname true false uname nproc'.split(' '));
 /** Arguments with which a command does more than look. Long ones can be shortened, and short ones can be joined. */
 const UNLESS = {
   date: /^(?:-[a-zA-Z]*s|--s)/,
   file: /^(?:-[a-zA-Z]*C|--co)/,
+  ps: /^(?:-[a-zA-Z]*E|[a-zA-Z]*e)/, // the environment, which can hold keys
   find: /^-(?:exec|ok|delete|fprint|fls)/,
   rg: /^--(?:pre|hostname)/,
   sort: /^(?:-[a-zA-Z]*[oT]|--(?:o|c|t))/,
@@ -21,6 +22,8 @@ export function onlyLooks(command) {
 }
 
 function looks({ words: [name, ...args], pattern }) {
+  // What a program was started with can hold keys.
+  if (args.some((a) => /(?:^|\/)proc(?:\/|$)|^\/[^/]*[*?[]/.test(a))) return false;
   if (ANY.has(name)) return true;
   if (pattern) return false;
   if (UNLESS[name]) return !args.some((a) => UNLESS[name].test(a));

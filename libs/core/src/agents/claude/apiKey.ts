@@ -10,7 +10,7 @@ declare const ANTIPHON_PUBLIC: boolean | undefined;
  */
 export const PLAN_ALLOWED = typeof ANTIPHON_PUBLIC === 'undefined' || !ANTIPHON_PUBLIC;
 export const NO_PLAN =
-  'Antiphon can use Claude only with an API key or a cloud provider such as Bedrock, because Anthropic lets other products use a Claude plan only with its approval. Copilot, Codex, Antigravity and Grok work with their plans, and OpenCode with many providers.';
+  'Antiphon can use Claude only with an API key or a cloud provider such as Bedrock, because Anthropic lets other products use a Claude plan only with its approval. Copilot, Codex, Antigravity and Grok work with their plans, and OpenCode and Pi with many providers.';
 
 const SECRET = 'antiphon.claudeKey';
 /** The Keychain can wait for the user's password; Claude may be needed before that. */

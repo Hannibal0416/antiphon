@@ -30,6 +30,12 @@ export interface ShellRules {
   look?(shell: ShellRef): Promise<ShellNews | undefined>;
 }
 
+/** The result of a command that goes on in the background, from agents that say so in the details. */
+export function movedToShell({ rawOutput }: ToolInfo): { id?: string } | undefined {
+  const { status, shellID } = rawOutput?.metadata ?? {};
+  return status === 'running' && typeof shellID === 'string' ? { id: shellID } : undefined;
+}
+
 interface Shell extends ShellRef {
   title: string;
   startedAt: number;

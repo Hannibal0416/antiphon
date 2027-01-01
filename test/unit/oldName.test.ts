@@ -90,6 +90,7 @@ test('copies with the old mark are still ours, and hooks for Copilot stay in the
     codexHome: x.at('h/.codex'),
     grokHome: x.at('h/.grok'),
     opencodeHome: x.at('h/.config/opencode'),
+    piHome: x.at('h/.pi/agent'),
   };
   x.put('h/.claude/agents/qa.md', '---\nname: qa\ndescription: d\n---\nTest.\n');
   x.put('h/.claude/settings.json', JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'fmt' }] }] } }));

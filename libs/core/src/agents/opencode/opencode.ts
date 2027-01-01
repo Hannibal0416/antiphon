@@ -1,7 +1,9 @@
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { AcpSession, type OwnMode, type Profile } from '../acp/acpSession';
+import { childSessions } from '../acp/childSessions';
 import { acpConversations, NO_PLACE, sessionFork } from '../acp/saved';
+import { movedToShell } from '../acp/shells';
 import { voiceNote } from '../acp/voiceNote';
 import type { Account } from '@antiphon/shared/agents/common/abilities';
 import type { CodingAgent, SessionOptions } from '../common/agent';
@@ -10,8 +12,7 @@ import { shipped } from '../../host';
 import { runProgram } from '../../runProgram';
 import { OPENCODE_LEADS } from './leading';
 import { OpenCodeLine } from './line';
-import { OPENCODE_UNDERSTOOD, opencodeAsked, opencodeMoved, opencodeNews, opencodeTool, withoutInput } from './news';
-import { opencodeSubagents } from './subagents';
+import { OPENCODE_UNDERSTOOD, opencodeAsked, opencodeNews, opencodeTool, withoutInput } from './news';
 
 const HOW = 'Click OpenCode in the upper left of the chat and choose Accounts';
 
@@ -73,7 +74,7 @@ function profile(config: VoiceConfig, options?: SessionOptions): Profile {
     ownTitles: true,
     mcpTool: opencodeTool,
     home,
-    subagents: opencodeSubagents,
+    subagents: childSessions,
     side: line,
     copy: async (request, id, cwd, end) => {
       if (!end) return sessionFork(request, id, cwd);
@@ -91,7 +92,7 @@ function profile(config: VoiceConfig, options?: SessionOptions): Profile {
     keepsEmpty: true,
     news: opencodeNews,
     shells: () => ({
-      moved: opencodeMoved,
+      moved: movedToShell,
       background: () => Promise.reject(new Error("OpenCode can't move a command to the background here")),
       look: async ({ id }) => line?.shell(id),
     }),

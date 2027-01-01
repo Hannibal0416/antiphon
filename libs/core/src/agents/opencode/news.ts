@@ -92,9 +92,3 @@ export function opencodeTool(t: ToolInfo): { server: unknown; tool: unknown; inp
   const [, server, tool] = /^((?:antiphon|workflow)-[^_]+)_(.+)$/.exec(nested?.action ?? t.name ?? '') ?? [];
   return server ? { server, tool, input: nested ? nested.input : t.rawInput } : undefined;
 }
-
-/** The result of a command that goes on in the background. */
-export function opencodeMoved({ rawOutput }: ToolInfo): { id?: string } | undefined {
-  const { status, shellID } = rawOutput?.metadata ?? {};
-  return status === 'running' && typeof shellID === 'string' ? { id: shellID } : undefined;
-}

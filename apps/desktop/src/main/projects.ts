@@ -98,13 +98,15 @@ export function brings(folder: string): string[] {
   // They can have comments, so they are only searched.
   const opencode = ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc'].map((file) => textOf(path.join(folder, file))).join('\n');
   const plugins = /"plugins?"\s*:\s*\[\s*[^\]\s]/.test(opencode);
-  const servers = [...(has('.mcp.json') ? ['.mcp.json'] : []), ...(/"mcp"\s*:\s*\{\s*[^}\s]/.test(opencode) ? ['opencode.json'] : [])];
+  const servers = [...(has('.mcp.json') ? ['.mcp.json'] : []), ...(/"mcp"\s*:\s*\{\s*[^}\s]/.test(opencode) ? ['opencode.json'] : []), ...(has('.pi', 'mcp.json') ? ['.pi/mcp.json'] : [])];
+  const extensions = has('.pi', 'extensions') || /"(?:packages|extensions)"\s*:\s*\[\s*[^\]\s]/.test(textOf(path.join(folder, '.pi', 'settings.json')));
   return [
     ...some(hooks, 'hook'),
     ...(plugins || has('.opencode', 'plugins') || has('.opencode', 'plugin') ? ['plugins of OpenCode'] : []),
-    ...some(files('.claude', 'commands'), 'command'),
-    ...some(files('.claude', 'agents') + files('.agents', 'agents'), 'sub-agent'),
-    ...(has('.claude', 'skills') || has('.agents', 'skills') ? ['skills'] : []),
+    ...(extensions ? ['extensions of Pi'] : []),
+    ...some(files('.claude', 'commands') + files('.pi', 'prompts'), 'command'),
+    ...some(files('.claude', 'agents') + files('.agents', 'agents') + files('.pi', 'agents'), 'sub-agent'),
+    ...(has('.claude', 'skills') || has('.agents', 'skills') || has('.pi', 'skills') ? ['skills'] : []),
     ...(servers.length ? [`tool servers (${servers.join(', ')})`] : []),
   ];
 }

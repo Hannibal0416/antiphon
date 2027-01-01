@@ -459,6 +459,10 @@ test('projects: two of one name show the folder above, and what they bring is co
   assert.equal(brings(dir)[1], 'plugins of OpenCode');
   fs.writeFileSync(path.join(dir, 'opencode.json'), '{ // ours\n"mcp": { "a": { "command": ["b"] } }}');
   assert.equal(brings(dir).at(-1), 'tool servers (.mcp.json, opencode.json)');
+  fs.mkdirSync(path.join(dir, '.pi/prompts'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.pi/prompts/deploy.md'), 'Deploy');
+  fs.writeFileSync(path.join(dir, '.pi/settings.json'), '{"packages": ["npm:x"]}');
+  assert.deepEqual(brings(dir).slice(1, 3), ['extensions of Pi', '1 command']);
 });
 
 test('pages: only what ships with the app is served, whatever the address says', (t) => {

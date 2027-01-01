@@ -27,6 +27,7 @@ function setup(t: TestContext) {
     codexHome: at('h/.codex'),
     grokHome: at('h/.grok'),
     opencodeHome: at('h/.config/opencode'),
+    piHome: at('h/.pi/agent'),
   };
   const rows = () => listCopies(places, ALL);
   const row = (name: string) => rows().find((r) => r.name === name)!;
@@ -170,6 +171,26 @@ test('hooks are added to what is there, where that can work', async (t) => {
   x.put('p/.codex/hooks.json', '{ oops');
   assert.match(x.make(check, 'codex')[0], /can't be read/);
   assert.equal(x.get('p/.codex/hooks.json'), '{ oops');
+});
+
+test('Pi gets its subagents with its own names for the tools, and the skills in the folder for all', (t) => {
+  const x = setup(t);
+  x.put('h/.claude/agents/look.md', '---\nname: look\ndescription: Looks\ntools: Read, Glob, Bash(git log:*), WebFetch, mcp__my-docs__find\nmodel: opus\n---\n\nLook.\n');
+  x.put('h/.claude/agents/web.md', '---\nname: web\ndescription: Looks things up\ntools: WebFetch\n---\n\nLook.\n');
+  x.put('h/.claude/skills/tidy/SKILL.md', '---\nname: tidy\ndescription: Tidies\n---\nx\n');
+  const rows = listCopies(x.places, ['pi']);
+  assert.deepEqual(Object.fromEntries(rows.map((r) => [r.name, r.to.pi!.state])), { look: 'missing', web: 'missing', tidy: 'missing' });
+  assert.deepEqual(
+    makeCopies(
+      x.places,
+      rows.map((r) => ({ ...r, to: 'pi' as const })),
+    ),
+    [],
+  );
+  assert.match(x.get('h/.pi/agent/agents/look.md'), /^tools: read, find, bash, mcp__my_docs__find$/m);
+  assert.doesNotMatch(x.get('h/.pi/agent/agents/look.md'), /opus/);
+  assert.match(x.get('h/.pi/agent/agents/web.md'), /^tools: read$/m, 'without the setting, it would have all tools');
+  assert.match(x.get('h/.agents/skills/tidy/SKILL.md'), /name: tidy/);
 });
 
 test("OpenCode reads the skills in Claude's folders, and gets its subagents in a form that it takes", (t) => {

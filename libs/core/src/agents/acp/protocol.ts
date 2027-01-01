@@ -52,7 +52,7 @@ export interface ToolInfo {
   };
   content?: ToolContent[];
   locations?: { path: string }[];
-  _meta?: { 'x.ai/requestingSessionId'?: string; is_mcp_tool_call?: boolean; 'opencode/child-session'?: { id?: string } } | null;
+  _meta?: { 'x.ai/requestingSessionId'?: string; is_mcp_tool_call?: boolean; 'opencode/child-session'?: { id?: string }; antiphon?: { server: string; tool: string; input: unknown } } | null;
 }
 
 export interface UpdateMeta {

@@ -5,7 +5,15 @@ import { host } from './host';
 import type { EffortSetting, MicMode, PermissionSetting, ReplyMode, SessionOnStart } from '@antiphon/shared/types';
 
 /** Each agent has its own models, so each has a setting for them. */
-export const MODEL_SETTING: Record<AgentId, string> = { claude: 'model', copilot: 'copilotModel', codex: 'codexModel', antigravity: 'antigravityModel', grok: 'grokModel', opencode: 'opencodeModel' };
+export const MODEL_SETTING: Record<AgentId, string> = {
+  claude: 'model',
+  copilot: 'copilotModel',
+  codex: 'codexModel',
+  antigravity: 'antigravityModel',
+  grok: 'grokModel',
+  opencode: 'opencodeModel',
+  pi: 'piModel',
+};
 
 export interface VoiceConfig {
   agent: AgentId;
@@ -28,6 +36,7 @@ export interface VoiceConfig {
   antigravityPath: string;
   grokPath: string;
   opencodePath: string;
+  piPath: string;
   /** Claude Code config folder (account). Empty = same as the Claude Code extension. */
   configDir: string;
   sessionOnStart: SessionOnStart;
@@ -73,6 +82,7 @@ export function readConfig(chosen?: AgentId): VoiceConfig {
     antigravityPath: expandHome(c.get('antigravityPath', '')),
     grokPath: expandHome(c.get('grokPath', '')),
     opencodePath: expandHome(c.get('opencodePath', '')),
+    piPath: expandHome(c.get('piPath', '')),
     configDir: expandHome(c.get('configDir', '').trim()),
     sessionOnStart: c.get<SessionOnStart>('sessionOnStart', 'ask'),
     replyMode: host().app.has.voice ? c.get<ReplyMode>('replyMode', 'voice') : 'text',
