@@ -34,6 +34,20 @@ test('together: a chat of one window is shown in another one, with all that was 
   await until(() => !w.others.length, 'the list is empty');
 });
 
+test('together: the files for an @ are those of the window where the user types', async (t) => {
+  const w = await twoWindows(t);
+  const there = await w.follow();
+  w.app.files = [{ file: path.join(w.app.folder!, 'src/cart.ts'), shown: 'src/cart.ts' }];
+  for (const page of [there, w.here]) {
+    page.say({ type: 'findFiles', text: 'cart' });
+    await until(() => page.of('foundFiles').length, 'the files');
+    assert.deepEqual(page.of('foundFiles'), [{ type: 'foundFiles', text: 'cart', files: [{ mention: '@src/cart.ts', name: 'cart.ts', folder: 'src' }] }]);
+  }
+  assert.equal(there.of('foundFiles').length, 1, 'each only where it was asked');
+  // It is no part of what was said.
+  assert.equal(w.mine.look().of('foundFiles').length, 0);
+});
+
 test('together: whoever joins in the middle of an answer misses no word, and gets none twice', async (t) => {
   const words = Array.from({ length: 150 }, (_, i) => `w${i} `);
   const w = await twoWindows(t, steps(...words.flatMap((say) => [{ say }, { sleep: 10 }])));

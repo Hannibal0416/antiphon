@@ -19,6 +19,15 @@ export interface KeptChat {
   singer?: number;
 }
 
+/** A file of the project whose name fits what the user types after an @. */
+export interface FoundFile {
+  /** How it is written in a message, such as `@src/cart.ts`. */
+  mention: string;
+  name: string;
+  /** Empty for one that is in no folder of the project. */
+  folder: string;
+}
+
 /** From the extension to the page. */
 export type PanelEvent =
   | { type: 'meta'; meta: SessionMeta }
@@ -41,6 +50,8 @@ export type PanelEvent =
   | { type: 'shared'; runsIn?: string; alsoIn: string[] }
   | { type: 'teams'; items: TeamItem[]; active?: string }
   | { type: 'openMenu'; menu: 'model' }
+  /** The answer to `findFiles`, with its text, because the user may have typed on. */
+  | { type: 'foundFiles'; text: string; files: FoundFile[] }
   /** Shows this one in the agent map: a sub-agent, a workflow in the background, or "main". */
   | { type: 'openMap'; key: string }
   | { type: 'state'; state: VoiceState; muted: boolean; active: boolean; replyMode: string }
@@ -78,6 +89,8 @@ export type PanelCommand =
   | { type: 'effort'; value: string }
   | { type: 'permissionMode'; value: string }
   | { type: 'addFile'; from: 'project' | 'computer' | 'editor' }
+  /** What the user typed after an @. */
+  | { type: 'findFiles'; text: string }
   | { type: 'screenshot' }
   | { type: 'shareScreen' }
   | { type: 'stopSharing' }

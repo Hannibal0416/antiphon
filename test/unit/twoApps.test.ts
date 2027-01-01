@@ -22,7 +22,7 @@ import { startWindow, steps, until } from '../helpers/window';
 
 // The same code runs in VS Code and in an app of its own. What the user reads names the app they are in, and what it hasn't got isn't offered.
 
-const NOTHING = { voice: false, screen: false, editor: false, claudePanel: false, awake: false };
+const NOTHING = { voice: false, screen: false, editor: false, openFiles: false, claudePanel: false, awake: false };
 const can = { teams: true, rewind: true, fork: true, background: true, stopTasks: true, claudePanel: true };
 const META: SessionMeta = { agent: { id: 'claude', name: 'Claude', can }, model: '', modelLabel: 'Default', effort: '', permissionMode: 'ask', micMode: 'handsFree' };
 
@@ -55,11 +55,17 @@ test('the chat offers in VS Code what it always did, and in an app only what tha
   const app = menus();
   assert.deepEqual(app.add, ['Project files…', 'From computer…']);
   assert.ok(app.chat.includes('Rewind…') && !app.chat.includes('Open in Claude Code'));
-  assert.equal(app.p.document.documentElement.dataset.without, 'voice screen editor pages claudePanel trustPage awake');
+  assert.equal(app.p.document.documentElement.dataset.without, 'voice screen editor openFiles pages claudePanel trustPage awake');
   assert.match(app.p.$('#input').placeholder, /^Type,/);
   assert.doesNotMatch(app.p.document.documentElement.outerHTML, /VS Code/);
   for (const id of ['.split', '.hint', '#screenshot', '#share', '#model']) assert.deepEqual([id, code.seen(id), app.seen(id)], [id, true, id === '#model']);
-  assert.deepEqual([...code.p.errors, ...app.p.errors], []);
+  // One without an editor that shows files next to the chat.
+  otherApp(t, {}, { ...NOTHING, openFiles: true });
+  const shows = menus();
+  assert.deepEqual(shows.add, ['Project files…', 'From computer…', 'Share open file and selection']);
+  shows.p.click('#add');
+  assert.equal(shows.p.text('#menu .heading'), 'Next to the chat');
+  assert.deepEqual([...code.p.errors, ...app.p.errors, ...shows.p.errors], []);
 });
 
 test('on a phone, the chat offers nothing that only works on the Mac, and says where it does', (t) => {
@@ -87,6 +93,10 @@ test('on a phone, the chat offers nothing that only works on the Mac, and says w
   };
   assert.deepEqual(rows('#chat'), ['Agent map', 'Context and plan usage']);
   assert.deepEqual(rows('#slash'), ['/ship']);
+  p.type('Look at @src');
+  assert.equal(p.$('#menu').hidden, true, 'it doesn’t get the files of the Mac');
+  assert.ok(!p.sent.some((c) => c.type === 'findFiles'));
+  p.type('');
   p.post({ type: 'user', text: 'Hi', id: 'u1' });
   p.post({ type: 'sent', id: 'u1' });
   p.post({ type: 'tool', id: 't', name: 'Bash', title: '', summary: 'sleep 9' } as never);

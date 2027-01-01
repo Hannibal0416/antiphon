@@ -1,3 +1,4 @@
+import type { FoundFile } from '@antiphon/shared/panel/messages';
 import type { SessionMeta } from '@antiphon/shared/types';
 import { AUTO } from '@antiphon/shared/workflows/api';
 import { openMap } from './agentMap';
@@ -8,7 +9,7 @@ import { ui } from './state';
 import { openUsage } from './usage';
 import { tr } from './words';
 
-export type MenuName = 'add' | 'mode' | 'mic' | 'chat' | 'settings' | 'team' | 'who' | 'model' | 'slash';
+export type MenuName = 'add' | 'mode' | 'mic' | 'chat' | 'settings' | 'team' | 'who' | 'model' | 'slash' | 'files';
 
 export const EFFORTS: Record<string, string> = {
   '': tr('Default'),
@@ -39,18 +40,27 @@ let open: MenuName | undefined;
 let rows: HTMLButtonElement[] = [];
 let selected = 0;
 
+/** What stands before the cursor after an @. One in the middle of a word belongs to something else, such as an address. */
+const AT = /(?:^|[^\w.%+-])@([^\s@"]*)$/;
+/** What the user typed there last, and the files for it once they have come. `key`: they already pressed Enter or Tab for the first one. */
+let at: { text: string; end: number; files?: FoundFile[]; key?: string } | undefined;
+/** Where the @ is for which they don't want the list. */
+let unwanted: number | undefined;
+
 /** What each menu contains. False: there is nothing to show. */
 const MENUS: Record<MenuName, () => boolean | void> = {
   add() {
-    // What is open in the editor goes along by itself only where the chat runs.
-    if (has('editor') && (!ui.shareEditor || ui.runsIn)) {
-      row({ label: tr('Current file or selection'), description: tr('From the editor you used last') }, () => post({ type: 'addFile', from: 'editor' }));
+    // What is open goes along by itself only where the chat runs.
+    if (has('openFiles') && (!ui.shareEditor || ui.runsIn)) {
+      row({ label: tr('Current file or selection'), description: has('editor') ? tr('From the editor you used last') : tr('The one that is open next to the chat') }, () =>
+        post({ type: 'addFile', from: 'editor' }),
+      );
     }
     row({ label: tr('Project files…'), description: tr('Search this folder') }, () => post({ type: 'addFile', from: 'project' }));
     row({ label: tr('From computer…'), description: tr('Any file, image or PDF') }, () => post({ type: 'addFile', from: 'computer' }));
     if (has('pages')) row({ label: tr('Comment on a web page…'), description: tr('In the browser of VS Code: click a part, and say what should change') }, () => post({ type: 'commentOnPage' }));
-    if (!has('editor') || ui.runsIn) return;
-    heading(tr('Editor'));
+    if (!has('openFiles') || ui.runsIn) return;
+    heading(has('editor') ? tr('Editor') : tr('Next to the chat'));
     row({ label: tr('Share open file and selection'), description: tr('Tells {0} what you are looking at', ui.meta.agent.name), checked: ui.shareEditor }, () =>
       post({ type: 'shareEditor', value: !ui.shareEditor }),
     );
@@ -165,6 +175,10 @@ const MENUS: Record<MenuName, () => boolean | void> = {
     if (!has('mac') && !flows.length) heading(teams.size ? tr('No workflow of yours has this name') : tr('You have no workflows yet. Make them on your Mac'));
     return matches.length > 0;
   },
+  files() {
+    if (!at?.files) return heading(tr('Looking for files…'));
+    for (const f of at.files) row({ label: f.name, description: f.folder }, () => writeFile(f.mention));
+  },
 };
 
 export function showMenu(name: MenuName): void {
@@ -194,17 +208,67 @@ export function refreshMenu(...names: MenuName[]): void {
   if (open && names.includes(open)) showMenu(open);
 }
 
-/** What was typed decides whether the list of slash commands is open. */
-export function inputTyped(text: string): void {
-  if (/^\/\S*$/.test(text)) showMenu('slash');
+/** What was typed decides whether the list of slash commands or of files is open. */
+export function inputTyped(): void {
+  // A phone doesn't get the files of the Mac.
+  const name = has('mac') ? AT.exec(input.value.slice(0, input.selectionStart))?.[1] : undefined;
+  const isUnwanted = name !== undefined && unwanted === input.selectionStart - name.length - 1;
+  if (!isUnwanted) unwanted = undefined;
+  if (/^\/\S*$/.test(input.value)) showMenu('slash');
+  else if (name !== undefined && !isUnwanted) lookForFiles(name);
   else if (open) closeMenu();
+}
+
+/** The list is for the name that ends at the cursor. */
+function cursorMoved(): void {
+  if (open === 'files' && input.selectionStart !== at!.end) closeMenu();
+}
+for (const event of ['select', 'keyup', 'click']) input.addEventListener(event, cursorMoved);
+
+/** The last ones stay until the next ones come, so that the list doesn't flicker. */
+function lookForFiles(text: string): void {
+  const end = input.selectionStart;
+  if (open === 'files' && at!.text === text) return void (at!.end = end);
+  at = { text, end };
+  if (open !== 'files') showMenu('files');
+  post({ type: 'findFiles', text });
+}
+
+export function filesFound(text: string, files: FoundFile[]): void {
+  // The user typed on, or doesn't want one any more.
+  if (open !== 'files' || at!.text !== text || at!.files) return;
+  const { key } = at!;
+  at!.files = files;
+  // There is nothing to choose, so Enter sends the message.
+  if (!files.length || (files.length === 1 && files[0].mention === `@${text}`)) {
+    closeMenu();
+    if (key === 'Enter') form.requestSubmit();
+    return;
+  }
+  showMenu('files');
+  if (key) rows[0].click();
+}
+
+/** In the place of what was typed of its name. */
+function writeFile(mention: string): void {
+  const { end } = at!;
+  const before = input.value.slice(0, end).replace(/@[^\s@"]*$/, '');
+  // Agents know it by the space before it, which Chinese and Japanese don't have.
+  const now = `${before}${!before || /\s$/.test(before) ? '' : ' '}${mention} `;
+  setInput(now + input.value.slice(end));
+  input.setSelectionRange(now.length, now.length);
 }
 
 /** Arrow keys, Enter and Escape while a menu is open. True if the key was used. */
 export function menuKey(e: KeyboardEvent): boolean {
   if (!open) return false;
   if (e.key === 'Escape') {
+    if (open === 'files') unwanted = at!.end - at!.text.length - 1;
     closeMenu();
+    return true;
+  }
+  if (open === 'files' && !at!.files && ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab')) {
+    at!.key = e.key;
     return true;
   }
   if (!rows.length) return false;

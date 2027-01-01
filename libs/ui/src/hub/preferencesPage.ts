@@ -73,7 +73,7 @@ function draw(p: Preferences): void {
           ['latest', 'Goes on with the latest one'],
           ['new', 'Starts a new one'],
         ]),
-        ...(has('editor') ? [onOff(p, 'shareEditor', 'Tell the agent what I have open', 'The file, and the lines I have selected, go along with each message.')] : []),
+        ...(has('openFiles') ? [onOff(p, 'shareEditor', 'Tell the agent what I have open', 'The file, and the lines I have selected, go along with each message.')] : []),
         onOff(
           p,
           'askAssistants',

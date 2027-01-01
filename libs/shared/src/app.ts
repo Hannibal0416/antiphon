@@ -4,8 +4,10 @@ export interface AppHas {
   voice: boolean;
   /** Pictures of its windows and of the screen. */
   screen: boolean;
-  /** An editor, whose open file and selection can go along with a message. */
+  /** An editor of its own. */
   editor: boolean;
+  /** It shows files next to a chat, and the open one and what is selected there can go along with a message. */
+  openFiles: boolean;
   /** A browser of its own, on whose pages the user can comment from a chat. The desktop app has them next to the chat instead. */
   pages: boolean;
   /** The panel of Claude Code, which can open a conversation too. */

@@ -48,6 +48,7 @@ export const OF_USER: ReadonlySet<string> = new Set([
   'bargeIn',
   'micMode',
   'replyMode',
+  'shareEditor',
   // Of the app around the projects.
   'openFilesIn',
   'updates',

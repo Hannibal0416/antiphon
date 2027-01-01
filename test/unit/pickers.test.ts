@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { SavedConversation } from '@antiphon/core/agents/common/agent';
 import { addFiles, pasteImage, removeImages } from '@antiphon/core/commands/addFiles';
+import { FileFinder } from '@antiphon/core/commands/findFiles';
 import { chooseModel } from '@antiphon/core/commands/modelPicker';
 import { openFile, openInBrowser } from '@antiphon/core/commands/openFile';
 import { pickRewind } from '@antiphon/core/commands/rewindPicker';
@@ -194,6 +195,40 @@ test('files are added from the project, the Mac or the editor', async (t) => {
   assert.deepEqual([fs.readFileSync(file, 'utf8'), fs.statSync(file).mode & 0o777], ['x', 0o600]);
   removeImages();
   assert.equal(fs.existsSync(file), false);
+});
+
+test('files are found by what the user types after an @, as the agent finds them', async (t) => {
+  const app = otherApp(t);
+  const names = ['src/cart.ts', 'src/my notes.md', 'cart.md', 'src/cart/index.ts', 'test/a"b.ts'];
+  app.files = names.map((shown) => ({ file: `/p/${shown}`, shown }));
+  let asked = 0;
+  app.host.projectFiles = async () => (asked++, app.files);
+  const finder = new FileFinder();
+  const find = async (text: string, cwd = '/p') => (await finder.find(text, cwd)).map((f) => f.mention);
+  assert.deepEqual(await finder.find('CART', '/p'), [
+    { mention: '@cart.md', name: 'cart.md', folder: '' },
+    { mention: '@src/cart.ts', name: 'cart.ts', folder: 'src' },
+    { mention: '@src/cart/index.ts', name: 'index.ts', folder: 'src/cart' },
+  ]);
+  assert.deepEqual(await find('src/cart.'), ['@src/cart.ts']);
+  assert.deepEqual(await find('notes'), ['@"src/my notes.md"']);
+  assert.deepEqual(await find('nothing'), []);
+  assert.equal(asked, 1, 'the list isn’t made again for each letter');
+  // The agent works in a copy of the project, in another folder, or in one of the project.
+  const copy = tmp(t);
+  fs.mkdirSync(path.join(copy, 'src'));
+  fs.writeFileSync(path.join(copy, 'src/cart.ts'), '');
+  assert.deepEqual(await find('cart.', copy), ['@/p/cart.md', '@src/cart.ts'], 'its own file, if it has one');
+  assert.deepEqual(await find('cart.ts', '/elsewhere'), ['@/p/src/cart.ts']);
+  assert.deepEqual(await find('cart.', '/p/src'), ['@/p/cart.md', '@cart.ts']);
+  app.files = Array.from({ length: 100 }, (_, i) => ({ file: `/p/${i}.ts`, shown: `${i}.ts` }));
+  assert.equal((await new FileFinder().find('', '/p')).length, 30);
+  // The next one tries again.
+  const broken = new FileFinder();
+  app.host.projectFiles = () => Promise.reject(new Error('no git'));
+  await assert.rejects(broken.find('a', '/p'), /no git/);
+  app.host.projectFiles = async () => app.files;
+  assert.equal((await broken.find('77', '/p')).length, 1);
 });
 
 test('a model is chosen from the list of the agent', async (t) => {

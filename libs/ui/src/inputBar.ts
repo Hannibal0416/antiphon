@@ -81,7 +81,7 @@ form.addEventListener('submit', (e) => {
 window.addEventListener('resize', resize);
 input.addEventListener('input', () => {
   resize();
-  inputTyped(input.value);
+  inputTyped();
 });
 input.addEventListener('keydown', (e) => {
   if (e.isComposing) return; // Enter is confirming Chinese/Japanese input, not sending
@@ -230,7 +230,7 @@ export function renderShared({ runsIn, alsoIn }: Event<'shared'>): void {
   ui.runsIn = runsIn;
   // The microphone, the screen and the editor are those of the window that runs it.
   document.body.classList.toggle('runsElsewhere', !!runsIn);
-  hint = has('voice') && !runsIn ? tr('Talk or type, / for commands') : tr('Type, / for commands');
+  hint = has('voice') && !runsIn ? tr('Talk or type, / for commands, @ for files') : tr('Type, / for commands, @ for files');
   renderSuggestion();
   const el = $('shared');
   const text = runsIn ? tr('Runs in {0}', runsIn) : alsoIn.length ? tr('Also open in {0}', new Intl.ListFormat(locale ?? 'en').format(alsoIn)) : '';

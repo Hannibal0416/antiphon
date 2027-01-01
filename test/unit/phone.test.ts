@@ -31,6 +31,23 @@ test('phone: it shows a chat with all that was said, and what it writes arrives 
   await until(() => !lastOf(here.got, 'shared')?.alsoIn.length, 'it left');
 });
 
+test('phone: what is selected on the Mac goes along only with what is written there', async (t) => {
+  const w = await door(t);
+  const { here } = await w.chat('Hello');
+  const p = await w.phone();
+  const ref = await p.chat('Hello');
+  await p.do({ type: 'open', chat: ref });
+  for (const c of (w.window.chats as any).all)
+    if (c.opened) c.opened.editorContext = () => ({ label: '1 line selected', file: '/p/plan.txt', unsaved: false, selection: { lines: [1, 1], text: 'ON-THE-MAC' } });
+  const got = (word: string) => until(() => JSON.stringify(here.got).includes(word), word);
+  await p.do({ type: 'do', chat: ref, command: { type: 'send', text: steps({ prompt: true }, { say: 'first-done' }) } });
+  await got('first-done');
+  assert.ok(!JSON.stringify(here.got).includes('ON-THE-MAC'), 'the phone shows nothing of it');
+  here.say({ type: 'send', text: steps({ prompt: true }, { say: 'second-done' }) });
+  await got('second-done');
+  await got('ON-THE-MAC');
+});
+
 test('phone: after a break it goes on where it was, without a gap and nothing twice', async (t) => {
   const w = await door(t);
   await w.chat('Hello');
@@ -91,6 +108,7 @@ test('phone: what is only for the Mac is refused', async (t) => {
   const no = [
     { type: 'permissionMode', value: 'bypassPermissions' },
     { type: 'addFile', from: 'computer' },
+    { type: 'findFiles', text: 'id_rsa' },
     { type: 'pasteImage', mediaType: 'image/png', data: '' },
     { type: 'openFile', path: '/etc/passwd' },
     { type: 'openHub', tab: 'accounts' },

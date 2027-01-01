@@ -68,8 +68,8 @@ export function openPanel(o: { inTab?: boolean; inDesktop?: boolean; without?: s
       $('#input').value = text;
       $('#input').dispatchEvent(new window.Event('input', { bubbles: true }));
     },
-    key(key: string) {
-      $('#input').dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    key(key: string, type = 'keydown') {
+      $('#input').dispatchEvent(new window.KeyboardEvent(type, { key, bubbles: true, cancelable: true }));
     },
     close: () => window.close(),
   };

@@ -11,6 +11,7 @@ import { readMessage, writeMessage } from '@antiphon/core/laptops/stream';
 import { readOwn, sourceOf } from '@antiphon/core/design/source';
 import { makeProject, projectsFolder } from '@antiphon/core/projects';
 import { errMessage, macName, tilde } from '@antiphon/core/util';
+import type { LooksAt } from '@antiphon/shared/desk/files';
 import type { EngineCalls, EngineCommand, EngineEvent, ForDesk } from '@antiphon/shared/desk/messages';
 import { keepAsk, type Asks, type Engines, type Said } from '../engines';
 import type { Settings } from '../settings';
@@ -49,8 +50,8 @@ interface Seat {
   calls: Set<number>;
   /** The terminals that it shows, with their size. */
   shells: Map<string, { cols: number; rows: number }>;
-  /** The windows of it that show the files, each with the one that is open. */
-  reading: Map<string | undefined, string | undefined>;
+  /** The windows of it that show the files, each with the one that is open, and what its user sees of it. */
+  reading: Map<string | undefined, { file?: string; at?: LooksAt }>;
   /** Files of the other laptop that its user chose for this project. */
   arrived: Arrived;
   /** Connections of the other laptop to servers here, for the pages that it shows. */
@@ -308,10 +309,11 @@ export class Guests implements Hears {
     seat.resting = undefined;
     if (!wasResting) return;
     for (const [shell, size] of seat.shells) seat.engine.send({ type: 'shellOpen', shell, ...size });
-    for (const [window, file] of seat.reading) {
+    for (const [window, { file, at }] of seat.reading) {
       const where = window ? { window } : {};
       seat.engine.send({ type: 'files', open: true, ...where });
       if (file !== undefined) seat.engine.send({ type: 'readFile', file, ...where });
+      if (at) seat.engine.send({ type: 'looksAt', at, ...where });
     }
   }
 
@@ -341,11 +343,14 @@ export class Guests implements Hears {
         seat.shells.delete(command.shell);
         break;
       case 'files':
-        if (command.open) seat.reading.set(command.window, undefined);
+        if (command.open) seat.reading.set(command.window, {});
         else seat.reading.delete(command.window);
         break;
       case 'readFile':
-        if (seat.reading.has(command.window)) seat.reading.set(command.window, command.file);
+        if (seat.reading.has(command.window)) seat.reading.set(command.window, { ...seat.reading.get(command.window), file: command.file });
+        break;
+      case 'looksAt':
+        if (seat.reading.has(command.window)) seat.reading.set(command.window, { ...seat.reading.get(command.window), at: command.at });
         break;
     }
     seat.engine.send(command);

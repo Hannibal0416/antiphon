@@ -242,9 +242,11 @@ test('desktop: files and pages in windows of their own are apart from those next
   await a.desk.receive({ type: 'readFile', project: shop, file: 'a.txt' }, 'w1');
   // What a window says about itself doesn't count.
   await a.desk.receive({ type: 'readFile', project: shop, file: 'b.txt', window: 'w1' });
+  await a.desk.receive({ type: 'looksAt', project: shop, at: { file: 'a.txt' } }, 'w1');
   assert.deepEqual(one.got, [
     { type: 'readFile', file: 'a.txt', window: 'w1' },
     { type: 'readFile', file: 'b.txt', window: undefined },
+    { type: 'looksAt', at: { file: 'a.txt' }, window: 'w1' },
   ]);
   a.sent.length = 0;
   const file = { file: 'a.txt', kind: 'text' as const, text: 'a' };
@@ -402,9 +404,9 @@ test('settings: those of the extension, but for what the app hasn’t got, with 
   const file = path.join(dir, 'settings.json');
   const declared = declaredIn(manifest);
   for (const name of LEFT_OUT) assert.ok(declared[name], `${name} is no setting of the extension`);
-  fs.writeFileSync(file, JSON.stringify({ agent: 'nobody', maxBackgroundRuns: 'x', schedules: true, voice: 'Zoe', shareEditor: false }));
+  fs.writeFileSync(file, JSON.stringify({ agent: 'nobody', maxBackgroundRuns: 'x', schedules: true, voice: 'Zoe', sessionOnStart: 'new' }));
   const s = new Settings(new JsonFile(file, (x) => x), declared);
-  assert.deepEqual([s.all.agent, s.all.maxBackgroundRuns, s.all.schedules, s.all.voice, 'shareEditor' in s.all, s.all.openFilesIn], ['', 3, true, 'Zoe', false, '']);
+  assert.deepEqual([s.all.agent, s.all.maxBackgroundRuns, s.all.schedules, s.all.voice, 'sessionOnStart' in s.all, s.all.openFilesIn], ['', 3, true, 'Zoe', false, '']);
   // Nothing on the page may speak of an app that this isn't, or of what it lacks.
   for (const { name, about } of s.items) assert.doesNotMatch(about, /VS Code|editor area|panel/, name);
   for (const { name, choices = [] } of s.items) for (const c of choices) assert.doesNotMatch(c.label, /editor area|panel|workspace/, name);

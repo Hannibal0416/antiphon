@@ -596,6 +596,7 @@ function openFiles(project: string): FilesPane {
     openView: (view, file, { part, at }) => app.send({ type: 'openView', project, view, file, ...(part && { part }), ...(at && { at }) }),
     ...pointingIn(project),
     isElsewhere: !!state.projects.find((p) => p.id === project)?.laptop,
+    looksAt: (at) => app.send({ type: 'looksAt', project, ...(at && { at }) }),
     edit: (file, line) => app.send({ type: 'openFile', project, file, ...(line && { line }) }),
     openWindow: (file, line) => app.send({ type: 'openOwn', project, shows: { kind: 'files', ...(file !== undefined && { file }), ...(line && { line }) } }),
     close: () => leaveBeside(project),
@@ -726,6 +727,7 @@ function drawPane(key: string): void {
   if (shown && shown.parentElement !== pane) pane.append(shown);
   for (const el of pane.querySelectorAll<HTMLElement>(':scope > aside')) el.hidden = el !== shown;
   pane.hidden = !shown;
+  for (const it of files.values()) if (it !== own) it.unseen();
   own?.seen();
 }
 

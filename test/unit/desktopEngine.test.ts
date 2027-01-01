@@ -1136,6 +1136,82 @@ test('engine: someone at another laptop types where an export goes, and chooses 
   assert.equal(e.of('call').at(-1)!.name, 'chooseFiles');
 });
 
+test('engine: what the user sees and selects next to a chat goes along with what they say', async (t) => {
+  const settings: Record<string, unknown> = {};
+  const e = start(t, { settings });
+  const file = path.join(e.project, 'src/cart.ts');
+  e.send({ type: 'newChat' });
+  const id = 'chat1';
+  e.say(id, { type: 'ready' });
+  const chip = () =>
+    e
+      .page(id)
+      .filter((x) => x.type === 'editor')
+      .at(-1);
+  /** What the agent got. */
+  const sends = async (text = 'Look') => {
+    const before = e.text(id).length;
+    e.say(id, { type: 'send', text: steps({ prompt: true }, { say: `Done with ${text}` }) });
+    await until(() => e.text(id).slice(before).includes(`Done with ${text}`), 'the answer');
+    return e.text(id).slice(before);
+  };
+  e.send({ type: 'files', open: true });
+  assert.doesNotMatch(await sends('nothing'), /<ide_/);
+  e.send({ type: 'looksAt', at: { file: 'src/cart.ts' } });
+  assert.deepEqual([chip().item.label, chip().item.selection, chip().enabled], ['cart.ts', false, true]);
+  assert.ok((await sends('the file')).includes(`<ide_opened_file>The user opened the file ${file} in the IDE.`));
+  const selected = { lines: [2, 4] as [number, number], text: 'let two;\nlet three;\n' };
+  e.send({ type: 'looksAt', at: { file: 'src/cart.ts', selected } });
+  assert.deepEqual([chip().item.label, chip().item.selection], ['3 lines selected', true]);
+  assert.match(chip().item.title, /src\/cart\.ts, lines 2-4$/);
+  const got = await sends('the lines');
+  assert.ok(got.includes(`The user selected the lines 2 to 4 from ${file}:\\nlet two;\\nlet three;`), got);
+  assert.ok(e.page(id).some((x) => x.type === 'info' && x.text === '📎 cart.ts:2-4'));
+  // The button on the chip, until something else is selected.
+  e.say(id, { type: 'dismissEditor' });
+  assert.equal(chip().item, undefined);
+  assert.doesNotMatch(await sends('no lines'), /<ide_/);
+  e.send({ type: 'looksAt', at: { file: 'readme.md', selected: { text: 'The shop' } } });
+  assert.deepEqual([chip().item.label, chip().item.title.endsWith('readme.md')], ['Selected text', true]);
+  assert.match(await sends('the page'), /The user selected this text in the preview of .*readme\.md:\\nThe shop/);
+  // A window of its own counts once the user does something there, and no more when it is closed.
+  e.send({ type: 'files', open: true, window: 'w1' });
+  e.send({ type: 'looksAt', at: { file: 'a.txt' }, window: 'w1' });
+  assert.equal(chip().item.label, 'a.txt');
+  e.send({ type: 'files', open: false, window: 'w1' });
+  assert.equal(chip().item.label, 'Selected text');
+  // Added by hand, as the menu offers it while this is off.
+  e.send({ type: 'settings', settings: { ...settings, shareEditor: false }, changed: ['shareEditor'] } as EngineCommand);
+  assert.deepEqual([chip().enabled, chip().item], [false, undefined]);
+  e.send({ type: 'looksAt', at: { file: 'src/cart.ts', selected } });
+  e.say(id, { type: 'addFile', from: 'editor' });
+  const added = () =>
+    e
+      .page(id)
+      .filter((x) => x.type === 'attachments')
+      .at(-1)?.items ?? [];
+  await until(() => added().length, 'the lines');
+  assert.equal(added()[0].label, 'cart.ts:2-4');
+  e.send({ type: 'quiet' });
+  e.say(id, { type: 'addFile', from: 'editor' });
+  await until(() => e.of('question').length, 'that none is open');
+});
+
+test('engine: an @ finds the files of the project', async (t) => {
+  const e = start(t);
+  fs.mkdirSync(path.join(e.project, 'src'));
+  for (const name of ['src/cart.ts', 'src/a b.ts', 'notes.md']) fs.writeFileSync(path.join(e.project, name), 'x');
+  e.send({ type: 'newChat' });
+  e.say('chat1', { type: 'ready' });
+  e.say('chat1', { type: 'findFiles', text: '.ts' });
+  const found = () => e.page('chat1').filter((x) => x.type === 'foundFiles');
+  await until(() => found().length, 'the files');
+  assert.deepEqual(
+    found()[0].files.map((f: { mention: string }) => f.mention),
+    ['@"src/a b.ts"', '@src/cart.ts'],
+  );
+});
+
 test('engine: each window reads a file of its own', async (t) => {
   const e = start(t);
   fs.writeFileSync(path.join(e.project, 'one.txt'), 'one');

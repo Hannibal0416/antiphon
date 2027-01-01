@@ -1,7 +1,7 @@
 import type { Note } from '../screen/picked';
 import type { KeptPages } from './pages';
 import type { HubEvent, HubRequest, TabId } from '../hub/messages';
-import type { FileShown, ProjectFiles } from './files';
+import type { FileShown, LooksAt, ProjectFiles } from './files';
 import type { KeptChat, PanelCommand, PanelEvent } from '../panel/messages';
 import type { Style } from './style';
 import type { ViewCommand, ViewEvent } from './views';
@@ -335,6 +335,8 @@ export type ForEngine =
   | { type: 'readFile'; file?: string; window?: string }
   /** For a Markdown file that shows it. */
   | { type: 'readPicture'; file: string; window?: string }
+  /** Which file the user sees now, and what they selected in it. It goes along with what they say in a chat. */
+  | { type: 'looksAt'; at?: LooksAt; window?: string }
   /** From the menu bar, for the chat in front. */
   | { type: 'voice'; does: VoiceCommand }
   /** A new terminal, whose name the window makes up. `beside` = the one that it is next to. */

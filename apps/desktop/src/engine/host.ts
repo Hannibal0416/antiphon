@@ -88,7 +88,7 @@ export function desktopHost({ start, settings, calls, questions, review, reading
     showInFinder: (file) => calls.call('showInFinder', file),
     trash: (file) => calls.call('trash', file),
     watch: watchFolder,
-    projectFiles: () => projectFiles(folder),
+    projectFiles: (most) => projectFiles(folder, { most }),
     // Nothing is ever open with changes here.
     saveOpen: async () => {},
     showChanges: review.showChanges,

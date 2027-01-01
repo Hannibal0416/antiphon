@@ -163,7 +163,7 @@ export abstract class ChatPage {
       this.latest.set(event.type, event);
     } else if (event.type === 'clear') {
       this.log = [];
-    } else if (event.type === 'openMenu' || event.type === 'setInput' || (event.type === 'toolOutput' && !event.done)) {
+    } else if (event.type === 'openMenu' || event.type === 'foundFiles' || event.type === 'setInput' || (event.type === 'toolOutput' && !event.done)) {
       // Output of a running command is replaced every second, so only the last one is history.
       return false;
     } else {

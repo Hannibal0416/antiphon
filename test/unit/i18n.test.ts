@@ -126,7 +126,7 @@ test('languages: the chat is shown in the chosen one', (t) => {
   assert.deepEqual(p.errors, []);
   assert.equal(p.document.documentElement.lang, 'de');
   assert.equal(p.$('#send').title, 'Senden');
-  assert.equal(p.$('#input').placeholder, 'Sprich oder tippe, / für Befehle');
+  assert.equal(p.$('#input').placeholder, 'Sprich oder tippe, / für Befehle, @ für Dateien');
   assert.equal(p.$('#log .hint #hintName').textContent, 'Claude');
   assert.equal(p.all('#log .hint i').length, 2);
   p.click('#mode');

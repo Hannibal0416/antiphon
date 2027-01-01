@@ -118,6 +118,7 @@ function pane(what: Extract<OwnWindow, { kind: 'files' | 'page' }>): typeof show
     picture: (file) => app.send({ type: 'readPicture', project: id, file }),
     browseFile: (file) => app.send({ type: 'browseFile', project: id, file }),
     openView: (view, file, { part, at }) => app.send({ type: 'openView', project: id, view, file, ...(part && { part }), ...(at && { at }) }),
+    looksAt: (at) => app.send({ type: 'looksAt', project: id, ...(at && { at }) }),
     edit: (file, line) => app.send({ type: 'openFile', project: id, file, ...(line && { line }) }),
     openWindow: (file, line) => app.send({ type: 'openOwn', project: id, shows: { kind: 'files', ...(file !== undefined && { file }), ...(line && { line }) } }),
   });

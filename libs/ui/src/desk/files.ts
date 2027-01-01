@@ -1,6 +1,7 @@
-import type { FileShown, ProjectFiles } from '@antiphon/shared/desk/files';
+import type { FileShown, LooksAt, ProjectFiles } from '@antiphon/shared/desk/files';
 import { isMarkdown, isWebPage } from '@antiphon/shared/previews';
 import type { ViewEvent } from '@antiphon/shared/desk/views';
+import { MOST_SELECTED, type Selected } from '@antiphon/shared/selected';
 import { coloredFile } from '../colors';
 import { button, make } from '../elements';
 import { icon } from './icons';
@@ -25,6 +26,8 @@ export interface FilesHost extends PointingHost {
   isElsewhere?: boolean;
   /** One of the project as a view, which nothing leads out of. */
   openView(view: string, file: string, to: { part?: string; at?: [number, number] }): void;
+  /** What the user sees of a file now. It goes along with what they say in a chat. Undefined: none, or no file any more. */
+  looksAt(at?: LooksAt): void;
   /** In the user's editor. */
   edit(file: string, line?: number): void;
   /** One more window of its own, with this file or with the list. */
@@ -37,6 +40,9 @@ export interface FilesHost extends PointingHost {
 
 /** Nobody goes back further. */
 const MOST_TRAIL = 50;
+
+/** The user is still selecting. */
+const SELECTS_MS = 150;
 
 const nameOf = (file: string) => file.slice(file.lastIndexOf('/') + 1);
 const folderOf = (file: string) => file.slice(0, Math.max(0, file.lastIndexOf('/')));
@@ -101,6 +107,7 @@ export class FilesPane {
     this.list.setAttribute('aria-label', 'Files of the project');
     this.list.addEventListener('keydown', (e) => this.walk(e));
     this.list.addEventListener('focusin', (e) => this.stop(e.target as HTMLElement));
+    document.addEventListener('selectionchange', this.selects);
     this.drawAll();
   }
 
@@ -177,7 +184,51 @@ export class FilesPane {
     }
     // It was there before, so the user isn't brought to the line again.
     this.isThere = !!place;
-    this.seen();
+    this.tell();
+    this.reach();
+  }
+
+  // ---------------------------------------- what goes along with a message
+
+  /** Whether the pane is there for the user, and not behind another tab. */
+  private isSeen = false;
+  private said = '';
+  private selecting: ReturnType<typeof setTimeout> | undefined;
+  private readonly selects = (): void => {
+    clearTimeout(this.selecting);
+    this.selecting = setTimeout(() => this.tell(), SELECTS_MS);
+  };
+
+  private tell(): void {
+    const { last, isSeen, isShown } = this;
+    // It is read in a moment. Until then, the chat shows the one before.
+    if (isSeen && this.chosen && !last) return;
+    const file = isSeen && last && (isShown || (last.kind === 'none' && last.isFile)) ? last.file : undefined;
+    const selected = file === undefined ? undefined : this.selected();
+    const at = file === undefined ? undefined : { file, ...(selected && { selected }) };
+    const now = at ? JSON.stringify(at) : '';
+    if (now === this.said) return;
+    this.said = now;
+    this.host.looksAt(at);
+  }
+
+  private selected(): Selected | undefined {
+    const page = this.element.querySelector<HTMLElement>('.filePage');
+    const place = page ?? this.element.querySelector<HTMLElement>('.fileText .lines');
+    const it = place && selectionIn(place);
+    if (!it) return undefined;
+    const text = it.text.slice(0, MOST_SELECTED + 1);
+    // Its lines are those of the page and not those of the file.
+    if (page) return { text };
+    const from = linesIn(place.textContent!.slice(0, it.from)) + 1;
+    // One that ends at the start of a line doesn't include that line.
+    return { lines: [from, from + linesIn(it.text.replace(/\n$/, ''))], text };
+  }
+
+  /** It is behind something else, or closed. */
+  unseen(): void {
+    this.isSeen = false;
+    this.tell();
   }
 
   /** What was asked for a Markdown file. */
@@ -203,8 +254,15 @@ export class FilesPane {
   }
   private readonly drawn = new WeakMap<HTMLImageElement, FileShown>();
 
-  /** The user sees it again, or for the first time. While it is out of sight, a line can't be looked for. */
+  /** The user sees it again, or for the first time. */
   seen(): void {
+    this.isSeen = true;
+    this.tell();
+    this.reach();
+  }
+
+  /** While it is out of sight, a line can't be looked for. */
+  private reach(): void {
     this.pointing.draw();
     const place = this.element.querySelector<HTMLElement>('.fileText, .filePage');
     if (this.isThere || !place?.offsetParent) return;
@@ -262,6 +320,8 @@ export class FilesPane {
 
   /** The pane goes away. */
   close(): void {
+    document.removeEventListener('selectionchange', this.selects);
+    clearTimeout(this.selecting);
     this.closeView();
     this.pointing.close();
     this.element.remove();
@@ -337,6 +397,8 @@ export class FilesPane {
     this.pictures.clear();
     this.asked.clear();
     this.host.read();
+    this.last = undefined;
+    this.tell();
     this.drawAll();
     (this.rows.find((r) => r.dataset.path === from) ?? this.search).focus();
   }
@@ -529,25 +591,32 @@ export class FilesPane {
   private near: IntersectionObserver | undefined;
 }
 
-interface Selected {
+interface Place {
   from: number;
   text: string;
 }
 
+const linesIn = (text: string) => text.split('\n').length - 1;
+
 /** What the user has selected in it, and where. */
-function selectionIn(el: HTMLElement): Selected | undefined {
+function selectionIn(el: HTMLElement): Place | undefined {
   const selection = document.getSelection();
   if (!selection?.rangeCount || selection.isCollapsed) return undefined;
-  const range = selection.getRangeAt(0);
-  if (!el.contains(range.commonAncestorContainer)) return undefined;
+  const range = selection.getRangeAt(0).cloneRange();
+  if (!range.intersectsNode(el)) return undefined;
+  // The user pulled it beyond the first or the last line.
+  if (!el.contains(range.startContainer)) range.setStart(el, 0);
+  if (!el.contains(range.endContainer)) range.setEnd(el, el.childNodes.length);
+  const text = range.toString();
+  if (!text) return undefined;
   const before = range.cloneRange();
   before.selectNodeContents(el);
   before.setEnd(range.startContainer, range.startOffset);
-  return { from: before.toString().length, text: range.toString() };
+  return { from: before.toString().length, text };
 }
 
 /** Selects it again, if it is still at the same place. */
-function select(el: HTMLElement, { from, text }: Selected): void {
+function select(el: HTMLElement, { from, text }: Place): void {
   if (el.textContent!.slice(from, from + text.length) !== text) return;
   const nodes = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   const range = document.createRange();

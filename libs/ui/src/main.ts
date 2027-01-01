@@ -4,7 +4,7 @@ import { has } from './app';
 import { renderAsk, renderOnPhone } from './ask';
 import { input, keep, placesCursor, post } from './dom';
 import { renderAttachments, renderBar, renderBranch, renderCache, renderChanges, renderEditor, renderShared, renderSharing, renderSuggestion, renderTeam, setInput } from './inputBar';
-import { refreshMenu, showMenu } from './menus';
+import { filesFound, refreshMenu, showMenu } from './menus';
 import { ui } from './state';
 import { forgetTools, toolFinished, toolOutput, toolStarted } from './tools';
 import { assistantMessage, clearTranscript, endReply, messageSent, note, replyText, rewindable, userMessage } from './transcript';
@@ -117,6 +117,8 @@ function show(ev: PanelEvent): void {
     // One-time requests
     case 'openMenu':
       return showMenu(ev.menu);
+    case 'foundFiles':
+      return filesFound(ev.text, ev.files);
     case 'openMap':
       return showInMap(ev.key);
     case 'setInput':

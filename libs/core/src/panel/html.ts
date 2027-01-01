@@ -67,7 +67,7 @@ ${o.theme ? `<link rel="stylesheet" href="${o.theme}">\n` : ''}<link rel="styles
   <div id="shared" role="status" hidden></div>
   <div id="sharing" role="status" hidden><span class="live"></span><span id="sharingLabel"></span><button type="button" id="stopSharing">${say(tr('Stop sharing'))}</button></div>
   <div class="chips"><span id="branch" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="4.5" cy="3.5" r="1.7"/><circle cx="4.5" cy="12.5" r="1.7"/><circle cx="11.5" cy="5" r="1.7"/><path d="M4.5 5.2v5.6M11.5 6.7c0 2.6-3 2.3-5 3.2"/></svg><span id="branchName"></span></span><span id="editorChip"></span><span id="chips"></span><button type="button" class="needsMac" id="changes" title="${say(tr('Compare the edited files with how they were before'))}" hidden></button></div>
-  <div id="write"><textarea id="input" rows="1" placeholder="${say(!app.has.mac ? tr('Type, / for your workflows') : app.has.voice ? tr('Talk or type, / for commands') : tr('Type, / for commands'))}" aria-label="${say(tr('Message'))}"></textarea>
+  <div id="write"><textarea id="input" rows="1" placeholder="${say(!app.has.mac ? tr('Type, / for your workflows') : app.has.voice ? tr('Talk or type, / for commands, @ for files') : tr('Type, / for commands, @ for files'))}" aria-label="${say(tr('Message'))}"></textarea>
     <button type="button" id="take" title="${say(tr('Use the suggested answer. You can change it before you send it'))}" aria-label="${say(tr('Use the suggested answer'))}" hidden>${app.has.mac ? 'Tab' : say(tr('Use'))}</button></div>
   <div class="bar">
     <button type="button" class="tool needsMac" id="add" title="${say(tr('Add files to your next message (spoken or typed)'))}" aria-label="${say(tr('Add files'))}" aria-haspopup="menu">

@@ -8,7 +8,7 @@ import type { Made } from '../design/describe';
  */
 
 /** Raise it when two apps of the same version, as while you work on Antiphon, couldn't understand each other any more. */
-export const LAPTOP_VERSION = 4;
+export const LAPTOP_VERSION = 5;
 
 /** So long two apps whose versions don't fit stay connected, so that the user can have the other one start again. */
 export const OLD_MS = 60_000;

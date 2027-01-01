@@ -149,6 +149,7 @@ The Antiphon logo at the top right of the editor opens a new chat as a tab. Open
 | **Screen** | Shares a window or a whole screen with Claude until you stop. See [Sharing your screen](#sharing-your-screen). |
 | **Pointer on a screen** | Freezes the screen, so that you can click things on it and comment on them. See [Commenting on your screen](#commenting-on-your-screen). |
 | **Branch** (above the text box) | The git branch that the agent works on, and the worktree if it works in one. It changes when you or the agent switch. Without a branch, it shows the commit. |
+| **@** | Type it in the text box, and some letters of a file's name or folder: a list shows the files of the project that have them. Enter or Tab writes the chosen one into your message, such as `@src/cart.ts`, and the agent reads it. Files that git ignores and folders such as `dist` may be missing. |
 | **/** | Lists Claude Code's slash commands and your skills. Typing `/` does the same. Their output is shown, not read aloud. |
 | **Model and effort** | Shows what Claude is using. Click to change either without losing the conversation. |
 | **◷ 49m** | How long the prompt cache stays warm. Until then, Claude re-reads the conversation cheaply. After that, the next message costs more of your limit. It appears after Claude's first reply. |
@@ -159,7 +160,7 @@ The Antiphon logo at the top right of the editor opens a new chat as a tab. Open
 | **Mode** | What Claude may do without asking (see [Permissions](#permissions)). |
 | **Send** | Turns into a stop button while Claude is working or speaking. |
 
-**What you're looking at is shared automatically.** The chip above the text box shows the open file, or "3 lines selected" when you select text, so you can just say "explain this". For an open file Claude gets only its name and reads it if needed. For a selection it gets the text itself. Click × to leave it out until you open another file or select something else. To turn it off completely, use **+ → Share open file and selection**.
+**What you're looking at is shared automatically.** The chip above the text box shows the open file, or "3 lines selected" when you select text, so you can just say "explain this". For an open file Claude gets only its name and reads it if needed. For a selection it gets the text itself. Click × to leave it out until you open another file or select something else. What you write on your phone, in a chat app or in another window goes without it, because you wouldn't see it there. To turn it off completely, use **+ → Share open file and selection**.
 
 **Screenshots** show only the VS Code window, not the rest of your screen. The first time, macOS asks you to allow VS Code under System Settings → Privacy & Security → Screen & System Audio Recording; then quit and reopen VS Code. A picture uses more context than a selection, so select text when the text is what matters.
 

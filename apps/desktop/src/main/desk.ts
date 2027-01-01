@@ -168,6 +168,7 @@ const FOR_ENGINE = new Set<string>([
   'files',
   'readFile',
   'readPicture',
+  'looksAt',
   'browseFile',
   'voice',
   'shellOpen',
@@ -200,8 +201,8 @@ const NOT_LATER = new Set<string>(['shellInput', 'shellNew', 'newChat', 'savedCh
 /** What these show is in front, wherever the user pressed for it. */
 const SHOWS = new Set<string>(['openTab', 'newChat', 'follow', 'savedChats', 'status'] satisfies ForEngine['type'][]);
 
-/** What these say goes to the window where the file is. */
-const READS = new Set<string>(['files', 'readFile', 'readPicture'] satisfies ForEngine['type'][]);
+/** What these say is about the window where the file is. */
+const READS = new Set<string>(['files', 'readFile', 'readPicture', 'looksAt'] satisfies ForEngine['type'][]);
 /** What the menu bar can do in a window with terminals. */
 const TERMINAL = new Set<string>(['newTerminal', 'splitTerminal', 'killTerminal'] satisfies TerminalCommand[]);
 /** What an engine has until it says more. */
