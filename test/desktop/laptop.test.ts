@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as http from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import { plainName } from '@antiphon/core/laptops/book';
@@ -176,12 +177,25 @@ test('the desktop app: a project of another laptop is used from this one', async
   });
 
   const at = `localhost:${server.port}`;
-  /** Every name that a page has for its own computer. The server of this test is on this Mac too, so only what goes around by the other app can fail. */
+  /** Every name that a page has for its own computer, and in its network. */
+  const mine = Object.values(os.networkInterfaces())
+    .flatMap((all) => all ?? [])
+    .filter((a) => a.family === 'IPv4' && !a.internal)
+    .map((a) => a.address);
+  const names = ['localhost', '127.0.0.1', '[::1]', 'shop.localhost', '0.0.0.0', '[::]', '[::ffff:0.0.0.0]', '[::ffff:127.0.0.1]', ...mine];
+  /** What a page gets to, by itself and from a worker. The server of this test is on this Mac too, so only what goes around by the other app can fail. */
   const reached = (page: Awaited<ReturnType<Desktop['view']>>) =>
     page.run<string[]>(`const soon = (name, work) => Promise.race([work.then(() => name, () => ''), new Promise((r) => setTimeout(r, 4000, name + ' never answers'))]);
+      const at = (host) => 'ws://' + host + ':${server.port}/live';
       const ask = (host) => soon(host, fetch('http://' + host + ':${server.port}/x', { mode: 'no-cors' }));
-      const line = soon('a line to 0.0.0.0', new Promise((yes, no) => { const s = new WebSocket('ws://0.0.0.0:${server.port}/live'); s.onopen = yes; s.onerror = no; }));
-      return (await Promise.all([...['localhost', '127.0.0.1', '[::1]', 'shop.localhost', '0.0.0.0', '[::]'].map(ask), line])).filter(Boolean)`);
+      const line = (host) => soon('a line to ' + host, new Promise((yes, no) => { const s = new WebSocket(at(host)); s.onopen = () => (s.close(), yes()); s.onerror = no; }));
+      const code = 'onconnect = ({ ports: [p] }) => (p.onmessage = ({ data }) => { const s = new WebSocket(data); s.onopen = () => (s.close(), p.postMessage(true)); s.onerror = () => p.postMessage(false); })';
+      const worker = new SharedWorker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
+      const fromWorker = (host) => soon('a worker to ' + host, new Promise((yes, no) => { worker.port.onmessage = ({ data }) => (data ? yes() : no()); worker.port.postMessage(at(host)); }));
+      const names = ${JSON.stringify(names)};
+      const found = await Promise.all([...names.map(ask), ...names.map(line)]);
+      for (const host of names) found.push(await fromWorker(host));
+      return found.filter(Boolean)`);
 
   await step('a link to its server opens next to the chat, and loads again with each change', async () => {
     await air.write(steps({ say: `It runs: [the cart](http://${at}/cart)` }));
@@ -194,7 +208,10 @@ test('the desktop app: a project of another laptop is used from this one', async
     await picture('page');
     server.change();
     await page.until('the change', `$('h1')?.textContent === 'Cart 2'`);
-    assert.deepEqual(await reached(page), ['localhost', '127.0.0.1', '[::1]', 'shop.localhost', '0.0.0.0', '[::]']);
+    assert.deepEqual(
+      await reached(page),
+      ['', 'a line to ', 'a worker to '].flatMap((how) => names.map((name) => how + name)),
+    );
     assert.ok(!/opens http/.test(air.said()), 'nothing of it went to the browser');
   });
 

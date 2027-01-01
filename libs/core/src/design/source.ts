@@ -1,4 +1,6 @@
 import * as fs from 'node:fs';
+import * as http from 'node:http';
+import * as https from 'node:https';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Made } from './describe';
@@ -219,14 +221,26 @@ async function isIn(folder: string, name: string): Promise<boolean> {
 }
 
 /** A script of a page of this computer. For where nothing knows more about the page, such as its cookies. */
-export const readOwn: SourceFrom['read'] = async (url, signal) => (isOwnPage(url) ? bodyOf(await fetch(url, { signal, redirect: 'error' })) : undefined);
+export const readOwn: SourceFrom['read'] = async (url, signal) => {
+  if (!isOwnPage(url)) return undefined;
+  const answer = await new Promise<http.IncomingMessage>((resolve, reject) => {
+    // A server on this computer mostly made its certificate by itself, which fetch() never takes.
+    const asked = url.startsWith('https:') ? https.get(url, { signal, rejectUnauthorized: false }, resolve) : http.get(url, { signal }, resolve);
+    asked.on('error', reject);
+  });
+  if (answer.statusCode === 200) return textOf(answer);
+  answer.destroy();
+  return undefined;
+};
 
-/** What a server answers, unless it is too much. It can go on for ever. */
-export async function bodyOf(answer: Response): Promise<string | undefined> {
-  if (!answer.ok || !answer.body) return undefined;
+/** What a server answers. */
+export const bodyOf = async (answer: Response): Promise<string | undefined> => (answer.ok && answer.body ? textOf(answer.body as unknown as AsyncIterable<Uint8Array>) : undefined);
+
+/** Unless it is too much. It can go on for ever. */
+async function textOf(body: AsyncIterable<Uint8Array>): Promise<string | undefined> {
   const parts: Uint8Array[] = [];
   let size = 0;
-  for await (const part of answer.body as unknown as AsyncIterable<Uint8Array>) {
+  for await (const part of body) {
     size += part.length;
     if (size > MOST_BYTES) return undefined;
     parts.push(part);

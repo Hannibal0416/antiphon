@@ -244,10 +244,11 @@ test('laptops: a link to a server on another one opens next to the chat, and any
   const d = openDesk({ width: 1400 });
   const local = projectOf('bar', { chats: [{ id: 'chat2', title: 'Here', agent: 'claude', state: '', singer: 0 }] });
   d.state({ projects: [shop(), local], front, laptops: [studio] });
+  let last = '';
   const press = (openLink: string, from = 0) => {
     d.said();
     d.window.dispatchEvent(new d.window.MessageEvent('message', { data: { openLink }, source: d.all('iframe')[from].contentWindow }));
-    return d.said().flatMap((c) => (c.type === 'openLink' ? [`openLink ${c.url}`] : c.type === 'openPage' ? [`openPage ${c.project} ${c.url}`] : []));
+    return d.said().flatMap((c) => (c.type === 'openLink' ? [`openLink ${c.url}`] : c.type === 'openPage' ? ((last = c.view), [`openPage ${c.project} ${c.url}`]) : []));
   };
   assert.deepEqual(press('https://example.com/'), ['openLink https://example.com/']);
   assert.deepEqual(press('http://localhost:3000/cart'), ['openPage shop http://localhost:3000/cart']);
@@ -255,6 +256,11 @@ test('laptops: a link to a server on another one opens next to the chat, and any
   assert.deepEqual(press('http://0.0.0.0:3000/cart'), [], 'it is open already');
   assert.deepEqual(press('http://localhost:4000/'), ['openPage shop http://localhost:4000/']);
   assert.equal(d.all('.pageTab').length, 2);
+  // After its server was started, the same link shows it.
+  d.hear({ type: 'view', view: last, says: 'fails', why: 'nothing answers there.' });
+  assert.match(d.text('.page .fileNone'), /nothing answers there/);
+  assert.deepEqual(press('http://localhost:4000/'), ['openPage shop http://localhost:4000/']);
+  assert.deepEqual(press('http://localhost:4000/'), [], 'and now it is on its way');
   // What an agent there opens by itself.
   d.said();
   d.hear({ type: 'showPage', project: 'shop', url: 'http://localhost:5000/' });

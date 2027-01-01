@@ -16,6 +16,8 @@ const LOOK_MS = 1000;
 const PROVES_MS = 15_000;
 /** And says no more than this until then. */
 const LONGEST = 20_000;
+/** For all laptops. Most can be for the pages that they show, see `MOST_TO_SERVERS`. */
+const MOST = 300;
 const HEADERS = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
 
 export interface LaptopDoorOptions {
@@ -48,7 +50,7 @@ export class LaptopDoor {
 
   constructor(private readonly o: LaptopDoorOptions) {
     this.server = http.createServer({ maxHeaderSize: 8192, headersTimeout: PROVES_MS, requestTimeout: PROVES_MS, connectionsCheckingInterval: 5000 }, (req, res) => void this.asked(req, res));
-    this.server.maxConnections = 50;
+    this.server.maxConnections = MOST;
     this.server.on('upgrade', (req, socket, head) => {
       try {
         this.knocked(req, socket as Socket, head);

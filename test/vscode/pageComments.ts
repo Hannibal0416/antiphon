@@ -52,6 +52,8 @@ export async function pageCommentsTests(check: Check): Promise<void> {
   await vscode.commands.executeCommand('workbench.action.closeAllEditors');
   // Of the tests before. VS Code holds its browser still while one is in front of it.
   await vscode.commands.executeCommand('notifications.clearAll');
+  // The hint of a line there can reach over the page, if the pointer of the mouse happens to be on it.
+  await vscode.commands.executeCommand('workbench.action.closeSidebar');
   const open = (closed = () => {}) =>
     soon(
       openPage(async () => url, closed, new AbortController().signal),

@@ -171,9 +171,10 @@ export class Guests implements Hears {
   }
 
   private async toServer(seat: Seat, socket: Socket, server: unknown): Promise<void> {
+    const before = [...this.seats.values()].reduce((n, s) => n + s.toServers.size, 0);
     seat.toServers.add(socket);
     socket.once('close', () => seat.toServers.delete(socket));
-    await joinServer(socket, server);
+    await joinServer(socket, server, before);
   }
 
   /** The names of the projects that this laptop has open. */

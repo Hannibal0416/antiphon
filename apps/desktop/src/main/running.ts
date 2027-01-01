@@ -21,22 +21,21 @@ export interface SessionHost {
   mayLoad(page: number | undefined, url: string): boolean;
 }
 
-/** Every address of the computer at once. For Chromium it isn't one of `localhost`, and would lead past the proxy to this Mac. */
-const ALL_OWN = /^(\w+:\/\/)(?:0\.0\.0\.0|\[::\])(?=[:/]|$)/;
 const PROXIED = new WeakMap<Session, number>();
 
 /**
- * What the pages of a project on another laptop ask `localhost` for goes to this proxy, and the rest to the web as from any page.
- * Without the last rule, Chromium would go to this Mac itself, and show what runs here as if it were there.
+ * All that the pages of a project on another laptop ask for goes to this proxy, which knows what is here and what is there. Without
+ * the last rule, Chromium would go to `localhost` itself, and show what runs on this Mac as if it were there. Nothing else may go
+ * past it either: many names and addresses lead to this Mac, and what a worker asks for isn't seen in `onBeforeRequest`.
  */
 export async function goThrough(it: Session, port: number): Promise<void> {
   if (PROXIED.get(it) === port) return;
-  await it.setProxy({ mode: 'fixed_servers', proxyRules: `http://127.0.0.1:${port}`, proxyBypassRules: '*;<-loopback>' });
+  await it.setProxy({ mode: 'fixed_servers', proxyRules: `http://127.0.0.1:${port}`, proxyBypassRules: '<-loopback>' });
   PROXIED.set(it, port);
 }
 
 /** Where the pages of a project keep what they store: apart from the browser, the app and the other projects. `key`: see `keyOf()`. */
-export function sessionOf(key: string, isThere: boolean, { saves, mayLoad }: SessionHost): Session {
+export function sessionOf(key: string, { saves, mayLoad }: SessionHost): Session {
   const it = session.fromPartition(`persist:page-${createHash('sha256').update(key).digest('hex').slice(0, 16)}`);
   if (prepared.has(it)) return it;
   prepared.add(it);
@@ -44,8 +43,6 @@ export function sessionOf(key: string, isThere: boolean, { saves, mayLoad }: Ses
   it.setUserAgent(it.getUserAgent().replace(/ (?!Mozilla|AppleWebKit|Chrome|Safari)[\w.@-]+\/[\w.-]+(?= |$)/g, ''));
   it.webRequest.onBeforeRequest(({ url, resourceType, webContentsId }, done) => {
     if (/^file:/i.test(url)) return done({ cancel: !FROM_FILES.has(resourceType) || !mayLoad(webContentsId, url) });
-    // The page of a WebSocket can't be led elsewhere.
-    if (isThere && ALL_OWN.test(url)) return done(/^http/.test(url) ? { redirectURL: url.replace(ALL_OWN, '$1localhost') } : { cancel: true });
     done({ cancel: resourceType === 'mainFrame' ? !isOwnPage(url) : !/^(?:https?|wss?|data|blob|about):/.test(url) });
   });
   // In place of Electron's own, which gives a page any file. What isn't stopped above comes here.

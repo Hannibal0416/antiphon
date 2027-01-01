@@ -161,8 +161,8 @@ export class Views {
     }
   }
 
-  private running({ key, there }: PageOf): Session {
-    return sessionOf(key, !!there, {
+  private running({ key }: PageOf): Session {
+    return sessionOf(key, {
       saves: (page, name, url) => {
         for (const it of this.all.values()) if (it.page === page) this.tell(it, { says: 'needs', what: `It wants to save “${name.slice(0, 80)}”.`, ...(url.length < MOST_LONG && inBrowser(it, url)) });
       },

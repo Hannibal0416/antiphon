@@ -6,6 +6,7 @@ import * as path from 'node:path';
 import { test } from 'node:test';
 import type { DeskEvent, EngineEvent } from '@antiphon/shared/desk/messages';
 import type { ToLaptop } from '@antiphon/core/laptops/messages';
+import { MOST_TO_SERVERS } from '@antiphon/core/laptops/pages';
 import { readPackage } from '@antiphon/core/workflows/package';
 import { OF_LAPTOP, OF_USER, whoAnswers } from '../../apps/desktop/src/main/laptops/calls';
 import { foldersLike } from '../../apps/desktop/src/main/laptops/guests';
@@ -418,6 +419,42 @@ test('another laptop: a page from a server there is shown here, until its projec
   // Another one that isn't open over there gets nowhere.
   const other = air.wired.laptops.pages(two.id, '/not/open');
   await assert.rejects(other.source([{ file: 'a' }], at), /not open/);
+});
+
+test('another laptop: however many connections its pages have, the messages, files and other laptops still get through', async (t) => {
+  const two = await twoLaptops(t);
+  const { folder: shop } = await two.open();
+  const server = net.createServer((s) => s.on('error', () => {}).resume());
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => server.close());
+  const at = `localhost:${(server.address() as net.AddressInfo).port}`;
+  const way = two.air.wired.laptops.pages(two.id, shop);
+  const { port, password } = await way.proxy();
+  const headers = { 'Proxy-Authorization': `Basic ${Buffer.from(`antiphon:${password}`).toString('base64')}` };
+  const line = () =>
+    new Promise<{ status?: number; socket: net.Socket }>((resolve, reject) => {
+      const req = http.request({ host: '127.0.0.1', port, method: 'CONNECT', path: at, headers });
+      req.on('connect', (res, socket: net.Socket) => (socket.on('error', () => {}), resolve({ status: res.statusCode, socket })));
+      req.on('error', reject).end();
+    });
+  const lines: net.Socket[] = [];
+  // As a browser does, not all at once.
+  for (let i = 0; i < MOST_TO_SERVERS; i += 20)
+    for (const { status, socket } of await Promise.all(Array.from({ length: 20 }, line))) {
+      assert.equal(status, 200);
+      lines.push(socket);
+    }
+  assert.equal((await line()).status, 502);
+  assert.equal(way.problemAt(`http://${at}/`), 'its pages have too many connections open. Close some of them');
+  // A code is asked for at the same door as all the rest.
+  await two.studio.send({ type: 'laptops', open: true });
+  await two.studio.send({ type: 'laptopCode', show: true });
+  await two.air.send({ type: 'laptops', open: true });
+  await two.air.send({ type: 'addLaptop', name: NAME, code: viewOf(two.studio).door.code!.code });
+  assert.equal(ofType(two.air, 'laptops').at(-1)!.failed, undefined);
+  // And once one of them ends, there is room for another.
+  lines[0].destroy();
+  await until(async () => (await line()).status === 200, 'a new one');
 });
 
 test('another laptop: what it says about a page is checked, as it could be taken over', async (t) => {

@@ -121,8 +121,11 @@ export class PagePane {
     const url = this.own(link);
     if (!url) return;
     const open = this.tabs.find((t) => t.url === url);
-    if (open) this.show(open);
-    else if (this.now.url) this.addTab(url, this.now);
+    if (open) {
+      this.show(open);
+      // Its server may run by now.
+      if (open.fails !== undefined) open.go(url);
+    } else if (this.now.url) this.addTab(url, this.now);
     else this.now.go(url);
     this.focus();
     this.keep();
