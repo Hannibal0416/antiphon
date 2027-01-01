@@ -172,6 +172,8 @@ const READ_ONLY = {
 };
 
 export const AUTH_REQUIRED = -32000;
+/** From our own program that starts the agent, if that isn't there. */
+const NOT_INSTALLED = -32001;
 /** How long it may take to stop when it is told to. */
 const STOP_MS = 10_000;
 /** How long an agent may take to ask for our tools. It never does if it is not allowed to use them. */
@@ -183,6 +185,7 @@ const LOOKING = new Set(['read', 'search', 'fetch', 'think']);
 /** Turns a failure to start into something the user can act on. */
 export function explain(err: unknown, p: Profile): Error {
   if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return new Error(`${p.name} is not installed. ${p.install}`);
+  if (err instanceof RpcError && err.code === NOT_INSTALLED) return new Error(`${p.name} is not installed. ${p.install}`);
   if (err instanceof RpcError && err.code === AUTH_REQUIRED) return new Error(`you are not signed in to ${p.name}. ${p.signIn}`);
   return err instanceof Error ? err : new Error(String(err));
 }
@@ -1314,7 +1317,7 @@ function real(file: string): string {
  * Allowing edits is not meant to allow that too.
  */
 const RUNS_LATER =
-  /^(?:.*\/)?(?:\.(?:git|husky|githooks|vscode)\/|\.mcp\.json$|\.(?:claude|grok|codex|copilot|cursor|gemini|opencode|agents)\/(?:settings[^/]*\.json$|config\.toml$|mcp[^/]*\.json$|opencode\.jsonc?$|hooks|plugins?\/|tools?\/|rules\/)|opencode\.jsonc?$|\.github\/hooks\/)/i;
+  /^(?:.*\/)?(?:\.(?:git|husky|githooks|vscode)\/|\.mcp\.json$|\.(?:claude|grok|codex|copilot|cursor|gemini|opencode|pi|agents)\/(?:settings[^/]*\.json$|config\.toml$|mcp[^/]*\.json$|opencode\.jsonc?$|hooks|plugins?\/|extensions?\/|tools?\/|rules\/)|opencode\.jsonc?$|\.github\/hooks\/)/i;
 
 function runsLater(file: string, folder: string): boolean {
   const at = path.resolve(folder, file);

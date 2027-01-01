@@ -116,7 +116,26 @@ const PROGRAMS: Record<Exclude<AgentId, 'claude'>, { file: string; env(url: stri
       subagent: (prompt) => call('subagent', { agent: 'general', description: 'helper', prompt }),
     },
   },
+  pi: {
+    file: 'pi',
+    env: (url) => ({ PI_CODING_AGENT_DIR: piHome(url), PI_OFFLINE: '1', NO_PROXY: '127.0.0.1' }),
+    words: {
+      run: (command) => call('bash', { command }),
+      write: (path, text) => (fs.existsSync(path) && before(path) ? call('edit', { path, edits: [{ oldText: before(path), newText: text }] }) : call('write', { path, content: text })),
+      mcp: (server, tool, input) => call(`mcp__${server.replaceAll('-', '_')}__${tool}`, input),
+      subagent: (prompt) => call('antiphon_subagent', { description: 'helper', prompt }),
+    },
+  },
 };
+
+/** Its models are in a file, so it gets a folder of its own for that. */
+function piHome(url: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antiphon-pi-'));
+  const model = { id: 'stand-in', name: 'Stand-in', input: ['text', 'image'], contextWindow: 100_000, maxTokens: 1000 };
+  fs.writeFileSync(path.join(dir, 'models.json'), JSON.stringify({ providers: { 'stand-in': { baseUrl: `${url}/v1`, apiKey: 'none', api: 'openai-completions', models: [model] } } }));
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ defaultProvider: 'stand-in', defaultModel: 'stand-in', retry: { enabled: false } }));
+  return dir;
+}
 
 /** The programs that are installed here. The tests start them for real, but only a stand-in answers them. */
 export const INSTALLED = (Object.keys(PROGRAMS) as (keyof typeof PROGRAMS)[]).filter((id) =>
@@ -163,6 +182,7 @@ export async function talkTo(t: TestContext, id: keyof typeof PROGRAMS, { noServ
     c.dispose();
     model.close();
     fs.rmSync(dir, { recursive: true, force: true });
+    if (id === 'pi') fs.rmSync(process.env.PI_CODING_AGENT_DIR!, { recursive: true, force: true });
   });
   /** Resolves when the turn is over. */
   const say = async (...lines: string[]) => {

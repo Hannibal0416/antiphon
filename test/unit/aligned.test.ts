@@ -23,7 +23,7 @@ import { startsWithTools } from '../helpers/aligned';
 import { start } from '../helpers/acp';
 import type { ToolCall } from '@antiphon/shared/types';
 
-const OTHERS = ['copilot', 'codex', 'antigravity', 'grok', 'opencode'] as const;
+const OTHERS = ['copilot', 'codex', 'antigravity', 'grok', 'opencode', 'pi'] as const;
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 function folder(t: TestContext): string {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aligned-')));
@@ -346,6 +346,10 @@ const CALLS: Record<(typeof OTHERS)[number], (server: string, tool: string, inpu
   },
   opencode: (server, tool, rawInput) => {
     const call = { toolCallId: '1', kind: 'other', name: `${server}_${tool}`, title: `${server}_${tool}`, rawInput: { ...rawInput } };
+    return { call, asked: call };
+  },
+  pi: (server, tool, input) => {
+    const call = { toolCallId: '1', kind: 'other', title: `${server}: ${tool}`, rawInput: { ...input }, _meta: { antiphon: { server, tool, input } } };
     return { call, asked: call };
   },
 };

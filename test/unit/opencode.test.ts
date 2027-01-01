@@ -8,12 +8,13 @@ import { pathToFileURL } from 'node:url';
 import { test, type TestContext } from 'node:test';
 import type { Profile, Side } from '@antiphon/core/agents/acp/acpSession';
 import { formQuestions } from '@antiphon/core/agents/acp/form';
+import { movedToShell } from '@antiphon/core/agents/acp/shells';
 import type { ToolInfo } from '@antiphon/core/agents/acp/protocol';
 import { opencodeFiles } from '@antiphon/core/agents/opencode/files';
 import { OpenCodeLine } from '@antiphon/core/agents/opencode/line';
-import { opencodeAsked, opencodeMoved, opencodeNews, opencodeTool, raised, withoutInput } from '@antiphon/core/agents/opencode/news';
+import { opencodeAsked, opencodeNews, opencodeTool, raised, withoutInput } from '@antiphon/core/agents/opencode/news';
 import { opencode } from '@antiphon/core/agents/opencode/opencode';
-import { opencodeSubagents } from '@antiphon/core/agents/opencode/subagents';
+import { childSessions } from '@antiphon/core/agents/acp/childSessions';
 import { readConfig } from '@antiphon/core/config';
 import { formatFrontmatter, parseFrontmatter } from '@antiphon/shared/library/frontmatter';
 import { start } from '../helpers/acp';
@@ -315,8 +316,8 @@ test('OpenCode: its news of subagents, which come with the ID of the main one', 
   assert.deepEqual(news({ type: 'status', status: 'created' }), { update: { ...child, state: { state: 'running' } }, from: 'p' });
   assert.deepEqual(news({ type: 'status', status: 'failed', error: { message: 'no' } }), { update: { ...child, state: { state: 'idle', stopReason: 'failed', problem: 'no' } }, from: 'p' });
   assert.equal(opencodeNews('something/else', {}), undefined);
-  assert.deepEqual(opencodeSubagents.child!({ title: 'Step 2: look' } as never), { title: 'Step 2: look', type: 'look' });
-  assert.deepEqual(opencodeSubagents.child!({} as never), { title: 'Subagent', type: 'subagent' });
+  assert.deepEqual(childSessions.child!({ title: 'Step 2: look' } as never), { title: 'Step 2: look', type: 'look' });
+  assert.deepEqual(childSessions.child!({} as never), { title: 'Subagent', type: 'subagent' });
 });
 
 test('OpenCode: whose question it is, what it is about, and which are ours', () => {
@@ -342,8 +343,8 @@ test('OpenCode: whose question it is, what it is about, and which are ours', () 
   assert.equal(opencodeTool(ask({ name: 'mine_workflows_save' })), undefined);
   assert.equal(withoutInput(ask({ status: 'pending', rawInput: { cwd: '/p' } })), true);
   assert.equal(withoutInput(ask({ status: 'pending', rawInput: { cwd: '/p', command: 'ls' } })), false);
-  assert.deepEqual(opencodeMoved(ask({ rawOutput: { metadata: { status: 'running', shellID: 'sh_1' } } } as never)), { id: 'sh_1' });
-  assert.equal(opencodeMoved(ask({ rawOutput: { metadata: { status: 'exited', shellID: 'sh_1' } } } as never)), undefined);
+  assert.deepEqual(movedToShell(ask({ rawOutput: { metadata: { status: 'running', shellID: 'sh_1' } } } as never)), { id: 'sh_1' });
+  assert.equal(movedToShell(ask({ rawOutput: { metadata: { status: 'exited', shellID: 'sh_1' } } } as never)), undefined);
 });
 
 test('OpenCode: its questions have a short title, the question, and a field for own words', () => {

@@ -48,6 +48,7 @@ ${o.theme ? `<link rel="stylesheet" href="${o.theme}">\n` : ''}<link rel="styles
     <svg class="antigravity" viewBox="0 0 16 16"><path d="M2.5 13.5C5 13.5 6 2.5 8 2.5s3 11 5.5 11"/></svg>
     <svg class="grok" viewBox="0 0 16 16"><path d="M13.5 2.5l-11 11M10.9 4.2A4.8 4.8 0 0 0 4.2 10.9M5.1 11.8A4.8 4.8 0 0 0 11.8 5.1"/></svg>
     <svg class="opencode" viewBox="0 0 16 16"><path d="M3.5 2.5h9v11h-9zM6.5 5.5h3v5h-3z"/></svg>
+    <svg class="pi" viewBox="0 0 16 16"><path d="M2.5 4.5h11M5.5 4.5v9M10.5 4.5v7q0 2 2 2"/></svg>
     <span id="whoName">Claude</span>
     <svg class="arrow" viewBox="0 0 16 16"><path d="M5 6.5l3 3 3-3"/></svg></button>
   <span id="chatKind">${say(tr('Regular chat'))}</span>

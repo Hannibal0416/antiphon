@@ -15,11 +15,12 @@ export interface Places {
   configDir: string;
   /** The user's home folder, if it isn't the real one. */
   home?: string;
-  /** The config folders of Copilot, Codex, Grok and OpenCode, if they aren't the usual ones. */
+  /** The config folders of Copilot, Codex, Grok, OpenCode and Pi, if they aren't the usual ones. */
   copilotHome?: string;
   codexHome?: string;
   grokHome?: string;
   opencodeHome?: string;
+  piHome?: string;
 }
 export type Kind = 'agents' | 'skills' | 'commands';
 export type Own = 'project' | 'user';
@@ -70,6 +71,7 @@ export interface CopyPlaces extends Places {
   codexHome: string;
   grokHome: string;
   opencodeHome: string;
+  piHome: string;
 }
 
 export function copyPlaces(p: Places): CopyPlaces {
@@ -82,6 +84,7 @@ export function copyPlaces(p: Places): CopyPlaces {
     codexHome: p.codexHome ?? (process.env.CODEX_HOME || path.join(home, '.codex')),
     grokHome: p.grokHome ?? (process.env.GROK_HOME || path.join(home, '.grok')),
     opencodeHome: p.opencodeHome ?? (process.env.OPENCODE_CONFIG_DIR || path.join(process.env.XDG_CONFIG_HOME || path.join(home, '.config'), 'opencode')),
+    piHome: p.piHome ?? (process.env.PI_CODING_AGENT_DIR || path.join(home, '.pi', 'agent')),
   };
 }
 

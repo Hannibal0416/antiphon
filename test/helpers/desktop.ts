@@ -16,7 +16,7 @@ export function newHome(): string {
   // The program of the app can act as Node, as it does for helpers/ too.
   fs.writeFileSync(agent, `#!/bin/sh\nexec "${process.execPath}" "${path.resolve('test/helpers/fakeAgent.mjs')}" "$@"\n`, { mode: 0o755 });
   fs.mkdirSync(path.join(home, 'data'));
-  const none = Object.fromEntries(['claude', 'codex', 'antigravity', 'grok', 'opencode'].map((id) => [`${id}Path`, `/none/${id}`]));
+  const none = Object.fromEntries(['claude', 'codex', 'antigravity', 'grok', 'opencode', 'pi'].map((id) => [`${id}Path`, `/none/${id}`]));
   fs.writeFileSync(
     path.join(home, 'data/settings.json'),
     JSON.stringify({ ...none, displayLanguage: 'en', copilotPath: agent, agent: 'copilot', projectsFolder: path.join(home, 'projects'), commentShortcut: '' }),

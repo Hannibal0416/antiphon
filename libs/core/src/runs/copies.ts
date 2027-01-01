@@ -15,6 +15,7 @@ const SETUP = [
   '.codex/agents',
   '.grok/agents',
   '.opencode/agents',
+  '.pi/agents',
 ];
 
 /** Whether work in the background may get a worktree. If not, it works in the project folder, one at a time. */

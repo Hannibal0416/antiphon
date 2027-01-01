@@ -78,6 +78,8 @@ export const OF_LAPTOP: ReadonlySet<string> = new Set([
   'grokPath',
   'opencodeModel',
   'opencodePath',
+  'piModel',
+  'piPath',
   'backgroundAgent',
   'backgroundModel',
   'maxBackgroundRuns',

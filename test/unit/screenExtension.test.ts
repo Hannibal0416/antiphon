@@ -39,7 +39,7 @@ function bothSides(t: TestContext, o: { remoteName?: string; uiKind?: number } =
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
   const manifest = manifestOf(BUILT);
-  const none = Object.fromEntries(['claude', 'copilot', 'codex', 'antigravity', 'grok', 'opencode'].map((id) => [`antiphon.${id}Path`, `/none/${id}`]));
+  const none = Object.fromEntries(['claude', 'copilot', 'codex', 'antigravity', 'grok', 'opencode', 'pi'].map((id) => [`antiphon.${id}Path`, `/none/${id}`]));
   const all: ReturnType<typeof standInVSCode>[] = [];
   /** The secrets that were asked for. */
   const asked: string[] = [];
