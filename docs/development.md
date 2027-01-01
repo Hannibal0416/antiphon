@@ -93,7 +93,7 @@ To try it without touching your own settings, give it another folder: `ANTIPHON_
 npm run package:desktop   # makes dist/Antiphon-darwin-arm64/Antiphon.app and a zip of it, without a certificate
 ```
 
-You can try that app on your own Mac. Another Mac refuses it until it is signed with a certificate from Apple, and only a signed app updates itself. `.github/workflows/desktop.yml` does the signing. It needs these once:
+You can try that app on your own Mac. Claude needs an API key in it. `ANTIPHON_OWN=1 npm run package:desktop` makes one that also takes your Claude plan and is only for you. Another Mac refuses it until it is signed with a certificate from Apple, and only a signed app updates itself. `.github/workflows/desktop.yml` does the signing. It needs these once:
 
 1. Join the [Apple Developer Program](https://developer.apple.com/programs/), which costs 99 USD a year.
 2. Make a certificate of the kind **Developer ID Application**: in Xcode under **Settings > Accounts > Manage Certificates**, or with the Certificate Assistant of Keychain Access. Only the Account Holder can make this kind. Then export it in Keychain Access from **My Certificates**, so that its private key is in it too, as a `.p12` file with a password.

@@ -4,9 +4,11 @@ import { buildApp, copied, forNode, HELPERS, pages, phonePage } from '../../scri
 
 const APP = 'apps/desktop';
 // For others: package.mjs makes an app of it. Then Claude needs a key, and the Agent SDK is loaded when it is used.
-const isPublic = process.argv.includes('--public');
+const isPackage = process.argv.includes('--public');
+/** ANTIPHON_OWN=1 packages one for yourself, which takes your Claude plan too. */
+const isPublic = isPackage && !process.env.ANTIPHON_OWN;
 // Next to the other one, which may be open.
-const OUT = isPublic ? 'dist/desktop-public' : 'dist/desktop';
+const OUT = isPackage ? 'dist/desktop-public' : 'dist/desktop';
 
 /** The settings of the extension, which the app has too. Its own page shows them, as VS Code's does. */
 const settings = {
@@ -29,7 +31,7 @@ const settings = {
 await buildApp({
   out: OUT,
   watch: process.argv.includes('--watch'),
-  isPackage: isPublic,
+  isPackage,
   parts: [
     copied(OUT, APP, ['package.json']),
     copied(OUT, 'apps/vscode', ['media/logo.png']),
