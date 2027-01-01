@@ -16,7 +16,8 @@ export type BlockData =
   | { kind: 'server'; server: string }
   | { kind: 'hook'; hook: StepHook }
   | { kind: 'block'; block: Block };
-export type BlockType = 'lead' | 'step' | 'approval' | 'member' | 'skill' | 'server' | 'hook' | Block['kind'];
+/** As in Scratch, a condition is one of two blocks, with a place for other steps or without. In the workflow both are an `if`. */
+export type BlockType = 'lead' | 'step' | 'approval' | 'member' | 'skill' | 'server' | 'hook' | 'ifElse' | Block['kind'];
 
 /** As Blockly saves a block. */
 export interface SavedBlock {
@@ -49,7 +50,7 @@ export const leadData = ({ mcp: _, ...lead }: Workflow['lead']): BlockData => ({
 export const hookData = (hook: StepHook): BlockData => ({ kind: 'hook', hook });
 
 /** One for the list of blocks to choose from. */
-export const saved = (data: BlockData, inputs?: SavedBlock['inputs']): SavedBlock => ({ type: typeOf(data), extraState: data, ...(inputs && Object.keys(inputs).length && { inputs }) });
+export const saved = (data: BlockData, inputs?: SavedBlock['inputs'], type = typeOf(data)): SavedBlock => ({ type, extraState: data, ...(inputs && Object.keys(inputs).length && { inputs }) });
 
 /** One below the other. */
 function chain(list: SavedBlock[]): { block?: SavedBlock } {
@@ -65,16 +66,33 @@ const beside = ({ skills = [], mcp }: Member): SavedBlock['inputs'] =>
 
 const LEAD_AT = { x: 24, y: 24 };
 
-/** `loose`: blocks that are not part of the workflow yet, and stay where they are. */
-export function toBlocks(w: Workflow, loose: SavedBlock[] = [], at: { x?: number; y?: number } = LEAD_AT): SavedBlocks {
+/**
+ * `loose`: blocks that are not part of the workflow yet, and stay where they are. `elses`: the ids of the conditions that have a place for
+ * other steps also while it is empty, which the workflow itself doesn't say.
+ */
+export function toBlocks(w: Workflow, loose: SavedBlock[] = [], at: { x?: number; y?: number } = LEAD_AT, elses: ReadonlySet<string> = new Set()): SavedBlocks {
   const list = (nodes: FlowNode[]): SavedBlock[] =>
     nodes.map((n) => {
-      if (isBlock(n)) return saved(blockData(n), inside({ [INSIDE.do]: list(n.do), ...(n.kind === 'if' && { [INSIDE.else]: list(n.else) }) }));
+      if (isBlock(n)) {
+        const type = n.kind === 'if' && (n.else.length || elses.has(n.id)) ? 'ifElse' : n.kind;
+        return saved(blockData(n), inside({ [INSIDE.do]: list(n.do), ...(n.kind === 'if' && { [INSIDE.else]: list(n.else) }) }), type);
+      }
       const s = w.steps.find((x) => x.id === n.step)!;
       return saved(stepData(s), { ...servers(s.mcp), ...inside({ [INSIDE.members]: [...s.members.map((m) => saved(memberData(m), beside(m))), ...(s.hooks ?? []).map((h) => saved(hookData(h)))] }) });
     });
   const [lead] = [chain([saved(leadData(w.lead), servers(w.lead.mcp)), ...list(flowOf(w))]).block!];
   return { blocks: { languageVersion: 0, blocks: [{ ...lead, x: at.x, y: at.y }, ...loose] } };
+}
+
+/** The conditions with a place for other steps, by their ids. */
+export function elsesIn(state: SavedBlocks): Set<string> {
+  const ids = new Set<string>();
+  const look = (b: SavedBlock) => {
+    if (b.type === 'ifElse' && b.extraState?.kind === 'block') ids.add(b.extraState.block.id);
+    for (const next of [...Object.values(b.inputs ?? {}), b.next]) if (next?.block) look(next.block);
+  };
+  state.blocks?.blocks.forEach(look);
+  return ids;
 }
 
 const following = (first: SavedBlock | undefined): SavedBlock[] => {
@@ -184,10 +202,13 @@ export function freshIds(all: { data: BlockData; isNew: boolean }[]): Map<number
   return fresh;
 }
 
+/** By their types. */
 export const NEW_BLOCKS = {
   step: stepData({ id: '', kind: 'agents', title: '', instructions: '', members: [] }),
   approval: stepData({ id: '', kind: 'approval', title: 'Your approval', instructions: '', members: [] }),
   if: blockData(newBlock('if', '')),
+  ifElse: blockData(newBlock('if', '')),
   until: blockData(newBlock('until', '')),
   each: blockData(newBlock('each', '')),
-};
+} satisfies Partial<Record<BlockType, BlockData>>;
+export const newBlocks = (): SavedBlock[] => Object.entries(NEW_BLOCKS).map(([type, d]) => saved(d, undefined, type as BlockType));

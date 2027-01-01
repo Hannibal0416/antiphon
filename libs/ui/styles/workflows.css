@@ -135,7 +135,7 @@
 .page-workflows .antiphonBlock.is-skill { --block: var(--vscode-terminal-ansiCyan, #11a8cd); }
 .page-workflows .antiphonBlock.is-server { --block: var(--vscode-charts-orange, #d18616); }
 .page-workflows .antiphonBlock.is-hook { --block: var(--vscode-terminal-ansiBrightMagenta, #d670d6); }
-.page-workflows .antiphonBlock.is-if { --block: var(--vscode-charts-yellow, #cca700); }
+.page-workflows .antiphonBlock:is(.is-if, .is-ifElse) { --block: var(--vscode-charts-yellow, #cca700); }
 .page-workflows .antiphonBlock:is(.is-until, .is-each) { --block: var(--vscode-charts-purple, #b180d7); }
 .page-workflows .antiphonBlock.warns { --block: var(--vscode-editorWarning-foreground, #bf8803); }
 .page-workflows .antiphonBlock > .blocklyPath { fill: color-mix(in srgb, var(--block) 24%, var(--vscode-editor-background)); stroke: var(--block); stroke-width: 1px; }

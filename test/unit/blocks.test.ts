@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { listReady, readReady } from '@antiphon/core/workflows/ready';
 import type { Step, Workflow } from '@antiphon/shared/workflows/api';
 import { cleanWorkflow } from '@antiphon/shared/workflows/edit';
-import { blockData, freshIds, fromBlocks, memberData, NEW_BLOCKS, sameShape, stepData, toBlocks, type SavedBlock } from '@antiphon/ui/hub/workflows/blocks/model';
+import { blockData, elsesIn, freshIds, fromBlocks, memberData, NEW_BLOCKS, newBlocks, sameShape, stepData, toBlocks, type SavedBlock } from '@antiphon/ui/hub/workflows/blocks/model';
 
 const READY = path.resolve('ready-made/workflows');
 const step = (id: string, more: Partial<Step> = {}): Step => ({ id, kind: 'agents', title: id, instructions: '', members: [], ...more });
@@ -49,6 +49,21 @@ test('blocks: every workflow comes back as it was', () => {
     assert.deepEqual(json(cleanWorkflow(back.workflow)), json(cleanWorkflow(w)), w.name);
     assert.deepEqual(back.loose, []);
   }
+});
+
+test('blocks: a condition has a place for other steps only if it needs one, or was given one', () => {
+  const plain: Workflow = { ...NESTED, flow: [{ id: 'b1', kind: 'if', condition: 'green', do: NESTED.steps.map((s) => ({ step: s.id })), else: [] }] };
+  const typeIn = (state: ReturnType<typeof toBlocks>) => state.blocks!.blocks[0].next!.block!.type;
+  assert.equal(typeIn(toBlocks(plain)), 'if');
+  const open = toBlocks(plain, [], undefined, new Set(['b1']));
+  assert.equal(typeIn(open), 'ifElse');
+  assert.deepEqual([...elsesIn(open)], ['b1'], 'an empty one is found again');
+  assert.deepEqual(json(fromBlocks(open, plain).workflow), json(fromBlocks(toBlocks(plain), plain).workflow), 'the workflow is the same');
+  assert.deepEqual([...elsesIn(toBlocks(NESTED))], ['b3'], 'one with steps in it always has it');
+  assert.deepEqual(
+    newBlocks().map((b) => b.type),
+    ['step', 'approval', 'if', 'ifElse', 'until', 'each'],
+  );
 });
 
 test('blocks: what is not connected to the lead is no part of the workflow, and stays', () => {

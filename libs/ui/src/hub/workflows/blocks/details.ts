@@ -1,14 +1,20 @@
 import * as edit from '@antiphon/shared/workflows/edit';
 import * as order from '@antiphon/shared/workflows/flow';
-import { make } from '../../../elements';
+import { button, make } from '../../../elements';
 import { blockFields, lead, makesField, memberSettings, repeat, stepTexts, type BuilderHost } from '../builder';
 import { BLOCK_NAMES } from '../blockNames';
 import { aboutServer, ABOUT_HOOKS, addHook, hookFields, isKnownSkill, skillRef, stepServers, skillsField } from '../extras';
 import { agentSelect, field } from '../parts';
 import type { Chosen } from './scene';
 
+export interface DetailsHost extends BuilderHost {
+  /** Whether the block of a condition has a place for other steps, also an empty one. */
+  hasElse(id: string): boolean;
+  addElse(id: string): void;
+}
+
 /** The settings of the chosen block, with the same fields as in the cards. Without one, those of the team lead. */
-export function drawDetails(host: BuilderHost, what: Chosen | undefined): HTMLElement[] {
+export function drawDetails(host: DetailsHost, what: Chosen | undefined): HTMLElement[] {
   const w = host.workflow();
   if (what?.kind === 'server') {
     const s = w.steps.find((x) => x.id === what.step);
@@ -21,7 +27,12 @@ export function drawDetails(host: BuilderHost, what: Chosen | undefined): HTMLEl
   if (!what || what.kind === 'lead') return [lead(host, w, false)];
   if (what.kind === 'block') {
     const b = order.blocksIn(w.flow ?? []).find((x) => x.id === what.id);
-    return b ? [heading(BLOCK_NAMES[b.kind]), ...blockFields(host, w, b)] : LOOSE();
+    if (!b) return LOOSE();
+    if (b.kind !== 'if' || host.hasElse(b.id)) return [heading(BLOCK_NAMES[b.kind]), ...blockFields(host, w, b)];
+    const add = button('+ Else', 'secondary', () => host.addElse(b.id));
+    add.dataset.key = `${b.id}.+ Else`;
+    add.title = 'Adds a place for the steps to do if it is not true';
+    return [heading('If'), ...blockFields(host, w, b), add];
   }
   const id = 'step' in what ? what.step : what.id;
   const i = w.steps.findIndex((s) => s.id === id);

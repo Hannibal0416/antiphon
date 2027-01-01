@@ -306,9 +306,27 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
         );
       await mouse('mouseReleased', end, 0);
     };
+    const picture = async (name: string) => {
+      if (!process.env.PICTURES) return;
+      const { data } = (await app.tools('Page.captureScreenshot', { format: 'png' })) as { data: string };
+      fs.mkdirSync(process.env.PICTURES, { recursive: true });
+      fs.writeFileSync(path.join(process.env.PICTURES, `${name}.png`), Buffer.from(data, 'base64'));
+    };
     // Just below the first step.
     await drag('if', () => place(block('.is-step .blocklyPath'), 8, -4));
     await app.page.until('its settings', `$('.blocksDetails [data-key$=".condition"]')`);
+    // It gets a place for other steps, and is the same plain one again after Undo.
+    await app.page.press('+ Else');
+    await app.page.until('a place for other steps', `${block('.is-ifElse')} && !${block('.is-if')}`);
+    await new Promise((r) => setTimeout(r, 300));
+    await picture('if-else-block');
+    assert.deepEqual(
+      await app.page.run(`return [!!$('.blocksDetails [data-key$=".condition"]'), all('.antiphonBlock.chosen').map((b) => b.classList.contains('is-ifElse'))]`),
+      [true, [true]],
+      'it is still the chosen one',
+    );
+    await app.page.press('Undo');
+    await app.page.until('the plain one', `${block('.is-if')} && !${block('.is-ifElse')}`);
     // Nothing is in it yet.
     await app.page.press('Save');
     await app.page.until('what is missing', `$('.page-workflows .note')`);
@@ -325,12 +343,6 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     const command = `$('.blocksDetails [data-key$=".command"]')`;
     await app.page.until('its command', command);
     await app.page.run(`const i = ${command}; i.value = 'npm test'; i.dispatchEvent(new Event('input', { bubbles: true }))`);
-    const picture = async (name: string) => {
-      if (!process.env.PICTURES) return;
-      const { data } = (await app.tools('Page.captureScreenshot', { format: 'png' })) as { data: string };
-      fs.mkdirSync(process.env.PICTURES, { recursive: true });
-      fs.writeFileSync(path.join(process.env.PICTURES, `${name}.png`), Buffer.from(data, 'base64'));
-    };
     // An MCP server snaps to the right of an agent, of a step and of the lead.
     const rightOf = (what: string) => async () => {
       const [x, y] = await place(what, 0, 12);

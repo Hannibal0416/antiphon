@@ -1,6 +1,5 @@
 import * as Blockly from 'blockly/core';
 import * as En from 'blockly/msg/en';
-import type { Block as Around } from '@antiphon/shared/workflows/api';
 import { BLOCK_NAMES } from '../blockNames';
 import { freshIds, INSIDE, type BlockData, type BlockType, type SavedBlock, type SavedBlocks } from './model';
 
@@ -212,20 +211,23 @@ function defineAll(): void {
       .appendField(input(FIELD.command, 'a command', 'What Antiphon runs in the shell when the agents of this step are done, such as: npm test'), FIELD.command);
     between(b, 'member');
   });
-  const around = (type: Around['kind'], field: string, hint: string, about: string) =>
+  const around = (type: 'if' | 'ifElse' | 'until' | 'each', field: string, hint: string, about: string) =>
     define(type, (b) => {
-      b.appendDummyInput()
-        .appendField(new Blockly.FieldLabel(type === 'if' ? 'If' : BLOCK_NAMES[type], 'blockTitle'))
+      const isIf = type === 'if' || type === 'ifElse';
+      const row = b
+        .appendDummyInput()
+        .appendField(new Blockly.FieldLabel(isIf ? 'If' : BLOCK_NAMES[type], 'blockTitle'))
         .appendField(input(field, hint, about), field);
+      if (isIf) row.appendField(new Blockly.FieldLabel('then', 'blockTitle'));
       b.appendStatementInput(INSIDE.do).setCheck('step');
-      if (type === 'if') {
+      if (type === 'ifElse') {
         // A line of its own: beside the place, it would move the steps to the right, also those above.
-        b.appendDummyInput().appendField(new Blockly.FieldLabel('Otherwise', 'blockTitle'));
+        b.appendDummyInput().appendField(new Blockly.FieldLabel('Else', 'blockTitle'));
         b.appendStatementInput(INSIDE.else).setCheck('step');
       }
       between(b, 'step');
     });
-  around('if', FIELD.condition, 'what is true?', 'What the team lead judges, such as: the bug can be reproduced');
+  for (const type of ['if', 'ifElse'] as const) around(type, FIELD.condition, 'what is true?', 'What the team lead judges, such as: the bug can be reproduced');
   around('until', FIELD.condition, 'what is true?', 'What has to be true to go on, such as: the review has no findings');
   around('each', FIELD.item, 'item', 'What one item is called, such as: task');
 }
@@ -392,13 +394,18 @@ window.antiphonBlocks = {
       state: () => Blockly.serialization.workspaces.save(workspace) as SavedBlocks,
       load(to) {
         const was = chosenOf(shown ? (workspace.getBlockById(shown) as OurBlock | null) : null);
+        // When the block with the focus goes away, Blockly soon gives it to the nearest one, and so chooses that.
+        const focused = el.contains(document.activeElement) ? (document.activeElement as HTMLElement | SVGElement) : undefined;
+        focused?.blur();
         const before = Blockly.Events.getGroup();
         Blockly.Events.setGroup(true);
         load(to, true);
         Blockly.Events.setGroup(before);
         nameNewOnes();
         markLoose();
-        mark(all().find((b) => was && sameChoice(chosenOf(b), was))?.id);
+        const same = all().find((b) => was && sameChoice(chosenOf(b), was));
+        mark(same?.id);
+        if (focused && same) Blockly.common.setSelected(same);
       },
       setData(change, group) {
         const before = Blockly.Events.getGroup();
