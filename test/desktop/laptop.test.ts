@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { test } from 'node:test';
+import { plainName } from '@antiphon/core/laptops/book';
 import { macName } from '@antiphon/core/util';
 import { newHome, openDesktop, type Desktop } from '../helpers/desktop';
 import { freePort } from '../helpers/laptopLink';
@@ -126,7 +127,7 @@ test('the desktop app: a project of another laptop is used from this one', async
     await air.page.until('the menu', `$('#menu').textContent.includes('From computer')`);
     await air.page.run(`all('#menu button').find((b) => b.textContent.includes('From computer')).click()`);
     await air.page.until('the file', `$('#chips')?.textContent.includes('Plan é.txt')`);
-    assert.equal(await air.main('asked.title'), `Choose files to copy to your other laptop, ${macName()}`);
+    assert.equal(await air.main('asked.title'), `Choose files to copy to your other laptop, ${plainName(macName())}`);
     await picture('added-file');
     await air.write(steps({ say: 'I read it' }));
     await answered('I read it');
