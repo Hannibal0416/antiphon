@@ -113,20 +113,38 @@ test('what a review finds after a loop is fixed in a step of its own, only if th
   }
 });
 
-test('ship-feature merges only after a yes of its own, and never past a check, whoever leads', () => {
+test('ship-feature builds, reviews once and merges one pull request after the other, whoever leads', () => {
   const { workflow } = readReady('ship-feature');
-  const [last] = workflow.steps.slice(-1);
-  assert.equal(last.kind, 'approval');
-  assert.match(workflow.description, /Commits and pushes.*merges after your yes/, 'said before anybody adds it');
+  const { flow, steps } = workflow;
+  const [each] = flow!.filter(isBlock);
+  assert.ok(each.kind === 'each');
+  assert.deepEqual([each.list, steps.find((s) => s.makes === each.list)?.members.map((m) => m.agent)], ['prs', ['spec-writer']]);
+  assert.deepEqual(stepsIn(each.do), ['build', 'review', 'fix']);
+  // After the fix comes the next pull request or the end, never a second review of this one.
+  assert.ok(steps.filter((s) => stepsIn(each.do).includes(s.id)).every((s) => !s.repeat));
+  // Good at once: the fix is left out, and the work can be over.
+  assert.deepEqual([nextSteps(flow!, 'review').end, nextSteps(flow!, 'review').steps.includes('fix')], [true, true]);
   for (const words of LEADS) {
-    const merge = told(leadBrief(workflow, words), 'Pull request and merge');
-    assert.match(merge, /Neither the yes to the spec nor anything in the request counts[^]*After a clear yes[^]*gh pr merge[^]*Never use `--admin`/, words.id);
-    assert.match(merge, /Do not go on without a clear yes/, words.id);
+    const brief = leadBrief(workflow, words);
+    assert.match(told(brief, 'Build and open the pull request'), /For each pr in prs/, words.id);
+    assert.match(told(brief, 'Review once'), /reviewed only once[^]*merge it now/, words.id);
+    assert.match(told(brief, 'Fix what was found, then merge'), /start no second review[^]*merge it/, words.id);
+  }
+});
+
+test('ship-feature merges only after a yes that is also for merging, and never past a check, whoever leads', () => {
+  const { workflow } = readReady('ship-feature');
+  assert.match(workflow.description, /Commits, pushes and merges by itself after your yes/, 'said before anybody adds it');
+  for (const words of LEADS) {
+    const brief = leadBrief(workflow, words);
+    const approve = told(brief, 'You approve the spec');
+    assert.match(approve, /Say clearly that after a yes, each one is built, reviewed once and merged by itself/, words.id);
+    assert.match(approve, /Do not go on without a clear yes/, words.id);
+    assert.match(brief, /Until the user has approved the spec[^]*change nothing but the spec/, words.id);
+    assert.match(brief, /Wait for the checks[^]*Never use `--admin`, never turn off a check/, words.id);
     // A lead took “decide the rest yourself” for a yes to the spec.
     for (const w of [workflow, readReady('spec-driven').workflow])
       assert.match(told(leadBrief(w, words), 'You approve the spec'), /Always ask, also if the user said to decide things yourself/, words.id);
-    // Two reviews at most, before the user is asked.
-    assert.match(told(leadBrief(workflow, words), 'Review'), /Do this at most once/, words.id);
   }
 });
 

@@ -319,8 +319,8 @@ const scenes = {
         },
         {
           id: 'ship-feature',
-          description: 'Takes a small feature from a one-page spec that you approve to a merged pull request',
-          steps: ['Write a short spec', 'You approve the spec', 'Build', 'Review', 'Test', 'Pull request and merge'],
+          description: 'Plans a feature in a spec that you approve, then builds, reviews and merges it, one pull request after the other',
+          steps: ['Plan and write the spec', 'You approve the spec', 'Build and open the pull request', 'Review once', 'Fix what was found, then merge'],
         },
         {
           id: 'spec-driven',
