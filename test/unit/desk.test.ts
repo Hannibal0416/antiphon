@@ -385,14 +385,14 @@ test('desk: the files of a project are next to its chats in every layout, once t
     d.state({ layout, projects: [projectOf('shop', { chats: [chat('c1'), chat('c2')] }), projectOf('blog', { chats: [chat('c1')] })], front: { project: 'shop', page: 'c1' } });
     assert.equal(d.$('.files'), null, layout);
     d.said();
-    d.press('Files');
+    d.press('Side panel');
     assert.deepEqual(d.said(), [{ type: 'files', project: 'shop', open: true }]);
     assert.equal(d.document.activeElement, d.$('.findFile input'), layout);
     // On the wall, the chat gets the room first.
     assert.equal(d.all('.tile:not([hidden])').length, 1, layout);
     d.hear({ type: 'files', project: 'shop', files: FILES });
     assert.deepEqual(rowsOf(d), ['src', 'Makefile', 'readme.md']);
-    d.button('Files').click();
+    d.press('Side panel');
     assert.deepEqual(d.said(), [{ type: 'files', project: 'shop', open: false }]);
     assert.equal(d.$('.files'), null);
     if (layout === 'wall') d.press('All chats');
@@ -527,9 +527,10 @@ test('desk: a file that was pressed in a chat opens at its line, also beside the
   d.state({ layout: 'side', projects, front: { project: 'blog', page: 'c1' } });
   assert.match(d.text('.beside > aside:not([hidden])'), /Another/);
   d.state({ layout: 'side', projects, front: { project: 'shop', page: 'c1' } });
-  d.all('.besideTabs button:not([hidden])')[1].click();
+  d.all('.besideTabs button:not([hidden])')[2].click();
   d.press('Close the changes');
-  assert.deepEqual([seen('.files'), seen('.besideTabs')], [true, false]);
+  assert.deepEqual([seen('.files'), seen('.besideTabs')], [true, true]);
+  assert.equal(d.all('.besideTabs button:not([hidden])').length, 2);
   // What can't be shown says why.
   d.hear({ type: 'showFile', project: 'shop', file: 'x.bin' });
   d.hear({ type: 'file', project: 'shop', file: { file: 'x.bin', kind: 'none', why: 'This file is not text.' } });
@@ -759,11 +760,14 @@ test('desk: the running page of a project is next to its chats in every layout, 
   const isSeen = () => !!pageOf() && !pageOf().hidden && !d.$('.beside').hidden;
   for (const layout of ['side', 'tabs', 'read', 'wall'] as const) {
     d.state({ projects: [shop], front, layout });
-    d.$('.top [aria-label="Page"]').click();
+    d.press('Side panel');
+    d.$('[data-name="beside page"]').click();
     assert.ok(isSeen(), layout);
     assert.equal(d.window.document.activeElement, d.$('.pageAddress input'));
     d.press('Close the page');
     assert.equal(pageOf(), null, layout);
+    assert.ok(d.$('.beside').hidden, layout);
+    assert.equal(d.document.activeElement, d.button('Side panel'));
   }
   d.said();
 
@@ -774,7 +778,7 @@ test('desk: the running page of a project is next to its chats in every layout, 
     d.$('.pageAddress').dispatchEvent(new d.window.Event('submit', { cancelable: true }));
   };
   go('example.com');
-  assert.match(d.text('.fileNone'), /Only pages that run on this computer/);
+  assert.match(d.text('.fileNone'), /Only pages of this computer/);
   d.$('.pageAddress input').blur();
   assert.match(d.text('.fileNone'), /Start the server/);
   go('3000/cart');
@@ -810,7 +814,7 @@ test('desk: the running page of a project is next to its chats in every layout, 
   go('example.com');
   is({ title: 'Cart 2' });
   assert.equal(d.button('Open it in the browser'), yes);
-  assert.match(d.text('.page .fileNone'), /Only pages that run on this computer/);
+  assert.match(d.text('.page .fileNone'), /Only pages of this computer/);
   d.$('.pageAddress input').dispatchEvent(new d.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   assert.ok(d.$('.page .viewPlace'));
   d.$('.pageAddress input').blur();
@@ -832,7 +836,19 @@ test('desk: the running page of a project is next to its chats in every layout, 
   );
   assert.ok(d.$('.page .viewPlace'));
 
-  // With the files and the changes, there are tabs for those that are open.
+  go('file:///w/my%20deck.html#/16');
+  assert.deepEqual(
+    d
+      .said()
+      .filter((c) => c.type === 'openPage')
+      .at(-1),
+    { type: 'openPage', project: 'shop', view, url: 'file:///w/my%20deck.html#/16' },
+  );
+  d.hear({ type: 'view', view, says: 'fails', why: 'it is gone.' });
+  assert.match(d.text('.page .fileNone'), /^my deck\.html can’t be shown: it is gone\./);
+  go('3000/cart');
+
+  // There are always tabs for the files and the page.
   const tabs = () =>
     [...d.window.document.querySelectorAll('.besideTabs button')].filter((b: any) => !b.hidden).map((b: any) => `${b.textContent}${b.getAttribute('aria-pressed') === 'true' ? '*' : ''}`);
   d.press('Files');
@@ -860,6 +876,55 @@ test('desk: the running page of a project is next to its chats in every layout, 
     d.said().flatMap((c) => (c.type === 'openPage' ? [c.url] : [])),
     ['http://localhost:3000/cart'],
   );
+  assert.deepEqual(d.errors, []);
+});
+
+test('desk: one button opens what is next to the chat, at the tab that was seen last', () => {
+  const d = openDesk();
+  const shop = projectOf('shop', { chats: [chat('c1'), chat('c2')] });
+  const front = { project: 'shop', page: 'c1' };
+  d.state({ projects: [shop], front, layout: 'side' });
+  assert.equal(d.$('.top [aria-label="Page"], .top [aria-label="Files"]'), null);
+  const isOpen = () => [!d.$('.beside').hidden, d.button('Side panel').getAttribute('aria-pressed') === 'true'];
+  const tabs = () => d.all('.besideTabs button:not([hidden])').map((b) => `${b.textContent}${b.getAttribute('aria-pressed') === 'true' ? '*' : ''}`);
+  d.press('Side panel');
+  assert.deepEqual(
+    [isOpen(), tabs()],
+    [
+      [true, true],
+      ['Files*', 'Page'],
+    ],
+  );
+  assert.equal(d.$('.page'), null, 'it begins once it is chosen');
+  d.press('Page');
+  assert.deepEqual(tabs(), ['Files', 'Page*']);
+  d.press('Side panel');
+  assert.deepEqual([isOpen(), d.$('.page'), d.$('.files')], [[false, false], null, null]);
+  d.press('Side panel');
+  assert.deepEqual(tabs(), ['Files', 'Page*']);
+  // The keys go to one of them, and hide it if it is seen.
+  d.hear({ type: 'menu', does: 'files' });
+  assert.deepEqual(tabs(), ['Files*', 'Page']);
+  d.hear({ type: 'menu', does: 'files' });
+  assert.deepEqual(isOpen(), [false, false]);
+  // Changes open it by themselves. When it is hidden, they wait there, because an agent can wait for the answer.
+  d.hear({ type: 'changes', project: 'shop', page: 'c1', changes: { title: 'Edit', proposal: 1, files: [] } });
+  assert.deepEqual(
+    [isOpen(), tabs()],
+    [
+      [true, true],
+      ['Files', 'Page', 'Changes*'],
+    ],
+  );
+  d.press('Side panel');
+  assert.deepEqual(isOpen(), [false, false]);
+  d.press('Side panel');
+  assert.deepEqual(tabs(), ['Files*', 'Page', 'Changes']);
+  d.press('Side panel');
+  d.hear({ type: 'changes', project: 'shop', page: 'c1', changes: { title: 'Another', files: [] } });
+  assert.deepEqual(tabs(), ['Files', 'Page', 'Changes*']);
+  d.press('Close the changes');
+  assert.deepEqual(isOpen(), [false, false], 'nothing else was open');
   assert.deepEqual(d.errors, []);
 });
 
@@ -1055,6 +1120,8 @@ test('desk: only an address of this computer is one for the running page', () =>
     ['[::1]:3000', 'http://[::1]:3000/'],
     ['https://shop.localhost:3000/', 'https://shop.localhost:3000/'],
     ['LOCALHOST:3000', 'http://localhost:3000/'],
+    ['file:///w/deck.html#/16', 'file:///w/deck.html#/16'],
+    ['/w/my deck.HTM?a=1#b', 'file:///w/my%20deck.HTM?a=1#b'],
     ...[
       '',
       'shop',
@@ -1066,6 +1133,9 @@ test('desk: only an address of this computer is one for the running page', () =>
       'xlocalhost:3000',
       '192.168.1.2:3000',
       'file:///a',
+      '/a.txt',
+      'file://server/a.html',
+      '//server/a.html',
       'javascript:alert(1)',
       'ftp://localhost/',
     ].map((x) => [x, undefined]),

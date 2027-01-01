@@ -98,7 +98,7 @@ export async function openDesktop(home: string, more: string[] = []) {
     ask,
   );
   /** The pages that lie over the window. */
-  const viewsNow = async () => ((await (await fetch(`http://${host}/json`)).json()) as { url: string; webSocketDebuggerUrl: string }[]).filter((p) => /^(?:antiphon-page|https?):/.test(p.url));
+  const viewsNow = async () => ((await (await fetch(`http://${host}/json`)).json()) as { url: string; webSocketDebuggerUrl: string }[]).filter((p) => /^(?:antiphon-page|https?|file):/.test(p.url));
   /** One of them, by a part of its address. */
   const view = async (address: string) => {
     const it = await soon(

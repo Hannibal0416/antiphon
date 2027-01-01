@@ -9,6 +9,7 @@ import { session, WebContentsView, type BrowserWindow, type Session, type WebCon
 import { watchFolder } from '../engine/watch';
 import { pathInProject } from '../inProject';
 import { isOwnPage } from '@antiphon/core/design/ownPage';
+import { canShow, nameOf, partOf, pathOf, rootOf } from './pageFiles';
 import { forget, sessionOf, wordsFor } from './running';
 import { addressOf, fileAt, rulesFor, SEALED, servedAt } from './sealed';
 
@@ -47,6 +48,10 @@ interface View {
   isEnded?: boolean;
   /** While the user comments on it. */
   picker?: Picker;
+  /** The folder that it may load files from, once the user opened one. */
+  root?: string;
+  /** The file that the user goes to now, wherever they are. */
+  toFile?: string;
   /** Only for one that runs. */
   went?: (url: string) => void;
   /** Only for one that is locked in. */
@@ -108,9 +113,9 @@ export class Views {
     go(it, addressOf(name, file, part));
   }
 
-  /** A page that runs on this computer. */
+  /** A page from a server on this computer, or a file. */
   openPage(name: string, folder: string, url: string, went: (url: string) => void): void {
-    if (!isOwnPage(url)) return;
+    if (!canShow(url)) return;
     let it = this.all.get(name);
     if (!it) {
       it = this.add(name, folder, { session: this.running(folder), safeDialogs: true });
@@ -118,14 +123,35 @@ export class Views {
       it.went = went;
       this.lead(it);
     }
+    this.toFile(it, url);
     go(it, url);
   }
 
   private running(folder: string): Session {
-    return sessionOf(folder, (page, name, url) => {
-      for (const it of this.all.values())
-        if (it.page === page) this.tell(it, { says: 'needs', what: `It wants to save “${name.slice(0, 80)}”.`, ...(/^https?:/i.test(url) && url.length < MOST_LONG && { url }) });
+    return sessionOf(folder, {
+      saves: (page, name, url) => {
+        for (const it of this.all.values())
+          if (it.page === page) this.tell(it, { says: 'needs', what: `It wants to save “${name.slice(0, 80)}”.`, ...(/^https?:/i.test(url) && url.length < MOST_LONG && { url }) });
+      },
+      mayLoad: (page, url) => {
+        const it = [...this.all.values()].find((v) => !v.page.isDestroyed() && v.page.id === page);
+        return !!it && mayLoad(it, url);
+      },
     });
+  }
+
+  /** The user goes to this address, so if it is a file, that is one the page may be. */
+  private toFile(it: View, url: string): void {
+    it.toFile = pathOf(url) && url;
+    // From one in its folder to the next, it stays the same folder.
+    if (it.toFile && !(it.root && partOf(it.root, url))) it.root = rootOf(it.folder, url);
+  }
+
+  private goBack(it: View): void {
+    const { navigationHistory: all } = it.page;
+    if (!all.canGoBack()) return;
+    this.toFile(it, all.getEntryAtIndex(all.getActiveIndex() - 1)?.url ?? '');
+    all.goBack();
   }
 
   /** What the pages of this project stored. */
@@ -179,7 +205,7 @@ export class Views {
         return void this.still(it);
       case 'steerView':
         if (it.file) return;
-        return command.to === 'back' ? it.page.navigationHistory.goBack() : it.page.reload();
+        return command.to === 'back' ? this.goBack(it) : it.page.reload();
       case 'pickIn':
         return void this.pick(it, command.is).catch(() => this.unpick(it, true));
       case 'focusView':
@@ -254,10 +280,10 @@ export class Views {
         { send: (method, params) => tools.sendCommand(method, params), hears: (listener) => tools.on('message', (_, method, params) => it.picker === picker && listener(method, params)) },
         {
           folder: it.folder,
-          read: (url, signal) => read(it.page.session, url, signal),
+          read: (url, signal) => read(it, url, signal),
           isOwn: () => !it.file,
           // The one that is locked in has an address that says nothing to anyone.
-          ...(it.file && { name: (url: string) => fileAt(it.name, url)?.file ?? '' }),
+          name: (url) => (it.file ? (fileAt(it.name, url)?.file ?? '') : nameOf(it.folder, url)),
           picked: (picked) => this.tell(it, { says: 'picked', it: picked }),
           source: (id, source) => this.tell(it, { says: 'source', id, source }),
           failed: () => it.picker === picker && this.unpick(it, true),
@@ -355,6 +381,7 @@ export class Views {
       page.setZoomFactor(it.zoom);
       // The click was for the page before.
       it.used = 0;
+      it.toFile = undefined;
       it.coming = undefined;
       this.tell(it, { says: 'loads' });
     });
@@ -413,11 +440,11 @@ export class Views {
     });
   }
 
-  /** For a page that runs: it goes where it likes on this computer, and nowhere else. */
+  /** For a page that runs: it goes where it likes on this computer, and nowhere else. Only a file leads to files, and only to those of its folder. */
   private lead(it: View): void {
     const { page } = it;
     const away = (e: { preventDefault(): void; url: string; isMainFrame: boolean }) => {
-      if (!e.isMainFrame || isOwnPage(e.url)) return;
+      if (!e.isMainFrame || isOwnPage(e.url) || mayLoad(it, e.url)) return;
       e.preventDefault();
       this.leads(it, e.url);
     };
@@ -428,7 +455,7 @@ export class Views {
       if (Date.now() - it.used > USERS_MS) return { action: 'deny' };
       it.used = 0;
       // There is only this one place for it.
-      if (isOwnPage(url)) go(it, url);
+      if (isOwnPage(url) || mayLoad(it, url)) go(it, url);
       else this.leads(it, url);
       return { action: 'deny' };
     });
@@ -437,12 +464,12 @@ export class Views {
     page.on('before-input-event', (e, { type, key, ...held }) => {
       if (type !== 'keyDown' || !(process.platform === 'darwin' ? held.meta && !held.control : held.control && !held.meta) || held.alt || held.shift) return;
       if (key.toLowerCase() === 'r') page.reload();
-      else if (key === '[') page.navigationHistory.goBack();
+      else if (key === '[') this.goBack(it);
       else return;
       e.preventDefault();
     });
     page.on('did-start-navigation', (e) => {
-      if (e.isMainFrame && !e.isSameDocument && isOwnPage(e.url)) it.coming = { url: e.url };
+      if (e.isMainFrame && !e.isSameDocument && canShow(e.url)) it.coming = { url: e.url };
     });
     // It went nowhere, such as for a file to save.
     page.on('did-stop-loading', () => {
@@ -459,7 +486,7 @@ export class Views {
         if (page.isDestroyed()) return;
         const now = it.coming?.url ?? page.getURL();
         // A page can go to about:blank too.
-        const url = isOwnPage(now) ? now : '';
+        const url = canShow(now) ? now : '';
         this.tell(it, { says: 'is', url, title: page.getTitle(), back: page.navigationHistory.canGoBack(), busy: page.isLoadingMainFrame() });
         clearTimeout(stays);
         if (url && !it.coming) stays = setTimeout(() => this.all.get(it.name) === it && it.went?.(url), STAYS_MS);
@@ -489,7 +516,11 @@ export class Views {
 }
 
 /** A script of a page that runs here, or what goes with it, to find where a part of the page is written. */
-const read = async (from: Session, url: string, signal: AbortSignal): Promise<string | undefined> => (isOwnPage(url) ? bodyOf(await from.fetch(url, { signal, redirect: 'error' })) : undefined);
+const read = async ({ page }: View, url: string, signal: AbortSignal): Promise<string | undefined> =>
+  isOwnPage(url) ? bodyOf(await page.session.fetch(url, { signal, redirect: 'error' })) : undefined;
+
+/** Whether the page may load this file: the user goes there, or it is a file itself and stays in its folder. */
+const mayLoad = ({ root, toFile, page }: View, url: string): boolean => !!root && (url === toFile || /^file:/.test(page.getURL())) && !!partOf(root, url);
 
 /** What went wrong is told in guard(). */
 const go = ({ page }: View, url: string): void => void page.loadURL(url).catch(() => {});

@@ -4,8 +4,8 @@ import { errMessage, tilde } from '@antiphon/core/util';
 import type { DeskCommand, DeskEvent, DeskProject, EngineCalls, EngineCommand, EngineEvent, EngineStart, ForDesk, ForEngine, Front, Layout, MenuCommand, Tone } from '@antiphon/shared/desk/messages';
 import type { ViewCommand } from '@antiphon/shared/desk/views';
 import type { KeptChat } from '@antiphon/shared/panel/messages';
-import { isOwnPage } from '@antiphon/core/design/ownPage';
 import { isObject, texts, type JsonFile } from './files';
+import { canShow } from './pageFiles';
 import { brings, isEmpty, namesOf, realFolder, recentOf } from './projects';
 import type { Settings } from './settings';
 
@@ -29,7 +29,7 @@ export const checkKept = (x: Record<string, unknown>): Kept => ({
     ? x.open.flatMap((p) => (isObject(p) && typeof p.folder === 'string' ? [{ folder: p.folder, chats: Array.isArray(p.chats) ? (p.chats.filter(isObject) as unknown as KeptChat[]) : [] }] : []))
     : [],
   ...(typeof x.front === 'string' && { front: x.front }),
-  runs: isObject(x.runs) ? Object.fromEntries(Object.entries(x.runs).filter((e): e is [string, string] => typeof e[1] === 'string' && isOwnPage(e[1]))) : {},
+  runs: isObject(x.runs) ? Object.fromEntries(Object.entries(x.runs).filter((e): e is [string, string] => typeof e[1] === 'string' && canShow(e[1]))) : {},
 });
 
 /** What the projects remember for themselves: `''` for all of them, and each by its folder. */
@@ -235,13 +235,15 @@ export class Desk {
   }
 
   private openPage({ folder }: Project, view: string, url: string): void {
-    if (!isOwnPage(url)) throw new Error('only pages of this computer can be shown here');
+    if (!canShow(url)) throw new Error('only pages of this computer can be shown here');
     const keep = (now: string) => {
       // What follows the path can be a secret, such as the code of a sign-in.
-      const { origin, pathname } = new URL(now);
+      const { protocol, origin, pathname } = new URL(now);
+      // A file has no origin.
+      const place = (protocol === 'file:' ? 'file://' : origin) + pathname;
       const { runs } = this.host.kept.now;
-      if (runs[folder] === origin + pathname) return;
-      this.host.kept.change({ runs: { ...runs, [folder]: origin + pathname } });
+      if (runs[folder] === place) return;
+      this.host.kept.change({ runs: { ...runs, [folder]: place } });
       this.changed();
     };
     keep(url);
