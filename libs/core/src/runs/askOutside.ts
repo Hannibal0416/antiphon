@@ -373,7 +373,7 @@ class Follower {
     }
     this.answered(open, `${got}. It goes on.`);
     // Not as a command: from here, only the work goes on.
-    await this.c.sendText(reply.startsWith('/') ? `My answer: ${reply}` : reply).catch((err: unknown) => this.problem(open.place.on, err));
+    await this.c.sendText(reply.startsWith('/') ? `My answer: ${reply}` : reply, undefined, true).catch((err: unknown) => this.problem(open.place.on, err));
   }
 
   private answered(open: Open, text: string): void {

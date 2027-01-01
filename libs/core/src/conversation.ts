@@ -49,6 +49,7 @@ interface Along {
   look?: Look;
   note?: string;
   comments?: ScreenComments;
+  isFromAfar?: boolean;
 }
 
 /** What is said of a failed turn. A limit has words of its own, and an error that was the reply is already on the screen. */
@@ -439,13 +440,13 @@ export class Conversation extends EventEmitter {
     else this.emit('info', text);
   }
 
-  private sendToAgent(session: AgentSession, text: string, id: string, { look, note, comments }: Along): void {
+  private sendToAgent(session: AgentSession, text: string, id: string, { look, note, comments, isFromAfar }: Along): void {
     this.chosen = true;
     let message = text;
     const files = this.attached.flatMap((a) => ('path' in a ? [a] : []));
     const parts = this.attached.flatMap((a) => ('part' in a ? [a.part] : []));
     if (files.length) message += `\n\n${files.map(mention).join('\n')}`;
-    const editor = this.editorContext();
+    const editor = isFromAfar ? undefined : this.editorContext();
     const shared = this.attached.map((a) => a.label);
     if (editor?.selection) shared.push(attachmentLabel(editor.file, editor.selection.lines));
     if (shared.length) this.emit('info', `📎 ${shared.join(', ')}`);
@@ -1222,17 +1223,20 @@ export class Conversation extends EventEmitter {
     return copy.text;
   }
 
-  /** Typed input from the panel goes through the same path as speech. */
-  async sendText(text: string, note?: string): Promise<void> {
-    await this.handleUtterance(text, false, note);
+  /**
+   * Typed input from the panel goes through the same path as speech. `isFromAfar`: it was written on a phone, in a chat app or in
+   * another window. There, the user doesn't see what is open or selected here, so it doesn't go along.
+   */
+  async sendText(text: string, note?: string, isFromAfar = false): Promise<void> {
+    await this.handleUtterance(text, false, note, isFromAfar);
   }
 
   /** What the user said about things on the frozen screen. It is no answer to a question that waits, so it goes to the agent besides that. */
-  async sendComments(comments: ScreenComments): Promise<void> {
+  async sendComments(comments: ScreenComments, isFromAfar = false): Promise<void> {
     const text = commentsText(comments);
     const id = randomUUID();
     this.emit('user', text, id);
-    await this.deliver(text, id, false, { comments });
+    await this.deliver(text, id, false, { comments, isFromAfar });
   }
 
   /** After `dispose`: once the agent has stopped, so that another window can go on with the conversation. */
@@ -1284,7 +1288,7 @@ export class Conversation extends EventEmitter {
     return spoken && this.config.bargeIn && this.config.micMode === 'handsFree';
   }
 
-  private async handleUtterance(text: string, spoken: boolean, note?: string): Promise<void> {
+  private async handleUtterance(text: string, spoken: boolean, note?: string, isFromAfar = false): Promise<void> {
     const norm = normalize(text);
     const glimpse = spoken ? this.share.takeGlimpse() : undefined;
     const id = randomUUID();
@@ -1341,7 +1345,7 @@ export class Conversation extends EventEmitter {
       return;
     }
 
-    await this.deliver(text, id, spoken, { look: await this.share.look(glimpse), note });
+    await this.deliver(text, id, spoken, { look: await this.share.look(glimpse), note, isFromAfar });
   }
 
   private async deliver(text: string, id: string, spoken: boolean, along: Along): Promise<void> {

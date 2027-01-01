@@ -160,7 +160,7 @@ The Antiphon logo at the top right of the editor opens a new chat as a tab. Open
 | **Mode** | What Claude may do without asking (see [Permissions](#permissions)). |
 | **Send** | Turns into a stop button while Claude is working or speaking. |
 
-**What you're looking at is shared automatically.** The chip above the text box shows the open file, or "3 lines selected" when you select text, so you can just say "explain this". For an open file Claude gets only its name and reads it if needed. For a selection it gets the text itself. Click × to leave it out until you open another file or select something else. To turn it off completely, use **+ → Share open file and selection**.
+**What you're looking at is shared automatically.** The chip above the text box shows the open file, or "3 lines selected" when you select text, so you can just say "explain this". For an open file Claude gets only its name and reads it if needed. For a selection it gets the text itself. Click × to leave it out until you open another file or select something else. What you write on your phone, in a chat app or in another window goes without it, because you wouldn't see it there. To turn it off completely, use **+ → Share open file and selection**.
 
 **Screenshots** show only the VS Code window, not the rest of your screen. The first time, macOS asks you to allow VS Code under System Settings → Privacy & Security → Screen & System Audio Recording; then quit and reopen VS Code. A picture uses more context than a selection, so select text when the text is what matters.
 

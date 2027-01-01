@@ -1,3 +1,4 @@
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { findFiles } from '@antiphon/shared/findFiles';
 import type { FoundFile } from '@antiphon/shared/panel/messages';
@@ -26,13 +27,16 @@ export class FileFinder {
     const byPath = new Map(files.map((f) => [f.shown, f.file]));
     return findFiles([...byPath.keys()], text, MOST_FOUND).found.map((shown) => {
       const folder = path.dirname(shown);
-      return { mention: mention({ path: fromThere(byPath.get(shown)!, cwd) }), name: path.basename(shown), folder: folder === '.' ? '' : folder };
+      return { mention: mention({ path: fromThere(byPath.get(shown)!, shown, cwd) }), name: path.basename(shown), folder: folder === '.' ? '' : folder };
     });
   }
 }
 
 /** As short as the agent understands it. */
-function fromThere(file: string, cwd: string): string {
+function fromThere(file: string, shown: string, cwd: string): string {
   const short = path.relative(cwd, file);
-  return short.split(path.sep)[0] === '..' || path.isAbsolute(short) ? file : short;
+  if (short.split(path.sep)[0] !== '..' && !path.isAbsolute(short)) return short;
+  // A run can work in a copy of the project. There, its own file is meant, and the one of the project must not be changed.
+  const isInProject = !path.relative(file.slice(0, -shown.length), cwd).startsWith('..');
+  return !isInProject && fs.existsSync(path.join(cwd, shown)) ? shown : file;
 }

@@ -379,6 +379,31 @@ test('files with @: in the middle of a text, behind Chinese, and never in an add
   assert.deepEqual(typed('/review @ca'), ['ca'], 'also for a command');
 });
 
+test('files with @: the list belongs to the name at the cursor, and Escape holds for that name', (t) => {
+  for (const to of [0, 6]) {
+    const p = panel(t);
+    const isHidden = () => p.$('#menu').hidden;
+    p.type('See @car');
+    p.post(found('car', file('src/cart.ts'), file('car.md')));
+    assert.equal(isHidden(), false);
+    p.$('#input').setSelectionRange(to, to);
+    p.key('ArrowLeft', 'keyup');
+    assert.equal(isHidden(), true, `the cursor is at ${to}`);
+  }
+  const p = panel(t);
+  const isHidden = () => p.$('#menu').hidden;
+  p.type('Hi @a');
+  p.post(found('a', file('a.ts'), file('b/a.ts')));
+  p.key('Escape');
+  p.sent.length = 0;
+  p.type('Hi @an');
+  assert.deepEqual([isHidden(), p.sent], [true, []]);
+  p.key('Enter');
+  assert.deepEqual(p.sent.splice(0), [{ type: 'send', text: 'Hi @an' }]);
+  p.type('Hi @an and @b');
+  assert.deepEqual(p.sent.splice(0), [{ type: 'findFiles', text: 'b' }], 'another one');
+});
+
 test('files with @: Enter that is faster than the files waits for them, and sends if there is nothing to choose', (t) => {
   const p = panel(t);
   p.type('@cart');

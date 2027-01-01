@@ -184,7 +184,8 @@ export class FilesPane {
     }
     // It was there before, so the user isn't brought to the line again.
     this.isThere = !!place;
-    this.seen();
+    this.tell();
+    this.reach();
   }
 
   // ---------------------------------------- what goes along with a message
@@ -253,10 +254,15 @@ export class FilesPane {
   }
   private readonly drawn = new WeakMap<HTMLImageElement, FileShown>();
 
-  /** The user sees it again, or for the first time. While it is out of sight, a line can't be looked for. */
+  /** The user sees it again, or for the first time. */
   seen(): void {
     this.isSeen = true;
     this.tell();
+    this.reach();
+  }
+
+  /** While it is out of sight, a line can't be looked for. */
+  private reach(): void {
     this.pointing.draw();
     const place = this.element.querySelector<HTMLElement>('.fileText, .filePage');
     if (this.isThere || !place?.offsetParent) return;

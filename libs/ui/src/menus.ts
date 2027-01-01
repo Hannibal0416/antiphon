@@ -43,7 +43,9 @@ let selected = 0;
 /** What stands before the cursor after an @. One in the middle of a word belongs to something else, such as an address. */
 const AT = /(?:^|[^\w.%+-])@([^\s@"]*)$/;
 /** What the user typed there last, and the files for it once they have come. `key`: they already pressed Enter or Tab for the first one. */
-let at: { text: string; files?: FoundFile[]; key?: string } | undefined;
+let at: { text: string; end: number; files?: FoundFile[]; key?: string } | undefined;
+/** Where the @ is for which they don't want the list. */
+let unwanted: number | undefined;
 
 /** What each menu contains. False: there is nothing to show. */
 const MENUS: Record<MenuName, () => boolean | void> = {
@@ -210,15 +212,24 @@ export function refreshMenu(...names: MenuName[]): void {
 export function inputTyped(): void {
   // A phone doesn't get the files of the Mac.
   const name = has('mac') ? AT.exec(input.value.slice(0, input.selectionStart))?.[1] : undefined;
+  const isUnwanted = name !== undefined && unwanted === input.selectionStart - name.length - 1;
+  if (!isUnwanted) unwanted = undefined;
   if (/^\/\S*$/.test(input.value)) showMenu('slash');
-  else if (name !== undefined) lookForFiles(name);
+  else if (name !== undefined && !isUnwanted) lookForFiles(name);
   else if (open) closeMenu();
 }
 
+/** The list is for the name that ends at the cursor. */
+function cursorMoved(): void {
+  if (open === 'files' && input.selectionStart !== at!.end) closeMenu();
+}
+for (const event of ['select', 'keyup', 'click']) input.addEventListener(event, cursorMoved);
+
 /** The last ones stay until the next ones come, so that the list doesn't flicker. */
 function lookForFiles(text: string): void {
-  if (open === 'files' && at!.text === text) return;
-  at = { text };
+  const end = input.selectionStart;
+  if (open === 'files' && at!.text === text) return void (at!.end = end);
+  at = { text, end };
   if (open !== 'files') showMenu('files');
   post({ type: 'findFiles', text });
 }
@@ -240,7 +251,7 @@ export function filesFound(text: string, files: FoundFile[]): void {
 
 /** In the place of what was typed of its name. */
 function writeFile(mention: string): void {
-  const end = input.selectionStart;
+  const { end } = at!;
   const before = input.value.slice(0, end).replace(/@[^\s@"]*$/, '');
   // Agents know it by the space before it, which Chinese and Japanese don't have.
   const now = `${before}${!before || /\s$/.test(before) ? '' : ' '}${mention} `;
@@ -252,6 +263,7 @@ function writeFile(mention: string): void {
 export function menuKey(e: KeyboardEvent): boolean {
   if (!open) return false;
   if (e.key === 'Escape') {
+    if (open === 'files') unwanted = at!.end - at!.text.length - 1;
     closeMenu();
     return true;
   }

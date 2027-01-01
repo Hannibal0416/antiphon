@@ -889,7 +889,7 @@ export class Chat implements Watched {
         return this.attempt("Couldn't add the image", pasteImage(this.conversation, cmd.mediaType, cmd.data));
       case 'comments': {
         const comments = wholeComments(cmd.comments);
-        const sending = comments ? this.conversation.sendComments(comments) : Promise.reject(new Error('something is missing in them'));
+        const sending = comments ? this.conversation.sendComments(comments, !!this.asker) : Promise.reject(new Error('something is missing in them'));
         return this.attempt('Your comments were not sent', sending);
       }
       case 'grab': {
@@ -927,7 +927,7 @@ export class Chat implements Watched {
       case 'openInClaudeCode':
         return this.attempt("Couldn't open Claude Code", this.openInClaudeCode());
       case 'send':
-        return void this.conversation.sendText(cmd.text);
+        return void this.conversation.sendText(cmd.text, undefined, !!this.asker);
     }
   }
 }

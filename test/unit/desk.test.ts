@@ -517,6 +517,37 @@ test('desk: a file is found by its name, read in colors, and opened in the edito
   assert.deepEqual(d.errors, []);
 });
 
+test('desk: a file that the user doesn’t see stays out of the chat, also when it changes or comes late', () => {
+  for (const isLate of [false, true]) {
+    for (const how of ['another tab', 'another project']) {
+      const d = openDesk();
+      const projects = [projectOf('shop', { chats: [chat('c1')] }), projectOf('blog')];
+      d.state({ projects, front: { project: 'shop', page: 'c1' } });
+      d.press('Files');
+      d.hear({ type: 'files', project: 'shop', files: FILES });
+      const comes = (data: string) => d.hear({ type: 'file', project: 'shop', file: { file: 'a.png', kind: 'picture', type: 'image/png', data } });
+      d.hear({ type: 'showFile', project: 'shop', file: 'a.png' });
+      if (!isLate) comes('AAAA');
+      if (how === 'another tab') d.press('Page');
+      else d.state({ projects, front: { project: 'blog', page: 'hub' } });
+      d.said();
+      comes('BBBB');
+      assert.deepEqual(
+        d.said().filter((c) => c.type === 'looksAt'),
+        [],
+        `${how}, late: ${isLate}`,
+      );
+      if (how === 'another tab') d.press('Files');
+      else d.state({ projects, front: { project: 'shop', page: 'c1' } });
+      assert.deepEqual(
+        d.said().flatMap((c) => (c.type === 'looksAt' ? [c.at] : [])),
+        [{ file: 'a.png' }],
+        'they see it again',
+      );
+    }
+  }
+});
+
 test('desk: the chat hears which file the user sees, and what they selected in it', async () => {
   const d = openDesk();
   const shop = projectOf('shop', { chats: [chat('c1')] });

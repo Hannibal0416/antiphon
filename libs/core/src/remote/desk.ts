@@ -335,7 +335,7 @@ export class RemoteDesk {
     d.sending = (d.sending ?? 0) + 1;
     try {
       // Not as a command of the agent: a stranger's "/clear" must not reach it, and the user is away from the Mac.
-      await c.sendText(text.startsWith('/') ? `From my phone: ${text}` : text);
+      await c.sendText(text.startsWith('/') ? `From my phone: ${text}` : text, undefined, true);
       // A later message may have gone in meanwhile, and that one is not in yet.
       if (d.sends === mine) d.sentAt = Date.now();
     } catch (err) {

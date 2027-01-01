@@ -214,8 +214,12 @@ test('files are found by what the user types after an @, as the agent finds them
   assert.deepEqual(await find('notes'), ['@"src/my notes.md"']);
   assert.deepEqual(await find('nothing'), []);
   assert.equal(asked, 1, 'the list isn’t made again for each letter');
-  // The agent works in a copy of the project, or in a folder of it.
-  assert.deepEqual(await find('cart.ts', '/copies/p'), ['@/p/src/cart.ts']);
+  // The agent works in a copy of the project, in another folder, or in one of the project.
+  const copy = tmp(t);
+  fs.mkdirSync(path.join(copy, 'src'));
+  fs.writeFileSync(path.join(copy, 'src/cart.ts'), '');
+  assert.deepEqual(await find('cart.', copy), ['@/p/cart.md', '@src/cart.ts'], 'its own file, if it has one');
+  assert.deepEqual(await find('cart.ts', '/elsewhere'), ['@/p/src/cart.ts']);
   assert.deepEqual(await find('cart.', '/p/src'), ['@/p/cart.md', '@cart.ts']);
   app.files = Array.from({ length: 100 }, (_, i) => ({ file: `/p/${i}.ts`, shown: `${i}.ts` }));
   assert.equal((await new FileFinder().find('', '/p')).length, 30);

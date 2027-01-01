@@ -5,7 +5,7 @@ import type { LooksAt } from '@antiphon/shared/desk/files';
 
 /** The file that the user looks at next to a chat. It goes along with what they say there, with the lines they selected. */
 export class FileInSight extends OpenFile {
-  /** In each window. The last one is where the user was last. */
+  /** In each window. The last one is where the user opened or selected something last. */
   private readonly windows = new Map<string, LooksAt>();
 
   constructor(
