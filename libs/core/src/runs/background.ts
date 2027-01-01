@@ -136,7 +136,7 @@ export class Background {
 
   resume(run: Run): void {
     if (this.jobs.has(run.id)) throw new Error('it is still running');
-    this.add({ ...run, ...(run.job && { job: { ...run.job, waits: undefined } }), state: 'queued', problem: undefined, failure: undefined, ended: undefined, updated: Date.now() });
+    this.add({ ...run, ...(run.job && { job: { ...run.job, waits: undefined }, cut: undefined }), state: 'queued', problem: undefined, failure: undefined, ended: undefined, updated: Date.now() });
   }
 
   async say(id: string, text: string): Promise<void> {
@@ -183,7 +183,7 @@ export class Background {
     for (const job of this.jobs.values()) {
       if (job.c)
         job.c.dispose(); // suspends it
-      else this.host.store.save({ ...job.run, state: 'suspended' });
+      else this.host.store.save({ ...job.run, state: 'suspended', ...(job.run.job && { cut: true }) });
     }
     this.jobs.clear();
   }
@@ -261,7 +261,7 @@ export class Background {
       const before = job.run.state;
       job.run = run;
       if (!isWanted() && !this.closed) return;
-      this.host.store.save(run);
+      this.host.store.save(this.closed && run.job && run.state === 'suspended' ? { ...run, cut: true } : run);
       if (this.closed) return;
       job.busy = run.state === 'working' || c.busy;
       if (run.state === 'waiting' && before !== 'waiting') this.host.news(run);

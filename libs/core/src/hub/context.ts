@@ -66,7 +66,7 @@ export interface HubContext {
     /** Its changes are in the project; whoever holds the run has to know. */
     brought(id: string, copy: ProjectCopy): void;
     /** What puts the results of jobs into the project; undefined without an open folder. */
-    jobs(): Pick<Orchestra, 'canUndo'> | undefined;
+    jobs(): Pick<Orchestra, 'stands' | 'beforeBring' | 'broughtByHand'> | undefined;
     /** Takes the result of such jobs out of the project again. Resolves with what to tell the user. */
     undo(group: string): Promise<string>;
   };

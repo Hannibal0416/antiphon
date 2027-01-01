@@ -1,7 +1,7 @@
 import type { GitPlace } from '../git';
 import type { AskView } from '../agents/common/asks';
 import type { AgentId } from '../agents/common/abilities';
-import type { TaskInfo } from '../types';
+import type { PermissionSetting, TaskInfo } from '../types';
 import type { FlowNode, StepHook } from '../workflows/api';
 
 /**
@@ -102,6 +102,8 @@ export interface RunJob {
   name: string;
   /** The jobs that it waits for, before it starts. */
   waits?: string[];
+  /** What the chat that handed it over may do without asking. */
+  mode?: PermissionSetting;
 }
 
 /** Something that the lead of a run does after its work, in the same conversation. */
@@ -201,6 +203,8 @@ export interface Run {
   /** A connector started it, not the user. */
   auto?: boolean;
   job?: RunJob;
+  /** A job that was suspended because its window was closed, and not by the user. */
+  cut?: true;
   /** Only until it is done. */
   next?: RunNext;
   /** The team lead's plan, in Markdown. */
@@ -274,8 +278,8 @@ export interface ListedRun extends Run {
   thisProject: boolean;
   /** The agent map of a chat has it. */
   inMap?: boolean;
-  /** Its result, and that of the jobs it belongs to, can be taken out of the project again. */
-  canUndo?: true;
+  /** The result of a job, together with those it belongs to, still goes into the project by itself, or can be taken out of it again. */
+  result?: 'goesIn' | 'canUndo';
 }
 
 export interface RunsApi {

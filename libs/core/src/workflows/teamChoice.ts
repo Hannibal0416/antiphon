@@ -93,9 +93,9 @@ export function resumeNote(run: Run): string {
   );
 }
 
-export const copyNote = ({ root, uncommitted }: ProjectCopy): string =>
+export const copyNote = ({ root, base, uncommitted }: ProjectCopy): string =>
   tagged(
-    `This work has a copy of the project of its own: the git worktree ${root}, made from ${uncommitted ? 'the project as it was then, with changes of the user that are not committed. Those are not your work, so if the workflow says that you commit, leave them out of it' : 'the last commit'}. Other work goes on in the project at the same time, so read and change files only in this copy, also through your agents. ` +
+    `This work has a copy of the project of its own: the git worktree ${root}, made from ${uncommitted ? `the project as it was then, with changes of the user that are not committed. Those are not your work, and nobody has agreed to publish them. So if the workflow says that you commit or push, commit only what this work changed, also in a file where both are: \`git diff ${base} -- <file>\` shows only that. Tell each agent that commits about this, too` : 'the last commit'}. Other work goes on in the project at the same time, so read and change files only in this copy, also through your agents. ` +
       `Files that git ignores are not in it, so install dependencies if they are needed. The user takes over the changes when you are done: don't commit, push or merge unless the request or the workflow says so. The user is not watching: ask only what you can't decide.`,
   );
 

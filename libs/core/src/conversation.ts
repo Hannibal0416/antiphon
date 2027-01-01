@@ -1501,7 +1501,7 @@ export class Conversation extends EventEmitter {
     mayStart();
     const one = jobs.length === 1;
     const list = jobs.map((j, i) => `${one ? '' : `${i + 1}. `}${j.title}, with /${j.workflow}${j.waitsFor?.length ? `, after ${j.waitsFor.join(', ')}` : ''}\n${j.request}`);
-    const about = `${one ? 'It works' : 'Each works'} in a copy of your project of its own. ${one ? 'Its result goes' : 'The results are combined and go'} into your project without a commit, and you can undo that. You answer ${one ? 'its' : 'their'} questions on the Runs page.`;
+    const about = `${one ? 'It works' : 'Each works'} in a copy of its own of your project as it is now, also with what you haven’t committed. ${one ? 'Its result goes' : 'The results are combined and go'} into your project without a commit, and you can undo that. You answer ${one ? 'its' : 'their'} questions on the Runs page.`;
     const asked = {
       tool: 'mcp__workflows__start_jobs',
       input: { jobs },

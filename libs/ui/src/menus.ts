@@ -136,7 +136,17 @@ const MENUS: Record<MenuName, () => boolean | void> = {
   team() {
     row({ label: tr('Regular chat'), description: tr('{0} works on its own', ui.meta.agent.name), checked: !ui.team }, () => post({ type: 'team' }));
     if (ui.teams.length)
-      row({ label: tr('Auto'), description: tr('{0} suggests a workflow when one fits your request', ui.meta.agent.name), checked: ui.team === AUTO }, () => post({ type: 'team', file: AUTO }));
+      row(
+        {
+          label: tr('Auto'),
+          description:
+            ui.orchestrator?.on && !ui.orchestrator.problem
+              ? tr('{0} hands work over to your workflows', ui.meta.agent.name)
+              : tr('{0} suggests a workflow when one fits your request', ui.meta.agent.name),
+          checked: ui.team === AUTO,
+        },
+        () => post({ type: 'team', file: AUTO }),
+      );
     // A phone can't say yes to such jobs.
     const { orchestrator } = ui;
     if (ui.teams.length && orchestrator && has('mac') && !ui.runsIn)

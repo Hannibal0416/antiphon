@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { run, type Ran } from '../board/gh';
 import { toolEnv } from '../config';
 import { host } from '../host';
-import { bringOver, changesBetween, Clash, copyIndex, Folder, merge, OLD_GIT, QUIET, type Combined } from './combine';
+import { bringOver, changesBetween, Clash, copyIndex, findMoved, Folder, merge, OLD_GIT, QUIET, treeFrom, type Combined } from './combine';
 import type { ProjectCopy } from '@antiphon/shared/runs/api';
 
 /** What the agents read from the project, also if it isn't committed. */
@@ -58,10 +58,12 @@ type BroughtCopy = { copy: ProjectCopy } & Combined;
 
 /** What became of putting other work into a copy. */
 export interface Met {
-  /** Something in the copy changed. */
+  /** Something came into the copy, or clashes with it. */
   changed: boolean;
-  /** Files where both changed the same places. Git's marks are in them now, or only one of the versions. */
+  /** Files where both changed the same places. Git's marks are in them now. */
   clashes: string[];
+  /** The same for files that can't have marks, as they aren't text, or as one side deleted them. Only one of the versions is there. */
+  unmarked: string[];
   said: string[];
   /** What git's marks name. */
   marks: string[];
@@ -71,6 +73,11 @@ export interface Met {
 
 const list = (out: string) => out.split('\0').filter(Boolean);
 const nul = (files: string[]) => files.map((f) => `${f}\0`).join('');
+
+async function hasMark(repo: string, tree: string, file: string, marks: string[]): Promise<boolean> {
+  const { code, stdout } = await git(repo, ['cat-file', 'blob', `${tree}:${file}`]);
+  return code === 0 && marks.some((m) => stdout.includes(m));
+}
 
 /** Copies of the project (git worktrees), so that several runs can change it at the same time. */
 export class Copies {
@@ -126,17 +133,24 @@ export class Copies {
 
   /**
    * The project as it is now, as a tree of git: what git follows, also if it isn't committed, and `also` of what it doesn't follow.
+   * `base`: how it was before, if the two are compared. What was known then is looked for again, also under another name.
    * Nothing in the project changes. What belongs to git repositories inside of it stays as it was committed.
    */
-  async snapshot(repo: string, also: string[]): Promise<string> {
+  async snapshot(repo: string, also: string[], base?: string): Promise<string> {
     fs.mkdirSync(this.dir, { recursive: true });
     const env = { GIT_INDEX_FILE: path.join(this.dir, `.${randomUUID()}.index`) };
     try {
       const own = path.resolve(repo, (await ask(repo, ['rev-parse', '--git-path', 'index'])).replace(/\n$/, ''));
       if (fs.existsSync(own)) copyIndex(own, env.GIT_INDEX_FILE);
       const changed = list(await ask(repo, [...QUIET, 'diff', '--name-only', '--no-renames', '--no-ext-diff', '--ignore-submodules=all', '-z'], env));
-      const others = also.length ? new Set(list(await ask(repo, ['ls-files', '--others', '--exclude-standard', '-z'], env))) : undefined;
-      const files = [...changed, ...new Set(also.filter((f) => others?.has(f)))];
+      const missing = base ? list(await ask(repo, ['diff', '--cached', '--name-only', '--no-renames', '--no-ext-diff', '--ignore-submodules=all', '--diff-filter=D', '-z', base], env)) : [];
+      const wanted = new Set([...also, ...missing]);
+      const others = wanted.size ? new Set(list(await ask(repo, ['ls-files', '--others', '--exclude-standard', '-z'], env))) : new Set<string>();
+      const files = [...changed, ...[...wanted].filter((f) => others.delete(f))];
+      // Git only follows a new name once the user has added it.
+      const folder = new Folder(repo);
+      const gone = base && others.size ? [...wanted].filter((f) => !others.has(f) && !folder.has(f)) : [];
+      if (gone.length) files.push(...(await findMoved(folder, base!, gone, [...others])).values());
       if (files.length) await ask(repo, [...QUIET, 'update-index', '--add', '--remove', '-z', '--stdin'], env, nul(files));
       return (await ask(repo, ['write-tree'], env)).trim();
     } finally {
@@ -155,16 +169,38 @@ export class Copies {
     return changesBetween(repo, from, to);
   }
 
-  /** Puts what changed from `base` to `theirs` into a copy. Where both changed the same places, git's marks are in the file then. */
-  async mergeInto(copy: ProjectCopy, base: string, theirs: string): Promise<Met> {
+  /**
+   * Puts what changed from `base` to `theirs` into a copy. Where both changed the same places, git's marks are in the file then.
+   * Of a file that can't have marks, the version of the copy stays, or `theirs` if `counts` says so.
+   */
+  async mergeInto(copy: ProjectCopy, base: string, theirs: string, counts: 'ours' | 'theirs'): Promise<Met> {
     this.check(copy);
     const from = await this.treeOf(copy);
     const merged = await merge(copy.root, base, from, theirs);
     if (!merged) throw new Clash([], OLD_GIT);
-    const { tree, clashes, said, marks } = merged;
-    const changed = tree !== from;
-    if (changed) await bringOver(copy.root, from, tree, `${copy.root}.merge`);
-    return { changed, clashes, said, marks, from };
+    const { clashes: all, said, marks } = merged;
+    const index = `${copy.root}.merge.index`;
+    const clashes: string[] = [];
+    for (const file of all) if (await hasMark(copy.root, merged.tree, file, marks)) clashes.push(file);
+    const unmarked = all.filter((f) => !clashes.includes(f));
+    let { tree } = merged;
+    if (unmarked.length) tree = await treeFrom(copy.root, tree, counts === 'ours' ? from : theirs, unmarked, index);
+    // The repositories inside of the project are not in a copy.
+    const repos = (await changesBetween(copy.root, from, tree)).filter((c) => c.isRepo).map((c) => c.file);
+    if (repos.length) tree = await treeFrom(copy.root, tree, from, repos, index);
+    if (tree !== from) {
+      // What was only put there is part of the project by now, which has the version that counts.
+      const added = new Set((await changesBetween(copy.root, from, tree)).filter((c) => c.kind === 'A').map((c) => c.file));
+      for (const f of copy.placed) if (added.has(f)) fs.rmSync(path.join(copy.root, f), { force: true });
+      await bringOver(copy.root, from, tree, `${copy.root}.merge`);
+    }
+    return { changed: tree !== from || all.length > 0, clashes, unmarked, said, marks, from };
+  }
+
+  /** Makes a copy as it was a moment ago. Files that git ignores stay. */
+  async putBack(copy: ProjectCopy, tree: string): Promise<void> {
+    const now = await this.treeOf(copy);
+    if (now !== tree) await bringOver(copy.root, now, tree, `${copy.root}.back`);
   }
 
   /** Takes changes that were brought into the project out of it again. What changed there since stays. */
@@ -211,14 +247,23 @@ export class Copies {
       // It begins with theirs, which knows a file whose name only changed its capitals, also on a disk that doesn't tell them apart.
       const own = path.resolve(copy.root, (await ask(copy.root, ['rev-parse', '--git-path', 'index'])).replace(/\n$/, ''));
       if (fs.existsSync(own)) copyIndex(own, env.GIT_INDEX_FILE);
-      if (copy.placed.length) await ask(copy.root, [...QUIET, 'update-index', '--force-remove', '-z', '--stdin'], env, nul(copy.placed));
-      await ask(copy.root, [...QUIET, 'add', '-A', '--', '.', ...copy.placed.map((f) => `:(top,exclude,literal)${f}`)], env);
+      // What was put there is not part of the work, unless the project has committed it since.
+      const known = copy.placed.length ? list(await ask(copy.root, ['ls-tree', '-r', '--name-only', '-z', copy.base, '--', ...copy.placed], { GIT_LITERAL_PATHSPECS: '1' })) : [];
+      const placed = copy.placed.filter((f) => !known.includes(f));
+      if (placed.length) await ask(copy.root, [...QUIET, 'update-index', '--force-remove', '-z', '--stdin'], env, nul(placed));
+      await ask(copy.root, [...QUIET, 'add', '-A', '--', '.', ...placed.map((f) => `:(top,exclude,literal)${f}`)], env);
       // What the project follows although it ignores it would look as if it was deleted here.
       const gone = list(await ask(copy.root, ['diff', '--cached', '--name-only', '--no-renames', '--no-ext-diff', '--ignore-submodules=all', '--diff-filter=D', '-z', copy.base], env));
       const folder = new Folder(copy.root);
-      const still = gone.filter((f) => folder.has(f) && !copy.placed.includes(f));
+      const still = gone.filter((f) => folder.has(f) && !placed.includes(f));
       if (still.length) await ask(copy.root, [...QUIET, 'update-index', '--add', '-z', '--stdin'], env, nul(still));
-      return (await ask(copy.root, ['write-tree'], env)).trim();
+      const tree = (await ask(copy.root, ['write-tree'], env)).trim();
+      if (!copy.head) return tree;
+      // A repository inside of the project that only the project has moved on since is as it is there.
+      const repos = (await changesBetween(copy.root, copy.base, tree)).filter((c) => c.isRepo).map((c) => c.file);
+      const moved = repos.length ? new Set((await changesBetween(copy.root, copy.head, tree)).map((c) => c.file)) : undefined;
+      const theirs = repos.filter((f) => !moved!.has(f));
+      return theirs.length ? await treeFrom(copy.root, tree, copy.base, theirs, env.GIT_INDEX_FILE) : tree;
     } finally {
       fs.rmSync(env.GIT_INDEX_FILE, { force: true });
     }

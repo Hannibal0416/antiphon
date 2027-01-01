@@ -179,7 +179,9 @@ export function renderTeam(): void {
   el.hidden = !leads;
   el.classList.toggle('on', auto || !!team);
   el.title = auto
-    ? tr('{0} suggests a workflow when one fits your request. Click to change', agent.name)
+    ? ui.orchestrator?.on && !ui.orchestrator.problem
+      ? tr('{0} hands work over to your workflows. Click to change', agent.name)
+      : tr('{0} suggests a workflow when one fits your request. Click to change', agent.name)
     : team
       ? tr('{0} leads the agent team {1}. Click to change', agent.name, team.name)
       : tr('Use an agent team instead of a regular chat');

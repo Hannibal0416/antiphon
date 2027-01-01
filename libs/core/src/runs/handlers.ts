@@ -18,7 +18,7 @@ export function runsHandlers(ctx: HubContext): Handlers<RunsApi> {
         ...r,
         ...(b?.has(r.id) && { talk: b.talk(r.id) }),
         ...((inMap.has(r.id) || inChat(r.id)) && { inMap: true }),
-        ...(r.job && ctx.runs.jobs()?.canUndo(r.job.group) && { canUndo: true as const }),
+        ...(r.job && { result: ctx.runs.jobs()?.stands(r.job.group) }),
       }));
     // A window of the same app reads the same runs.
     const others = ctx.runs.elsewhere().filter((r) => !mine.some((m) => m.id === r.id));
@@ -30,7 +30,7 @@ export function runsHandlers(ctx: HubContext): Handlers<RunsApi> {
     if (run.live === 'elsewhere') throw new Error(`it runs in ${run.app ?? 'another window'}. Go there to change it`);
     return run;
   };
-  const plain = ({ live: _live, thisProject: _here, app: _app, talk: _talk, inMap: _map, canUndo: _undo, ...run }: ListedRun): Run => run;
+  const plain = ({ live: _live, thisProject: _here, app: _app, talk: _talk, inMap: _map, result: _result, ...run }: ListedRun): Run => run;
   const behind = () => {
     const b = background();
     if (!b) throw new Error('open a folder first');
@@ -88,9 +88,11 @@ export function runsHandlers(ctx: HubContext): Handlers<RunsApi> {
     'runs.bring': async ({ id }) => {
       const { run, copy } = copyOf(id);
       if (run.state === 'working') throw new Error('it is still working. Wait until it has finished, or suspend it');
+      await ctx.runs.jobs()?.beforeBring(run);
       const brought = await copies.bring(copy);
       if (brought.copy !== copy) store.save({ ...plain(find(id)), copy: brought.copy });
       ctx.runs.brought(id, brought.copy);
+      ctx.runs.jobs()?.broughtByHand(run);
       return { files: brought.files, renamed: brought.renamed };
     },
     'runs.undo': ({ id }) => {

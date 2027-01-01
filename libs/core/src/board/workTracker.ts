@@ -645,6 +645,7 @@ export class WorkTracker implements BoardTools {
       // A failure and a wait for a limit mean something only in their own states.
       failure: state === 'failed' ? (change.failure ?? before.failure) : undefined,
       limitUntil: state === 'working' || state === 'waiting' ? (change.limitUntil ?? before.limitUntil) : undefined,
+      ...(state === 'working' && before.cut && { cut: undefined }),
       failsAt: state !== 'working' ? undefined : 'failsAt' in change ? change.failsAt : before.failsAt,
       nothingMissing: state === 'done' ? ('nothingMissing' in change ? change.nothingMissing : before.nothingMissing) : undefined,
     };

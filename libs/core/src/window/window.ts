@@ -220,7 +220,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     finishing.clear();
   }
   const orchestratorOn = () => host().settings('antiphon').get('orchestrator', true);
-  /** Looked at now and then, as the agent is told without waiting for git. Until that is known, Auto leads in the chat. */
+  /** Looked at now and then, as the agent is told without waiting for git. Undefined until that is known. */
   let hasCommit: boolean | undefined;
   let looking = false;
   /** Why no jobs can work next to the chat. */
@@ -279,7 +279,8 @@ export function openWindow(app: WindowApp): AntiphonWindow {
                   return orchestratorOn() ? why && NO_JOBS[why] : 'the user turned Orchestrator off';
                 },
                 check: (jobs) => orchestra!.check(jobs),
-                start: (jobs, agent) => orchestra!.start(jobs, agent, chat.session, (id) => startedIn.set(id, { chat, mode: chat.conversation.meta.permissionMode })),
+                start: (jobs, agent) =>
+                  orchestra!.start(jobs, agent, chat.conversation.meta.permissionMode, chat.session, (id) => startedIn.set(id, { chat, mode: chat.conversation.meta.permissionMode })),
                 about: () => orchestra!.about(),
               },
             }
@@ -641,7 +642,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
           // What a stranger wrote may have started it: it may edit its copy, and asks for the rest, also if the chat needs no asking.
           // Without a copy, it would edit the user's own files, so it asks for that too.
           void c.setPermissionMode(
-            run.auto ? (run.background === 'copy' ? 'acceptEdits' : 'ask') : (startedIn.get(run.id)?.mode ?? all.current.opened?.meta.permissionMode ?? readConfig().permissionMode),
+            run.auto ? (run.background === 'copy' ? 'acceptEdits' : 'ask') : (startedIn.get(run.id)?.mode ?? run.job?.mode ?? all.current.opened?.meta.permissionMode ?? readConfig().permissionMode),
           );
           c.on('error', (message: string) => log.appendLine(`${name}: ${message}`));
           return c;
@@ -658,6 +659,8 @@ export function openWindow(app: WindowApp): AntiphonWindow {
         },
       })
     : undefined;
+  /** The checks of a combined result run, which no run stands for. */
+  let isChecking = false;
   const orchestra: Orchestra | undefined = openFolder
     ? new Orchestra({
         folder: openFolder,
@@ -673,6 +676,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
           else background!.resume(run);
         },
         isUsed: (id) => {
+          if (background!.has(id)) return true;
           const c = all.withRun(id)?.opened;
           return !!c && (c.busy || c.waitingForAnswer);
         },
@@ -693,6 +697,10 @@ export function openWindow(app: WindowApp): AntiphonWindow {
           void host()
             .tell('info', text.split('\n')[0], open)
             .then((picked) => picked === open && openHub('runs'));
+        },
+        working: (now) => {
+          isChecking = now;
+          keepAwake.look();
         },
         problem: (text) => log.appendLine(text),
       })
@@ -913,7 +921,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     when: () => (openFolder && host().app.has.awake ? host().settings('antiphon').get<KeepAwakeWhen>('keepAwake', 'off') : 'off'),
     working: () => {
       const all = runs.list(openFolder!, isHere);
-      return needMac(all) || !!notices?.goesOnSoon(all);
+      return isChecking || needMac(all) || !!notices?.goesOnSoon(all);
     },
     problem: (text) => log.appendLine(text),
   });

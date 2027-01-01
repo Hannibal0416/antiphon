@@ -215,7 +215,7 @@ async function treeOf(folder: Folder, base: string, wanted: Change[], index: str
 }
 
 /** Which of the files that git doesn't follow are these that are gone. Not those for which there are several. */
-async function findMoved(folder: Folder, base: string, gone: string[], untracked: string[]): Promise<Map<string, string>> {
+export async function findMoved(folder: Folder, base: string, gone: string[], untracked: string[]): Promise<Map<string, string>> {
   const found = new Map<string, string>();
   const others = untracked.flatMap((file) => {
     const size = folder.has(file) ? folder.stat(file)!.size : 0;
@@ -250,6 +250,23 @@ async function treeWith(repo: string, tree: string, names: [string, string][], i
     await ask(repo, [...QUIET, 'update-index', '-z', '--index-info'], env, `0 ${'0'.repeat(id.length)}\t${was}\0${mode} ${id}\t${now}\0`);
   }
   return (await ask(repo, [...QUIET, 'write-tree'], env)).trim();
+}
+
+/** The tree with these files as another tree has them. Those that it doesn't have are taken out. */
+export async function treeFrom(repo: string, tree: string, source: string, files: string[], index: string): Promise<string> {
+  const env = { GIT_INDEX_FILE: index, GIT_LITERAL_PATHSPECS: '1' };
+  try {
+    await ask(repo, [...QUIET, 'read-tree', tree], env);
+    const entries = new Map<string, string>();
+    for (const file of files) {
+      const [mode, , id] = (await ask(repo, ['ls-tree', '-z', source, '--', file], env)).split('\t')[0].split(' ');
+      entries.set(file, id ? `${mode} ${id}\t${file}\0` : `0 ${'0'.repeat(40)}\t${file}\0`);
+    }
+    await ask(repo, [...QUIET, 'update-index', '-z', '--index-info'], env, [...entries.values()].join(''));
+    return (await ask(repo, [...QUIET, 'write-tree'], env)).trim();
+  } finally {
+    fs.rmSync(index, { force: true });
+  }
 }
 
 /** Undefined for a file that is gone by now or that the user may not read. */

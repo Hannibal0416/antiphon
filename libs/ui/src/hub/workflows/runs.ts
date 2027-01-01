@@ -387,7 +387,7 @@ export class Runs {
         ),
       );
     }
-    if (r.canUndo)
+    if (r.result === 'canUndo')
       bar.append(
         this.button(
           'Undo',
@@ -400,7 +400,7 @@ export class Runs {
         ),
       );
     bar.append(this.button('Open copy', 'secondary', `openCopy.${id}`, () => void attempt('Could not open the copy', () => call('runs.openCopy', { id }))));
-    const waits = r.job && r.state === 'done' && !r.copy!.brought && 'The chat handed this over, so its result goes into the project by itself, together with the jobs it belongs to.';
+    const waits = r.result === 'goesIn' && r.state === 'done' && !r.copy!.brought && 'The chat handed this over, so its result goes into the project by itself, together with the jobs it belongs to.';
     const state = this.brought.get(id) ?? (waits ? waits : r.copy!.brought ? 'Its changes were brought into the project.' : 'Its changes are only in its own copy of the project so far.');
     return [make('h3', '', 'Changes'), make('p', 'hint', state), bar];
   }

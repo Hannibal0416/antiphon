@@ -99,11 +99,11 @@ test('orchestrator: one question for all jobs, and their results come into the p
   assert.match(w.c.workflowTools!.jobs!(), /"Install part" \(\/build\): its result is in the project, not committed/);
   assert.equal(w.infos().filter((x) => /^\/build is done/.test(x)).length, 2, 'each is told once');
 
-  assert.equal((await w.runs())[0].canUndo, true);
+  assert.equal((await w.runs())[0].result, 'canUndo');
   w.page.say({ type: 'undoJobs', group: news.undo! });
   await until(() => w.infos().some((x) => /^Undone: 1 file is as before/.test(x)), 'the undo');
   assert.equal(w.read('README.md'), '# Shop\n');
-  assert.equal((await w.runs())[0].canUndo, undefined);
+  assert.equal((await w.runs())[0].result, undefined);
   await assert.rejects(w.hub.ask('runs.undo', { id: (await w.runs())[0].id }), /not in the project any more/);
 });
 
