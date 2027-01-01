@@ -36,8 +36,14 @@ test('the desktop app: an @ finds a file, and what is selected next to the chat 
   const clickBox = async () => {
     const frame = await app.run<number[]>(`const r = $('.tile.front iframe, .tile:not([hidden]) iframe').getBoundingClientRect(); return [r.left, r.top]`);
     const box = await app.page.run<number[]>(`const r = $('#input').getBoundingClientRect(); return [r.left + 40, r.top + r.height / 2]`);
-    await click([frame[0] + box[0], frame[1] + box[1]]);
-    await app.page.until('the cursor in the box', `document.hasFocus() && document.activeElement === $('#input')`);
+    const isThere = `document.hasFocus() && document.activeElement === $('#input')`;
+    // Right after the chat was opened, a click can still go to the window around it.
+    for (let i = 0; i < 20; i++) {
+      await click([frame[0] + box[0], frame[1] + box[1]]);
+      await new Promise((r) => setTimeout(r, 200));
+      if (await app.page.run<boolean>(`return ${isThere}`)) return;
+    }
+    await app.page.until('the cursor in the box', isThere);
   };
   const type = (text: string) => app.page.tools('Input.insertText', { text });
   const enter = async () => {
