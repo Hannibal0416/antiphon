@@ -12,6 +12,8 @@ export interface StandIn {
   tools: string[];
   /** All that was in the last request, as text. */
   last: string;
+  /** Every request is refused with this. */
+  refuses?: string;
   close(): void;
 }
 
@@ -127,6 +129,12 @@ export async function standInModel(): Promise<StandIn> {
         res.statusCode = url.includes('/models') ? 200 : 404;
         res.setHeader('content-type', 'application/json');
         res.end(JSON.stringify({ object: 'list', data: [{ id: 'stand-in', object: 'model' }] }));
+        return;
+      }
+      if (seen.refuses) {
+        res.statusCode = 400;
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ error: { message: seen.refuses, type: 'invalid_request_error' } }));
         return;
       }
       const body: Body = JSON.parse(text);

@@ -457,6 +457,8 @@ test('projects: two of one name show the folder above, and what they bring is co
   assert.equal(brings(dir).includes('plugins of OpenCode'), false);
   fs.writeFileSync(path.join(dir, 'opencode.json'), '{"plugins": ["./x.js"]}');
   assert.equal(brings(dir)[1], 'plugins of OpenCode');
+  fs.writeFileSync(path.join(dir, 'opencode.json'), '{ // ours\n"mcp": { "a": { "command": ["b"] } }}');
+  assert.equal(brings(dir).at(-1), 'tool servers (.mcp.json, opencode.json)');
 });
 
 test('pages: only what ships with the app is served, whatever the address says', (t) => {

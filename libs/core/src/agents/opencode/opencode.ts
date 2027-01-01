@@ -10,7 +10,7 @@ import { shipped } from '../../host';
 import { runProgram } from '../../runProgram';
 import { OPENCODE_LEADS } from './leading';
 import { OpenCodeLine } from './line';
-import { OPENCODE_UNDERSTOOD, opencodeAsked, opencodeMoved, opencodeNews, opencodeTool, raised, withoutInput } from './news';
+import { OPENCODE_UNDERSTOOD, opencodeAsked, opencodeMoved, opencodeNews, opencodeTool, withoutInput } from './news';
 import { opencodeSubagents } from './subagents';
 
 const HOW = 'Click OpenCode in the upper left of the chat and choose Accounts';
@@ -67,7 +67,6 @@ function profile(config: VoiceConfig, options?: SessionOptions): Profile {
     // What it would save is for all conversations in the project.
     noAlways: true,
     asked: opencodeAsked,
-    madeToAsk: (t) => !!raised(t),
     keeps: (f) => f.startsWith(path.join(home, 'plan') + path.sep),
     ownTitles: true,
     mcpTool: opencodeTool,

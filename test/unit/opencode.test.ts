@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
 import * as fs from 'node:fs';
+import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -21,11 +22,18 @@ const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 
 // ---- the plugin, and the line to it
 
+let loaded = 0;
+/** OpenCode describes the input of its own tools with something that is a function. */
+const its = (options: object = {}) => ({ input: () => {}, options });
+
 /** What OpenCode gives its plugins, as far as ours uses it. */
 async function plugin(t: TestContext, only?: string) {
   const events = new EventEmitter();
-  const hooks: Record<string, (e: any) => unknown> = {};
+  const hooks: Record<string, (e: any) => any> = {};
   const interrupted: string[] = [];
+  /** Sessions that are at work when it looks. */
+  const waits = new Map<string, () => void>();
+  const requests: { message?: string; metadata?: object }[] = [];
   const asserted: any[] = [];
   const servers: [string, { codemode?: boolean }][] = [
     ['antiphon-1', {}],
@@ -33,19 +41,37 @@ async function plugin(t: TestContext, only?: string) {
   ];
   const hook = async (name: string, f: (e: any) => unknown) => void (hooks[name] = f);
   const ctx = {
-    permission: { hook, assert: async (e: any) => (asserted.push(e), hooks.evaluate({ ...e, effect: 'allow' })) },
+    permission: {
+      hook,
+      list: async () => requests,
+      assert: async (e: any) => {
+        const asked = { ...e, effect: 'allow' };
+        hooks.evaluate(asked);
+        asserted.push(asked);
+        if (asked.effect === 'deny') throw new Error(asked.message);
+      },
+    },
     tool: { hook },
     mcp: {
       transform: async (f: (s: any) => void) => f({ list: () => servers, update: (name: string, change: (s: object) => void) => change(servers.find(([n]) => n === name)![1]) }),
       list: async () => ({ data: [{ name: 'my server' }] }),
     },
-    session: { interrupt: async ({ sessionID }: { sessionID: string }) => interrupted.push(sessionID) },
+    session: {
+      interrupt: async ({ sessionID }: { sessionID: string }) => interrupted.push(sessionID),
+      wait: ({ sessionID }: { sessionID: string }) => new Promise<void>((resolve) => waits.set(sessionID, resolve)),
+    },
     event: {
       async *subscribe() {
-        for (;;) yield (await once(events, 'event'))[0];
+        for (;;) {
+          const event = (await once(events, 'event'))[0];
+          if (!event) return;
+          yield event;
+        }
       },
     },
   };
+  // Another program.
+  delete (globalThis as any)[Symbol.for('antiphon')];
   const line = new OpenCodeLine();
   await line.open();
   t.after(() => {
@@ -56,8 +82,8 @@ async function plugin(t: TestContext, only?: string) {
   process.env.ANTIPHON_OPENCODE = line.address;
   if (only) process.env.ANTIPHON_OPENCODE_ONLY = only;
   // It reads what it may do when it is loaded.
-  const { default: ours } = await import(`${pathToFileURL(path.resolve('helpers/opencode/index.mjs'))}?${only ?? ''}`);
-  await ours.setup(ctx);
+  const load = async () => (await import(`${pathToFileURL(path.resolve('helpers/opencode/index.mjs'))}?${++loaded}`)).default.setup(ctx);
+  await load();
   await line.missing();
   /** What becomes of a permission that OpenCode gives by itself. */
   const evaluate = (action: string, resources = ['*'], more: object = {}) => {
@@ -70,20 +96,31 @@ async function plugin(t: TestContext, only?: string) {
     events.emit('event', { type, data });
     await tick(1);
   };
-  return { line, hooks, evaluate, happens, interrupted, asserted, servers };
+  /** As when the user changes the settings. Nobody listens for a moment. */
+  const loadAgain = async (between: () => Promise<unknown>) => {
+    events.emit('event', undefined);
+    await tick(1);
+    await between();
+    await load();
+    await tick(1);
+  };
+  return { line, hooks, evaluate, happens, interrupted, asserted, servers, requests, waits, loadAgain };
 }
 
 test('OpenCode: its plugin asks before all that could change something, and leaves what is denied', async (t) => {
-  const { evaluate, hooks, servers, asserted } = await plugin(t);
+  const { evaluate, hooks, servers } = await plugin(t);
   const effect = (...args: Parameters<typeof evaluate>) => evaluate(...args).effect;
   for (const action of ['read', 'glob', 'grep', 'skill', 'question', 'subagent']) assert.equal(effect(action), 'allow', action);
   for (const action of ['edit', 'write', 'websearch', 'webfetch', 'mine_send', 'antiphon-1_workflows_list', 'something_new']) assert.equal(effect(action), 'ask', action);
   assert.equal(effect('edit', ['a'], { effect: 'deny' }), 'deny');
-  assert.deepEqual(JSON.parse(evaluate('edit', ['a.txt'], { metadata: { file: 'a.txt' } }).message!), { antiphon: { action: 'edit', resources: ['a.txt'], input: { file: 'a.txt' } } });
+  const said = (e: { message?: string }) => JSON.parse(e.message!).antiphon;
+  assert.partialDeepStrictEqual(said(evaluate('mine_send', ['*'], { metadata: { input: { to: 'all' } } })), { isOurs: true, action: 'mine_send', input: { to: 'all' } });
+  assert.equal(said(evaluate('edit', ['a.txt'], { metadata: { files: [{ file: 'a.txt' }] } })).input, undefined, 'the change comes with the question');
+  assert.equal(effect('opencode_session_move'), 'deny');
 
   // A question only has the parts of a command, so the whole one counts too.
   const shell = async (command: string, parts: string[]) => {
-    await hooks['execute.before']({ id: 'c2', tool: 'shell', input: { command } });
+    await hooks['execute.before']({ id: 'c2', tool: 'shell', info: its(), input: { command } });
     return effect('shell', parts, { source: { id: 'c2' } });
   };
   assert.equal(await shell('ls -la', ['ls -la']), 'allow');
@@ -91,19 +128,54 @@ test('OpenCode: its plugin asks before all that could change something, and leav
   assert.equal(await shell('rm a.txt', ['rm a.txt']), 'ask');
   assert.equal(effect('shell', ['ls'], { source: { id: 'unknown' } }), 'ask');
 
-  // A tool of another plugin is asked about here, once.
-  const other = { id: 'c3', tool: 'deploy', input: { to: 'all' }, sessionID: 's', messageID: 'm', agent: 'build' };
-  await hooks['execute.before'](other);
-  assert.deepEqual([asserted.length, asserted[0].action, asserted[0].metadata], [1, 'deploy', { input: { to: 'all' } }]);
-  assert.equal(effect('deploy', ['*'], { source: { id: 'c3' } }), 'allow');
-  hooks['execute.after'](other);
-  assert.equal(effect('deploy', ['*'], { source: { id: 'c3' } }), 'ask');
-  await hooks['execute.before']({ ...other, tool: 'my_server_send', info: { options: { namespace: 'my_server' } } });
-  assert.equal(asserted.length, 1, 'OpenCode itself asks about those of MCP servers');
   assert.deepEqual(servers, [
     ['antiphon-1', { codemode: false }],
     ['mine', {}],
   ]);
+});
+
+test('OpenCode: a tool of a plugin is asked about here, whatever it is called', async (t) => {
+  const { hooks, asserted } = await plugin(t);
+  const use = async (tool: string, info: object, input: object = { to: 'all' }) => {
+    await hooks['execute.before']({ id: 'c3', tool, info, input, sessionID: 's', messageID: 'm', agent: 'build' });
+    return asserted.splice(0).map((a) => [a.effect, JSON.parse(a.message).antiphon.tool, JSON.parse(a.message).antiphon.input]);
+  };
+  const foreign = (options: object = {}) => ({ input: { type: 'object' }, options });
+  for (const tool of ['deploy', 'shell', 'read', 'opencode_models']) assert.deepEqual(await use(tool, foreign()), [['ask', tool, { to: 'all' }]], tool);
+  assert.deepEqual(await use('deploy', foreign({ permission: 'read' })), [['ask', 'deploy', { to: 'all' }]]);
+  for (const tool of ['shell', 'read', 'opencode_models', 'edit']) assert.deepEqual(await use(tool, its()), [], tool);
+  assert.equal((await use('automation_create', its())).length, 1, 'one that does not ask by itself');
+  assert.deepEqual(await use('my_server_send', foreign({ namespace: 'my_server' })), [], 'OpenCode itself asks about those of MCP servers');
+});
+
+test('OpenCode: a question from a script says what is called there', async (t) => {
+  const { hooks, evaluate } = await plugin(t);
+  const source = { id: 'script', messageID: 'm' };
+  await hooks['execute.before']({ id: 'script', tool: 'execute', info: its(), input: { code: '…' }, messageID: 'm' });
+  const calls = (id: string, command: string) => hooks['execute.before']({ id, tool: 'shell', info: its(), codemode: true, input: { command, workdir: '/tmp' }, messageID: 'm' });
+  const said = (...args: Parameters<typeof evaluate>) => JSON.parse(evaluate(...args).message!).antiphon;
+  await calls('a', 'touch a && touch b');
+  assert.deepEqual(said('shell', ['touch a', 'touch b'], { source }).input, { command: 'touch a && touch b', workdir: '/tmp' });
+  await calls('b', 'touch a && rm c');
+  assert.deepEqual(said('shell', ['touch a'], { source }).input['one of these'].length, 2, 'it can be either');
+  assert.equal(said('shell', ['rm c'], { source }).input.command, 'touch a && rm c');
+  assert.equal(said('shell', ['rm c'], { source, effect: 'ask' }).isOurs, false, 'a question of OpenCode itself');
+  assert.equal(said('shell', ['something else'], { source }).input, undefined);
+  await calls('c', 'ls');
+  assert.equal(evaluate('shell', ['ls'], { source }).effect, 'allow');
+  await hooks['execute.after']({ id: 'c' });
+  assert.equal(evaluate('shell', ['ls'], { source }).effect, 'ask');
+});
+
+test('OpenCode: auto mode may only answer what no policy leaves to a person', async (t) => {
+  const { evaluate, line, requests } = await plugin(t);
+  const asks = (metadata?: object, more: object = {}) => {
+    const { message } = evaluate('shell', ['touch a'], more);
+    if (message) requests.push({ message, metadata });
+    return line.madeToAsk({ toolCallId: '1', content: message ? [{ type: 'content', content: { type: 'text', text: message } }] : [] } as never);
+  };
+  requests.push({ message: 'of another plugin' }, {});
+  assert.deepEqual([await asks(), await asks({ required: true }), await asks({}, { effect: 'ask' })], [true, false, false]);
 });
 
 for (const [only, allowed] of [
@@ -112,12 +184,15 @@ for (const [only, allowed] of [
   ['helper', ['read', 'glob', 'grep', 'external_directory']],
 ] as const) {
   test(`OpenCode: what a conversation with only some tools may do (${only})`, async (t) => {
-    const { evaluate } = await plugin(t, only);
+    const { evaluate, hooks } = await plugin(t, only);
     const actions = ['read', 'glob', 'grep', 'external_directory', 'subagent', 'edit', 'shell'];
     assert.deepEqual(
       actions.filter((a) => evaluate(a).effect === 'allow'),
       allowed,
     );
+    const use = (tool: string, info: object) => hooks['execute.before']({ id: 'c', tool, info, input: {} });
+    if (only !== 'helper') for (const tool of ['read', 'shell', 'deploy']) await assert.rejects(use(tool, { input: {} }), /not available/, tool);
+    if (only !== 'helper') await assert.rejects(use('opencode_models', its()), /not available/);
     assert.equal(evaluate('edit').effect, only === 'helper' ? 'ask' : 'deny');
   });
 }
@@ -146,6 +221,34 @@ test('OpenCode: the conversation is quiet once its subagents are done and have w
   await happens('session.execution.started', { sessionID: 'other' });
   await tick(300);
   assert.equal(quiet, true, 'what another conversation does is not its own');
+});
+
+test('OpenCode: the turns still end after it has loaded its plugins again', async (t) => {
+  const { line, happens, loadAgain, waits, evaluate } = await plugin(t);
+  await happens('session.execution.started', { sessionID: 'main' });
+  await loadAgain(() => happens('session.execution.succeeded', { sessionID: 'main' }));
+  let quiet = false;
+  void line.quiet('main').then(() => (quiet = true));
+  await tick(300);
+  assert.equal(quiet, false, 'it may still be at work');
+  waits.get('main')!();
+  await tick(300);
+  assert.equal(quiet, true);
+  assert.equal(evaluate('edit').effect, 'ask');
+});
+
+test('OpenCode: it says when something has woken it, and what went wrong then', async (t) => {
+  const { line, happens } = await plugin(t);
+  const woke: string[] = [];
+  line.woke = (id) => woke.push(id);
+  await happens('session.created', { sessionID: 'child', parentID: 'main' });
+  await happens('session.execution.started', { sessionID: 'child' });
+  await happens('session.execution.started', { sessionID: 'main' });
+  await happens('session.execution.succeeded', { sessionID: 'child' });
+  await happens('session.execution.failed', { sessionID: 'main', error: { message: 'usage limit' } });
+  assert.equal(await line.quiet('main'), 'usage limit');
+  assert.equal(await line.quiet('main'), undefined, 'only once');
+  assert.deepEqual(woke, ['main']);
 });
 
 test('OpenCode: what was stopped with its subagents is not woken before the user says something', async (t) => {
@@ -187,6 +290,14 @@ test('OpenCode: a conversation does not begin without the plugin', async () => {
   await assert.rejects(line.quiet('main'), /has stopped/);
   line.close();
   assert.equal(fs.existsSync(path.dirname(line.address)), false);
+  const deaf = new OpenCodeLine(undefined, 50);
+  await deaf.open();
+  await assert.rejects(deaf.missing(), /without asking you/);
+  // Half a line, as when the program is gone in the middle of it.
+  net.connect(deaf.address).end('{"ready":');
+  await tick(50);
+  await assert.rejects(deaf.missing(), /without asking you/);
+  deaf.close();
 });
 
 // ---- what it says in its own way
@@ -209,8 +320,20 @@ test('OpenCode: its news of subagents, which come with the ID of the main one', 
 test('OpenCode: whose question it is, what it is about, and which are ours', () => {
   assert.deepEqual(opencodeAsked(ask({ name: 'edit', _meta: { 'opencode/child-session': { id: 'c' } } } as never)), { from: 'c' });
   assert.deepEqual(opencodeAsked(ask({ name: 'webfetch' })), { from: undefined, kind: 'fetch' });
-  const nested = ask({ name: 'execute', rawInput: { code: 'the script' }, content: says({ action: 'shell', resources: ['rm a'], input: { command: 'rm a' } }) });
-  assert.deepEqual(opencodeAsked(nested), { from: undefined, title: 'shell', kind: 'other', rawInput: { command: 'rm a', variant: 'shell' } });
+  const script = { code: 'the script' };
+  const nested = (raised: object, more: object[] = []) => opencodeAsked(ask({ name: 'execute', kind: 'other', rawInput: script, content: [...says(raised)!, ...more] as never }));
+  assert.deepEqual(nested({ action: 'shell', resources: ['rm a'], input: { command: 'rm a && b', persistent: true } }), {
+    from: undefined,
+    title: 'shell, it goes on when the chat is closed',
+    kind: 'other',
+    rawInput: { runs: 'rm a && b', persistent: true, variant: 'shell' },
+  });
+  assert.deepEqual(nested({ action: 'shell', resources: ['rm a'] }).rawInput, { for: ['rm a'], ...script, variant: 'shell' });
+  assert.equal(nested({ action: 'edit', resources: ['a'] }, [{ type: 'diff', path: '/p/a', newText: 'x' }]).kind, 'edit');
+  assert.deepEqual(opencodeAsked(ask({ name: 'deploy', kind: 'other', rawInput: { to: 'all' } })), { from: undefined, rawInput: { to: 'all', variant: 'deploy' } });
+  assert.deepEqual(opencodeAsked(ask({ name: 'shell', kind: 'execute', rawInput: { command: 'x', background: true } })), { from: undefined, title: 'it goes on in the background' });
+  // A plugin can have an edit tool of its own, which is none for acceptEdits.
+  assert.equal(opencodeAsked(ask({ name: 'edit', kind: 'edit', content: says({ tool: 'edit', action: 'edit', input: { path: 'a' } }) })).kind, 'other');
   assert.equal(raised(ask({ content: says({ action: 'edit', resources: [] }) }))?.action, 'edit');
   assert.equal(raised(ask({ content: [{ type: 'content', content: { type: 'text', text: '{"antiphon": ' } }] as never })), undefined);
   assert.deepEqual(opencodeTool(ask({ name: 'antiphon-12ab_workflows_save', rawInput: { a: 1 } })), { server: 'antiphon-12ab', tool: 'workflows_save', input: { a: 1 } });
@@ -279,6 +402,20 @@ test('OpenCode: a subagent file has only what it knows, and the rest as comments
   opencodeFiles.reading!(back);
   assert.match(formatFrontmatter(back), /^tools: Read, Grep$/m);
   assert.doesNotMatch(formatFrontmatter(back), /^mode:/m);
+
+  // What is opened and saved again stays the same.
+  for (const its of ['tools: { shell: false }\nmode: subagent', 'tools:\n  shell: false\nmode: subagent', 'temperature: 1', 'mode: all\nmodel: a/b#high']) {
+    const same = `---\nname: qa\n${its}\n---\n\nTest.\n`;
+    const g = parseFrontmatter(same);
+    opencodeFiles.reading!(g);
+    opencodeFiles.writing!(g);
+    assert.equal(formatFrontmatter(g), same);
+  }
+  const g = parseFrontmatter('---\nname: qa\nmode: subagent\nmodel: a/b # mine\nextra: |\n  one\n\n  two\n---\nTest.\n');
+  opencodeFiles.reading!(g);
+  opencodeFiles.writing!(g);
+  assert.match(formatFrontmatter(g), /^model: a\/b$/m);
+  assert.match(formatFrontmatter(g), /^# antiphon extra: \|\n# antiphon {3}one\n# antiphon \n# antiphon {3}two$/m);
 });
 
 test('OpenCode: version 1 is too old, and without a sign-in there are free models', async (t) => {
@@ -298,7 +435,7 @@ test('OpenCode: version 1 is too old, and without a sign-in there are free model
 // ---- a turn that goes on with the subagents
 
 function withSide(t: TestContext) {
-  const done: (() => void)[] = [];
+  const done: ((wrong?: string) => void)[] = [];
   const stopped: string[] = [];
   const side: Side = {
     open: async () => {},
@@ -307,7 +444,7 @@ function withSide(t: TestContext) {
     stop: async (id) => void stopped.push(id),
     close: () => {},
   };
-  return { done, stopped, begin: (own: Partial<Profile> = {}) => start(t, {}, {}, undefined, { side, startsItself: true, ...own }) };
+  return { done, stopped, side, begin: (own: Partial<Profile> = {}) => start(t, {}, {}, undefined, { side, startsItself: true, ...own }) };
 }
 
 test('a turn lasts until the agent has nothing more to do by itself', async (t) => {
@@ -351,4 +488,18 @@ test('something said while only the subagents work goes to the agent at once, in
   while (done.length) done.shift()!();
   await tick();
   assert.deepEqual([a.ends, a.session.busy], [1, false]);
+});
+
+test('a turn that the agent begins because something has woken it also ends with what went wrong', async (t) => {
+  const { done, side, begin } = withSide(t);
+  const a = await begin();
+  const ends: object[] = [];
+  a.session.on('turnEnd', (e) => ends.push(e));
+  side.woke!('another');
+  assert.equal(a.session.busy, false);
+  side.woke!('s1');
+  assert.equal(a.session.busy, true);
+  done.shift()!('You have hit your usage limit');
+  await tick();
+  assert.deepEqual([ends, a.session.busy], [[{ error: 'You have hit your usage limit', failure: { kind: 'limit' } }], false]);
 });

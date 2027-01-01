@@ -81,9 +81,13 @@ export interface Side {
   stopSubagent?(callId: string): Promise<void>;
   /**
    * Resolves when the agent has nothing more to do by itself, for agents whose subagents go on after the answer to a prompt,
-   * and wake the main agent with their reports. A turn lasts until then.
+   * and wake the main agent with their reports. A turn lasts until then. It says what went wrong at the end, if anything.
    */
-  quiet?(sessionId: string): Promise<void>;
+  quiet?(sessionId: string): Promise<string | undefined>;
+  /** Called when a main agent begins to work, also if something in the background has woken it. */
+  woke?: (sessionId: string) => unknown;
+  /** Whether the agent only asks this because we made it ask, and would go on by its own rules. In auto mode, it should. */
+  madeToAsk?(t: ToolInfo): Promise<boolean>;
   /** Stops what goes on beside the main agent, and keeps it from being woken before the user says something. */
   stop?(sessionId: string): Promise<void>;
   close(): void;
@@ -143,8 +147,6 @@ export interface Profile {
   steer?(sessionId: string, text: string): { method: string; params: Record<string, unknown> };
   /** What a question says in a way of its own: which subagent's session it is from, and what it is about without what we added. */
   asked?(t: ToolInfo): Partial<ToolInfo> & { from?: string };
-  /** It only asks this because we made it ask. By its own rules it would go on, as it should in auto mode. */
-  madeToAsk?(t: ToolInfo): boolean;
   /** A file that it keeps for itself, such as its plan. It may always write there. */
   keeps?(file: string): boolean;
   /**
@@ -381,7 +383,9 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
   async start(): Promise<void> {
     const { cwd, resume, model, effort } = this.opts;
     try {
-      await this.profile.side?.open();
+      const { side } = this.profile;
+      if (side) side.woke = (id) => id === this.id && this.mayBegin && this.beginOwn();
+      await side?.open();
       await this.connection.open(this.profile.command, cwd);
       await greet(this.connection, this.profile);
       const tools = ourTools(this.opts, this.profile.id);
@@ -539,7 +543,9 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
       }
       if (!side?.quiet || turn.signal.aborted) break;
       const stopped = new Promise<void>((resolve) => turn.signal.addEventListener('abort', () => resolve(), { once: true }));
-      await Promise.race([side.quiet(this.id).catch(() => {}), stopped]);
+      const wrong = await Promise.race([side.quiet(this.id).catch(() => undefined), stopped]);
+      // The answer to the prompt knows more about the same.
+      if (wrong) refusal ??= refusalOf(new Error(wrong));
     } while (this.steering.length);
     // It can have ended with the program.
     if (this.turn === turn && this.isBusy) this.finish(refusal);
@@ -576,6 +582,12 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
       this.beginOwn();
     }
     this.finish(failed && refusalOf(failed));
+  }
+
+  /** Whether the agent can begin a turn by itself now. */
+  private get mayBegin(): boolean {
+    const isStopped = this.interrupted && !!this.profile.side?.stop;
+    return !!this.profile.startsItself && !isStopped && !this.isBusy && !this.loading && this.connectionOpen;
   }
 
   private beginOwn(): void {
@@ -710,8 +722,7 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
 
   private updated(u: Update, child?: string): void {
     const subagent = child ?? this.profile.subagents.from(u);
-    const mayStart = this.profile.startsItself && !(this.interrupted && this.profile.side?.stop);
-    if (!subagent && mayStart && !this.isBusy && !this.loading && this.connectionOpen && /^(?:agent_message|agent_thought|tool_call)/.test(u.sessionUpdate)) {
+    if (!subagent && this.mayBegin && /^(?:agent_message|agent_thought|tool_call)/.test(u.sessionUpdate)) {
       this.beginOwn();
     }
     switch (u.sessionUpdate) {
@@ -1000,7 +1011,7 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     if (this.isInApp(call) || this.isInApp(asked)) return true;
     const projectEdit = kind === 'edit' && files.length > 0 && files.every((f) => inside(f, this.opts.cwd) && !runsLater(f, this.opts.cwd));
     if (projectEdit && this.mode === 'acceptEdits') return true;
-    if (this.mode === 'auto' && this.profile.madeToAsk?.(asked)) return true;
+    if (this.mode === 'auto' && (await this.profile.side?.madeToAsk?.(asked).catch(() => false))) return true;
     const names = kind === 'execute' ? commandsOf(asked) : [];
     if (names.length && names.every((c) => this.allowed.has(c))) return true;
 
