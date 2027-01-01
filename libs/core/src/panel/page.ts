@@ -25,6 +25,9 @@ const CURRENT = new Set<PanelEvent['type']>([
 /** What a conversation says when it is opened. */
 const OF_OPENING = new Set<PanelEvent['type']>(['clear', 'info', 'changes', 'history']);
 
+/** Each can be as large as all the text of a chat. */
+const MOST_PICTURES = 20;
+
 const WORKS = new Set(['transcribing', 'thinking']);
 let numbers = 0;
 
@@ -168,6 +171,11 @@ export abstract class ChatPage {
       return false;
     } else {
       this.log.push(event);
+      if (event.type === 'picture' && this.log.filter((e) => e.type === 'picture').length > MOST_PICTURES)
+        this.log.splice(
+          this.log.findIndex((e) => e.type === 'picture'),
+          1,
+        );
       if (this.log.length > 2000) this.log.splice(0, this.log.length - 2000);
     }
     return true;

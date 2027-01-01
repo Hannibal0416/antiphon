@@ -16,7 +16,7 @@ import type { About } from './alerts';
 import { phoneCommand, phoneRunCommand } from './may';
 
 /** What belongs to a window of the Mac, or to a page there. */
-const NOT_THERE = new Set<PanelEvent['type']>(['keep', 'editor', 'sharing', 'shared', 'openMap', 'openMenu', 'agents']);
+const NOT_THERE = new Set<PanelEvent['type']>(['keep', 'editor', 'sharing', 'shared', 'openMap', 'openMenu', 'agents', 'picture']);
 
 /** So much of what was sent is kept, for a phone that comes back after a tunnel or a while in a pocket. */
 const MOST = { messages: 5000, letters: 8_000_000, waiting: 64_000_000 };

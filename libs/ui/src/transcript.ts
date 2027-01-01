@@ -148,6 +148,25 @@ export function note(text: string, cls = '', runs = false, undo?: string): void 
   append(p);
 }
 
+/** What the agent sees in its browser. A click shows it larger. */
+export function picture(data: string, address: string): void {
+  const el = make('figure', 'seen');
+  const img = make('img', '');
+  img.src = `data:image/jpeg;base64,${data}`;
+  img.alt = tr('The page {0} in the agent’s browser', address);
+  const larger = button('', '', () => {
+    const is = el.classList.toggle('large');
+    larger.setAttribute('aria-expanded', String(is));
+  });
+  larger.title = tr('Show it larger or smaller');
+  larger.setAttribute('aria-expanded', 'false');
+  larger.append(img);
+  el.append(larger, make('figcaption', '', address));
+  append(el);
+  // Its height is only known now.
+  img.addEventListener('load', () => keepEnd(() => {}));
+}
+
 // ------------------------------------------------- the reply being streamed
 
 let current: HTMLElement | undefined;

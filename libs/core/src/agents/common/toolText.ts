@@ -43,6 +43,21 @@ export function summarizeTool(name: string, input: Record<string, unknown>): str
         : '';
     case 'mcp__assistants__ask':
       return [s(input.assistant), s(input.question)].filter(Boolean).join(': ');
+    case 'mcp__browser__open':
+      return s(input.url);
+    case 'mcp__browser__click':
+    case 'mcp__browser__hover':
+      return s(input.what);
+    case 'mcp__browser__type':
+      return [s(input.what), s(input.text)].filter(Boolean).join(': ');
+    case 'mcp__browser__choose':
+      return [s(input.what), Array.isArray(input.values) ? input.values.join(', ') : ''].filter(Boolean).join(': ');
+    case 'mcp__browser__fill_form':
+      return Array.isArray(input.fields) ? input.fields.map((f) => `${f?.what}: ${f?.value}`).join('; ') : '';
+    case 'mcp__browser__press_key':
+      return s(input.key);
+    case 'mcp__browser__find':
+      return s(input.text);
     case 'mcp__workflows__how_to_create':
       return s(input.what);
     default:

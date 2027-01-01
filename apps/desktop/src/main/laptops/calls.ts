@@ -86,6 +86,7 @@ export const OF_LAPTOP: ReadonlySet<string> = new Set([
   'resumeAfterLimit',
   'projectsFolder',
   'askAssistants',
+  'browser',
 ]);
 
 export const ofUser = (all: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(all).filter(([name]) => OF_USER.has(name)));

@@ -10,6 +10,7 @@ import type { WorkflowTools } from '../../workflows/helper';
 import type { Abilities, Account, AgentModel } from '@antiphon/shared/agents/common/abilities';
 import type { Answers, PermissionAnswer, Question } from '@antiphon/shared/agents/common/asks';
 import type { HelperTools } from './helpers';
+import type { AgentTool } from './tools';
 
 export type { AgentModel };
 // Defined in runs/api.ts, which the web pages can load without the agents' Node imports.
@@ -90,6 +91,8 @@ export interface SessionOptions {
   helpers?: HelperTools;
   /** Asking the user's assistants. */
   assistants?: AssistantTools;
+  /** What it uses a browser with. Each asks the user by itself where it has to. */
+  browser?: AgentTool[];
   /** It works for a team lead, so nobody talks with it. */
   helper?: boolean;
   /** The user reads along, so it may suggest what they could answer. */

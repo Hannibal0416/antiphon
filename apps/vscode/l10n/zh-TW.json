@@ -126,5 +126,6 @@
   "Cards: the steps one below the other, with all their fields.": "卡片：步驟由上而下排列，顯示所有欄位。",
   "Blocks: they snap together, with the settings of the chosen one beside them.": "積木：可以互相拼接，所選積木的設定顯示在旁邊。",
   "How workflows are changed on the Workflows page. You can also switch there.": "在工作流程頁面上編輯工作流程的方式。你也可以在那裡切換。",
-  "Keys that freeze the screen in every app, so that you can comment on what you see. Write them such as ctrl+cmd+c. Leave it empty for none.": "在任何 App 中凍結螢幕的快速鍵，讓你可以對看到的內容留言。寫法如 ctrl+cmd+c。留空則不使用。"
+  "Keys that freeze the screen in every app, so that you can comment on what you see. Write them such as ctrl+cmd+c. Leave it empty for none.": "在任何 App 中凍結螢幕的快速鍵，讓你可以對看到的內容留言。寫法如 ctrl+cmd+c。留空則不使用。",
+  "Let the agent in the chat use a browser of its own, to open and try out web pages. The pages of this computer are free, and you are asked once for each website. It needs Node.js, and Google Chrome or the browser of Playwright.": "讓聊天中的代理使用自己的瀏覽器來開啟和試用網頁。這台電腦的頁面可以直接使用，其他每個網站會詢問你一次。需要 Node.js，以及 Google Chrome 或 Playwright 的瀏覽器。"
 }

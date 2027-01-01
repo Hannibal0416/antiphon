@@ -23,6 +23,7 @@ import { checkAccount } from './apiKey';
 import { parseQuestions } from '@antiphon/shared/agents/common/asks';
 import { describeAlways } from './claudeAsks';
 import { ASSISTANT_TOOLS, assistantServer } from './assistantServer';
+import { browserServer, browserToolNames } from './browserServer';
 import { HELPER_TOOLS, helperServer, othersPrompt } from './helperServer';
 import { rememberHelper } from '../common/helperSessions';
 import { BOARD_TOOLS, boardServer } from './boardServer';
@@ -189,19 +190,26 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
     Object.assign(options, compactOptions(this.opts.compactAt));
     const env = await this.opts.env?.();
     if (env) options.env = env;
-    const { board, workflows, helpers, assistants } = this.opts;
+    const { board, workflows, helpers, assistants, browser } = this.opts;
     options.mcpServers = {
       ...(board && { board: boardServer(sdk, board) }),
       ...(workflows && { workflows: workflowServer(sdk, workflows) }),
       ...(helpers && { team: helperServer(sdk, helpers) }),
       ...(assistants && { assistants: assistantServer(sdk, assistants) }),
+      ...(browser && { browser: browserServer(sdk, browser) }),
     };
     if (this.opts.onlyFiles) {
       options.strictMcpConfig = true;
       // An assistant has a memory of its own. Claude Code's would have it write files, which it can't.
       options.env = { ...(options.env ?? process.env), ENABLE_CLAUDEAI_MCP_SERVERS: 'false', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' };
     }
-    options.allowedTools = [...(board ? BOARD_TOOLS : []), ...(workflows ? WORKFLOW_TOOLS : []), ...(helpers ? HELPER_TOOLS : []), ...(assistants ? ASSISTANT_TOOLS : [])];
+    options.allowedTools = [
+      ...(board ? BOARD_TOOLS : []),
+      ...(workflows ? WORKFLOW_TOOLS : []),
+      ...(helpers ? HELPER_TOOLS : []),
+      ...(assistants ? ASSISTANT_TOOLS : []),
+      ...(browser ? browserToolNames(browser) : []),
+    ];
     if (this.opts.resume) {
       options.resume = this.opts.resume;
       this.sessionId = this.opts.resume;

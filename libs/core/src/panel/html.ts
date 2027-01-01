@@ -34,7 +34,7 @@ export function pageHtml(o: PageOptions): string {
 <html lang="${language}" ${aboutApp(app)}>
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${o.cspSource}; ${o.theme ? `font-src ${o.cspSource}; ` : ''}script-src 'nonce-${o.nonce}';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${o.cspSource}; img-src data:; ${o.theme ? `font-src ${o.cspSource}; ` : ''}script-src 'nonce-${o.nonce}';">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${o.theme ? `<link rel="stylesheet" href="${o.theme}">\n` : ''}<link rel="stylesheet" href="${o.css}">
 <title>Antiphon</title>

@@ -24,4 +24,6 @@ export interface AppHas {
   finder: boolean;
   /** What the user deletes can be brought back. */
   trash: boolean;
+  /** The browser that agents use can have a window, and the user sees it. Without one, they only see pictures of it. */
+  browserWindow: boolean;
 }

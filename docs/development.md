@@ -263,6 +263,26 @@ guest: window -- main process (Laptops) ==== Tailscale ==== (Guests) main proces
 
 `test/helpers/laptop.ts` has two laptops without windows, and `node test/run.mjs desktop laptop` opens the real app twice. What doesn't work there yet: HTML files of the project as pages next to a chat, voice messages in a remote chat, and sharing the screen.
 
+## The agent's browser
+
+`libs/core/src/browser/` lets the agent of a chat use a browser through [Playwright's MCP server](https://github.com/microsoft/playwright-mcp), which `npx` downloads.
+
+```text
+agent ── Antiphon's own tools ── BrowserUse, the guard ── Playwright (playwright.ts) ── its MCP server ── Chrome
+                                                                   └── helpers/browserGuard.cjs, inside that server
+```
+
+- **No agent reaches the server itself,** which can also run any code on the computer. `BrowserUse` (`browserTools.ts`) has the tools. They are among Antiphon's own, so every agent gets them in the same way, and none where MCP servers are forbidden: they are left out of the calls that are written as text.
+- **Where a tab is,** only `browserGuard.cjs` says. Playwright loads it into its process for each tab (`--init-page`). It asks Antiphon before a tab goes anywhere, and tells the addresses of all tabs. The answers of the server can't be trusted for that, as they have the title and the text of the page in them. From its list of tabs, only the number of the one in use counts.
+- **Before and after:** Playwright doesn't ask about redirects, and the user can use the window too. So the address is looked at before each step and after it, and nothing of a site that isn't allowed is given to the agent.
+- **Between two steps,** tabs go where they like, or the user couldn't use the window.
+- **Who has it:** `hold.ts` lets one conversation at a time use it, and one process have the profile, because Chrome locks that. A browser that nobody uses is closed when another window needs it.
+- **`has.browserWindow`** is false where the user couldn't see a window. Then it runs without one and without a profile.
+- **The sandbox** is always asked for (`--sandbox`): on a Linux, Playwright's own browser would run without one and say nothing.
+- **Another version of Playwright:** change `PACKAGE` in `playwright.ts`, and run `node test/run.mjs programs browser`, which uses the real one. It fails if the guard no longer works. New tools of the server don't reach agents by themselves.
+
+`test/helpers/playwright.mjs` pretends to be the server in the unit tests, with the real guard.
+
 ## Apps in workflows
 
 `libs/core/src/apps/` lets the agents of a workflow use an app on the Mac through [Cua Driver](https://github.com/trycua/cua), which the user installs. In a workflow, an app is a name in the same `mcp` list as the MCP servers, so everything that is about those also counts for apps. `mcp/servers.ts` knows both.

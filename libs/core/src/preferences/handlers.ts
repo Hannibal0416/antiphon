@@ -1,4 +1,5 @@
 import type { Handlers } from '@antiphon/shared/hub/messages';
+import { forgetBrowser } from '../browser/forget';
 import { host } from '../host';
 import { makeProjectsFolder, PROJECTS_FOLDER, projectsFolder } from '../projects';
 import type { Preferences, PreferencesApi } from '@antiphon/shared/preferences/api';
@@ -11,6 +12,7 @@ const USUAL: Preferences = {
   sessionOnStart: 'ask',
   shareEditor: true,
   askAssistants: true,
+  browser: true,
   resumeAfterLimit: true,
   micMode: 'handsFree',
   replyMode: 'voice',
@@ -48,6 +50,12 @@ export function preferencesHandlers(): Handlers<PreferencesApi> {
       // It can only be chosen there if it exists.
       makeProjectsFolder(projectsFolder(settings().get('projectsFolder', PROJECTS_FOLDER)));
       await host().run('trustFolders');
+    },
+    async 'preferences.forgetBrowser'() {
+      const text = 'Forget the websites and sign-ins of the agents’ browser?';
+      const detail = 'Agents ask about each website again, and are signed in nowhere. Your own browser stays as it is.';
+      if ((await host().ask('warning', { text, detail }, 'Forget')) !== 'Forget') return;
+      await forgetBrowser();
     },
     'preferences.openAll': () => void host().run('openSettings'),
   };

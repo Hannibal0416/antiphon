@@ -349,4 +349,7 @@ export default {
   'The other computer sees your screen': 'Der andere Computer sieht deinen Bildschirm',
   'It sees: {0}. Click to stop.': 'Er sieht: {0}. Klicke, um es zu beenden.',
   'The other computer got a picture of this window': 'Der andere Computer hat ein Bild dieses Fensters bekommen',
+  Browser: 'Browser',
+  'The page {0} in the agent’s browser': 'Die Seite {0} im Browser des Agenten',
+  'Show it larger or smaller': 'Größer oder kleiner zeigen',
 } satisfies Words;

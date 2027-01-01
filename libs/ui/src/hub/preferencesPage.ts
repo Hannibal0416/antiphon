@@ -80,7 +80,19 @@ function draw(p: Preferences): void {
           'Ask my assistants when one fits',
           'The agent in the chat asks them by itself. Each question is a request of its own, so it takes longer and counts against your limits.',
         ),
+        onOff(
+          p,
+          'browser',
+          'Let the agent use a browser',
+          has('browserWindow')
+            ? 'It opens and tries out pages in a Chrome window of its own, which keeps where you sign in. Pages of this computer are free, and you are asked once for each website.'
+            : 'It opens and tries out pages in a browser without a window, and you see pictures of them in the chat. Pages of that computer are free, and you are asked once for each website.',
+        ),
         buttons(
+          keyed(
+            button('Forget websites and sign-ins…', 'secondary', () => void attempt("Couldn't forget them", () => call('preferences.forgetBrowser'))),
+            'forgetBrowser',
+          ),
           keyed(
             button('Models and accounts', 'secondary', () => goTo('accounts')),
             'accounts',
@@ -270,7 +282,7 @@ function number(p: Preferences, key: 'maxBackgroundRuns' | 'speechRate' | 'silen
   );
 }
 
-const onOff = (p: Preferences, key: 'bargeIn' | 'shareEditor' | 'askAssistants' | 'schedules' | 'resumeAfterLimit' | 'worktrees' | 'orchestrator', label: string, hint: string) =>
+const onOff = (p: Preferences, key: 'bargeIn' | 'shareEditor' | 'askAssistants' | 'browser' | 'schedules' | 'resumeAfterLimit' | 'worktrees' | 'orchestrator', label: string, hint: string) =>
   toggle(key, label, hint, p[key], (on) => void set({ [key]: on }));
 
 function language(p: Preferences): HTMLElement {

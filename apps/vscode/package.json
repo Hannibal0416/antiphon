@@ -672,6 +672,11 @@
           "default": true,
           "description": "Let the agent in the chat ask your assistants by itself when one fits. Each question is a request of its own."
         },
+        "antiphon.browser": {
+          "type": "boolean",
+          "default": true,
+          "description": "Let the agent in the chat use a browser of its own, to open and try out web pages. The pages of this computer are free, and you are asked once for each website. It needs Node.js, and Google Chrome or the browser of Playwright."
+        },
         "antiphon.claudePath": {
           "type": "string",
           "default": "",

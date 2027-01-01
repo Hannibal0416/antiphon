@@ -126,5 +126,6 @@
   "Cards: the steps one below the other, with all their fields.": "カード: ステップを上から順に、すべての項目とともに表示します。",
   "Blocks: they snap together, with the settings of the chosen one beside them.": "ブロック: 組み合わせて使い、選んだブロックの設定が横に表示されます。",
   "How workflows are changed on the Workflows page. You can also switch there.": "ワークフローのページでの編集方法。そこでも切り替えられます。",
-  "Keys that freeze the screen in every app, so that you can comment on what you see. Write them such as ctrl+cmd+c. Leave it empty for none.": "どのアプリでも画面を静止させ、見えているものにコメントできるようにするキーです。ctrl+cmd+c のように書きます。空にすると無効になります。"
+  "Keys that freeze the screen in every app, so that you can comment on what you see. Write them such as ctrl+cmd+c. Leave it empty for none.": "どのアプリでも画面を静止させ、見えているものにコメントできるようにするキーです。ctrl+cmd+c のように書きます。空にすると無効になります。",
+  "Let the agent in the chat use a browser of its own, to open and try out web pages. The pages of this computer are free, and you are asked once for each website. It needs Node.js, and Google Chrome or the browser of Playwright.": "チャットのエージェントが専用のブラウザーを使い、Web ページを開いて試せるようにします。このコンピューターのページは自由に使え、ほかの Web サイトはそれぞれ一度だけ確認します。Node.js と、Google Chrome または Playwright のブラウザーが必要です。"
 }
