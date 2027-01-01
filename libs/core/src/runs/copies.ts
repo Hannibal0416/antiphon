@@ -178,13 +178,16 @@ export class Copies {
     const from = await this.treeOf(copy);
     const merged = await merge(copy.root, base, from, theirs);
     if (!merged) throw new Clash([], OLD_GIT);
-    const { clashes: all, said, marks } = merged;
+    const { clashes: all, extra, said, marks } = merged;
     const index = `${copy.root}.merge.index`;
     const clashes: string[] = [];
     for (const file of all) if (await hasMark(copy.root, merged.tree, file, marks)) clashes.push(file);
     const unmarked = all.filter((f) => !clashes.includes(f));
     let { tree } = merged;
-    if (unmarked.length) tree = await treeFrom(copy.root, tree, counts === 'ours' ? from : theirs, unmarked, index);
+    if (unmarked.length) tree = await treeFrom(copy.root, tree, counts === 'ours' ? from : theirs, unmarked, index, extra);
+    // A job can have made one, and git would only take over an empty folder of it.
+    const made = counts === 'ours' ? (await changesBetween(copy.root, base, theirs)).filter((c) => c.isRepo).map((c) => c.file) : [];
+    if (made.length) throw new Error(`${made.slice(0, 5).join(', ')} has a git repository of its own, which can't be brought over. Nothing was changed. Open the copy to take over what you need`);
     // The repositories inside of the project are not in a copy.
     const repos = (await changesBetween(copy.root, from, tree)).filter((c) => c.isRepo).map((c) => c.file);
     if (repos.length) tree = await treeFrom(copy.root, tree, from, repos, index);
@@ -201,6 +204,12 @@ export class Copies {
   async putBack(copy: ProjectCopy, tree: string): Promise<void> {
     const now = await this.treeOf(copy);
     if (now !== tree) await bringOver(copy.root, now, tree, `${copy.root}.back`);
+  }
+
+  /** Deletes what is new in a copy since then, such as what the tests wrote. Files that git ignores stay. */
+  async dropNew(copy: ProjectCopy, tree: string): Promise<void> {
+    this.check(copy);
+    for (const c of await changesBetween(copy.root, tree, await this.treeOf(copy))) if (c.kind === 'A') fs.rmSync(path.join(copy.root, c.file), { recursive: true, force: true });
   }
 
   /** Takes changes that were brought into the project out of it again. What changed there since stays. */

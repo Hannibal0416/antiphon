@@ -86,13 +86,14 @@ export function runsHandlers(ctx: HubContext): Handlers<RunsApi> {
     'runs.answer': ({ id, ask, answer }) => behind().answer(id, ask, answer),
     'runs.say': ({ id, text }) => behind().say(id, text),
     'runs.bring': async ({ id }) => {
+      await ctx.runs.jobs()?.beforeBring(copyOf(id).run);
+      // Its lead may have gone on meanwhile.
       const { run, copy } = copyOf(id);
-      if (run.state === 'working') throw new Error('it is still working. Wait until it has finished, or suspend it');
-      await ctx.runs.jobs()?.beforeBring(run);
+      if (run.state === 'working' || (run.job && run.state === 'queued')) throw new Error('it is still working. Wait until it has finished, or suspend it');
       const brought = await copies.bring(copy);
       if (brought.copy !== copy) store.save({ ...plain(find(id)), copy: brought.copy });
       ctx.runs.brought(id, brought.copy);
-      ctx.runs.jobs()?.broughtByHand(run);
+      await ctx.runs.jobs()?.broughtByHand(run, brought);
       return { files: brought.files, renamed: brought.renamed };
     },
     'runs.undo': ({ id }) => {

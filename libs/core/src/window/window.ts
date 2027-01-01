@@ -316,6 +316,8 @@ export function openWindow(app: WindowApp): AntiphonWindow {
         }
       },
       replied: () => {
+        // The chat can have the conversation of a job open, whose turn is over in a moment.
+        setTimeout(() => orchestra?.look(), 100);
         if (sharing.sync()) all.setupChanged();
         replyListeners.forEach((listener) => listener());
       },
@@ -659,6 +661,8 @@ export function openWindow(app: WindowApp): AntiphonWindow {
         },
       })
     : undefined;
+  /** The chat that has the conversation of a run open, also if the run was over before that. */
+  const chatOf = (id: string) => (all.withRun(id) ?? all.withSession(runs.read(id)?.session))?.opened;
   /** The checks of a combined result run, which no run stands for. */
   let isChecking = false;
   const orchestra: Orchestra | undefined = openFolder
@@ -671,14 +675,13 @@ export function openWindow(app: WindowApp): AntiphonWindow {
         background: background!,
         goOn: async (run) => {
           // Two programs must not write to the same conversation.
-          const c = all.withRun(run.id)?.opened;
+          const c = chatOf(run.id);
           if (c) await c.resumeRun(run);
           else background!.resume(run);
         },
         isUsed: (id) => {
-          if (background!.has(id)) return true;
-          const c = all.withRun(id)?.opened;
-          return !!c && (c.busy || c.waitingForAnswer);
+          const c = chatOf(id);
+          return background!.has(id) || (!!c && (c.busy || c.waitingForAnswer));
         },
         setCopy: (id, copy) => {
           runs.patch(id, { copy });

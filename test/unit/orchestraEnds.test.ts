@@ -50,7 +50,7 @@ describe('jobs, at the end', { concurrency: 4 }, () => {
     await j.begin(job('Again'));
     j.write(await j.works('Again'), 'b.txt', 'x\n');
     await j.done('Again', { hooks: [hook('failed', 1), hook('passed', 2)] });
-    assert.equal(j.ran.length, 2, 'not run again');
+    assert.equal(j.ran.length, 3, 'what ran during the work says nothing about the end of it');
 
     const n = jobs(t, { hooks: ['npm run lint'], onFail: 'note' });
     await n.begin(job('Login'));

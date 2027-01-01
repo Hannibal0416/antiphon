@@ -133,9 +133,10 @@ describe('jobs, unusual', { concurrency: 4 }, () => {
     await assert.rejects(j.orchestra.beforeBring(main()), /git's marks are still in app\/a\.txt/);
     j.write(main().cwd!, 'a.txt', 'one\nboth\nthree\n');
     await j.orchestra.beforeBring(main());
-    const { copy } = await j.copies.bring(main().copy!);
-    j.store.patch(main().id, { copy });
-    j.orchestra.broughtByHand(main());
+    const before = main();
+    const brought = await j.copies.bring(before.copy!);
+    j.store.patch(before.id, { copy: brought.copy });
+    await j.orchestra.broughtByHand(before, brought);
     await j.orchestra.settled();
     assert.equal(main().state, 'done');
     assert.equal(j.runOf('Next').job!.waits, undefined, 'what waited for it begins');

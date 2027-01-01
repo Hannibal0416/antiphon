@@ -583,7 +583,8 @@ export class WorkTracker implements BoardTools {
     if (this.host.hooks?.open) return;
     const problem = halt?.failure ? halt.problem : this.trouble?.problem;
     const failure = halt?.failure ?? this.trouble?.failure;
-    const isLast = !!run.next || canBeOver(run);
+    // Not every agent has a way to ask in the middle of its turn. About a clash, only the user may know the answer.
+    const isLast = run.next ? !/[?？][\s*_`)"”’」]*$/.test(this.said) : canBeOver(run);
     this.put({
       // Only the lead can say that a step is done whose agents were stopped.
       state: failure ? 'failed' : stopped ? 'suspended' : isLast && !halt ? 'done' : 'waiting',

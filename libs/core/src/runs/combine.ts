@@ -252,17 +252,29 @@ async function treeWith(repo: string, tree: string, names: [string, string][], i
   return (await ask(repo, [...QUIET, 'write-tree'], env)).trim();
 }
 
-/** The tree with these files as another tree has them. Those that it doesn't have are taken out. */
-export async function treeFrom(repo: string, tree: string, source: string, files: string[], index: string): Promise<string> {
+/**
+ * The tree with these files as another tree has them. Those that it doesn't have are taken out. One of them can be a folder there or
+ * here, and then all that is in it counts. `also` is taken out in any case.
+ */
+export async function treeFrom(repo: string, tree: string, source: string, files: string[], index: string, also: string[] = []): Promise<string> {
   const env = { GIT_INDEX_FILE: index, GIT_LITERAL_PATHSPECS: '1' };
   try {
     await ask(repo, [...QUIET, 'read-tree', tree], env);
-    const entries = new Map<string, string>();
-    for (const file of files) {
-      const [mode, , id] = (await ask(repo, ['ls-tree', '-z', source, '--', file], env)).split('\t')[0].split(' ');
-      entries.set(file, id ? `${mode} ${id}\t${file}\0` : `0 ${'0'.repeat(40)}\t${file}\0`);
-    }
-    await ask(repo, [...QUIET, 'update-index', '-z', '--index-info'], env, [...entries.values()].join(''));
+    const entries: string[] = files.length ? list(await ask(repo, ['ls-tree', '-r', '-z', source, '--', ...files], env)) : [];
+    const added = entries.map((e) => e.slice(e.indexOf('\t') + 1));
+    // Git can't have a file where a folder is to be.
+    const above = added.flatMap((f) => f.split('/').flatMap((_, i, parts) => (i ? [parts.slice(0, i).join('/')] : [])));
+    const there = new Set(list(await ask(repo, ['ls-files', '-z', '--', ...files, ...also], env)));
+    const all = above.length ? new Set(list(await ask(repo, ['ls-files', '-z'], env))) : undefined;
+    for (const f of above) if (all!.has(f)) there.add(f);
+    const lines = [
+      ...[...there].map((f) => `0 ${'0'.repeat(tree.length)}\t${f}\0`),
+      ...entries.map((e) => {
+        const [mode, , id] = e.slice(0, e.indexOf('\t')).split(' ');
+        return `${mode} ${id}\t${e.slice(e.indexOf('\t') + 1)}\0`;
+      }),
+    ];
+    if (lines.length) await ask(repo, [...QUIET, 'update-index', '-z', '--index-info'], env, lines.join(''));
     return (await ask(repo, [...QUIET, 'write-tree'], env)).trim();
   } finally {
     fs.rmSync(index, { force: true });
@@ -300,6 +312,8 @@ export interface Merged {
   tree: string;
   /** Files where both changed the same places. */
   clashes: string[];
+  /** Names that git made up for them in the tree, where one side has a folder of that name. */
+  extra: string[];
   /** What git says about them. */
   said: string[];
   /** What its marks name, for the first and the second side. */
@@ -319,11 +333,13 @@ export async function merge(repo: string, base: string, ours: string, theirs: st
   if (merged.code !== 0 && merged.code !== 1) throw new Error(`git merge-tree failed: ${merged.stderr.trim().split('\n').at(-1) || merged.code}`);
   const parts = merged.stdout.split('\0');
   const tree = parts[0];
-  if (merged.code === 0) return { tree, clashes: [], said: [], marks };
+  if (merged.code === 0) return { tree, clashes: [], extra: [], said: [], marks };
   // The files end with an empty part. Then comes, for each message: how many files, these, the kind and the text.
   const end = parts.indexOf('', 1);
   // A file where the other side has a folder gets the id of the commit added to its name.
-  const clashes = [...new Set(parts.slice(1, end).map((f) => f.replace(new RegExp(`~(?:${marks.join('|')})$`), '')))];
+  const named = new RegExp(`~(?:${marks.join('|')})$`);
+  const clashes = [...new Set(parts.slice(1, end).map((f) => f.replace(named, '')))];
+  const extra = parts.slice(1, end).filter((f) => named.test(f));
   const said: string[] = [];
   for (let i = end + 1; i < parts.length && parts[i];) {
     const files = Number(parts[i]);
@@ -331,7 +347,7 @@ export async function merge(repo: string, base: string, ours: string, theirs: st
     if (kind.startsWith('CONFLICT')) said.push(text.trim());
     i += files + 3;
   }
-  return { tree, clashes, said, marks };
+  return { tree, clashes, extra, said, marks };
 }
 
 /** The tree with what both changed since `base`. Throws a Clash where both changed the same places. */

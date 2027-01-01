@@ -28,6 +28,11 @@ export function jobs(t: TestContext, o: { hooks?: string[]; onFail?: 'fix' | 'no
     used: '',
     /** A file that the commands write. */
     leaves: '',
+    /** What went wrong. */
+    problems: [] as string[],
+    expected: [] as string[],
+    /** What else happens while a command runs. */
+    during: (_cwd: string): void => {},
     /** What the commands say, the first one first. Then they pass. */
     outcomes: [] as Outcome[],
   };
@@ -81,15 +86,19 @@ export function jobs(t: TestContext, o: { hooks?: string[]; onFail?: 'fix' | 'no
       branch: async () => it.branch,
       unsaved: (files) => files.filter((f) => it.unsaved.includes(f)),
       say: (text, _session, undo) => void said.push({ text, ...(undo !== undefined && { undo }) }),
-      problem: (text) => assert.fail(text),
+      problem: (text) => it.problems.push(text),
       command: (command, cwd) => {
         ran.push(`${command} in ${path.basename(path.dirname(cwd))}`);
         if (it.leaves) fs.writeFileSync(path.join(cwd, it.leaves), 'x\n');
+        it.during(cwd);
         return { done: Promise.resolve(it.outcomes.shift() ?? { state: 'passed', output: '' }), stop() {} };
       },
     });
   const orchestra = open();
-  t.after(() => orchestra.dispose());
+  t.after(() => {
+    orchestra.dispose();
+    assert.deepEqual(it.problems, it.expected, 'nothing else went wrong');
+  });
   const look = async () => {
     orchestra.look();
     await orchestra.settled();

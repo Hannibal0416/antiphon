@@ -71,6 +71,8 @@ export function startWindow(
   o: {
     folder?: false;
     toldNoGit?: false;
+    /** Fills the project before the window opens it. */
+    prepare?(project: string): void;
     settings?: Record<string, unknown>;
     has?: Partial<AppHas>;
     name?: string;
@@ -104,6 +106,7 @@ export function startWindow(
   Object.assign(app.host, { root: process.cwd() });
   if (o.folder !== false) app.folder = project;
 
+  o.prepare?.(project);
   const shown: Record<string, string | undefined> = {};
   const item = (name: string): StatusItem => ({ show: ({ text, icon }) => void (shown[name] = `${icon} ${text}`), hide: () => void delete shown[name] });
   const pages: TestPage[] = [];
