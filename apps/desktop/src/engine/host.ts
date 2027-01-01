@@ -1,4 +1,8 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { expandHome } from '@antiphon/core/config';
 import type { AppCommand, Host } from '@antiphon/core/host';
+import { macName } from '@antiphon/core/util';
 import type { EngineStart } from '@antiphon/shared/desk/messages';
 import { hasHere } from '../pages';
 import type { Calls } from './calls';
@@ -29,6 +33,14 @@ export function desktopHost({ start, settings, calls, questions, review, reading
   const open = (file: string) => calls.call('openPath', file);
   const terminal = { folder, open };
   const { askSecret, showError, tell, ask, askText, pick, pickMany, progress } = questions;
+  /** For someone at another laptop, whose dialog for files only knows that one. */
+  const folderHere = async (title: string): Promise<string[] | undefined> => {
+    const typed = (await askText(`${title}: into which folder on ${macName()}?`, '~/'))?.trim();
+    if (!typed) return undefined;
+    const dir = path.resolve(folder, expandHome(typed));
+    if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`there is no folder ${typed} on ${macName()}`);
+    return [dir];
+  };
   return {
     app: {
       name: 'Antiphon',
@@ -62,7 +74,7 @@ export function desktopHost({ start, settings, calls, questions, review, reading
     askText,
     pick,
     pickMany,
-    chooseFiles: (question) => calls.call('chooseFiles', question),
+    chooseFiles: (question) => (guest && !question.files ? folderHere(question.title) : calls.call('chooseFiles', question)),
     progress,
 
     // What can't be shown next to the chat opens as any other file.

@@ -18,6 +18,8 @@ export interface AppHas {
   phone: boolean;
   /** It runs on the user's own Mac, so it can keep that one awake. */
   awake: boolean;
+  /** A file can be shown to the user in the Finder, or in the list of files of an editor. */
+  finder: boolean;
   /** What the user deletes can be brought back. */
   trash: boolean;
 }

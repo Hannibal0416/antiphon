@@ -5,7 +5,7 @@ import type { TestContext } from 'node:test';
 import { ownKey, type OwnKey } from '@antiphon/core/laptops/pairing';
 import type { Shelf } from '@antiphon/core/laptops/book';
 import type { Reach } from '@antiphon/core/laptops/knock';
-import type { DeskChat, DeskCommand, DeskEvent, DeskState, EngineCommand, EngineEvent } from '@antiphon/shared/desk/messages';
+import type { DeskChat, DeskCommand, DeskEvent, DeskState, EngineCalls, EngineCommand, EngineEvent } from '@antiphon/shared/desk/messages';
 import { checkKept, type Desk } from '../../apps/desktop/src/main/desk';
 import type { Memories } from '../../apps/desktop/src/main/engines';
 import { isObject, JsonFile } from '../../apps/desktop/src/main/files';
@@ -71,6 +71,9 @@ export function app(t: TestContext, dir = folder(t), begins = true, me = known()
     copied,
     settings,
     chosen: undefined as string | undefined,
+    /** What the user chooses in the dialog for files, and what that one said each time. */
+    files: ['/f'] as string[] | undefined,
+    asked: [] as Parameters<EngineCalls['chooseFiles']>[0][],
     /** What a click on the last notification does. */
     go: undefined as (() => void) | undefined,
     /** How often it was told to start again by another laptop, and that one works here. */
@@ -111,7 +114,7 @@ export function app(t: TestContext, dir = folder(t), begins = true, me = known()
           throw new Error('no Keychain');
         },
         deleteSecret() {},
-        chooseFiles: async () => ['/f'],
+        chooseFiles: async (question) => (it.asked.push(question), it.files),
         openFile() {},
         openPath() {},
         showInFinder() {},

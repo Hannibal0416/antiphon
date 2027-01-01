@@ -90,6 +90,7 @@ export const vscodeHost = (secrets: Secrets, review?: () => Pick<DiffReview, 'ke
       mac: true,
       phone: isAtThisMac,
       awake: isAtThisMac,
+      finder: true,
       trash: !vscode.env.remoteName,
     },
     picksToTalk: true,

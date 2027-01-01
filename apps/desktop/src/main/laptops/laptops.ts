@@ -1,4 +1,5 @@
-import type { OtherLaptop, Shelf } from '@antiphon/core/laptops/book';
+import { plainName, type OtherLaptop, type Shelf } from '@antiphon/core/laptops/book';
+import { Lost, sendFiles, Stopped, type Sending } from '@antiphon/core/laptops/files';
 import { LaptopLink, type LinkOptions, type Reach } from '@antiphon/core/laptops/knock';
 import type { FromLaptop, Hello, LaptopCalls, OfUser, ToLaptop } from '@antiphon/core/laptops/messages';
 import type { OwnKey } from '@antiphon/core/laptops/pairing';
@@ -170,13 +171,41 @@ export class Laptops {
     const other = this.of(id);
     if (other.link.state !== 'here') {
       other.link.now();
-      await new Promise<void>((resolve) => {
-        const late = setTimeout(resolve, WAITS_MS);
-        late.unref?.();
-        other.waiting.push(() => (clearTimeout(late), resolve()));
-      });
+      await this.news(other, WAITS_MS);
     }
     return other.link.ask(what, about);
+  }
+
+  /** Until more is known about it, or for so long. */
+  private news({ waiting }: Other, ms: number, signal?: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+      const go = () => {
+        clearTimeout(late);
+        signal?.removeEventListener('abort', go);
+        resolve();
+      };
+      const late = setTimeout(go, ms);
+      late.unref?.();
+      waiting.push(go);
+      signal?.addEventListener('abort', go);
+    });
+  }
+
+  /** Copies files of this laptop to that one, for a project there. Gives back the folder in which they are. */
+  async copy(id: string, sending: Sending): Promise<string> {
+    const other = this.of(id);
+    const { link } = other;
+    const { signal } = sending;
+    link.now();
+    // The Mac may have slept while the user looked for the file. Then the first try often comes before the network.
+    for (const until = Date.now() + WAITS_MS; !signal.aborted && ['away', 'connecting'].includes(link.state) && Date.now() < until;) await this.news(other, until - Date.now(), signal);
+    try {
+      return await sendFiles(await link.stream(signal), sending);
+    } catch (err) {
+      if (signal.aborted) throw new Stopped();
+      if (err instanceof Lost) throw new Error(`the connection to ${this.macOf(id)} was lost`);
+      throw err;
+    }
   }
 
   /** It opens once the laptop is there, and again whenever that one has nothing of it any more. */
@@ -249,8 +278,11 @@ export class Laptops {
   }
 
   /** Its user gave it another name. */
-  private renamed(known: OtherLaptop, mac: string | undefined): void {
-    if (typeof mac !== 'string' || !mac || mac === known.mac) return;
+  private renamed(known: OtherLaptop, said: string | undefined): void {
+    if (typeof said !== 'string' || !said) return;
+    // It is part of sentences of this app, such as the title of a dialog, and that laptop must not write those.
+    const mac = plainName(said);
+    if (mac === known.mac) return;
     known.mac = mac;
     this.o.shelf.change({ others: this.known.map((k) => (idOf(k) === idOf(known) ? { ...k, mac } : k)) });
   }

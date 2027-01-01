@@ -16,6 +16,8 @@ export class Line<Out, In> {
     const decoder = new StringDecoder('utf8');
     socket.on('data', (part: Buffer) => this.read(decoder.write(part)));
     socket.on('error', () => socket.destroy());
+    // The other side hung up. The socket of a web server stays half open then, and nobody would notice before something is sent.
+    socket.on('end', () => this.end());
     socket.on('close', () => this.end());
   }
 

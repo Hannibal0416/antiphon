@@ -20,11 +20,12 @@ const SIDES: Record<Exclude<keyof EngineCalls, 'saveSetting'>, Side> = {
   openSettings: 'user',
   openFolder: 'user',
   openOutside: 'user',
+  // The user chooses them in a dialog of their own laptop, and they are copied over there. See `bring()` in `desk.ts`.
+  chooseFiles: 'user',
   // The file is there and the user isn't.
   openFile: 'nobody',
   openPath: 'nobody',
   showInFinder: 'nobody',
-  chooseFiles: 'nobody',
 };
 
 /** Said to the user for what nobody can do. */

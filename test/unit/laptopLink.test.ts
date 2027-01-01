@@ -178,6 +178,17 @@ test('laptop link: a question gets its answer, and an error if the connection is
   await assert.rejects(open, /was lost/);
 });
 
+test('laptop link: a laptop that hangs up is gone at once, also while nobody says anything', async (t) => {
+  const quiet = { beats: 60_000, dead: 120_000 };
+  const b = await host(t, { pace: quiet });
+  const a = guest(t);
+  const link = a.link(await a.pair(b.pairing.begin().code, b.port), { pace: quiet, again: [60_000] });
+  link.now();
+  await until(() => link.state === 'here' && b.lines.here.length === 1, 'the link');
+  a.way.cut();
+  await until(() => !b.lines.here.length, 'the end on the other side');
+});
+
 test('laptop link: a laptop that is taken off the list is gone at once, and can’t come back', async (t) => {
   const { a, b, link } = await two(t);
   await until(() => link.state === 'here', 'the link');

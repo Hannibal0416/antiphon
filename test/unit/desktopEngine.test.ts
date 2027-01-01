@@ -6,6 +6,7 @@ import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { host } from '@antiphon/core/host';
 import { TOLD_NO_GIT } from '@antiphon/core/runs/copies';
+import { macName } from '@antiphon/core/util';
 import type { Answer, DeskChat, EngineCommand, EngineEvent } from '@antiphon/shared/desk/messages';
 import { engine } from '../../apps/desktop/src/engine/engine';
 import { projectFiles } from '../../apps/desktop/src/engine/files';
@@ -1031,6 +1032,32 @@ test('engine: for someone at another laptop, what needs a window here runs in a 
   e.send({ type: 'shellInput', shell: typed, text: 'echo "and $((1+2))"\r' });
   await until(() => printed(typed).includes('and 3'), 'and then it is a shell like any other');
   e.send({ type: 'shellKill', shell: typed });
+});
+
+test('engine: someone at another laptop types where an export goes, and chooses files on their own one', async (t) => {
+  const e = start(t, { guest: { mac: 'Air' } });
+  const home = process.env.HOME!;
+  fs.mkdirSync(path.join(home, 'out'));
+  fs.mkdirSync(path.join(e.project, 'docs'));
+  fs.writeFileSync(path.join(home, 'file'), '');
+  const into = async (typed: string | undefined) => {
+    const before = e.of('question').length;
+    const chosen = host().chooseFiles({ title: 'Export Review', openLabel: 'Export here', folders: true });
+    await until(() => e.of('question').length > before, 'the question');
+    const { id, question: asked } = e.of('question').at(-1)!;
+    assert.deepEqual(asked, { kind: 'text', title: `Export Review: into which folder on ${macName()}?`, value: '~/' });
+    e.send({ type: 'answer', id, ...(typed !== undefined && { answer: typed }) } as EngineCommand);
+    return chosen;
+  };
+  assert.deepEqual(await into(' ~/out '), [path.join(home, 'out')]);
+  assert.deepEqual(await into('docs'), [path.join(e.project, 'docs')]);
+  assert.deepEqual([await into(undefined), await into(' ')], [undefined, undefined]);
+  await assert.rejects(into('~/nothing'), /there is no folder ~\/nothing on /);
+  await assert.rejects(into('~/file'), /there is no folder/);
+  assert.equal(host().app.has.finder, false, 'nobody sits at the Finder here');
+  assert.equal(e.of('call').filter((c) => c.name === 'chooseFiles').length, 0);
+  void host().chooseFiles({ title: 'Import', openLabel: 'Import', files: true, folders: true });
+  assert.equal(e.of('call').at(-1)!.name, 'chooseFiles');
 });
 
 test('engine: each window reads a file of its own', async (t) => {

@@ -1,9 +1,12 @@
 import * as fs from 'node:fs';
+import type { Socket } from 'node:net';
 import * as path from 'node:path';
 import { expandHome } from '@antiphon/core/config';
 import type { GuestLaptop } from '@antiphon/core/laptops/book';
+import { Arrived, LONGEST_LIST, takeFiles, type FilesList } from '@antiphon/core/laptops/files';
 import type { Hears } from '@antiphon/core/laptops/lines';
 import type { FromLaptop, LaptopCalls, LookedAt, OfUser, ToLaptop } from '@antiphon/core/laptops/messages';
+import { readMessage, writeMessage } from '@antiphon/core/laptops/stream';
 import { makeProject, projectsFolder } from '@antiphon/core/projects';
 import { errMessage, macName, tilde } from '@antiphon/core/util';
 import type { EngineCalls, EngineCommand, EngineEvent, ForDesk } from '@antiphon/shared/desk/messages';
@@ -21,6 +24,10 @@ const RESTS_MS = 3000;
 /** An engine that nobody uses for so long ends, if nothing works in it. */
 const IDLE_MS = 24 * 60 * 60_000;
 const LOOK_MS = 10 * 60_000;
+/** The list of files is the first that comes. */
+const SAYS_MS = 20_000;
+/** So often this Mac is told to stay awake while files come. */
+const COMES_MS = 30_000;
 /** Suggestions for a path. */
 const MOST = 50;
 
@@ -40,6 +47,10 @@ interface Seat {
   shells: Map<string, { cols: number; rows: number }>;
   /** The windows of it that show the files, each with the one that is open. */
   reading: Map<string | undefined, string | undefined>;
+  /** Files of the other laptop that its user chose for this project. */
+  arrived: Arrived;
+  /** It is closed. */
+  over: AbortController;
   resting?: NodeJS.Timeout | true;
   usedAt: number;
 }
@@ -122,6 +133,32 @@ export class Guests implements Hears {
     }
   }
 
+  /** The user chose files over there for a project here. The engine isn't told: the other laptop hears where they are, and answers it. */
+  async stream(guest: GuestLaptop, socket: Socket): Promise<void> {
+    let answer: { at: string } | { error: string };
+    try {
+      const { folder, files } = (await readMessage(socket, LONGEST_LIST, SAYS_MS)) as Partial<FilesList>;
+      const seat = this.seats.get(`${guest.id} ${folder}`);
+      if (!seat) throw new Error(`the project is not open on ${macName()} any more`);
+      let told = 0;
+      const used = () => {
+        if (Date.now() - told < COMES_MS) return;
+        told = seat.usedAt = Date.now();
+        this.o.used();
+      };
+      used();
+      answer = { at: await seat.arrived.next((at) => takeFiles(socket, files, at, seat.over.signal, used)) };
+    } catch (err) {
+      answer = { error: errMessage(err) };
+    }
+    if (socket.destroyed) return;
+    writeMessage(socket, answer);
+    socket.end();
+    // What is still on its way would end the connection before the answer is there.
+    socket.resume();
+    setTimeout(() => socket.destroy(), SAYS_MS).unref();
+  }
+
   /** The names of the projects that this laptop has open. */
   projectsOf(id: string): string[] {
     return this.of(id).map((s) => path.basename(s.folder));
@@ -134,7 +171,8 @@ export class Guests implements Hears {
 
   async leaveAll(): Promise<void> {
     clearInterval(this.looking);
-    await Promise.all([...this.seats.values()].map((s) => s.engine.leave()));
+    for (const seat of this.seats.values()) seat.over.abort();
+    await Promise.all([...this.seats.values()].map((s) => s.engine.leave().then(() => s.arrived.remove())));
   }
 
   private of(guest: string): Seat[] {
@@ -170,7 +208,19 @@ export class Guests implements Hears {
   }
 
   private newSeat(guest: GuestLaptop, key: string, { folder, chats, firstSinger, of }: Omit<Extract<ToLaptop, { type: 'open' }>, 'type'>): Seat {
-    const begun: Omit<Seat, 'engine'> = { guest, folder, of, state: new Map(), asks: new Map(), calls: new Set(), shells: new Map(), reading: new Map(), usedAt: Date.now() };
+    const begun: Omit<Seat, 'engine'> = {
+      guest,
+      folder,
+      of,
+      state: new Map(),
+      asks: new Map(),
+      calls: new Set(),
+      shells: new Map(),
+      reading: new Map(),
+      arrived: new Arrived(),
+      over: new AbortController(),
+      usedAt: Date.now(),
+    };
     // Its program is told the settings while it starts.
     const seat = begun as Seat;
     seat.engine = this.o.engines.start({
@@ -183,6 +233,8 @@ export class Guests implements Hears {
       heard: (event) => this.said(seat, event),
       ended: (why) => {
         this.seats.delete(key);
+        seat.over.abort();
+        void seat.arrived.remove();
         this.says.get(guest.id)?.({ type: 'ended', folder, why });
         this.o.changed();
       },
@@ -193,7 +245,9 @@ export class Guests implements Hears {
   private close(seat: Seat): void {
     seat.say = undefined;
     for (const [key, s] of this.seats) if (s === seat) this.seats.delete(key);
-    void seat.engine.leave();
+    seat.over.abort();
+    // Its agents can read them as long as they work.
+    void seat.engine.leave().then(() => seat.arrived.remove());
     this.o.changed();
   }
 

@@ -5,11 +5,12 @@ import * as https from 'node:https';
 import type { LookupFunction, Socket } from 'node:net';
 import { Line } from '../together/line';
 import type { PublicKey } from '../tailnet/keys';
-import type { OtherLaptop } from './book';
+import { plainName, type OtherLaptop } from './book';
 import { carry, type Pace } from './carry';
 import { fits, LAPTOP_VERSION, OLD_MS, type First, type FirstBack, type FromLaptop, type Hello, type LaptopCalls, type Opened, type StartAgain, type ToLaptop } from './messages';
-import { askWith, isSigned, readCode, signLink } from './pairing';
+import { askWith, isSigned, readCode, signLink, type Link } from './pairing';
 import { Steady } from './steady';
+import { readMessage, writeMessage } from './stream';
 
 const TAKES_MS = 15_000;
 /** After so long it tries again, and then always with the last. */
@@ -59,6 +60,8 @@ function refusedBy(status: number | undefined, mac: string, isRemoved = false): 
   return new NotThere('away', `Antiphon isn’t open on ${mac}, or doesn’t let other laptops in now`);
 }
 
+const notTheOne = (mac: string) => new NotThere('refused', `Something answers on ${mac} that isn’t the Antiphon which you added. Restart Antiphon there, or remove the laptop and add it again`);
+
 // ------------------------------------------------------------- adding one
 
 /** Adds the laptop on which the user sees this code. `name` = its name in Tailscale. Fails in words for the user. */
@@ -73,7 +76,7 @@ export async function pairWith(o: { typed: string; name: string; mac: string; me
   if (status === 200) {
     const answer = check(body);
     if (!answer) throw new Error(`Something else than Antiphon answers on ${o.mac}, so nothing was added`);
-    return { id: answer.id, host, mac: answer.mac, key: answer.key };
+    return { id: answer.id, host, mac: plainName(answer.mac), key: answer.key };
   }
   const why = (body as { error?: unknown } | undefined)?.error;
   if (status === 403 && typeof why === 'string' && why.startsWith('That code')) throw new Error(`That code doesn’t count on ${o.mac}, or not any more. Ask it for a new one`);
@@ -105,7 +108,7 @@ async function jsonOf(res: http.IncomingMessage): Promise<unknown> {
 
 function olderOf(mac: string, ours: Hello, theirs: Hello | undefined): string {
   const both = 'Both laptops need the same version of Antiphon.';
-  if (theirs?.app !== ours.app) return `${both} ${mac} has ${theirs?.app ?? 'another one'}, and this one has ${ours.app}`;
+  if (theirs?.app !== ours.app) return `${both} ${mac} has ${typeof theirs?.app === 'string' ? plainName(theirs.app) : 'another one'}, and this one has ${ours.app}`;
   return `${both} They are both called ${ours.app}, but ${mac} has one from ${Number(theirs.version) < LAPTOP_VERSION ? 'before' : 'after'} this one`;
 }
 
@@ -188,6 +191,32 @@ export class LaptopLink {
       this.asked.set(id, { resolve: resolve as (value: unknown) => void, reject, late });
       this.send({ type: 'ask', id, what, with: about });
     });
+  }
+
+  /**
+   * A connection of its own, for what would hold up the messages, such as files. Both sides prove again who they are: what took
+   * the port meanwhile gets nothing of it. `signal`: the user doesn't want it any more.
+   */
+  async stream(signal?: AbortSignal): Promise<Socket> {
+    const { other, key } = this.o;
+    if (this.state !== 'here') throw new Error(this.why ?? `${other.mac} is not there now`);
+    const theirs = randomBytes(32).toString('base64url');
+    let socket: Socket | undefined;
+    const stop = () => void socket?.destroy();
+    signal?.addEventListener('abort', stop);
+    try {
+      socket = await this.upgrade('/stream', theirs, signal);
+      const { nonce, proof } = (await readMessage(socket, LONGEST, TAKES_MS)) as Partial<Opened>;
+      const link: Link = { way: 'stream', host: other.host, id: other.id, theirs, ours: String(nonce) };
+      if (!isSigned('host', link, other.key, proof)) throw notTheOne(other.mac);
+      writeMessage(socket, { proof: signLink('guest', link, key) });
+      return socket;
+    } catch (err) {
+      socket?.destroy();
+      throw err instanceof NotThere ? err : new Error(`${other.mac} could not be reached`);
+    } finally {
+      signal?.removeEventListener('abort', stop);
+    }
   }
 
   /** The app there starts again, with the version that it has loaded. Only if the versions don't fit. */
@@ -273,7 +302,7 @@ export class LaptopLink {
   private async open(): Promise<void> {
     const { other, key } = this.o;
     const theirs = randomBytes(32).toString('base64url');
-    const socket = await this.upgrade(theirs);
+    const socket = await this.upgrade('/link', theirs);
     if (this.isOver) return void socket.destroy();
     socket.setNoDelay(true);
     const line = new Line<object, object>(socket);
@@ -283,12 +312,12 @@ export class LaptopLink {
         clearTimeout(late);
         reject(new Error('it hung up'));
       });
-      let link: Parameters<typeof signLink>[1];
+      let link: Link;
       let take = (message: unknown): void => {
         const { nonce, proof } = message as Partial<Opened>;
         link = { host: other.host, id: other.id, theirs, ours: String(nonce) };
         if (!isSigned('host', link, other.key, proof)) {
-          reject(new NotThere('refused', `Something answers on ${other.mac} that isn’t the Antiphon which you added. Restart Antiphon there, or remove the laptop and add it again`));
+          reject(notTheOne(other.mac));
           return line.drop();
         }
         line.send({ proof: signLink('guest', link, key), hello: this.o.hello(), ...(this.line && { line: this.line, last: this.steady.last }) } satisfies First);
@@ -340,13 +369,18 @@ export class LaptopLink {
     return hears;
   }
 
-  private upgrade(nonce: string): Promise<Socket> {
+  private upgrade(path: string, nonce: string, signal?: AbortSignal): Promise<Socket> {
     const { other, reach } = this.o;
     return new Promise((resolve, reject) => {
-      const req = reach(other.host, { method: 'GET', path: '/link', headers: { Host: other.host, Connection: 'Upgrade', Upgrade: 'antiphon', Antiphon: `${other.id}.${nonce}` } });
+      const req = reach(other.host, { method: 'GET', path, headers: { Host: other.host, Connection: 'Upgrade', Upgrade: 'antiphon', Antiphon: `${other.id}.${nonce}` } });
       const late = setTimeout(() => req.destroy(new Error('it didn’t answer')), TAKES_MS);
+      const stop = () => void req.destroy(new Error('it was stopped'));
+      signal?.addEventListener('abort', stop);
       req.on('error', reject);
-      req.on('close', () => clearTimeout(late));
+      req.on('close', () => {
+        clearTimeout(late);
+        signal?.removeEventListener('abort', stop);
+      });
       req.on(
         'response',
         (res) => void jsonOf(res).then((body) => reject(refusedBy(res.statusCode, other.mac, res.statusCode === 401 && (body as { why?: unknown } | undefined)?.why === 'removed')), reject),
