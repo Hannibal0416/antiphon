@@ -9,8 +9,9 @@ const KEPT = 200_000;
 /** The program waits while the page has this much left to draw, until it is down to that. */
 const FULL = 100_000;
 const EMPTY = 5_000;
-/** So often it looks which program is in front, while something is printed. */
+/** So soon after something is printed it looks which program is in front, and so often otherwise: one can begin without a word. */
 const LOOK_MS = 200;
+const LOOK_AGAIN_MS = 1000;
 /** What says how the terminal around the app is, not this one. */
 const NOT_OURS = ['TMUX', 'TMUX_PANE', 'STY', 'COLUMNS', 'LINES'];
 
@@ -43,16 +44,27 @@ export function shellOf(folder: string, send: (event: ShellSays) => void, named:
   let unheard: ShellSays | undefined;
   let title = path.basename(userShell());
   let looks: NodeJS.Timeout | undefined;
+  let looksAgain: NodeJS.Timeout | undefined;
 
-  /** macOS says nothing when another program comes to the front, but programs print something then. */
+  /** macOS says nothing when another program comes to the front. */
+  function look(): void {
+    const now = running?.process;
+    if (!now || now === title) return;
+    title = now;
+    named(title);
+  }
+
   function lookSoon(): void {
     looks ??= setTimeout(() => {
       looks = undefined;
-      const now = running?.process;
-      if (!now || now === title) return;
-      title = now;
-      named(title);
+      look();
     }, LOOK_MS);
+  }
+
+  function stopLooking(): void {
+    clearTimeout(looks);
+    clearInterval(looksAgain);
+    looks = undefined;
   }
 
   function output(text: string, again?: true): void {
@@ -75,6 +87,7 @@ export function shellOf(folder: string, send: (event: ShellSays) => void, named:
       return send({ type: 'shellEnded', error: (err as Error).message });
     }
     running = started;
+    looksAgain = setInterval(look, LOOK_AGAIN_MS);
     started.onData((text) => {
       if (running !== started) return;
       kept = (kept + text).slice(-KEPT);
@@ -84,6 +97,7 @@ export function shellOf(folder: string, send: (event: ShellSays) => void, named:
     started.onExit(({ exitCode, signal }) => {
       if (running !== started) return;
       running = undefined;
+      stopLooking();
       const ended: ShellSays = { type: 'shellEnded', code: signal ? 128 + signal : exitCode };
       // One that ended well is done, and no page has to hear why.
       if (gone && !endedWell(ended.code)) unheard = ended;
@@ -129,7 +143,7 @@ export function shellOf(folder: string, send: (event: ShellSays) => void, named:
     },
     /** As when a window of Terminal is closed: only what was told to stay goes on. */
     end(): void {
-      clearTimeout(looks);
+      stopLooking();
       running?.kill();
       running = undefined;
       unheard = undefined;

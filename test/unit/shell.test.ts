@@ -254,6 +254,11 @@ test('terminal: it is called like the program in front, and a clean end needs no
   await until(() => s.titles.includes('sleep'), 'the program that runs');
   // Which shell /bin/sh is differs from Mac to Mac.
   await until(() => s.titles.at(-1) !== 'sleep', 'the shell again');
+  // One that begins later and prints nothing is found too.
+  s.input('sleep 0.6; cat\r');
+  await until(() => s.titles.at(-1) === 'cat', 'the silent one');
+  s.input('\x04');
+  await until(() => s.titles.at(-1) !== 'cat', 'the shell once more');
   s.input('sleep 0.3; exit 0\r');
   s.quiet();
   await until(() => s.ended().length, 'it ended');
