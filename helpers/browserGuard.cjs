@@ -10,6 +10,10 @@ const waiting = new Map();
 let lastId = 0;
 let isGone = false;
 let context;
+/** For each tab: where it has been since Antiphon asked last. A page can go elsewhere and come back in the middle of a step. */
+const been = new Map();
+/** For a tab that a page has opened: the address of that page. It can write into an empty one. */
+const openers = new Map();
 
 antiphon.on('error', () => {}); // it is closed after that
 antiphon.on('close', () => {
@@ -18,11 +22,40 @@ antiphon.on('close', () => {
   waiting.clear();
 });
 createInterface({ input: antiphon }).on('line', (line) => {
-  const { id, ok, where } = JSON.parse(line);
-  if (where !== undefined) return antiphon.write(`${JSON.stringify({ where, tabs: context ? context.pages().map((p) => p.url()) : [] })}\n`);
+  const { id, ok, where, fresh } = JSON.parse(line);
+  if (where !== undefined) return void tell(where, fresh).catch(() => {}); // Antiphon gives up on it by itself
   waiting.get(id)?.(ok === true);
   waiting.delete(id);
 });
+
+async function tell(where, fresh) {
+  const pages = context ? context.pages() : [];
+  const tabs = await Promise.all(pages.map(addressOf));
+  antiphon.write(`${JSON.stringify({ where, tabs, been: [...been.values()].flat() })}\n`);
+  if (!fresh) return;
+  for (const page of been.keys()) {
+    if (openers.has(page)) been.set(page, []);
+    else been.delete(page);
+  }
+}
+
+/** An empty tab belongs to the page that has opened it. */
+async function addressOf(page) {
+  const opener = await openers.get(page);
+  const url = page.url();
+  return opener && (!url || url.startsWith('about:')) ? opener : url;
+}
+
+function watch(page) {
+  if (openers.has(page)) return;
+  been.set(page, []);
+  openers.set(
+    page,
+    page.opener().then((opener) => opener && addressOf(opener)),
+  );
+  page.on('framenavigated', (frame) => !frame.parentFrame() && been.get(page)?.push(frame.url()));
+  page.on('close', () => openers.delete(page)); // where it has been still counts for this step
+}
 
 function mayGo(url) {
   if (isGone) return Promise.resolve(false);
@@ -46,6 +79,9 @@ function isOfTab(request) {
 exports.default = async ({ page }) => {
   if (page.context() === context) return;
   context = page.context();
+  been.clear();
+  context.on('page', watch);
+  context.pages().forEach(watch);
   await context.route('**/*', async (route) => {
     const request = route.request();
     // `aborted` leaves the page as it is. Any other reason puts an error in its place.

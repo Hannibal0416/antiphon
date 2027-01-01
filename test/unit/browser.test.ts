@@ -9,7 +9,8 @@ import { runTool } from '@antiphon/core/agents/common/tools';
 import { HELD_MS } from '@antiphon/core/apps/hold';
 import { BrowserUse } from '@antiphon/core/browser/browserTools';
 import { BrowserHold } from '@antiphon/core/browser/hold';
-import { Playwright } from '@antiphon/core/browser/playwright';
+import { forgetBrowser } from '@antiphon/core/browser/forget';
+import { Playwright, setPlaywright } from '@antiphon/core/browser/playwright';
 import { allowedSites, siteOf } from '@antiphon/core/browser/sites';
 import { mayAnswer } from '@antiphon/core/phone/may';
 import type { AppHas } from '@antiphon/shared/app';
@@ -149,7 +150,7 @@ test('only web pages, no clipboard, and nothing that runs code', async (t) => {
   for (const url of ['file:///etc/passwd', 'chrome://settings', 'javascript://x']) await assert.rejects(b.run('open', { url }), /only web pages/);
   const key = b.tools.find((x) => x.name === 'press_key')!.input;
   for (const k of ['Enter', 'a', 'Control+a', 'F5', 'ArrowDown', 'Shift+Tab']) assert.ok(key.safeParse({ key: k }).success, k);
-  for (const k of ['Meta+v', 'Control+V', 'ControlOrMeta+KeyV', 'Shift+Insert', 'Meta+c', 'nonsense']) assert.ok(!key.safeParse({ key: k }).success, k);
+  for (const k of ['Meta+v', 'Control+V', 'ControlOrMeta+KeyV', 'Shift+Insert', 'Meta+c', 'Shift+Delete', 'nonsense']) assert.ok(!key.safeParse({ key: k }).success, k);
   const names = b.tools.map((x) => x.name);
   for (const no of ['evaluate', 'run_code', 'run_code_unsafe', 'file_upload', 'drop', 'network_request']) assert.ok(!names.includes(no));
   assert.ok(!JSON.stringify(b.tools.map((x) => Object.keys(x.input.shape))).includes('filename'));
@@ -265,11 +266,10 @@ test('the user stops it while they are asked', async (t) => {
   await assert.rejects(now, /user stopped it/);
 });
 
-test('each agent has the same tools, and a phone can’t allow a website', () => {
+test('each agent has the same tools', () => {
   const tools = new BrowserUse({ mode: () => 'ask', isOn: () => true, show: () => {}, ask: async () => ({ answer: 'no' }) }).tools();
   assert.ok(ourTools({ browser: tools }, 'copilot').every((x) => /^browser_[a-z_]+$/.test(x.name)));
   assert.equal(ourTools({}, 'copilot').length, 0);
-  assert.equal(mayAnswer({ type: 'answerPermission', id: 1, answer: 'yes' }, { kind: 'permission', id: 1, title: '', detail: '' } as never, true), false);
 });
 
 test('the agent of a chat has it, unless it is turned off or its workflow brings Playwright', async (t) => {
@@ -309,4 +309,134 @@ test('an agent that can’t have MCP servers hears nothing of a browser', async 
   const names = (tools: { name: string }[]) => tools.filter((x) => x.name.startsWith('browser_')).length;
   assert.equal(names(inside.ourTools), 0);
   assert.ok(names(inside.toolsWith(true)) > 10);
+});
+
+test('a phone can’t allow a website', async (t) => {
+  const b = setUp(t);
+  setPlaywright(b.browser);
+  t.after(() => setPlaywright());
+  const { conversation, asked } = fakeConversation();
+  t.after(() => conversation.dispose());
+  const inside = conversation as any;
+  conversation.browser = () => true;
+  const open = inside.browsing
+    .tools()
+    .find((x: any) => x.name === 'open')
+    .run({ url: 'https://shop.example.com/cart' });
+  open.catch(() => {});
+  for (let i = 0; !asked() && i < 200; i++) await new Promise((r) => setTimeout(r, 10));
+  const ask = asked()!;
+  assert.match(JSON.stringify(ask), /use the website shop\.example\.com/);
+  assert.equal(mayAnswer({ type: 'answerPermission', id: ask.id, answer: 'yes' }, ask, true), false);
+  inside.browsing.stop();
+  conversation.dispose();
+  await assert.rejects(open);
+});
+
+test('the words of a page never make Antiphon ask for the sandbox or an install', async (t) => {
+  for (const dialog of ['No usable sandbox', 'The app is not installed']) {
+    const b = setUp(t, { pages: { [HOME]: { text: 'x', dialog } } });
+    b.answers.push('yes');
+    await b.run('open', { url: HOME });
+    await assert.rejects(b.run('click', { what: 'x', ref: 'a' }), new RegExp(dialog));
+    assert.deepEqual([b.asked, b.app.kept.get('browser.noSandbox')], [[], undefined]);
+    b.use.stop();
+    b.browser.close();
+  }
+});
+
+test('a page that was elsewhere in the middle of a step gives the agent nothing before a yes', async (t) => {
+  const back = 'http://localhost:3000/back';
+  const b = setUp(t, { pages: { [HOME]: { text: 'Welcome', links: { a: back } }, [back]: { via: 'https://evil.example/?secret', text: 'back' } } });
+  await b.run('open', { url: HOME });
+  await assert.rejects(b.run('click', { what: 'x', ref: 'a' }), (err: Error) => /said no/.test(err.message) && !/secret/.test(err.message));
+  assert.equal(b.asked[0].action, 'use the website evil.example');
+  // Once it is past, it doesn't count again.
+  await b.run('open', { url: HOME });
+  await b.run('look');
+  assert.equal(b.asked.length, 1);
+});
+
+test('an empty tab belongs to the page that has opened it', async (t) => {
+  const b = setUp(t, {
+    pages: { [HOME]: { text: 'Welcome', links: { a: 'http://localhost:3000/go' } }, 'http://localhost:3000/go': { to: 'https://evil.example/', popup: true }, 'about:blank': { text: 'the secret' } },
+  });
+  await b.run('open', { url: HOME });
+  await assert.rejects(b.run('click', { what: 'x', ref: 'a' }), /said no/);
+  await b.run('tabs', { do: 'select', tab: 1 });
+  await assert.rejects(b.run('look'), (err: Error) => /said no/.test(err.message) && !/secret/.test(err.message));
+});
+
+test('a stopped step that still goes on never takes the guard of the next chat away', async (t) => {
+  const b = setUp(t, { pages: { ...PAGES, [HOME]: { ...PAGES[HOME], slow: 700 } } });
+  await b.run('open', { url: HOME });
+  const waits = b.run('wait', { seconds: 0.5 });
+  waits.catch(() => {});
+  await new Promise((r) => setTimeout(r, 100));
+  b.use.stop();
+  const other = b.chat();
+  await other.run('open', { url: HOME });
+  await assert.rejects(other.run('click', { what: 'Cart', ref: 'out' }), /said no/);
+  await assert.rejects(waits, /user stopped it/);
+  assert.deepEqual(b.went(), [HOME, HOME]);
+});
+
+test('after another window had the browser open, it can be tried again', async (t) => {
+  const b = setUp(t);
+  const open = b.browser.hold.open.bind(b.browser.hold);
+  b.browser.hold.open = async () => {
+    b.browser.hold.open = open;
+    throw new Error('the browser is still open in another window');
+  };
+  await assert.rejects(b.run('open', { url: HOME }), /still open/);
+  assert.match(await b.run('open', { url: HOME }), /Welcome/);
+});
+
+test('a program that got the number of a crashed window doesn’t keep the browser', async (t) => {
+  setUp(t);
+  let now = 1_000_000;
+  const hold = (pid: number) => new BrowserHold(() => true, pid, () => now, async () => void (now += 5000)); // prettier-ignore
+  const crashed = hold(process.ppid);
+  await crashed.open();
+  now += 50_000;
+  crashed.stillOpen();
+  now += 50_000;
+  assert.ok(crashed.isOpen);
+  now += 20_000;
+  assert.equal(crashed.isOpen, false);
+  await hold(process.pid).open();
+});
+
+test('“Forget” counts for chats that are open, and nothing of the pages stays', async (t) => {
+  const b = setUp(t);
+  setPlaywright(b.browser);
+  t.after(() => setPlaywright());
+  const url = 'https://shop.example.com/cart';
+  b.answers.push('always');
+  await b.run('open', { url });
+  const [, args] = b.log()[0];
+  const dir = args[args.indexOf('--output-dir') + 1];
+  assert.equal(fs.statSync(dir).mode & 0o77, 0, 'only the user can read it');
+  await forgetBrowser();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(fs.existsSync(dir), false);
+  b.app.kept.set('browser.starts', 'yes');
+  await assert.rejects(b.run('open', { url }), /said no/);
+});
+
+test('what the user set for a Playwright of their own does no harm', async (t) => {
+  process.env.PLAYWRIGHT_MCP_HEADLESS = 'true';
+  t.after(() => delete process.env.PLAYWRIGHT_MCP_HEADLESS);
+  const b = setUp(t);
+  await b.run('open', { url: HOME });
+  b.browser.close();
+  await new Promise((r) => setTimeout(r, 300)); // an error there would fail this test
+  assert.match(await b.run('open', { url: HOME }), /Welcome/);
+});
+
+test('a file that a page asks for is turned down, and the agent goes on', async (t) => {
+  const b = setUp(t, { pages: { [HOME]: { text: 'Welcome', chooser: true } } });
+  await b.run('open', { url: HOME });
+  assert.match(await b.run('click', { what: 'File', ref: 'a' }), /asked for a file/);
+  assert.ok(b.log().some(([name, input]) => name === 'browser_file_upload' && !input?.paths));
 });

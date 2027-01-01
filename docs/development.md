@@ -274,7 +274,10 @@ agent ── Antiphon's own tools ── BrowserUse, the guard ── Playwright
 
 - **No agent reaches the server itself,** which can also run any code on the computer. `BrowserUse` (`browserTools.ts`) has the tools. They are among Antiphon's own, so every agent gets them in the same way, and none where MCP servers are forbidden: they are left out of the calls that are written as text.
 - **Where a tab is,** only `browserGuard.cjs` says. Playwright loads it into its process for each tab (`--init-page`). It asks Antiphon before a tab goes anywhere, and tells the addresses of all tabs. The answers of the server can't be trusted for that, as they have the title and the text of the page in them. From its list of tabs, only the number of the one in use counts.
-- **Before and after:** Playwright doesn't ask about redirects, and the user can use the window too. So the address is looked at before each step and after it, and nothing of a site that isn't allowed is given to the agent.
+- **Before and after:** Playwright doesn't ask about redirects, and the user can use the window too. So the address is looked at before each step and after it, and nothing of a site that isn't allowed is given to the agent. A page can also go elsewhere and come back in the middle of a step, so the guard tells each address that a tab was at. An empty tab counts as the page that has opened it, which can write into it.
+- **One step after the other:** the guard knows only what the agent of the step may do, and a call goes on for a while after a stop. So the steps of all conversations wait for each other (`alone()`).
+- **What the server writes down,** such as snapshots and pictures, is in a folder that is deleted when the browser closes.
+- **Errors can have the words of a page in them,** such as the text of its dialog. So a missing browser or sandbox is only believed before the first page.
 - **Between two steps,** tabs go where they like, or the user couldn't use the window.
 - **Who has it:** `hold.ts` lets one conversation at a time use it, and one process have the profile, because Chrome locks that. A browser that nobody uses is closed when another window needs it.
 - **`has.browserWindow`** is false where the user couldn't see a window. Then it runs without one and without a profile.

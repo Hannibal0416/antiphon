@@ -10,12 +10,16 @@ interface Held {
   at?: number;
   /** The process whose browser has the profile open. */
   open?: number;
+  /** When that one said so last. Its number alone could be that of another program by now. */
+  openAt?: number;
   /** Another one that needs the profile. */
   wants?: number;
 }
 
 const GIVES_BACK_MS = 10_000;
 const LOOK_MS = 250;
+const SAYS_MS = 10_000;
+const GONE_MS = 60_000;
 const BUSY = 'another chat is using the browser right now. Try again in a minute, or go on without it';
 
 /**
@@ -43,7 +47,7 @@ export class BrowserHold {
 
   /** The conversation is over, or its turn was stopped. */
   free(by: string): void {
-    this.change((h) => (h.by === by ? { open: h.open, wants: h.wants } : h));
+    this.change((h) => (h.by === by ? { open: h.open, openAt: h.openAt, wants: h.wants } : h));
   }
 
   /** Before the browser is started here. Waits until the window that had it has closed its own. */
@@ -51,8 +55,8 @@ export class BrowserHold {
     for (const end = this.now() + GIVES_BACK_MS; ;) {
       let isMine = false;
       this.change((h) => {
-        isMine = !h.open || h.open === this.pid || !isAlive(h.open);
-        return isMine ? { ...h, open: this.pid, wants: undefined } : { ...h, wants: this.pid };
+        isMine = h.open === this.pid || !this.isThere(h);
+        return isMine ? { ...h, open: this.pid, openAt: this.now(), wants: undefined } : { ...h, wants: this.pid };
       });
       if (isMine) return;
       if (this.now() > end) throw new Error('the browser is still open in another window of Antiphon. Close it there, and try again');
@@ -60,8 +64,14 @@ export class BrowserHold {
     }
   }
 
+  /** Called again and again while the browser is open. */
+  stillOpen(): void {
+    const { open, openAt = 0 } = this.read();
+    if (open === this.pid && this.now() - openAt >= SAYS_MS) this.change((h) => (h.open === this.pid ? { ...h, openAt: this.now() } : h));
+  }
+
   closed(): void {
-    this.change((h) => (h.open === this.pid ? { ...h, open: undefined } : h));
+    this.change((h) => (h.open === this.pid ? { ...h, open: undefined, openAt: undefined } : h));
   }
 
   /** Another window needs the profile. */
@@ -72,8 +82,11 @@ export class BrowserHold {
 
   /** The browser is open in a window, here or elsewhere. */
   get isOpen(): boolean {
-    const { open } = this.read();
-    return !!open && isAlive(open);
+    return this.isThere(this.read());
+  }
+
+  private isThere({ open, openAt = 0 }: Held): boolean {
+    return !!open && this.now() - openAt < GONE_MS && isAlive(open);
   }
 
   private read(): Held {

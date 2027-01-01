@@ -6,7 +6,7 @@ import { host } from '../host';
 import { errMessage } from '../util';
 import type { PermissionSetting } from '@antiphon/shared/types';
 import { INSTALL, isHidden, NoBrowser, NoSandbox, playwright, type Playwright, type Tabs } from './playwright';
-import { allowedSites, allowForGood, mayStart, noSandbox, siteOf } from './sites';
+import { allowedSites, allowForGood, forgotten, mayStart, noSandbox, siteOf } from './sites';
 
 /** What the browser needs from a conversation. */
 export interface BrowserUser {
@@ -25,7 +25,7 @@ const MOST_ADDRESS = 2000;
 const STILL_HERE_MS = 20_000;
 const KEYS = /^(?:(?:Control|ControlOrMeta|Meta|Alt|Shift)\+){0,3}(?:[!-~]|[A-Z][A-Za-z]+|F\d{1,2})$/;
 /** Else a page could get what the user copied last. */
-const CLIPBOARD = /\+(?:[cvx]|Insert|Key[CVX])$/i;
+const CLIPBOARD = /\+(?:[cvx]|Insert|Key[CVX])$|Shift\+Delete$/i;
 /** These change something in the page, or can. */
 const ACTS = new Set(['click', 'type', 'fill_form', 'press_key', 'choose', 'hover', 'dialog']);
 
@@ -46,6 +46,7 @@ export class BrowserUse {
   private stopping = new AbortController();
   /** The sites that the user allowed in this conversation. */
   private readonly sites = new Set<string>(['']);
+  private forgotten = '';
 
   constructor(
     private readonly user: BrowserUser,
@@ -274,6 +275,9 @@ export class BrowserUse {
   }
 
   private async isAllowed(site: string): Promise<boolean> {
+    const now = await forgotten();
+    if (now !== this.forgotten) for (const old of this.sites) if (old) this.sites.delete(old);
+    this.forgotten = now;
     if (!this.sites.has(site) && (await allowedSites()).includes(site)) this.sites.add(site);
     return this.sites.has(site);
   }
@@ -287,11 +291,19 @@ export class BrowserUse {
    * Does something in the tab, and gives back what came of it only if the tab is still where the agent may be. A page that
    * would lead to another site stays as it is until the user said yes.
    */
-  private async inTab<T>(work: () => Promise<T>, isNew = false): Promise<T> {
+  private inTab<T>(work: () => Promise<T>, isNew = false): Promise<T> {
+    return this.browser().alone(() => this.inTabAlone(work, isNew));
+  }
+
+  private async inTabAlone<T>(work: () => Promise<T>, isNew: boolean): Promise<T> {
     const browser = this.browser();
+    this.goesOn();
+    // From here on, each address that a tab is at counts.
+    // A browser that couldn't start has no tabs yet, and opening a page says why.
+    const before = isNew ? browser.isRunning && (await browser.tabs({ fresh: true }).catch(() => undefined)) : await browser.tabs({ fresh: true });
     if (!isNew) {
       if (browser.user !== this.id) throw new Error('another chat used the browser meanwhile, so your page is no longer in front. Open it again');
-      await this.checked(await browser.tabs());
+      await this.checked(before as Tabs);
     }
     const good = new Set(await allowedSites());
     const stopped: string[] = [];
@@ -323,6 +335,8 @@ export class BrowserUse {
     const tabs = await browser.tabs();
     try {
       await this.checked(tabs);
+      // One that was there only for a moment may have been read then.
+      for (const address of tabs.been) await this.allow(address);
     } catch (err) {
       // Nothing of that page reaches the agent, and it doesn't stay open either.
       if (err instanceof Refused && tabs.now !== undefined) await browser.call('browser_navigate', { url: 'about:blank' }).catch(() => {});
@@ -354,7 +368,12 @@ export class BrowserUse {
 
   private async act(tool: string, args: Record<string, unknown>): Promise<string> {
     return this.inTab(async () => {
-      const { text } = await this.browser().call(tool, args);
+      let { text } = await this.browser().call(tool, args);
+      // The tool that would answer it can send any file, so the agent doesn't have it. Without files, it only closes this.
+      if (text.includes('browser_file_upload')) {
+        await this.browser().call('browser_file_upload');
+        text = `${without(text, 'Modal state')}\n\nThe page asked for a file. You can't choose one, so that was closed. The user can't do it in this window either.`;
+      }
       const change = /^### Snapshot changes[^\n]*\n```diff\n([\s\S]*?)\n```$/m.exec(text)?.[1];
       const more = without(text, 'Snapshot');
       // What is new in the page is enough, if that is less than all of it.
@@ -402,7 +421,7 @@ export class BrowserUse {
     if (how !== 'list') {
       if (tab === undefined) throw new Error('say which tab');
       browser.user = this.id;
-      await browser.call('browser_tabs', { action: how, index: tab });
+      await browser.alone(async () => (this.goesOn(), browser.call('browser_tabs', { action: how, index: tab })));
     }
     const { at, all } = await browser.tabs();
     // The address of a site that isn't allowed can have something secret in it, and so can its title.

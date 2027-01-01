@@ -10,9 +10,10 @@ const STARTS_MS = 120_000;
  */
 export async function toolsOf(entry: McpEntry, cwd: string, ms = STARTS_MS): Promise<string[]> {
   const client = new McpClient(entry, cwd);
+  const end = Date.now() + ms;
   await client.start(ms);
   try {
-    const { tools } = (await client.ask('tools/list', undefined, ms)) ?? {};
+    const { tools } = (await client.ask('tools/list', undefined, Math.max(1, end - Date.now()))) ?? {};
     return ((tools ?? []) as { name: string }[]).map((t) => t.name);
   } finally {
     client.close();

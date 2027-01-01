@@ -41,7 +41,8 @@ export class McpClient {
   private over: Error | undefined;
 
   constructor(
-    private readonly entry: Pick<McpEntry, 'command' | 'args' | 'env'>,
+    /** A variable that is undefined is one of Antiphon's own that the server doesn't get. */
+    private readonly entry: Pick<McpEntry, 'command' | 'args'> & { env: Record<string, string | undefined> },
     private readonly cwd: string,
     private readonly ended: () => void = () => {},
   ) {}
@@ -109,7 +110,7 @@ export class McpClient {
 
   /** What it printed last. A server may print its key when it complains. */
   private complaint(): string {
-    const secrets = Object.entries(this.entry.env).filter(([name, value]) => name !== 'PATH' && value.length > 3);
+    const secrets = Object.entries(this.entry.env).flatMap(([name, value]) => (name !== 'PATH' && value && value.length > 3 ? [[name, value]] : []));
     const why = secrets.reduce((text, [name, value]) => text.replaceAll(value, `<${name}>`), this.said.trim()).slice(-MOST_SAID);
     return why && `: ${why}`;
   }

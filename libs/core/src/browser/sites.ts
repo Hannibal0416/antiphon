@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { isOwn } from '@antiphon/shared/desk/pages';
 import { host } from '../host';
 
@@ -5,6 +6,8 @@ import { host } from '../host';
 const SITES = 'browser.sites';
 const STARTS = 'browser.starts';
 const NO_SANDBOX = 'browser.noSandbox';
+/** When the user had all of it forgotten, for the chats that are open, also in other windows. */
+const FORGOTTEN = 'browser.forgotten';
 const MOST = 500;
 
 /** No site at all: an empty tab, or one of which nothing came. Free for an agent, as the user's own pages are. */
@@ -48,6 +51,9 @@ export const mayStart = said(STARTS);
 /** The browser may run without its sandbox, on a computer where that can't work. */
 export const noSandbox = said(NO_SANDBOX);
 
+export const forgotten = async (): Promise<string> => (await host().secrets.get(FORGOTTEN)) ?? '';
+
 export async function forgetSites(): Promise<void> {
+  await host().secrets.store(FORGOTTEN, randomUUID());
   for (const name of [SITES, STARTS, NO_SANDBOX]) await host().secrets.delete(name);
 }

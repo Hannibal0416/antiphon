@@ -24,12 +24,14 @@ async function site(t: TestContext) {
   const hits: string[] = [];
   const server = http.createServer((req, res) => {
     hits.push(`${req.method} ${req.headers.host!.split(':')[0]}${req.url}`);
+    if (req.url === '/bounce') return res.writeHead(302, { location: `${away}/back` }).end();
     if (req.url === '/sly') return res.writeHead(302, { location: `${away}/secret` }).end();
     res.setHeader('content-type', 'text/html');
+    if (req.url === '/back') return res.end(`<title>secret</title><script>setTimeout(() => (location.href = 'http://localhost:${port}/'), 530)</script>`);
     if (req.url !== '/') return res.end(`<title>${req.url}</title><h1>This is ${req.url}</h1>`);
     res.end(`<title>Shop</title><h1>The sea \u2028 waves</h1>
       <label>Name <input id=name></label><button onclick="document.querySelector('h1').textContent = 'Hello ' + document.querySelector('#name').value">Greet</button>
-      <a href="${away}/link">Out</a><a target=_blank href="${away}/popup">Popup</a><a href="/sly">Sly</a>
+      <a href="${away}/link">Out</a><a target=_blank href="${away}/popup">Popup</a><a href="/sly">Sly</a><a href="/bounce">Bounce</a>
       <form method=post action="${away}/form"><button>Order</button></form>
       <button onclick="alert('Careful')">Alert</button>`);
   });
@@ -80,7 +82,9 @@ test('the real browser: the page, its fields, and no way out without the user', 
   assert.deepEqual(outside(), [], 'nothing was sent there');
   page = await run('open', { url: home });
   await assert.rejects(run('click', { what: 'Sly', ref: ref(page, 'link "Sly"') }), (err: Error) => /said no/.test(err.message) && !/secret/.test(err.message));
-  assert.equal(asked.length, 4);
+  page = await run('open', { url: home });
+  await assert.rejects(run('click', { what: 'Bounce', ref: ref(page, 'link "Bounce"') }), (err: Error) => /said no/.test(err.message) && !/secret/.test(err.message), 'it was elsewhere for a moment');
+  assert.equal(asked.length, 5);
 
   answer = 'yes';
   page = await run('open', { url: home });
@@ -89,7 +93,7 @@ test('the real browser: the page, its fields, and no way out without the user', 
   assert.match(await run('click', order), /This is \/form/);
   assert.ok(outside().some((h) => h.startsWith('POST') && h.endsWith('/form')));
   await run('open', { url: `${away}/again` });
-  assert.equal(asked.length, 5, 'asked once');
+  assert.equal(asked.length, 6, 'asked once');
 
   page = await run('open', { url: home });
   const alert = await run('click', { what: 'Alert', ref: ref(page, 'button "Alert"') });
