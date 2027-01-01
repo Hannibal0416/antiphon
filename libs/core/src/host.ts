@@ -220,6 +220,8 @@ export interface Host {
   projectFiles(most?: number): PromiseLike<ProjectFile[]>;
   /** Saves those of them that are open with changes. */
   saveOpen(files: string[]): PromiseLike<void>;
+  /** Those of them that are open with changes that are not saved. */
+  unsaved(files: string[]): string[];
   /** All of them next to how they were. */
   showChanges(title: string, files: ChangedFile[]): PromiseLike<void>;
   /** A web page, a page of the system's settings, or a file, in whatever opens it. False if nothing did. */

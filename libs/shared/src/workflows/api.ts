@@ -226,7 +226,15 @@ export interface WorkflowsApi {
 }
 
 /** A workflow, or the team of a plugin, in the panel's team menu. */
-/** Chosen in place of a team: the agent suggests a workflow for each request. */
+/** Why Auto can't hand work over to jobs in the background. */
+export const NO_JOBS = { folder: 'no folder is open', worktrees: 'git worktrees are turned off', git: 'this project has no git repository with a commit' } as const;
+export interface OrchestratorState {
+  on: boolean;
+  /** It is on, but Auto leads in the chat for now. */
+  problem?: keyof typeof NO_JOBS;
+}
+
+/** Chosen in place of a team: the agent finds the workflows for each request. */
 export const AUTO = 'auto';
 
 export interface TeamItem {

@@ -82,6 +82,7 @@ export const OF_LAPTOP: ReadonlySet<string> = new Set([
   'schedules',
   'keepAwake',
   'worktrees',
+  'orchestrator',
   'resumeAfterLimit',
   'projectsFolder',
   'askAssistants',

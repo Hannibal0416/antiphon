@@ -11,6 +11,7 @@ import { ABOUT_BLOCKS, arrange, type AroundSteps } from './arrange';
 import { listWorkflows, saveWorkflow } from './store';
 import { knownServers } from '../mcp/servers';
 import { allServers, serverPlan } from '@antiphon/shared/workflows/servers';
+import type { Job } from '../runs/orchestra';
 import type { Team, TeamChoice } from './teamChoice';
 
 /** A workflow as Claude describes it: without IDs, and with steps counted from 1. */
@@ -43,6 +44,10 @@ export interface WorkflowTools {
   use(name: string, request?: string): string;
   /** Lets one work in the background, after the user's yes. Missing where that can't be. */
   start?(name: string, request: string): Promise<string>;
+  /** Hands over several jobs at once, after one yes of the user. Missing where that can't be. */
+  startJobs?(jobs: Job[]): Promise<string>;
+  /** How these jobs are. */
+  jobs?(): string;
   /** After `use`, once its MCP servers are there. Resolves with what to add to the answer. */
   settled?(): Promise<string | undefined>;
 }
@@ -56,6 +61,8 @@ interface Host {
   useOnce(name: string, request?: string): Team;
   /** See WorkflowTools. */
   start?(name: string, request: string): Promise<string>;
+  startJobs?(jobs: Job[]): Promise<string>;
+  jobs?(): string;
   saved(): void;
   /** Gives the agent the MCP servers of the workflow that counts now, see Conversation.serversSwitched. */
   switched?(): Promise<string | undefined>;
@@ -144,6 +151,16 @@ export class WorkflowHelper implements WorkflowTools {
   get start(): WorkflowTools['start'] {
     const { start } = this.host;
     return start && ((name, request) => start(name, request));
+  }
+
+  get startJobs(): WorkflowTools['startJobs'] {
+    const { startJobs } = this.host;
+    return startJobs && ((jobs) => startJobs(jobs));
+  }
+
+  get jobs(): WorkflowTools['jobs'] {
+    const { jobs } = this.host;
+    return jobs && (() => jobs());
   }
 
   /** By the names that agents know them by. */

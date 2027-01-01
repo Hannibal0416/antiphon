@@ -167,6 +167,7 @@ export const vscodeHost = (secrets: Secrets, review?: () => Pick<DiffReview, 'ke
   saveOpen: async (files) => {
     for (const d of vscode.workspace.textDocuments) if (d.isDirty && files.includes(d.uri.fsPath)) await d.save();
   },
+  unsaved: (files) => vscode.workspace.textDocuments.flatMap((d) => (d.isDirty && files.includes(d.uri.fsPath) ? [d.uri.fsPath] : [])),
   showChanges: async (title, files) => {
     const version = `changes-${Date.now()}`;
     const rows = files.map(({ file, before }) => {

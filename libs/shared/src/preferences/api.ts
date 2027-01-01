@@ -24,6 +24,8 @@ export interface Preferences {
   maxBackgroundRuns: number;
   /** Work in the background can get a git worktree of its own. */
   worktrees: boolean;
+  /** With Auto, work goes to workflows in the background, and their results into the project. */
+  orchestrator: boolean;
   /** Empty = the agent of the chat. */
   backgroundAgent: string;
   /** One of that agent's; empty = its usual one. */

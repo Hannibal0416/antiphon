@@ -3,7 +3,7 @@ import type { GitPlace } from '../git';
 import type { TabId } from '../hub/messages';
 import type { PhoneEdit } from '../phone/messages';
 import type { ScreenComments } from '../screen/comments';
-import type { TeamItem } from '../workflows/api';
+import type { OrchestratorState, TeamItem } from '../workflows/api';
 import type { BackgroundRun, EarlierTasks, CacheInfo, ContextInfo, SessionMeta, TaskInfo, ToolCall, ToolOutput, ToolResult, UsageInfo, VoiceState } from '../types';
 
 /** What a tab shows. VS Code keeps this with the tab, so that it can come back after a restart. */
@@ -48,7 +48,8 @@ export type PanelEvent =
   | { type: 'agents'; items: { id: string; name: string }[] }
   /** The chat is open in two windows of this Mac. `runsIn`: the app of the other one, if the agent runs there. `alsoIn`: those that show it too. */
   | { type: 'shared'; runsIn?: string; alsoIn: string[] }
-  | { type: 'teams'; items: TeamItem[]; active?: string }
+  /** `orchestrator`: whether Auto hands work over to jobs in the background, and why it can't if it can't. */
+  | { type: 'teams'; items: TeamItem[]; active?: string; orchestrator?: OrchestratorState }
   | { type: 'openMenu'; menu: 'model' }
   /** The answer to `findFiles`, with its text, because the user may have typed on. */
   | { type: 'foundFiles'; text: string; files: FoundFile[] }
@@ -73,7 +74,8 @@ export type PanelEvent =
   | { type: 'onPhone'; mayAllow: boolean }
   | ({ type: 'proposal' } & PhoneEdit)
   /** `runs`: it is about one in the background, so it leads to them. */
-  | { type: 'info'; text: string; runs?: true }
+  /** `undo`: the jobs whose result can be taken out of the project again. */
+  | { type: 'info'; text: string; runs?: true; undo?: string }
   | { type: 'error'; text: string };
 
 /** From the page to the extension. */
@@ -106,6 +108,8 @@ export type PanelCommand =
   | { type: 'removeAttachment'; id: number }
   | { type: 'dismissEditor' }
   | { type: 'shareEditor'; value: boolean }
+  | { type: 'orchestrator'; value: boolean }
+  | { type: 'undoJobs'; group: string }
   | { type: 'rewind'; id?: string }
   /** `preview`: only for Markdown and web pages. */
   | { type: 'openFile'; path: string; preview?: boolean }

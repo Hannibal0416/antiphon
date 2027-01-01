@@ -35,6 +35,12 @@ const REPLY_MODES = [
   { value: 'text', label: tr('Text only'), description: tr('Answers are on screen; you still talk') },
 ];
 
+const noJobs = {
+  folder: tr('Not now: no folder is open'),
+  worktrees: tr('Not now: git worktrees are turned off'),
+  git: tr('Not now: this project has no git commit'),
+};
+
 const menu = $('menu');
 let open: MenuName | undefined;
 let rows: HTMLButtonElement[] = [];
@@ -131,6 +137,17 @@ const MENUS: Record<MenuName, () => boolean | void> = {
     row({ label: tr('Regular chat'), description: tr('{0} works on its own', ui.meta.agent.name), checked: !ui.team }, () => post({ type: 'team' }));
     if (ui.teams.length)
       row({ label: tr('Auto'), description: tr('{0} suggests a workflow when one fits your request', ui.meta.agent.name), checked: ui.team === AUTO }, () => post({ type: 'team', file: AUTO }));
+    // A phone can't say yes to such jobs.
+    const { orchestrator } = ui;
+    if (ui.teams.length && orchestrator && has('mac') && !ui.runsIn)
+      row(
+        {
+          label: tr('Orchestrator'),
+          description: (orchestrator.on && orchestrator.problem && noJobs[orchestrator.problem]) || tr('Auto runs several jobs at once in the background, and combines the results'),
+          checked: orchestrator.on,
+        },
+        () => post({ type: 'orchestrator', value: !orchestrator.on }),
+      );
     heading(ui.teams.length ? tr('Agent team, led by {0}', ui.meta.agent.name) : tr('Agent team: no workflows yet'));
     for (const t of ui.teams) {
       row({ label: t.name, description: t.description, checked: t.file === ui.team }, () => post({ type: 'team', file: t.file }));

@@ -133,6 +133,7 @@ export class Runs {
       r.workflow,
       r.app && `in ${r.app}`,
       r.background && 'in the background',
+      r.job?.waits?.length && `waits for ${r.job.waits.join(', ')}`,
       r.auto && 'started by a connector',
       r.model && `with ${r.model}`,
       gitText(r),
@@ -386,8 +387,21 @@ export class Runs {
         ),
       );
     }
+    if (r.canUndo)
+      bar.append(
+        this.button(
+          'Undo',
+          'secondary',
+          `undo.${id}`,
+          () =>
+            void this.act('It was not undone', async () => {
+              this.brought.set(id, await call('runs.undo', { id }));
+            }),
+        ),
+      );
     bar.append(this.button('Open copy', 'secondary', `openCopy.${id}`, () => void attempt('Could not open the copy', () => call('runs.openCopy', { id }))));
-    const state = this.brought.get(id) ?? (r.copy!.brought ? 'Its changes were brought into the project.' : 'Its changes are only in its own copy of the project so far.');
+    const waits = r.job && r.state === 'done' && !r.copy!.brought && 'The chat handed this over, so its result goes into the project by itself, together with the jobs it belongs to.';
+    const state = this.brought.get(id) ?? (waits ? waits : r.copy!.brought ? 'Its changes were brought into the project.' : 'Its changes are only in its own copy of the project so far.');
     return [make('h3', '', 'Changes'), make('p', 'hint', state), bar];
   }
 

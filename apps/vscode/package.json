@@ -646,6 +646,11 @@
           "default": true,
           "description": "Let workflows in the background work in a git worktree, a copy of the project of their own. While this is off, they work in the project folder, one at a time, and those that start by themselves ask before each edit."
         },
+        "antiphon.orchestrator": {
+          "type": "boolean",
+          "default": true,
+          "description": "While Auto is chosen in the chat, hand work over to your workflows in the background, several at once. Their results are combined, also where they clash, and go into your project by themselves, without a commit. You are asked before they start. While this is off, Auto suggests one workflow and leads it in the chat."
+        },
         "antiphon.resumeAfterLimit": {
           "type": "boolean",
           "default": true,

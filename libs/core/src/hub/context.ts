@@ -9,6 +9,7 @@ import type { MessengerAccount, MessengerId } from '@antiphon/shared/messengers/
 import type { ListedRun, ProjectCopy, Run, Where } from '@antiphon/shared/runs/api';
 import type { Background } from '../runs/background';
 import type { Copies } from '../runs/copies';
+import type { Orchestra } from '../runs/orchestra';
 import type { RunStore } from '../runs/store';
 import type { Phone } from '../phone/phone';
 import type { RemotePlace } from '../remote/place';
@@ -64,6 +65,10 @@ export interface HubContext {
     handOver?(run: Run): Promise<void>;
     /** Its changes are in the project; whoever holds the run has to know. */
     brought(id: string, copy: ProjectCopy): void;
+    /** What puts the results of jobs into the project; undefined without an open folder. */
+    jobs(): Pick<Orchestra, 'canUndo'> | undefined;
+    /** Takes the result of such jobs out of the project again. Resolves with what to tell the user. */
+    undo(group: string): Promise<string>;
   };
   /** In a new window. */
   openFolder(path: string): void;

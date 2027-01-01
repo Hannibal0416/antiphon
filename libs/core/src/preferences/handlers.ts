@@ -21,6 +21,7 @@ const USUAL: Preferences = {
   language: 'auto',
   maxBackgroundRuns: 3,
   worktrees: true,
+  orchestrator: true,
   backgroundAgent: '',
   backgroundModel: '',
   schedules: false,

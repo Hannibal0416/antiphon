@@ -92,6 +92,12 @@ function draw(p: Preferences): void {
         '',
         onOff(
           p,
+          'orchestrator',
+          'Orchestrator',
+          'While Auto is chosen in the chat, work goes to your workflows in the background, several at once, and you can go on in the chat. Their results are combined, also where they clash, and go into your project by themselves, without a commit. You are asked before they start. While this is off, Auto suggests one workflow and leads it in the chat.',
+        ),
+        onOff(
+          p,
           'resumeAfterLimit',
           'Resume after a usage limit',
           `A workflow that stopped at a usage limit goes on by itself once that has reset, if the reset time is known and ${appName} is open. While this is off, you are asked first.`,
@@ -264,7 +270,7 @@ function number(p: Preferences, key: 'maxBackgroundRuns' | 'speechRate' | 'silen
   );
 }
 
-const onOff = (p: Preferences, key: 'bargeIn' | 'shareEditor' | 'askAssistants' | 'schedules' | 'resumeAfterLimit' | 'worktrees', label: string, hint: string) =>
+const onOff = (p: Preferences, key: 'bargeIn' | 'shareEditor' | 'askAssistants' | 'schedules' | 'resumeAfterLimit' | 'worktrees' | 'orchestrator', label: string, hint: string) =>
   toggle(key, label, hint, p[key], (on) => void set({ [key]: on }));
 
 function language(p: Preferences): HTMLElement {

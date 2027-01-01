@@ -22,7 +22,7 @@ export interface Combined {
   renamed: [string, string][];
 }
 
-interface Change {
+export interface Change {
   /** A, M, D or T, as git calls them. */
   kind: string;
   file: string;
@@ -38,13 +38,14 @@ const MIN_MOVED = 50;
 /** So many untracked files are read for each one that is gone. */
 const MAX_READ = 200;
 
+export const OLD_GIT = 'the project changed the same files, and only git 2.38 or newer can put that together';
 const list = (out: string) => out.split('\0').filter(Boolean);
 /** The user's hooks are not for what happens here, and nothing that only worries them may stop it. */
 export const QUIET = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.safecrlf=false'];
 /** What `git apply` says if a change doesn't fit to what is there. */
 const NO_FIT = /^error: (?:patch failed: )?(.+?)(?::\d+$|: (?:patch does not apply|already exists in working directory|No such file or directory|does not match index|wrong type)$)/gm;
 
-async function changesBetween(repo: string, from: string, to: string): Promise<Change[]> {
+export async function changesBetween(repo: string, from: string, to: string): Promise<Change[]> {
   const parts = list(await ask(repo, ['diff', '--raw', '--no-renames', '--no-ext-diff', '--ignore-submodules=none', '-z', from, to]));
   return Array.from({ length: parts.length / 2 }, (_, i) => {
     const [was, is, , , kind] = parts[2 * i].slice(1).split(' ');
@@ -112,7 +113,7 @@ export function copyIndex(from: string, to: string): void {
 }
 
 /** Looks at the files of a repository without following links. */
-class Folder {
+export class Folder {
   private readonly names = new Map<string, Set<string>>();
 
   constructor(readonly repo: string) {}
@@ -277,26 +278,56 @@ function likeness(a: string, b: string | undefined): number {
   return (2 * both) / (mine.length + other.length);
 }
 
-/** The tree with what both changed since `base`. Throws a Clash where both changed the same places. */
-async function combine(repo: string, base: string, ours: string, theirs: string, index: string): Promise<string> {
+/** What git made of two sides, also where they clash: these files have its marks then, or only one of the versions. */
+export interface Merged {
+  tree: string;
+  /** Files where both changed the same places. */
+  clashes: string[];
+  /** What git says about them. */
+  said: string[];
+  /** What its marks name, for the first and the second side. */
+  marks: [string, string];
+}
+
+/** What both changed since `base`, put together. Undefined if git is too old for it. Nothing in the folder changes. */
+export async function merge(repo: string, base: string, ours: string, theirs: string): Promise<Merged | undefined> {
   const who = { GIT_AUTHOR_NAME: 'Antiphon', GIT_AUTHOR_EMAIL: 'antiphon@localhost', GIT_COMMITTER_NAME: 'Antiphon', GIT_COMMITTER_EMAIL: 'antiphon@localhost' };
   // Git finds the common beginning by the commits. No branch has these, so git removes them some day.
   const commit = async (tree: string, parent?: string) => (await ask(repo, ['commit-tree', `${tree}^{tree}`, ...(parent ? ['-p', parent] : []), '-m', 'Antiphon'], who)).trim();
   const first = await commit(base);
-  const [mine, other] = [await commit(ours, first), await commit(theirs, first)];
+  const marks: [string, string] = [await commit(ours, first), await commit(theirs, first)];
   // Git would guess that a new file belongs into a folder that the other side renamed, which moves files of the user.
-  const merged = await git(repo, ['-c', 'merge.directoryRenames=false', 'merge-tree', '--write-tree', '--no-messages', '--name-only', '-z', mine, other]);
-  const [tree, ...clashes] = list(merged.stdout);
-  if (merged.code === 0) return tree;
+  const merged = await git(repo, ['-c', 'merge.directoryRenames=false', 'merge-tree', '--write-tree', '--messages', '--name-only', '-z', ...marks]);
+  if (merged.code === 129) return undefined; // before 2.38
+  if (merged.code !== 0 && merged.code !== 1) throw new Error(`git merge-tree failed: ${merged.stderr.trim().split('\n').at(-1) || merged.code}`);
+  const parts = merged.stdout.split('\0');
+  const tree = parts[0];
+  if (merged.code === 0) return { tree, clashes: [], said: [], marks };
+  // The files end with an empty part. Then comes, for each message: how many files, these, the kind and the text.
+  const end = parts.indexOf('', 1);
   // A file where the other side has a folder gets the id of the commit added to its name.
-  if (merged.code === 1) throw new Clash([...new Set(clashes.map((f) => f.replace(new RegExp(`~(?:${mine}|${other})$`), '')))]);
-  if (merged.code !== 129) throw new Error(`git merge-tree failed: ${merged.stderr.trim().split('\n').at(-1) || merged.code}`);
-  // Git is older than 2.38. This only takes over whole files.
+  const clashes = [...new Set(parts.slice(1, end).map((f) => f.replace(new RegExp(`~(?:${marks.join('|')})$`), '')))];
+  const said: string[] = [];
+  for (let i = end + 1; i < parts.length && parts[i];) {
+    const files = Number(parts[i]);
+    const [kind, text = ''] = parts.slice(i + 1 + files, i + 3 + files);
+    if (kind.startsWith('CONFLICT')) said.push(text.trim());
+    i += files + 3;
+  }
+  return { tree, clashes, said, marks };
+}
+
+/** The tree with what both changed since `base`. Throws a Clash where both changed the same places. */
+async function combine(repo: string, base: string, ours: string, theirs: string, index: string): Promise<string> {
+  const merged = await merge(repo, base, ours, theirs);
+  if (merged?.clashes.length) throw new Clash(merged.clashes);
+  if (merged) return merged.tree;
+  // This only takes over whole files.
   const env = { GIT_INDEX_FILE: index };
   await ask(repo, [...QUIET, 'read-tree', '--empty'], env);
   await ask(repo, [...QUIET, 'read-tree', '-i', '-m', '--aggressive', base, ours, theirs], env);
   const both = list(await ask(repo, ['ls-files', '--unmerged', '-z'], env)).map((line) => line.slice(line.indexOf('\t') + 1));
-  if (both.length) throw new Clash([...new Set(both)], 'the project changed the same files, and only git 2.38 or newer can put that together');
+  if (both.length) throw new Clash([...new Set(both)], OLD_GIT);
   return (await ask(repo, [...QUIET, 'write-tree'], env)).trim();
 }
 

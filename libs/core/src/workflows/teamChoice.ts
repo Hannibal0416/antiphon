@@ -5,7 +5,7 @@ import type { TrackedTeam } from '../board/workTracker';
 import { listSkills } from '../library/skills';
 import { listAgents } from '../library/store';
 import { AUTO, type ReadyWorkflow, type TeamItem, type Workflow } from '@antiphon/shared/workflows/api';
-import { autoBrief } from './auto';
+import { autoBrief, orchestratorBrief } from './auto';
 import { CLAUDE_LEADS } from '@antiphon/shared/agents/claude/leading';
 import { leadBrief, ownOf, type AgentFile, type LeadWords } from '@antiphon/shared/workflows/brief';
 import { asInFile, COMPACT_AT } from '@antiphon/shared/workflows/edit';
@@ -93,9 +93,9 @@ export function resumeNote(run: Run): string {
   );
 }
 
-export const copyNote = ({ root }: ProjectCopy): string =>
+export const copyNote = ({ root, uncommitted }: ProjectCopy): string =>
   tagged(
-    `This work has a copy of the project of its own: the git worktree ${root}, made from the last commit. Other work goes on in the project at the same time, so read and change files only in this copy, also through your agents. ` +
+    `This work has a copy of the project of its own: the git worktree ${root}, made from ${uncommitted ? 'the project as it was then, with changes of the user that are not committed. Those are not your work, so if the workflow says that you commit, leave them out of it' : 'the last commit'}. Other work goes on in the project at the same time, so read and change files only in this copy, also through your agents. ` +
       `Files that git ignores are not in it, so install dependencies if they are needed. The user takes over the changes when you are done: don't commit, push or merge unless the request or the workflow says so. The user is not watching: ask only what you can't decide.`,
   );
 
@@ -117,6 +117,8 @@ export class TeamChoice {
       trackPlugin?: () => boolean;
       /** The ready-made workflows, also those the user has. */
       ready?: () => ReadyWorkflow[];
+      /** Whether Auto hands work over to workflows in the background. */
+      orchestrates?: () => boolean;
     },
   ) {}
 
@@ -170,7 +172,9 @@ export class TeamChoice {
   private auto(teams: (TeamItem & Lead)[]): string {
     const mine = new Set(teams.map((x) => x.name));
     const ready = (this.o.ready?.() ?? []).filter((r) => !mine.has(r.id)).map((r) => ({ name: r.id, ...r }));
-    return autoBrief(teams.map(knownOf), ready, this.leads);
+    // Nobody can say yes to that from a chat app.
+    const orchestrates = !this.suggesting && !!this.o.orchestrates?.();
+    return (orchestrates ? orchestratorBrief : autoBrief)(teams.map(knownOf), ready, this.leads);
   }
 
   private teams(): (TeamItem & Lead)[] {

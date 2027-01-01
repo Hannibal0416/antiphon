@@ -91,6 +91,7 @@ export function desktopHost({ start, settings, calls, questions, review, reading
     projectFiles: (most) => projectFiles(folder, { most }),
     // Nothing is ever open with changes here.
     saveOpen: async () => {},
+    unsaved: () => [],
     showChanges: review.showChanges,
     openOutside: (url) => calls.call('openOutside', url),
     copy: (text) => void calls.call('copy', text),

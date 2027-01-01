@@ -89,6 +89,26 @@ export interface ProjectCopy {
   placed: string[];
   /** When its changes were last brought into the project. */
   brought?: number;
+  /** The commit it was made from, for one of several jobs of a chat. */
+  head?: string;
+  /** It began with changes of the user that are not committed. */
+  uncommitted?: true;
+}
+
+/** One of the jobs that a chat handed over together. Their results are combined, and go into the project by themselves. */
+export interface RunJob {
+  /** Those with the same one belong together. */
+  group: string;
+  name: string;
+  /** The jobs that it waits for, before it starts. */
+  waits?: string[];
+}
+
+/** Something that the lead of a run does after its work, in the same conversation. */
+export interface RunNext {
+  text: string;
+  /** For the lead only. */
+  note: string;
 }
 
 /** What the lead says about the work at the end, besides its summary. Only a lead with this extension's tools can. */
@@ -180,6 +200,9 @@ export interface Run {
   from?: GitPlace;
   /** A connector started it, not the user. */
   auto?: boolean;
+  job?: RunJob;
+  /** Only until it is done. */
+  next?: RunNext;
   /** The team lead's plan, in Markdown. */
   plan?: string;
   /** What the team lead said at the end. */
@@ -251,6 +274,8 @@ export interface ListedRun extends Run {
   thisProject: boolean;
   /** The agent map of a chat has it. */
   inMap?: boolean;
+  /** Its result, and that of the jobs it belongs to, can be taken out of the project again. */
+  canUndo?: true;
 }
 
 export interface RunsApi {
@@ -275,6 +300,8 @@ export interface RunsApi {
   'runs.say'(p: { id: string; text: string }): void;
   /** Makes the changes of its copy in the project too. Returns how many files that were, and which changes went into a file that the user had renamed. */
   'runs.bring'(p: { id: string }): { files: number; renamed: [string, string][] };
+  /** Takes the result of a job, and of those it belongs to, out of the project again. Returns what to tell the user. */
+  'runs.undo'(p: { id: string }): string;
   /** Opens its copy in a new window. */
   'runs.openCopy'(p: { id: string }): void;
   /** Only takes them off the list, and deletes their copies. Those that still work are left out. */

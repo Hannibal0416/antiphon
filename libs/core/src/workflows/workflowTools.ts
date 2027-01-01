@@ -57,6 +57,23 @@ export function workflowTools(t: WorkflowTools, lead: AgentId): AgentTool[] {
       .describe('The work, with all that the user said about it and nothing of your own. Leave out which workflow and that it is in the background. The other agent does not see this conversation'),
   });
 
+  const several = z.object({
+    jobs: z
+      .array(
+        z.object({
+          workflow: z.string().describe('Its name, exactly as in the list'),
+          title: z.string().describe('What the job is, in two to five words. The user sees it'),
+          request: z.string().describe('The work, with all that the user said about it and nothing of your own. Whoever does it does not see this conversation, nor the other jobs'),
+          waits_for: z
+            .array(z.string())
+            .optional()
+            .describe('Titles of other jobs, also of earlier ones, whose result this one needs. It starts once that is in the project. Leave it out if the job can be done without them'),
+        }),
+      )
+      .min(1)
+      .max(10),
+  });
+
   const list: AgentTool = { name: 'list', description: "The user's workflows and agents, and how to make a new workflow.", input: z.object({}), run: async () => t.list() };
   const howToCreate: AgentTool<typeof howTo> = {
     name: 'how_to_create',
@@ -80,5 +97,15 @@ export function workflowTools(t: WorkflowTools, lead: AgentId): AgentTool[] {
     input: work,
     run: async ({ name, request }) => start(name, request),
   };
-  return [list, howToCreate, save, use, apart];
+  const { startJobs, jobs } = t;
+  if (!startJobs || !jobs) return [list, howToCreate, save, use, apart];
+  const handOver: AgentTool<typeof several> = {
+    name: 'start_jobs',
+    description:
+      'Only while your instructions say that the user has Orchestrator on: hands over one or more jobs to workflows, which work in the background at the same time. Their results are combined and go into the project by themselves. The user is asked first, with one question for all jobs, so do not ask yourself. Returns once they have started.',
+    input: several,
+    run: async (p) => startJobs(p.jobs.map((j) => ({ workflow: j.workflow, title: j.title, request: j.request, ...(j.waits_for?.length && { waitsFor: j.waits_for }) }))),
+  };
+  const how: AgentTool = { name: 'jobs', description: 'How the jobs are that were handed over with `start_jobs`, also earlier ones of this project.', input: z.object({}), run: async () => jobs() };
+  return [list, howToCreate, save, use, apart, handOver, how];
 }

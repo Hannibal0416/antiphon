@@ -37,9 +37,9 @@ import { TelegramSignIn } from '../messengers/telegramSignIn';
 import { InboxStore } from '../inbox/store';
 import { clips } from '../voice/clips';
 import { WatchStatus } from '../inbox/watch';
-import type { AskPlace } from '@antiphon/shared/workflows/api';
+import { NO_JOBS, type AskPlace, type OrchestratorState } from '@antiphon/shared/workflows/api';
 import { readyServers } from '../mcp/servers';
-import { allowCommands } from '../workflows/hookPermits';
+import { allowCommands, allowedBefore } from '../workflows/hookPermits';
 import { placeFor } from '../workflows/askPlaces';
 import { listWorkflows } from '../workflows/store';
 import type { Chat } from '../panel/chat';
@@ -58,6 +58,7 @@ import { runsHandlers } from '../runs/handlers';
 import { carryOut } from '../runs/manage';
 import { placeForRun } from '../runs/apart';
 import { Background } from '../runs/background';
+import { Orchestra } from '../runs/orchestra';
 import { readBranch } from '../branch';
 import { Copies, usesWorktrees, warnWithoutGit } from '../runs/copies';
 import { changedSince, lookBefore } from '../runs/changes';
@@ -218,6 +219,16 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     for (const live of finishing) live.end(true);
     finishing.clear();
   }
+  const orchestratorOn = () => host().settings('antiphon').get('orchestrator', true);
+  /** Looked at now and then, as the agent is told without waiting for git. Until that is known, Auto leads in the chat. */
+  let hasCommit: boolean | undefined;
+  let looking = false;
+  /** Why no jobs can work next to the chat. */
+  const noJobs = (): OrchestratorState['problem'] => {
+    if (!openFolder) return 'folder';
+    if (!usesWorktrees()) return 'worktrees';
+    return hasCommit === false ? 'git' : undefined;
+  };
   /** Agents, commands or workflows were changed here. */
   const setupChanged = () => {
     sharing.sync();
@@ -246,6 +257,12 @@ export function openWindow(app: WindowApp): AntiphonWindow {
         for (const event of ['newConversation', 'disposed']) c.on(event, () => forgetStarts(chat));
         return c;
       },
+      orchestrator: () => {
+        // The user may have made the first commit just now.
+        if (hasCommit === false && !looking) void lookForCommit().catch((err: unknown) => log.appendLine(`Git: ${errMessage(err)}`));
+        return { on: orchestratorOn(), problem: noJobs() };
+      },
+      undoJobs,
       apart: (chat) =>
         openFolder
           ? {
@@ -255,6 +272,15 @@ export function openWindow(app: WindowApp): AntiphonWindow {
                 // First, as it can begin at once.
                 startedIn.set(id, { chat, mode: chat.conversation.meta.permissionMode });
                 return background!.start(workflow, request, where, false, agent, id);
+              },
+              jobs: {
+                problem: () => {
+                  const why = noJobs();
+                  return orchestratorOn() ? why && NO_JOBS[why] : 'the user turned Orchestrator off';
+                },
+                check: (jobs) => orchestra!.check(jobs),
+                start: (jobs, agent) => orchestra!.start(jobs, agent, chat.session, (id) => startedIn.set(id, { chat, mode: chat.conversation.meta.permissionMode })),
+                about: () => orchestra!.about(),
               },
             }
           : undefined,
@@ -577,7 +603,22 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   function forgetStarts(chat: Chat): void {
     for (const from of startedIn.values()) if (from.chat === chat) from.chat = undefined;
   }
-  const background = openFolder
+  async function lookForCommit(): Promise<void> {
+    if (!openFolder) return;
+    looking = true;
+    const now = await copies.possible(openFolder).finally(() => (looking = false));
+    if (now === hasCommit) return;
+    const was = hasCommit;
+    hasCommit = now;
+    if (was !== undefined || !now) showTeams();
+  }
+  async function undoJobs(group: string): Promise<string> {
+    if (!orchestra) throw new Error('open a folder first');
+    const n = await orchestra.undo(group);
+    hub.changed('runs');
+    return `Undone: ${n} ${n === 1 ? 'file is' : 'files are'} as before in your project. What you changed there since stays. The result is still on the Runs page, where you can bring it over again.`;
+  }
+  const background: Background | undefined = openFolder
     ? new Background({
         folder: openFolder,
         store: runs,
@@ -586,6 +627,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
         team: (workflow) => all.current.teams.command(workflow),
         max: () => Math.max(1, host().settings('antiphon').get('maxBackgroundRuns', 3)),
         changed: runsChanged,
+        also: () => orchestra?.made() ?? [],
         handover: async (run) => handoverNote(run, await diffOf(run.copy, run.cwd ?? run.folder)),
         conversation: (cwd, run) => {
           const name = `${run.workflow}, ${run.title}`;
@@ -605,18 +647,63 @@ export function openWindow(app: WindowApp): AntiphonWindow {
           return c;
         },
         news: async (run) => {
-          startedIn.get(run.id)?.chat?.page.post({ type: 'info', text: `${run.workflow} ${newsOf(run)}: ${run.title}`, runs: true });
-          if (run.state !== 'waiting') startedIn.delete(run.id);
+          // What its lead did after its work is part of the news about the result.
+          if (run.state === 'done' && run.next) return;
+          startedIn.get(run.id)?.chat?.page.post({ type: 'info', text: `${run.workflow} ${newsOf(run)}: ${run.job?.name ?? run.title}`, runs: true });
+          // The lead of a job may go on, to combine it with the others.
+          if (run.state !== 'waiting' && !run.job) startedIn.delete(run.id);
+          if (run.state === 'done' && run.job) return;
           const open = 'Open Runs';
           if ((await host().tell('info', `${run.workflow} ${newsOf(run)}: ${run.title}`, open)) === open) openHub('runs');
         },
       })
     : undefined;
+  const orchestra: Orchestra | undefined = openFolder
+    ? new Orchestra({
+        folder: openFolder,
+        dir: storage('jobs'),
+        runs: () => runs.list(openFolder, isHere),
+        save: (run) => runs.save(run),
+        copies,
+        background: background!,
+        goOn: async (run) => {
+          // Two programs must not write to the same conversation.
+          const c = all.withRun(run.id)?.opened;
+          if (c) await c.resumeRun(run);
+          else background!.resume(run);
+        },
+        isUsed: (id) => {
+          const c = all.withRun(id)?.opened;
+          return !!c && (c.busy || c.waitingForAnswer);
+        },
+        setCopy: (id, copy) => {
+          runs.patch(id, { copy });
+          background!.brought(id, copy);
+          all.withRun(id)?.opened?.runBrought(copy);
+        },
+        isOn: orchestratorOn,
+        allowed: (commands) => allowedBefore(memory.project, commands),
+        branch: async () => (await readBranch(openFolder))?.place.branch,
+        unsaved: (files) => (files.length ? host().unsaved(files) : []),
+        say: (text, session, undo) => {
+          const chat = all.withSession(session);
+          (chat ?? all.current).page.post({ type: 'info', text, runs: true, ...(undo !== undefined && { undo }) });
+          hub.changed('runs');
+          const open = 'Open Runs';
+          void host()
+            .tell('info', text.split('\n')[0], open)
+            .then((picked) => picked === open && openHub('runs'));
+        },
+        problem: (text) => log.appendLine(text),
+      })
+    : undefined;
+  void lookForCommit().catch((err: unknown) => log.appendLine(`Git: ${errMessage(err)}`));
   const inbox = openFolder ? makeInbox(openFolder) : undefined;
   const watching = new WatchStatus(status.watching, inbox, openHub);
   watching.refresh();
   const tick = () => {
     watching.refresh();
+    void lookForCommit().catch((err: unknown) => log.appendLine(`Git: ${errMessage(err)}`));
     void inbox?.tick().catch((err: unknown) => log.appendLine(`Inbox: ${errMessage(err)}`));
   };
   if (openFolder) void warnWithoutGit(openFolder, copies, memory.project).catch((err: unknown) => log.appendLine(`Git: ${errMessage(err)}`));
@@ -717,6 +804,8 @@ export function openWindow(app: WindowApp): AntiphonWindow {
           },
         );
       },
+      jobs: () => orchestra,
+      undo: undoJobs,
       brought: (id, copy) => {
         background?.brought(id, copy);
         all.withRun(id)?.opened?.runBrought(copy);
@@ -1009,7 +1098,14 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   ending.push({ dispose: () => (clearInterval(lookingAround), clearInterval(checking), clearTimeout(beating)) }, together, { dispose: () => here?.dispose() });
 
   share?.refresh();
-  ending.push(all, runs.watch(runsChanged), { dispose: () => (clearInterval(ticking), clearTimeout(firstTick)) }, { dispose: () => background?.dispose() }, askOutside);
+  ending.push(
+    { dispose: () => orchestra?.dispose() },
+    all,
+    runs.watch(runsChanged),
+    { dispose: () => (clearInterval(ticking), clearTimeout(firstTick)) },
+    { dispose: () => background?.dispose() },
+    askOutside,
+  );
 
   function runNow(id: string): RunNow | Refusal {
     const run = openFolder ? runs.list(openFolder, isHere).find((r) => r.id === id) : undefined;
@@ -1035,6 +1131,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
 
   /** The list of runs, the agent map in the chat, and the count in the status bar. */
   function runsChanged(): void {
+    orchestra?.look();
     hub.changed('runs');
     runPages.look();
     if (background) all.post(backgroundEvent(background));
@@ -1214,6 +1311,8 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   function settingsChanged(changed: (name: string) => boolean): void {
     if (changed('antiphon.commentShortcut')) shortcut.refresh();
     if (changed('antiphon.keepAwake')) keepAwake.look();
+    if (changed('antiphon.orchestrator')) for (const chat of all.all) chat.orchestratorChanged();
+    if (changed('antiphon.worktrees')) showTeams();
     if (changed('antiphon.schedules')) scheduler?.noticeSwitch();
     if (changed('antiphon')) hub.changed('preferences');
     if (changed('antiphon.shareEditor')) share?.refresh();
