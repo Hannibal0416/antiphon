@@ -132,3 +132,18 @@ export function jobs(t: TestContext, o: { hooks?: string[]; onFail?: 'fix' | 'no
 }
 
 export const failed = (output: string): Outcome => ({ state: 'failed', problem: 'exit code 1', output });
+
+/** Two jobs are handed over, each makes a file, and the first one is done. */
+export const two = async (j: ReturnType<typeof jobs>) => {
+  await j.begin(job('A'), job('B'));
+  for (const title of ['A', 'B']) j.write(await j.works(title), `of-${title}.txt`, `${title}\n`);
+  await j.done('A');
+};
+/** Those of these files that are in the project. */
+export const inProject = (j: ReturnType<typeof jobs>, ...files: string[]) => files.filter((f) => fs.existsSync(path.join(j.folder, f)));
+/** Something happens while the next command runs. */
+export const once = (j: ReturnType<typeof jobs>, what: (cwd: string) => void) =>
+  (j.it.during = (cwd) => {
+    j.it.during = () => {};
+    what(cwd);
+  });

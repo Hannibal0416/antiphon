@@ -2,21 +2,9 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describe, test } from 'node:test';
-import { failed, job, jobs } from '../helpers/jobs';
+import { failed, inProject, job, jobs, once, two } from '../helpers/jobs';
 
 // What happens while the checks run: the user goes on, or gives a job up.
-
-const two = async (j: ReturnType<typeof jobs>) => {
-  await j.begin(job('A'), job('B'));
-  for (const title of ['A', 'B']) j.write(await j.works(title), `of-${title}.txt`, `${title}\n`);
-  await j.done('A');
-};
-const inProject = (j: ReturnType<typeof jobs>, ...files: string[]) => files.filter((f) => fs.existsSync(path.join(j.folder, f)));
-const once = (j: ReturnType<typeof jobs>, what: (cwd: string) => void) =>
-  (j.it.during = (cwd) => {
-    j.it.during = () => {};
-    what(cwd);
-  });
 
 // Each one waits for git most of the time.
 describe('jobs, while the checks run and the user goes on', { concurrency: 4 }, () => {

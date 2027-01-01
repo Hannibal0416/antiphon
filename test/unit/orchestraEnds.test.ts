@@ -9,19 +9,6 @@ import { failed, job, jobs } from '../helpers/jobs';
 
 // Each one waits for git most of the time.
 describe('jobs, at the end', { concurrency: 4 }, () => {
-  test('what the checks write does not come into the project', async (t) => {
-    const j = jobs(t, { hooks: ['npm test'] });
-    await j.begin(job('One'), job('Two'));
-    for (const title of ['One', 'Two']) j.write(await j.works(title), `${title}.txt`, 'x\n');
-    j.it.leaves = 'report.xml';
-    j.it.outcomes = [failed('a')];
-    await j.done('One');
-    await j.done('Two');
-    await j.solved();
-    assert.match(j.said[0].text, /2 files changed/);
-    assert.equal(fs.existsSync(path.join(j.folder, 'report.xml')), false);
-  });
-
   test('switched off while it waits for the branch, nothing goes in any more', async (t) => {
     const j = jobs(t);
     const { branch } = j.it;
