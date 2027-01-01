@@ -165,6 +165,14 @@ const itThem = (n: number) => (n === 1 ? 'it' : 'them');
 const isAre = (n: number) => (n === 1 ? 'is' : 'are');
 const tagged = (text: string) => `<antiphon_jobs>${text.replaceAll('</antiphon_jobs>', '<\\/antiphon_jobs>')}</antiphon_jobs>`;
 
+/** What was taken back in a copy, so that nobody misses an edit of their own. */
+const takenOf = ({ takenBack }: Group): string => {
+  const back = Object.entries(takenBack ?? {});
+  if (!back.length) return '';
+  const [[file, tree]] = back;
+  return ` Changed in the copy while the checks ran, and taken back there: ${some(back.map(([f]) => f))}. Git still has it, such as with \`git show ${tree.slice(0, 12)}:${file}\`.`;
+};
+
 /** Leads jobs that a chat handed over: it starts them, puts their results together, and brings them into the project. */
 export class Orchestra {
   private readonly busy = new Map<string, Promise<void>>();
@@ -548,7 +556,7 @@ export class Orchestra {
       }
       await copies.putBack(copyOf(), g.start.tree);
       this.host.setCopy(main.id, { ...copyOf(), base: g.start.base });
-      g = { ...g, ...NOTHING };
+      g = { ...g, ...NOTHING, takenBack: g.takenBack };
     }
     if (!g.start) g = this.keep({ ...g, start: { tree: await copies.treeOf(copyOf()), base: copyOf().base } });
     if (g.open) {
@@ -756,11 +764,8 @@ export class Orchestra {
       ? ` Two sides clashed, and ${lines.length === 1 ? 'this line is' : 'these lines are'} gone, so look whether that is right:\n${lines.slice(0, MAX_LOST).join('\n')}${lines.length > MAX_LOST ? `\nand ${lines.length - MAX_LOST} more` : ''}`
       : '';
     const beside = g.beside?.length ? ` Changed while the checks ran, so it is only in the copy: ${some(g.beside)}.` : '';
-    const back = Object.entries(g.takenBack ?? {});
-    const taken = back.length
-      ? ` Changed in the copy while the checks ran, and taken back there: ${some(back.map(([f]) => f))}. Git still has it, such as with \`git show ${back[0][1].slice(0, 12)}:${back[0][0]}\`.`
-      : '';
-    if (!files) return `${who}. Nothing ${single || lost ? 'of it came into' : 'had to change in'} your project.${single}${lost}`;
+    const taken = takenOf(g);
+    if (!files) return `${who}. Nothing ${single || lost ? 'of it came into' : 'had to change in'} your project.${taken}${single}${lost}`;
     return `${who} and in your project. ${nFiles(files)} changed, nothing is committed. ${checks}${beside}${taken}${single}${lost}`;
   }
 
@@ -826,7 +831,7 @@ export class Orchestra {
       const take = g.open ? '' : ` “Bring into project” takes over ${all} as they are now.`;
       this.say(
         g,
-        `Nothing went into your project yet, because ${problem} after ${TRIES + 1} tries. On the Runs page, resume ${quoted([nameOf(main)])} to let it try again, or abort it to leave it out.${take}`,
+        `Nothing went into your project yet, because ${problem} after ${TRIES + 1} tries. On the Runs page, resume ${quoted([nameOf(main)])} to let it try again, or abort it to leave it out.${take}${takenOf(g)}`,
       );
       return;
     }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describe, test } from 'node:test';
+import { git } from '../helpers/copies';
 import { failed, inProject, job, jobs, once } from '../helpers/jobs';
 
 // What the checks write in the copy, or somebody else while they run.
@@ -81,5 +82,21 @@ describe('jobs, what the checks write', { concurrency: 4 }, () => {
       assert.equal(j.read('a.txt'), isLead ? 'changed\n' : 'one\ntwo\nthree\n');
       if (!isLead) assert.match(j.said.at(-1)!.text, /taken back there: app\/a\.txt, app\/more\.txt\. Git still has it, such as with `git show \w{12}:app\/a\.txt`/);
     }
+  });
+
+  test('what was taken back is named also if nothing comes in at last', async (t) => {
+    const j = jobs(t, { hooks: ['npm test'] });
+    await j.begin(job('A'));
+    const cwd = await j.works('A');
+    j.write(cwd, 'of-A.txt', 'A\n');
+    once(j, () => j.write(cwd, 'hand.txt', 'by hand\n'));
+    j.it.outcomes = [failed('a'), failed('b'), failed('c')];
+    await j.done('A');
+    await j.solved();
+    await j.solved();
+    const { text } = j.said.at(-1)!;
+    assert.match(text, /^Nothing went into your project yet.*taken back there: app\/hand\.txt\. Git still has it/);
+    const [, tree, file] = /git show (\w+):([^`]+)`/.exec(text)!;
+    assert.equal(git(j.repo, 'show', `${tree}:${file}`), 'by hand\n');
   });
 });
