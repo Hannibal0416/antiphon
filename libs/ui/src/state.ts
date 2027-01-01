@@ -1,4 +1,4 @@
-import type { TeamItem } from '@antiphon/shared/workflows/api';
+import type { OrchestratorState, TeamItem } from '@antiphon/shared/workflows/api';
 import type { BackgroundRun, EarlierTasks, CacheInfo, ContextInfo, SessionMeta, TaskInfo, UsageInfo, VoiceState } from '@antiphon/shared/types';
 import { tr } from './words';
 
@@ -26,6 +26,8 @@ export const ui = {
   /** Workflows that can be the team, and the file of the one in use. */
   teams: [] as TeamItem[],
   team: undefined as string | undefined,
+  /** Whether Auto hands work over to jobs in the background. Missing from a window of an earlier version. */
+  orchestrator: undefined as OrchestratorState | undefined,
   /** Subagents and background tasks, oldest first. */
   tasks: [] as TaskInfo[],
   /** Those of the agents and accounts the user talked to before. */

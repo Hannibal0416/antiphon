@@ -9,7 +9,7 @@ import type { TaskInfo } from '@antiphon/shared/types';
 import { errMessage } from '../util';
 import type { Lead } from '../workflows/teamChoice';
 import { titleOf } from '../board/workTracker';
-import type { ProjectCopy, Run, Talk } from '@antiphon/shared/runs/api';
+import type { ProjectCopy, Run, RunJob, Talk } from '@antiphon/shared/runs/api';
 import type { Copies } from './copies';
 import { needsHandover } from './handover';
 import type { RunStore } from './store';
@@ -26,6 +26,8 @@ interface Host {
   handover?(run: Run): Promise<string>;
   store: RunStore;
   copies: Copies;
+  /** Files of the project that a job of a chat also gets, although they are not committed. */
+  also?(): string[];
   /** A conversation that nobody talks to, with the permission mode of the chat; one that started by itself may only edit its copy. */
   conversation(cwd: string, run: Run): Conversation;
   /** Who leads it. `auto`: a connector starts it. */
@@ -96,8 +98,8 @@ export class Background {
     }));
   }
 
-  /** Starts it at once, or puts it in line. `agent` leads it, if not the one that usually would. */
-  start(workflow: string, request: string, place: 'copy' | 'project', auto = false, agent = this.host.agent(auto), id: string = randomUUID()): { inLine: boolean } {
+  /** Starts it at once, or puts it in line. `agent` leads it, if not the one that usually would. A job that waits for others begins with `begin`. */
+  start(workflow: string, request: string, place: 'copy' | 'project', auto = false, agent = this.host.agent(auto), id: string = randomUUID(), job?: RunJob): { inLine: boolean } {
     const team = this.host.team(workflow);
     if (!team) throw new Error(`there is no workflow /${workflow}`);
     const now = Date.now();
@@ -108,7 +110,7 @@ export class Background {
       ...(team.track.flow && { flow: team.track.flow }),
       at: -1,
       state: 'queued',
-      title: titleOf(request),
+      title: job?.name ?? titleOf(request),
       request,
       agent,
       folder: this.host.folder,
@@ -117,13 +119,24 @@ export class Background {
       started: now,
       updated: now,
       ...(auto && { auto }),
+      ...(job && { job }),
     });
     return { inLine: !this.jobs.get(id)?.busy };
   }
 
+  /** What it waited for is there. */
+  begin(id: string): void {
+    const job = this.jobs.get(id);
+    if (!job?.run.job?.waits) return;
+    job.run = { ...job.run, job: { ...job.run.job, waits: undefined }, updated: Date.now() };
+    this.host.store.save(job.run);
+    this.changed();
+    this.next();
+  }
+
   resume(run: Run): void {
     if (this.jobs.has(run.id)) throw new Error('it is still running');
-    this.add({ ...run, state: 'queued', problem: undefined, failure: undefined, ended: undefined, updated: Date.now() });
+    this.add({ ...run, ...(run.job && { job: { ...run.job, waits: undefined }, cut: undefined }), state: 'queued', problem: undefined, failure: undefined, ended: undefined, updated: Date.now() });
   }
 
   async say(id: string, text: string): Promise<void> {
@@ -170,7 +183,7 @@ export class Background {
     for (const job of this.jobs.values()) {
       if (job.c)
         job.c.dispose(); // suspends it
-      else this.host.store.save({ ...job.run, state: 'suspended' });
+      else this.host.store.save({ ...job.run, state: 'suspended', ...(job.run.job && { cut: true }) });
     }
     this.jobs.clear();
   }
@@ -193,7 +206,7 @@ export class Background {
     let folderIsFree = !jobs.some((j) => j.busy && j.run.background === 'project');
     for (const job of jobs) {
       if (places <= 0) return;
-      if (job.busy || job.c || (job.run.background === 'project' && !folderIsFree)) continue;
+      if (job.busy || job.c || job.run.job?.waits || (job.run.background === 'project' && !folderIsFree)) continue;
       places--;
       if (job.run.background === 'project') folderIsFree = false;
       job.busy = true;
@@ -208,7 +221,7 @@ export class Background {
     try {
       if (job.run.background === 'copy' && !job.run.copy) {
         // The branch is only for the user to see, so nothing waits for it that can go on.
-        const [{ copy, cwd }, branch] = await Promise.all([host.copies.make(host.folder, id), readBranch(host.folder).catch(() => undefined)]);
+        const [{ copy, cwd }, branch] = await Promise.all([host.copies.make(host.folder, id, job.run.job && (host.also?.() ?? [])), readBranch(host.folder).catch(() => undefined)]);
         job.run = { ...job.run, copy, cwd, ...(branch && { from: branch.place }) };
         // Also if it was stopped meanwhile, so that the copy can be deleted with it.
         host.store.save(job.run);
@@ -223,7 +236,7 @@ export class Background {
       if (run.session) {
         await c.attachSession(run.session, cwd);
         await c.resumeRun(run);
-      } else if (needsHandover(run) && host.handover) {
+      } else if ((needsHandover(run) || run.next) && host.handover) {
         await c.takeOverRun(run, await host.handover(run));
       } else {
         const team = host.team(run.workflow.slice(1));
@@ -248,7 +261,7 @@ export class Background {
       const before = job.run.state;
       job.run = run;
       if (!isWanted() && !this.closed) return;
-      this.host.store.save(run);
+      this.host.store.save(this.closed && run.job && run.state === 'suspended' ? { ...run, cut: true } : run);
       if (this.closed) return;
       job.busy = run.state === 'working' || c.busy;
       if (run.state === 'waiting' && before !== 'waiting') this.host.news(run);

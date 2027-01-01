@@ -58,6 +58,7 @@ function show(ev: PanelEvent): void {
     case 'teams':
       ui.teams = ev.items;
       ui.team = ev.active;
+      ui.orchestrator = ev.orchestrator;
       renderTeam();
       return refreshMenu('team', 'slash');
     case 'attachments':
@@ -105,7 +106,7 @@ function show(ev: PanelEvent): void {
     case 'toolResult':
       return toolFinished(ev);
     case 'info':
-      return note(ev.text, '', ev.runs);
+      return note(ev.text, '', ev.runs, ev.undo);
     case 'error':
       return note(`⚠ ${ev.text}`, 'error');
     case 'clear':

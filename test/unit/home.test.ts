@@ -140,6 +140,7 @@ const PREFERENCES: Preferences = {
   permissionMode: 'ask',
   sessionOnStart: 'ask',
   shareEditor: true,
+  orchestrator: true,
   askAssistants: true,
   resumeAfterLimit: true,
   micMode: 'handsFree',

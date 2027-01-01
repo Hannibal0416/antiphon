@@ -1,3 +1,4 @@
+import { NO_JOBS, type OrchestratorState } from '@antiphon/shared/workflows/api';
 import type { SignedInAgents } from '../accounts/signedIn';
 import { agents } from '../agents/index';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
@@ -63,6 +64,10 @@ export interface ChatHost {
   trackPlugin(): boolean;
   /** Starts workflows in the background. Undefined without an open folder. */
   apart(chat: Chat): StartsApart | undefined;
+  /** Whether Auto hands work over to jobs in the background, and why it can't if it can't. */
+  orchestrator(): OrchestratorState;
+  /** Takes the result of jobs out of the project again. Resolves with what to tell the user. */
+  undoJobs(group: string): Promise<string>;
   /** Shows a new page what all of them show. */
   opened(chat: Chat): void;
   /** The user went to this chat. */
@@ -143,6 +148,7 @@ export class Chat implements Watched {
       leads: () => this.agent.leads,
       trackPlugin: () => host.trackPlugin(),
       ready: () => listReady(),
+      orchestrates: () => this.orchestrates,
     });
     this.helper = new WorkflowHelper({
       places: () => host.places(),
@@ -159,6 +165,13 @@ export class Chat implements Watched {
         const now = started.inLine ? 'It is in line, and starts by itself once there is a place' : 'It works now';
         return `${now}. Another agent leads it. The user answers its questions on the Runs page, and this chat tells them when it waits, is done or failed. You do not hear of it, so do not wait for it and do none of its work. Say in one sentence that it was started.`;
       },
+      startJobs: async (jobs) => {
+        if (!this.teams.current?.auto || !host.orchestrator().on) throw new Error('the user does not have Auto with Orchestrator on. Use `use` or `start` instead');
+        const started = await this.conversation.startJobs(jobs);
+        if (!started) return 'The user said no, so nothing was started. Ask them what they want instead, and do not try it in another way.';
+        return `Started:\n${started.map((s) => `- ${s}`).join('\n')}\n\nOther agents do this work. Their results go into the project by themselves, and the user is told here. Say in one or two sentences what works on what, and end your turn.`;
+      },
+      jobs: () => host.apart(this)?.jobs?.about() ?? 'There are no jobs.',
       switched: () => this.conversation.serversSwitched(),
       maker: () => makerOf(this.agent),
     });
@@ -273,7 +286,25 @@ export class Chat implements Watched {
 
   showTeams(): void {
     if (this.following) return;
-    this.page.post({ type: 'teams', ...this.teams.state });
+    this.page.post({ type: 'teams', ...this.teams.state, orchestrator: this.host.orchestrator() });
+  }
+
+  private get orchestrates(): boolean {
+    const { on, problem } = this.host.orchestrator();
+    return on && !problem;
+  }
+
+  /** The user turned Orchestrator on or off, for all chats. */
+  orchestratorChanged(): void {
+    this.showTeams();
+    if (!this.following && this.teams.current?.name === 'Auto') this.page.post({ type: 'info', text: this.autoText });
+  }
+
+  private get autoText(): string {
+    const { on, problem } = this.host.orchestrator();
+    if (on && !problem)
+      return `Auto, with Orchestrator: ${this.agent.name} hands work over to your workflows, several at once, and you can go on here. You are asked before they start. Their results are combined and go into your project by themselves. To change that, press the people icon.`;
+    return `Auto: when one of your workflows fits a request, ${this.agent.name} suggests it and asks you first.${on ? ` It leads the work here in the chat, because ${NO_JOBS[problem!]}.` : ''}`;
   }
 
   private chooseTeam(file?: string): void {
@@ -285,11 +316,7 @@ export class Chat implements Watched {
     if (now === before) return;
     this.page.post({
       type: 'info',
-      text: auto
-        ? `Auto: when one of your workflows fits a request, ${this.agent.name} suggests it and asks you first.`
-        : now
-          ? `Agent team: ${now}. ${this.agent.name} leads it from your next message.`
-          : `Regular chat: ${this.agent.name} works on its own again.`,
+      text: auto ? this.autoText : now ? `Agent team: ${now}. ${this.agent.name} leads it from your next message.` : `Regular chat: ${this.agent.name} works on its own again.`,
     });
   }
 
@@ -834,6 +861,13 @@ export class Chat implements Watched {
         return host.share?.dismiss();
       case 'shareEditor':
         return void app().saveSetting('shareEditor', cmd.value);
+      case 'orchestrator':
+        return void app().saveSetting('orchestrator', cmd.value);
+      case 'undoJobs':
+        return this.attempt(
+          'It was not undone',
+          host.undoJobs(cmd.group).then((text) => page.post({ type: 'info', text })),
+        );
       case 'useSession':
         return this.attempt("Couldn't open the conversation", this.useSession());
       case 'screenshot':

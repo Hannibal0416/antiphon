@@ -33,6 +33,12 @@ export function allowCommands(memory: Memory, commands: string[], workflow: stri
   return now;
 }
 
+/** Those of them that the user allowed before. Nobody is asked. */
+export const allowedBefore = (memory: Pick<Memory, 'recall'>, commands: string[]): string[] => {
+  const known = memory.recall<string[]>(ALLOWED) ?? [];
+  return [...new Set(commands)].filter((c) => known.includes(c));
+};
+
 /** Signs that hide something, or turn the text around, are written out. */
 export const visible = (command: string) =>
   command

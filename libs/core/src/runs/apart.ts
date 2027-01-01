@@ -1,5 +1,6 @@
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import { readBranch } from '../branch';
+import type { Job } from './orchestra';
 import { NO_GIT, ask, type Copies } from './copies';
 
 /** What a chat needs to start a workflow that works next to it, in the background. */
@@ -8,6 +9,19 @@ export interface StartsApart {
   place(): Promise<RunPlace>;
   /** At the place that the user agreed to. Tells whether it waits in line for now. */
   start(workflow: string, request: string, agent: AgentId, where: RunPlace['where']): { inLine: boolean };
+  /** Several at once, whose results are combined and go into the project by themselves. */
+  jobs?: StartsJobs;
+}
+
+export interface StartsJobs {
+  /** Why that can't be now, if it can't. */
+  problem(): string | undefined;
+  /** Throws if they don't fit together, so that the user isn't asked about them. */
+  check(jobs: Job[]): void;
+  /** The user has agreed. Resolves with a line about each of them. */
+  start(jobs: Job[], agent: AgentId): Promise<string[]>;
+  /** How those of this project are. */
+  about(): string;
 }
 
 export interface RunPlace {

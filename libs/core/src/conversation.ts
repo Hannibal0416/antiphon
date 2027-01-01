@@ -10,6 +10,7 @@ import { normalize, type Answers, type AskView, type PermissionAnswer, type Ques
 import { MODE_NOTES } from './agents/common/modeNotes';
 import { sessionMeta } from './agents/common/sessionMeta';
 import { LocalBoard } from './board/localBoard';
+import type { Job } from './runs/orchestra';
 import { titleOf, WorkTracker, type FollowChanges } from './board/workTracker';
 import type { Failure, ProjectCopy, Run } from '@antiphon/shared/runs/api';
 import { MODEL_SETTING, readConfig, type VoiceConfig } from './config';
@@ -804,6 +805,8 @@ export class Conversation extends EventEmitter {
     const { teams } = this.agent.can;
     const from = (teams && this.workflow(run.workflow.replace(/^\//, ''))) || (team?.name === run.workflow ? team : teams ? this.findTeam(run.workflow) : undefined);
     const brief = from?.brief;
+    // Its work is done, and this is about something else.
+    if (run.next) return this.lead(from, run.next.text, [run.next.note, run.copy && copyNote(run.copy)], () => this.tracker.resume(run));
     await this.lead(from, `Go on with ${run.workflow} from where it stopped.`, [brief && commandNote(brief), resumeNote(run), run.copy && copyNote(run.copy)], () => this.tracker.resume(run));
   }
 
@@ -816,7 +819,7 @@ export class Conversation extends EventEmitter {
     const from = teams ? this.workflow(run.workflow.replace(/^\//, '')) : undefined;
     const brief = from?.brief;
     const { handover: _h, ...going } = run;
-    await this.lead(from, `Take over ${run.workflow} from where it stopped.`, [brief && commandNote(brief), note, run.copy && copyNote(run.copy)], () => this.tracker.resume(going));
+    await this.lead(from, `Take over ${run.workflow} from where it stopped.`, [brief && commandNote(brief), note, run.next?.note, run.copy && copyNote(run.copy)], () => this.tracker.resume(going));
   }
 
   runBrought(copy: ProjectCopy): void {
@@ -1474,6 +1477,42 @@ export class Conversation extends EventEmitter {
     mayStart(); // the mode can have changed while it waited
     const started = apart.start(workflow, request.trim(), agent.id as AgentId, where);
     this.emit('news', `/${workflow} ${started.inLine ? 'is in line and starts by itself' : 'works in the background'}: ${titleOf(request)}`);
+    return started;
+  }
+
+  /**
+   * Starts several jobs next to this chat, with one question for all of them. Like `startApart`, it asks in every mode, and nobody
+   * can say yes from a chat app or a phone.
+   */
+  async startJobs(all: Job[]): Promise<string[] | undefined> {
+    const { askingApart, agent, sessionGen } = this;
+    const host = this.apart?.jobs;
+    if (!host) throw new Error('no jobs can be started here');
+    const jobs = all.map((j): Job => ({ ...j, workflow: j.workflow.replace(/^\//, '').trim(), request: j.request.trim(), title: j.title.replace(/\s+/g, ' ').trim() }));
+    const mayStart = () => {
+      if (this.config.permissionMode === 'readOnly') throw new Error('read-only mode is on, so nothing is started');
+      const problem = host.problem();
+      if (problem) throw new Error(problem);
+      const unknown = jobs.find((j) => !this.workflow(j.workflow));
+      if (unknown) throw new Error(`there is no workflow named ${unknown.workflow}`);
+      if (!jobs.every((j) => j.request)) throw new Error('say what each job should do');
+      host.check(jobs);
+    };
+    mayStart();
+    const one = jobs.length === 1;
+    const list = jobs.map((j, i) => `${one ? '' : `${i + 1}. `}${j.title}, with /${j.workflow}${j.waitsFor?.length ? `, after ${j.waitsFor.join(', ')}` : ''}\n${j.request}`);
+    const about = `${one ? 'It works' : 'Each works'} in a copy of its own of your project as it is now, also with what you haven’t committed. ${one ? 'Its result goes' : 'The results are combined and go'} into your project without a commit, and you can undo that. You answer ${one ? 'its' : 'their'} questions on the Runs page.`;
+    const asked = {
+      tool: 'mcp__workflows__start_jobs',
+      input: { jobs },
+      action: one ? `start ${jobs[0].workflow} in the background` : `start ${jobs.length} jobs in the background`,
+      detail: `${list.join('\n\n')}\n\n${about}`,
+    };
+    const { answer } = await this.askPermission(this.session, asked, askingApart.signal);
+    if (answer === 'no' || sessionGen !== this.sessionGen) return undefined;
+    mayStart(); // much can have changed while it waited
+    const started = await host.start(jobs, agent.id as AgentId);
+    this.emit('news', `${one ? 'Started in the background' : `Started ${jobs.length} jobs in the background`}:\n${started.join('\n')}`);
     return started;
   }
 

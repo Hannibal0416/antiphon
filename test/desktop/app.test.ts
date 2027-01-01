@@ -764,7 +764,8 @@ test('the desktop app: a terminal of each project below its chats', async (t) =>
     await app.press('New project…');
     await app.run(`const i = $('dialog input'); i.value = 'garden'; i.dispatchEvent(new Event('input'))`);
     await app.press('Make project');
-    await app.until('its own', `$('.top').textContent.includes('garden') && !${LINES}.some((l) => l.includes('sleep:'))`);
+    // Before it is there, no line of the other one is seen either.
+    await app.until('its own', `$('.top').textContent.includes('garden') && $('.bottom .screen:not([hidden]) textarea') && !${LINES}.some((l) => l.includes('sleep:'))`);
     await app.run(`$('.bottom .screen:not([hidden]) textarea').focus()`);
     await type('pwd');
     await line(`/\\/projects\\/garden$/`);

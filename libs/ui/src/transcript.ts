@@ -130,14 +130,21 @@ export function messageSent(id: string): void {
   if (el) rewindable(el);
 }
 
-/** `runs`: with a button to them. A phone has no such page. */
-export function note(text: string, cls = '', runs = false): void {
+/** `runs`: with a button to them. A phone has no such page. `undo`: with a button that takes the result of these jobs out again. */
+export function note(text: string, cls = '', runs = false, undo?: string): void {
   const p = make('p', `note ${cls}`.trim(), text);
   if (runs && has('mac'))
     p.append(
       ' ',
       button(tr('Open Runs'), 'link', () => post({ type: 'openHub', tab: 'runs' })),
     );
+  if (undo !== undefined && has('mac') && !ui.runsIn) {
+    const b = button(tr('Undo'), 'link', () => {
+      b.disabled = true;
+      post({ type: 'undoJobs', group: undo });
+    });
+    p.append(' ', b);
+  }
   append(p);
 }
 
