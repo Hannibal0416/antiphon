@@ -19,6 +19,12 @@ export type ViewCommand =
   | { type: 'stillView'; view: string }
   /** Only for a page that runs. */
   | { type: 'steerView'; view: string; to: 'back' | 'reload' }
+  /** The screen that the page is on, in its own pixels. Its place has the same shape. Without a size, it is as large as its place. */
+  | { type: 'sizeView'; view: string; size?: { width: number; height: number } }
+  /** Without a text, it ends. `next`: from the one that was found last. */
+  | { type: 'findInView'; view: string; text: string; next?: 'next' | 'previous' }
+  /** Opens the developer tools of a page that runs. */
+  | { type: 'toolsOfView'; view: string }
   /** The user picks a part of it to comment on. After each one, this is said again for the next. */
   | { type: 'pickIn'; view: string; is: boolean }
   /** Puts the cursor into it. */
@@ -38,6 +44,11 @@ export type ViewEvent = { type: 'view'; view: string } & (
   | { says: 'goes'; file: string; part?: string }
   /** A page that runs is here now. `back` = there is one to go back to. */
   | { says: 'is'; url: string; title: string; back: boolean; busy: boolean }
+  /** The user pressed a link that opens a page of this computer in a window of its own. */
+  | { says: 'opens'; url: string }
+  /** The user wants to find something in it. */
+  | { says: 'finds' }
+  | { says: 'found'; at: number; of: number }
   /** The user pressed a link to the web, or the page wants to go there. */
   | { says: 'leads'; url: string }
   /** Only a browser can do what it wants now, for one that runs. Without an address, the browser can't either. */

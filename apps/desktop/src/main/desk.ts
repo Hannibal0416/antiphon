@@ -2,6 +2,7 @@ import * as path from 'node:path';
 import { makeProject, projectsFolder } from '@antiphon/core/projects';
 import { errMessage, tilde } from '@antiphon/core/util';
 import type { DeskCommand, DeskEvent, DeskProject, EngineCalls, EngineCommand, EngineEvent, EngineStart, ForDesk, ForEngine, Front, Layout, MenuCommand, Tone } from '@antiphon/shared/desk/messages';
+import type { KeptPages } from '@antiphon/shared/desk/pages';
 import type { ViewCommand } from '@antiphon/shared/desk/views';
 import type { KeptChat } from '@antiphon/shared/panel/messages';
 import { isObject, texts, type JsonFile } from './files';
@@ -19,7 +20,22 @@ export interface Kept {
   /** Which of them was in front. */
   front?: string;
   /** The page of each project that the user looked at last. */
-  runs: Record<string, string>;
+  pages: Record<string, KeptPages>;
+}
+
+/** Without a page that can't be shown. */
+function checkPages(x: unknown): KeptPages {
+  const { urls, front } = isObject(x) ? x : {};
+  const all = texts(urls).filter(canShow);
+  return { urls: all, front: typeof front === 'number' && front in all ? front : 0 };
+}
+
+/** What follows the path can be a secret, such as the code of a sign-in. */
+function placeOf(url: string): string {
+  if (!URL.canParse(url)) return '';
+  const { protocol, origin, pathname } = new URL(url);
+  // A file has no origin.
+  return (protocol === 'file:' ? 'file://' : origin) + pathname;
 }
 
 export const checkKept = (x: Record<string, unknown>): Kept => ({
@@ -29,7 +45,11 @@ export const checkKept = (x: Record<string, unknown>): Kept => ({
     ? x.open.flatMap((p) => (isObject(p) && typeof p.folder === 'string' ? [{ folder: p.folder, chats: Array.isArray(p.chats) ? (p.chats.filter(isObject) as unknown as KeptChat[]) : [] }] : []))
     : [],
   ...(typeof x.front === 'string' && { front: x.front }),
-  runs: isObject(x.runs) ? Object.fromEntries(Object.entries(x.runs).filter((e): e is [string, string] => typeof e[1] === 'string' && canShow(e[1]))) : {},
+  pages: Object.fromEntries([
+    // Until there could be several, it was one address for each project.
+    ...Object.entries(isObject(x.runs) ? x.runs : {}).map(([folder, url]) => [folder, checkPages({ urls: [url], front: 0 })] as const),
+    ...Object.entries(isObject(x.pages) ? x.pages : {}).map(([folder, pages]) => [folder, checkPages(pages)] as const),
+  ]),
 });
 
 /** What the projects remember for themselves: `''` for all of them, and each by its folder. */
@@ -59,8 +79,7 @@ export interface DeskHost {
   /** Pages of their own over the window. */
   views: {
     openFile(view: string, folder: string, file: string, to: { part?: string; at?: [number, number] }): void;
-    /** `went` = where it is after the user went somewhere in it. */
-    openPage(view: string, folder: string, url: string, went: (url: string) => void): void;
+    openPage(view: string, folder: string, url: string): void;
     forgetPages(folder: string): Promise<void>;
     act(command: ViewCommand): void;
     closeAll(): void;
@@ -178,6 +197,7 @@ export class Desk {
       if (command.type === 'front') return this.goTo(project, command.page);
       if (command.type === 'openView') return this.host.views.openFile(command.view, project.folder, command.file, command);
       if (command.type === 'openPage') return this.openPage(project, command.view, command.url);
+      if (command.type === 'keepPages') return this.keepPages(project, command.pages);
       if (command.type === 'forgetPages') return this.host.views.forgetPages(project.folder);
       const { project: _, ...rest } = command;
       if (command.type === 'answer') project.asks.delete(`question ${command.id}`);
@@ -227,6 +247,9 @@ export class Desk {
       case 'placeView':
       case 'stillView':
       case 'steerView':
+      case 'sizeView':
+      case 'findInView':
+      case 'toolsOfView':
       case 'pickIn':
       case 'focusView':
       case 'closeView':
@@ -236,18 +259,15 @@ export class Desk {
 
   private openPage({ folder }: Project, view: string, url: string): void {
     if (!canShow(url)) throw new Error('only pages of this computer can be shown here');
-    const keep = (now: string) => {
-      // What follows the path can be a secret, such as the code of a sign-in.
-      const { protocol, origin, pathname } = new URL(now);
-      // A file has no origin.
-      const place = (protocol === 'file:' ? 'file://' : origin) + pathname;
-      const { runs } = this.host.kept.now;
-      if (runs[folder] === place) return;
-      this.host.kept.change({ runs: { ...runs, [folder]: place } });
-      this.changed();
-    };
-    keep(url);
-    this.host.views.openPage(view, folder, url, keep);
+    this.host.views.openPage(view, folder, url);
+  }
+
+  private keepPages({ folder }: Project, now: KeptPages): void {
+    const pages = checkPages({ ...now, urls: now.urls.map(placeOf) });
+    const { pages: all } = this.host.kept.now;
+    if (JSON.stringify(all[folder]) === JSON.stringify(pages)) return;
+    this.host.kept.change({ pages: { ...all, [folder]: pages } });
+    this.changed();
   }
 
   /** From the menu bar of the Mac, which the page answers. */
@@ -577,7 +597,7 @@ export class Desk {
     if (!this.begun) return;
     const { projects, front, host } = this;
     const trust = this.trust[0];
-    const { runs } = host.kept.now;
+    const { pages } = host.kept.now;
     const names = namesOf(projects.map((p) => p.folder));
     const open = new Set(projects.map((p) => p.folder));
     const nearby = this.nearby.filter((n) => !open.has(n.folder));
@@ -585,7 +605,7 @@ export class Desk {
     host.send({
       type: 'state',
       state: {
-        projects: projects.map((p, i) => ({ id: p.id, name: names[i], path: tilde(p.folder), folder: p.folder, ...(p.folder in runs && { runs: runs[p.folder] }), ...p.shown, asks: asksOf(p) })),
+        projects: projects.map((p, i) => ({ id: p.id, name: names[i], path: tilde(p.folder), folder: p.folder, ...(p.folder in pages && { pages: pages[p.folder] }), ...p.shown, asks: asksOf(p) })),
         recent: recentOf(host.kept.now.recent.filter((f) => !open.has(f))),
         nearby: recentOf(nearby.map((n) => n.folder)).map((r, i) => ({ ...r, app: nearby[i].app })),
         layout: host.settings.all.layout as Layout,

@@ -1,3 +1,4 @@
+import type { KeptPages } from './pages';
 import type { HubEvent, HubRequest, TabId } from '../hub/messages';
 import type { FileShown, ProjectFiles } from './files';
 import type { KeptChat, PanelCommand, PanelEvent } from '../panel/messages';
@@ -61,8 +62,8 @@ export interface DeskProject {
   path: string;
   /** The whole path of it, which an agent may write into a file. */
   folder: string;
-  /** The page that the user looked at last, such as http://localhost:3000/. */
-  runs?: string;
+  /** The pages that the user had open last, such as http://localhost:3000/. */
+  pages?: KeptPages;
   /** `ended`: its engine stopped by itself, and `problem` says why. */
   state: 'opening' | 'open' | 'ended';
   problem?: string;
@@ -295,6 +296,8 @@ export type DeskCommand =
   | { type: 'openView'; project: string; view: string; file: string; part?: string; at?: [number, number] }
   /** Shows a page that runs on this computer as a view, or goes there with that view. */
   | { type: 'openPage'; project: string; view: string; url: string }
+  /** Which pages are open, for the next time. */
+  | { type: 'keepPages'; project: string; pages: KeptPages }
   /** What these pages stored for this project, such as a sign-in. */
   | { type: 'forgetPages'; project: string }
   | ViewCommand;

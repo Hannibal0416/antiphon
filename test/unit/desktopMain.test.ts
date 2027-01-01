@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test, type TestContext } from 'node:test';
 import type { DeskChat, DeskCommand, DeskEvent, DeskState, EngineCommand, EngineEvent } from '@antiphon/shared/desk/messages';
+import type { ViewCommand } from '@antiphon/shared/desk/views';
 import type { Style } from '@antiphon/shared/desk/style';
 import { checkKept, Desk, type Memories } from '../../apps/desktop/src/main/desk';
 import { isObject, JsonFile, shownAsPage } from '../../apps/desktop/src/main/files';
@@ -58,7 +59,6 @@ function app(t: TestContext, dir = folder(t), begins = true) {
     chosen: undefined as string | undefined,
     /** What a click on the last notification does. */
     go: undefined as (() => void) | undefined,
-    went: undefined as ((url: string) => void) | undefined,
     desk: undefined as unknown as Desk,
     async send(...commands: DeskCommand[]) {
       for (const c of commands) await it.desk.receive(c);
@@ -102,7 +102,7 @@ function app(t: TestContext, dir = folder(t), begins = true) {
     openLink: async (url) => void copied.push(url),
     views: {
       openFile: (view, folder, file, { part }) => void copied.push(`view ${view} ${folder} ${file} ${part}`),
-      openPage: (view, folder, url, went) => void (copied.push(`page ${view} ${folder} ${url}`), (it.went = went)),
+      openPage: (view, folder, url) => void copied.push(`page ${view} ${folder} ${url}`),
       forgetPages: async (folder) => void copied.push(`forget ${folder}`),
       act: (c) => void copied.push(`${c.type} ${c.view}`),
       closeAll: () => void copied.push('no views'),
@@ -383,7 +383,7 @@ test('files: a damaged one is kept next to the new one, and only the user may re
   assert.deepEqual(f.now, { a: 1 });
   f.change({ a: 2 });
   assert.deepEqual([fs.readFileSync(`${file}.damaged`, 'utf8'), fs.readFileSync(file, 'utf8'), fs.statSync(file).mode & 0o777], ['{"a":', '{"a":2}', 0o600]);
-  assert.deepEqual(checkKept({ recent: [1, 'a'], trusted: 'x', open: [{ folder: 'b', chats: [null, {}] }, 3] }), { recent: ['a'], trusted: [], open: [{ folder: 'b', chats: [{}] }], runs: {} });
+  assert.deepEqual(checkKept({ recent: [1, 'a'], trusted: 'x', open: [{ folder: 'b', chats: [null, {}] }, 3] }), { recent: ['a'], trusted: [], open: [{ folder: 'b', chats: [{}] }], pages: {} });
 });
 
 test('secrets: they are not readable in the file, and without the Keychain nothing is kept', (t) => {
@@ -759,22 +759,49 @@ test('desktop: a view gets the folder of its project, and all go with the window
   const open = (url: string) => it.send({ type: 'openPage', project: id, view: 'v3', url });
   await open('http://localhost:3000/cart?code=secret#a');
   assert.equal(it.copied.at(-1), `page v3 ${folder} http://localhost:3000/cart?code=secret#a`);
-  assert.equal(it.state.projects[0].runs, 'http://localhost:3000/cart');
   for (const other of ['https://example.com/', 'file:///etc/passwd', 'antiphon://app/', 'no address']) await open(other);
-  assert.equal(it.state.projects[0].runs, 'http://localhost:3000/cart');
   assert.equal(it.copied.length, 3);
-  // The user went on from there.
-  it.went?.('http://localhost:3000/pay?a=1');
-  await it.send();
-  assert.equal(it.state.projects[0].runs, 'http://localhost:3000/pay');
+  const keep = (urls: string[], front: number) => it.send({ type: 'keepPages', project: id, pages: { urls, front } });
+  await keep(['http://localhost:3000/cart?code=secret#a', 'file:///w/deck.html?a=1#/16'], 1);
+  assert.deepEqual(it.state.projects[0].pages, { urls: ['http://localhost:3000/cart', 'file:///w/deck.html'], front: 1 });
+  await keep(['https://example.com/', 'no address', 'http://localhost:3000/pay'], 2);
+  assert.deepEqual(it.state.projects[0].pages, { urls: ['http://localhost:3000/pay'], front: 0 });
   await it.send({ type: 'forgetPages', project: id });
   assert.equal(it.copied.at(-1), `forget ${folder}`);
-  assert.deepEqual(checkKept({ runs: { '/a': 'http://localhost:1/', '/b': 'https://example.com/', '/c': 3 } }).runs, { '/a': 'http://localhost:1/' });
+  // From before there could be several, too.
+  const none = { urls: [], front: 0 };
+  assert.deepEqual(checkKept({ runs: { '/a': 'http://localhost:1/', '/b': 'https://example.com/', '/c': 3 }, pages: { '/a': { urls: ['http://localhost:2/', 1], front: 7 }, '/d': 'x' } }).pages, {
+    '/a': { urls: ['http://localhost:2/'], front: 0 },
+    '/b': none,
+    '/c': none,
+    '/d': none,
+  });
+  assert.deepEqual(checkKept({ runs: { '/a': 'http://localhost:1/' } }).pages, { '/a': { urls: ['http://localhost:1/'], front: 0 } });
   // An HTML file, too.
   await open('file:///w/deck.html?a=1#/16');
   assert.equal(it.copied.at(-1), `page v3 ${folder} file:///w/deck.html?a=1#/16`);
-  assert.equal(it.state.projects[0].runs, 'file:///w/deck.html');
-  assert.deepEqual(checkKept({ runs: { '/a': 'file:///w/deck.html', '/b': 'file:///w/x.txt', '/c': 'file://server/a.html' } }).runs, { '/a': 'file:///w/deck.html' });
+  assert.deepEqual(checkKept({ runs: { '/a': 'file:///w/deck.html', '/b': 'file:///w/x.txt', '/c': 'file://server/a.html' } }).pages, {
+    '/a': { urls: ['file:///w/deck.html'], front: 0 },
+    '/b': none,
+    '/c': none,
+  });
+  const all: Record<ViewCommand['type'], true> = {
+    placeView: true,
+    stillView: true,
+    steerView: true,
+    sizeView: true,
+    findInView: true,
+    toolsOfView: true,
+    pickIn: true,
+    focusView: true,
+    closeView: true,
+  };
+  const types = Object.keys(all);
+  await it.send(...types.map((type) => ({ type, view: 'v3' }) as DeskCommand));
+  assert.deepEqual(
+    it.copied.slice(-types.length),
+    types.map((type) => `${type} v3`),
+  );
   it.desk.windowClosed();
   assert.equal(it.copied.at(-1), 'no views');
 });

@@ -1,10 +1,13 @@
+import type { KeptPages } from '@antiphon/shared/desk/pages';
 import type { ViewEvent } from '@antiphon/shared/desk/views';
 import { button, make } from '../elements';
 import { ownPage } from './address';
+import { FindLine } from './find';
 import { openMenu } from './menu';
-import { iconButton } from './side';
+import { PageTab } from './pageTab';
 import { Pointing, type PointingHost } from './pointing';
-import { ViewBar, ViewPlace } from './view';
+import { iconButton } from './side';
+import { measures, SIZES } from './sizes';
 
 export interface PageHost extends PointingHost {
   /** Goes there with this view, or makes it. */
@@ -13,42 +16,47 @@ export interface PageHost extends PointingHost {
   browse(url: string): void;
   /** What the pages stored, such as a sign-in. */
   forget(): void;
+  /** Which pages are open, for the next time. */
+  keep(pages: KeptPages): void;
   close(): void;
 }
 
-const ABOUT = 'It keeps its own sign-ins, apart from your browser.';
+/** Each is a program of its own. */
+const MOST_PAGES = 10;
+/** Where the user stays for a while is where it opens the next time. */
+const STAYS_MS = 1000;
+const REFUSED = 'Only pages of this computer open here, such as localhost:3000 or an HTML file (file:///…). For others, there is your browser.';
 
-/** The page that the user works on, from a server or a file on this computer, next to the chat about it. */
+/** The pages that the user works on, from a server or a file on this computer, next to the chat about them. */
 export class PagePane {
   readonly element = make('aside', 'page');
   private readonly address = make('input', '');
   private readonly back = iconButton('back', 'Back', () => this.steer('back'));
   private readonly again = iconButton('again', 'Load it again', () => this.steer('reload'));
-  private readonly body = make('div', 'fileView');
-  private readonly none = make('div', 'fileNone');
-  private readonly bar: ViewBar;
-  private place: ViewPlace | undefined;
+  private readonly add = iconButton('plus', 'New page', () => this.addTab());
+  /** Says that it isn't as wide as the pane, and undoes it. */
+  private readonly sized = button('', 'pageSize link', () => this.now.resize(undefined));
+  private readonly row = make('div', 'pageTabs');
+  private readonly find: FindLine;
+  /** All pages share the comments, and only the one in front can be pointed at. */
   private readonly pointing: Pointing;
-  /** For the button that comes with the page. */
-  private readonly tools = make('span', '');
-  private readonly retry = button('Try again', 'link', () => {
-    this.steer('reload');
-    this.focus();
-  });
-  /** Where it is, or wants to be. */
-  private url = '';
-  private fails: string | undefined;
+  private tabs: PageTab[] = [];
+  private now: PageTab;
   /** The user typed one that doesn't open here. */
   private isRefused = false;
+  private stays: ReturnType<typeof setTimeout> | undefined;
 
-  /** `last` = the page that was open the last time. */
+  /** `last` = the pages that were open the last time. */
   constructor(
     private readonly host: PageHost,
-    last?: string,
+    last?: KeptPages,
   ) {
     this.element.setAttribute('aria-label', 'Running page');
-    this.pointing = new Pointing(host, make('div', ''), () => this.draw());
-    this.bar = new ViewBar({ browse: (url) => host.browse(url), about: ABOUT, changed: () => this.pointing.draw() });
+    this.pointing = new Pointing(host, make('div', 'rest'), () => this.draw());
+    this.find = new FindLine(
+      (text, next) => this.now.place && host.view({ type: 'findInView', view: this.now.place.name, text, ...(next && { next }) }),
+      () => this.focus(),
+    );
     const { address } = this;
     address.type = 'text';
     address.placeholder = 'localhost:3000 or /path/to/page.html';
@@ -64,7 +72,7 @@ export class PagePane {
       if (e.key !== 'Escape' || e.isComposing) return;
       e.preventDefault();
       this.isRefused = false;
-      address.value = shortOf(this.url);
+      address.value = shortOf(this.now.url);
       address.select();
       this.draw();
     });
@@ -74,48 +82,49 @@ export class PagePane {
       e.preventDefault();
       this.goTo(address.value);
     });
-    const more = iconButton('more', 'More', () =>
-      openMenu(more, 'This page', [
-        { label: 'Open in the browser', run: () => host.browse(this.url) },
-        { label: 'Forget its sign-ins', about: 'And all else that pages stored for this project', run: () => host.forget() },
-      ]),
-    );
+    const more = iconButton('more', 'More', () => this.more(more));
     more.dataset.key = 'page more';
     const head = make('header', '');
     head.append(
       this.back,
       this.again,
       where,
-      this.tools,
+      this.sized,
+      this.pointing.button,
+      this.add,
       more,
       iconButton('close', 'Close the page', () => host.close()),
     );
-    this.body.append(this.none, this.bar.element);
-    this.element.append(head, this.body);
-    if (last) this.go(last);
-    else this.draw();
+    this.row.setAttribute('role', 'group');
+    this.row.setAttribute('aria-label', 'Open pages');
+    this.element.append(head, this.row, this.find.element, this.pointing.rest);
+    this.element.addEventListener('keydown', (e) => {
+      if (e.key.toLowerCase() !== 'f' || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || !this.now.place) return;
+      e.preventDefault();
+      this.find.open();
+    });
+    const urls = last?.urls.slice(0, MOST_PAGES) ?? [];
+    for (const url of urls.length ? urls : ['']) this.make(url);
+    this.now = this.tabs[last?.front ?? 0] ?? this.tabs[0];
+    this.show(this.now);
   }
 
   focus(): void {
-    if (this.place && this.fails === undefined) this.place.element.focus();
+    if (this.now.place && this.now.fails === undefined) this.now.place.element.focus();
     else this.address.focus();
   }
 
-  /** Whether it was about this one. */
+  /** Whether it was about one of these. */
   hearView(event: ViewEvent): boolean {
-    if (event.view !== this.place?.name) return false;
-    this.place.hear(event);
-    if (event.says === 'is') {
-      if (event.url) this.url = event.url;
-      this.back.disabled = !event.back;
-      this.element.classList.toggle('busy', event.busy);
-      this.address.title = event.title;
-    } else if (event.says === 'loads') {
-      this.fails = undefined;
-      this.bar.leave();
-    } else if (event.says === 'fails') this.fails = event.why;
-    else if (event.says === 'left') this.address.focus();
-    this.bar.hear(event);
+    const tab = this.tabs.find((t) => t.place?.name === event.view);
+    if (!tab) return false;
+    tab.hear(event);
+    if (event.says === 'opens') this.addTab(event.url, tab);
+    if (event.says === 'is' && !event.busy) this.keepSoon();
+    if (tab !== this.now) return true;
+    if (event.says === 'left') this.address.focus();
+    else if (event.says === 'finds') this.find.open();
+    else if (event.says === 'found') this.find.found(event.at, event.of);
     this.pointing.hear(event);
     this.draw();
     return true;
@@ -123,81 +132,152 @@ export class PagePane {
 
   /** It is seen again, or somewhere else. */
   seen(): void {
-    this.place?.soon();
+    this.now.place?.soon();
     this.pointing.draw();
   }
 
   close(): void {
+    clearTimeout(this.stays);
     this.pointing.close();
-    this.place?.close();
+    for (const tab of this.tabs) tab.close();
     this.element.remove();
+  }
+
+  private make(url: string, after?: PageTab): PageTab {
+    const { host } = this;
+    const tab = new PageTab(
+      {
+        view: (command) => host.view(command),
+        open: (view, to) => host.open(view, to),
+        browse: (to) => host.browse(to),
+        choose: (it) => {
+          this.show(it);
+          this.focus();
+        },
+        close: (it) => this.closeTab(it),
+        begins: (it) => it === this.now && this.pointing.on(it.place!, it.bar),
+        changed: (it) => {
+          if (it !== this.now) return;
+          this.pointing.draw();
+          this.draw();
+        },
+      },
+      url,
+    );
+    const at = after ? this.tabs.indexOf(after) + 1 : this.tabs.length;
+    this.tabs.splice(at, 0, tab);
+    this.row.insertBefore(tab.tab, this.row.children[at] ?? null);
+    this.element.insertBefore(tab.body, this.pointing.rest);
+    return tab;
+  }
+
+  /** `from` = the page that opened it. */
+  private addTab(url = '', from?: PageTab): void {
+    if (this.tabs.length >= MOST_PAGES) {
+      // There is no place left but its own.
+      if (url && from) from.go(url);
+      return;
+    }
+    // Several can come at once, after one click.
+    const isSeen = !from || from === this.now;
+    const tab = this.make(url, from);
+    if (isSeen) this.show(tab);
+    else this.draw();
+    if (!from) this.address.focus();
+  }
+
+  private closeTab(tab: PageTab): void {
+    if (this.tabs.length < 2) return;
+    const at = this.tabs.indexOf(tab);
+    const next = tab === this.now ? (this.tabs[at + 1] ?? this.tabs[at - 1]) : undefined;
+    // First the other one, because comments can be on this.
+    if (next) this.show(next);
+    this.tabs.splice(at, 1);
+    tab.close();
+    this.draw();
+    this.focus();
+    this.keep();
+  }
+
+  private show(tab: PageTab): void {
+    this.find.close(true);
+    if (tab !== this.now) this.pointing.leave();
+    this.now = tab;
+    this.isRefused = false;
+    if (tab.place) this.pointing.on(tab.place, tab.bar);
+    else tab.begin();
+    if (!tab.place) this.pointing.off();
+    this.address.value = shortOf(tab.url);
+    this.draw();
+    tab.tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    this.keepSoon();
   }
 
   private goTo(typed: string): void {
     const url = ownPage(typed);
     this.isRefused = !url;
     if (!url) return this.draw();
-    this.go(url);
-    this.focus();
-  }
-
-  private go(url: string): void {
     this.pointing.settle();
-    this.isRefused = false;
-    this.url = url;
-    this.fails = undefined;
-    this.bar.leave();
-    if (!this.place) {
-      this.place = new ViewPlace('Your running page', this.host.view);
-      this.pointing.on(this.place, this.bar);
-      this.tools.append(this.pointing.button);
-    }
-    this.host.open(this.place.name, url);
-    this.draw();
+    this.now.go(url);
+    this.focus();
+    this.keep();
   }
 
   private steer(to: 'back' | 'reload'): void {
-    if (!this.place) return;
     this.pointing.settle();
-    // After it failed, there may be nothing to load again.
-    if (this.fails !== undefined && to === 'reload') this.go(this.url);
-    else this.host.view({ type: 'steerView', view: this.place.name, to });
+    this.now.steer(to);
+  }
+
+  private more(by: HTMLElement): void {
+    const { now, host } = this;
+    const { place } = now;
+    openMenu(by, 'This page', [
+      ...(place
+        ? [
+            { label: 'Fits the panel', chosen: !now.size, run: () => now.resize(undefined) },
+            ...SIZES.map((size) => ({ label: size.name, about: measures(size), chosen: now.size === size, run: () => now.resize(size) })),
+            null,
+            { label: 'Find in the page', run: () => this.find.open() },
+            { label: 'Developer tools', run: () => host.view({ type: 'toolsOfView', view: place.name }) },
+          ]
+        : []),
+      { label: 'Open in the browser', run: () => host.browse(now.url) },
+      { label: 'Forget its sign-ins', about: 'And all else that pages stored for this project', run: () => host.forget() },
+    ]);
+  }
+
+  private keepSoon(): void {
+    clearTimeout(this.stays);
+    this.stays = setTimeout(() => this.keep(), STAYS_MS);
+  }
+
+  private keep(): void {
+    clearTimeout(this.stays);
+    const all = this.tabs.filter((t) => t.url);
+    this.host.keep({ urls: all.map((t) => t.url), front: Math.max(0, all.indexOf(this.now)) });
   }
 
   private draw(): void {
-    const { place, fails } = this;
-    this.back.disabled ||= !place;
-    this.again.disabled = !place;
-    if (document.activeElement !== this.address) this.address.value = shortOf(this.url);
-    if (this.isRefused) return this.say('Only pages of this computer open here, such as localhost:3000 or an HTML file (file:///…). For others, there is your browser.');
-    if (place && (fails === undefined || this.pointing.isWriting)) {
-      if (!place.element.isConnected) this.none.replaceWith(place.element);
-      return place.soon();
+    const { now, tabs } = this;
+    // It isn't all there yet.
+    if (!now) return;
+    this.back.disabled = !now.place || !now.canGoBack;
+    this.again.disabled = !now.place;
+    this.pointing.button.hidden = !now.place;
+    this.add.disabled = tabs.length >= MOST_PAGES;
+    this.element.classList.toggle('busy', now.isBusy);
+    this.address.title = now.title;
+    this.sized.hidden = !now.size;
+    if (now.size) {
+      this.sized.textContent = String(now.size.width);
+      this.sized.title = `${now.size.name}, ${measures(now.size)}. Press it to fit the panel again.`;
+      this.sized.setAttribute('aria-label', this.sized.title);
     }
-    if (fails === undefined) return this.say('Start the server of your project, for example in a terminal, and type its address above. An HTML file opens too: file:///…');
-    this.say(`${hostOf(this.url)} can’t be shown: ${fails}`, this.retry);
-  }
-
-  /** In place of the page. */
-  private say(text: string, ...more: HTMLElement[]): void {
-    this.none.replaceChildren(make('p', 'dim', text), ...more);
-    if (this.place?.element.isConnected && !this.none.isConnected) this.place.element.replaceWith(this.none);
-    this.place?.soon();
+    this.row.hidden = tabs.length < 2;
+    if (document.activeElement !== this.address) this.address.value = shortOf(now.url);
+    for (const tab of tabs) tab.draw(tab === now, tab === now && this.pointing.isWriting, tab === now && this.isRefused ? REFUSED : undefined);
   }
 }
 
 /** As browsers show it. */
 const shortOf = (url: string) => url.replace(/^http:\/\//, '').replace(/^([^/?#]+)\/$/, '$1');
-
-/** What the user knows it by: its server, or the name of its file. */
-function hostOf(url: string): string {
-  if (!URL.canParse(url)) return url;
-  const { host, pathname } = new URL(url);
-  if (host) return host;
-  const name = pathname.slice(pathname.lastIndexOf('/') + 1);
-  try {
-    return decodeURIComponent(name);
-  } catch {
-    return name;
-  }
-}

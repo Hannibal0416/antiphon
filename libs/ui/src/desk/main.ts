@@ -552,10 +552,11 @@ function openPage(project: string): PagePane {
       open: (view, url) => app.send({ type: 'openPage', project, view, url }),
       ...pointingIn(project),
       browse: (url) => app.send({ type: 'openLink', url }),
+      keep: (now) => app.send({ type: 'keepPages', project, pages: now }),
       forget: () => app.send({ type: 'forgetPages', project }),
       close: () => leaveBeside(project),
     },
-    state.projects.find((p) => p.id === project)?.runs,
+    state.projects.find((p) => p.id === project)?.pages,
   );
   pages.set(project, made);
   return made;

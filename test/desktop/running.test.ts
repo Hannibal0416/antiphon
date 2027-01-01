@@ -11,7 +11,8 @@ import { newHome, openDesktop, type Desktop } from '../helpers/desktop';
 
 // The user's own page next to a chat, from a server that runs on this computer.
 
-const PAGE = (name: string, more = '') => `<!doctype html><title>${name}</title><style>a, button { display: block; margin: 9px; }</style><h1>${name}</h1>${more}`;
+const PAGE = (name: string, more = '') =>
+  `<!doctype html><meta name="viewport" content="width=device-width"><title>${name}</title><style>a, button { display: block; margin: 9px; }</style><h1>${name}</h1>${more}`;
 
 test('the page that the user works on runs next to its chat, and only pages of this computer do', async (t) => {
   const home = newHome();
@@ -123,10 +124,41 @@ test('the page that the user works on runs next to its chat, and only pages of t
   await address(`localhost:${port}`);
   page = await app.view(`localhost:${port}`);
   await page.until('it', `$('h1')?.textContent === 'Shop'`);
-  // There is only this one place for a new window.
+  // A new window is another page next to it.
   await press('new');
   await address(`localhost:${port}/next`);
+  assert.equal(await app.views(), 2);
+  await app.until('both', `all('.pageTab .row').map((b) => b.textContent).join() === 'Shop,next'`);
+  if (process.env.PICTURES) await app.shot(path.join(process.env.PICTURES, 'pages.png'));
+  await app.run(`$('.pageTab .row').click()`);
+  await address(`localhost:${port}`);
+  await page.until('it is back', `document.visibilityState === 'visible'`);
+  await app.run(`$('.pageTab .close').click()`);
+  await address(`localhost:${port}/next`);
+  for (let i = 0; i < 100 && (await app.views()) > 1; i++) await new Promise((r) => setTimeout(r, 50));
   assert.equal(await app.views(), 1);
+
+  // On the screen of a phone, also after the page went on, and searched there.
+  page = await app.view('/next');
+  await app.run(`$('.page [aria-label="More"]').click()`);
+  await app.press('Phone');
+  const screen = `innerWidth === 375 && innerHeight === 667 && matchMedia('(max-width: 400px)').matches`;
+  await page.until('a phone', screen);
+  await goTo(`${port}/find-me`);
+  page = await app.view('/find-me');
+  await page.until('still one', `$('h1') && ${screen}`);
+  const place = await app.run<number[]>(
+    `const r = $('.viewPlace').getBoundingClientRect(); const room = $('.page > .fileView:not([hidden])').getBoundingClientRect(); return [r.width / r.height, r.right <= room.right, r.bottom <= room.bottom]`,
+  );
+  assert.ok(Math.abs(place[0] - 375 / 667) < 0.01 && place[1] && place[2], place.join());
+  if (process.env.PICTURES) fs.writeFileSync(path.join(process.env.PICTURES, 'phone-size.png'), Buffer.from((await page.tools('Page.captureScreenshot', {})).data, 'base64'));
+  await app.run(`$('.page [aria-label="More"]').click()`);
+  await app.press('Find in the page');
+  await app.run(`$('.findIn input').value = 'find'; $('.findIn input').dispatchEvent(new Event('input'))`);
+  await app.until('it is found', `$('.findIn .dim').textContent === '1 of 1'`);
+  await app.press('Stop finding');
+  await app.run(`$('.pageSize').click()`);
+  await page.until('as wide as the panel', `innerWidth !== 375`);
   // A certificate that a server on this computer made by itself is enough.
   await goTo(`https://localhost:${(safe.address() as AddressInfo).port}/safe`);
   await (await app.view('/safe')).until('it', `$('h1')?.textContent === 'safe'`);
@@ -184,6 +216,13 @@ test('the page that the user works on runs next to its chat, and only pages of t
   await app.press('Forget its sign-ins');
   for (let i = 0; i < 100 && !heard.includes('/stores'); i++) await new Promise((r) => setTimeout(r, 50));
   await (await app.view('/stores')).until('it', `localStorage.getItem('was') === 'null'`);
+  // The program of a page can end by itself, and only that page is gone.
+  void (await app.view('/stores')).tools('Page.crash', {}).catch(() => {});
+  await app.until('it says so', `$('.page .fileNone')?.textContent.includes('it stopped by itself')`);
+  for (const size of ['Phone', 'Fits the panel']) {
+    await app.press('More');
+    await app.press(size);
+  }
   // The next time, it opens where the user went, not only what they typed.
   await goTo(String(port));
   page = await app.view(`localhost:${port}`);

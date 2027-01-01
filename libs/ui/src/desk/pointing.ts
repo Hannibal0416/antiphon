@@ -89,8 +89,17 @@ export class Pointing {
     window.removeEventListener('keydown', this.keys);
     this.isOn = false;
     this.element.remove();
+    // It may come back.
+    if (this.page && !this.page.bar.element.parentElement) this.page.below.append(this.page.bar.element);
     this.page = undefined;
     this.draw();
+  }
+
+  /** The user goes to another page, and this one stays as it is. What they wrote counts. */
+  leave(): void {
+    if (!this.page) return;
+    this.end();
+    this.off();
   }
 
   /** What the user wrote doesn't go without a word. */
