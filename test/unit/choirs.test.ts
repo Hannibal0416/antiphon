@@ -97,8 +97,11 @@ test('desk: the chats sing above the one that is open, and the user walks to it'
   assert.deepEqual(d.errors, []);
 });
 
-test('desk: the user walks to the singer of the chat that is opened, and another press on the way goes on from there', async () => {
+test('desk: the user walks to the singer of the chat that is opened, and another press on the way goes on from there', () => {
   const d = openDesk({ width: 1000, moves: true });
+  // A clock of its own: on a busy computer, any real wait can take longer than the walk.
+  let now = d.window.performance.now();
+  d.window.performance.now = () => now;
   const chats = [chat(1), chat(2), chat(3, 'live')];
   const show = (page: string) => d.state({ projects: [projectOf('p1', { chats })], front: { project: 'p1', page } });
   const x = () => Number(/translate\(([\d.]+)/.exec(d.$('.c-me').getAttribute('transform'))![1]);
@@ -110,7 +113,7 @@ test('desk: the user walks to the singer of the chat that is opened, and another
   const third = x();
   assert.ok(third > first + 100);
   assert.ok(Math.abs(third + from() - first) < 0.2, 'from where they stood');
-  await new Promise((r) => setTimeout(r, 150));
+  now += 150;
   // Something else changes meanwhile: the same walk goes on.
   chats[1] = chat(2, 'you');
   show('chat3');
