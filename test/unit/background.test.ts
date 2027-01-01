@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -10,31 +9,13 @@ import { Conversation } from '@antiphon/core/conversation';
 import type { Failure, ListedRun, Run } from '@antiphon/shared/runs/api';
 import { Background } from '@antiphon/core/runs/background';
 import { handedOver } from '@antiphon/core/runs/handover';
-import { Clash, Copies } from '@antiphon/core/runs/copies';
+import { Copies } from '@antiphon/core/runs/copies';
 import { RunStore } from '@antiphon/core/runs/store';
 import type { TaskInfo } from '@antiphon/shared/types';
 import { tick } from '../helpers/conversation';
+import { git, repository } from '../helpers/copies';
 import { openHub } from '../helpers/hub';
 import { until } from '../helpers/shells';
-
-const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], { cwd, encoding: 'utf8' });
-
-/** A repository whose project is in a folder of it, with an agent that isn't committed. */
-function repository(t: TestContext) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'copies-')));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const repo = path.join(dir, 'my repo');
-  const folder = path.join(repo, 'app');
-  fs.mkdirSync(path.join(folder, '.claude/agents'), { recursive: true });
-  const write = (root: string, file: string, text: string | Buffer) => fs.writeFileSync(path.join(root, file), text);
-  write(folder, 'a.txt', 'one\ntwo\nthree\n');
-  write(folder, 'old.txt', 'old\n');
-  git(repo, 'init', '-q');
-  git(repo, 'add', '-A');
-  git(repo, 'commit', '-qm', 'x');
-  write(folder, '.claude/agents/qa.md', 'qa');
-  return { dir, repo, folder, write, copies: new Copies(path.join(dir, 'copies')) };
-}
 
 test('a copy has what is in .agents and the links to it, but no link that leads out', async (t) => {
   const { folder, write, copies } = repository(t);
@@ -87,135 +68,6 @@ test('a copy has the last commit and the agents, and its changes come back witho
   assert.equal(fs.existsSync(copy.root), false);
   assert.equal(git(repo, 'worktree', 'list').trim().split('\n').length, 1);
   await assert.rejects(copies.remove({ ...copy, root: folder }), /not one of the copies/);
-});
-
-const numbered = (n: number) => Array.from({ length: n }, (_, i) => `line ${i + 1}\n`).join('');
-/** What two copies that began together change, brought over one after the other. */
-async function bringBoth(t: TestContext, change: { before?: (folder: string) => void; a(cwd: string): void; b(cwd: string): void; between?: (folder: string) => void }) {
-  const r = repository(t);
-  r.write(r.folder, 'long.txt', numbered(12));
-  change.before?.(r.folder);
-  git(r.repo, 'add', '-A');
-  git(r.repo, 'commit', '-qm', 'y');
-  const [a, b] = [await r.copies.make(r.folder, 'aaaaaaaa-x'), await r.copies.make(r.folder, 'bbbbbbbb-x')];
-  change.a(a.cwd);
-  change.b(b.cwd);
-  await r.copies.bring(a.copy);
-  change.between?.(r.folder);
-  return { ...r, b, bring: () => r.copies.bring(b.copy), read: (file: string) => fs.readFileSync(path.join(r.folder, file), 'utf8') };
-}
-const edit = (cwd: string, file: string, from: string, to: string) => fs.writeFileSync(path.join(cwd, file), fs.readFileSync(path.join(cwd, file), 'utf8').replace(from, to));
-
-test('changes near each other fit, if they are not at the same place', async (t) => {
-  const { bring, read } = await bringBoth(t, { a: (d) => edit(d, 'long.txt', 'line 5\n', 'A\n'), b: (d) => edit(d, 'long.txt', 'line 7\n', 'B\n') });
-  assert.equal((await bring()).files, 1);
-  assert.equal(read('long.txt'), numbered(12).replace('line 5\n', 'A\n').replace('line 7\n', 'B\n'));
-});
-
-test('the same change in both counts once, and the rest still comes over', async (t) => {
-  const { copies, bring, read } = await bringBoth(t, {
-    a: (d) => edit(d, 'long.txt', 'line 6\n', 'fixed\n'),
-    b: (d) => {
-      edit(d, 'long.txt', 'line 6\n', 'fixed\n');
-      fs.writeFileSync(path.join(d, 'new.txt'), 'new\n');
-    },
-  });
-  const { copy, files } = await bring();
-  assert.deepEqual([files, read('new.txt')], [1, 'new\n']);
-  assert.equal((await copies.bring(copy)).files, 0, 'nothing is new since then');
-});
-
-test('a change follows a file that got another name, also if git does not know that yet', async (t) => {
-  const { bring, read, folder } = await bringBoth(t, { a: (d) => fs.renameSync(path.join(d, 'long.txt'), path.join(d, 'guide.txt')), b: (d) => edit(d, 'long.txt', 'line 6\n', 'B\n') });
-  await bring();
-  assert.equal(read('guide.txt'), numbered(12).replace('line 6\n', 'B\n'));
-  assert.equal(fs.existsSync(path.join(folder, 'long.txt')), false);
-});
-
-test('among blocks that look the same, the right one is changed', async (t) => {
-  const block = (size: number) => `{\n  color: red,\n  size: ${size},\n  on: true,\n},\n`;
-  const { bring, read } = await bringBoth(t, {
-    before: (d) => fs.writeFileSync(path.join(d, 'list.txt'), block(1).repeat(6)),
-    a: (d) => fs.writeFileSync(path.join(d, 'list.txt'), block(9).repeat(2) + block(1).repeat(6)),
-    b: (d) => fs.writeFileSync(path.join(d, 'list.txt'), block(1).repeat(2) + block(7) + block(1).repeat(3)),
-  });
-  await bring();
-  assert.equal(read('list.txt'), block(9).repeat(2) + block(1).repeat(2) + block(7) + block(1).repeat(3));
-});
-
-test('two that want different things at the same place change nothing', async (t) => {
-  const { bring, read, folder } = await bringBoth(t, {
-    a: (d) => {
-      edit(d, 'long.txt', 'line 6\n', 'A\n');
-      fs.rmSync(path.join(d, 'old.txt'));
-      fs.writeFileSync(path.join(d, 'both.txt'), 'a\n');
-    },
-    b: (d) => {
-      edit(d, 'long.txt', 'line 6\n', 'B\n');
-      edit(d, 'old.txt', 'old', 'new');
-      fs.writeFileSync(path.join(d, 'both.txt'), 'b\n');
-      fs.writeFileSync(path.join(d, 'fits.txt'), 'b\n');
-    },
-  });
-  await assert.rejects(bring(), (err: Error) => err instanceof Clash && assert.deepEqual([...err.files].sort(), ['app/both.txt', 'app/long.txt', 'app/old.txt']) === undefined);
-  assert.equal(read('long.txt'), numbered(12).replace('line 6\n', 'A\n'));
-  assert.deepEqual([read('both.txt'), fs.existsSync(path.join(folder, 'fits.txt')), fs.existsSync(path.join(folder, 'old.txt'))], ['a\n', false, false]);
-});
-
-test('what the user has not committed stays, and so does what they have staged', async (t) => {
-  const { bring, read, repo, folder } = await bringBoth(t, {
-    before: (d) => fs.writeFileSync(path.join(d, '.gitignore'), 'secret.txt\n'),
-    a: () => {},
-    b: (d) => {
-      edit(d, 'long.txt', 'line 12\n', 'B\n');
-      // Ignored in the project, but not in the copy any more.
-      fs.writeFileSync(path.join(d, '.gitignore'), '');
-      fs.writeFileSync(path.join(d, 'secret.txt'), 'theirs\n');
-    },
-    between: (d) => {
-      edit(d, 'long.txt', 'line 1\n', 'mine, staged\n');
-      git(d, 'add', 'long.txt');
-      edit(d, 'long.txt', 'line 3\n', 'mine\n');
-      fs.writeFileSync(path.join(d, 'secret.txt'), 'mine\n');
-    },
-  });
-  const status = () => git(repo, 'status', '--porcelain');
-  const before = status();
-  await assert.rejects(bring(), /app\/secret\.txt/);
-  assert.deepEqual([read('secret.txt'), status()], ['mine\n', before]);
-  fs.rmSync(path.join(folder, 'secret.txt'));
-  await bring();
-  assert.equal(read('long.txt'), numbered(12).replace('line 1\n', 'mine, staged\n').replace('line 3\n', 'mine\n').replace('line 12\n', 'B\n'));
-  assert.equal(git(repo, 'diff', '--cached', '--name-only').trim(), 'app/long.txt');
-  assert.match(git(repo, 'diff', '--cached'), /\+mine, staged/);
-  assert.doesNotMatch(git(repo, 'diff', '--cached'), /\+(mine|B)$/m);
-});
-
-test('two that are brought over at once wait for each other', async (t) => {
-  const { folder, repo, write, copies } = repository(t);
-  write(folder, 'long.txt', numbered(12));
-  git(repo, 'add', '-A');
-  git(repo, 'commit', '-qm', 'y');
-  const all = await Promise.all(['aaaaaaaa-x', 'bbbbbbbb-x'].map(async (id) => copies.make(folder, id)));
-  all.forEach(({ cwd }, i) => edit(cwd, 'long.txt', `line ${4 * i + 2}\n`, 'new\n'));
-  await Promise.all(all.map(({ copy }) => copies.bring(copy)));
-  assert.equal(fs.readFileSync(path.join(folder, 'long.txt'), 'utf8'), numbered(12).replace('line 2\n', 'new\n').replace('line 6\n', 'new\n'));
-});
-
-test('with an older git, only files that the project did not change are taken over', async (t) => {
-  const far = { a: (d: string) => edit(d, 'long.txt', 'line 1\n', 'A\n'), b: (d: string) => (edit(d, 'long.txt', 'line 12\n', 'B\n'), edit(d, 'old.txt', 'old', 'new')) };
-  const { bring, b, read, dir } = await bringBoth(t, far);
-  const real = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
-  const bin = path.join(dir, 'bin');
-  fs.mkdirSync(bin);
-  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\n[ "$1" = merge-tree ] && exit 129\nexec "${real}" "$@"\n`, { mode: 0o755 });
-  const { PATH } = process.env;
-  t.after(() => (process.env.PATH = PATH));
-  process.env.PATH = [bin, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'].join(':');
-  await assert.rejects(bring(), /the project changed the same files, and only git 2\.38 or newer can put that together: app\/long\.txt\. Nothing was changed/);
-  edit(b.cwd, 'long.txt', 'B\n', 'line 12\n');
-  await bring();
-  assert.deepEqual([read('old.txt'), read('long.txt')], ['new\n', numbered(12).replace('line 1\n', 'A\n')]);
 });
 
 test('a folder without a commit can not be copied', async (t) => {
