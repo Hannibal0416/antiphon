@@ -31,6 +31,8 @@ export function jobs(t: TestContext, o: { hooks?: string[]; onFail?: 'fix' | 'no
     /** What went wrong. */
     problems: [] as string[],
     expected: [] as string[],
+    /** How long a command runs, in milliseconds. */
+    takes: 0,
     /** What else happens while a command runs. */
     during: (_cwd: string): void => {},
     /** What the commands say, the first one first. Then they pass. */
@@ -91,7 +93,8 @@ export function jobs(t: TestContext, o: { hooks?: string[]; onFail?: 'fix' | 'no
         ran.push(`${command} in ${path.basename(path.dirname(cwd))}`);
         if (it.leaves) fs.writeFileSync(path.join(cwd, it.leaves), 'x\n');
         it.during(cwd);
-        return { done: Promise.resolve(it.outcomes.shift() ?? { state: 'passed', output: '' }), stop() {} };
+        const end: Outcome = it.outcomes.shift() ?? { state: 'passed', output: '' };
+        return { done: new Promise((done) => setTimeout(() => done(end), it.takes)), stop() {} };
       },
     });
   const orchestra = open();
