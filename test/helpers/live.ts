@@ -11,6 +11,7 @@ import { claude } from '@antiphon/core/agents/claude/claude';
 import { codex } from '@antiphon/core/agents/codex/codex';
 import { copilot } from '@antiphon/core/agents/copilot/copilot';
 import { grok } from '@antiphon/core/agents/grok/grok';
+import { opencode } from '@antiphon/core/agents/opencode/opencode';
 import { readConfig, toolEnv, voiceConfigDir } from '@antiphon/core/config';
 import type { Picture } from '@antiphon/core/screen/screenShare';
 import type { TaskInfo, ToolCall, ToolOutput, ToolResult } from '@antiphon/shared/types';
@@ -45,6 +46,8 @@ export const AGENTS: { agent: CodingAgent; model: string }[] = [
   ...(codexReady() ? [{ agent: codex, model: 'gpt-6-luna' }] : []),
   ...(antigravityReady() ? [{ agent: antigravity, model: 'gemini-4-hydrogen' }] : []),
   ...(grokReady() ? [{ agent: grok, model: 'grok-4.5' }] : []),
+  // Which models there are depends on the providers.
+  ...(opencodeReady() ? [{ agent: opencode, model: '' }] : []),
 ];
 
 /** A folder for the conversations of the tests, removed afterwards. */
@@ -62,6 +65,16 @@ function codexReady(): boolean {
 /** Grok keeps its sign-in in its folder too, unless there is a key. */
 function grokReady(): boolean {
   return installed('grok') && (!!process.env.XAI_API_KEY || fs.existsSync(path.join(process.env.GROK_HOME || path.join(os.homedir(), '.grok'), 'auth.json')));
+}
+
+/** Without a sign-in it has free models, but those may be used for more than an answer. */
+function opencodeReady(): boolean {
+  if (!installed('opencode')) return false;
+  try {
+    return JSON.parse(execFileSync('opencode', ['auth', 'list', '--standalone', '--format', 'json'], { env: toolEnv(), encoding: 'utf8', timeout: 20_000 })).length > 0;
+  } catch {
+    return false; // version 1
+  }
 }
 
 /** Its sign-in is in the keychain, so its conversations can go elsewhere. That takes an option, so the tests start it with a script. */

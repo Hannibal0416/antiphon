@@ -94,7 +94,9 @@ function folderLike(file: string, raw: string): AgentFolder {
         ? 'antigravity'
         : /\/\.grok\/agents\//.test(file)
           ? 'grok'
-          : undefined;
+          : /\/\.?opencode\/agents\//.test(file)
+            ? 'opencode'
+            : undefined;
   const shared = !agent && byOf(parseFrontmatter(raw))?.agent === 'antigravity';
   return { dir: path.dirname(file), source: 'project', shared, ...(agent && { agent }) };
 }

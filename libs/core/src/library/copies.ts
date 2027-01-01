@@ -147,8 +147,10 @@ function items(places: CopyPlaces): Item[] {
       serves,
     };
   };
-  /** Copilot looks in Claude's folder of a project too, and Grok also in the personal one. */
-  const inClaudeToo = (to: AgentId, source: Source, linked: boolean) => linked && (to === 'grok' ? source === 'project' || usualClaude(places) : to === 'copilot' && source === 'project');
+  /** Claude's folders that an agent looks in: of a project, and the personal one in its usual place. */
+  const inClaudes = (source: Source) => source === 'project' || usualClaude(places);
+  /** Copilot looks in the one of a project too, and Grok also in the personal one. */
+  const inClaudeToo = (to: AgentId, source: Source, linked: boolean) => linked && (to === 'grok' ? inClaudes(source) : to === 'copilot' && source === 'project');
   return [
     ...own(listAgents(places).filter((a) => !a.problem)).map((a) => {
       const folder = all.agents.find((f) => a.file.startsWith(f.dir + path.sep));
@@ -173,7 +175,8 @@ function items(places: CopyPlaces): Item[] {
         { kind: 'skill', key: s.file, name: s.name, source: s.source, file: s.file },
         () => skillPlan(places, s.source, path.basename(dir), skillFiles(dir), 'skill'),
         // It may be there, or a link to the folder that the others read.
-        (to, linked) => inClaudeToo(to, s.source, linked) || same(dir, path.join(skillsRoot(places, s.source), path.basename(dir))),
+        // OpenCode only looks there for skills.
+        (to, linked) => inClaudeToo(to, s.source, linked) || (to === 'opencode' && linked && inClaudes(s.source)) || same(dir, path.join(skillsRoot(places, s.source), path.basename(dir))),
       );
     }),
     ...own(listCommands(places)).map((c) =>

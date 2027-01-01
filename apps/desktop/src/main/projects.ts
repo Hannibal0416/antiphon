@@ -95,13 +95,26 @@ export function brings(folder: string): string[] {
     }
   };
   const hooks = ['.claude/settings.json', '.claude/settings.local.json', '.codex/hooks.json', '.grok/hooks.json'].reduce((n, file) => n + hooksIn(path.join(folder, file)), 0);
+  // They can have comments, so they are only searched.
+  const opencode = ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc'].map((file) => textOf(path.join(folder, file))).join('\n');
+  const plugins = /"plugins?"\s*:\s*\[\s*[^\]\s]/.test(opencode);
+  const servers = [...(has('.mcp.json') ? ['.mcp.json'] : []), ...(/"mcp"\s*:\s*\{\s*[^}\s]/.test(opencode) ? ['opencode.json'] : [])];
   return [
     ...some(hooks, 'hook'),
+    ...(plugins || has('.opencode', 'plugins') || has('.opencode', 'plugin') ? ['plugins of OpenCode'] : []),
     ...some(files('.claude', 'commands'), 'command'),
     ...some(files('.claude', 'agents') + files('.agents', 'agents'), 'sub-agent'),
     ...(has('.claude', 'skills') || has('.agents', 'skills') ? ['skills'] : []),
-    ...(has('.mcp.json') ? ['tool servers (.mcp.json)'] : []),
+    ...(servers.length ? [`tool servers (${servers.join(', ')})`] : []),
   ];
+}
+
+function textOf(file: string): string {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    return '';
+  }
 }
 
 function hooksIn(file: string): number {

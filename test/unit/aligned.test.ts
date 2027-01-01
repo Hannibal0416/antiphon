@@ -14,6 +14,7 @@ import type { ToolServer } from '@antiphon/core/agents/acp/toolServer';
 import { undone } from '@antiphon/core/agents/acp/undone';
 import { childOf } from '@antiphon/core/agents/antigravity/subagents';
 import { ourTools, TextCalls, toolsNote } from '@antiphon/core/agents/common/ourTools';
+import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import type { AgentTool } from '@antiphon/core/agents/common/tools';
 import { copilotMoved, CopilotTasks } from '@antiphon/core/agents/copilot/tasks';
 import { grokShells } from '@antiphon/core/agents/grok/shells';
@@ -22,7 +23,7 @@ import { startsWithTools } from '../helpers/aligned';
 import { start } from '../helpers/acp';
 import type { ToolCall } from '@antiphon/shared/types';
 
-const OTHERS = ['copilot', 'codex', 'antigravity', 'grok'] as const;
+const OTHERS = ['copilot', 'codex', 'antigravity', 'grok', 'opencode'] as const;
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 function folder(t: TestContext): string {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aligned-')));
@@ -31,7 +32,9 @@ function folder(t: TestContext): string {
 }
 
 test('every agent offers the same as Claude, but for what only makes sense with Claude Code', () => {
-  for (const id of OTHERS) assert.deepEqual(agents[id].can, { ...agents.claude.can, claudePanel: false, compactAt: false }, id);
+  // Nothing outside can move a command of OpenCode to the background.
+  const lacks = (id: AgentId) => (id === 'opencode' ? { background: false } : {});
+  for (const id of OTHERS) assert.deepEqual(agents[id].can, { ...agents.claude.can, claudePanel: false, compactAt: false, ...lacks(id) }, id);
 });
 
 // ---- rewind
@@ -339,6 +342,10 @@ const CALLS: Record<(typeof OTHERS)[number], (server: string, tool: string, inpu
   },
   grok: (server, tool, tool_input) => {
     const call = { toolCallId: '1', kind: 'other', title: `${server}__${tool}`, rawInput: { variant: 'UseTool', tool_name: `${server}__${tool}`, tool_input } };
+    return { call, asked: call };
+  },
+  opencode: (server, tool, rawInput) => {
+    const call = { toolCallId: '1', kind: 'other', name: `${server}_${tool}`, title: `${server}_${tool}`, rawInput: { ...rawInput } };
     return { call, asked: call };
   },
 };

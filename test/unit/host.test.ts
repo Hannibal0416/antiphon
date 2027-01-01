@@ -269,10 +269,14 @@ test('in VS Code over SSH, nothing is offered that is only on the user’s Mac',
 
 test('the agents are started with the helpers that ship with Antiphon', (t) => {
   otherApp(t);
-  const profile = (id: 'grok' | 'copilot') => (agents[id].session({ cwd: '/none', permissionMode: 'ask' } as SessionOptions, readConfig(id)) as any).profile;
+  const profile = (id: 'grok' | 'copilot' | 'opencode') => (agents[id].session({ cwd: '/none', permissionMode: 'ask' } as SessionOptions, readConfig(id)) as any).profile;
   // Without it, Grok would not ask before it changes something.
   const { ask, acceptEdits, plan, readOnly } = profile('grok').ownModes;
   for (const mode of [ask, acceptEdits, plan, readOnly]) assert.deepEqual(mode.opening, { autoMode: false, yoloMode: false, pluginDirs: ['/app/helpers/grok'] });
+  // OpenCode neither. What the user has put into this variable stays.
+  process.env.OPENCODE_CONFIG_CONTENT = '{"model":"a/b","plugins":["mine"]}';
+  t.after(() => delete process.env.OPENCODE_CONFIG_CONTENT);
+  assert.deepEqual(JSON.parse(profile('opencode').command.env.OPENCODE_CONFIG_CONTENT), { model: 'a/b', plugins: ['mine', '/app/helpers/opencode'] });
   const { args } = profile('copilot').command;
   assert.equal(args[args.indexOf('--plugin-dir') + 1], '/app/helpers/copilot');
 });

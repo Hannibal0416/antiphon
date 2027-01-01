@@ -80,13 +80,13 @@ function profile(config: VoiceConfig, { helper, noTools, onlyFiles }: Pick<Sessi
       return newSessionId;
     },
     unlabelled: true,
-    detailsLater: true,
+    detailsLater: (t) => !t.kind,
     madeNew: ({ rawOutput }) => /has been created\.?$/.test(rawOutput?.EditsApplied?.tool_output_for_prompt ?? ''),
     startsItself: true,
     news: grokNews,
     answer: grokAnswer,
     shells: grokShells,
-    steer: '_x.ai/interject',
+    steer: (sessionId, text) => ({ method: '_x.ai/interject', params: { sessionId, text } }),
     stopSubagent: (sessionId, subagentId) => ({ method: '_x.ai/subagent/cancel', params: { sessionId, subagentId } }),
   };
   // A key is paid by use.

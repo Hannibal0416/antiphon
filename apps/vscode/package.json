@@ -1,7 +1,7 @@
 {
   "name": "antiphon",
   "displayName": "Antiphon",
-  "description": "Beta. Talk to your coding agents: Claude, Copilot, Codex, Antigravity and Grok, by voice or by text, alone or as a team.",
+  "description": "Beta. Talk to your coding agents: Claude, Copilot, Codex, Antigravity, Grok and OpenCode, by voice or by text, alone or as a team.",
   "version": "0.0.3",
   "preview": true,
   "icon": "media/logo.png",
@@ -354,7 +354,7 @@
           {
             "id": "account",
             "title": "Choose your agent",
-            "description": "Claude, Copilot, Codex, Antigravity or Grok: set up at least one. The page shows what each one still needs, and **Test** tries it.\n\n[Open Accounts](command:antiphon.accounts)",
+            "description": "Claude, Copilot, Codex, Antigravity, Grok or OpenCode: set up at least one. The page shows what each one still needs, and **Test** tries it.\n\n[Open Accounts](command:antiphon.accounts)",
             "media": {
               "image": "docs/images/agents.gif",
               "altText": "Switching from Claude to Copilot"
@@ -501,7 +501,8 @@
             "copilot",
             "codex",
             "antigravity",
-            "grok"
+            "grok",
+            "opencode"
           ],
           "enumDescriptions": [
             "The first one that you are signed in to",
@@ -509,7 +510,8 @@
             "GitHub Copilot CLI, which must be installed and signed in",
             "OpenAI Codex through codex-acp, which must be installed and signed in",
             "Google Antigravity CLI (agy), which must be installed and signed in",
-            "Grok Build (grok) from xAI, which must be installed and signed in"
+            "Grok Build (grok) from xAI, which must be installed and signed in",
+            "OpenCode (opencode), version 2, which must be installed"
           ],
           "default": "",
           "description": "Who you talk to in a new conversation. The button in the upper left of the panel changes it right away; a change made here counts for new windows."
@@ -558,6 +560,17 @@
           "description": "Path to the grok executable. Empty finds it by itself.",
           "scope": "machine"
         },
+        "antiphon.opencodeModel": {
+          "type": "string",
+          "default": "",
+          "description": "OpenCode model for the session, with its provider, such as anthropic/claude-sonnet. Empty uses the one set in OpenCode."
+        },
+        "antiphon.opencodePath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the opencode executable. Empty finds it by itself.",
+          "scope": "machine"
+        },
         "antiphon.backgroundAgent": {
           "type": "string",
           "enum": [
@@ -566,7 +579,8 @@
             "copilot",
             "codex",
             "antigravity",
-            "grok"
+            "grok",
+            "opencode"
           ],
           "default": "",
           "description": "Who sorts what connectors bring in, leads the workflows they start, and answers for assistants without an agent of their own. Empty uses the agent of the chat."

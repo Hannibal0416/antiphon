@@ -111,7 +111,7 @@ export function acpConversations(profile: Profile): SavedConversations {
       if (archived) return [];
       const { sessions } = await talk(folder ?? os.homedir(), (request) => request<{ sessions: SessionInfo[] }>('session/list', folder ? { cwd: folder } : {}));
       return sessions
-        .filter((s) => !isHelperTitle(s.title ?? undefined) && !(profile.ownTitles && isHelper(s.sessionId)))
+        .filter((s) => !s._meta?.['opencode/child-session'] && !isHelperTitle(s.title ?? undefined) && !(profile.ownTitles && isHelper(s.sessionId)))
         .map((s) => ({
           id: s.sessionId,
           title:
@@ -167,12 +167,12 @@ export function acpConversations(profile: Profile): SavedConversations {
           if (!beforeId) return { id: await profile.copy(request, id, folder), text: '' };
           const at = idsOf(id, said).indexOf(beforeId);
           if (said[at]?.role !== 'user') throw new Error("that message can't be found in the saved conversation");
-          const { text, cursor, promptIndex } = said[at];
+          const { text, cursor, promptIndex, messageId } = said[at];
           const before = said.slice(0, at);
           if (!before.some((s) => s.role === 'user')) return { text: clean(text) };
           const sameLater = said.slice(at + 1).filter((s) => s.role === 'user' && s.text === text).length;
           const lastReply = before.filter((s) => s.role === 'assistant').at(-1)?.messageId;
-          return { id: await profile.copy(request, id, folder, { text, cursor, promptIndex, sameLater, lastReply }), text: clean(text) };
+          return { id: await profile.copy(request, id, folder, { text, cursor, promptIndex, messageId, sameLater, lastReply }), text: clean(text) };
         },
         (u, from) => replay.updated(u, from),
         true,

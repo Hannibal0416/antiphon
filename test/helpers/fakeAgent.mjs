@@ -138,6 +138,8 @@ const methods = {
   'session/close': async () => (await sleep(20), log.push(['close']), {}),
   'session/set_mode': ({ modeId }) => (log.push(['mode', modeId]), {}),
   'own/steer': ({ text }) => (update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `(${text})` } }), {}),
+  // The turn is over, and only its subagents still work.
+  'own/idle': () => ({ outcome: 'promptRequired' }),
   'own/stop': (p) => (log.push(['stop', p]), {}),
 };
 createInterface({ input: process.stdin })

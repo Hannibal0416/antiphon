@@ -453,6 +453,12 @@ test('projects: two of one name show the folder above, and what they bring is co
   fs.writeFileSync(path.join(dir, '.mcp.json'), '{}');
   fs.writeFileSync(path.join(dir, '.claude/settings.json'), JSON.stringify({ hooks: { Stop: [{ hooks: [{}, {}] }], PreToolUse: [{ hooks: [{}] }] } }));
   assert.deepEqual([isEmpty(dir), brings(dir)], [false, ['3 hooks', 'skills', 'tool servers (.mcp.json)']]);
+  fs.writeFileSync(path.join(dir, 'opencode.json'), '{"model": "a/b", "plugins": []}');
+  assert.equal(brings(dir).includes('plugins of OpenCode'), false);
+  fs.writeFileSync(path.join(dir, 'opencode.json'), '{"plugins": ["./x.js"]}');
+  assert.equal(brings(dir)[1], 'plugins of OpenCode');
+  fs.writeFileSync(path.join(dir, 'opencode.json'), '{ // ours\n"mcp": { "a": { "command": ["b"] } }}');
+  assert.equal(brings(dir).at(-1), 'tool servers (.mcp.json, opencode.json)');
 });
 
 test('pages: only what ships with the app is served, whatever the address says', (t) => {
