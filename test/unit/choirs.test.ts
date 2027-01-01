@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import type { DeskChat } from '@antiphon/shared/desk/messages';
-import { attributesOf, COLORS } from '@antiphon/shared/desk/style';
+import { attributesOf, COLORS, WALK_COLORS } from '@antiphon/shared/desk/style';
 import { walked } from '@antiphon/ui/choirs/trip';
 import { lines, widthOf } from '@antiphon/ui/choirs/cast';
 import { onStage } from '@antiphon/ui/choirs/home';
@@ -25,7 +25,10 @@ test('colors: the files are those that the script makes, and every text can be r
   assert.equal(Math.round(contrast('#000000', '#ffffff')), 21);
   const made = files();
   for (const [file, text] of Object.entries(made)) assert.equal(fs.readFileSync(file, 'utf8'), text, `run "node scripts/colorPairs.mjs" to make ${file} again`);
-  const [app, look] = Object.values(made);
+  const [app, look, walks] = Object.values(made);
+  // A rule for the light and one for the dark, for a page or a sample in these colors, and for the road in it.
+  for (const id of Object.keys(WALK_COLORS))
+    assert.equal(walks.split(`[data-pen="${id}"][data-pen], [data-pen="${id}"][data-pen] .road {`).length, 3, `${id} has colors for the light and for the dark`);
   for (const id of Object.keys(COLORS)) assert.equal(app.split(`[data-colors="${id}"]`).length, 3, `${id} has colors for the light and for the dark`);
   // The drawings are also in VS Code, with a look of Home.
   for (const name of ['night', 'day', 'seam', 'moon', 'hill', 'acc', 'star']) for (const css of [app, look]) assert.match(css, new RegExp(`--c-${name}: `), name);
@@ -33,8 +36,11 @@ test('colors: the files are those that the script makes, and every text can be r
 
 test('style: a page has only the attributes that its rules look for', () => {
   assert.deepEqual(attributesOf(STYLE), { style: 'choirs', pen: undefined, colors: 'paper', calm: undefined, scene: 'auto' });
-  assert.deepEqual(attributesOf({ style: 'plain', colors: 'rose', calm: true, scene: '3d' }), { style: 'plain', pen: undefined, colors: undefined, calm: '', scene: '3d' });
+  assert.deepEqual(attributesOf({ style: 'plain', colors: 'rose', walkColors: 'sun', calm: true, scene: '3d' }), { style: 'plain', pen: undefined, colors: undefined, calm: '', scene: '3d' });
   assert.deepEqual(attributesOf({ ...STYLE, style: 'ink' }), { ...attributesOf({ ...STYLE, style: 'walk' }), style: 'ink' }, 'the two walks share their rules');
+  // The walks have a pair of their own, which is not that of "Two choirs".
+  assert.deepEqual(attributesOf({ ...STYLE, style: 'walk', colors: 'coral', walkColors: 'rose' }), { style: 'walk', pen: 'rose', colors: undefined, calm: undefined, scene: 'auto' });
+  assert.deepEqual(Object.entries(WALK_COLORS), [['violet', 'Violet'], ...Object.entries(COLORS)]);
 });
 
 test('choir: where there is no room for all, those that wait or work are there, and the one in front', () => {
@@ -162,21 +168,39 @@ test('desk: a style is chosen from the menu of the layouts, and a pair by what i
   d.press('Style and colors…');
   assert.deepEqual(d.said(), [{ type: 'loadSettings' }]);
   const choices = Object.entries(COLORS).map(([value, label]) => ({ value, label }));
+  const walks = Object.entries(WALK_COLORS).map(([value, label]) => ({ value, label }));
   d.hear({
     type: 'settings',
     items: [
       { name: 'style', about: 'x', type: 'choice', choices: [{ value: 'choirs', label: 'Two choirs' }], usual: 'choirs', value: 'choirs' },
       { name: 'colors', about: 'x', type: 'choice', choices, usual: 'paper', value: 'paper' },
+      { name: 'walkColors', about: 'x', type: 'choice', choices: walks, usual: 'violet', value: 'violet' },
       { name: 'homeIn3d', about: 'x', type: 'choice', choices: [{ value: 'auto', label: 'Auto' }], usual: 'auto', value: 'auto' },
     ],
   });
   assert.equal(d.document.activeElement.dataset.setting, 'style');
   assert.match(d.text('.settings'), /Home in 3D/);
+  // A sample is in its own colors, whatever the window has.
   assert.deepEqual(
-    d.all('.sample').map((e) => e.dataset.colors),
-    Object.keys(COLORS),
+    d.all('.sample').map((e) => [e.dataset.colors, e.dataset.pen]),
+    [...Object.keys(COLORS).map((id) => [id, undefined]), ...Object.keys(WALK_COLORS).map((id) => [undefined, id])],
   );
-  assert.equal(d.text('.swatch:has(:checked)'), 'Black and paper');
+  assert.deepEqual(
+    d.all('.swatches legend').map((e) => e.textContent),
+    ['Colors', 'Walk colors'],
+  );
+  assert.deepEqual(
+    d.all('.swatches:has([data-pen]) .swatch').map((e) => e.textContent),
+    Object.values(WALK_COLORS),
+  );
+  assert.deepEqual(
+    d.all('.swatch:has(:checked)').map((e) => e.textContent),
+    ['Black and paper', 'Violet'],
+  );
+  const rose = d.all('[data-setting="walkColors"]')[Object.keys(WALK_COLORS).indexOf('rose')];
+  rose.checked = true;
+  rose.dispatchEvent(new d.window.Event('change'));
+  assert.deepEqual(d.said(), [{ type: 'setting', name: 'walkColors', value: 'rose' }]);
   const mint = d.all('.swatch input')[4];
   mint.checked = true;
   mint.dispatchEvent(new d.window.Event('change'));

@@ -8,7 +8,7 @@ export const EMPTY: DeskState = {
   agents: [],
   laptops: [],
   layout: 'side',
-  style: { style: 'choirs', colors: 'paper', calm: false, scene: 'auto' },
+  style: { style: 'choirs', colors: 'paper', walkColors: 'violet', calm: false, scene: 'auto' },
 };
 
 export interface Place {

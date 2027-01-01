@@ -478,6 +478,8 @@ test('pages: only what ships with the app is served, whatever the address says',
   assert.equal(at('antiphon://p1/chat2')!.body, '<html data-style="choirs" data-colors="paper" data-scene="auto" lang="en">chat2 of p1');
   assert.equal(at('antiphon://p1/chat2', { style: 'plain', calm: true })!.body, '<html data-style="plain" data-calm="" data-scene="auto" lang="en">chat2 of p1');
   assert.match(String(at('antiphon://app/', { colors: 'rose' })!.body), /<html data-style="choirs" data-colors="rose"/);
+  // A walk is in its pair from the first moment on.
+  assert.match(String(at('antiphon://app/', { style: 'walk', walkColors: 'rose' })!.body), /<html data-style="walk" data-pen="rose"/);
   assert.equal(String(at('antiphon://app/dist/a.js')!.body), 'dist/a.js');
   for (const wrong of ['app/dist/a.map', 'app/secret.js', 'app/dist/../secret.js', 'app/dist/%2e%2e/secret.js', 'app/dist/..%2fsecret.js', 'app/dist/none.js', 'other/dist/a.js', 'app/p1/chat2'])
     assert.equal(at(`antiphon://${wrong}`), undefined, wrong);
@@ -512,10 +514,19 @@ test('desktop: the layout counts for the whole window, and is there after a rest
   assert.deepEqual(a.state.style, STYLE);
   await a.send({ type: 'setting', name: 'colors', value: 'rose' }, { type: 'setting', name: 'colors', value: 'pink' }, { type: 'setting', name: 'calm', value: true });
   assert.deepEqual(a.state.style, { ...STYLE, colors: 'rose', calm: true });
+  // The walks have theirs.
+  await a.send({ type: 'setting', name: 'walkColors', value: 'sun' }, { type: 'setting', name: 'walkColors', value: 'gold' });
+  assert.deepEqual(a.state.style, { ...STYLE, colors: 'rose', walkColors: 'sun', calm: true });
   const b = app(t, a.dir);
   await tick();
   assert.equal(b.state.layout, 'wall');
-  assert.equal(b.state.style.colors, 'rose');
+  assert.deepEqual([b.state.style.colors, b.state.style.walkColors], ['rose', 'sun']);
+  // A value that isn't there, as someone can write into the file, is the usual one.
+  const file = path.join(a.dir, 'data/settings.json');
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), style: 'ink', walkColors: 'gold' }));
+  const c = app(t, a.dir);
+  await tick();
+  assert.deepEqual([c.state.style.style, c.state.style.walkColors], ['ink', 'violet']);
 });
 
 test('desktop: a yes counts only for the folder that was shown, and the next one is asked about after it', async (t) => {

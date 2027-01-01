@@ -65,8 +65,8 @@ export const sceneLook = (
       if (!wants3d()) return end3d();
       // Nobody sees it, such as while a chat is in front. It is drawn when there is room again.
       if (!el.clientWidth) return;
-      const { colors, style } = document.documentElement.dataset;
-      const what = JSON.stringify([choir, colors, style]);
+      const { colors, pen, style } = document.documentElement.dataset;
+      const what = JSON.stringify([choir, colors, pen, style]);
       if (scene) {
         if (scene.drawn !== what) scene.now?.update(choir);
         scene.drawn = what;
@@ -114,7 +114,7 @@ export const sceneLook = (
     // Other colors or another setting, and Home comes to the front.
     const looks = new MutationObserver(update);
     looks.observe(document.body, { attributeFilter: ['class'] });
-    looks.observe(document.documentElement, { attributeFilter: ['data-colors', 'data-style', 'data-scene', 'data-calm'] });
+    looks.observe(document.documentElement, { attributeFilter: ['data-colors', 'data-pen', 'data-style', 'data-scene', 'data-calm'] });
     let leave: (() => void) | undefined;
     void ((navigator as { getBattery?(): Promise<Battery> }).getBattery?.() ?? Promise.resolve(undefined))
       .catch(() => undefined)

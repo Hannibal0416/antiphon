@@ -1,5 +1,5 @@
 import type { SettingItem } from '@antiphon/shared/desk/messages';
-import { COLORS, type Style } from '@antiphon/shared/desk/style';
+import { COLORS, type Style, WALK_COLORS } from '@antiphon/shared/desk/style';
 import { isObject, type JsonFile } from './files';
 
 /** What VS Code's package.json says about a setting. */
@@ -66,6 +66,7 @@ const OWN: Record<string, Declared> = {
     enumDescriptions: ['Two choirs', 'Choir walk', 'Ink walk', 'Plain'],
   },
   colors: { type: 'string', default: 'paper', description: 'For the style “Two choirs”.', enum: Object.keys(COLORS), enumDescriptions: Object.values(COLORS) },
+  walkColors: { type: 'string', default: 'violet', description: 'For the styles “Choir walk” and “Ink walk”.', enum: Object.keys(WALK_COLORS), enumDescriptions: Object.values(WALK_COLORS) },
   calm: {
     type: 'boolean',
     default: false,
@@ -99,8 +100,8 @@ export class Settings {
   }
 
   get style(): Style {
-    const { style, colors, calm, homeIn3d } = this.all;
-    return { style, colors, calm, scene: homeIn3d } as Style;
+    const { style, colors, walkColors, calm, homeIn3d } = this.all;
+    return { style, colors, walkColors, calm, scene: homeIn3d } as Style;
   }
 
   /** False if nothing is different then. Without a value, the usual one counts again. */

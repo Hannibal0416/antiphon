@@ -632,6 +632,100 @@ async function engineOf(app: Desktop, name: string): Promise<number> {
   return Number(said[1]);
 }
 
+test('the desktop app: the two walks are in the pair of colors the user chose', async (t) => {
+  const home = newHome();
+  const shop = path.join(home, 'work/shop');
+  fs.mkdirSync(shop, { recursive: true });
+  fs.writeFileSync(path.join(home, 'data/projects.json'), JSON.stringify({ recent: [shop] }));
+  const file = path.join(home, 'data/settings.json');
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), style: 'walk', appearance: 'light' }));
+  const app = await openDesktop(home, [...SEEN, '--inspect=0']);
+  t.after(async () => {
+    await app.quit();
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+  const { line, type, lines } = terminalOf(app);
+  const set = (name: string, value: string) => app.run(`antiphonApp.send({ type: 'setting', name: '${name}', value: '${value}' })`);
+  /** The ink and the paper that something has, in the window or in the page in front. */
+  const pen = (of: string) => `const at = getComputedStyle(${of}); return [at.getPropertyValue('--ink').trim(), at.getPropertyValue('--paper').trim()]`;
+  const window = () => app.run<string[]>(pen('document.documentElement'));
+  /** All that shows a walk: the window, its strip above the chat, the page of the chat and the face beside an answer. */
+  const everywhere = async (expected: string[], what: string) => {
+    await soonIs(window, expected, `the window ${what}`);
+    await soonIs(() => app.run<string[]>(pen(`$('.band.road')`)), expected, `the strip ${what}`);
+    await soonIs(() => app.page.run<string[]>(pen(`document.querySelector('.msg .face')`)), expected, `the chat ${what}`);
+  };
+
+  await app.press('shop');
+  await app.write(steps({ say: 'Hello' }));
+  await app.page.until('the answer', `document.querySelector('.msg .face svg')`);
+  await app.menu('Terminal');
+  await app.until('it has the cursor', `document.activeElement.closest('.bottom')`);
+  await type('echo one');
+  await line('/^one$/');
+  await everywhere(['#3e22ac', '#f8f4f1'], 'in violet');
+
+  await app.run(`$('button.layout').click()`);
+  await app.press('Style and colors…');
+  await app.until('the samples', `$('.sample[data-pen]')`);
+  // Each sample has its own ink and paper, whatever the window has.
+  assert.deepEqual(
+    await app.run(
+      `return ['violet', 'rose', 'sun'].map((id) => { const s = getComputedStyle($('.sample[data-pen="' + id + '"]')); return [s.borderTopColor, s.backgroundImage.includes(s.borderTopColor)]; })`,
+    ),
+    [
+      ['rgb(62, 34, 172)', true],
+      ['rgb(4, 74, 44)', true],
+      ['rgb(0, 69, 85)', true],
+    ],
+  );
+  // "Forest and rose" is the fifth of them.
+  await app.run(`all('[data-setting=walkColors]')[4].click()`);
+  await everywhere(['#044a2c', '#fff0f5'], 'in rose');
+  assert.equal(await app.run(`return getComputedStyle($('dialog'), '::backdrop').backgroundColor`), 'rgba(17, 49, 32, 0.45)');
+  // The main button under the pointer is a darker one of the pair.
+  await set('walkColors', 'sun');
+  await soonIs(window, ['#004555', '#fff5d5'], 'teal and sun');
+  const button = `all('dialog button').find((b) => b.textContent === 'Close')`;
+  const [x, y] = await app.run<number[]>(`const r = ${button}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]`);
+  await app.tools('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  await soonIs(() => app.run(`return getComputedStyle(${button}).backgroundColor`), 'rgb(1, 46, 58)', 'the button under the pointer');
+  await set('walkColors', 'rose');
+  await app.run(`${button}.click()`);
+  assert.ok((await lines()).includes('one'), 'what the terminal printed is still there');
+
+  await app.press('Home');
+  const road = () => app.page.run<string>(`return getComputedStyle(document.querySelector('.road')).getPropertyValue('--c-pen').trim()`);
+  await app.page.until('the road in 3D', `$('.road canvas')?.width > 300`);
+  await app.page.run(`$('.road canvas').dataset.first = 'yes'`);
+  assert.equal(await road(), '#044a2c');
+  await set('appearance', 'dark');
+  await soonIs(window, ['#ffb3cb', '#042112'], 'rose in the dark');
+  await soonIs(road, '#ffb3cb', 'Home in the dark');
+  assert.equal(await app.page.run(`return $('.road canvas').dataset.first`), 'yes', 'the same scene');
+
+  // A terminal in a window of its own has them too.
+  await app.press('More about this terminal');
+  await app.run(`all('.menu .entry').find((e) => e.textContent.startsWith('Move Terminal into New Window')).click()`);
+  const own = await app.ownWindow('the terminal', `$('.screen:not([hidden]) .xterm-rows')`);
+  const ownPen = () => own.run<string[]>(pen('document.documentElement'));
+  await soonIs(ownPen, ['#ffb3cb', '#042112'], 'its own window');
+  await set('walkColors', 'violet');
+  await soonIs(ownPen, ['#cbc2ff', '#161039'], 'violet again there');
+
+  // "Two choirs" keeps its colors, and "Ink walk" takes those of the walks.
+  await set('walkColors', 'rose');
+  await set('style', 'choirs');
+  await app.until('the choirs', `document.documentElement.dataset.style === 'choirs'`);
+  assert.deepEqual(await app.run(`return [document.documentElement.dataset.colors, document.documentElement.dataset.pen, getComputedStyle(document.documentElement).getPropertyValue('--ink')]`), [
+    'paper',
+    null,
+    '',
+  ]);
+  await set('style', 'ink');
+  await soonIs(window, ['#ffb3cb', '#042112'], 'Ink walk');
+});
+
 test('the desktop app: a terminal of each project below its chats', async (t) => {
   const home = newHome();
   const shop = path.join(home, 'work/shop');

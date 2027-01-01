@@ -1,5 +1,6 @@
-// Makes the colors of the style "Two choirs" from a few for each pair, one for the night and one for the day, and refuses a text that would be
-// hard to read. "node scripts/colorPairs.mjs" writes them; with "--check" it only says whether the files are as it would write them.
+// Makes the colors of the styles "Two choirs", "Choir walk" and "Ink walk" from a few for each pair, one for the night and one for the day, and
+// refuses a text that would be hard to read. "node scripts/colorPairs.mjs" writes them; with "--check" it only says whether the files are as it
+// would write them.
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -8,6 +9,8 @@ const root = path.resolve(import.meta.dirname, '..');
 const FOR_APP = 'apps/desktop/styles/choirs-colors.css';
 /** Black and paper, for that look of Home where the page has the colors of VS Code. */
 const FOR_LOOK = 'libs/ui/src/choirs/paper.css';
+/** The ink and the paper of the two walks, for the desktop app. */
+const FOR_WALKS = 'apps/desktop/styles/walk-colors.css';
 
 /** night: lightness, chroma and hue. waits and works: the chats that do. ink and dusk: the hues of the text, and of the day side in the dark. */
 const PAIRS = {
@@ -145,6 +148,70 @@ function checked(name, colors) {
   return colors;
 }
 
+// ------------------------------------------------------- a pair for a walk
+
+/** What the walks had from the start, before there were pairs. In VS Code the road is always so (libs/ui/src/road/road.css). */
+const VIOLET = {
+  light: {
+    paper: '#f8f4f1', sheet: '#fcfaf8', side: '#f3eeec', ink: '#3e22ac', inkHover: '#2a1580', onInk: '#fcfaf8', fg: '#221b3d', written: '#1a1333', dim: '#5b5474', written2: '#5b5474', ph: '#6a6382',
+    red: '#b3261e', redGround: '#f7e2df', shade: '#1c124873',
+  },
+  dark: {
+    paper: '#161039', sheet: '#1d1646', side: '#120c30', ink: '#cbc2ff', inkHover: '#e6e0ff', onInk: '#161039', fg: '#ebe8fb', written: '#ffffff', dim: '#aea7d2', written2: '#aea7d2', ph: '#a39cc9',
+    red: '#ff9a8a', redGround: '#45203f', shade: '#1c124873',
+  },
+}; // prettier-ignore
+
+/** The pen writes in the night color on a pale day by day, and in the day color on a dark ground of the night's hue by night. */
+function walkColors({ night: [nl, nc, nh], day, plain }) {
+  const GROUNDS = ['paper', 'sheet', 'side'];
+  const pale = (parts) => Object.fromEntries(GROUNDS.map((name, i) => [name, mix(day, WHITE, parts[i])]));
+  // 45 % of it, so that the window behind a dialog can still be seen.
+  const shade = `${color(nl, nc, nh)}73`;
+  const light = pale(plain ? [0.3, 0.65, 0] : [0.8, 0.9, 0.68]);
+  const dim = readable(0.5, 0.04, nh, light.side, 6.2, -0.01);
+  const dark = Object.fromEntries(GROUNDS.map((name, i) => [name, color([0.22, 0.265, 0.19][i], nc * 0.9, nh)]));
+  const dimDark = readable(0.76, 0.03, nh, dark.sheet, 5.5, 0.01);
+  const text = color(0.23, Math.min(0.07, nc), nh);
+  const textDark = color(0.94, 0.018, nh);
+  return {
+    light: {
+      ...light, ink: plain ? color(nl, nc, nh) : color(0.36, Math.min(0.15, nc * 1.8), nh), inkHover: plain ? color(0.36, nc, nh) : color(0.28, Math.min(0.15, nc * 1.8), nh), onInk: light.sheet,
+      fg: text, written: text, dim, written2: dim, ph: dim, red: '#b3261e', redGround: '#f7e2df', shade,
+    },
+    dark: {
+      ...dark, ink: day, inkHover: mix(day, WHITE, 0.35), onInk: dark.paper, fg: textDark, written: textDark, dim: dimDark, written2: dimDark, ph: dimDark, red: '#ff9a8a', redGround: color(0.32, 0.08, 25), shade,
+    },
+  }; // prettier-ignore
+}
+
+/** All text of a walk and what it is on. */
+function checkedWalk(name, colors) {
+  const read = (text, ground, on = colors[ground]) => {
+    const found = contrast(colors[text], on);
+    if (found < 4.5) throw new Error(`${name}: ${text} on ${ground} has a contrast of ${found.toFixed(2)}, and needs 4.5`);
+  };
+  for (const ground of ['paper', 'sheet', 'side']) {
+    for (const text of ['ink', 'fg', 'dim', 'red', 'ph']) read(text, ground);
+    // A chosen row has 13 % of the ink over it (walk.css).
+    read('dim', `a chosen row of ${ground}`, mix(colors[ground], colors.ink, 0.13));
+  }
+  read('onInk', 'ink');
+  read('onInk', 'inkHover');
+  read('red', 'redGround');
+  read('written', 'paper');
+  read('written2', 'paper');
+  return colors;
+}
+
+/** "62, 34, 172", for the ink that lets the ground through. */
+const withInkc = (all) => ({
+  inkc: rgb(all.ink)
+    .map((v) => Math.round(v * 255))
+    .join(', '),
+  ...all,
+});
+
 // ---------------------------------------------------------------- the files
 
 /** The names that the pages use, which are VS Code's. */
@@ -174,9 +241,17 @@ const forPages = (all) => ({
 /** For a page, or for a sample of the pair in a page with another one. Twice, so that it counts more than what the plain style says for :root. */
 const inPair = (id) => `[data-colors="${id}"][data-colors]`;
 
+/** The same, and for the road inside, which has colors of its own from road.css. */
+const inPen = (id) => `[data-pen="${id}"][data-pen], [data-pen="${id}"][data-pen] .road`;
+
 const NOTE = '/* Made by scripts/colorPairs.mjs. Change the pairs there. */';
 
 export function files() {
+  const walks = Object.entries({ violet: VIOLET, ...Object.fromEntries(Object.entries(PAIRS).map(([id, pair]) => [id, walkColors(pair)])) }).map(([id, { light, dark }]) => ({
+    id,
+    day: withInkc(checkedWalk(`${id}, light`, light)),
+    dark: withInkc(checkedWalk(`${id}, dark`, dark)),
+  }));
   const all = Object.entries(PAIRS).map(([id, pair]) => {
     const day = checked(`${id}, light`, forLight(pair));
     return { id, day, night: forDark(pair), dark: checked(`${id}, dark`, { ...day, ...forDark(pair) }) };
@@ -188,6 +263,7 @@ export function files() {
       .map(({ id, dark }) => `  ${rule(inPair(id), forPages(dark))}`)
       .join('\n')}\n}\n`,
     [FOR_LOOK]: `${NOTE}\n${rule(':root:not([data-colors]) .choirs', { ...cast, ...onlyDrawn(paper.day) })}\n${rule(':root:not([data-colors]) :is(.vscode-dark, .vscode-high-contrast:not(.vscode-high-contrast-light)) .choirs', onlyDrawn(paper.night))}\n`,
+    [FOR_WALKS]: `${NOTE}\n${walks.map(({ id, day }) => rule(inPen(id), day)).join('\n')}\n@media (prefers-color-scheme: dark) {\n${walks.map(({ id, dark }) => `  ${rule(inPen(id), dark)}`).join('\n')}\n}\n`,
   };
 }
 
