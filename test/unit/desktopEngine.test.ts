@@ -26,7 +26,7 @@ function folder(t: TestContext): string {
   return dir;
 }
 
-function start(t: TestContext, kept: { chats?: object[]; settings?: object; firstSinger?: number } = {}) {
+function start(t: TestContext, kept: { chats?: object[]; settings?: object; firstSinger?: number; guest?: { mac: string } } = {}) {
   const dir = folder(t);
   const env = { ...process.env };
   for (const name of ['CLAUDE_CONFIG_DIR', 'COPILOT_HOME', 'CODEX_HOME', 'GROK_HOME']) process.env[name] = path.join(dir, name);
@@ -94,6 +94,7 @@ function start(t: TestContext, kept: { chats?: object[]; settings?: object; firs
       memory: { everywhere: {}, project: { [TOLD_NO_GIT]: true } },
       chats: (kept.chats ?? []) as never,
       firstSinger: kept.firstSinger ?? 0,
+      ...(kept.guest && { guest: kept.guest }),
     },
   });
   return e;
@@ -980,6 +981,56 @@ test('engine: several terminals, next to each other or alone, and each ends by i
       return true;
     }
   }, 'its shell has ended');
+});
+
+test('engine: for someone at another laptop, what needs a window here runs in a terminal of the project', async (t) => {
+  const e = start(t, { guest: { mac: 'Air' } });
+  process.env.SHELL = '/bin/sh';
+  fs.chmodSync(path.resolve('node_modules/node-pty/prebuilds', `darwin-${process.arch}`, 'spawn-helper'), 0o755);
+  // Nobody sits at this microphone and this screen.
+  for (const html of Object.values(e.of('open')[0].pages)) assert.match(html, /data-without="voice screen /);
+  const live = path.join(process.env.HOME!, '.antiphon/live');
+  const apps = () => (fs.existsSync(live) ? fs.readdirSync(live).filter((f) => f.endsWith('.json')) : []).map((f) => JSON.parse(fs.readFileSync(path.join(live, f), 'utf8')).app);
+  await until(() => apps().includes('Antiphon on Air'), 'what the other windows of this Mac hear');
+  const printed = (shell: string) =>
+    e
+      .of('shellOutput')
+      .flatMap((x) => (x.shell === shell ? [x.text] : []))
+      .join('');
+
+  // As when the user signs in to an agent.
+  const over = host().runInTerminal('Sign in', { file: '/bin/sh', args: ['-c', 'echo "in $NAME: $1"; read code; echo "got $code" > got', 'x', `it's "here"`], env: { ...process.env, NAME: 'a b' } });
+  const { shell } = e.of('showShell')[0];
+  assert.deepEqual(
+    e
+      .of('shells')
+      .at(-1)!
+      .shells.map((s) => s.id),
+    [shell],
+  );
+  let isOver = false;
+  void over.then(() => (isOver = true));
+  // It says everything also to a window that opens it later.
+  await new Promise((r) => setTimeout(r, 200));
+  e.send({ type: 'shellOpen', shell, cols: 80, rows: 24 });
+  await until(() => printed(shell).includes(`in a b: it's "here"`), 'what it prints');
+  assert.ok(printed(shell).startsWith('Sign in\r\n'));
+  assert.ok(!isOver);
+  e.send({ type: 'shellInput', shell, text: '1234\r' });
+  await over;
+  assert.equal(fs.readFileSync(path.join(e.project, 'got'), 'utf8'), 'got 1234\n');
+  // One that the user closes is over too.
+  const closed = host().runInTerminal('Sign in', { file: '/bin/sleep', args: ['30'], env: process.env });
+  e.send({ type: 'shellKill', shell: e.of('showShell')[1].shell });
+  await closed;
+
+  host().typeInTerminal('Update', 'echo "two is $((1+1))"');
+  const typed = e.of('showShell')[2].shell;
+  e.send({ type: 'shellOpen', shell: typed, cols: 80, rows: 24 });
+  await until(() => printed(typed).includes('two is 2'), 'the command');
+  e.send({ type: 'shellInput', shell: typed, text: 'echo "and $((1+2))"\r' });
+  await until(() => printed(typed).includes('and 3'), 'and then it is a shell like any other');
+  e.send({ type: 'shellKill', shell: typed });
 });
 
 test('engine: each window reads a file of its own', async (t) => {

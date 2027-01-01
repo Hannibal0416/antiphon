@@ -5,6 +5,7 @@ import { button, make } from '../elements';
 import { draw } from '../svg';
 import { named } from './again';
 import { icon, pageIcon } from './icons';
+import { openLaptops, openWhere } from './laptops';
 import { openMenu } from './menu';
 import { projectOf } from './state';
 
@@ -104,9 +105,11 @@ export function sideBar(s: DeskState, host: SideHost, close?: () => void): HTMLE
     saved.classList.add('saved');
     side.append(saved);
   }
+  const open = row('Open project…', icon('folder'), () => openWhere(s, host.send, open));
   side.append(
     row('New project…', icon('plus'), host.newProject),
-    row('Open project…', icon('folder'), () => host.send({ type: 'openProject' })),
+    open,
+    row('Other laptops…', icon('laptop'), () => openLaptops(s, host.send)),
   );
   if (now?.state === 'open') side.append(pages(s, now, host));
   return side;
@@ -120,10 +123,16 @@ export function iconButton(name: string, label: string, run: () => void): HTMLBu
   return b;
 }
 
+/** Those that are signed in where the project is. */
+export function agentsOf(s: DeskState, p: DeskProject): DeskState['agents'] {
+  const all = p.agents ?? s.agents;
+  return all.length ? all : [{ id: '', name: 'an agent' }];
+}
+
 /** What can be started in a project. `by` = the button that was pressed. */
 export function jobsMenu(s: DeskState, p: DeskProject, host: SideHost, by: HTMLElement): void {
   openMenu(by, `New job in ${p.name}`, [
-    ...(s.agents.length ? s.agents : [{ id: '', name: 'an agent' }]).map(({ id, name }) => ({
+    ...agentsOf(s, p).map(({ id, name }) => ({
       label: `Chat with ${name}`,
       run: () => host.send({ type: 'newChat', project: p.id, ...(id && { agent: id }) }),
     })),
@@ -173,8 +182,8 @@ function group(s: DeskState, p: DeskProject, host: SideHost): HTMLElement {
   el.setAttribute('aria-label', p.name);
   const head = make('div', 'projectHead');
   const name = make('h2', '', p.name);
-  name.title = p.path;
-  head.append(icon('folder')!, name);
+  name.title = p.laptop ? `${p.name}, ${p.path}` : p.path;
+  head.append(icon(p.laptop ? 'laptop' : 'folder')!, name);
   if (p.state === 'open') {
     const add = named(
       iconButton('plus', `New job in ${p.name}`, () => jobsMenu(s, p, host, add)),
@@ -184,7 +193,12 @@ function group(s: DeskState, p: DeskProject, host: SideHost): HTMLElement {
     head.append(add);
   }
   el.append(head);
-  if (p.state === 'opening') el.append(make('p', 'dim note', 'Opens…'));
+  if (p.away) {
+    // Why is said above its page.
+    const away = make('p', 'dim note', 'Not connected');
+    away.title = p.away;
+    el.append(away);
+  } else if (p.state === 'opening') el.append(make('p', 'dim note', 'Opens…'));
   if (p.state === 'ended') {
     el.append(make('p', 'note problem', p.problem));
     const again = named(

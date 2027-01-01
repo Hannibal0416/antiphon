@@ -72,7 +72,7 @@ export function openDesk(o: { width?: number; moves?: boolean; script?: 'desk' |
     press: (label: string) => button(label).click(),
     hear: (event: DeskEvent) => heard(structuredClone(event)),
     state: (state: Partial<DeskState>) =>
-      heard({ type: 'state', state: { projects: [], recent: [], nearby: [], projectsFolder: '~/workspace', agents: [], layout: 'side', style: STYLE, ...structuredClone(state) } }),
+      heard({ type: 'state', state: { projects: [], recent: [], nearby: [], projectsFolder: '~/workspace', agents: [], laptops: [], layout: 'side', style: STYLE, ...structuredClone(state) } }),
     /** What was sent since the last time. */
     said: () => sent.splice(0),
     type(selector: string, value: string) {

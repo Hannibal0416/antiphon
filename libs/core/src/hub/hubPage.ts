@@ -18,9 +18,6 @@ import { errMessage } from '../util';
 import { workflowsHandlers } from '../workflows/handlers';
 import type { HubContext } from './context';
 
-/** The styles of the page, in this order, without `hub.css` of its script. */
-export const HUB_STYLES = ['hub', 'agents', 'skills', 'hooks', 'copies', 'workflows', 'runs', 'inbox', 'assistants', 'board', 'accounts', 'schedules'];
-
 /** One place where the page is open. */
 export interface HubView {
   post(event: HubEvent): void;

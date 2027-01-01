@@ -4,11 +4,35 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { DeskCommand, EngineEvent } from '@antiphon/shared/desk/messages';
-import { app, autoUpdater, clipboard, dialog, ipcMain, Menu, nativeTheme, net, Notification, powerMonitor, protocol, safeStorage, session, shell, systemPreferences, utilityProcess } from 'electron';
+import {
+  app,
+  autoUpdater,
+  clipboard,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeTheme,
+  net,
+  Notification,
+  powerMonitor,
+  powerSaveBlocker,
+  protocol,
+  safeStorage,
+  session,
+  shell,
+  systemPreferences,
+  utilityProcess,
+} from 'electron';
 import { sharedDir } from '@antiphon/core/live/files';
 import { appOf, LiveRegistry } from '@antiphon/core/live/registry';
-import { checkKept, Desk, type EngineProgram } from './desk';
+import { checkLaptops } from '@antiphon/core/laptops/book';
+import { reachThrough } from '@antiphon/core/laptops/knock';
+import { ownKey } from '@antiphon/core/laptops/pairing';
+import { Tailscale } from '@antiphon/core/tailnet/tailscale';
+import { macName } from '@antiphon/core/util';
+import { checkKept, type Desk, type EngineProgram } from './desk';
 import { isObject, JsonFile, shownAsPage } from './files';
+import { withLaptops } from './laptops/wire';
 import { menuBar } from './menu';
 import { canShow } from './pageFiles';
 import { APP, pageAt } from './page';
@@ -36,12 +60,16 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let desk: Desk | undefined;
+/** The desk with what other laptops do here. */
+let wired: ReturnType<typeof withLaptops> | undefined;
 const windows = new Windows(path.join(root, 'dist/preload.js'), { used: () => desk?.used(), ownClosed: (id) => desk?.ownClosed(id) });
 let settings: Settings;
 /** Folders that were dropped on the Dock before the app was ready. */
 const early: string[] = [];
 /** Went wrong before there was a window to say it in. */
 let toSay: string | undefined;
+/** Among the secrets. Other laptops know this one by it. */
+const LAPTOP_KEY = 'antiphon.laptopKey';
 /** For an app that starts again because it could not be updated. */
 const NOT_UPDATED = '--not-updated';
 
@@ -50,6 +78,8 @@ const LOOK_AROUND_MS = 3000;
 /** While the user works in the app, its engine hears that so often. Without a key or a movement for so many seconds, they don't. */
 const USED_MS = 10_000;
 const IDLE_S = 60;
+/** After someone did something here from another laptop, this one stays awake for so long. */
+const AWAKE_MS = 5 * 60_000;
 
 const data = (name: string) => path.join(app.getPath('userData'), name);
 const log = (text: string) => {
@@ -125,6 +155,18 @@ function openWindow(): void {
   w.webContents.on('did-start-navigation', (e) => e.isMainFrame && !e.isSameDocument && e.url === `${APP}/` && desk?.windowClosed());
 }
 
+let blocker: number | undefined;
+let sleepsAgain: NodeJS.Timeout | undefined;
+/** Only against the sleep that comes by itself. The screen may turn off. */
+function stayAwake(): void {
+  blocker ??= powerSaveBlocker.start('prevent-app-suspension');
+  clearTimeout(sleepsAgain);
+  sleepsAgain = setTimeout(() => {
+    powerSaveBlocker.stop(blocker!);
+    blocker = undefined;
+  }, AWAKE_MS);
+}
+
 let left = false;
 let leaving = false;
 /** The Mac itself is on its way out. */
@@ -138,7 +180,7 @@ async function quit(ask = true, restarts = false): Promise<void> {
   if (ask && !(await mayStop(restarts))) return;
   if (leaving) return;
   leaving = true;
-  await desk?.leaveAll();
+  await wired?.leaveAll();
   left = true;
   // Electron drops a quit that comes while it still works on the one that was held up.
   setImmediate(() => {
@@ -154,7 +196,7 @@ async function quit(ask = true, restarts = false): Promise<void> {
 
 /** False if the user wants to stay. */
 async function mayStop(restarts: boolean): Promise<boolean> {
-  const working = desk?.working ?? [];
+  const working = wired?.working ?? [];
   if (!working.length) return true;
   asking = new AbortController();
   try {
@@ -251,7 +293,17 @@ function main(): void {
     const secrets = new SecretFile(new JsonFile(data('secrets.json'), (x) => x as Record<string, string>), safeStorage);
     const theme = () => (nativeTheme.themeSource = settings.all.appearance as 'system' | 'light' | 'dark');
     theme();
-    const it = new Desk({
+    const shelf = new JsonFile(data('laptops.json'), checkLaptops);
+    let own: ReturnType<typeof ownKey> | undefined;
+    const key = () => {
+      if (own) return own;
+      const before = secrets.get(LAPTOP_KEY);
+      own = ownKey(before);
+      if (!before) secrets.store(LAPTOP_KEY, own.text);
+      return own;
+    };
+    const tailscale = new Tailscale();
+    const deskHost: Parameters<typeof withLaptops>[0]['desk'] = {
       kept: new JsonFile(data('projects.json'), checkKept),
       memories: new JsonFile(data('memory.json'), (x) => Object.fromEntries(Object.entries(x).filter((e): e is [string, Record<string, unknown>] => isObject(e[1])))),
       settings,
@@ -302,7 +354,20 @@ function main(): void {
         note.show();
       },
       log,
+    };
+    wired = withLaptops({
+      desk: deskHost,
+      shelf,
+      key,
+      dir: data('door'),
+      version: app.getVersion(),
+      mac: macName(),
+      reach: reachThrough(async (name) => (await tailscale.peers()).find((p) => p.name === name)?.address),
+      tailscale,
+      startAgain: () => void quit(false, true),
+      used: stayAwake,
     });
+    const { desk: it, dialog, laptops, updated } = wired;
     desk = it;
     if (toSay) it.say('error', toSay);
     if (process.argv.includes(NOT_UPDATED)) it.say('error', 'The new version of Antiphon could not be put in place. Try it again, or download it from GitHub.');
@@ -315,7 +380,7 @@ function main(): void {
       },
       isOn: () => settings.all.updates === true,
       say: (tone, text) => it.say(tone, text),
-      ready: (version) => it.updated(version),
+      ready: updated,
       log,
       fetch: (url, o) => net.fetch(url, o),
     });
@@ -341,7 +406,6 @@ function main(): void {
             openWindow();
             it.menu(command);
           },
-          () => void it.receive({ type: 'openProject' }),
           (url) => void openOutside(url),
           () => {
             openWindow();
@@ -359,6 +423,9 @@ function main(): void {
     // A shell can take seconds to start, and the window needn't wait for it.
     env = await shellEnv();
     it.begin();
+    dialog.start();
+    // Its connections look open, but nobody is there any more.
+    powerMonitor.on('resume', () => laptops.renew());
     // The windows of VS Code say in a file what they have open.
     const others = new LiveRegistry(sharedDir('live'), { id: '', app: 'Antiphon' }, () => { throw new Error('this one has none'); }); // prettier-ignore
     const lookAround = () =>

@@ -1,6 +1,6 @@
 import type { AppHas } from '@antiphon/shared/app';
 import { displayLanguage } from '../i18n';
-import { WORDS } from '@antiphon/shared/i18n/languages';
+import { WORDS, type Language } from '@antiphon/shared/i18n/languages';
 import { fill, translator, type Words } from '@antiphon/shared/i18n/translate';
 import { host } from '../host';
 import { aboutApp, escaped } from '../page';
@@ -16,6 +16,8 @@ export interface PageOptions {
   theme?: string;
   /** Where it is shown, if that isn't the app of this window. */
   app?: { name: string; has: AppHas };
+  /** Instead of the one of this window. */
+  language?: Language;
 }
 
 /** The words for the page, as data that isn't run. No text in it can end the element. */
@@ -24,7 +26,7 @@ export const wordsElement = (words: Words): string => `<script type="application
 /** The panel's page. libs/ui/src fills it. */
 export function pageHtml(o: PageOptions): string {
   const app = o.app ?? host().app;
-  const language = displayLanguage();
+  const language = o.language ?? displayLanguage();
   const { tr } = translator(WORDS[language]);
   const say = escaped;
   const named = (text: string) => `title="${say(text)}" aria-label="${say(text)}"`;

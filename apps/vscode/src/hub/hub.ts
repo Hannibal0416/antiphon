@@ -1,7 +1,7 @@
 import * as crypto from 'node:crypto';
 import * as vscode from 'vscode';
-import { hubHtml } from '@antiphon/core/hub/html';
-import { HUB_STYLES, type HubPage, type HubView } from '@antiphon/core/hub/hubPage';
+import { HUB_STYLES, hubHtml } from '@antiphon/core/hub/html';
+import type { HubPage, HubView } from '@antiphon/core/hub/hubPage';
 import type { HubRequest } from '@antiphon/shared/hub/messages';
 
 /** The settings page as a tab in the editor area. */

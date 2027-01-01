@@ -70,16 +70,17 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .pill:hover:enabled { background: var(--vscode-list-hoverBackground); }
 .pill.some { border-color: var(--vscode-charts-orange); font-weight: 600; color: var(--vscode-charts-orange); }
 /* The microphone is on, or an agent sees the screen. */
-.pill:is(.voice, .sharing, .update) { flex: 0 1 auto; min-width: 38px; max-width: 260px; }
+.pill:is(.voice, .sharing, .update, .usedBy) { flex: 0 1 auto; min-width: 38px; max-width: 260px; }
 .pill:is(.voice, .sharing) { border-color: var(--vscode-charts-red); color: var(--vscode-foreground); }
-.pill:is(.voice, .sharing, .update) span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pill:is(.voice, .sharing, .update, .usedBy) span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Narrow: the signs stay, and what the list or a hint says too goes */
-@container top (max-width: 860px) { .pill:is(.voice, .sharing, .update) span { display: none; } }
-@container top (max-width: 560px) { .top:has(.pill:is(.voice, .sharing, .update)) > .title + .dim { display: none; } }
+@container top (max-width: 860px) { .pill:is(.voice, .sharing, .update, .usedBy) span { display: none; } }
+@container top (max-width: 560px) { .top:has(.pill:is(.voice, .sharing, .update, .usedBy)) > .title + .dim { display: none; } }
 @container top (max-width: 760px) { .top > .tool { margin-inline: -3px; } }
 .onlyHeard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .pill .menuIcon { flex: none; }
 .pill:is(.voice, .sharing) .menuIcon { color: var(--vscode-charts-red); }
+.pill.usedBy { border-color: var(--vscode-charts-green); color: var(--vscode-foreground); }
 .pill.update { border-color: var(--vscode-charts-blue); color: var(--vscode-foreground); }
 .middle { position: relative; display: flex; flex: 1; min-height: 0; container-type: inline-size; }
 /* The side panel and the one at the bottom, while they are open. */
@@ -347,9 +348,9 @@ body.empty .top { position: absolute; z-index: 1; width: 100%; border: 0; }
 .menuTitle { padding: 5px 10px; font-size: 12px; }
 .menu hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
 dialog { width: 460px; max-width: calc(100vw - 40px); max-height: calc(100vh - 60px); padding: 20px; border: 1px solid var(--vscode-menu-border); border-radius: 10px; color: inherit; background: var(--vscode-editorWidget-background); box-shadow: 0 14px 44px #0006; }
-dialog[open], dialog form { display: grid; gap: 12px; }
+dialog[open], dialog form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 dialog::backdrop { background: #0006; }
-dialog h2 { overflow-wrap: anywhere; }
+dialog :is(h2, p, li) { overflow-wrap: anywhere; }
 dialog ul { padding-left: 20px; }
 dialog .detail { white-space: pre-wrap; overflow-wrap: anywhere; }
 dialog.wide { width: 640px; }
@@ -381,3 +382,25 @@ dialog.picker { width: 600px; margin-top: 70px; padding: 12px; gap: 8px; }
 .said { display: grid; flex: 1; gap: 8px; min-width: 0; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 
 @media (prefers-reduced-motion: reduce) { .dot.live, .page.busy .viewBar { animation: none; } }
+
+/* A project on another laptop, while that one is away. Its pages stay as they were. */
+.awayNote { display: flex; flex: none; align-items: center; gap: 8px; padding: 6px 14px; border-bottom: 1px solid var(--line); background: var(--vscode-sideBar-background); }
+.awayNote span { min-width: 0; overflow-wrap: anywhere; }
+.tile.away iframe { opacity: .55; }
+
+/* The dialogs about other laptops. */
+.laptopsDialog section { display: grid; gap: 10px; }
+.laptopsDialog h3 { font-size: 13px; font-weight: 600; }
+.laptopsDialog section + section { padding-top: 14px; border-top: 1px solid var(--line); }
+.laptops:empty { display: none; }
+.laptop { display: flex; align-items: center; gap: 10px; padding: 7px 0; }
+.laptop.here .menuIcon { color: var(--vscode-charts-green); }
+.laptopText { display: grid; flex: 1; min-width: 0; }
+.laptopText p { overflow-wrap: anywhere; }
+.laptopDoor { display: grid; gap: 8px; }
+.laptopCode { padding: 6px 0; font-size: 24px; letter-spacing: 2px; user-select: text; }
+dialog form.laptopAdd { grid-template-columns: 1fr 1fr auto; align-items: end; }
+.laptopAdd :is(input, select) { height: 34px; }
+.placesThere { display: grid; gap: 2px; max-height: 260px; overflow: auto; }
+.placesThere h3 { margin-top: 8px; }
+.placesThere .entry { display: grid; text-align: left; }

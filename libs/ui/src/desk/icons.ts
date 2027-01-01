@@ -45,6 +45,7 @@ const SHAPES: Record<string, string> = {
   terminal: 'M2 3h12v10H2zM4.5 6l2 2-2 2M8 10.5h3.5',
   split: 'M2.5 3h11v10h-11zM8 3v10',
   outside: 'M7 3.5H2.5v10h10V9M9.5 2.5h4v4M13.5 2.5L7.5 8.5',
+  laptop: 'M3.2 3h9.6v7H3.2zM1.2 12.6h13.6',
   files: 'M5.5 1.8h4.2l2.8 2.8v6.6h-7zM9.5 1.8v3h3M5.5 4.5h-2v9.7h7v-3',
 };
 

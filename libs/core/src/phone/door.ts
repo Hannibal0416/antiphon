@@ -4,9 +4,11 @@ import * as http from 'node:http';
 import * as path from 'node:path';
 import type { PhoneDevice } from '@antiphon/shared/phone/api';
 import type { FromPhone } from '@antiphon/shared/phone/messages';
+import { keyFrom, type PublicKey } from '../tailnet/keys';
+import { notYou, type Where } from '../tailnet/who';
 import { errMessage } from '../util';
 import type { About } from './alerts';
-import { keyFrom, type Devices, type PublicKey } from './devices';
+import type { Devices } from './devices';
 import { NotOpen, PhoneLine, Unknown, type PhoneDesk } from './line';
 
 /** A message with a long text. */
@@ -51,8 +53,8 @@ export interface PhoneDoorOptions {
   files: string;
   /** The page of a chat, which it shows in a frame, and the files that this one needs, by their names. */
   chat: { html(): string; files: Record<string, string> };
-  /** Where Tailscale shows it, such as "my-mac.tail1234.ts.net:47610", and who is signed in there. */
-  where(): { host: string; login: string } | undefined;
+  /** Undefined while it may answer nobody. */
+  where(): Where | undefined;
   /** A phone was added. */
   added(device: PhoneDevice): void;
   problem(text: string): void;
@@ -204,16 +206,9 @@ export class PhoneDoor {
     return device;
   }
 
-  /** Not from the open internet, nor from another person in the same Tailscale network, nor from a page that made its name lead here. */
   private checkWhere(req: http.IncomingMessage): void {
-    const where = this.o.where();
-    // Just opening, or just closing. The phone tries again.
-    if (!where) throw new Refused(503, 'Antiphon is not there now');
-    if (req.headers.host?.toLowerCase() !== where.host) throw new Refused(421, 'This is not the address of this Mac');
-    if (req.headers['tailscale-funnel-request'] !== undefined) throw new Refused(403, 'Antiphon doesn’t answer the open internet');
-    const login = req.headers['tailscale-user-login'];
-    if (!login) throw new Refused(403, 'Tailscale doesn’t say who this is');
-    if (plain(String(login)) !== where.login) throw new Refused(403, 'Your phone has to be signed in to Tailscale with the same account as your Mac');
+    const no = notYou(req, this.o.where(), 'Your phone');
+    if (no) throw new Refused(no.status, no.why);
   }
 
   /** Only our own page has a reason to ask for more. */
@@ -326,16 +321,6 @@ export class PhoneDoor {
       throw new Refused(err instanceof Unknown ? 504 : 422, errMessage(err));
     }
   }
-}
-
-/** Tailscale writes a name with other letters than those of English as "=?utf-8?q?…?=". */
-function plain(header: string): string {
-  const [, word] = /^=\?utf-8\?q\?(.*)\?=$/i.exec(header) ?? [];
-  if (word === undefined) return header;
-  return Buffer.from(
-    word.replace(/_/g, ' ').replace(/=([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(Number.parseInt(hex, 16))),
-    'latin1',
-  ).toString('utf8');
 }
 
 function json(res: http.ServerResponse, status: number, value: unknown): void {

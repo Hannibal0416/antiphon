@@ -15,15 +15,24 @@ const LOOK_AGAIN_MS = 1000;
 /** What says how the terminal around the app is, not this one. */
 const NOT_OURS = ['TMUX', 'TMUX_PANE', 'STY', 'COLUMNS', 'LINES'];
 
+/** What runs in a terminal first, instead of the user's shell. */
+export interface First {
+  file: string;
+  args: string[];
+  env?: NodeJS.ProcessEnv;
+  /** It ended, in whatever way. */
+  done?(): void;
+}
+
 /** The environment of the engine. Without a locale, programs take letters that are not English for bytes; Terminal sets one too. */
-function environment(): NodeJS.ProcessEnv {
-  const env = { ...process.env };
+function environment(from: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env = { ...from };
   for (const name of NOT_OURS) delete env[name];
   if (!env.LANG && !env.LC_ALL && !env.LC_CTYPE) env.LC_CTYPE = 'UTF-8';
   return env;
 }
 
-const userShell = () => process.env.SHELL || os.userInfo().shell || '/bin/zsh';
+export const userShell = () => process.env.SHELL || os.userInfo().shell || '/bin/zsh';
 
 /**
  * The user typed `exit`, or what it ran is done. 130 is what Ctrl+C leaves, and a shell that is left right after that
@@ -32,7 +41,7 @@ const userShell = () => process.env.SHELL || os.userInfo().shell || '/bin/zsh';
 export const endedWell = (code?: number): boolean => code === 0 || code === 130;
 
 /** The shell of a terminal. It runs whether or not there is a page that shows it. `named` hears which program is in front in it. */
-export function shellOf(folder: string, send: (event: ShellSays) => void, named: (title: string) => void = () => {}) {
+export function shellOf(folder: string, send: (event: ShellSays) => void, named: (title: string) => void = () => {}, first?: First) {
   let running: pty.IPty | undefined;
   /** The end of what the shell printed. */
   let kept = '';
@@ -42,7 +51,7 @@ export function shellOf(folder: string, send: (event: ShellSays) => void, named:
   let gone = false;
   /** How the shell ended, if no page has heard it. */
   let unheard: ShellSays | undefined;
-  let title = path.basename(userShell());
+  let title = path.basename(first?.file ?? userShell());
   let looks: NodeJS.Timeout | undefined;
   let looksAgain: NodeJS.Timeout | undefined;
 
@@ -74,16 +83,19 @@ export function shellOf(folder: string, send: (event: ShellSays) => void, named:
   }
 
   function start(cols: number, rows: number): void {
-    const shell = userShell();
+    const { file, args, env, done } = first ?? { file: userShell(), args: ['-l'] };
+    // After it, the terminal is one like any other.
+    first = undefined;
     kept = '';
     waiting = 0;
     let started: pty.IPty;
     try {
       // node-pty would start either way, and only end at once without a word.
-      fs.accessSync(shell, fs.constants.X_OK);
+      fs.accessSync(file, fs.constants.X_OK);
       fs.statSync(folder);
-      started = pty.spawn(shell, ['-l'], { name: 'xterm-256color', cols, rows, cwd: folder, env: environment() });
+      started = pty.spawn(file, args, { name: 'xterm-256color', cols, rows, cwd: folder, env: environment(env) });
     } catch (err) {
+      done?.();
       return send({ type: 'shellEnded', error: (err as Error).message });
     }
     running = started;
@@ -95,6 +107,7 @@ export function shellOf(folder: string, send: (event: ShellSays) => void, named:
       lookSoon();
     });
     started.onExit(({ exitCode, signal }) => {
+      done?.();
       if (running !== started) return;
       running = undefined;
       stopLooking();
@@ -111,6 +124,11 @@ export function shellOf(folder: string, send: (event: ShellSays) => void, named:
   return {
     get title(): string {
       return title;
+    },
+    /** Before a page shows it. What it prints is kept until then. */
+    begin(): void {
+      gone = true;
+      start(80, 24);
     },
     open(cols: number, rows: number): void {
       gone = false;

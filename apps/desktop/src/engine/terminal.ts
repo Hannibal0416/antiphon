@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import type { Program } from '@antiphon/core/agents/common/agent';
 
 const LOOK_MS = 500;
-const quote = (text: string) => `'${text.replace(/'/g, `'\\''`)}'`;
+export const quote = (text: string) => `'${text.replace(/'/g, `'\\''`)}'`;
 
 /** A file that the Mac opens in the terminal of the user. Only they can read it, and it deletes itself first, because a program can need a key. */
 function script(lines: string[]): { file: string; dir: string } {

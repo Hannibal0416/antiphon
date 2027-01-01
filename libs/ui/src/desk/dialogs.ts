@@ -301,7 +301,7 @@ export function trustDialog(t: NonNullable<DeskState['trust']>, done: (yes: bool
       no.autofocus = true;
       box.append(
         make('h2', '', `Do you trust the project “${t.name}”?`),
-        make('p', '', 'A project can bring its own hooks and commands, and agents that open it can run them on this Mac.'),
+        make('p', '', `A project can bring its own hooks and commands, and agents that open it can run them on ${t.mac ?? 'this Mac'}.`),
         facts,
         make('p', 'dim', 'If someone else wrote it, look at its files first.'),
         bar(
@@ -319,8 +319,10 @@ const list = (parts: string[]) => (parts.length > 1 ? `${parts.slice(0, -1).join
 const isName = (name: string) => /^[a-z0-9][\w.-]{0,99}$/i.test(name) && !/\.code-workspace$/i.test(name);
 
 /** A new project needs only a name. */
-export function newProjectDialog(s: DeskState, make_: (name: string, agent?: string) => void): Asked {
+export function newProjectDialog(s: DeskState, make_: (name: string, agent?: string, laptop?: string) => void): Asked {
   let agent: string | undefined;
+  /** Another one than this. */
+  let laptop: string | undefined;
   return dialog(
     'New project',
     'dialog',
@@ -337,18 +339,32 @@ export function newProjectDialog(s: DeskState, make_: (name: string, agent?: str
       ok.type = 'submit';
       const look = () => {
         const n = name.value.trim();
-        where.textContent = `${s.projectsFolder}/${isName(n) ? n : '…'}`;
+        const other = s.laptops.find((l) => l.id === laptop);
+        where.textContent = other ? `${isName(n) ? n : '…'}, in the folder for new projects on ${other.mac}` : `${s.projectsFolder}/${isName(n) ? n : '…'}`;
         ok.disabled = !isName(n);
         hint.textContent = !n || isName(n) ? 'If this folder is there already, it is opened and nothing in it is changed.' : 'Use letters, digits, dots and dashes, without spaces.';
       };
       name.addEventListener('input', look);
-      form.append(make('h2', '', 'New project'), field('Name', name), field('Folder', where));
+      form.append(make('h2', '', 'New project'), field('Name', name));
+      const first = make('select', '');
+      const chat = field('First chat with', first);
+      if (s.laptops.length) {
+        const on = make('select', '');
+        on.append(new Option('This Mac', ''), ...s.laptops.map((l) => new Option(l.mac, l.id)));
+        on.addEventListener('change', () => {
+          laptop = on.value || undefined;
+          // It has agents of its own.
+          chat.hidden = !!laptop;
+          look();
+        });
+        form.append(field('Laptop', on));
+      }
+      form.append(field('Folder', where));
       if (s.agents.length > 1) {
-        const first = make('select', '');
         for (const a of s.agents) first.append(new Option(a.name, a.id));
         agent = first.value;
         first.addEventListener('change', () => (agent = first.value));
-        form.append(field('First chat with', first));
+        form.append(chat);
       }
       form.append(
         hint,
@@ -364,7 +380,7 @@ export function newProjectDialog(s: DeskState, make_: (name: string, agent?: str
       look();
       box.append(form);
     },
-    (name) => typeof name === 'string' && make_(name, agent),
+    (name) => typeof name === 'string' && make_(name, laptop ? undefined : agent, laptop),
   );
 }
 

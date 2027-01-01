@@ -101,8 +101,12 @@ export class Frames {
     this.place.dataset.count = String(wall ? keys.length : 1);
     for (const key of keys) this.make(s, key);
     const front = s.front && `${s.front.project}/${s.front.page}`;
-    for (const [key, { tile, head }] of this.all) {
+    for (const [key, { tile, head, frame }] of this.all) {
       const at = keys.indexOf(key);
+      // What is typed there would come to the agent much later.
+      const isAway = !!s.projects.find((p) => p.id === key.split('/')[0])?.away;
+      if (frame.inert !== isAway) frame.inert = isAway;
+      tile.classList.toggle('away', isAway);
       tile.hidden = at < 0;
       tile.style.order = String(at);
       tile.classList.toggle('front', wall && key === front);
@@ -153,7 +157,7 @@ export class Frames {
         page.head.replaceChildren(
           ...(sign ? [sign] : []),
           title,
-          ...(s.projects.length > 1 ? [make('span', 'dim', project.name)] : []),
+          ...(s.projects.length > 1 || project.laptop ? [make('span', 'dim', project.name)] : []),
           make('span', 'grow'),
           ...(dot ? [dot, make('span', 'dim', WORDS[chat.state])] : []),
           larger,

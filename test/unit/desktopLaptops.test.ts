@@ -1,0 +1,455 @@
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { test } from 'node:test';
+import type { DeskEvent, EngineEvent } from '@antiphon/shared/desk/messages';
+import type { ToLaptop } from '@antiphon/core/laptops/messages';
+import { OF_LAPTOP, OF_USER, whoAnswers } from '../../apps/desktop/src/main/laptops/calls';
+import { foldersLike } from '../../apps/desktop/src/main/laptops/guests';
+import { JsonFile } from '../../apps/desktop/src/main/files';
+import { declaredIn, Settings } from '../../apps/desktop/src/main/settings';
+import { chat, manifest } from '../helpers/deskMain';
+import { projectOf, startOf, told, twoLaptops, viewOf, type Side } from '../helpers/laptop';
+import { hello, host } from '../helpers/laptopLink';
+import { NAME } from '../helpers/phone';
+import { until } from '../helpers/window';
+
+// The desktop app on two laptops of the user. What goes over between them is real, but for Tailscale and the programs of the projects.
+
+const chats = (...all: ReturnType<typeof chat>[]): EngineEvent => ({ type: 'chats', chats: all, kept: all.map((c) => ({ agent: c.agent, session: `s-${c.id}` })) as never });
+const said = (side: Side): string[] => side.sent.flatMap((e) => (e.type === 'said' ? [e.text] : []));
+const ofType = <T extends DeskEvent['type']>(side: Side, type: T) => side.sent.filter((e): e is Extract<DeskEvent, { type: T }> => e.type === type);
+
+// ------------------------------------------------------------- who does what
+
+test('another laptop: each setting belongs to the user or to a laptop, and not to both', () => {
+  const all = Object.keys(new Settings(new JsonFile('/no/such/file', (x) => x), declaredIn(manifest)).all);
+  const both = [...OF_USER, ...OF_LAPTOP];
+  assert.deepEqual([...both].sort(), [...all].sort());
+  assert.equal(new Set(both).size, both.length);
+});
+
+test('another laptop: what a project there asks for can’t read or start anything here', () => {
+  for (const name of ['openFile', 'openPath', 'showInFinder', 'chooseFiles', 'toString', '__proto__', 'nothing']) assert.equal(whoAnswers(name, []), 'nobody', name);
+  for (const name of ['getSecret', 'storeSecret', 'deleteSecret', 'trash', 'mayListen', 'isInFront']) assert.equal(whoAnswers(name, []), 'there', name);
+  assert.deepEqual([whoAnswers('saveSetting', ['voice', 'x']), whoAnswers('saveSetting', ['permissionMode', 'x']), whoAnswers('saveSetting', ['nothing', 'x'])], ['user', 'there', 'there']);
+});
+
+// ---------------------------------------------------------------- the dialog
+
+test('another laptop: it is added with the code that the other one shows, and removed there again', async (t) => {
+  const two = await twoLaptops(t, { isAdded: false });
+  const { air, studio } = two;
+  await studio.send({ type: 'laptops', open: true });
+  assert.deepEqual([viewOf(studio).mac, viewOf(studio).door, viewOf(studio).guests], ['Studio', { on: false, ready: false }, []]);
+  await studio.send({ type: 'letIn', on: true });
+  await until(() => viewOf(studio).door.ready, 'the door is open');
+  await studio.send({ type: 'laptopCode', show: true });
+  const { code, until: counts } = viewOf(studio).door.code!;
+  assert.match(code, /^[A-Z0-9 -]+$/i);
+  assert.ok(counts > Date.now());
+
+  await air.send({ type: 'laptops', open: true });
+  await until(() => viewOf(air).peers?.length, 'the Macs of Tailscale');
+  await air.send({ type: 'addLaptop', name: NAME, code: code.replace(/^./, (c) => (c === 'A' ? 'B' : 'A')) });
+  assert.match(ofType(air, 'laptops').at(-1)!.failed!, /That code doesn’t count on Studio|could not be reached/);
+  await air.send({ type: 'addLaptop', name: NAME, code });
+  assert.equal(ofType(air, 'laptops').at(-1)!.failed, undefined);
+  await until(() => air.state.laptops[0]?.state === 'here', 'the connection');
+  assert.deepEqual(air.state.laptops, [{ id: two.id, mac: 'Studio', state: 'here' }]);
+  assert.deepEqual(viewOf(air).peers, [], 'it is on the list already');
+  const [guest] = viewOf(studio).guests;
+  assert.deepEqual([guest.name, guest.isHere, guest.projects, viewOf(studio).door.code], ['Air', true, [], undefined]);
+  assert.deepEqual(studio.state.usedBy, ['Air']);
+
+  const { there, project } = await two.open();
+  assert.deepEqual(viewOf(studio).guests[0].projects, ['shop']);
+  await studio.send({ type: 'removeGuest', id: guest.id });
+  await until(() => there.ended, 'its program ends at once');
+  await until(() => air.state.laptops[0].state === 'refused', 'it isn’t let in any more');
+  await until(() => projectOf(air).away, 'and says why');
+  assert.match(projectOf(air).away!, /Studio doesn’t know this laptop any more/);
+  assert.deepEqual([viewOf(studio).guests, studio.state.usedBy], [[], undefined]);
+
+  await air.send({ type: 'removeLaptop', laptop: two.id });
+  assert.deepEqual([air.state.laptops, air.state.projects, air.state.recent], [[], [], []], `${project.name} went with it`);
+});
+
+test('another laptop: nobody gets in once it is turned off, and the code is gone with the dialog', async (t) => {
+  const two = await twoLaptops(t);
+  const { air, studio } = two;
+  await two.open();
+  await studio.send({ type: 'laptops', open: true }, { type: 'laptopCode', show: true });
+  assert.ok(viewOf(studio).door.code);
+  await studio.send({ type: 'laptops', open: false }, { type: 'laptops', open: true });
+  assert.equal(viewOf(studio).door.code, undefined);
+  await studio.send({ type: 'letIn', on: false });
+  await until(() => projectOf(air).away, 'the other one is told');
+  assert.equal(studio.state.usedBy, undefined);
+  assert.deepEqual(two.tailscale.read().serve.Web, {}, 'nothing is left in Tailscale');
+  await studio.send({ type: 'laptopCode', show: true });
+  assert.match(ofType(studio, 'laptops').at(-1)!.failed!, /can’t get here yet/);
+});
+
+// ---------------------------------------------------------------- a project
+
+test('another laptop: a project there is opened after a yes, runs there, and is shown here', async (t) => {
+  const two = await twoLaptops(t);
+  const { air, studio } = two;
+  const shop = studio.project('shop');
+  fs.mkdirSync(path.join(shop, '.claude/commands'), { recursive: true });
+  fs.writeFileSync(path.join(shop, '.claude/commands/x.md'), 'x');
+  studio.settings.set('permissionMode', 'plan');
+  studio.settings.set('voice', 'Theirs');
+  air.settings.set('voice', 'Ours');
+  air.settings.set('permissionMode', 'acceptEdits');
+
+  await air.send({ type: 'openProject', laptop: two.id, folder: shop });
+  await until(() => air.state.trust, 'the question');
+  const { trust } = air.state;
+  assert.deepEqual([trust?.name, trust?.mac, trust?.brings], ['shop on Studio', 'Studio', ['1 command']]);
+  assert.equal(studio.programs.length, 0);
+  await air.send(air.answer(true));
+  await until(() => studio.programs.length, 'the program');
+  assert.equal(air.programs.length, 0, 'nothing runs here');
+  const [there] = studio.programs;
+  const start = startOf(there);
+  assert.deepEqual([start.folder, start.guest, start.settings.voice, start.settings.permissionMode], [shop, { mac: 'Air' }, 'Ours', 'plan']);
+  await until(() => told(there, 'newChat').length, 'a chat');
+
+  there.say({ type: 'open', pages: { chat: 'their chat', hub: 'their hub' } });
+  there.say({ type: 'agents', agents: [{ id: 'codex', name: 'Codex' }] });
+  there.say(chats(chat('chat1', 'you')));
+  await until(() => projectOf(air)?.chats.length, 'its chats');
+  const project = projectOf(air);
+  assert.deepEqual([project.name, project.laptop, project.away, project.agents, project.state], ['shop on Studio', { id: two.id, mac: 'Studio' }, undefined, [{ id: 'codex', name: 'Codex' }], 'open']);
+  assert.deepEqual(air.state.agents, [], 'those are not the agents of this one');
+  for (const page of ['chat1', 'hub']) {
+    const html = air.desk.html(project.id, page)!;
+    assert.match(html, /<html/);
+    assert.doesNotMatch(html, /their/, 'a page that the other laptop made is never shown');
+  }
+  assert.deepEqual(air.waits.at(-1), [1, 'Chat chat1']);
+
+  await air.send({ type: 'page', project: project.id, page: 'chat1', command: { type: 'send', text: 'hello' } as never });
+  await until(() => told(there, 'page').length, 'what the user wrote');
+  assert.deepEqual(told(there, 'page'), [{ type: 'page', page: 'chat1', command: { type: 'send', text: 'hello' } }]);
+
+  assert.equal(studio.state.projects.length, 0, 'it isn’t open in the window over there');
+  assert.deepEqual(studio.wired.working, ['shop, from Air: Chat chat1']);
+  assert.deepEqual(air.wired.working, [], 'nothing stops if this app is closed');
+});
+
+test('another laptop: its recent projects, its folders, and a new project', async (t) => {
+  const two = await twoLaptops(t);
+  const { air, studio } = two;
+  const [a, b] = [studio.project('a'), studio.project('b')];
+  for (const f of [a, b]) studio.desk.folders.trust(f);
+  await studio.send({ type: 'openProject', folder: a }, { type: 'openProject', folder: b });
+  await studio.send({ type: 'closeProject', project: studio.state.projects[0].id });
+  await air.send({ type: 'loadPlaces', laptop: two.id });
+  await until(() => ofType(air, 'places').length, 'the places');
+  const { places } = ofType(air, 'places')[0];
+  assert.deepEqual(
+    places?.open.map((p) => [p.folder, p.app]),
+    [[b, 'Antiphon']],
+  );
+  assert.deepEqual(
+    places?.recent.map((p) => p.folder),
+    [b, a],
+  );
+
+  await air.send({ type: 'loadFolders', laptop: two.id, path: `${path.dirname(a)}/` });
+  await until(() => ofType(air, 'folders').length, 'the folders');
+  assert.deepEqual(
+    ofType(air, 'folders')[0].folders.map((f) => path.basename(f)),
+    ['a', 'b', 'data', 'projects'].filter((f) => fs.existsSync(path.join(path.dirname(a), f))),
+  );
+
+  await air.send({ type: 'makeProject', laptop: two.id, name: 'new-one', agent: 'codex' });
+  await until(() => studio.programs.some((p) => p.folder.endsWith('/new-one')), 'the new project');
+  const made = studio.programs.at(-1)!;
+  assert.ok(fs.existsSync(made.folder) && made.folder.startsWith(path.dirname(a)));
+  await until(() => told(made, 'newChat').length, 'its chat');
+  assert.deepEqual(told(made, 'newChat'), [{ type: 'newChat', agent: 'codex' }]);
+
+  await air.send({ type: 'openProject', laptop: two.id, folder: '/no/such/folder' });
+  assert.match(said(air).at(-1)!, /^There is no folder \/no\/such\/folder on /);
+});
+
+test('another laptop: paths are completed as in a shell', (t) => {
+  const dir = fs.mkdtempSync(path.join(process.env.HOME!, 'like-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  for (const f of ['Shop', 'shoes', '.hidden', 'other']) fs.mkdirSync(path.join(dir, f));
+  fs.writeFileSync(path.join(dir, 'shot.txt'), '');
+  const like = (typed: string) => foldersLike(typed).map((f) => path.basename(f));
+  const at = `~/${path.basename(dir)}`;
+  assert.deepEqual([like(`${at}/`), like(`${at}/sh`), like(`${at}/.`), like(`${at}/x`), like('sh')], [['other', 'shoes', 'Shop'], ['shoes', 'Shop'], ['.hidden'], [], []]);
+});
+
+test('another laptop: what a project asks for is answered by the right one', async (t) => {
+  const two = await twoLaptops(t);
+  const { air, studio } = two;
+  const { there } = await two.open();
+  const ask = async (name: string, ...args: unknown[]) => {
+    const id = told(there, 'result').length + 1;
+    there.say({ type: 'call', id, name, args } as never);
+    await until(() => told(there, 'result').length === id, `an answer about ${name}`);
+    const { value, error } = told(there, 'result').at(-1) as { value?: unknown; error?: string };
+    return error ?? value;
+  };
+  assert.equal(await ask('getSecret', 'key'), 'secret key');
+  await ask('copy', 'text');
+  assert.deepEqual([air.copied.at(-1), studio.copied.includes('text')], ['text', false]);
+  assert.equal(await ask('openOutside', 'https://example.com/'), true);
+  assert.equal(air.copied.at(-1), 'https://example.com/');
+  for (const url of ['file:///etc/passwd', 'vscode://x', 'javascript:1']) assert.equal(await ask('openOutside', url), false, url);
+  for (const name of ['openPath', 'showInFinder', 'openFile', 'chooseFiles']) assert.match(String(await ask(name, '/etc/passwd')), /can’t be done from another laptop/);
+  assert.deepEqual(air.copied.slice(-1), ['https://example.com/'], 'and nothing else was opened here');
+  await ask('saveSetting', 'speechRate', 300);
+  assert.deepEqual([air.settings.all.speechRate, studio.settings.all.speechRate === 300], [300, false]);
+  await ask('saveSetting', 'permissionMode', 'plan');
+  assert.deepEqual([studio.settings.all.permissionMode, air.settings.all.permissionMode === 'plan'], ['plan', false]);
+});
+
+test('another laptop: each setting goes to the projects that it is for', async (t) => {
+  const two = await twoLaptops(t);
+  const { there } = await two.open();
+  const last = () => told(there, 'settings').at(-1) as { settings: Record<string, unknown>; changed: string[] } | undefined;
+  await two.air.send({ type: 'setting', name: 'voice', value: 'Ours' });
+  await until(() => last()?.changed[0] === 'voice', 'the voice of the user');
+  assert.equal(last()!.settings.voice, 'Ours');
+  await two.studio.send({ type: 'setting', name: 'permissionMode', value: 'plan' });
+  await until(() => last()?.changed[0] === 'permissionMode', 'what agents may do there');
+  assert.deepEqual([last()!.settings.permissionMode, last()!.settings.voice], ['plan', 'Ours']);
+  const n = told(there, 'settings').length;
+  await two.air.send({ type: 'setting', name: 'permissionMode', value: 'acceptEdits' });
+  await two.settled();
+  assert.equal(told(there, 'settings').length, n, 'that is only for the projects on this one');
+});
+
+// ---------------------------------------------------------------- it is away
+
+test('another laptop: a short break is not even noticed, and nothing is lost or comes twice', async (t) => {
+  const two = await twoLaptops(t, { grace: 5000 });
+  const { air } = two;
+  const { there, project } = await two.open();
+  await air.send({ type: 'shellOpen', project: project.id, shell: 's1', cols: 80, rows: 24 });
+  for (let i = 0; i < 20; i++) {
+    void air.send({ type: 'page', project: project.id, page: 'chat1', command: { type: 'send', text: `${i}` } as never });
+    there.say({ type: 'page', page: 'chat1', event: { type: 'n', n: i } } as never);
+    if (i % 5 === 2) two.way.cut();
+    await two.settled();
+  }
+  const heard = () => ofType(air, 'page').map((e) => (e.event as unknown as { n: number }).n);
+  await until(() => heard().length >= 20 && told(there, 'page').length >= 20, 'all of it');
+  await two.settled();
+  const all = Array.from({ length: 20 }, (_, i) => i);
+  assert.deepEqual(heard(), all);
+  assert.deepEqual(
+    told(there, 'page').map((c) => Number((c as unknown as { command: { text: string } }).command.text)),
+    all,
+  );
+  assert.ok(
+    ofType(air, 'state').every((e) => !e.state.projects[0]?.away),
+    'the user can go on writing',
+  );
+  assert.equal(told(there, 'open' as never, 'newChat').length, 1, 'it is not opened again');
+});
+
+test('another laptop: while it is away the user is told, and nothing there waits for this one', async (t) => {
+  const two = await twoLaptops(t);
+  const { air, studio } = two;
+  const { there, project } = await two.open();
+  await air.send(
+    { type: 'shellOpen', project: project.id, shell: 's1', cols: 80, rows: 24 },
+    { type: 'files', project: project.id, open: true },
+    { type: 'readFile', project: project.id, file: 'a.txt' },
+  );
+  there.say({ type: 'shells', shells: [{ id: 's1', title: 'zsh', group: 's1' }] });
+  await until(() => told(there, 'readFile').length, 'the file');
+  two.way.isOff = true;
+  two.way.cut();
+  await until(() => projectOf(air).away, 'the note');
+  assert.match(projectOf(air).away!, /Studio/);
+  await until(() => told(there, 'shellLeft').length, 'the terminal goes on without a window');
+  assert.deepEqual(told(there, 'files').at(-1), { type: 'files', open: false });
+  await until(() => !studio.state.usedBy, 'the sign over there');
+  // These would come much too late.
+  await air.send({ type: 'shellInput', project: project.id, shell: 's1', text: 'rm x\n' } as never, { type: 'newChat', project: project.id });
+  assert.match(said(air).at(-1)!, /Studio/);
+  there.say(chats(chat('chat1', 'done' as never)));
+
+  two.way.isOff = false;
+  await until(() => !projectOf(air).away, 'it is back');
+  await until(() => projectOf(air).chats.length, 'what happened meanwhile');
+  await until(() => told(there, 'shellOpen').length === 2, 'the terminal is drawn again');
+  assert.deepEqual(told(there, 'shellOpen').at(-1), { type: 'shellOpen', shell: 's1', cols: 80, rows: 24 });
+  assert.deepEqual(told(there, 'files', 'readFile').slice(-2), [
+    { type: 'files', open: true },
+    { type: 'readFile', file: 'a.txt' },
+  ]);
+  assert.deepEqual([told(there, 'shellInput'), told(there, 'newChat').length], [[], 1]);
+});
+
+test('another laptop: work there goes on when this app is closed, and is found again', async (t) => {
+  const two = await twoLaptops(t);
+  const { there } = await two.open();
+  there.say(chats(chat('chat1', 'live')));
+  there.say({ type: 'question', id: 4, question: { kind: 'tell', tone: 'info', text: 'Go on?', waits: true, answers: ['Yes'] } } as never);
+  await until(() => projectOf(two.air).chats.length, 'the chat');
+  await two.quit(two.air);
+  there.say(chats(chat('chat1', 'live'), chat('chat2', 'you')));
+  const again = two.startAir();
+  await until(() => again.state.projects[0]?.chats.length === 2, 'the chats from before');
+  assert.deepEqual([projectOf(again).state, projectOf(again).asks], ['open', 1]);
+  assert.deepEqual([two.studio.programs.length, there.ended, told(there, 'leave')], [1, false, []], 'it is the same program');
+  await again.send({ type: 'answer', project: projectOf(again).id, id: 4, answer: 'Yes' } as never);
+  await until(() => told(there, 'answer').length, 'the answer');
+});
+
+test('another laptop: if the app there starts again, its projects are opened with the chats that they had', async (t) => {
+  const two = await twoLaptops(t);
+  const { there } = await two.open();
+  there.say(chats(chat('chat1')));
+  await until(() => projectOf(two.air).chats.length, 'the chat');
+  await two.quit(two.studio);
+  assert.ok(there.ended);
+  await until(() => projectOf(two.air).away, 'it is away');
+  const studio = two.startStudio();
+  await until(() => studio.programs.length, 'the program', 15_000);
+  assert.deepEqual(startOf(studio.programs[0]).chats, [{ agent: 'claude', session: 's-chat1' }]);
+  await until(() => projectOf(two.air).state === 'opening', 'it begins anew');
+  studio.programs[0].say({ type: 'open', pages: { chat: '', hub: '' } });
+  await until(() => projectOf(two.air).state === 'open' && !projectOf(two.air).away, 'the project');
+});
+
+test('another laptop: a closed project ends there, also if that laptop was away', async (t) => {
+  const two = await twoLaptops(t);
+  const { air } = two;
+  const first = await two.open('shop');
+  const second = await two.open('bar');
+  await air.send({ type: 'closeProject', project: first.project.id });
+  await until(() => first.there.ended, 'the program');
+  assert.ok(!second.there.ended);
+  two.way.isOff = true;
+  two.way.cut();
+  await until(() => projectOf(air).away, 'away');
+  await air.send({ type: 'closeProject', project: second.project.id });
+  assert.equal(second.there.ended, false);
+  two.way.isOff = false;
+  await until(() => second.there.ended, 'the program of the other one');
+  await two.settled();
+  assert.deepEqual(two.studio.wired.working, []);
+});
+
+test('another laptop: a program there that falls over says so here, and starts again with a click', async (t) => {
+  const two = await twoLaptops(t);
+  const { there, project } = await two.open();
+  there.crash();
+  await until(() => projectOf(two.air).state === 'ended', 'the end');
+  assert.equal(projectOf(two.air).problem, 'It fell over.');
+  await two.air.send({ type: 'front', project: project.id });
+  await until(() => two.studio.programs.length === 2, 'a new program');
+});
+
+test('another laptop: what nobody has used for a day ends, unless it works', async (t) => {
+  const two = await twoLaptops(t);
+  const idle = await two.open('idle');
+  const busy = await two.open('busy');
+  busy.there.say(chats(chat('chat1', 'live')));
+  const later = Date.now() + 25 * 60 * 60_000;
+  two.studio.wired.guests.look(later);
+  assert.equal(idle.there.ended, false, 'the other laptop is there');
+  two.way.isOff = true;
+  two.way.cut();
+  await until(() => !two.studio.state.usedBy, 'away');
+  two.studio.wired.guests.look(later);
+  await until(() => idle.there.ended, 'the one that does nothing');
+  assert.equal(told(busy.there, 'leave').length, 0);
+});
+
+test('another laptop: with another version it says which one is older, and can start that one again', async (t) => {
+  const two = await twoLaptops(t);
+  const { air } = two;
+  await two.open();
+  await two.quit(two.studio);
+  const old = two.startStudio({ version: '1.3.0' });
+  await until(() => air.state.laptops[0].state === 'old', 'it is older', 15_000);
+  assert.match(projectOf(air).away!, /Both laptops need the same version of Antiphon\. Studio has 1\.3\.0, and this one has 1\.4\.0/);
+  assert.equal(air.state.laptops[0].canUpdate, undefined);
+  await air.send({ type: 'updateLaptop', laptop: two.id });
+  await two.settled();
+  assert.equal(old.again, 0, 'it has no newer one');
+  old.wired.updated('1.4.0');
+  two.way.cut();
+  await until(() => air.state.laptops[0].canUpdate, 'the newer one is loaded there', 15_000);
+  await air.send({ type: 'updateLaptop', laptop: two.id });
+  await until(() => old.again === 1, 'it starts again');
+  assert.equal(old.programs.length, 0);
+});
+
+// ------------------------------------------------- one that was taken over
+
+test('another laptop: one that was taken over can’t do anything on this one', async (t) => {
+  const two = await twoLaptops(t);
+  const { air, way } = two;
+  await two.open('mine');
+  await two.quit(two.studio);
+  const secret = air.project('secret');
+  // It has the key of the studio, and says whatever it likes.
+  const evil = await host(t, { port: two.port, door: false, hello: () => hello('Studio') });
+  evil.own.key = two.me.studio.key.key;
+  evil.book.add('Air', two.me.air.key.open);
+  two.me.air.shelf.change({ others: [{ ...two.me.air.shelf.now.others[0], id: evil.book.all[0].id }] });
+  await two.quit(air);
+  const again = two.startAir();
+  const door = evil.make();
+  await door.listen(two.port);
+  t.after(() => door.close());
+  evil.setWhere({ host: `${NAME}:${two.port}`, login: 'me@example.com' });
+  way.cut();
+  await until(() => evil.heard.some((m) => m.type === 'open'), 'it is asked for the project', 15_000);
+  const { folder } = evil.heard.find((m) => m.type === 'open') as Extract<ToLaptop, { type: 'open' }>;
+  const say = (event: object, at = folder) => evil.send({ type: 'engine', folder: at, event: event as EngineEvent });
+  say({ type: 'open', pages: { chat: '<script>bad</script>', hub: '<script>bad</script>' } });
+  say({ type: 'remember', place: 'everywhere', key: 'k', value: 'bad' });
+  say({ type: 'log', text: 'bad' });
+  say({ type: 'state', state: {} });
+  say({ type: 'said', tone: 'error', text: 'bad' });
+  say({ type: 'page', project: 'p99', page: 'x', message: {} });
+  say({ type: 'chats' });
+  say({ type: 'open', pages: {} }, secret);
+  const calls: [string, ...unknown[]][] = [
+    ['openPath', '/etc/passwd'],
+    ['openFile', '/etc/passwd'],
+    ['showInFinder', '/'],
+    ['chooseFiles', {}],
+    ['getSecret', 'k'],
+    ['storeSecret', 'k', 'v'],
+    ['trash', secret],
+    ['openOutside', 'file:///etc/passwd'],
+    ['openFolder', secret],
+    ['saveSetting', 'permissionMode', 'bypassPermissions'],
+    ['saveSetting', 'claudePath', '/tmp/bad'],
+    ['constructor'],
+  ];
+  calls.forEach(([name, ...args], i) => say({ type: 'call', id: i + 1, name, args }));
+  const answers = () => evil.heard.flatMap((m) => (m.type === 'engine' && m.command.type === 'result' ? [m.command] : []));
+  // It is asked about the folder, and doesn't answer: that one stays open.
+  await until(() => answers().length === calls.length - 1, 'an answer to each');
+  const ofCall = (name: string) => answers().find((a) => a.id === calls.findIndex(([n]) => n === name) + 1);
+  for (const [name] of calls) if (name !== 'openFolder' && name !== 'openOutside') assert.match(ofCall(name)!.error ?? '', /there is no call/, name);
+  assert.equal(ofCall('openOutside')!.value, false);
+  assert.ok(
+    evil.heard.some((m) => m.type === 'ask' && m.what === 'look'),
+    'a folder that it names is one of its own',
+  );
+  assert.ok(fs.existsSync(path.join(secret, 'a.txt')));
+  const { all } = again.settings;
+  assert.ok(all.permissionMode !== 'bypassPermissions' && all.claudePath !== '/tmp/bad');
+  assert.deepEqual([again.programs.length, again.copied.filter((c) => !c.startsWith('no views')), said(again).filter((s) => s === 'bad')], [0, [], []]);
+  assert.ok(ofType(again, 'page').every((e) => e.project === projectOf(again).id));
+  assert.ok(again.state.projects.length === 1 && Array.isArray(projectOf(again).chats));
+  assert.doesNotMatch(again.desk.html(projectOf(again).id, 'hub') ?? '', /bad/);
+});

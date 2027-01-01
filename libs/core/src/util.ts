@@ -1,3 +1,4 @@
+import * as os from 'node:os';
 import { host } from './host';
 
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -30,3 +31,8 @@ export function timeAgo(ms: number): string {
 
 /** Such as "1 comment" and "2 comments". */
 export const counted = (n: number, what: string): string => `${n} ${what}${n === 1 ? '' : 's'}`;
+
+/** Such as "MacBook Pro", without ".local". */
+export function macName(): string {
+  return os.hostname().replace(/\.local$/i, '') || 'This Mac';
+}

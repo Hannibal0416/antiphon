@@ -105,6 +105,12 @@ const FEATURES = [
     match: [/^phone: (?!it allows a command only|it can say no|a yes from there)/],
   },
   {
+    title: 'Your other laptop',
+    plain:
+      'You open a project that is on another of your laptops, as if it were here. We connected two pretend laptops, and two real apps with a pretend Tailscale between them. We cut the connection again and again, and nothing was lost or came twice. We tried to get in with a wrong code, with an old one and as another program, and got nothing. And a laptop that somebody took over could not read or start anything on yours.',
+    match: [/^laptop link: /, /^laptop pairing: /, /^another laptop: /, /^laptops: /, /^app: a project of another laptop/],
+  },
+  {
     title: 'The app on your iPhone and iPad',
     plain:
       'We checked the list and the chat, and that nothing you type is lost when the internet is away. The phone can always say No. It can say Yes only to a command, only if it shows the whole command, and only if you turned that on at your Mac. A change to a file needs your Yes at the Mac.',

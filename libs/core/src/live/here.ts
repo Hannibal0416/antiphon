@@ -1,11 +1,10 @@
-import * as os from 'node:os';
 import type { Messenger, MessengerId } from '@antiphon/shared/messengers/api';
 import { RemoteDesk, type DeskChat, type DeskHost } from '../remote/desk';
 import { LedgerFile } from '../remote/ledger';
 import { RemotePlace } from '../remote/place';
 import { RemoteRouter } from '../remote/router';
 import { isSameFolder } from '../projects';
-import { errMessage } from '../util';
+import { errMessage, macName } from '../util';
 import { statusNow } from '../remote/statusPicture';
 import type { AskPlace } from '@antiphon/shared/workflows/api';
 import { readJson, sharedDir } from './files';
@@ -260,9 +259,4 @@ function safe<T>(get: () => T, fallback: T): T {
   } catch {
     return fallback;
   }
-}
-
-/** Such as "MacBook Pro", without ".local". */
-export function macName(): string {
-  return os.hostname().replace(/\.local$/i, '') || 'This Mac';
 }
