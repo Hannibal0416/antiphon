@@ -1,4 +1,5 @@
 import type { DeskEvent, DeskProject, DeskState, OwnWindow } from '@antiphon/shared/desk/messages';
+import { isOwn } from '@antiphon/shared/desk/pages';
 import { deskApp, followColors, wear } from '../app';
 import { make } from '../elements';
 import { toast } from './dialogs';
@@ -88,6 +89,7 @@ function pane(what: Extract<OwnWindow, { kind: 'files' | 'page' }>): typeof show
     const page = new PagePane(
       {
         ...common,
+        there: project()?.laptop?.mac,
         open: (view, url) => app.send({ type: 'openPage', project: id, view, url }),
         // Those in the window with the chats are the ones that come back the next time.
         keep() {},
@@ -108,6 +110,8 @@ function pane(what: Extract<OwnWindow, { kind: 'files' | 'page' }>): typeof show
   }
   const files = new FilesPane({
     ...common,
+    // As in the window with the chats, but here a page has no place next to them.
+    browse: (url) => (project()?.laptop && URL.canParse(url) && isOwn(new URL(url)) ? app.send({ type: 'openOwn', project: id, shows: { kind: 'page', url } }) : common.browse(url)),
     folder: project()?.folder ?? '',
     isElsewhere: !!project()?.laptop,
     read: (file) => app.send({ type: 'readFile', project: id, ...(file !== undefined && { file }) }),

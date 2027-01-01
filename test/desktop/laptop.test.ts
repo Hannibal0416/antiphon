@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
+import * as http from 'node:http';
+import type { AddressInfo, Socket } from 'node:net';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import { plainName } from '@antiphon/core/laptops/book';
@@ -14,6 +17,39 @@ import { soonIs, terminalOf } from '../helpers/terminal';
 const steps = (...all: object[]) => JSON.stringify(all);
 const PICTURES = process.env.PICTURES;
 
+/** The server of a project, whose page loads again when it says so, as with a change of a file. */
+async function shopServer() {
+  const lines = new Set<Socket>();
+  let version = 1;
+  const server = http.createServer((q, r) => {
+    r.setHeader('content-type', 'text/html');
+    r.end(`<!doctype html><title>Cart ${version}</title><style>h1 { margin: 40px }</style><h1 id="head">Cart ${version}</h1><script>
+      document.querySelector('h1').__svelte_meta = { loc: { file: 'cart.ts', line: 1 } };
+      new WebSocket('ws://' + location.host + '/live').onmessage = () => location.reload();
+    </script>`);
+  });
+  server.on('upgrade', (q, s: Socket) => {
+    const accept = createHash('sha1').update(`${q.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
+    s.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    lines.add(s);
+    s.on('error', () => {})
+      .on('end', () => s.end())
+      .on('close', () => lines.delete(s));
+    s.resume();
+  });
+  await new Promise<void>((r) => server.listen(0, r));
+  return {
+    port: (server.address() as AddressInfo).port,
+    lines,
+    /** A file of the project was changed. */
+    change(): void {
+      version++;
+      for (const s of lines) s.write(Buffer.from([0x81, 2, 0x67, 0x6f]));
+    },
+    stop: () => (server.close(), server.closeAllConnections(), lines.forEach((s) => s.destroy())),
+  };
+}
+
 test('the desktop app: a project of another laptop is used from this one', async (t) => {
   const [home, away] = [newHome(), newHome()];
   const shop = path.join(away, 'work/shop');
@@ -27,12 +63,14 @@ test('the desktop app: a project of another laptop is used from this one', async
   const port = await freePort();
   const tls = certificateFor(away, nameOf('Studio'));
   const net = await serveAt(port, tls);
+  const server = await shopServer();
   const env = (of: string) => ({ ANTIPHON_LAPTOP_PORT: String(port), NODE_EXTRA_CA_CERTS: tls.ca, PATH: `${path.join(of, 'bin')}:${process.env.PATH}` });
   const studio = await openDesktop(away, ['--inspect=0'], { env: env(away) });
   let air: Desktop = await openDesktop(home, ['--inspect=0'], { env: env(home) });
   t.after(async () => {
     await Promise.all([air.quit(), studio.quit()]);
     await net.cut();
+    server.stop();
     for (const dir of [home, away]) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
   const picture = async (name: string, of = air) => {
@@ -137,15 +175,64 @@ test('the desktop app: a project of another laptop is used from this one', async
     assert.equal(fs.readFileSync(at, 'utf8'), 'the plan');
   });
 
+  const at = `localhost:${server.port}`;
+  /** Every name that a page has for its own computer. The server of this test is on this Mac too, so only what goes around by the other app can fail. */
+  const reached = (page: Awaited<ReturnType<Desktop['view']>>) =>
+    page.run<string[]>(`const soon = (name, work) => Promise.race([work.then(() => name, () => ''), new Promise((r) => setTimeout(r, 4000, name + ' never answers'))]);
+      const ask = (host) => soon(host, fetch('http://' + host + ':${server.port}/x', { mode: 'no-cors' }));
+      const line = soon('a line to 0.0.0.0', new Promise((yes, no) => { const s = new WebSocket('ws://0.0.0.0:${server.port}/live'); s.onopen = yes; s.onerror = no; }));
+      return (await Promise.all([...['localhost', '127.0.0.1', '[::1]', 'shop.localhost', '0.0.0.0', '[::]'].map(ask), line])).filter(Boolean)`);
+
+  await step('a link to its server opens next to the chat, and loads again with each change', async () => {
+    await air.write(steps({ say: `It runs: [the cart](http://${at}/cart)` }));
+    await answered('It runs');
+    await air.page.run(`all('.msg.assistant a').find((a) => a.href.endsWith('/cart')).click()`);
+    const page = await air.view(`${at}/cart`);
+    await page.until('the page', `$('h1')?.textContent === 'Cart 1'`);
+    await air.until('its address', `$('.pageAddress input').value === '${at}/cart'`);
+    await soonIs(() => server.lines.size, 1, 'its line to the server');
+    await picture('page');
+    server.change();
+    await page.until('the change', `$('h1')?.textContent === 'Cart 2'`);
+    assert.deepEqual(await reached(page), ['localhost', '127.0.0.1', '[::1]', 'shop.localhost', '0.0.0.0', '[::]']);
+    assert.ok(!/opens http/.test(air.said()), 'nothing of it went to the browser');
+  });
+
+  await step('a comment on its page says where that is written over there', async () => {
+    const page = await air.view(`${at}/cart`);
+    await air.run(`$('.page [aria-label="Comment on the page"]').click()`);
+    await page.until('it is seen', `document.visibilityState === 'visible' && performance.getEntriesByName('first-contentful-paint').length`);
+    await new Promise((r) => setTimeout(r, 300));
+    const [x, y] = await page.run<number[]>(`const r = $('#head').getBoundingClientRect(); return [r.left + 3, r.top + 3]`);
+    await page.tools('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    for (const type of ['mousePressed', 'mouseReleased']) await page.tools('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+    await air.until('the box', `$('.pointCard textarea') && $('.pointCard .mono')?.textContent`);
+    assert.equal(await air.run(`return $('.pointCard .mono').textContent`), 'cart.ts:1');
+    await picture('comment');
+    await air.run(`$('.pointCard textarea').value = 'Make it larger'; $('.pointCard').requestSubmit()`);
+    await air.until('it is kept', `!$('.pointCard')`);
+    await air.press('Send');
+    const prompts = () => fs.readFileSync(path.join(away, 'prompts.jsonl'), 'utf8');
+    await soonIs(() => /Make it larger[^]*cart\.ts:1/.test(prompts()), true, 'the comment over there');
+  });
+
   await step('while it is away this is said, and then it goes on where it was', async () => {
+    const page = await air.view(`${at}/cart`);
     await air.page.run(`document.getElementById('input').value = 'not sent yet'`);
     await net.cut();
     await air.until('the note', `$('.awayNote') && $('.tile.front iframe, .tile iframe').inert`);
     await picture('away');
     await studio.until('nobody is there', `!$('.usedBy')`);
+    await soonIs(() => server.lines.size, 0, 'the end of the line of its page');
+    assert.deepEqual(await reached(page), [], 'never the server of this Mac in place of the one over there');
+    await air.run(`$('.page [aria-label="Load it again"]').click()`);
+    await air.until('why', `$('.page .fileNone')?.textContent.includes('${at} can’t be shown: ')`);
+    assert.match(await air.run(`return $('.page .fileNone').textContent`), new RegExp(`${plainName(macName())} could not be reached\\.`));
     await net.back();
     await air.press('Try now');
     await air.until('the connection', `!$('.awayNote') && !$('.tile iframe').inert`);
+    await air.press('Try again');
+    await (await air.view(`${at}/cart`)).until('the page is back', `$('h1')?.textContent === 'Cart 2'`);
     assert.equal(await air.page.run(`return document.getElementById('input').value`), 'not sent yet', 'the page was not loaded again');
     const { type, line } = terminalOf(air);
     await air.run(`$('.bottom .screen textarea').focus()`);

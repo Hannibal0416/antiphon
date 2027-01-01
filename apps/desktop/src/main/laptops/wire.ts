@@ -60,6 +60,7 @@ export function withLaptops(o: WireOptions) {
       away: (id) => laptops.away(id),
       ask: (id, what, about) => laptops.ask(id, what, about),
       copy: (id, sending) => laptops.copy(id, sending),
+      pages: (id, folder) => laptops.pages(id, folder),
       open: (id, project) => laptops.open(id, project),
       settingsChanged: (names) => laptops.settingsChanged(names),
       act: (command) => dialog.act(command),

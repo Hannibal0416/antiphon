@@ -11,6 +11,7 @@ import type { Memories } from '../../apps/desktop/src/main/engines';
 import { isObject, JsonFile } from '../../apps/desktop/src/main/files';
 import { withLaptops, type WireOptions } from '../../apps/desktop/src/main/laptops/wire';
 import { NoteFiles } from '../../apps/desktop/src/main/notes';
+import type { PageOf } from '../../apps/desktop/src/main/views';
 import { declaredIn, Settings } from '../../apps/desktop/src/main/settings';
 import { shelf } from './laptopLink';
 
@@ -74,6 +75,8 @@ export function app(t: TestContext, dir = folder(t), begins = true, me = known()
     /** What the user chooses in the dialog for files, and what that one said each time. */
     files: ['/f'] as string[] | undefined,
     asked: [] as Parameters<EngineCalls['chooseFiles']>[0][],
+    /** The projects of the pages that were opened. */
+    pages: [] as PageOf[],
     /** What a click on the last notification does. */
     go: undefined as (() => void) | undefined,
     /** How often it was told to start again by another laptop, and that one works here. */
@@ -126,8 +129,8 @@ export function app(t: TestContext, dir = folder(t), begins = true, me = known()
       openLink: async (url) => void copied.push(url),
       views: {
         openFile: (view, folder, file, { part }, window) => void copied.push(`view ${view} ${folder} ${file} ${part}${window ? ` in ${window}` : ''}`),
-        openPage: (view, folder, url, window) => void copied.push(`page ${view} ${folder} ${url}${window ? ` in ${window}` : ''}`),
-        forgetPages: async (folder) => void copied.push(`forget ${folder}`),
+        openPage: (view, of, url, window) => void (it.pages.push(of), copied.push(`page ${view} ${of.key} ${url}${window ? ` in ${window}` : ''}`)),
+        forgetPages: async ({ key }) => void copied.push(`forget ${key}`),
         act: (c) => void copied.push(`${c.type} ${c.view}`),
         closeAll: (window) => void copied.push(`no views${window ? ` in ${window}` : ''}`),
       },

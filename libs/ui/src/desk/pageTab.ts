@@ -15,10 +15,13 @@ export interface TabHost {
   begins(tab: PageTab): void;
   /** Something of it that is seen around it. */
   changed(tab: PageTab): void;
+  /** See `PageHost.there`. */
+  there?: string;
 }
 
 const ABOUT = 'It keeps its own sign-ins, apart from your browser.';
-export const EMPTY = 'Start the server of your project, for example in a terminal, and type its address above. An HTML file opens too: file:///…';
+const empty = (there?: string) =>
+  `Start the server of your project${there ? ` on ${there}` : ''}, for example in a terminal, and type its address above.${there ? '' : ' An HTML file opens too: file:///…'}`;
 
 /** One of the pages in the pane. It loads once the user sees it. */
 export class PageTab {
@@ -120,7 +123,7 @@ export class PageTab {
       this.fit();
       return place.soon();
     }
-    if (fails === undefined) return this.say(EMPTY);
+    if (fails === undefined) return this.say(empty(this.host.there));
     this.say(`${hostOf(this.url)} can’t be shown: ${fails}`, this.retry);
   }
 

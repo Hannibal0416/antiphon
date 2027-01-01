@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Made } from './describe';
 import { originals, type Original, type SourceMapFile } from './map';
+import { isOwnPage } from './ownPage';
 
 /** Where a part of a page is written. The page says where to look, so only a file of the project can come of it. */
 
@@ -216,6 +217,9 @@ async function isIn(folder: string, name: string): Promise<boolean> {
     return false;
   }
 }
+
+/** A script of a page of this computer. For where nothing knows more about the page, such as its cookies. */
+export const readOwn: SourceFrom['read'] = async (url, signal) => (isOwnPage(url) ? bodyOf(await fetch(url, { signal, redirect: 'error' })) : undefined);
 
 /** What a server answers, unless it is too much. It can go on for ever. */
 export async function bodyOf(answer: Response): Promise<string | undefined> {

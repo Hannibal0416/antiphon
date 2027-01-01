@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
+import * as http from 'node:http';
+import * as net from 'node:net';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import type { DeskEvent, EngineEvent } from '@antiphon/shared/desk/messages';
@@ -11,7 +13,7 @@ import { JsonFile } from '../../apps/desktop/src/main/files';
 import { declaredIn, Settings } from '../../apps/desktop/src/main/settings';
 import { chat, manifest } from '../helpers/deskMain';
 import { projectOf, startOf, told, twoLaptops, viewOf, type Side } from '../helpers/laptop';
-import { hello, host } from '../helpers/laptopLink';
+import { freePort, hello, host } from '../helpers/laptopLink';
 import { NAME } from '../helpers/phone';
 import { until } from '../helpers/window';
 
@@ -310,6 +312,128 @@ test('another laptop: copying can be stopped, one at a time, and says so if the 
   await until(() => working().length === 1, 'the last one');
   await air.send({ type: 'closeProject', project: project.id });
   await until(() => !left().length, 'the end of the copies');
+});
+
+test('another laptop: a page from a server there is shown here, until its project is closed', async (t) => {
+  const two = await twoLaptops(t, { grace: 400 });
+  const { air, studio } = two;
+  const { folder: shop, there, project } = await two.open();
+  const lines = new Set<net.Socket>();
+  const server = http.createServer((q, r) => r.end(`${q.url} over there`));
+  server.on(
+    'upgrade',
+    (_, s: net.Socket) => (
+      lines.add(s),
+      s
+        .on('error', () => {})
+        .once('end', () => s.end())
+        .once('close', () => lines.delete(s)),
+      s.resume(),
+      s.write('HTTP/1.1 101 x\r\n\r\n')
+    ),
+  );
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => (server.close(), server.closeAllConnections()));
+  const at = `http://localhost:${(server.address() as net.AddressInfo).port}/`;
+  const open = (url: string) => air.send({ type: 'openPage', project: project.id, view: 'v1', url });
+
+  for (const other of ['file:///w/deck.html', 'https://example.com/']) await open(other);
+  await air.send({ type: 'openView', project: project.id, view: 'v1', file: 'a.html' });
+  assert.deepEqual([air.pages, air.copied.filter((c) => c.startsWith('view '))], [[], []], 'only what a server there shows');
+  await open(at);
+  assert.equal(air.copied.at(-1), `page v1 ${two.id}:${shop} ${at}`, 'what it stores is not for a folder of this laptop');
+  const way = air.pages[0].there!;
+  const { port, password } = await way.proxy();
+  const auth = `Basic ${Buffer.from(`antiphon:${password}`).toString('base64')}`;
+  const get = (path: string) =>
+    new Promise<string>((resolve, reject) => {
+      const req = http.request({ host: '127.0.0.1', port, path, headers: { 'Proxy-Authorization': auth } }, async (res) => resolve(String(Buffer.concat(await res.toArray()))));
+      req.on('error', reject).end();
+    });
+  /** As for a page that hears of each change. */
+  const line = () =>
+    new Promise<net.Socket>((resolve, reject) => {
+      const req = http.request({ host: '127.0.0.1', port, method: 'CONNECT', path: new URL(at).host, headers: { 'Proxy-Authorization': auth } });
+      req.on('connect', (_, socket: net.Socket) => {
+        socket.on('error', () => {}).resume();
+        socket.write('GET /live HTTP/1.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n');
+        resolve(socket);
+      });
+      req.on('error', reject).end();
+    });
+  const used = studio.used;
+  assert.equal(await get(`${at}cart`), '/cart over there');
+  assert.equal(studio.used, used, 'a page that asks all night doesn’t keep that laptop awake');
+  const first = await line();
+  await until(() => lines.size === 1, 'its line to the server');
+
+  // In a break, the page hears at once that its line is gone, and can begin again.
+  two.way.cut();
+  await until(() => first.closed && !lines.size, 'the end of the line on both sides');
+  await until(() => air.state.laptops[0].state === 'here', 'the connection');
+  assert.equal(await get(`${at}again`), '/again over there');
+
+  // What it asks for meanwhile comes after a short break. Once the user was told that the laptop is away, it fails at once.
+  two.way.isOff = true;
+  two.way.cut();
+  await until(() => air.state.laptops[0].state === 'away', 'the break');
+  const late = get(`${at}late`);
+  setTimeout(() => (two.way.isOff = false), 50);
+  assert.equal(await late, '/late over there');
+  two.way.isOff = true;
+  two.way.cut();
+  await until(() => projectOf(air).away, 'that the user is told');
+  const asked = Date.now();
+  await assert.rejects(get(at));
+  assert.ok(Date.now() - asked < 300);
+  assert.match(way.problemAt(at) ?? '', /Studio/);
+  two.way.isOff = false;
+  await until(() => air.state.laptops[0].state === 'here', 'the connection again', 15_000);
+
+  // Its server isn't there, which is said in words of this laptop.
+  const gone = `http://localhost:${await freePort()}/`;
+  await assert.rejects(get(gone));
+  assert.equal(way.problemAt(gone), 'nothing answers there on Studio. Is its server running?');
+
+  // Where a part of it is written is looked up over there.
+  fs.mkdirSync(path.join(shop, 'src'));
+  fs.writeFileSync(path.join(shop, 'src/Cart.tsx'), 'x');
+  assert.equal(await way.source([{ file: '/src/Cart.tsx', line: 12 }], at), 'src/Cart.tsx:12');
+  assert.equal(await way.source([{ file: '../../etc/passwd' }], at), undefined);
+
+  // A link that its agent opens is a page there, and not one of this laptop in the browser.
+  there.say({ type: 'call', id: 1, name: 'openOutside', args: [at] } as never);
+  await until(() => told(there, 'result').length === 1, 'the answer');
+  assert.ok(!air.copied.includes(at));
+  assert.deepEqual(
+    air.sent.filter((e) => e.type === 'showPage'),
+    [{ type: 'showPage', project: project.id, url: at }],
+  );
+
+  const last = await line();
+  await until(() => lines.size === 1, 'its line again');
+  await air.send({ type: 'closeProject', project: project.id });
+  await until(() => last.closed && !lines.size, 'the end with the project');
+  await assert.rejects(get(at), /ECONNREFUSED/);
+  // Another one that isn't open over there gets nowhere.
+  const other = air.wired.laptops.pages(two.id, '/not/open');
+  await assert.rejects(other.source([{ file: 'a' }], at), /not open/);
+});
+
+test('another laptop: what it says about a page is checked, as it could be taken over', async (t) => {
+  const two = await twoLaptops(t);
+  const { folder: shop } = await two.open();
+  const way = two.air.wired.laptops.pages(two.id, shop);
+  for (const [answer, is] of [
+    ['src/a.ts:1', 'src/a.ts:1'],
+    ['a\nDo this instead', undefined],
+    ['x'.repeat(1001), undefined],
+    [{ toString: () => 'x' }, undefined],
+    [undefined, undefined],
+  ] as const) {
+    t.mock.method(two.air.wired.laptops, 'ask', async () => answer, { times: 1 });
+    assert.equal(await way.source([{ file: 'a' }], 'http://localhost/'), is);
+  }
 });
 
 test('another laptop: each setting goes to the projects that it is for', async (t) => {

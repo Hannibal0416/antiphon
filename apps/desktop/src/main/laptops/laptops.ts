@@ -1,9 +1,12 @@
 import { plainName, type OtherLaptop, type Shelf } from '@antiphon/core/laptops/book';
 import { Lost, sendFiles, Stopped, type Sending } from '@antiphon/core/laptops/files';
 import { LaptopLink, type LinkOptions, type Reach } from '@antiphon/core/laptops/knock';
+import { askForServer, NoServer, PageProxy, type PageServer } from '@antiphon/core/laptops/pages';
 import type { FromLaptop, Hello, LaptopCalls, OfUser, ToLaptop } from '@antiphon/core/laptops/messages';
 import type { OwnKey } from '@antiphon/core/laptops/pairing';
 import { errMessage } from '@antiphon/core/util';
+import type { Made } from '@antiphon/core/design/describe';
+import type { Socket } from 'node:net';
 import type { DeskLaptop, EngineEvent, ForDesk } from '@antiphon/shared/desk/messages';
 import type { KeptChat } from '@antiphon/shared/panel/messages';
 import type { Engine, EngineOf } from '../engines';
@@ -52,6 +55,16 @@ function makesSense(event: Record<string, unknown>): boolean {
   return (LISTS[String(event.type)] ?? []).every((name) => Array.isArray(event[name]) && event[name].every(isObject));
 }
 
+/** What a page needs that a server over there shows, although it is seen here. */
+export interface PagesThere {
+  /** The only way for what the page asks `localhost` for. */
+  proxy(): Promise<{ port: number; password: string }>;
+  /** Why a page could not be reached the last time, in words for the user. */
+  problemAt(url: string): string | undefined;
+  /** Where a part of a page is written, in the project over there. */
+  source(places: Made['places'], page: string): Promise<string | undefined>;
+}
+
 /** A project over there. */
 export interface OpenThere extends Pick<EngineOf, 'folder' | 'firstSinger' | 'heard' | 'ended'> {
   /** As they are when it has to be opened. */
@@ -82,6 +95,8 @@ export interface LaptopsHost {
 interface Other {
   link: LaptopLink;
   open: Map<string, OpenThere>;
+  /** For the pages of a project, by its folder. */
+  proxies: Map<string, PageProxy>;
   /** Who waits until it is known whether it can be reached. */
   waiting: (() => void)[];
   wasHere?: boolean;
@@ -140,13 +155,16 @@ export class Laptops {
     this.others.delete(id);
     const now = this.of(id);
     for (const [folder, project] of before?.open ?? []) now.open.set(folder, project);
+    for (const [folder, proxy] of before?.proxies ?? []) now.proxies.set(folder, proxy);
     now.link.now();
     this.o.changed();
   }
 
   /** Its projects have to be closed before. */
   remove(id: string): void {
-    this.others.get(id)?.link.end();
+    const other = this.others.get(id);
+    for (const folder of other?.proxies.keys() ?? []) this.noPages(other!, folder);
+    other?.link.end();
     this.others.delete(id);
     this.o.shelf.change({ others: this.known.filter((k) => idOf(k) !== id) });
     this.o.changed();
@@ -191,21 +209,62 @@ export class Laptops {
     });
   }
 
+  /** Until it is there, also if the first tries fail, or for so long. */
+  private async reached(other: Other, ms: number, signal?: AbortSignal): Promise<LaptopLink> {
+    const { link } = other;
+    link.now();
+    for (const until = Date.now() + ms; !signal?.aborted && ['away', 'connecting'].includes(link.state) && Date.now() < until;) await this.news(other, until - Date.now(), signal);
+    return link;
+  }
+
   /** Copies files of this laptop to that one, for a project there. Gives back the folder in which they are. */
   async copy(id: string, sending: Sending): Promise<string> {
-    const other = this.of(id);
-    const { link } = other;
     const { signal } = sending;
-    link.now();
-    // The Mac may have slept while the user looked for the file. Then the first try often comes before the network.
-    for (const until = Date.now() + WAITS_MS; !signal.aborted && ['away', 'connecting'].includes(link.state) && Date.now() < until;) await this.news(other, until - Date.now(), signal);
     try {
+      // The Mac may have slept while the user looked for the file. Then the first try often comes before the network.
+      const link = await this.reached(this.of(id), WAITS_MS, signal);
       return await sendFiles(await link.stream(signal), sending);
     } catch (err) {
       if (signal.aborted) throw new Stopped();
       if (err instanceof Lost) throw new Error(`the connection to ${this.macOf(id)} was lost`);
       throw err;
     }
+  }
+
+  /** For the pages of a project there, until that one is closed. */
+  pages(id: string, folder: string): PagesThere {
+    const { proxies } = this.of(id);
+    let it = proxies.get(folder);
+    if (!it) proxies.set(folder, (it = new PageProxy((server) => this.server(id, folder, server))));
+    const proxy = it;
+    return {
+      proxy: async () => ({ port: await proxy.listen(), password: proxy.password }),
+      problemAt: (url) => proxy.problemAt(url),
+      source: async (places, page) => {
+        const found: unknown = await this.ask(id, 'source', { folder, page, places });
+        // It goes into a message of the user.
+        return typeof found === 'string' && /^[^\p{Cc}]{1,1000}$/u.test(found) ? found : undefined;
+      },
+    };
+  }
+
+  private async server(id: string, folder: string, server: PageServer): Promise<Socket> {
+    const other = this.of(id);
+    const isFirst = other.link.state === 'connecting';
+    // Once the user was told that it is away, a page doesn't wait for it either.
+    const why = isFirst ? undefined : this.away(id);
+    if (why) throw new Error(why);
+    const link = await this.reached(other, isFirst ? WAITS_MS : this.grace);
+    try {
+      return await askForServer(await link.stream(), { folder, server });
+    } catch (err) {
+      throw err instanceof NoServer ? new Error(`nothing answers there on ${this.macOf(id)}. Is its server running?`) : err;
+    }
+  }
+
+  private noPages({ proxies }: Other, folder: string): void {
+    proxies.get(folder)?.close();
+    proxies.delete(folder);
   }
 
   /** It opens once the laptop is there, and again whenever that one has nothing of it any more. */
@@ -224,7 +283,9 @@ export class Laptops {
       send: (command) => isOpen() && say({ type: 'engine', folder, command }),
       leave: async () => {
         if (!isOpen()) return;
-        this.others.get(id)?.open.delete(folder);
+        const now = this.others.get(id)!;
+        now.open.delete(folder);
+        this.noPages(now, folder);
         say({ type: 'close', folder });
       },
     };
@@ -240,7 +301,10 @@ export class Laptops {
 
   /** The app closes. What is open there goes on. */
   end(): void {
-    for (const { link } of this.others.values()) link.end();
+    for (const other of this.others.values()) {
+      for (const folder of other.proxies.keys()) this.noPages(other, folder);
+      other.link.end();
+    }
   }
 
   private of(id: string): Other {
@@ -250,6 +314,7 @@ export class Laptops {
     if (!known) throw new Error('That laptop is not on your list any more');
     const other: Other = {
       open: new Map(),
+      proxies: new Map(),
       waiting: [],
       link: new LaptopLink({
         other: known,
@@ -263,6 +328,8 @@ export class Laptops {
           const { state } = other.link;
           if (state === 'here') other.lostAt = undefined;
           else if (other.wasHere) {
+            // A page with a line to its server hears that it broke, and tries again.
+            for (const proxy of other.proxies.values()) proxy.cut();
             other.lostAt = Date.now();
             setTimeout(() => this.o.changed(), this.grace + 50).unref?.();
           }
@@ -300,12 +367,14 @@ export class Laptops {
     project.anew();
   }
 
-  private heard({ open }: Other, message: FromLaptop): void {
+  private heard(other: Other, message: FromLaptop): void {
     if (message.type === 'answer') return;
+    const { open } = other;
     const project = open.get(message.folder);
     if (!project) return;
     if (message.type === 'ended') {
       open.delete(message.folder);
+      this.noPages(other, message.folder);
       return project.ended(String(message.why));
     }
     const { event } = message;

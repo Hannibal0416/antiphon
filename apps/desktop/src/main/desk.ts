@@ -8,6 +8,8 @@ import type { Note } from '@antiphon/shared/screen/picked';
 import type { KeptChat } from '@antiphon/shared/panel/messages';
 import { isObject, texts, type JsonFile } from './files';
 import { canShow } from './pageFiles';
+import type { PageOf } from './views';
+import { isOwnPage } from '@antiphon/core/design/ownPage';
 import { Engines, keepAsk, type Asks, type Engine, type EnginesHost, type Said } from './engines';
 import { bytesOf, filesOf, nameOf, Stopped } from '@antiphon/core/laptops/files';
 import { OF_USER, whoAnswers } from './laptops/calls';
@@ -79,15 +81,15 @@ export interface DeskHost extends EnginesHost {
   /** Pages of their own over a window. Without `window`, it is the one with the chats. */
   views: {
     openFile(view: string, folder: string, file: string, to: { part?: string; at?: [number, number] }, window?: string): void;
-    openPage(view: string, folder: string, url: string, window?: string): void;
-    forgetPages(folder: string): Promise<void>;
+    openPage(view: string, of: PageOf, url: string, window?: string): void;
+    forgetPages(of: PageOf): Promise<void>;
     act(command: ViewCommand): void;
     closeAll(window?: string): void;
   };
   /** What the user said about pages and didn't send yet, by the key of the project. */
   notes: { read(key: string): Note[]; write(key: string, notes: Note[]): void };
   /** The user's other laptops, and who uses this one. */
-  laptops: Pick<Laptops, 'list' | 'has' | 'macOf' | 'away' | 'ask' | 'copy' | 'open' | 'settingsChanged'> & { usedBy: string[]; act(command: LaptopCommand): Promise<void> };
+  laptops: Pick<Laptops, 'list' | 'has' | 'macOf' | 'away' | 'ask' | 'copy' | 'pages' | 'open' | 'settingsChanged'> & { usedBy: string[]; act(command: LaptopCommand): Promise<void> };
   /** For the page in the window with the chats, or in this one of its own. */
   send(event: DeskEvent, window?: string): void;
   /** Windows that show one thing. `showMain` brings the one with the chats to the front. */
@@ -255,7 +257,7 @@ export class Desk {
         this.goTo(project, command.page);
         return from ? this.host.windows.showMain() : undefined;
       }
-      if (project.laptop && (command.type === 'openView' || command.type === 'openPage')) throw new Error(`pages of ${this.host.laptops.macOf(project.laptop)} can’t be shown on this laptop yet`);
+      if (project.laptop && command.type === 'openView') throw new Error(`web pages in the files of ${this.host.laptops.macOf(project.laptop)} can’t be shown on this laptop yet`);
       if (command.type === 'openView') return this.host.views.openFile(command.view, project.folder, command.file, command, from);
       if (command.type === 'openPage') return this.openPage(project, command.view, command.url, from);
       if (command.type === 'openOwn') return void this.openOwn(project, command.shows);
@@ -265,7 +267,7 @@ export class Desk {
       }
       if (command.type === 'moveShell') return this.moveShell(project, command.shell, command.to);
       if (command.type === 'keepPages') return this.keepPages(project, command.pages);
-      if (command.type === 'forgetPages') return this.host.views.forgetPages(project.key);
+      if (command.type === 'forgetPages') return this.host.views.forgetPages(this.pageOf(project));
       if (command.type === 'loadNotes') return this.host.send({ type: 'notes', project: project.id, notes: this.host.notes.read(project.key) }, from);
       if (command.type === 'keepNotes') {
         this.host.notes.write(project.key, command.notes);
@@ -366,9 +368,15 @@ export class Desk {
     this.changed();
   }
 
-  private openPage({ folder }: Project, view: string, url: string, window?: string): void {
+  private openPage(project: Project, view: string, url: string, window?: string): void {
+    const { laptop } = project;
+    if (laptop && !isOwnPage(url)) throw new Error(`only pages from a server on ${this.host.laptops.macOf(laptop)} can be shown here`);
     if (!canShow(url)) throw new Error('only pages of this computer can be shown here');
-    this.host.views.openPage(view, folder, url, window);
+    this.host.views.openPage(view, this.pageOf(project), url, window);
+  }
+
+  private pageOf({ key, folder, laptop }: Project): PageOf {
+    return { key, folder, ...(laptop && { there: this.host.laptops.pages(laptop, folder) }) };
   }
 
   // ---------------------------------------------------- windows of their own
@@ -747,7 +755,9 @@ export class Desk {
         // Only what a browser or the mail opens: nothing there may start a program here.
         openOutside: async (url: string) => {
           if (!/^(?:https?|mailto):/i.test(url)) return false;
-          await this.host.openLink(url);
+          // In the browser, its address would mean this Mac.
+          if (isOwnPage(url)) this.host.send({ type: 'showPage', project: project.id, url });
+          else await this.host.openLink(url);
           return true;
         },
         chooseFiles: (question) => this.bring(project, project.laptop!, question),

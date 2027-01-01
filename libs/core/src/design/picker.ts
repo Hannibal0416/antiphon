@@ -21,6 +21,8 @@ export interface PickerHost {
   /** The HTML of a part and where it is in the page, for those who want the agent to know it. */
   wantsDetails?: boolean;
   picked(it: Picked): void;
+  /** Looks for where a part is written, if the files of the project aren't on this computer. */
+  find?(places: Made['places'], page: string, signal: AbortSignal): Promise<string | undefined>;
   /** Where the one with this id is written. */
   source(id: number, source: string): void;
   failed(): void;
@@ -137,7 +139,8 @@ export class Picker {
       setTimeout(() => isNow() && void this.hold(false).catch(() => {}), SECOND_CLICK_MS);
       const { places } = await made;
       const signal = AbortSignal.timeout(ANSWERS_MS);
-      const source = places.length ? await sourceOf(places, { ...this.host, page: it.page }, signal).catch(() => undefined) : undefined;
+      const find = this.host.find ?? ((all, page) => sourceOf(all, { ...this.host, page }, signal));
+      const source = places.length ? await find(places, it.page, signal).catch(() => undefined) : undefined;
       if (source) this.host.source(it.id, source);
     } catch {
       if (isNow()) this.host.failed();

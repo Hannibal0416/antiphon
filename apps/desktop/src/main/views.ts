@@ -5,12 +5,14 @@ import type { Place, PointTool, ViewCommand, ViewEvent } from '@antiphon/shared/
 import { Picker } from '@antiphon/core/design/picker';
 import { bodyOf } from '@antiphon/core/design/source';
 import type { Watch } from '@antiphon/core/host';
+import { errMessage } from '@antiphon/core/util';
 import { session, WebContentsView, type BrowserWindow, type Session, type WebContents, type WebPreferences } from 'electron';
 import { watchFolder } from '../engine/watch';
 import { pathInProject } from '../inProject';
 import { isOwnPage } from '@antiphon/core/design/ownPage';
 import { canShow, nameOf, partOf, pathOf, rootOf } from './pageFiles';
-import { forget, sessionOf, wordsFor } from './running';
+import type { PagesThere } from './laptops/laptops';
+import { forget, goThrough, sessionOf, wordsFor } from './running';
 import { addressOf, fileAt, rulesFor, SEALED, servedAt } from './sealed';
 
 /** Heard before the page while the user picks something in it. */
@@ -31,18 +33,28 @@ const MOST_LONG = 100_000;
 /** What the window hears besides the name of the view. */
 type Says = ViewEvent extends infer E ? (E extends ViewEvent ? Omit<E, 'type' | 'view'> : never) : never;
 
+/** The project of a page. */
+export interface PageOf {
+  /** See `keyOf()`. What its pages store goes by it. */
+  key: string;
+  folder: string;
+  /** It is on another laptop, and so is the server of the page. */
+  there?: PagesThere;
+}
+
 interface View {
   readonly name: string;
   /** The window of its own that it lies over. Undefined = the one with the chats. */
   readonly window: string | undefined;
-  /** Of its project. */
-  readonly folder: string;
+  readonly of: PageOf;
   view: WebContentsView;
   /** Kept here, because the view has none any more once it is closed. */
   page: WebContents;
   /** When the user pressed something in it. */
   used: number;
   zoom: number;
+  /** It has gone to its first address. */
+  hasBegun?: boolean;
   timer?: NodeJS.Timeout;
   /** For one that runs: the address it goes to, until it is there. It stays that one if it fails. */
   coming?: { url: string; failed?: boolean };
@@ -95,15 +107,20 @@ export class Views {
   /** A web page of a project. It is loaded again when one of its files changes. */
   openFile(name: string, folder: string, file: string, { part, at }: { part?: string; at?: [number, number] } = {}, window?: string): void {
     this.sealed ??= this.seal(session.fromPartition('sealed'));
-    const it = this.add(name, window, folder, {
-      session: this.sealed,
-      preload: this.preload,
-      // Each frame of the page needs what the preload does.
-      nodeIntegrationInSubFrames: true,
-      disableDialogs: true,
-      // A name that is looked up tells its server something too. The header for that doesn't stop <link rel="dns-prefetch">.
-      additionalArguments: ['--blink-settings=dnsPrefetchingEnabled=false'],
-    });
+    const it = this.add(
+      name,
+      window,
+      { key: folder, folder },
+      {
+        session: this.sealed,
+        preload: this.preload,
+        // Each frame of the page needs what the preload does.
+        nodeIntegrationInSubFrames: true,
+        disableDialogs: true,
+        // A name that is looked up tells its server something too. The header for that doesn't stop <link rel="dns-prefetch">.
+        additionalArguments: ['--blink-settings=dnsPrefetchingEnabled=false'],
+      },
+    );
     if (!it) return;
     const sealed: Sealed = { parts: new Map(), at, reads: 0, asked: { times: 0, since: 0 }, streams: new Set(), waiting: [], watch: { dispose() {} } };
     sealed.watch = watchFolder(folder, '**/*', () => {
@@ -117,24 +134,37 @@ export class Views {
     go(it, addressOf(name, file, part));
   }
 
-  /** A page from a server on this computer, or a file. */
-  openPage(name: string, folder: string, url: string, window?: string): void {
-    if (!canShow(url)) return;
+  /** A page from a server on the computer with the project, or a file of this one. */
+  openPage(name: string, of: PageOf, url: string, window?: string): void {
+    if (of.there ? !isOwnPage(url) : !canShow(url)) return;
     let it = this.all.get(name);
     if (!it) {
-      it = this.add(name, window, folder, { session: this.running(folder), safeDialogs: true });
+      it = this.add(name, window, of, { session: this.running(of), safeDialogs: true });
       if (!it) return;
       this.lead(it);
     }
+    if (of.there) return void this.goThere(it, of.there, url);
     this.toFile(it, url);
     go(it, url);
   }
 
-  private running(folder: string): Session {
-    return sessionOf(folder, {
+  /** Never before its way is there, or it would show what runs on this Mac. */
+  private async goThere(it: View, there: PagesThere, url: string): Promise<void> {
+    try {
+      await goThrough(it.page.session, (await there.proxy()).port);
+      if (this.all.get(it.name) !== it) return;
+      go(it, url);
+      // The window said already how large it is.
+      this.fit(it);
+    } catch (err) {
+      this.tell(it, { says: 'fails', why: `${errMessage(err)}.` });
+    }
+  }
+
+  private running({ key, there }: PageOf): Session {
+    return sessionOf(key, !!there, {
       saves: (page, name, url) => {
-        for (const it of this.all.values())
-          if (it.page === page) this.tell(it, { says: 'needs', what: `It wants to save “${name.slice(0, 80)}”.`, ...(/^https?:/i.test(url) && url.length < MOST_LONG && { url }) });
+        for (const it of this.all.values()) if (it.page === page) this.tell(it, { says: 'needs', what: `It wants to save “${name.slice(0, 80)}”.`, ...(url.length < MOST_LONG && inBrowser(it, url)) });
       },
       mayLoad: (page, url) => {
         const it = [...this.all.values()].find((v) => !v.page.isDestroyed() && v.page.id === page);
@@ -147,7 +177,7 @@ export class Views {
   private toFile(it: View, url: string): void {
     it.toFile = pathOf(url) && url;
     // From one in its folder to the next, it stays the same folder.
-    if (it.toFile && !(it.root && partOf(it.root, url))) it.root = rootOf(it.folder, url);
+    if (it.toFile && !(it.root && partOf(it.root, url))) it.root = rootOf(it.of.folder, url);
   }
 
   private goBack(it: View): void {
@@ -158,14 +188,14 @@ export class Views {
   }
 
   /** What the pages of this project stored. */
-  async forgetPages(folder: string): Promise<void> {
-    const those = [...this.all.values()].filter((it) => !it.file && it.folder === folder);
+  async forgetPages(of: PageOf): Promise<void> {
+    const those = [...this.all.values()].filter((it) => !it.file && it.of.key === of.key);
     // At once, because a page can store something again while it is asked to leave.
     for (const it of those) {
       it.isEnded = true;
       it.page.forcefullyCrashRenderer();
     }
-    await forget(this.running(folder)).finally(() => {
+    await forget(this.running(of)).finally(() => {
       for (const it of those) {
         it.isEnded = false;
         if (this.all.get(it.name) === it) it.page.reload();
@@ -173,7 +203,7 @@ export class Views {
     });
   }
 
-  private add(name: string, id: string | undefined, folder: string, how: WebPreferences): View | undefined {
+  private add(name: string, id: string | undefined, of: PageOf, how: WebPreferences): View | undefined {
     this.close(name);
     const window = this.windowOf(id);
     // It becomes part of an address.
@@ -190,7 +220,7 @@ export class Views {
         ...how,
       },
     });
-    const it: View = { name, window: id, folder, view, page: view.webContents, used: 0, zoom: 1 };
+    const it: View = { name, window: id, of, view, page: view.webContents, used: 0, zoom: 1 };
     this.all.set(name, it);
     this.guard(it);
     view.setVisible(false);
@@ -281,8 +311,8 @@ export class Views {
   /** On a screen of its own, the page is as large as that one, and shown as small as its place is. */
   private fit(it: View): void {
     const { page, size, at } = it;
-    // Electron takes all of the app down with it if the program of the page has ended. Once the page is there again, this is called again.
-    if (page.isDestroyed() || page.isCrashed()) return;
+    // Electron takes all of the app down with it if the page has no program yet, or if that has ended. Once the page is there, this is called again.
+    if (!it.hasBegun || page.isDestroyed() || page.isCrashed()) return;
     if (!size || !at?.width) {
       page.disableDeviceEmulation();
       return page.setZoomFactor(it.zoom);
@@ -336,14 +366,16 @@ export class Views {
     if (!it.picker) {
       const tools = it.page.debugger;
       if (!tools.isAttached()) tools.attach('1.3');
+      const { folder, there } = it.of;
       const picker: Picker = new Picker(
         { send: (method, params) => tools.sendCommand(method, params), hears: (listener) => tools.on('message', (_, method, params) => it.picker === picker && listener(method, params)) },
         {
-          folder: it.folder,
+          folder,
+          ...(there && { find: (places, page) => there.source(places, page) }),
           read: (url, signal) => read(it, url, signal),
           isOwn: () => !it.file,
           // The one that is locked in has an address that says nothing to anyone.
-          name: (url) => (it.file ? (fileAt(it.name, url)?.file ?? '') : nameOf(it.folder, url)),
+          name: (url) => (it.file ? (fileAt(it.name, url)?.file ?? '') : nameOf(folder, url)),
           wantsDetails: true,
           picked: (picked) => this.tell(it, { says: 'picked', it: picked }),
           source: (id, source) => this.tell(it, { says: 'source', id, source }),
@@ -400,7 +432,7 @@ export class Views {
     if (this.all.get(it.name) !== it) return nothing();
     file.reads++;
     try {
-      const served = servedAt(it.folder, it.name, url);
+      const served = servedAt(it.of.folder, it.name, url);
       if (served) {
         // The last one asked for is the last one there.
         file.parts.delete(served.file);
@@ -455,14 +487,15 @@ export class Views {
       it.coming = undefined;
       this.tell(it, { says: 'loads' });
     });
-    page.on('did-fail-load', (_, code, why, _url, isMain) => {
+    page.on('did-fail-load', (_, code, why, url, isMain) => {
       // -3: another page took its place, or nothing did.
       if (!isMain || code === -3) return;
       // It broke off on the way. As in a browser, the user sees what came.
       if (!it.file && !it.coming) return;
       if (it.coming) it.coming.failed = true;
       this.unpick(it);
-      this.tell(it, { says: 'fails', why: wordsFor(code, why) });
+      const problem = it.of.there?.problemAt(url);
+      this.tell(it, { says: 'fails', why: problem ? `${problem}${/[.?!]$/.test(problem) ? '' : '.'}` : wordsFor(code, why) });
     });
     page.on('render-process-gone', (_, { reason }) => {
       this.unpick(it);
@@ -492,8 +525,8 @@ export class Views {
     });
     page.on('did-navigate', () => {
       const now = fileAt(it.name, page.getURL())?.file;
-      const name = now && pathInProject(it.folder, now);
-      const own = name && path.join(fs.realpathSync(it.folder), name);
+      const name = now && pathInProject(it.of.folder, now);
+      const own = name && path.join(fs.realpathSync(it.of.folder), name);
       // What it needs can have been asked for already, after itself.
       for (const part of [...file.parts.keys()]) {
         if (part === own) break;
@@ -549,8 +582,16 @@ export class Views {
       if (!it.coming?.failed) it.coming = undefined;
     });
     // The answer without a password comes right after this.
-    page.on('login', (_, { url: asks }) => {
-      if (asks === it.coming?.url) page.once('did-navigate', (_e, url) => this.tell(it, { says: 'needs', what: 'It asks for a name and a password.', url }));
+    page.on('login', (e, { url: asks }, { isProxy, host, port }, answer) => {
+      const { there } = it.of;
+      if (isProxy && there) {
+        e.preventDefault();
+        return void there.proxy().then(
+          (own) => (host === '127.0.0.1' && port === own.port ? answer('antiphon', own.password) : answer()),
+          () => answer(),
+        );
+      }
+      if (asks === it.coming?.url) page.once('did-navigate', (_e, url) => this.tell(it, { says: 'needs', what: 'It asks for a name and a password.', ...inBrowser(it, url) }));
     });
     const tell = () => {
       it.timer ??= setTimeout(() => {
@@ -592,8 +633,14 @@ const read = async ({ page }: View, url: string, signal: AbortSignal): Promise<s
 /** Whether the page may load this file: the user goes there, or it is a file itself and stays in its folder. */
 const mayLoad = ({ root, toFile, page }: View, url: string): boolean => !!root && (url === toFile || /^file:/.test(page.getURL())) && !!partOf(root, url);
 
+/** For the button that opens it there. In the browser, the address of a page on another laptop would mean this Mac. */
+const inBrowser = ({ of }: View, url: string): { url?: string } => (/^https?:/i.test(url) && !(of.there && isOwnPage(url)) ? { url } : {});
+
 /** What went wrong is told in guard(). */
-const go = ({ page }: View, url: string): void => void page.loadURL(url).catch(() => {});
+function go(it: View, url: string): void {
+  it.hasBegun = true;
+  void it.page.loadURL(url).catch(() => {});
+}
 
 const leadsOut = (key: string, shift: boolean) => key === 'F6' || (key === 'Escape' && shift);
 

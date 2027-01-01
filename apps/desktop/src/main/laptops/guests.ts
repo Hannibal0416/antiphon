@@ -6,7 +6,9 @@ import type { GuestLaptop } from '@antiphon/core/laptops/book';
 import { Arrived, LONGEST_LIST, takeFiles, type FilesList } from '@antiphon/core/laptops/files';
 import type { Hears } from '@antiphon/core/laptops/lines';
 import type { FromLaptop, LaptopCalls, LookedAt, OfUser, ToLaptop } from '@antiphon/core/laptops/messages';
+import { joinServer, type PageAsk } from '@antiphon/core/laptops/pages';
 import { readMessage, writeMessage } from '@antiphon/core/laptops/stream';
+import { readOwn, sourceOf } from '@antiphon/core/design/source';
 import { makeProject, projectsFolder } from '@antiphon/core/projects';
 import { errMessage, macName, tilde } from '@antiphon/core/util';
 import type { EngineCalls, EngineCommand, EngineEvent, ForDesk } from '@antiphon/shared/desk/messages';
@@ -28,6 +30,8 @@ const LOOK_MS = 10 * 60_000;
 const SAYS_MS = 20_000;
 /** So often this Mac is told to stay awake while files come. */
 const COMES_MS = 30_000;
+/** So long the user's laptop waits for where a part of a page is written. */
+const FINDS_MS = 4000;
 /** Suggestions for a path. */
 const MOST = 50;
 
@@ -49,6 +53,8 @@ interface Seat {
   reading: Map<string | undefined, string | undefined>;
   /** Files of the other laptop that its user chose for this project. */
   arrived: Arrived;
+  /** Connections of the other laptop to servers here, for the pages that it shows. */
+  toServers: Set<Socket>;
   /** It is closed. */
   over: AbortController;
   resting?: NodeJS.Timeout | true;
@@ -133,13 +139,18 @@ export class Guests implements Hears {
     }
   }
 
-  /** The user chose files over there for a project here. The engine isn't told: the other laptop hears where they are, and answers it. */
+  /**
+   * What would hold up the messages. The user chose files over there for a project here: the engine isn't told, because the other
+   * laptop hears where they are, and answers it. Or a page that they see over there wants something from its server here.
+   */
   async stream(guest: GuestLaptop, socket: Socket): Promise<void> {
     let answer: { at: string } | { error: string };
     try {
-      const { folder, files } = (await readMessage(socket, LONGEST_LIST, SAYS_MS)) as Partial<FilesList>;
+      const { folder, files, server } = (await readMessage(socket, LONGEST_LIST, SAYS_MS)) as Partial<FilesList & PageAsk>;
       const seat = this.seats.get(`${guest.id} ${folder}`);
       if (!seat) throw new Error(`the project is not open on ${macName()} any more`);
+      // It doesn't count as the user's work: a page can ask for something all night.
+      if (server) return await this.toServer(seat, socket, server);
       let told = 0;
       const used = () => {
         if (Date.now() - told < COMES_MS) return;
@@ -157,6 +168,12 @@ export class Guests implements Hears {
     // What is still on its way would end the connection before the answer is there.
     socket.resume();
     setTimeout(() => socket.destroy(), SAYS_MS).unref();
+  }
+
+  private async toServer(seat: Seat, socket: Socket, server: unknown): Promise<void> {
+    seat.toServers.add(socket);
+    socket.once('close', () => seat.toServers.delete(socket));
+    await joinServer(socket, server);
   }
 
   /** The names of the projects that this laptop has open. */
@@ -218,6 +235,7 @@ export class Guests implements Hears {
       shells: new Map(),
       reading: new Map(),
       arrived: new Arrived(),
+      toServers: new Set(),
       over: new AbortController(),
       usedAt: Date.now(),
     };
@@ -233,6 +251,7 @@ export class Guests implements Hears {
       heard: (event) => this.said(seat, event),
       ended: (why) => {
         this.seats.delete(key);
+        this.leaveServers(seat);
         seat.over.abort();
         void seat.arrived.remove();
         this.says.get(guest.id)?.({ type: 'ended', folder, why });
@@ -245,6 +264,7 @@ export class Guests implements Hears {
   private close(seat: Seat): void {
     seat.say = undefined;
     for (const [key, s] of this.seats) if (s === seat) this.seats.delete(key);
+    this.leaveServers(seat);
     seat.over.abort();
     // Its agents can read them as long as they work.
     void seat.engine.leave().then(() => seat.arrived.remove());
@@ -269,8 +289,14 @@ export class Guests implements Hears {
   private rest(seat: Seat): void {
     if (seat.resting && seat.resting !== true) clearTimeout(seat.resting);
     seat.resting = true;
+    this.leaveServers(seat);
     for (const shell of seat.shells.keys()) seat.engine.send({ type: 'shellLeft', shell });
     for (const window of seat.reading.keys()) seat.engine.send({ type: 'files', open: false, ...(window && { window }) });
+  }
+
+  /** Its page is gone, or asks again. */
+  private leaveServers({ toServers }: Seat): void {
+    for (const socket of toServers) socket.destroy();
   }
 
   private wake(seat: Seat): void {
@@ -370,7 +396,7 @@ export class Guests implements Hears {
   // ------------------------------------------------------------ questions
 
   private async answerAsk(guest: GuestLaptop, { id, what, with: about }: Extract<ToLaptop, { type: 'ask' }>): Promise<void> {
-    const answers: { [K in keyof LaptopCalls]: (o: any) => ReturnType<LaptopCalls[K]> } = {
+    const answers: { [K in keyof LaptopCalls]: (o: any) => ReturnType<LaptopCalls[K]> | Promise<ReturnType<LaptopCalls[K]>> } = {
       places: () => {
         const open = this.o.open();
         return {
@@ -382,12 +408,16 @@ export class Guests implements Hears {
       folders: ({ path: typed }: { path: string }) => ({ folders: foldersLike(String(typed)) }),
       look: ({ folder }: { folder: string }) => this.lookAt(String(folder)),
       trust: ({ folder }: { folder: string }) => this.o.folders.trust(this.lookAt(String(folder)).folder),
+      source: ({ folder, page, places }: Parameters<LaptopCalls['source']>[0]) => {
+        if (!this.seats.has(`${guest.id} ${folder}`)) throw new Error(`the project is not open on ${macName()} any more`);
+        return sourceOf(places, { page, folder, read: readOwn }, AbortSignal.timeout(FINDS_MS));
+      },
       make: ({ name }: { name: string }) => ({ folder: makeProject(projectsFolder(this.o.settings.all.projectsFolder), String(name).trim()).folder }),
     };
     let answer: { value?: unknown; error?: string };
     try {
       if (!Object.hasOwn(answers, what)) throw new Error(`${macName()} doesn’t know that question`);
-      answer = { value: answers[what](about) };
+      answer = { value: await answers[what](about) };
     } catch (err) {
       answer = { error: errMessage(err) };
     }
