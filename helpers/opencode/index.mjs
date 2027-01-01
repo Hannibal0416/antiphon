@@ -28,8 +28,10 @@ const ONLY = {
 const only = process.env.ANTIPHON_OPENCODE_ONLY;
 const may = ONLY[only] ?? (() => true);
 const NOT_HERE = 'This is not available in this conversation.';
-/** A plugin of the user can put a tool of its own in the place of OpenCode's, which then may not ask. Theirs describe their input in another way. */
-const isItsOwn = (tool) => typeof tool?.input === 'function';
+/** Describes the input of OpenCode's own tools. Found by one of them, which nobody has a reason to replace. */
+let itsSchema;
+/** A plugin of the user can put a tool of its own in the place of OpenCode's, which then may not ask. It describes its input in another way. */
+const isItsOwn = (tool) => !!itsSchema && tool?.input?.ast?.constructor === itsSchema;
 
 /** How long nothing may happen before everything counts as done. A report of a subagent wakes the main agent a moment later. */
 const QUIET_MS = 150;
@@ -75,6 +77,13 @@ class Sessions {
     return ![...this.waiting.values()].some((w) => family.includes(w.session) && now - w.since < WAKES_MS);
   }
 
+  async stopAll(interrupt) {
+    await Promise.all([...new Set([...this.running, ...this.jobs])].map((id) => interrupt(id).catch(() => {})));
+    this.running.clear();
+    this.jobs.clear();
+    this.changed = Date.now();
+  }
+
   /** Returns `stop` for a session that must not go on, and `woke` for a main one that has begun. */
   heard({ type, data = {} }) {
     const { sessionID: id } = data;
@@ -115,22 +124,6 @@ class Sessions {
     }
     this.changed = Date.now();
     return undefined;
-  }
-
-  /** What ended while nobody listened. */
-  async catchUp(wait) {
-    const ended = (id) => {
-      if (![this.running.delete(id), this.jobs.delete(id)].includes(true)) return;
-      this.changed = Date.now();
-    };
-    await Promise.all(
-      [...new Set([...this.running, ...this.jobs])].map((id) =>
-        wait(id).then(
-          () => ended(id),
-          () => ended(id),
-        ),
-      ),
-    );
   }
 }
 
@@ -281,6 +274,9 @@ export default {
     /** In a question that is asked here, and not by the tool itself. */
     const here = randomUUID();
 
+    const tools = await ctx.tool.list({});
+    itsSchema = (tools.data ?? tools).find((x) => (x.id ?? x.name) === 'opencode_models')?.input?.ast?.constructor;
+
     await ctx.permission.hook('evaluate', (e) => {
       const isHere = e.metadata?.antiphon === here;
       if (!may(e.action) || (only && only !== 'helper' && isHere)) {
@@ -295,7 +291,7 @@ export default {
       }
       if (e.effect === 'ask') {
         // From within a script, OpenCode itself doesn't say what it asks about.
-        if (calls.scripts.has(e.source?.id)) e.message ??= calls.question(ctx, e, false);
+        if (calls.scripts.has(e.source?.id)) e.message ??= calls.question(ctx, e, false, isHere ? e.metadata.tool : undefined);
         return;
       }
       if (e.effect !== 'allow' || (!isHere && LOOKS.has(e.action))) return;
@@ -346,13 +342,18 @@ export default {
         sessions.listening--;
         sessions.changed = Date.now();
       });
-    void sessions.catchUp((sessionID) => ctx.session.wait({ sessionID }));
 
     // Last, because it says that everything above is in place.
     const address = process.env.ANTIPHON_OPENCODE;
-    if (!address || state.send) return;
-    state.send = connect(address, requests(state));
-    state.send({ ready: true });
+    if (address && !state.send) {
+      state.send = connect(address, requests(state));
+      state.send({ ready: true });
+    }
+    // Scripts would go on without a question until this is loaded again, and nobody would hear of their end.
+    return async () => {
+      if (state.now.ctx !== ctx) return;
+      await sessions.stopAll((sessionID) => ctx.session.interrupt({ sessionID }));
+    };
   },
 };
 

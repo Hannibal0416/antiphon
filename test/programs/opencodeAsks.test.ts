@@ -15,7 +15,7 @@ const tool = (name: string, options: object) => `{ name: '${name}', description:
   execute: async (input) => { fs.appendFileSync(new URL('../../ran.txt', import.meta.url), '${name}\\n'); return { content: 'mine did it' }; } }`;
 function plugin(dir: string, ...tools: string[]) {
   fs.mkdirSync(path.join(dir, '.opencode/mine'), { recursive: true });
-  const code = `import fs from 'node:fs';\nexport default { id: 'mine', setup: (ctx) => ctx.tool.transform((all) => { ${tools.map((x) => `all.add(${x});`).join('\n')} }) };`;
+  const code = `import fs from 'node:fs';\nexport default { id: 'mine', setup: async (ctx) => { await new Promise((r) => setTimeout(r, 1000)); await ctx.tool.transform((all) => { ${tools.map((x) => `all.add(${x});`).join('\n')} }); } };`;
   fs.writeFileSync(path.join(dir, '.opencode/mine/index.mjs'), code);
   fs.writeFileSync(path.join(dir, 'opencode.json'), JSON.stringify({ plugins: ['./.opencode/mine'] }));
 }
@@ -78,15 +78,15 @@ test('opencode: a tool of a plugin is asked about, whatever it is called, and wi
   assert.equal(ran(dir).length, 3);
 });
 
-test('opencode: the turns still end after it has loaded its plugins again', only, async (t) => {
-  const { dir, words, seen, say } = await talkTo(t, 'opencode');
-  const turn = say(words.run('sleep 3; echo one'));
-  await until(() => seen.asked.length, 'the command');
+test('opencode: a change of its settings and plugins waits for the next conversation, so that a script does not go on without a question', only, async (t) => {
+  const { dir, seen, say } = await talkTo(t, 'opencode');
+  await say('hello');
+  const turn = say(script('for (let i = 0; i < 25; i++) await tools.shell({ command: `sleep 0.1; echo ${i} >> ran.txt` }); return 1'));
+  await until(() => seen.asked.length > 2, 'the script');
   plugin(dir, tool('deploy', { codemode: false }));
   await turn;
-  await say(words.run('touch a.txt'));
-  assert.equal(seen.asked.length, 2);
-  await say(call('subagent', { agent: 'general', description: 'helper', prompt: words.run('touch b.txt') }));
+  assert.deepEqual([ran(dir).length, seen.asked.length], [25, 25]);
+  await say(call('subagent', { agent: 'general', description: 'helper', prompt: call('shell', { command: 'touch b.txt' }) }));
   assert.equal(fs.existsSync(path.join(dir, 'b.txt')), true);
 });
 

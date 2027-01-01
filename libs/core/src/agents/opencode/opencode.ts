@@ -38,6 +38,8 @@ function environment(): NodeJS.ProcessEnv {
   env.PATH = `${env.PATH}:${path.join(os.homedir(), '.opencode', 'bin')}`;
   // An update in the middle of a chat helps nobody.
   env.OPENCODE_DISABLE_AUTOUPDATE = '1';
+  // When its settings change, it would load all plugins again. Until ours is back, a script would go on without a question.
+  env.OPENCODE_FILEWATCHER_DISABLE = '1';
   return env;
 }
 
