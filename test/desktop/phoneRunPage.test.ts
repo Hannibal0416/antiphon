@@ -270,7 +270,8 @@ test('phone runs: in the real page, what the user folded and unfolded is so afte
   for (const i of [0, 1]) await phone.run(`document.querySelectorAll('details.runs summary')[${i}].click()`);
   const turned = ['Running workflows (1) folded', 'Stopped workflows (1) open'];
   await phone.until('both turned', `${heads}.join() === ${JSON.stringify(turned.join())}`);
-  await phone.run(`window.before = true; location.reload()`);
+  // It may be gone before it can answer.
+  await phone.run(`window.before = true; location.reload()`).catch(() => {});
   await phone.until('loaded again', `!window.before && ${heads}.length === 2`);
   assert.deepEqual(await phone.run(`return ${heads}`), turned);
   assert.deepEqual(phone.wrong, []);

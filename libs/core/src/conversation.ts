@@ -322,7 +322,8 @@ export class Conversation extends EventEmitter {
         this.speaker.hold();
       },
       nothingSaid: () => this.goOn(),
-      recordingEnded: () => this.asks.recordingEnded(),
+      recordingEnded: (about) => this.asks.recordingEnded(about),
+      asks: () => this.asks.open?.id ?? 0,
       speechEnded: () => this.share.glance(),
       heard: (text) => this.heard(text),
       changed,
@@ -432,9 +433,9 @@ export class Conversation extends EventEmitter {
     this.changed();
   }
 
-  /** Short status phrases: spoken in voice mode, shown as a note in text mode. */
+  /** Short status phrases: spoken in voice mode, shown as a note in text mode, or if nobody would hear them. */
   private say(text: string): void {
-    if (this.replyMode === 'voice' && !this.listener.tapping) this.speaker.enqueue(text);
+    if (this.replyMode === 'voice' && !this.listener.tapping && this.speaker.canSpeak) this.speaker.enqueue(text);
     else this.emit('info', text);
   }
 

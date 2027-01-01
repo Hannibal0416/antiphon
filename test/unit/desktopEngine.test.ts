@@ -789,7 +789,7 @@ test('engine: a user at another laptop talks with an agent, and no microphone is
   e.say(id, { type: 'mic' });
   await until(isOn, 'it listens');
   const { line } = e.of('ears').at(-1)!;
-  assert.deepEqual(ears().at(-1), { does: 'listen', active: true, muted: false, tap: 0, micMode: 'handsFree' });
+  assert.deepEqual(ears().at(-1), { does: 'listen', active: true, muted: false, tap: 0, micMode: 'handsFree', asks: 0 });
   e.send({ type: 'ears', line, event: { says: 'heard', id: 1, text: 'Tell me something' } });
   // One that isn't there.
   e.send({ type: 'ears', line: 99, event: { says: 'heard', id: 1, text: 'Nobody said that' } });
@@ -824,6 +824,43 @@ test('engine: a user at another laptop talks with an agent, and no microphone is
   e.send({ type: 'page', page: 'hub', command: { type: 'call', id: 900, name: 'preferences.chooseVoice', args: [] } } as EngineCommand);
   await until(() => e.of('call').some((c) => c.name === 'chooseVoice'), 'they choose it there');
   assert.ok(!e.of('question').some((q) => q.question.kind === 'pick'));
+});
+
+test('engine: a user at another laptop answers the question that they know, by voice or in writing', async (t) => {
+  const e = start(t, { guest: { mac: 'Air' } });
+  e.answers.mayTalk = true;
+  e.send({ type: 'newChat' });
+  await until(() => e.of('show').length, 'a chat is in front');
+  const id = e.of('show').at(-1)!.page!;
+  e.send({ type: 'front', page: id });
+  e.say(id, { type: 'ready' });
+  const info = (text: string) => e.page(id).some((x) => x.type === 'info' && x.text === text);
+  e.say(id, { type: 'send', text: steps({ tool: question }) });
+  const asked = () =>
+    e
+      .page(id)
+      .filter((x) => x.type === 'ask')
+      .at(-1)?.ask?.id as number | undefined;
+  await until(asked, 'it asks');
+  // They write, so nobody would hear what it says to that.
+  e.say(id, { type: 'send', text: 'What would that do?' });
+  await until(() => info('Sorry, should I go ahead? Please say yes or no.'), 'they can read it');
+  assert.deepEqual(e.of('ears'), []);
+
+  e.say(id, { type: 'mic' });
+  const ears = () => e.of('ears').map((x) => x.command);
+  await until(() => ears().some((c) => c.does === 'listen' && c.asks === asked()), 'their laptop knows the question');
+  const { line } = e.of('ears').at(-1)!;
+  const says = (n: number, asks: number) => {
+    e.send({ type: 'ears', line, event: { says: 'recorded', tap: 0, asks } });
+    e.send({ type: 'ears', line, event: { says: 'heard', id: n, text: 'Yes.' } });
+  };
+  // That was about something else, as the question was still on its way to them.
+  says(1, 0);
+  await until(() => ears().some((c) => c.does === 'say' && /should I go ahead/i.test(c.text)), 'it asks again');
+  assert.ok(asked() && !info('Allowed.'));
+  says(2, asked()!);
+  await until(() => info('Allowed.'), 'and now it may');
 });
 
 /** A chat in front, in an engine that may listen. Nobody says a word. */

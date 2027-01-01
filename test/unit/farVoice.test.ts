@@ -60,7 +60,15 @@ function farApart(t: TestContext) {
       },
     );
   // The conversation.
-  const its = { active: false, micMode: 'handsFree' as MicMode, said: [] as string[], failed: [] as string[], wait: undefined as Promise<void> | undefined };
+  const its = {
+    active: false,
+    micMode: 'handsFree' as MicMode,
+    asks: 0,
+    said: [] as string[],
+    about: [] as (number | undefined)[],
+    failed: [] as string[],
+    wait: undefined as Promise<void> | undefined,
+  };
   const voice = farVoice(
     {
       ready: async () => true,
@@ -75,7 +83,11 @@ function farApart(t: TestContext) {
       active: () => its.active,
       speechStarted: () => void its.said.push(`over "${voice.speaker.speaking ? voice.speaker.words.trim() : ''}"`),
       nothingSaid: () => voice.speaker.release(),
-      recordingEnded: () => void its.said.push('recorded'),
+      recordingEnded: (about) => {
+        its.said.push('recorded');
+        its.about.push(about);
+      },
+      asks: () => its.asks,
       speechEnded() {},
       heard: async (text) => {
         its.said.push(text);
@@ -293,4 +305,36 @@ test('far voice: the microphone hears nothing while it is muted, and when it is 
   f.stop();
   f.here();
   assert.equal(f.its.failed.length, 1, 'nobody has to hear why something is gone that they have ended');
+});
+
+test('far voice: a chat hears which question the user knew when they answered', async (t) => {
+  const f = farApart(t);
+  f.its.asks = 7;
+  f.start();
+  await f.settle();
+  // The next question comes up while they answer the first one, and is still on its way when they have said it.
+  f.its.asks = 8;
+  f.voice.listener.wake();
+  f.near().recordingEnded();
+  f.here();
+  assert.deepEqual(f.its.about, [7]);
+  await f.settle();
+  f.near().recordingEnded();
+  f.here();
+  assert.deepEqual(f.its.about, [7, 8]);
+  f.its.asks = 0;
+  f.voice.listener.wake();
+  await f.settle();
+  f.near().recordingEnded();
+  f.here();
+  assert.deepEqual(f.its.about, [7, 8, 0]);
+});
+
+test('far voice: a chat knows whether anybody would hear it', async (t) => {
+  const f = farApart(t);
+  assert.equal(f.voice.speaker.canSpeak, false, 'the user types');
+  f.start();
+  assert.equal(f.voice.speaker.canSpeak, true);
+  f.stop();
+  assert.equal(f.voice.speaker.canSpeak, false);
 });

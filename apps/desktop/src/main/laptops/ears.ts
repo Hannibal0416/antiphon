@@ -30,56 +30,141 @@ export interface UserEarsHost {
 
 type Listens = Pick<Extract<EarsCommand, { does: 'listen' }>, 'active' | 'muted' | 'tap' | 'micMode'>;
 const NOT: Listens = { active: false, muted: false, tap: 0, micMode: 'handsFree' };
-const listens = ({ active, muted, tap, micMode }: Listens): Listens => ({
-  active: active === true,
-  muted: muted === true,
-  tap: Number.isSafeInteger(tap) ? tap : 0,
-  micMode: micMode === 'tapToTalk' ? micMode : 'handsFree',
-});
+/** Muting and taps count only in their own mode, or what is said in one could open the microphone in the other. */
+function listens({ active, muted, tap, micMode }: Listens): Listens {
+  const isTap = micMode === 'tapToTalk';
+  return { active: active === true, muted: !isTap && muted === true, tap: isTap && Number.isSafeInteger(tap) ? tap : 0, micMode: isTap ? 'tapToTalk' : 'handsFree' };
+}
+const hears = ({ active, muted, tap, micMode }: Listens): boolean => active && (micMode === 'tapToTalk' ? tap !== 0 : !muted);
 /** Whether the microphone hears something then that it didn't hear before. */
-const opens = (now: Listens, before: Listens): boolean =>
-  now.active && (!before.active || (now.micMode === 'tapToTalk' ? now.tap !== 0 && now.tap !== before.tap : !now.muted && (before.muted || before.micMode === 'tapToTalk')));
+const opens = (now: Listens, before: Listens): boolean => hears(now) && !(hears(before) && now.micMode === before.micMode && now.tap === before.tap);
+
+/** One conversation that listens or still speaks. */
+interface Line {
+  /** What the other laptop said last. */
+  told: Listens;
+  /** It hears nothing any more, though the other laptop may not know it yet: the user muted it here, or this tap is over. */
+  rests: boolean;
+  /** What the user said, until the chat has dealt with it. */
+  words: Map<number, string>;
+}
+/** One chat listens at a time, and one from before can still finish its sentence. */
+const MOST_LINES = 4;
+const PRESS_IT = 'the microphone goes on only when you press it. Press it once more';
 
 /**
  * The microphone and the voice of this laptop, for the chats of one project on another one. That one may be taken over one
- * day, and must not listen to the user then. So the microphone goes on only after they pressed it here, the sign for it is
- * drawn from what its program says, and whatever turns it off does that here, without asking over there.
+ * day, and must not listen to the user then. So the microphone goes on only after they pressed it here, and once for each
+ * press. The sign for it is drawn from what its program says, and whatever turns it off does that here, without asking over there.
  */
 export class UserEars {
   mic: MicState = 'off';
   work: DeskWork[] = [];
   private program: EarsProgram | undefined;
-  /** One for each conversation that listens or still speaks. */
-  private readonly lines = new Map<number, Listens>();
+  private readonly lines = new Map<number, Line>();
   private readonly waiting = new Map<number, { resolve(value: boolean | undefined): void; reject(err: Error): void }>();
   private readonly asked = new Set<number>();
   private lastId = 0;
-  private pressedAt = -Infinity;
-  private stops = 0;
+  /** Until then the microphone may go on once. */
+  private until = -Infinity;
+  /** And until then the other laptop may ask once whether the user can talk. */
+  private mayAsk = false;
+  /** Counts how often that came to an end, because it was used or the user wants something else. */
+  private round = 0;
+  private choosesUntil = -Infinity;
+  /** In which chat the user pressed it. */
+  private page: string | undefined;
 
   constructor(private readonly o: UserEarsHost) {}
 
-  /** The user wants to talk, or to go on talking. */
-  pressed(): void {
-    this.pressedAt = Date.now();
+  /** The user pressed the microphone of this chat, or of the one they talk in. If it hears them, they want it to stop. */
+  pressed(page = this.page): void {
+    if (this.isIn(page) && this.isHeard) this.rest();
+    else this.starts(page);
   }
 
-  private get isWanted(): boolean {
-    return Date.now() - this.pressedAt < PRESS_MS;
+  /** They want to talk in this chat. */
+  starts(page: string | undefined): void {
+    if (this.isIn(page) && this.isHeard) return;
+    this.page = page;
+    this.allow();
+  }
+
+  /** They chose in this chat how the microphone works. Without taps, it hears them from then on. */
+  modeIs(mode: string, page: string): void {
+    const others = [...this.lines.values()].filter((l) => l.told.active && l.told.micMode !== mode);
+    if (!others.length || !this.isIn(page)) return;
+    if (mode === 'handsFree') this.allow();
+    else this.rest();
+  }
+
+  /** This chat is gone. */
+  closed(page: string): void {
+    if (this.isIn(page)) this.stop('The chat was closed.');
+  }
+
+  /** They want to see the voices. */
+  chooses(): void {
+    this.choosesUntil = performance.now() + PRESS_MS;
+  }
+
+  private isIn(page: string | undefined): boolean {
+    return this.page === undefined || page === this.page;
+  }
+
+  private isHearing({ told, rests }: Line): boolean {
+    return hears(told) && !rests;
+  }
+
+  /** Somebody talks with this project, or is about to: its program says a moment later that the microphone is on. */
+  get isOn(): boolean {
+    return this.mic !== 'off' || [...this.lines.values()].some((l) => l.told.active);
+  }
+
+  private get isHeard(): boolean {
+    return [...this.lines.values()].some((l) => this.isHearing(l));
+  }
+
+  private allow(): void {
+    this.until = performance.now() + PRESS_MS;
+    this.mayAsk = true;
+  }
+
+  /** What the user allowed is used, or doesn't count any more, as when they want to talk in another project. */
+  forget(): void {
+    this.until = -Infinity;
+    this.mayAsk = false;
+    this.round++;
+  }
+
+  /** The user is not heard from here on, and the conversation goes on. */
+  private rest(): void {
+    this.forget();
+    for (const [line, it] of this.lines) {
+      if (!this.isHearing(it)) continue;
+      it.rests = true;
+      // With taps, this one says that they have said all.
+      const command: EarsCommand = it.told.micMode === 'tapToTalk' ? { does: 'finish' } : { does: 'listen', ...it.told, muted: true, asks: 0 };
+      this.program?.send({ type: 'ears', line, command });
+    }
   }
 
   async mayTalk(): Promise<boolean> {
-    if (!this.isWanted) throw new Error('the microphone goes on only when you press it. Press it once more');
-    const { stops } = this;
+    const left = this.until - performance.now();
+    if (left <= 0 || !this.mayAsk) throw new Error(PRESS_IT);
+    this.mayAsk = false;
+    const { round } = this;
     const is = await this.ask('ready');
     // The window was closed meanwhile, or the user talks somewhere else.
-    if (!is || stops !== this.stops) return false;
-    // It can take long, such as when the speech model has to be downloaded first.
-    this.pressed();
+    if (!is || round !== this.round) return false;
+    // It can take long, such as when the speech model has to be downloaded first. That doesn't count, but the rest does.
+    this.until = Math.max(this.until, performance.now() + left);
     return true;
   }
 
   async chooseVoice(): Promise<void> {
+    if (performance.now() >= this.choosesUntil) throw new Error('the voices are shown only when you ask for them');
+    this.choosesUntil = -Infinity;
     await this.ask('chooseVoice');
   }
 
@@ -89,19 +174,30 @@ export class UserEars {
     let command = said;
     if (said.does === 'listen') {
       const now = listens(said);
-      if (opens(now, before ?? NOT) && !this.isWanted) return this.end([line], 'The microphone goes on only when you press it. Press it once more.');
-      this.lines.set(line, now);
-      command = { does: 'listen', ...now };
+      // It speaks only in a conversation that the user began by talking.
+      if (!before && !now.active) return;
+      const isOpening = opens(now, before?.told ?? NOT);
+      if ((isOpening || !before) && performance.now() >= this.until) return this.end([line], `${PRESS_IT[0].toUpperCase()}${PRESS_IT.slice(1)}.`);
+      if (!before && this.lines.size >= MOST_LINES) return this.end([line], 'Too many chats want the microphone.');
+      if (isOpening) this.forget();
+      const rests = !isOpening && hears(now) && !!before?.rests;
+      this.lines.set(line, { told: now, rests, words: before?.words ?? new Map() });
+      command = { does: 'listen', ...now, muted: now.muted || (rests && now.micMode === 'handsFree'), asks: Number.isSafeInteger(said.asks) ? said.asks : 0 };
     } else if (!before) return;
+    if (said.does === 'took') before!.words.delete(said.id);
     if (said.does === 'end') this.lines.delete(line);
     this.running().send({ type: 'ears', line, command });
   }
 
-  /** The microphone is off from here on, and nothing is spoken, until the user presses it again. */
-  stop(why: string): void {
-    this.stops++;
-    this.pressedAt = -Infinity;
+  /**
+   * The microphone is off from here on, and nothing is spoken, until the user presses it again. Says what they said before, if
+   * the chat hasn't dealt with it.
+   */
+  stop(why: string): string[] {
+    this.forget();
+    const words = [...this.lines.values()].flatMap((l) => [...l.words.values()]);
     this.end([...this.lines.keys()], why);
+    return words;
   }
 
   private end(lines: number[], why: string): void {
@@ -172,10 +268,7 @@ export class UserEars {
   private said(program: EarsProgram, event: Exclude<FromEars, { type: 'left' }>): void {
     switch (event.type) {
       case 'ears':
-        if (!this.lines.has(event.line)) return;
-        // It has stopped by itself, and only a new press begins again.
-        if (event.event.says === 'fail') this.lines.set(event.line, NOT);
-        return this.o.tell(event.line, event.event);
+        return this.saidBy(event.line, event.event);
       case 'mic':
         return this.now(event.state);
       case 'work':
@@ -196,6 +289,18 @@ export class UserEars {
       case 'log':
         return this.o.log(event.text);
     }
+  }
+
+  private saidBy(line: number, event: EarsEvent): void {
+    const it = this.lines.get(line);
+    if (!it) return;
+    if (event.says === 'fail') {
+      // It has stopped by itself, and only a new press begins again.
+      it.told = NOT;
+    } else if (event.says === 'recorded') {
+      if (event.tap && event.tap === it.told.tap) it.rests = true;
+    } else if (event.says === 'heard') it.words.set(event.id, event.text);
+    this.o.tell(line, event);
   }
 
   private async call(program: EarsProgram, { id, name, args }: Extract<FromEars, { type: 'call' }>): Promise<void> {

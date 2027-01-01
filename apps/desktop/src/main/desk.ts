@@ -3,6 +3,7 @@ import { makeProject, projectsFolder } from '@antiphon/core/projects';
 import { errMessage, tilde } from '@antiphon/core/util';
 import {
   EARS_ASK_FROM,
+  HUB,
   type DeskCommand,
   type DeskEvent,
   type DeskProject,
@@ -31,7 +32,7 @@ import { Engines, keepAsk, type Asks, type Engine, type EnginesHost, type Said }
 import { bytesOf, filesOf, nameOf, Stopped } from '@antiphon/core/laptops/files';
 import { OF_USER, whoAnswers } from './laptops/calls';
 import { UserEars, type UserEarsHost } from './laptops/ears';
-import type { Laptops } from './laptops/laptops';
+import { quoted, type Laptops } from './laptops/laptops';
 import { brings, Folders, keyOf, whereIs, realFolder, recentOf, shownNames, shownPath } from './projects';
 
 export type { EngineProgram, Memories } from './engines';
@@ -223,9 +224,28 @@ function statusOf(p: Project): DeskStatus[] {
   const text = ears.mic === 'muted' ? 'Muted' : ears.mic === 'ready' ? 'Tap mic to talk' : WHILE_ON.has(says) ? says : 'Listening';
   return [{ name: 'voice', text, tooltip: 'Click to go to the chat that you talk in.' }, ...others];
 }
-/** The user wants their microphone on with this, or on in another way. */
+/** The user may want their microphone on with this. */
 const isForMic = (command: DeskCommand): boolean =>
   (command.type === 'page' && (command.command.type === 'mic' || command.command.type === 'micMode')) || (command.type === 'voice' && (command.does === 'start' || command.does === 'toggleMute'));
+
+/** What the user does about their microphone and their voice, for a project on another laptop. `front`: the chat in front. */
+function pressedFor(ears: UserEars, command: DeskCommand, front: string | undefined): void {
+  if (command.type === 'voice') {
+    if (command.does === 'start') ears.starts(front);
+    if (command.does === 'toggleMute') ears.pressed();
+  } else if (command.type === 'page') {
+    const { page, command: does } = command;
+    if (does.type === 'mic') ears.pressed(page);
+    if (does.type === 'micMode') ears.modeIs(does.value, page);
+    if (does.type === 'call' && does.name === 'preferences.chooseVoice') ears.chooses();
+  }
+}
+/** What ends it here at once, whatever the other laptop makes of it. That one is told first, so that it is no surprise there. */
+function endedFor(ears: UserEars, command: DeskCommand): void {
+  const isStop = (command.type === 'voice' && command.does === 'stop') || (command.type === 'page' && command.command.type === 'stop');
+  if (isStop) ears.stop('You turned the microphone off.');
+  if (command.type === 'closeChat') ears.closed(command.page);
+}
 
 /** The app without its window: which projects are open, what is in front, and who hears what. */
 export class Desk {
@@ -316,7 +336,9 @@ export class Desk {
       if (command.type === 'shellNew' && from) project.places.set(command.shell, from);
       // It was taken to another window meanwhile, and only one draws it.
       if ('shell' in command && project.places.get(command.shell) !== from) return;
-      if (isForMic(command)) project.ears?.pressed();
+      // What they pressed last counts, and not an older one that comes late.
+      if (isForMic(command)) for (const p of this.projects) if (p !== project) p.ears?.forget();
+      if (project.ears) pressedFor(project.ears, command, this.front?.project === project.id && project.page !== HUB ? project.page : undefined);
       if (project.laptop && NOT_LATER.has(command.type)) {
         const why = this.host.laptops.away(project.laptop);
         if (why && command.type === 'shellInput') return;
@@ -329,8 +351,7 @@ export class Desk {
       if (command.type === 'stopWork' && command.id === BRINGING) return project.bringing?.stop.abort();
       if ((rest.type === 'answer' || rest.type === 'at' || rest.type === 'stopWork') && rest.id >= EARS_ASK_FROM) return project.ears?.answer(rest);
       if (FOR_ENGINE.has(command.type)) project.engine?.send(rest as ForEngine);
-      // Here at once, whatever the other laptop makes of it.
-      if (command.type === 'voice' && command.does === 'stop') project.ears?.stop('You turned the microphone off.');
+      if (project.ears) endedFor(project.ears, command);
       return;
     }
     if (LAPTOP.has(command.type)) return this.aboutLaptops(command as LaptopCommand);
@@ -629,7 +650,11 @@ export class Desk {
           ...it,
           chats: () => project.chats,
           anew: () => this.anew(project),
-          broke: () => project.ears?.stop('The connection between the two laptops broke, so the microphone went off. Press it to go on.'),
+          broke: () => {
+            const words = project.ears?.stop('The connection between the two laptops broke, so the microphone went off. Press it to go on.');
+            if (words?.length)
+              this.say('error', `The connection to ${this.host.laptops.macOf(laptop)} broke, so the microphone went off. What you said last may not have arrived there: ${quoted(words)}`);
+          },
         })
       : this.engines.start({ ...it, chats: project.chats });
     project.engine = engine;
@@ -856,7 +881,7 @@ export class Desk {
 
   /** Only one chat can listen and talk, whatever project it is in. */
   private silenceOthers(project: Project): void {
-    for (const p of this.projects) if (p !== project && isListening(p)) this.silence(p, { type: 'voice', does: 'stop' });
+    for (const p of this.projects) if (p !== project && (p.ears ? p.ears.isOn : isListening(p))) this.silence(p, { type: 'voice', does: 'stop' });
   }
 
   /** The chat first, so that it isn't surprised that its microphone is gone. */

@@ -92,9 +92,9 @@ export class AskQueue {
     return this.waiting[0];
   }
 
-  /** The user stopped talking; what they said is about the question being asked now. */
-  recordingEnded(): void {
-    this.heardFor = this.current?.id;
+  /** The user stopped talking; what they said is about the question being asked now. If they sit far away, that is the last one they saw. */
+  recordingEnded(about = this.current?.id): void {
+    this.heardFor = about;
   }
 
   askPermission(session: unknown, request: PermissionRequest, signal: AbortSignal): Promise<PermissionReply> {

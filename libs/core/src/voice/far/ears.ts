@@ -14,6 +14,7 @@ export class Ears {
   private active = false;
   private micMode: VoiceConfig['micMode'] = 'handsFree';
   private tap = 0;
+  private asks = 0;
   private sentence = 0;
   private speeches = 0;
   private heardOnes = 0;
@@ -40,7 +41,7 @@ export class Ears {
       nothingSaid: () => tell({ says: 'nothing' }),
       recordingEnded: () => {
         this.changed();
-        tell({ says: 'recorded', tap: this.tap });
+        tell({ says: 'recorded', tap: this.tap, asks: this.asks });
       },
       speechEnded: () => tell({ says: 'ended' }),
       heard: (text) =>
@@ -70,6 +71,7 @@ export class Ears {
       case 'listen': {
         const begins = command.active === true && !this.active;
         this.active = command.active === true;
+        this.asks = command.asks;
         this.micMode = command.micMode === 'tapToTalk' ? 'tapToTalk' : 'handsFree';
         listener.muted = command.muted === true;
         // One that has just ended by itself doesn't begin again.

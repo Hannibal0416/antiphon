@@ -11,10 +11,18 @@ export interface VoiceHost extends Omit<ListenerHost, 'speaking' | 'audible'> {
   problem(message: string): void;
 }
 
+/** The same, if its user may sit at another laptop, and hears what it asks a moment later. */
+export interface ChatHost extends VoiceHost {
+  /** What the user is asked now, by its number. 0 = nothing. */
+  asks(): number;
+  /** `about`: what they were asked when they had said it, as far as they knew. Without it, what they are asked now. */
+  recordingEnded(about?: number): void;
+}
+
 /** The microphone and the voice of one conversation. */
 export interface Voice {
   listener: Pick<Listener, 'muted' | 'tapping' | 'hearing' | 'transcribing' | 'start' | 'wake' | 'cancel' | 'finish' | 'dispose'>;
-  speaker: Pick<Speaker, 'speaking' | 'words' | 'setOptions' | 'enqueue' | 'hold' | 'release' | 'cancel' | 'dispose'>;
+  speaker: Pick<Speaker, 'canSpeak' | 'speaking' | 'words' | 'setOptions' | 'enqueue' | 'hold' | 'release' | 'cancel' | 'dispose'>;
 }
 
 /** The ears of a user who sits at another laptop. See `EarsCommand`. */
@@ -47,7 +55,7 @@ export function nearVoice(talk: VoiceHost): Voice {
 }
 
 /** Usually those of this computer. For a project that is used from another laptop, the user and their microphone are there. */
-export function userVoice(talk: VoiceHost): Voice {
+export function userVoice(talk: ChatHost): Voice {
   const far = host().farVoice;
   return far ? farVoice(far, talk) : nearVoice(talk);
 }

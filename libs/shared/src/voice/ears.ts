@@ -5,8 +5,11 @@ import type { MicMode } from '../types';
 
 /** What the chat wants of the ears. One line of them is for one conversation, from when it begins to listen until it stops. */
 export type EarsCommand =
-  /** How it is now. `tap`: the user talks since they pressed the microphone for the so manieth time. 0 = not now. */
-  | { does: 'listen'; active: boolean; muted: boolean; tap: number; micMode: MicMode }
+  /**
+   * How it is now. `tap`: the user talks since they pressed the microphone for the so manieth time. 0 = not now.
+   * `asks`: the question that the user sees, by its number. 0 = none.
+   */
+  | { does: 'listen'; active: boolean; muted: boolean; tap: number; micMode: MicMode; asks: number }
   /** Throws away what is being recorded. */
   | { does: 'drop' }
   /** Tap to talk: the user has said all. */
@@ -30,8 +33,8 @@ export type EarsEvent =
   /** The user talks. `over` = what was being spoken, which the ears have stopped already. They count from 1. */
   | { says: 'started'; n: number; over: string }
   | { says: 'nothing' }
-  /** A recording is over. `tap`: see `listen`. */
-  | { says: 'recorded'; tap: number }
+  /** A recording is over. `tap` and `asks`: see `listen`. A question that was still on its way then can't be what the user answers. */
+  | { says: 'recorded'; tap: number; asks: number }
   /** Something was said, and is turned into text now. */
   | { says: 'ended' }
   | { says: 'heard'; id: number; text: string }

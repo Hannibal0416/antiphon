@@ -79,6 +79,9 @@ export interface OpenThere extends Pick<EngineOf, 'folder' | 'firstSinger' | 'he
   broke(): void;
 }
 
+/** What the user said or wrote, for a sentence about it. */
+export const quoted = (texts: string[]): string => texts.map((t) => `“${t.length > 200 ? `${t.slice(0, 200)}…` : t}”`).join(', ');
+
 export interface LaptopsHost {
   shelf: Shelf;
   /** Read from the Keychain once it is needed. */

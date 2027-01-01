@@ -1,11 +1,11 @@
 import type { EarsCommand, EarsEvent } from '@antiphon/shared/voice/ears';
-import type { UserVoice, Voice, VoiceHost } from '../userVoice';
+import type { ChatHost, UserVoice, Voice } from '../userVoice';
 
 /**
  * The voice of a conversation whose user sits at another laptop. It has to answer at once what happens there, such as whether
  * it speaks, so it keeps what it knows, and counts what is on its way. `Ears` is the other side.
  */
-export function farVoice(ears: UserVoice, host: VoiceHost): Voice {
+export function farVoice(ears: UserVoice, host: ChatHost): Voice {
   /** To the ears, as long as the conversation listens or still speaks. */
   let line: ((command: EarsCommand) => void) | undefined;
   let told = '';
@@ -33,7 +33,7 @@ export function farVoice(ears: UserVoice, host: VoiceHost): Voice {
     if (!line) return;
     const active = host.active();
     if (!active && !waiting.length) return end();
-    const now: EarsCommand = { does: 'listen', active, muted, tap: tapping ? taps : 0, micMode: host.config().micMode };
+    const now: EarsCommand = { does: 'listen', active, muted, tap: tapping ? taps : 0, micMode: host.config().micMode, asks: host.asks() };
     if (JSON.stringify(now) === told) return;
     told = JSON.stringify(now);
     line(now);
@@ -64,7 +64,7 @@ export function farVoice(ears: UserVoice, host: VoiceHost): Voice {
       case 'recorded':
         // It may have been pressed again since.
         if (event.tap === taps) tapping = false;
-        host.recordingEnded();
+        host.recordingEnded(event.asks);
         return host.changed();
       case 'ended':
         return host.speechEnded();
@@ -124,6 +124,10 @@ export function farVoice(ears: UserVoice, host: VoiceHost): Voice {
       dispose: end,
     },
     speaker: {
+      // The voice is with the user only while they talk.
+      get canSpeak() {
+        return !!line;
+      },
       get speaking() {
         return waiting.length > 0;
       },
