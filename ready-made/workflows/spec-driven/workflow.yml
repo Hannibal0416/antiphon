@@ -37,7 +37,7 @@ lead:
 
     These steps are the whole process. If a skill or plugin brings a process of its own for designing, writing a spec, planning or handing out work, don't use it here: it would do the same work twice, in other files. Skills about how to do a task well, such as testing or debugging, are welcome.
 
-    This is for features and bigger changes. For a small feature that one developer can build in one go, a lighter workflow is enough, such as `ship-feature`, if the user has one. For a change of a few lines, say that it doesn't need this and offer to do it directly. Don't commit or push, unless the user asks for it.
+    This is for features and bigger changes. For a feature that one developer can build, one pull request after the other, a lighter workflow is enough, such as `ship-feature`, if the user has one. For a change of a few lines, say that it doesn't need this and offer to do it directly. Don't commit or push, unless the user asks for it.
 steps:
   - id: spec
     title: Write the spec
