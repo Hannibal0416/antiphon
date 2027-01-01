@@ -19,7 +19,9 @@ export interface BuilderHost {
   /** The MCP servers that are set up on this Mac, and those that come with Antiphon. */
   servers(): McpServerInfo[] | undefined;
   /** new: asks for one, and gives back its name. The others are about one that there is; test gives back what to say. */
-  withServer(what: 'new' | 'allow' | 'test' | 'remove', name?: string): Promise<string | undefined>;
+  withServer(what: 'new' | 'app' | 'allow' | 'test' | 'remove', name?: string): Promise<string | undefined>;
+  /** Adds it to the tools that the agent's own file lists. */
+  letUse?(agent: AgentInfo, server: string): Promise<void>;
   /** Keeps the change. `draw: false` while typing, so the field stays as it is. */
   change(w: Workflow, draw?: boolean): void;
   /** Asks for a new sub-agent, and gives back what it is called. */
@@ -357,7 +359,7 @@ function memberCard(host: BuilderHost, s: Step, m: Member, index: number): HTMLE
   const settings = [real.by ? `With ${nameOf(real.by, real.model)}` : m.model && capital(m.model), real.effort && `${EFFORT_NAMES[real.effort]} effort`].filter(Boolean).join(' · ');
   if (settings) b.append(make('span', 'dim', settings));
   if (m.skills?.length) b.append(make('span', 'dim', `Skills: ${m.skills.join(', ')}`));
-  if (m.mcp?.length) b.append(make('span', 'dim', `MCP servers: ${m.mcp.join(', ')}`));
+  if (m.mcp?.length) b.append(make('span', 'dim', `Uses: ${m.mcp.join(', ')}`));
   b.append(make('span', 'task', m.task || 'No task yet: the lead decides from the step.'));
   const agents = host.agents();
   if (

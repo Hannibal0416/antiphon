@@ -12,7 +12,8 @@ import type { RemoteApi } from '../remote/api';
 import type { SchedulesApi } from '../schedules/api';
 import type { WorkflowsApi } from '../workflows/api';
 
-export type TabId = 'home' | 'agents' | 'skills' | 'commands' | 'hooks' | 'copies' | 'workflows' | 'runs' | 'connectors' | 'assistants' | 'inbox' | 'board' | 'schedules' | 'accounts' | 'preferences';
+export type TabId =
+  'home' | 'agents' | 'skills' | 'commands' | 'hooks' | 'copies' | 'workflows' | 'runs' | 'connectors' | 'apps' | 'assistants' | 'inbox' | 'board' | 'schedules' | 'accounts' | 'preferences';
 export type Topic = 'agents' | 'workflows' | 'runs' | 'assistants' | 'inbox' | 'board' | 'accounts' | 'signedIn' | 'preferences' | 'schedules' | 'chats' | 'phone';
 
 /** An open chat, for a look of Home that shows them. */

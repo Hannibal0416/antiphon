@@ -10,6 +10,8 @@ export interface McpServer {
 
 export interface McpServerInfo extends McpServer {
   about?: string;
+  /** It isn't a program but an app on this Mac, such as Perplexity, which agents use through Antiphon. */
+  app?: string;
   /** Comes with Antiphon, and was not changed. */
   builtIn: boolean;
   /** The user let workflows start it. */
@@ -50,7 +52,33 @@ export function wordsOf(line: string): string[] | undefined {
   return word === undefined ? words : [...words, word];
 }
 
+/** An app in one of the Mac's folders for them. */
+export interface InstalledApp {
+  title: string;
+  path: string;
+}
+
+/** What is there of Cua Driver, which agents use apps through. Undefined = not known yet. */
+export interface DriverState {
+  /** The Mac has none, as on a Linux. */
+  noMac?: true;
+  version?: string;
+  old?: boolean;
+  accessibility?: boolean;
+  screenRecording?: boolean;
+  /** It tells its maker how it is used. */
+  reports?: boolean;
+}
+/** What the page can do about it. Each runs in a terminal, where the user sees it. */
+export type DriverStep = 'install' | 'update' | 'permissions' | 'noReports';
+
 export interface McpApi {
+  /** Those that can be chosen. */
+  'apps.installed'(): InstalledApp[];
+  /** Asks whether agents may use it. `name` is for one that a workflow already calls so. */
+  'apps.add'(p: { path: string; name?: string }): { name: string; servers: McpServerInfo[] };
+  'apps.driver'(): DriverState;
+  'apps.step'(p: { step: DriverStep }): void;
   /** Those of the user, and those that come with Antiphon. */
   'mcp.list'(): McpServerInfo[];
   /** Keeps it, asks for what its keys are, and whether workflows may start it. Another one with this name is replaced. */

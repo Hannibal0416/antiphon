@@ -111,14 +111,14 @@ export class ToolServer {
         return;
       }
       if (m.id === undefined || !m.method) return; // a notification
-      this.answer(m, send).then(
+      this.answer(m, send, socket).then(
         (result) => send({ id: m.id, result }),
         (err) => send({ id: m.id, error: { code: err.code ?? -32603, message: err.message } }),
       );
     });
   }
 
-  private async answer({ method, params = {} }: Incoming, send: (message: object) => void): Promise<object> {
+  private async answer({ method, params = {} }: Incoming, send: (message: object) => void, caller: object): Promise<object> {
     if (method === 'initialize') return { protocolVersion: params.protocolVersion ?? VERSION, capabilities: { tools: {} }, serverInfo: { name: this.name, version: '1' } };
     if (method === 'ping') return {};
     if (method === 'tools/list') {
@@ -135,7 +135,7 @@ export class ToolServer {
     const timer = progressToken !== undefined && setInterval(() => send({ method: 'notifications/progress', params: { progressToken, progress: ++progress } }), STILL_THERE_MS);
     try {
       const why = await this.refuses(tool.name, input.data);
-      return why ? { content: [{ type: 'text', text: why }], isError: true } : await runTool(tool, input.data);
+      return why ? { content: [{ type: 'text', text: why }], isError: true } : await runTool(tool, input.data, caller);
     } finally {
       if (timer) clearInterval(timer);
     }

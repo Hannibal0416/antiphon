@@ -163,7 +163,7 @@ steps:
         task: Open the page and check the form.
 ```
 
-`mcp` of an agent, a step or the lead has only names: lower case letters, digits and single dashes, up to 24 in all. A command, an address or a key has no place in the file, because a command can run anything. `playwright` comes with Antiphon. Every other server is set up under its name by the person who uses the workflow, and the import says which ones are missing.
+`mcp` of an agent, a step or the lead has only names: lower case letters, digits and single dashes, up to 24 in all. A command, an address or a key has no place in the file, because a command can run anything. `playwright` comes with Antiphon. A name can also stand for an app on the Mac, such as `perplexity`, which the person allows on the **Apps** page. Every other server is set up under its name by the person who uses the workflow, and the import says which ones are missing.
 
 ## Agents
 

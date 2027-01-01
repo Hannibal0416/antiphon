@@ -710,7 +710,7 @@ test('blocks: chosen with the switch, changed beside them, and saved', async (t)
   await p.settle(10);
   assert.deepEqual(set, [{ workflowEditor: 'blocks' }]);
   assert.deepEqual([p.all('.flow').length, p.$('.palette').hidden, p.button('Blocks').getAttribute('aria-pressed')], [0, true, 'true']);
-  assert.deepEqual([...b.groups], ['Steps', 'Sub-agents', 'Skills', 'MCP servers', 'Hooks']);
+  assert.deepEqual([...b.groups], ['Steps', 'Sub-agents', 'Skills', 'Apps', 'MCP servers', 'Hooks']);
   assert.equal(b.notes[0].split(' ')[0], '1');
 
   // The settings beside the blocks change the block, and the blocks change the workflow.
@@ -869,7 +869,7 @@ test('blocks: skills and hooks can be dragged in, and have their settings beside
   p.button('Edit').click();
   script(p)?.dispatchEvent(new p.window.Event('load'));
   await p.settle(10);
-  assert.deepEqual([...b.groups], ['Steps', 'Sub-agents', 'Skills', 'MCP servers', 'Hooks']);
+  assert.deepEqual([...b.groups], ['Steps', 'Sub-agents', 'Skills', 'Apps', 'MCP servers', 'Hooks']);
   assert.deepEqual(
     [...b.list[2].parts].map((x: any) => `${x.label}: ${x.blocks.map((y: any) => y.extraState.skill).join()}`),
     ['In this project: tdd', 'From the plugin crew: crew:style'],
@@ -888,6 +888,7 @@ test('blocks: an MCP server beside an agent, a step or the lead has its settings
   one.steps[0].mcp = ['gone'];
   one.steps[0].members = [{ agent: 'dev', model: '', effort: '', task: '', skills: ['tdd'], mcp: ['playwright'] }];
   const calls: string[] = [];
+  const savedAgents: any[] = [];
   let allowed = false;
   const list = () => [{ name: 'playwright', command: 'npx it', keys: [], about: 'Opens pages', builtIn: true, allowed }];
   const p = await open(t, [], {
@@ -901,6 +902,7 @@ test('blocks: an MCP server beside an agent, a step or the lead has its settings
       return list();
     },
     'mcp.test': () => ({ tools: ['a', 'b'] }),
+    'agents.save': (x) => (savedAgents.push(x), { ...agent('dev'), ...x.settings }),
   });
   const b = pretendBlocks(p);
   p.$('.main .template').click();
@@ -908,7 +910,7 @@ test('blocks: an MCP server beside an agent, a step or the lead has its settings
   script(p)?.dispatchEvent(new p.window.Event('load'));
   await p.settle(10);
   assert.deepEqual(
-    [...b.list[3].parts[0].blocks].map((x: any) => x.extraState.server),
+    [...b.list[4].parts[0].blocks].map((x: any) => x.extraState.server),
     ['playwright'],
   );
   const step = one.steps[0].id;
@@ -925,7 +927,38 @@ test('blocks: an MCP server beside an agent, a step or the lead has its settings
   b.told.chosen({ kind: 'server', step, index: 0 });
   assert.match(details(), /gone.*all agents of step 1.*no MCP server called gone/);
   b.told.chosen({ kind: 'server', step, member: 0, index: 0 });
-  assert.match(details(), /for dev.*Add mcp__workflow-playwright to its tools/);
+  assert.match(details(), /for dev.*lists the tools it may use/);
+  p.button('Add it to the tools of dev').click();
+  await p.settle(10);
+  assert.deepEqual(JSON.parse(JSON.stringify(savedAgents.map((a) => a.settings.tools))), [['Read', 'mcp__workflow-playwright']]);
+});
+
+test('blocks: an app has a list of its own, and its settings say what the agent can do there', async (t) => {
+  const one = savedOne('build');
+  one.steps[0].members = [{ agent: 'dev', model: '', effort: '', task: '', mcp: ['perplexity'] }];
+  const p = await open(t, [], {
+    'workflows.list': () => ({ workflows: [one], projectDir: '', userDir: '', drafts: [] }),
+    'agents.list': () => ({ agents: [agent('dev')], projectDir: '', userDir: '' }),
+    'preferences.read': () => ({ look: 'map', workflowEditor: 'blocks' }) as any,
+    'mcp.list': () => [{ name: 'perplexity', app: 'Perplexity', about: 'Uses the app Perplexity', command: '', keys: [], builtIn: false, allowed: true }],
+    'mcp.test': () => ({ tools: ['look'] }),
+  });
+  const b = pretendBlocks(p);
+  p.$('.main .template').click();
+  p.button('Edit').click();
+  script(p)?.dispatchEvent(new p.window.Event('load'));
+  await p.settle(10);
+  assert.deepEqual(
+    [3, 4].map((i) => [...b.list[i].parts[0].blocks].map((x: any) => x.extraState.server)),
+    [['perplexity'], []],
+  );
+  b.told.chosen({ kind: 'server', step: one.steps[0].id, member: 0, index: 0 });
+  const details = () => p.$('.blocksDetails').textContent!;
+  assert.match(details(), /perplexity.*for dev.*Uses the app Perplexity.*use no other app/);
+  assert.equal(p.$('.blocksDetails .serverCommand'), null);
+  p.button('Test').click();
+  await p.settle(10);
+  assert.match(details(), /agents can reach this app/);
 });
 
 test('cards: MCP servers are added to an agent, a step and the lead, also a new one', async (t) => {

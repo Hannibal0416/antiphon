@@ -71,7 +71,7 @@ const LOOSE = () => [
   make(
     'p',
     'hint',
-    'This block is not part of the workflow yet. Drag it to where it belongs, or delete it: agents and commands go into a step, skills to the right of an agent, and MCP servers to the right of an agent, a step or the lead.',
+    'This block is not part of the workflow yet. Drag it to where it belongs, or delete it: agents and commands go into a step, skills to the right of an agent, and apps and MCP servers to the right of an agent, a step or the lead.',
   ),
 ];
 
