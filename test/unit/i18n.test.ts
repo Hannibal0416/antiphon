@@ -9,6 +9,7 @@ import { sessionMeta } from '@antiphon/core/agents/common/sessionMeta';
 import { readConfig } from '@antiphon/core/config';
 import { wordsElement } from '@antiphon/core/panel/html';
 import { languageFor, WORDS } from '@antiphon/shared/i18n/languages';
+import { LANGUAGE_NAMES } from '@antiphon/shared/i18n/names';
 import { translator } from '@antiphon/shared/i18n/translate';
 import { otherApp } from '../helpers/app';
 import { BUILT } from '../helpers/built';
@@ -77,6 +78,12 @@ test('languages: the commands and settings of VS Code are there in every languag
     assert.deepEqual(difference(Object.keys(words), texts), [], `no longer used, in ${file}`);
     for (const [text, said] of Object.entries(words)) assert.deepEqual(commands(said), commands(text), `${file}: ${text}`);
   }
+});
+
+test('languages: Preferences offers the languages of the setting, by the same names and in the same order', () => {
+  const setting = json('apps/vscode/package.json').contributes.configuration.properties['antiphon.displayLanguage'];
+  const offered = setting.enum.map((value: string, i: number) => [value, setting.enumDescriptions[i]]).slice(1);
+  assert.deepEqual(Object.entries(LANGUAGE_NAMES), offered);
 });
 
 test('languages: VS Code finds a text for each name in the built package.json', () => {

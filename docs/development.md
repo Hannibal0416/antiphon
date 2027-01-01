@@ -205,7 +205,7 @@ What an agent reads stays in English, and so does what is compared or stored.
 
 The commands and settings are in English in `apps/vscode/package.json`, and translated in `apps/vscode/l10n/`. The build makes VS Code's `package.nls.*.json` of both (`apps/vscode/nls.mjs`).
 
-For a new language, add a file in both folders, and name it in `libs/shared/src/i18n/languages.ts` and in the setting `antiphon.displayLanguage`. `test/unit/i18n.test.ts` says which texts are missing or no longer used.
+For a new language, add a file in both folders, and name it in `libs/shared/src/i18n/languages.ts`, in `names.ts` next to it (the list on Preferences) and in the setting `antiphon.displayLanguage`. `test/unit/i18n.test.ts` says which texts are missing or no longer used.
 
 ## Comments on a web page in VS Code
 

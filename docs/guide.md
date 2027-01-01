@@ -146,7 +146,7 @@ The Antiphon logo at the top right of the editor opens a new chat as a tab. Open
 |---|---|
 | **Claude**, or another agent's name (upper left) | Says who you are talking to, and switches. See [Talking to other agents](#talking-to-other-agents). |
 | **People** (upper right) | Switches between a regular chat and an [agent team](#agents-workflows-and-the-board). |
-| **Gear** (upper right) | Opens one of the [settings pages](#agents-workflows-and-the-board), such as Home, Workflows, the Inbox or Preferences, or all settings in VS Code. |
+| **Gear** (upper right) | Opens one of the [settings pages](#agents-workflows-and-the-board), such as Home, Workflows, the Inbox or Preferences, or all settings in VS Code. Its row **Display language** opens Preferences, where you choose the [language](#display-language). |
 | **+** | Adds the current file or selection, project files, or anything from your computer. You can also paste an image. Files go with your next message, spoken or typed. **Comment on a web page…** is there too, see [Commenting on a web page](#commenting-on-a-web-page). |
 | **Camera** | Adds a picture of this VS Code window to your next message. Nothing is captured unless you click it. |
 | **Screen** | Shares a window or a whole screen with Claude until you stop. See [Sharing your screen](#sharing-your-screen). |
@@ -250,7 +250,7 @@ The gear in the upper right corner opens the settings page. The menu on its left
 | **Work** | Runs, Inbox, Board, Schedules |
 | **Tools** | Skills, Commands, Hooks |
 | **Connections** | Connectors, Accounts, Sharing |
-| **Preferences** | Look, agent, permissions, the scheduler and voice |
+| **Preferences** | Display language, look, agent, permissions, the scheduler and voice |
 
 Most pages work the same way: choose something on the left, see and change it on the right. What you need less often, such as deleting, is under **More**. A number in the menu says how much works now or waits for you.
 
@@ -791,7 +791,7 @@ Claude Code's "bypass permissions" mode is left out on purpose: a mis-heard sent
 
 | Setting | Default | |
 |---|---|---|
-| <a id="display-language"></a>`antiphon.displayLanguage` | `auto` | The language in which Antiphon is shown: `en`, `zh-TW`, `zh-CN`, `ja` or `de`. `auto` takes the one of VS Code. So far it counts for the chat and the menu behind the logo; the other pages and messages are in English. Chats that you open after a change use it, and a reload of the window changes all. Commands and settings always follow VS Code. |
+| <a id="display-language"></a>`antiphon.displayLanguage` | `auto` | The language in which Antiphon is shown: `en`, `zh-TW`, `zh-CN`, `ja` or `de`. Choose it at the top of **Preferences**. `auto` takes the one of VS Code, and in the desktop app the one of the Mac. So far it counts for the chat and the menu behind the logo; the other pages and messages are in English. Chats that you open after a change use it, and a reload of the window changes all; in the desktop app, quit and reopen it. Commands and settings always follow VS Code. |
 | `antiphon.language` | `auto` | Whisper language: `en`, `zh`, `ja`, … Setting your language is faster and more accurate than `auto`. |
 | `antiphon.silenceSeconds` | `2` | How long a pause ends your turn. If a sentence sounds unfinished ("…and", "…the"), it waits a few seconds more. |
 | `antiphon.silenceThreshold` | `auto` | Measured from your room at each Start. Set a level like `2%` if noise keeps triggering recordings |

@@ -3,6 +3,7 @@ import { test, type TestContext } from 'node:test';
 import type { PanelCommand, PanelEvent } from '@antiphon/shared/panel/messages';
 import { VoicePanel } from '../../apps/vscode/src/panel/panel';
 import type { SessionMeta, TaskInfo, VoiceState } from '@antiphon/shared/types';
+import { otherApp } from '../helpers/app';
 import { openPanel } from '../helpers/panel';
 
 function panel(t: TestContext) {
@@ -675,6 +676,48 @@ test('settings menu', (t) => {
     { type: 'openHub', tab: 'accounts' },
     { type: 'openSettings' },
   ]);
+});
+
+/** The rows behind the gear from Preferences on, each as its name and what it says. */
+function fromPreferences(p: ReturnType<typeof openPanel>, name: string): string[][] {
+  p.click('#settings');
+  const rows = p.all('#menu .row').map((r) => [...r.children].map((x) => x.textContent as string));
+  const at = rows.findIndex((r) => r[0] === name);
+  return rows.slice(at, at + 2);
+}
+
+test('the menu behind the gear names the display language, and has a row of its own for it', (t) => {
+  const p = panel(t);
+  assert.deepEqual(fromPreferences(p, 'Preferences'), [
+    ['Preferences', 'Display language, look, voice, microphone and permissions'],
+    ['Display language', 'Show Antiphon in another language'],
+  ]);
+  p.button('Display language').click();
+  p.click('#settings');
+  p.button('Preferences').click();
+  assert.deepEqual(p.sent, [
+    { type: 'openHub', tab: 'preferences' },
+    { type: 'openHub', tab: 'preferences' },
+  ]);
+  const silent = openPanel({ without: 'voice' });
+  t.after(() => silent.close());
+  assert.deepEqual(fromPreferences(silent, 'Preferences'), [
+    ['Preferences', 'Display language, look, permissions and projects'],
+    ['Display language', 'Show Antiphon in another language'],
+  ]);
+});
+
+test('in German, the menu behind the gear names the display language in German', (t) => {
+  otherApp(t, { antiphon: { displayLanguage: 'de' } });
+  const p = openPanel();
+  t.after(() => p.close());
+  assert.deepEqual(fromPreferences(p, 'Einstellungen'), [
+    ['Einstellungen', 'Anzeigesprache, Aussehen, Stimme, Mikrofon und Berechtigungen'],
+    ['Anzeigesprache', 'Antiphon in einer anderen Sprache anzeigen'],
+  ]);
+  const silent = openPanel({ without: 'voice' });
+  t.after(() => silent.close());
+  assert.equal(fromPreferences(silent, 'Einstellungen')[0][1], 'Anzeigesprache, Aussehen, Berechtigungen und Projekte');
 });
 
 test('switching between regular chat and an agent team', (t) => {
