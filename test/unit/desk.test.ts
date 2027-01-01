@@ -11,6 +11,7 @@ import { MOST_IN_FOLDER, Tree } from '@antiphon/ui/desk/tree';
 import { onWall } from '@antiphon/ui/desk/wall';
 import { Notes } from '@antiphon/ui/desk/notes';
 import { openDesk, projectOf } from '../helpers/desk';
+import { until } from '../helpers/window';
 
 // The page in the window of the desktop app, with its real script: the list, the dialogs and the changes.
 
@@ -562,10 +563,10 @@ test('desk: the chat hears which file the user sees, and what they selected in i
   const selection = d.document.getSelection();
   const select = async (from: [Node, number], to: [Node, number]) => {
     selection.setBaseAndExtent(...from, ...to);
-    // The simulated browser doesn't say it.
-    d.document.dispatchEvent(new d.window.Event('selectionchange'));
-    await new Promise((r) => setTimeout(r, 200));
-    return looks();
+    // The page waits until the user has stopped for a moment, and then says it once.
+    let all: ReturnType<typeof looks> = [];
+    await until(() => (all = looks()).length, 'what is selected');
+    return all;
   };
   assert.deepEqual(looks(), [], 'the list is no file');
   open('src/a9.ts', 'let one;\nlet two;\nlet three;\n');
