@@ -45,7 +45,10 @@ async function set(changed: Partial<Preferences>): Promise<void> {
   const saved = await attempt('Could not change the setting', () => call('preferences.set', changed).then(() => true));
   if (saved) await load();
   // Reading them again would take the message away at once. The control goes back to what is saved.
-  else if (now) draw(now);
+  else if (now) {
+    shown = '';
+    draw(now);
+  }
 }
 
 function draw(p: Preferences): void {

@@ -255,6 +255,22 @@ test('a preference that can’t be saved is said so, and what is saved is shown 
   assert.equal(p.$('[data-key=displayLanguage]').value, 'auto');
 });
 
+test('a folder that couldn’t be saved is shown once it is saved elsewhere', async (t) => {
+  const { p, now } = await page('preferences', {
+    'preferences.set': () => {
+      throw new Error('the settings file is read-only');
+    },
+  });
+  t.after(() => p.close());
+  p.fill('[data-key=projectsFolder]', '~/code');
+  await p.settle(30);
+  assert.equal(p.$('[data-key=projectsFolder]').value, '~/workspace');
+  now.projectsFolder = '~/code';
+  p.post({ type: 'changed', topic: 'preferences' });
+  await p.settle(30);
+  assert.equal(p.$('[data-key=projectsFolder]').value, '~/code');
+});
+
 test('each look can be chosen and shows Home; one that is gone becomes the first', async (t) => {
   const { p, now } = await page('preferences');
   t.after(() => p.close());
