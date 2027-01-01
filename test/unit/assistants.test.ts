@@ -13,6 +13,7 @@ import { AssistantStore } from '@antiphon/core/assistants/store';
 import type { HubContext } from '@antiphon/core/hub/context';
 import type { CodingAgent } from '@antiphon/core/agents/common/agent';
 import { readConfig } from '@antiphon/core/config';
+import { otherApp } from '../helpers/app';
 import { openHub } from '../helpers/hub';
 
 const SCOUT: AssistantSettings = { name: 'scout', description: 'Knows: "all"', agent: 'copilot', model: 'gpt-6-luna', instructions: 'You know src.' };
@@ -116,6 +117,20 @@ test('an assistant goes to another project, its memory only if that was chosen',
   assert.throws(() => to['assistants.import']({ name: 'scout', memory: true }), /already is one/);
   void to['assistants.import']({ name: ' scout-2 ', memory: true });
   assert.deepEqual([b.store.get('scout').memory, b.store.get('scout-2').memory, changes], ['', note, 2]);
+});
+
+test('an export offers the Finder only where the user can see it', async (t) => {
+  const { dir, store } = project(t);
+  store.save(undefined, SCOUT);
+  for (const finder of [true, false]) {
+    const app = otherApp(t, {}, { finder });
+    const out = path.join(dir, `out ${finder}`);
+    fs.mkdirSync(out);
+    app.answers.push(() => [out]);
+    assert.equal(await assistantsHandlers({ cwd: () => dir, changed() {} } as unknown as HubContext)['assistants.export']({ name: 'scout' }), true);
+    const told = app.asked.at(-1) as { kind: string; actions?: string[] };
+    assert.deepEqual([told.kind, told.actions], ['tell', finder ? ['Show in Finder'] : []]);
+  }
 });
 
 test('what is no assistant is not imported', (t) => {

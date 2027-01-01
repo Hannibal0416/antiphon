@@ -218,7 +218,10 @@ const chatHtml = (): string =>
     nonce: randomBytes(16).toString('hex'),
     inTab: true,
     theme: '/theme.css',
-    app: { name: 'Antiphon', has: { voice: false, screen: false, editor: false, pages: false, claudePanel: false, trustPage: false, mac: false, phone: false, awake: false, trash: true } },
+    app: {
+      name: 'Antiphon',
+      has: { voice: false, screen: false, editor: false, pages: false, claudePanel: false, trustPage: false, mac: false, phone: false, awake: false, finder: false, trash: true },
+    },
   }).replace('<html ', '<html data-style="choirs" data-colors="paper" ');
 
 /** Two windows of a project both list the runs that can be resumed. The one that works on it counts, or else the one that was used last. */

@@ -1,4 +1,5 @@
 import type { OtherLaptop, Shelf } from '@antiphon/core/laptops/book';
+import { Lost, sendFiles, type Sending } from '@antiphon/core/laptops/files';
 import { LaptopLink, type LinkOptions, type Reach } from '@antiphon/core/laptops/knock';
 import type { FromLaptop, Hello, LaptopCalls, OfUser, ToLaptop } from '@antiphon/core/laptops/messages';
 import type { OwnKey } from '@antiphon/core/laptops/pairing';
@@ -177,6 +178,17 @@ export class Laptops {
       });
     }
     return other.link.ask(what, about);
+  }
+
+  /** Copies files of this laptop to that one, for a project there. Gives back the folder in which they are. */
+  async copy(id: string, sending: Sending): Promise<string> {
+    const socket = await this.of(id).link.stream();
+    try {
+      return await sendFiles(socket, sending);
+    } catch (err) {
+      if (err instanceof Lost) throw new Error(`the connection to ${this.macOf(id)} was lost`);
+      throw err;
+    }
   }
 
   /** It opens once the laptop is there, and again whenever that one has nothing of it any more. */

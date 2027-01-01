@@ -71,9 +71,9 @@ export function workflowsHandlers(ctx: HubContext, home = os.homedir()): Handler
       if (there.length && (await host().ask('warning', { text: `Replace the workflow in ${dir}?`, detail: `These files are replaced: ${there.join(', ')}` }, 'Replace')) !== 'Replace') return false;
       writePackage(dir, files);
       const notes = [dropped.length && `Left out, as they can run commands or hold keys: ${dropped.join(', ')}.`, needs.length && `Not included: ${needs.join(', ')}.`].filter(Boolean);
-      const show = 'Show in Finder';
+      const show = host().app.has.finder ? ['Show in Finder'] : [];
       void host()
-        .tell('info', [`Exported to ${dir}.`, ...notes].join(' '), show)
+        .tell('info', [`Exported to ${dir}.`, ...notes].join(' '), ...show)
         .then((pick) => {
           if (pick) void host().showInFinder(path.join(dir, 'workflow.yml'));
         });

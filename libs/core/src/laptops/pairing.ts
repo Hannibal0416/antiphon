@@ -129,10 +129,12 @@ export class Pairing {
 
 // ------------------------------------------------------- each connection
 
-/** What both sign: where it goes, who knocks, and a random number of each side. `who` signs, so neither can send back what it got. */
-const signed = (who: 'guest' | 'host', o: Link) => Buffer.from(['antiphon laptop', who, o.host, o.id, o.theirs, o.ours].join('\n'));
+/** What both sign: what for, where it goes, who knocks, and a random number of each side. `who` signs, so neither can send back what it got. */
+const signed = (who: 'guest' | 'host', o: Link) => Buffer.from([o.way === 'stream' ? 'antiphon laptop stream' : 'antiphon laptop', who, o.host, o.id, o.theirs, o.ours].join('\n'));
 /** `theirs` = the number of the one who knocks, `ours` = the one of the laptop with the projects. */
 export interface Link {
+  /** Undefined for the one with the messages. A stream is for what would hold them up. */
+  way?: 'stream';
   host: string;
   id: string;
   theirs: string;

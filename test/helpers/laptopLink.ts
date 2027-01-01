@@ -2,7 +2,8 @@ import * as http from 'node:http';
 import type { Socket } from 'node:net';
 import type { TestContext } from 'node:test';
 import { GuestBook, type GuestLaptop, type LaptopsKept, type OtherLaptop, type Shelf } from '@antiphon/core/laptops/book';
-import { LaptopDoor } from '@antiphon/core/laptops/door';
+import type { Pace } from '@antiphon/core/laptops/carry';
+import { LaptopDoor, type LaptopDoorOptions } from '@antiphon/core/laptops/door';
 import { LaptopLink, pairWith, type LinkOptions, type Reach } from '@antiphon/core/laptops/knock';
 import { GuestLines, type Hears } from '@antiphon/core/laptops/lines';
 import { LAPTOP_VERSION, type FromLaptop, type Hello, type ToLaptop } from '@antiphon/core/laptops/messages';
@@ -48,7 +49,10 @@ export function throughTailscale(headers: Record<string, string | undefined> = {
 }
 
 /** The laptop with the projects, whose door is open at a port of its own. */
-export async function host(t: TestContext, more: { hears?: Partial<Hears>; hello?: () => Hello; keeps?: number; door?: boolean; port?: number } = {}) {
+export async function host(
+  t: TestContext,
+  more: { hears?: Partial<Hears>; hello?: () => Hello; keeps?: number; door?: boolean; port?: number; stream?: LaptopDoorOptions['stream']; pace?: Pace } = {},
+) {
   const kept = shelf();
   const book = new GuestBook(kept);
   const own = ownKey();
@@ -80,8 +84,9 @@ export async function host(t: TestContext, more: { hears?: Partial<Hears>; hello
       hello: more.hello ?? (() => hello('Studio')),
       where: () => where,
       startAgain: () => again.push(Date.now()),
+      stream: more.stream ?? (async (_, socket) => void socket.destroy()),
       problem: (text) => problems.push(text),
-      pace: PACE,
+      pace: more.pace ?? PACE,
     });
   const door = make();
   if (more.door !== false) await door.listen(port);

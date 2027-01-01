@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { test } from 'node:test';
+import { macName } from '@antiphon/core/util';
 import { newHome, openDesktop, type Desktop } from '../helpers/desktop';
 import { freePort } from '../helpers/laptopLink';
 import { certificateFor, macInTailnet, nameOf, serveAt } from '../helpers/tailnet';
@@ -114,6 +115,27 @@ test('the desktop app: a project of another laptop is used from this one', async
     await picture('terminal');
   });
 
+  await step('a file of this laptop is copied there, and its agent can read it', async () => {
+    const mine = path.join(home, 'Plan é.txt');
+    fs.writeFileSync(mine, 'the plan');
+    await air.main(`{
+      const { dialog } = require('electron');
+      dialog.showOpenDialog = async (...all) => { globalThis.asked = all.at(-1); return { canceled: false, filePaths: [${JSON.stringify(mine)}] }; };
+    }`);
+    await air.page.run(`document.getElementById('add').click()`);
+    await air.page.until('the menu', `$('#menu').textContent.includes('From computer')`);
+    await air.page.run(`all('#menu button').find((b) => b.textContent.includes('From computer')).click()`);
+    await air.page.until('the file', `$('#chips')?.textContent.includes('Plan é.txt')`);
+    assert.equal(await air.main('asked.title'), `Choose files to copy to your other laptop, ${macName()}`);
+    await picture('added-file');
+    await air.write(steps({ say: 'I read it' }));
+    await answered('I read it');
+    const said = fs.readFileSync(path.join(away, 'prompts.jsonl'), 'utf8');
+    const at = /[^"\s@]*antiphon-copied-[^"]*?Plan é\.txt/.exec(decodeURI(said))?.[0].replace(/^file:\/\//, '');
+    assert.ok(at, said);
+    assert.equal(fs.readFileSync(at, 'utf8'), 'the plan');
+  });
+
   await step('while it is away this is said, and then it goes on where it was', async () => {
     await air.page.run(`document.getElementById('input').value = 'not sent yet'`);
     await net.cut();
@@ -125,6 +147,7 @@ test('the desktop app: a project of another laptop is used from this one', async
     await air.until('the connection', `!$('.awayNote') && !$('.tile iframe').inert`);
     assert.equal(await air.page.run(`return document.getElementById('input').value`), 'not sent yet', 'the page was not loaded again');
     const { type, line } = terminalOf(air);
+    await air.run(`$('.bottom .screen textarea').focus()`);
     await type('echo still:$((40+2))');
     await line('/^still:42$/');
     await air.write(steps({ say: 'And again' }));

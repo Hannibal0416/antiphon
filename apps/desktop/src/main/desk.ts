@@ -9,6 +9,7 @@ import type { KeptChat } from '@antiphon/shared/panel/messages';
 import { isObject, texts, type JsonFile } from './files';
 import { canShow } from './pageFiles';
 import { Engines, keepAsk, type Asks, type Engine, type EnginesHost, type Said } from './engines';
+import { bytesOf, filesOf, nameOf, Stopped } from '@antiphon/core/laptops/files';
 import { OF_USER, whoAnswers } from './laptops/calls';
 import type { Laptops } from './laptops/laptops';
 import { brings, Folders, keyOf, whereIs, realFolder, recentOf, shownNames, shownPath } from './projects';
@@ -86,7 +87,7 @@ export interface DeskHost extends EnginesHost {
   /** What the user said about pages and didn't send yet, by the key of the project. */
   notes: { read(key: string): Note[]; write(key: string, notes: Note[]): void };
   /** The user's other laptops, and who uses this one. */
-  laptops: Pick<Laptops, 'list' | 'has' | 'macOf' | 'away' | 'ask' | 'open' | 'settingsChanged'> & { usedBy: string[]; act(command: LaptopCommand): Promise<void> };
+  laptops: Pick<Laptops, 'list' | 'has' | 'macOf' | 'away' | 'ask' | 'copy' | 'open' | 'settingsChanged'> & { usedBy: string[]; act(command: LaptopCommand): Promise<void> };
   /** For the page in the window with the chats, or in this one of its own. */
   send(event: DeskEvent, window?: string): void;
   /** Windows that show one thing. `showMain` brings the one with the chats to the front. */
@@ -115,6 +116,8 @@ interface Project {
   chats: KeptChat[];
   /** Which page was in front of it last. */
   page?: string;
+  /** The user chooses files of this laptop for it, or they are being copied to the one that it is on. */
+  bringing?: { stop: AbortController; title?: string };
   /** Agents that are signed in. */
   agents: { id: string; name: string }[];
   /** Which terminals are in which window of their own. The others are in the panel. */
@@ -149,6 +152,10 @@ const FOR_ENGINE = new Set<string>([
   'shellNew',
   'shellKill',
 ] satisfies ForEngine['type'][]);
+/** What this app itself does for a project. An engine counts its own from 1. */
+const BRINGING = 0;
+/** How often the user sees how far it is. */
+const TELLS_MS = 500;
 /** These need no project, so they also work while the app starts. */
 const ANYTIME = new Set<string>(['ready', 'closeWindow', 'loadSettings', 'setting', 'openLink', 'update'] satisfies DeskCommand['type'][]);
 const LAPTOP = new Set<string>([
@@ -278,6 +285,7 @@ export class Desk {
       if (command.type === 'answer') project.asks.delete(`question ${command.id}`);
       if (SHOWS.has(command.type) && this.front?.project !== project.id) this.goTo(project);
       if (command.type === 'answer') this.tellWaiting();
+      if (command.type === 'stopWork' && command.id === BRINGING) return project.bringing?.stop.abort();
       if (FOR_ENGINE.has(command.type)) project.engine?.send(rest as ForEngine);
       return;
     }
@@ -581,6 +589,7 @@ export class Desk {
   /** Nobody hears the answers to its questions any more, and the next engine counts them from 1 again. */
   private emptied(project: Project): void {
     project.pages = undefined;
+    project.bringing?.stop.abort();
     for (const event of project.asks.values()) if (event.type === 'question') this.host.send({ project: project.id, type: 'questionGone', id: event.id });
     project.asks.clear();
     this.closeAllOf(project);
@@ -597,6 +606,7 @@ export class Desk {
 
   private close(project: Project): void {
     this.closeAllOf(project);
+    project.bringing?.stop.abort();
     this.projects = this.projects.filter((p) => p !== project);
     void project.engine?.leave();
     if (this.front?.project === project.id) {
@@ -737,6 +747,7 @@ export class Desk {
           await this.host.openLink(url);
           return true;
         },
+        chooseFiles: (question) => this.bring(project, project.laptop!, question),
       }),
       isInFront: () =>
         this.listens && this.front?.project === project.id && this.host.settings.all.layout !== 'wall' && !this.projects.some((p) => p !== project && (isAsking(p) || p.shown.work.length)),
@@ -749,6 +760,57 @@ export class Desk {
       result = { error: errMessage(err) };
     }
     project.engine?.send({ type: 'result', id, ...result });
+  }
+
+  /**
+   * Files of this laptop for a project on another one. That one may be taken over one day. So only what the user chooses here
+   * goes there, in a dialog that says where to in words of our own. In which folder over there something is put is no question
+   * for this laptop.
+   */
+  private async bring(project: Project, laptop: string, { files, folders, many, filters }: Parameters<EngineCalls['chooseFiles']>[0]): Promise<string[] | undefined> {
+    const { calls, laptops } = this.host;
+    if (files !== true) throw new Error('only files can be chosen here');
+    if (project.bringing) throw new Error('other files are still being copied');
+    const mac = laptops.macOf(laptop);
+    const stop = new AbortController();
+    const now: Project['bringing'] = (project.bringing = { stop });
+    try {
+      const chosen = await calls.chooseFiles({
+        title: `Choose ${folders === true ? 'files or folders' : 'files'} to copy to your other laptop, ${mac}`,
+        openLabel: 'Copy',
+        files,
+        folders: folders === true,
+        many: many === true,
+        ...(filters && { filters }),
+      });
+      if (!chosen?.length) return undefined;
+      const all = await filesOf(chosen);
+      const bytes = bytesOf(all);
+      const what = chosen.length > 1 ? `${all.filter((f) => f.size !== undefined).length} files` : path.basename(chosen[0]);
+      let [sent, told] = [0, 0];
+      const tell = () => {
+        told = Date.now();
+        now.title = `Copying ${what} to ${mac}${bytes ? ` (${Math.floor((sent / bytes) * 100)}%)` : ''}`;
+        this.sendState();
+      };
+      tell();
+      const at = await laptops.copy(laptop, {
+        folder: project.folder,
+        files: all,
+        signal: stop.signal,
+        sent: (count) => {
+          sent += count;
+          if (Date.now() - told > TELLS_MS) tell();
+        },
+      });
+      return chosen.map((file, i) => path.posix.join(at, nameOf(file, i)));
+    } catch (err) {
+      if (err instanceof Stopped) return undefined;
+      throw err;
+    } finally {
+      project.bringing = undefined;
+      this.sendState();
+    }
   }
 
   /** Also for a project that the user has open on another laptop. */
@@ -814,6 +876,7 @@ export class Desk {
           folder: p.folder,
           ...(p.key in pages && { pages: pages[p.key] }),
           ...p.shown,
+          ...(p.bringing?.title && { work: [...p.shown.work, { id: BRINGING, title: p.bringing.title, canStop: true }] }),
           ...placed(p),
           asks: asksOf(p),
           ...(p.laptop && { laptop: { id: p.laptop, mac: macOf(p.laptop) }, away: laptops.away(p.laptop), agents: p.agents }),

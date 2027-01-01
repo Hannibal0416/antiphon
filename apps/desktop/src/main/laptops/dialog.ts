@@ -1,6 +1,6 @@
 import * as os from 'node:os';
 import { GuestBook, type Shelf } from '@antiphon/core/laptops/book';
-import { LaptopDoor } from '@antiphon/core/laptops/door';
+import { LaptopDoor, type LaptopDoorOptions } from '@antiphon/core/laptops/door';
 import { FIRST_PORT, pairWith, portsFrom, type Reach } from '@antiphon/core/laptops/knock';
 import type { GuestLines } from '@antiphon/core/laptops/lines';
 import type { Hello } from '@antiphon/core/laptops/messages';
@@ -27,6 +27,7 @@ export interface DialogHost {
   lines: GuestLines;
   /** The names of the projects that one of them has open here. */
   projectsOf(guest: string): string[];
+  stream: LaptopDoorOptions['stream'];
   /** Nothing may go on for this one. */
   removed(guest: string): void;
   tailscale: Pick<Tailscale, 'peers'>;
@@ -70,7 +71,8 @@ export class LaptopDialog {
       window,
       dir: o.dir,
       ports: ports(),
-      make: (_, where) => new LaptopDoor({ book: this.book, pairing: this.pairing, lines: o.lines, key: o.key().key, hello: o.hello, where, startAgain: o.startAgain, problem: o.problem }),
+      make: (_, where) =>
+        new LaptopDoor({ book: this.book, pairing: this.pairing, lines: o.lines, key: o.key().key, hello: o.hello, where, startAgain: o.startAgain, stream: o.stream, problem: o.problem }),
       // Only this app has this door.
       windows: () => [window],
       busy: (port) => `Another program on this Mac uses port ${port}, so other laptops can’t get to Antiphon. Turn this off and on again to take another port.`,

@@ -44,9 +44,9 @@ export function assistantsHandlers(ctx: HubContext): Handlers<AssistantsApi> {
       const there = filesThere(dir, memory);
       if (there.length && (await host().ask('warning', { text: `Replace the assistant in ${dir}?`, detail: `These files are replaced: ${there.join(', ')}` }, 'Replace')) !== 'Replace') return false;
       exportAssistant(dir, a, memory);
-      const show = 'Show in Finder';
+      const show = host().app.has.finder ? ['Show in Finder'] : [];
       void host()
-        .tell('info', `Exported to ${dir}${a.memory && !memory ? ', without its memory' : ''}.`, show)
+        .tell('info', `Exported to ${dir}${a.memory && !memory ? ', without its memory' : ''}.`, ...show)
         .then((pick) => {
           if (pick) void host().showInFinder(path.join(dir, 'assistant.md'));
         });

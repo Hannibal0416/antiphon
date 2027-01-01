@@ -59,6 +59,7 @@ export function withLaptops(o: WireOptions) {
       macOf: (id) => laptops.macOf(id),
       away: (id) => laptops.away(id),
       ask: (id, what, about) => laptops.ask(id, what, about),
+      copy: (id, sending) => laptops.copy(id, sending),
       open: (id, project) => laptops.open(id, project),
       settingsChanged: (names) => laptops.settingsChanged(names),
       act: (command) => dialog.act(command),
@@ -87,6 +88,7 @@ export function withLaptops(o: WireOptions) {
     // Without a newer version, it would only stop what works here.
     startAgain: () => waits && o.startAgain(),
     projectsOf: (id) => guests.projectsOf(id),
+    stream: (guest, socket) => guests.stream(guest, socket),
     removed: (id) => guests.removed(id),
     send: (event) => o.desk.send(event),
     changed: () => desk.changed(),
