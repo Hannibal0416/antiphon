@@ -19,7 +19,7 @@ import { desktopHost } from './host';
 import { Questions } from './questions';
 import { Reading } from './reading';
 import { Review } from './review';
-import { shellOf } from './shell';
+import { Shells } from './shells';
 
 /** The address of what ships with the app, for its pages. The main process answers it. */
 export const APP = 'antiphon://app';
@@ -39,7 +39,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
   const log = (text: string) => send({ type: 'log', text });
   let settings: Record<string, unknown> = {};
   let everywhere: Record<string, unknown> = {};
-  let project: { window: AntiphonWindow; pages: ChatPages; review: Review; reading: Reading; shell: ReturnType<typeof shellOf>; folder: string } | undefined;
+  let project: { window: AntiphonWindow; pages: ChatPages; review: Review; readings: Map<string, Reading>; shells: Shells; folder: string } | undefined;
   let hub: { view: HubView; receive(request: HubRequest): void } | undefined;
   let status: DeskStatus[] = [];
   /** Chats of other windows that can be opened here. */
@@ -60,6 +60,8 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
     };
     const review = new Review(send, o.folder, current);
     const reading = new Reading(send, o.folder);
+    // Those of windows of their own are added once they are open.
+    const readings = new Map([['', reading]]);
     setHost(
       desktopHost({
         start: o,
@@ -106,7 +108,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
         },
       },
     });
-    project = { window, pages, review, reading, shell: shellOf(o.folder, send), folder: o.folder };
+    project = { window, pages, review, readings, shells: new Shells(o.folder, send), folder: o.folder };
     sendPages();
     pages.allAtOnce(() => {
       for (const chat of o.chats) window.chats.reopen(pages.restored(chat), chat);
@@ -137,6 +139,13 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
     if (JSON.stringify(before) === JSON.stringify(now)) return;
     status = ORDER.flatMap((n) => (n === name ? (now ?? []) : status.filter((s) => s.name === n)));
     send({ type: 'statuses', status });
+  }
+
+  /** Each window has a file of its own. */
+  function readingIn({ readings, folder }: NonNullable<typeof project>, window = ''): Reading {
+    const made = readings.get(window) ?? new Reading((event) => send({ ...event, window } as EngineEvent), folder);
+    readings.set(window, made);
+    return made;
   }
 
   /** An unused one if there is one, so that they don't pile up. */
@@ -173,7 +182,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
     if (command.type === 'start') return start(command.start);
     if (command.type === 'result') return calls.result(command);
     if (!project) return;
-    const { window, pages, review, reading, shell } = project;
+    const { window, pages, review, readings, shells } = project;
     switch (command.type) {
       case 'settings': {
         settings = command.settings;
@@ -222,17 +231,22 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
       case 'stopWork':
         return questions.stopWork(command.id);
       case 'quiet':
-        reading.close();
-        shell.quiet();
+        readings.get('')!.close();
         return window.quiet();
       case 'shellOpen':
-        return shell.open(command.cols, command.rows);
+        return shells.of(command.shell)?.open(command.cols, command.rows);
       case 'shellInput':
-        return shell.input(command.text);
+        return shells.of(command.shell)?.input(command.text);
       case 'shellSize':
-        return shell.size(command.cols, command.rows);
+        return shells.of(command.shell)?.size(command.cols, command.rows);
       case 'shellDrawn':
-        return shell.drawn(command.count);
+        return shells.of(command.shell)?.drawn(command.count);
+      case 'shellNew':
+        return shells.make(command.shell, command.beside);
+      case 'shellKill':
+        return shells.kill(command.shell);
+      case 'shellLeft':
+        return shells.left(command.shell, command.alone);
       case 'voice':
         return VOICE.has(command.does) ? void window.commands[command.does]() : undefined;
       case 'status': {
@@ -247,14 +261,16 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
       case 'browseFile':
         return void openInBrowser(command.file, project.folder).catch((err: Error) => questions.showError(`The page could not be opened: ${err.message}.`));
       case 'files':
-        return command.open ? reading.open() : reading.close();
+        if (command.open) return readingIn(project, command.window).open();
+        readings.get(command.window ?? '')?.close();
+        return void (command.window && readings.delete(command.window));
       case 'readFile':
-        return reading.read(command.file);
+        return readingIn(project, command.window).read(command.file);
       case 'readPicture':
-        return reading.picture(command.file);
+        return readingIn(project, command.window).picture(command.file);
       case 'leave':
-        reading.close();
-        shell.end();
+        for (const reading of readings.values()) reading.close();
+        shells.end();
         void window
           .leave()
           .catch((err: Error) => log(`Leaving: ${err.message}\n`))

@@ -33,6 +33,8 @@ type Says = ViewEvent extends infer E ? (E extends ViewEvent ? Omit<E, 'type' | 
 
 interface View {
   readonly name: string;
+  /** The window of its own that it lies over. Undefined = the one with the chats. */
+  readonly window: string | undefined;
   /** Of its project. */
   readonly folder: string;
   view: WebContentsView;
@@ -76,7 +78,7 @@ interface Sealed {
 }
 
 /**
- * Pages of their own over the window. Each is a program of its own, so one that never ends holds up nothing else.
+ * Pages of their own over the windows. Each is a program of its own, so one that never ends holds up nothing else.
  * What is told to the window comes from the page, so nothing of it is trusted there.
  */
 export class Views {
@@ -84,16 +86,16 @@ export class Views {
   private sealed: Session | undefined;
 
   constructor(
-    private readonly window: () => BrowserWindow | undefined,
+    private readonly windowOf: (id?: string) => BrowserWindow | undefined,
     /** sealedPreload.ts, once it is built. */
     private readonly preload: string,
-    private readonly say: (event: ViewEvent) => void,
+    private readonly say: (event: ViewEvent, window?: string) => void,
   ) {}
 
   /** A web page of a project. It is loaded again when one of its files changes. */
-  openFile(name: string, folder: string, file: string, { part, at }: { part?: string; at?: [number, number] } = {}): void {
+  openFile(name: string, folder: string, file: string, { part, at }: { part?: string; at?: [number, number] } = {}, window?: string): void {
     this.sealed ??= this.seal(session.fromPartition('sealed'));
-    const it = this.add(name, folder, {
+    const it = this.add(name, window, folder, {
       session: this.sealed,
       preload: this.preload,
       // Each frame of the page needs what the preload does.
@@ -116,11 +118,11 @@ export class Views {
   }
 
   /** A page from a server on this computer, or a file. */
-  openPage(name: string, folder: string, url: string): void {
+  openPage(name: string, folder: string, url: string, window?: string): void {
     if (!canShow(url)) return;
     let it = this.all.get(name);
     if (!it) {
-      it = this.add(name, folder, { session: this.running(folder), safeDialogs: true });
+      it = this.add(name, window, folder, { session: this.running(folder), safeDialogs: true });
       if (!it) return;
       this.lead(it);
     }
@@ -171,9 +173,9 @@ export class Views {
     });
   }
 
-  private add(name: string, folder: string, how: WebPreferences): View | undefined {
+  private add(name: string, id: string | undefined, folder: string, how: WebPreferences): View | undefined {
     this.close(name);
-    const window = this.window();
+    const window = this.windowOf(id);
     // It becomes part of an address.
     if (!window || !/^[a-z\d]+$/.test(name)) return undefined;
     const view = new WebContentsView({
@@ -188,7 +190,7 @@ export class Views {
         ...how,
       },
     });
-    const it: View = { name, folder, view, page: view.webContents, used: 0, zoom: 1 };
+    const it: View = { name, window: id, folder, view, page: view.webContents, used: 0, zoom: 1 };
     this.all.set(name, it);
     this.guard(it);
     view.setVisible(false);
@@ -240,26 +242,27 @@ export class Views {
       for (const stream of it.file.streams) stream.destroy();
     }
     this.leave(it);
-    this.window()?.contentView.removeChildView(it.view);
+    // With a window that is gone, its views are too.
+    this.windowOf(it.window)?.contentView.removeChildView(it.view);
     if (!it.page.isDestroyed()) it.page.close();
   }
 
-  /** The window is gone, or its page begins again. */
-  closeAll(): void {
-    for (const name of [...this.all.keys()]) this.close(name);
+  /** This window is gone, or its page begins again. */
+  closeAll(window?: string): void {
+    for (const it of [...this.all.values()]) if (it.window === window) this.close(it.name);
   }
 
   private tell(it: View, what: Says): void {
-    if (this.all.get(it.name) === it) this.say({ type: 'view', view: it.name, ...what } as ViewEvent);
+    if (this.all.get(it.name) === it) this.say({ type: 'view', view: it.name, ...what } as ViewEvent, it.window);
   }
 
   /** The keys go to the window again, or nobody would hear them. */
   private leave(it: View): void {
-    if (!it.page.isDestroyed() && it.page.isFocused()) this.window()?.webContents.focus();
+    if (!it.page.isDestroyed() && it.page.isFocused()) this.windowOf(it.window)?.webContents.focus();
   }
 
   private place(it: View, place?: Place): void {
-    const window = this.window();
+    const window = this.windowOf(it.window);
     if (!window) return;
     if (!place) {
       this.leave(it);
@@ -423,7 +426,7 @@ export class Views {
   private guard(it: View): void {
     const { page } = it;
     const left = () => {
-      this.window()?.webContents.focus();
+      this.windowOf(it.window)?.webContents.focus();
       this.tell(it, { says: 'left' });
     };
     page.on('input-event', (_, { type }) => {
@@ -533,7 +536,7 @@ export class Views {
       if (key.toLowerCase() === 'r') page.reload();
       else if (key === '[') this.goBack(it);
       else if (key.toLowerCase() === 'f') {
-        this.window()?.webContents.focus();
+        this.windowOf(it.window)?.webContents.focus();
         this.tell(it, { says: 'finds' });
       } else return;
       e.preventDefault();

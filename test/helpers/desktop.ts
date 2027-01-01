@@ -178,7 +178,7 @@ export async function openDesktop(home: string, more: string[] = [], o: { env?: 
   /** Chooses an item of the menu as a click does, and says which keys it has. */
   const menu = (label: string) =>
     // In a block, because what is asked here stays known to the next time.
-    main<string | undefined>(`{ const find = (items) => items.flatMap((i) => (i.label === ${JSON.stringify(label)} ? [i] : find(i.submenu?.items ?? [])));
+    main<string | undefined>(`{ const find = (items) => items.flatMap((i) => (i.label === ${JSON.stringify(label)} && !i.submenu ? [i] : find(i.submenu?.items ?? [])));
       const [item] = find(require('electron').Menu.getApplicationMenu().items); item.click(); item.accelerator }`);
   return {
     ...top,

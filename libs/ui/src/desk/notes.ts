@@ -19,13 +19,21 @@ export class Notes {
     ask();
   }
 
+  /** Later, they are what another window of the project has now. */
   load(kept: Note[]): void {
-    if (this.isLoaded) return;
+    if (this.isLoaded) return this.follow(kept);
     this.isLoaded = true;
     // Their numbers are of the last time, and a new part can have the same one.
     this.all.unshift(...kept.map((n) => ({ ...n, picked: { ...n.picked, id: 0 } })));
     // The user can have been faster.
     if (this.all.length > kept.length) this.keep(this.all);
+    this.tell();
+  }
+
+  /** One that stayed the same stays itself, because its box can be open here. It was kept by the other window already. */
+  private follow(now: Note[]): void {
+    const mine = new Map(this.all.map((n) => [sameness(n), n]));
+    this.all.splice(0, this.all.length, ...now.map((n) => mine.get(sameness(n)) ?? { ...n, picked: { ...n.picked, id: 0 } }));
     this.tell();
   }
 
@@ -51,3 +59,6 @@ export class Notes {
     this.changed();
   }
 }
+
+/** The number of a part counts only in the window where it was picked. */
+const sameness = (n: Note) => JSON.stringify({ ...n, picked: { ...n.picked, id: 0 } });

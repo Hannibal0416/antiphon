@@ -77,6 +77,16 @@ export function menuBar(does: (command: MenuCommand) => void, open: () => void, 
         item('Comment on the Screen', 'commentOnScreen'),
       ],
     },
+    {
+      label: 'Terminal',
+      submenu: [
+        item('New Terminal', 'newTerminal', 'Ctrl+Shift+`'),
+        item('New Terminal Window', 'newTerminalWindow', 'Ctrl+Alt+Shift+`'),
+        item('Split Terminal', 'splitTerminal', 'Cmd+\\'),
+        line,
+        item('Kill Terminal', 'killTerminal'),
+      ],
+    },
     { role: 'windowMenu' },
     { role: 'help', submenu: [{ label: 'The Guide', click: () => openUrl('https://github.com/Hannibal0416/antiphon/blob/main/docs/guide.md') }] },
   ];

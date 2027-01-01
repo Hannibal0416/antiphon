@@ -1,3 +1,4 @@
+import type { DeskChat, DeskCommand } from '@antiphon/shared/desk/messages';
 import type { PointTool, ViewCommand, ViewEvent } from '@antiphon/shared/desk/views';
 import type { ScreenComments } from '@antiphon/shared/screen/comments';
 import type { Note, Picked, Shape, Shot } from '@antiphon/shared/screen/picked';
@@ -26,6 +27,28 @@ export interface PointingHost {
   /** The agent also gets the HTML of each part, where it is in the page, and its size. */
   withDetails(): boolean;
   setDetails(is: boolean): void;
+}
+
+/** What is said about the pages of a project goes to `chat`, and then `told` brings the user there. */
+export function pointingTo(o: { project: string; chat(): DeskChat | undefined; send(command: DeskCommand): void; told(chat: string): void; notes: Notes; withDetails(): boolean }): PointingHost {
+  const tell = (command: { type: 'comments'; comments: ScreenComments } | { type: 'grab'; part: ScreenComments }) => {
+    const chat = o.chat();
+    if (!chat) throw new Error('No chat is next to the page.');
+    o.send({ type: 'page', project: o.project, page: chat.id, command });
+    o.told(chat.id);
+  };
+  return {
+    view: o.send,
+    chat: () => {
+      const chat = o.chat();
+      return chat && { name: `“${chat.title}”` };
+    },
+    deliver: (comments) => tell({ type: 'comments', comments }),
+    grab: (part) => tell({ type: 'grab', part }),
+    notes: o.notes,
+    withDetails: o.withDetails,
+    setDetails: (is) => o.send({ type: 'withDetails', is }),
+  };
 }
 
 const WORDS = { placeholder: 'Your comment', label: (name: string) => `Your comment on ${name}`, add: 'Add', save: 'Save', cancel: 'Cancel', delete: 'Delete' };

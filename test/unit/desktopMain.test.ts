@@ -44,6 +44,9 @@ function app(t: TestContext, dir = folder(t), begins = true) {
   const data = path.join(dir, 'data');
   const programs: Program[] = [];
   const sent: DeskEvent[] = [];
+  /** What went to windows of their own, by the window. */
+  const toOwn: Record<string, DeskEvent[]> = {};
+  const windows: string[] = [];
   const waits: unknown[] = [];
   const settings = new Settings(new JsonFile(path.join(data, 'settings.json'), (x) => x), declaredIn(manifest));
   settings.set('projectsFolder', path.join(dir, 'projects'));
@@ -54,6 +57,8 @@ function app(t: TestContext, dir = folder(t), begins = true) {
     dir,
     programs,
     sent,
+    toOwn,
+    windows,
     waits,
     copied,
     settings,
@@ -102,14 +107,15 @@ function app(t: TestContext, dir = folder(t), begins = true) {
     },
     openLink: async (url) => void copied.push(url),
     views: {
-      openFile: (view, folder, file, { part }) => void copied.push(`view ${view} ${folder} ${file} ${part}`),
-      openPage: (view, folder, url) => void copied.push(`page ${view} ${folder} ${url}`),
+      openFile: (view, folder, file, { part }, window) => void copied.push(`view ${view} ${folder} ${file} ${part}${window ? ` in ${window}` : ''}`),
+      openPage: (view, folder, url, window) => void copied.push(`page ${view} ${folder} ${url}${window ? ` in ${window}` : ''}`),
       forgetPages: async (folder) => void copied.push(`forget ${folder}`),
       act: (c) => void copied.push(`${c.type} ${c.view}`),
-      closeAll: () => void copied.push('no views'),
+      closeAll: (window) => void copied.push(`no views${window ? ` in ${window}` : ''}`),
     },
     notes: new NoteFiles(path.join(data, 'notes')),
-    send: (e) => void sent.push(structuredClone(e)),
+    send: (e, id) => void (id === undefined ? sent : (toOwn[id] ??= [])).push(structuredClone(e)),
+    windows: { open: ({ id, kind }) => void windows.push(`${id} ${kind}`), close: (id) => void windows.push(`${id} closes`), showMain: () => void windows.push('main') },
     closeWindow() {},
     restart: async () => void copied.push('restart'),
     chooseFolder: async () => it.chosen,
@@ -250,19 +256,143 @@ test('desktop: messages go to their own project, and the engine hears nothing th
 test('desktop: each project’s shell gets only what is typed for it, and what it says goes on under its name', async (t) => {
   const { a, blog, one, other } = await two(t);
   const commands = [
-    { type: 'shellOpen' as const, cols: 80, rows: 24 },
-    { type: 'shellInput' as const, text: 'ls\r' },
-    { type: 'shellSize' as const, cols: 90, rows: 10 },
-    { type: 'shellDrawn' as const, count: 3 },
+    { type: 'shellOpen' as const, shell: 't1', cols: 80, rows: 24 },
+    { type: 'shellInput' as const, shell: 't1', text: 'ls\r' },
+    { type: 'shellSize' as const, shell: 't1', cols: 90, rows: 10 },
+    { type: 'shellDrawn' as const, shell: 't1', count: 3 },
   ];
   await a.send(...commands.map((c) => ({ ...c, project: blog })));
   assert.deepEqual([one.got, other.got], [[], commands]);
-  other.say({ type: 'shellOutput', text: 'a.txt' });
-  other.say({ type: 'shellEnded', code: 3 });
+  a.sent.length = 0;
+  other.say({ type: 'shellOutput', shell: 't1', text: 'a.txt' });
+  other.say({ type: 'shellEnded', shell: 't1', code: 3 });
   assert.deepEqual(a.sent, [
-    { type: 'shellOutput', project: blog, text: 'a.txt' },
-    { type: 'shellEnded', project: blog, code: 3 },
+    { type: 'shellOutput', shell: 't1', project: blog, text: 'a.txt' },
+    { type: 'shellEnded', shell: 't1', project: blog, code: 3 },
   ]);
+});
+
+/** What an engine says of its terminals. */
+const shells = (...ids: string[]): EngineEvent => ({ type: 'shells', shells: ids.map((id) => ({ id, title: 'zsh', group: id })) });
+
+test('desktop: a terminal goes to a window of its own and back, and only that window hears it', async (t) => {
+  const { a, shop, one } = await two(t);
+  const shown = () => a.state.projects[0].shells.map((s) => `${s.id} ${s.window ?? 'panel'}`);
+  await a.send({ type: 'shellNew', project: shop, shell: 't1' }, { type: 'shellWindow', project: shop, shell: 't2' });
+  // The list can come before the new one is in it, and its window must stay.
+  one.say(shells('t1'));
+  one.say(shells('t1', 't2'));
+  await tick();
+  assert.deepEqual([a.windows, shown()], [['w1 terminal'], ['t1 panel', 't2 w1']]);
+  await a.desk.receive({ type: 'ready' }, 'w1');
+  assert.deepEqual(
+    a.toOwn.w1.find((e) => e.type === 'own'),
+    { type: 'own', own: { kind: 'terminal', id: 'w1', project: shop } },
+  );
+  a.sent.length = a.toOwn.w1.length = one.got.length = 0;
+  for (const shell of ['t1', 't2']) one.say({ type: 'shellOutput', shell, text: shell });
+  assert.deepEqual(
+    [a.sent, a.toOwn.w1].map((all) => all.map((e) => 'shell' in e && e.shell)),
+    [['t1'], ['t2']],
+  );
+  // Each window types only into its own.
+  const typed = (shell: string) => ({ type: 'shellInput' as const, project: shop, shell, text: shell });
+  await a.desk.receive(typed('t1'), 'w1');
+  await a.desk.receive(typed('t2'), 'w1');
+  await a.desk.receive(typed('t2'));
+  await a.desk.receive(typed('t1'), 'w9');
+  assert.deepEqual(one.got, [{ type: 'shellInput', shell: 't2', text: 't2' }]);
+  one.got.length = 0;
+  // One that runs goes along, and the engine holds back what it prints until it is open there.
+  await a.send({ type: 'moveShell', project: shop, shell: 't1', to: 'window' });
+  assert.deepEqual([one.got, shown()], [[{ type: 'shellLeft', shell: 't1', alone: true }], ['t1 w2', 't2 w1']]);
+  one.got.length = 0;
+  // The red button: back into the panel, where it goes on.
+  a.desk.ownClosed('w2');
+  await tick();
+  assert.deepEqual(one.got, [
+    { type: 'files', open: false, window: 'w2' },
+    { type: 'shellLeft', shell: 't1' },
+  ]);
+  assert.deepEqual(shown(), ['t1 panel', 't2 w1']);
+  // The last one of a window was ended.
+  a.windows.length = 0;
+  one.say(shells('t1'));
+  assert.deepEqual(a.windows, ['w1 closes']);
+  // By the button, the user is brought to it.
+  await a.send({ type: 'moveShell', project: shop, shell: 't1', to: 'window' });
+  a.windows.length = a.sent.length = 0;
+  await a.desk.receive({ type: 'moveShell', project: shop, shell: 't1', to: 'panel' }, 'w3');
+  await tick();
+  assert.deepEqual(a.windows, ['w3 closes', 'main']);
+  assert.ok(a.sent.findIndex((e) => e.type === 'state') < a.sent.findIndex((e) => e.type === 'showShell'), 'it is in the state before it is shown');
+});
+
+test('desktop: without the window with the chats, terminals in windows of their own go on, and with the project they close', async (t) => {
+  const { a, shop, blog, one } = await two(t);
+  await a.send({ type: 'shellNew', project: shop, shell: 't1' }, { type: 'shellWindow', project: shop, shell: 't2' }, { type: 'openOwn', project: blog, shows: { kind: 'files' } });
+  one.say(shells('t1', 't2'));
+  one.got.length = 0;
+  a.desk.windowClosed();
+  assert.deepEqual(one.got, [{ type: 'quiet' }, { type: 'shellLeft', shell: 't1' }]);
+  a.windows.length = 0;
+  await a.send({ type: 'closeProject', project: shop });
+  assert.deepEqual(a.windows, ['w1 closes']);
+  a.programs[1].crash();
+  assert.deepEqual(a.windows, ['w1 closes', 'w2 closes']);
+});
+
+test('desktop: files and pages in windows of their own are apart from those next to the chat', async (t) => {
+  const { a, shop, one } = await two(t);
+  const [{ folder }] = (await a.send({ type: 'ready' }), a.state.projects);
+  await a.send({ type: 'openOwn', project: shop, shows: { kind: 'files', file: 'a.txt' } }, { type: 'openOwn', project: shop, shows: { kind: 'page', url: 'http://localhost:3000/' } });
+  assert.deepEqual(a.windows, ['w1 files', 'w2 page']);
+  one.got.length = 0;
+  await a.desk.receive({ type: 'readFile', project: shop, file: 'a.txt' }, 'w1');
+  // What a window says about itself doesn't count.
+  await a.desk.receive({ type: 'readFile', project: shop, file: 'b.txt', window: 'w1' });
+  assert.deepEqual(one.got, [
+    { type: 'readFile', file: 'a.txt', window: 'w1' },
+    { type: 'readFile', file: 'b.txt', window: undefined },
+  ]);
+  a.sent.length = 0;
+  const file = { file: 'a.txt', kind: 'text' as const, text: 'a' };
+  one.say({ type: 'file', file, window: 'w1' });
+  one.say({ type: 'file', file });
+  assert.deepEqual([a.toOwn.w1.filter((e) => e.type === 'file').length, a.sent.filter((e) => e.type === 'file').length], [1, 1]);
+  await a.desk.receive({ type: 'openPage', project: shop, view: 'v1', url: 'http://localhost:3000/' }, 'w2');
+  assert.equal(a.copied.at(-1), `page v1 ${folder} http://localhost:3000/ in w2`);
+  await a.desk.receive({ type: 'openPage', project: shop, view: 'v1', url: 'https://example.com/' }, 'w2');
+  assert.equal(a.toOwn.w2.at(-1)!.type, 'said', 'it is said where the user is');
+  // The notes of a project are one list.
+  a.sent.length = 0;
+  await a.desk.receive({ type: 'keepNotes', project: shop, notes: [] }, 'w2');
+  assert.deepEqual([a.sent.filter((e) => e.type === 'notes').length, a.toOwn.w1.at(-1)!.type, a.toOwn.w2.filter((e) => e.type === 'notes').length], [1, 'notes', 0]);
+  a.sent.length = 0;
+  await a.desk.receive({ type: 'loadNotes', project: shop }, 'w2');
+  assert.deepEqual([a.sent.length, a.toOwn.w2.at(-1)!.type], [0, 'notes'], 'who asks for them gets them');
+  // Comments go to the chat that was in front, which is in the other window.
+  await a.send({ type: 'ready' });
+  assert.equal(a.state.projects[0].chat, 'chat1');
+  a.windows.length = 0;
+  await a.desk.receive({ type: 'front', project: shop, page: 'chat1' }, 'w2');
+  assert.deepEqual(a.windows, ['main']);
+  a.desk.ownClosed('w2');
+  assert.equal(a.copied.at(-1), 'no views in w2');
+});
+
+test('desktop: the menu bar is for the window in front', async (t) => {
+  const { a, shop } = await two(t);
+  await a.send({ type: 'shellWindow', project: shop, shell: 't1' }, { type: 'openOwn', project: shop, shows: { kind: 'files' } });
+  const does = (id: string) => (['splitTerminal', 'newTerminal', 'killTerminal', 'newTerminalWindow', 'newChat', 'settings'] as const).filter((d) => a.desk.menuIn(id, d));
+  assert.deepEqual(does('w1'), ['splitTerminal', 'newTerminal', 'killTerminal', 'newTerminalWindow']);
+  assert.deepEqual(does('w2'), ['newTerminalWindow']);
+  assert.deepEqual(does('w9'), []);
+  a.windows.length = 0;
+  // Cmd+W never closes a chat that is behind it.
+  assert.ok(a.desk.menuIn('w2', 'closeChat'));
+  assert.deepEqual(a.windows, ['w2 closes']);
+  assert.ok(!a.desk.menuIn('w2', 'closeChat'));
 });
 
 test('desktop: a window that is opened again gets the questions and changes that still wait', async (t) => {

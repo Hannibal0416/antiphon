@@ -35,7 +35,7 @@ await buildApp({
     copied(OUT, 'apps/vscode', ['media/logo.png']),
     copied(OUT, '.', ['LICENSE', ...HELPERS]),
     settings,
-    ...pages(OUT, { desk: 'libs/ui/src/desk/main.ts' }),
+    ...pages(OUT, { desk: 'libs/ui/src/desk/main.ts', own: 'libs/ui/src/desk/own.ts' }),
     ...phonePage(OUT),
     { entryPoints: [`${APP}/styles/**/*`], outbase: `${APP}/styles`, loader: { '.css': 'copy', '.woff2': 'copy', '.ttf': 'copy', '.txt': 'copy' }, outdir: `${OUT}/dist/styles`, logLevel: 'warning' },
     // The road of the two walks, which Home in VS Code has too.

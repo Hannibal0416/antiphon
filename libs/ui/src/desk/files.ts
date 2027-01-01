@@ -25,7 +25,12 @@ export interface FilesHost extends PointingHost {
   openView(view: string, file: string, to: { part?: string; at?: [number, number] }): void;
   /** In the user's editor. */
   edit(file: string, line?: number): void;
-  close(): void;
+  /** One more window of its own, with this file or with the list. */
+  openWindow(file?: string, line?: number): void;
+  /** Which file is shown now, for the title of a window. */
+  titled?(name: string): void;
+  /** Without it, it is in a window that the user closes. */
+  close?(): void;
 }
 
 /** Nobody goes back further. */
@@ -270,9 +275,11 @@ export class FilesPane {
   private drawAll(): void {
     this.closeView();
     const head = make('header', '');
-    const close = iconButton('close', 'Close the files', () => this.host.close());
+    const ends = [iconButton('outside', 'Open in a new window', () => this.host.openWindow(this.chosen?.file, this.chosen?.line))];
+    if (this.host.close) ends.push(iconButton('close', 'Close the files', () => this.host.close!()));
+    this.host.titled?.(this.chosen ? nameOf(this.chosen.file) : 'Files');
     if (!this.chosen) {
-      head.append(make('h2', '', 'Files'), close);
+      head.append(make('h2', '', 'Files'), ...ends);
       this.drawList();
       const find = make('div', 'findFile');
       find.append(this.search);
@@ -288,7 +295,7 @@ export class FilesPane {
     const where = make('span', 'dim where', folderOf(file));
     where.title = file;
     const edit = iconButton('edit', 'Open in your editor', () => this.host.edit(file, line));
-    head.append(back, ...(before ? [iconButton('files', 'Back to the list', () => this.toList())] : []), title, where, this.switch, this.tools, edit, close);
+    head.append(back, ...(before ? [iconButton('files', 'Back to the list', () => this.toList())] : []), title, where, this.switch, this.tools, edit, ...ends);
     this.drawSwitch();
     this.element.replaceChildren(head, make('p', 'fileNone dim', 'Reading…'), this.pointing.rest);
   }

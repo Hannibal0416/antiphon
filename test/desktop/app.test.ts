@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { test } from 'node:test';
-import { isDeepStrictEqual } from 'node:util';
 import { newHome, openDesktop, type Desktop } from '../helpers/desktop';
 import { otherWindow } from '../helpers/otherWindow';
+import { isAlive, soonGone, soonIs, terminalOf } from '../helpers/terminal';
 
 // The real desktop app, opened in a window and used like the user would, with a pretend agent. One after the other, as in a day.
 
@@ -620,59 +620,6 @@ async function engineOf(app: Desktop, name: string): Promise<number> {
   return Number(said[1]);
 }
 
-/** What the tests do in the terminal in front, and what they see there. */
-function terminalOf(app: Desktop) {
-  const ROWS = `all('.shell .screen:not([hidden]) .xterm-rows > div')`;
-  const LINES = `${ROWS}.map((r) => r.textContent.replaceAll('\\u00a0', ' ').trimEnd()).filter(Boolean)`;
-  /** Waits until a line of the terminal in front is this. */
-  const line = (what: string) => app.until(`the line ${what}`, `${LINES}.some((l) => ${what}.test(l))`);
-  const lines = () => app.run<string[]>(`return ${LINES}`);
-  const press = async (key: string, code: string, windowsVirtualKeyCode: number, more: object = {}) => {
-    await app.tools('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode, ...more });
-    await app.tools('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode });
-  };
-  const enter = () => press('Enter', 'Enter', 13, { text: '\r' });
-  const type = async (text: string) => {
-    await app.tools('Input.insertText', { text });
-    await enter();
-  };
-  /** The number of a process that the shell says as `name:123`. */
-  const pid = async (name: string, code: string) => {
-    await type(`echo ${name}:${code}`);
-    await line(`/^${name}:\\d+$/`);
-    return Number(
-      (await lines())
-        .filter((l) => l.startsWith(`${name}:`))
-        .at(-1)!
-        .split(':')[1],
-    );
-  };
-  return { ROWS, LINES, line, lines, press, enter, type, pid };
-}
-
-/** Waits until it is so, and then says what is there instead. */
-async function soonIs<T>(read: () => T | Promise<T>, expected: T, what: string): Promise<void> {
-  let is = await read();
-  for (const end = Date.now() + 10_000; !isDeepStrictEqual(is, expected) && Date.now() < end; is = await read()) await new Promise((r) => setTimeout(r, 50));
-  assert.deepEqual(is, expected, `${what} didn’t come in time`);
-}
-
-/** A process takes a moment to end. */
-const soonGone = (pids: number[]) =>
-  soonIs(
-    () => pids.map(isAlive),
-    pids.map(() => false),
-    'the end of its processes',
-  );
-
-function isAlive(pid: number): boolean {
-  try {
-    return process.kill(pid, 0);
-  } catch {
-    return false;
-  }
-}
-
 test('the desktop app: a terminal of each project below its chats', async (t) => {
   const home = newHome();
   const shop = path.join(home, 'work/shop');
@@ -704,7 +651,7 @@ test('the desktop app: a terminal of each project below its chats', async (t) =>
   };
 
   const { ROWS, LINES, line, press, enter, type, pid } = terminalOf(app);
-  const inTerminal = `document.activeElement.closest('.shell')`;
+  const inTerminal = `document.activeElement.closest('.bottom')`;
 
   await step('the menu shows it below the chat, with a shell in the folder of the project', async () => {
     await app.press('shop');
@@ -715,7 +662,7 @@ test('the desktop app: a terminal of each project below its chats', async (t) =>
     await app.until('it has the cursor', inTerminal);
     await type('pwd');
     await line(`/\\/work\\/shop$/`);
-    assert.deepEqual(await app.run(`const s = $('.shell').getBoundingClientRect(); return [s.height, s.top >= $('.middle').getBoundingClientRect().bottom - 1, s.bottom <= innerHeight]`), [
+    assert.deepEqual(await app.run(`const s = $('.bottom').getBoundingClientRect(); return [s.height, s.top >= $('.middle').getBoundingClientRect().bottom - 1, s.bottom <= innerHeight]`), [
       240,
       true,
       true,
@@ -727,7 +674,7 @@ test('the desktop app: a terminal of each project below its chats', async (t) =>
     await line(`/^red plain green on blue$/`);
     const colors = `const span = (text) => ${ROWS}.flatMap((r) => [...r.querySelectorAll('span')]).find((s) => s.textContent.replaceAll('\\u00a0', ' ') === text);
       const c = (el) => getComputedStyle(el).color;
-      return [c(span('red')), c(span('green')), getComputedStyle(span('on blue')).backgroundColor, c($('.shell'))]`;
+      return [c(span('red')), c(span('green')), getComputedStyle(span('on blue')).backgroundColor, c($('.bottom'))]`;
     for (const scheme of ['light', 'dark']) {
       await app.tools('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
       const seen = async () => {
@@ -751,14 +698,14 @@ test('the desktop app: a terminal of each project below its chats', async (t) =>
       return rows;
     };
     const before = await size();
-    const [x, y] = await app.run<number[]>(`const r = $('.shell .grip').getBoundingClientRect(); return [r.left + r.width / 2, r.top + 2]`);
+    const [x, y] = await app.run<number[]>(`const r = $('.bottom .grip').getBoundingClientRect(); return [r.left + r.width / 2, r.top + 2]`);
     const mouse = (type: string, at: number, buttons: number) => app.tools('Input.dispatchMouseEvent', { type, x, y: at, button: 'left', buttons, clickCount: 1 });
     await mouse('mousePressed', y, 1);
     // Up over the page of the chat. That it lets the pointer through is known only once it has been drawn so.
     await new Promise((r) => setTimeout(r, 200));
     await mouse('mouseMoved', y - 120, 1);
     await mouse('mouseReleased', y - 120, 0);
-    await app.until('it is higher', `$('.shell').getBoundingClientRect().height > 340 && ${ROWS}.length > ${before}`);
+    await app.until('it is higher', `$('.bottom').getBoundingClientRect().height > 340 && ${ROWS}.length > ${before}`);
     await size();
   });
 
@@ -818,7 +765,7 @@ test('the desktop app: a terminal of each project below its chats', async (t) =>
     await app.run(`const i = $('dialog input'); i.value = 'garden'; i.dispatchEvent(new Event('input'))`);
     await app.press('Make project');
     await app.until('its own', `$('.top').textContent.includes('garden') && !${LINES}.some((l) => l.includes('sleep:'))`);
-    await app.run(`$('.shell .screen:not([hidden]) textarea').focus()`);
+    await app.run(`$('.bottom .screen:not([hidden]) textarea').focus()`);
     await type('pwd');
     await line(`/\\/projects\\/garden$/`);
     await app.run(`all('.chat .row')[0].click()`);
@@ -829,7 +776,7 @@ test('the desktop app: a terminal of each project below its chats', async (t) =>
   });
 
   await step('a shell that ends says so, and Enter starts a new one', async () => {
-    await app.run(`$('.shell .screen:not([hidden]) textarea').focus()`);
+    await app.run(`$('.bottom .screen:not([hidden]) textarea').focus()`);
     const first = await pid('shell', '$$');
     // The shell of the tests leaves a program in the background running when the user exits, so it is stopped first.
     await type('kill %1; clear; exit 3');
@@ -842,7 +789,7 @@ test('the desktop app: a terminal of each project below its chats', async (t) =>
 
   await step('the menu hides it, with the cursor back in the chat', async () => {
     await app.menu('Terminal');
-    await app.until('hidden', `$('.shell').hidden`);
+    await app.until('hidden', `$('.bottom').hidden`);
     await app.page.until('the cursor', `document.activeElement.id === 'input'`);
   });
 
@@ -856,7 +803,7 @@ test('the desktop app: a terminal of each project below its chats', async (t) =>
     await app.press('Close project');
     await soonGone([shell, sleep]);
     await app.until('that of garden', `${LINES}.some((l) => /\\/projects\\/garden$/.test(l))`);
-    await app.run(`$('.shell .screen:not([hidden]) textarea').focus()`);
+    await app.run(`$('.bottom .screen:not([hidden]) textarea').focus()`);
     const there = [await pid('shell', '$$')];
     await type('sleep 7003 & echo started');
     there.push(await pid('sleep', '$!'));
@@ -878,7 +825,7 @@ test('the desktop app: its terminal goes on while the pane or the window is clos
   });
   const { LINES, line, lines, enter, press, type, pid } = terminalOf(app);
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  const inTerminal = `document.activeElement.closest('.shell')`;
+  const inTerminal = `document.activeElement.closest('.bottom')`;
   const show = async () => {
     await app.menu('Terminal');
     await app.until('the cursor in the terminal', inTerminal);
@@ -890,7 +837,7 @@ test('the desktop app: its terminal goes on while the pane or the window is clos
     await wait(meanwhile);
     await app.main(`void require('electron').app.emit('activate')`);
     await app.attach();
-    await app.until('the project again', `$('.shell') && $('.top').textContent.includes('my shop')`);
+    await app.until('the project again', `$('.bottom') && $('.top').textContent.includes('my shop')`);
     await show();
   };
   let shell = 0;
@@ -902,7 +849,7 @@ test('the desktop app: its terminal goes on while the pane or the window is clos
     shell = await pid('shell', '$$');
     await type('clear; pwd; sleep 2; echo done');
     await app.menu('Terminal');
-    await app.until('hidden', `$('.shell').hidden`);
+    await app.until('hidden', `$('.bottom').hidden`);
     await wait(3000);
     await show();
     await line(`/^done$/`);
@@ -952,7 +899,7 @@ test('the desktop app: its terminal goes on while the pane or the window is clos
     await app.press('my shop (v2) é');
     await app.page.until('its page', `$('#input')`);
     await app.until('its terminal', `${LINES}.length > 0`);
-    await app.run(`$('.shell .screen:not([hidden]) textarea').focus()`);
+    await app.run(`$('.bottom .screen:not([hidden]) textarea').focus()`);
     const second = await pid('shell', '$$');
     const program = await inFront();
     assert.equal(await app.quit(true), 0);

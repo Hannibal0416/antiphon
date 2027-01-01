@@ -12,8 +12,8 @@ const LEAST_HEIGHT = 160;
 /** The view that notes make room for. */
 let viewed = '';
 
-/** Nobody can guess it, also not another page. */
-const newName = () => `v${[...crypto.getRandomValues(new Uint8Array(8))].map((n) => n.toString(16).padStart(2, '0')).join('')}`;
+/** Nobody can guess it, also not another page. `kind` = a letter to begin with. */
+export const newName = (kind: string) => `${kind}${[...crypto.getRandomValues(new Uint8Array(8))].map((n) => n.toString(16).padStart(2, '0')).join('')}`;
 
 /**
  * The place in the window for a page that lies over it (`main/views.ts`). It follows this place, and since nothing of the
@@ -22,7 +22,7 @@ const newName = () => `v${[...crypto.getRandomValues(new Uint8Array(8))].map((n)
 export class ViewPlace {
   readonly element = make('div', 'viewPlace');
   /** Part of its address. */
-  readonly name = newName();
+  readonly name = newName('v');
   private placed = '';
   private isStill = false;
   /** A picture that stands here until it is taken away. */

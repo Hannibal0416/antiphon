@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import type { ForDesk } from '@antiphon/shared/desk/messages';
+import type { ShellSays } from '@antiphon/shared/desk/messages';
 import { shellOf } from '../../apps/desktop/src/engine/shell';
 import { until } from '../helpers/window';
 
@@ -38,12 +38,17 @@ function start(t: TestContext, o: { shell?: string; draws?: boolean } = {}) {
   const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'shell-')));
   const env = { SHELL: process.env.SHELL, LANG: process.env.LANG, LC_ALL: process.env.LC_ALL, LC_CTYPE: process.env.LC_CTYPE };
   process.env.SHELL = o.shell ?? '/bin/sh';
-  const said: ForDesk[] = [];
+  const said: ShellSays[] = [];
   let draws = o.draws ?? true;
-  const shell = shellOf(folder, (event) => {
-    said.push(event);
-    if (draws && event.type === 'shellOutput') setImmediate(() => shell.drawn(event.text.length));
-  });
+  const titles: string[] = [];
+  const shell = shellOf(
+    folder,
+    (event) => {
+      said.push(event);
+      if (draws && event.type === 'shellOutput') setImmediate(() => shell.drawn(event.text.length));
+    },
+    (title) => titles.push(title),
+  );
   t.after(() => {
     shell.end();
     killAllIn(folder);
@@ -55,6 +60,7 @@ function start(t: TestContext, o: { shell?: string; draws?: boolean } = {}) {
     ...shell,
     folder,
     said,
+    titles,
     printed,
     ended: () => said.filter((e) => e.type === 'shellEnded'),
     /** Draws what it had left, and all that comes. */
@@ -238,4 +244,18 @@ test('terminal: at its end the shell and what it started are gone, but for what 
   process.kill(stays);
   await soon();
   assert.deepEqual(s.ended(), [], 'nobody is left to tell');
+});
+
+test('terminal: it is called like the program in front, and a clean end needs no page to hear it', async (t) => {
+  const s = start(t);
+  assert.equal(s.title, 'sh');
+  s.open(80, 24);
+  s.input('echo a; sleep 1.5; echo b\r');
+  await until(() => s.titles.includes('sleep'), 'the program that runs');
+  // Which shell /bin/sh is differs from Mac to Mac.
+  await until(() => s.titles.at(-1) !== 'sleep', 'the shell again');
+  s.input('sleep 0.3; exit 0\r');
+  s.quiet();
+  await until(() => s.ended().length, 'it ended');
+  assert.deepEqual(s.ended(), [{ type: 'shellEnded', code: 0 }]);
 });
