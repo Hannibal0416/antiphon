@@ -66,6 +66,8 @@ export type PanelEvent =
   | ({ type: 'tool' } & ToolCall)
   | ({ type: 'toolOutput' } & ToolOutput)
   | ({ type: 'toolResult' } & ToolResult)
+  /** What the agent sees in its browser: a JPEG as base64, and the address of the page. */
+  | { type: 'picture'; data: string; address: string }
   | { type: 'tasks'; tasks: TaskInfo[]; earlier?: EarlierTasks[] }
   /** Workflows that work in the background, and those that ended there lately. */
   | { type: 'background'; runs: BackgroundRun[] }

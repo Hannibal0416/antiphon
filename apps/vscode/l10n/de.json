@@ -132,5 +132,6 @@
   "Cards: the steps one below the other, with all their fields.": "Karten: die Schritte untereinander, mit allen Feldern.",
   "Blocks: they snap together, with the settings of the chosen one beside them.": "Blöcke: Sie rasten ineinander ein, mit den Einstellungen des gewählten daneben.",
   "How workflows are changed on the Workflows page. You can also switch there.": "Wie Workflows auf der Seite „Workflows“ bearbeitet werden. Du kannst auch dort umschalten.",
-  "Keys that freeze the screen in every app, so that you can comment on what you see. Write them such as ctrl+cmd+c. Leave it empty for none.": "Tasten, die in jeder App den Bildschirm einfrieren, damit du kommentieren kannst, was du siehst. Schreib sie zum Beispiel als ctrl+cmd+c. Leer bedeutet keine."
+  "Keys that freeze the screen in every app, so that you can comment on what you see. Write them such as ctrl+cmd+c. Leave it empty for none.": "Tasten, die in jeder App den Bildschirm einfrieren, damit du kommentieren kannst, was du siehst. Schreib sie zum Beispiel als ctrl+cmd+c. Leer bedeutet keine.",
+  "Let the agent in the chat use a browser of its own, to open and try out web pages. The pages of this computer are free, and you are asked once for each website. It needs Node.js, and Google Chrome or the browser of Playwright.": "Lässt den Agenten im Chat einen eigenen Browser benutzen, um Webseiten zu öffnen und auszuprobieren. Die Seiten dieses Computers sind frei, und für jede Website wirst du einmal gefragt. Dafür braucht es Node.js und Google Chrome oder den Browser von Playwright."
 }

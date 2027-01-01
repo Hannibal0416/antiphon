@@ -345,4 +345,7 @@ export default {
   'The other computer sees your screen': '接続先のコンピューターに画面を共有中',
   'It sees: {0}. Click to stop.': '見えているもの：{0}。クリックすると停止します。',
   'The other computer got a picture of this window': '接続先のコンピューターがこのウィンドウの画像を受け取りました',
+  Browser: 'ブラウザー',
+  'The page {0} in the agent’s browser': 'エージェントのブラウザーに表示されたページ {0}',
+  'Show it larger or smaller': '大きく、または小さく表示',
 } satisfies Words;

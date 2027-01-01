@@ -15,6 +15,7 @@ Everything Antiphon can do, topic by topic. For a short start, see the [README](
 - [Several chats at once](#several-chats-at-once)
 - [The input bar](#the-input-bar)
 - [Commands and edits](#commands-and-edits)
+- [The agent's browser](#the-agents-browser)
 - [Going back](#going-back)
 - [Agent map](#agent-map)
 - [Agents, workflows and the board](#agents-workflows-and-the-board)
@@ -182,6 +183,25 @@ Files that aren't plain UTF-8 text, notebooks and files over 2 MB have no diff; 
 **Review** above the text box compares every file Claude edited in this conversation with how it was before. It covers Claude's edit tools, not files changed by commands, and is forgotten when the window reloads.
 
 Click a file name in a reply to open it.
+
+## The agent's browser
+
+The agent in a chat can use a browser: it opens your page, clicks, types, looks at it, and tells you what it found. Just ask, such as *open localhost:3000 and check that the login form works*. It works with every agent.
+
+- **A window of its own:** it is a Chrome window that you can watch, and use too. It has its own profile, so it knows nothing of your everyday Chrome.
+- **Signing in:** sign in there yourself when the agent asks you to, and it stays signed in. Everything an agent does on such a site, it does as you. The agent is told to type no passwords except for test accounts on your own pages.
+- **You are asked once for each website.** The pages of your own computer, such as `localhost:3000`, are free. For any other website, **Allow** counts for this chat, and **Don't ask again** for every chat on this computer. `shop.example.com` and `example.com` are two websites. A click, a form or a new tab that leads to a website you haven't allowed is stopped before anything is sent. Only if a server sends the page on by itself is it loaded first, and then the agent sees nothing of it until you say yes. The same goes for a page that leads elsewhere by itself a while after the click. A page can still load pictures, scripts and frames from elsewhere, as in any browser.
+- **What it can't do:** open files of your computer, upload files, use the clipboard, or run code of its own in a page. Pages can't get a file from you in that window either. What you download there is deleted when it closes. In the modes **Plan** and **Read only** it can open and read pages, but not click or type.
+- **Pictures:** those that the agent takes are in the chat. Click one to see it larger.
+- **One chat at a time** uses the browser, also across windows. Another one can have it after a minute in which nothing happened there.
+- **What it needs:** [Node.js](https://nodejs.org), whose `npx` downloads [Playwright](https://playwright.dev) the first time, after you allowed it, and Google Chrome. Without Chrome, Antiphon offers to install Playwright's own browser in a terminal.
+- **On a computer without a screen,** such as a VM [over SSH](#on-another-computer-over-ssh), and for a project on another laptop, the browser runs over there without a window, and `localhost` means that computer. You see a picture in the chat after each page that is opened. Nobody can sign in there by hand, and nothing is kept. If that computer doesn't let the browser use its sandbox, as often in a container or on a newer Ubuntu, you are asked before it runs without.
+- **You have a Playwright MCP server already?** It stays as it is, and its tools ask as before. The agent is told to use Antiphon's browser unless you name yours. To use only yours, turn off `antiphon.browser`.
+- **Workflows** in the background don't have this browser. Give their agents [Playwright](#mcp-servers-in-workflows) instead.
+- **Your organization can forbid MCP servers,** for example in a Copilot plan. Then there is no browser either.
+- **A phone or a chat app** can't allow a website. Answer that at your computer.
+
+Turn it off under **Preferences**, **Let the agent use a browser**. **Forget websites and sign-ins…** there deletes all that you allowed and the browser's profile.
 
 ## Going back
 
@@ -792,6 +812,7 @@ Claude Code's "bypass permissions" mode is left out on purpose: a mis-heard sent
 | `antiphon.commentShortcut` | `ctrl+cmd+c` | Keys that freeze the screen in every app, to [comment on it](#commenting-on-your-screen). Empty for none |
 | `antiphon.keepAwake` | `off` | When your [Mac stays awake](#keeping-your-mac-awake): `off`, `workflows` or `always` |
 | `antiphon.shareEditor` | `true` | Share the open file's name and selected lines with each message |
+| `antiphon.browser` | `true` | Let the agent in the chat use [a browser](#the-agents-browser) |
 | `antiphon.configDir` | same as Claude Code | Claude Code config folder, which decides the account and sessions |
 | `antiphon.claudePath` | found by itself | Use a specific `claude` executable |
 

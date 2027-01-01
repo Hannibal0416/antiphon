@@ -213,6 +213,16 @@ test('a finished edit of a Markdown file or a web page has a preview in VS Code,
   }
 });
 
+test('what the agent sees in its browser is a picture that can be made larger', (t) => {
+  const p = panel(t);
+  p.post({ type: 'picture', data: 'AAAA', address: 'http://localhost:3000/' });
+  assert.equal(p.$('.seen img').src, 'data:image/jpeg;base64,AAAA');
+  assert.match(p.$('.seen img').alt, /localhost:3000/);
+  p.click('.seen button');
+  assert.equal(p.$('.seen button').getAttribute('aria-expanded'), 'true');
+  assert.match(p.document.querySelector('meta[http-equiv]').content, /img-src data:;/);
+});
+
 test('code blocks can be copied', (t) => {
   const p = panel(t);
   p.post({ type: 'history', role: 'assistant', text: '```js\nlet a;\n```', id: 'x' });

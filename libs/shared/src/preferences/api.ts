@@ -12,6 +12,8 @@ export interface Preferences {
   shareEditor: boolean;
   /** The agent in the chat asks the user's assistants by itself. */
   askAssistants: boolean;
+  /** The agent in the chat can use a browser. */
+  browser: boolean;
   /** A run that failed at a usage limit goes on by itself once that has reset. */
   resumeAfterLimit: boolean;
   micMode: string;
@@ -45,6 +47,8 @@ export interface PreferencesApi {
   'preferences.chooseVoice'(): void;
   /** Shows VS Code's own page where the user can trust the projects folder. Antiphon never does that itself. */
   'preferences.trustProjects'(): void;
+  /** What the user allowed for the browser of the agents, and where they signed in there. Asks first. */
+  'preferences.forgetBrowser'(): void;
   /** All settings of the extension, in VS Code. */
   'preferences.openAll'(): void;
 }

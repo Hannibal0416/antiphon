@@ -142,6 +142,7 @@ const PREFERENCES: Preferences = {
   shareEditor: true,
   orchestrator: true,
   askAssistants: true,
+  browser: true,
   resumeAfterLimit: true,
   micMode: 'handsFree',
   replyMode: 'voice',

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { BrowserUse } from './browser/browserTools';
 import { askingAt, host } from './host';
 import type { SessionKeeper } from './together/keeper';
 import type { AgentCommand, AgentModel, AgentSession, CodingAgent, McpEntry, RewindResult, SavedConversations, SessionOptions } from './agents/common/agent';
@@ -70,6 +71,7 @@ function failureSpeech(error: string, failure: Failure | undefined, isReply: boo
  *  'tool'          (call: ToolCall)
  *  'toolOutput'    (output: ToolOutput)          a command is running
  *  'toolResult'    (result: ToolResult)
+ *  'picture'       (data: string, address: string)  what an agent sees in its browser, a JPEG as base64
  *  'tasks'         (tasks: TaskInfo[], earlier: EarlierTasks[])  subagents and background tasks, for the agent map
  *  'edited'        (file: string, original: string | null)
  *  'newConversation' (forked: boolean)           whatever is shown is no longer part of it
@@ -126,6 +128,16 @@ export class Conversation extends EventEmitter {
   private wasStopped = false;
   /** Those the agent can ask by itself. Nothing in the background, where nobody asks questions. */
   assistants: ChatAssistants | undefined;
+  /** Whether the agent may use a browser. Nothing in the background, where nobody would be asked about a website. */
+  browser: (() => boolean) | undefined;
+  private readonly browsing = new BrowserUse({
+    mode: () => this.config.permissionMode,
+    ask: (request, signal) => this.askPermission(this.session, request, signal),
+    show: (picture, address) => this.emit('picture', picture, address),
+    isOn: () => !!this.browser?.(),
+  });
+  /** Whether the session has it. */
+  private canBrowse = false;
   /** The user reads along, so the agent may suggest what they could answer. Not in the background. */
   suggests = false;
   /** Asks the user whether these commands of a workflow may run by themselves. */
@@ -529,6 +541,11 @@ export class Conversation extends EventEmitter {
     return all.filter((e) => names.has(e.name));
   }
 
+  /** A workflow that brings Playwright has it in a browser of its own. */
+  private get wantsBrowser(): boolean {
+    return this.agent.can.tools && !!this.browser?.() && !inLead(this.led()?.servers).includes('playwright');
+  }
+
   private get wantedServers(): string {
     const plan = this.led()?.servers;
     return plan ? JSON.stringify([allServers(plan), inLead(plan)]) : '';
@@ -576,9 +593,17 @@ export class Conversation extends EventEmitter {
 
   /** This extension's tools for an agent that isn't Claude, which has them in a way of its own. */
   private get ourTools(): AgentTool[] {
+    return this.toolsWith(false);
+  }
+
+  /** Without an MCP server, there is no browser: where an organization forbids those, it forbids Playwright too. */
+  private toolsWith(browser: boolean): AgentTool[] {
     const { can, leads } = this.agent;
     if (!can.tools || leads.claudeTools) return [];
-    return ourTools({ board: this.tracker, workflows: this.workflowTools, assistants: this.assistants && this.asking }, this.agent.id as AgentId);
+    return ourTools(
+      { board: this.tracker, workflows: this.workflowTools, assistants: this.assistants && this.asking, browser: browser && this.canBrowse ? this.browsing.tools() : undefined },
+      this.agent.id as AgentId,
+    );
   }
 
   private showSuggestion(session: AgentSession, suggestion: string): void {
@@ -596,7 +621,7 @@ export class Conversation extends EventEmitter {
 
   /** What to tell the agent if the tools, or the way to call them, changed since its last message. */
   private toolsChange(session: AgentSession): string | undefined {
-    const tools = this.ourTools;
+    const tools = this.toolsWith(!!session.toolServer);
     const now = tools.length ? toolsNote(tools, this.agent.leads.ask, session.toolServer, this.helpers.others(this.agent.id as AgentId), this.suggests) : '';
     if (now === this.toldTools) return undefined;
     this.toldTools = now;
@@ -1519,6 +1544,7 @@ export class Conversation extends EventEmitter {
   /** Nobody waits for these answers any more. */
   private stopAsking(): void {
     this.asking.stopAll();
+    this.browsing.stop();
     this.askingApart.abort();
     this.askingApart = new AbortController();
   }
@@ -1578,8 +1604,9 @@ export class Conversation extends EventEmitter {
     }
     const compactAt = this.agent.can.compactAt ? this.led()?.compactAt : undefined;
     const servers = this.wantedServers;
+    const browses = this.wantsBrowser;
     // Not while something is running: starting again would stop it.
-    if (this.session && (this.setupIsOld || compactAt !== this.compactAt || servers !== this.servers) && idle) {
+    if (this.session && (this.setupIsOld || compactAt !== this.compactAt || servers !== this.servers || browses !== this.canBrowse) && idle) {
       this.restarting ??= this.restart().finally(() => (this.restarting = undefined));
     }
     if (this.restarting) return this.restarting.then(() => this.ensureSession());
@@ -1590,6 +1617,7 @@ export class Conversation extends EventEmitter {
     this.notifiedMode = this.resumeId ? undefined : 'voice';
     this.compactAt = compactAt;
     this.servers = servers;
+    this.canBrowse = browses;
     const options: SessionOptions = {
       cwd: this.cwd,
       model: this.config.model || undefined,
@@ -1601,6 +1629,7 @@ export class Conversation extends EventEmitter {
       workflows: this.agent.can.tools ? this.workflowTools : undefined,
       helpers: this.agent.leads.claudeTools ? this.helpers : undefined,
       assistants: this.assistants ? this.asking : undefined,
+      browser: browses ? this.browsing.tools() : undefined,
       compactAt,
       servers: {
         entries: () => this.leadServers(),

@@ -39,6 +39,7 @@ import { clips } from '../voice/clips';
 import { WatchStatus } from '../inbox/watch';
 import { NO_JOBS, type AskPlace, type OrchestratorState } from '@antiphon/shared/workflows/api';
 import { setAppServers } from '../apps/serve';
+import { setPlaywright } from '../browser/playwright';
 import { readyServers } from '../mcp/servers';
 import { allowCommands, allowedBefore } from '../workflows/hookPermits';
 import { placeFor } from '../workflows/askPlaces';
@@ -143,7 +144,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   const { log, status, memory, review } = app;
   const storage = (name: string) => path.join(app.storage, name);
   /** What ends with the window, in this order. */
-  const ending: { dispose(): void }[] = [{ dispose: () => stopPointing() }, { dispose: () => setAppServers() }];
+  const ending: { dispose(): void }[] = [{ dispose: () => stopPointing() }, { dispose: () => setAppServers() }, { dispose: () => setPlaywright() }];
   /** Posts in the chat apps that this window's runs were suspended. */
   let closing: CloseNotifier | undefined;
 
@@ -253,7 +254,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
             ),
             () => chat.teams,
           ),
-          { assistants: chatAssistants, suggests: true },
+          { assistants: chatAssistants, suggests: true, browser: () => host().settings('antiphon').get('browser', true) },
         );
         for (const event of ['newConversation', 'disposed']) c.on(event, () => forgetStarts(chat));
         return c;

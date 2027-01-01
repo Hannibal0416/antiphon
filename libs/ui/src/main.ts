@@ -7,7 +7,7 @@ import { renderAttachments, renderBar, renderBranch, renderCache, renderChanges,
 import { filesFound, refreshMenu, showMenu } from './menus';
 import { ui } from './state';
 import { forgetTools, toolFinished, toolOutput, toolStarted } from './tools';
-import { assistantMessage, clearTranscript, endReply, messageSent, note, replyText, rewindable, userMessage } from './transcript';
+import { assistantMessage, clearTranscript, endReply, messageSent, note, picture, replyText, rewindable, userMessage } from './transcript';
 import { renderContext, renderUsage } from './usage';
 
 function show(ev: PanelEvent): void {
@@ -105,6 +105,8 @@ function show(ev: PanelEvent): void {
       return toolOutput(ev);
     case 'toolResult':
       return toolFinished(ev);
+    case 'picture':
+      return picture(ev.data, ev.address);
     case 'info':
       return note(ev.text, '', ev.runs, ev.undo);
     case 'error':

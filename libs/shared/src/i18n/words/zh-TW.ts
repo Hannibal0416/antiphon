@@ -343,4 +343,7 @@ export default {
   'The other computer sees your screen': '另一台電腦看得到你的螢幕',
   'It sees: {0}. Click to stop.': '它看得到：{0}。按一下即可停止。',
   'The other computer got a picture of this window': '另一台電腦收到了這個視窗的圖片',
+  Browser: '瀏覽器',
+  'The page {0} in the agent’s browser': '代理瀏覽器中的頁面 {0}',
+  'Show it larger or smaller': '放大或縮小顯示',
 } satisfies Words;

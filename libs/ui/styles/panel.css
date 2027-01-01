@@ -108,6 +108,12 @@ main {
   white-space: pre-wrap;
   word-break: break-all;
 }
+.seen { margin: 6px 0; }
+.seen button { display: block; max-width: 100%; padding: 0; border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.35)); border-radius: 4px; background: none; cursor: zoom-in; overflow: hidden; }
+.seen img { display: block; max-width: 100%; max-height: 180px; }
+.seen.large button { cursor: zoom-out; }
+.seen.large img { max-height: none; }
+.seen figcaption { margin-top: 2px; color: var(--vscode-descriptionForeground); font-size: 0.85em; overflow-wrap: anywhere; }
 .note.error { color: var(--vscode-errorForeground); font-family: inherit; }
 .note .link { padding: 0; border: 0; color: var(--vscode-textLink-foreground); background: none; font: inherit; cursor: pointer; }
 .note .link:hover { text-decoration: underline; }

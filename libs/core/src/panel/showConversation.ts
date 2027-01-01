@@ -19,6 +19,7 @@ export function showConversation(c: Conversation, chat: Chat, output: Log, shari
   const { page: panel, changes } = chat;
   c.on('toolOutput', (o: ToolOutput) => panel.post({ type: 'toolOutput', ...o }));
   c.on('toolResult', (r: ToolResult) => panel.post({ type: 'toolResult', ...r }));
+  c.on('picture', (data: string, address: string) => panel.post({ type: 'picture', data, address }));
   c.on('tasks', (tasks: TaskInfo[], earlier: EarlierTasks[]) => panel.post({ type: 'tasks', tasks, earlier }));
   c.on('edited', (file: string, original: string | null) => panel.post({ type: 'changes', count: changes.edited(file, original) }));
   c.on('newConversation', (forked: boolean) => {

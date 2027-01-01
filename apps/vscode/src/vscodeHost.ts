@@ -93,6 +93,7 @@ export const vscodeHost = (secrets: Secrets, review?: () => Pick<DiffReview, 'ke
       awake: isAtThisMac,
       finder: true,
       trash: !vscode.env.remoteName,
+      browserWindow: !vscode.env.remoteName && (process.platform === 'darwin' || !!process.env.DISPLAY),
     },
     picksToTalk: true,
     windowsPid: () => Number(process.env.VSCODE_PID) || process.ppid,
