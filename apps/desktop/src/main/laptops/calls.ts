@@ -56,6 +56,7 @@ export const OF_USER: ReadonlySet<string> = new Set([
   'appearance',
   'style',
   'colors',
+  'walkColors',
   'calm',
   'homeIn3d',
   'commentShortcut',

@@ -65,7 +65,7 @@ function colorsRow(item: SettingItem, set: (value: unknown) => void): HTMLElemen
     input.dataset.setting = item.name;
     input.addEventListener('change', () => set(value));
     const sample = make('span', 'sample');
-    sample.dataset.colors = value;
+    sample.dataset[item.name === 'colors' ? 'colors' : 'pen'] = value;
     choice.append(input, sample, make('span', '', label));
     all.append(choice);
   }
@@ -79,7 +79,7 @@ function settingRow(item: SettingItem, send: (command: DeskCommand) => void): HT
   const about = make('p', 'dim', item.about);
   about.id = `about-${name}`;
   const set = (next: unknown) => send({ type: 'setting', name, value: next });
-  if (name === 'colors') {
+  if (name === 'colors' || name === 'walkColors') {
     row.append(colorsRow(item, set), about);
     return row;
   }

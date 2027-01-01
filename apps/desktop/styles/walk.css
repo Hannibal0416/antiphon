@@ -1,6 +1,7 @@
 /* The styles "Choir walk" and "Ink walk": everything is drawn by hand with one ink. In the first one all is written by hand too, and only the
    singers have color. In the second one there are no singers, and only titles have a font of their own. The road itself is in
-   libs/ui/src/road/road.css. Errors and the sign of the microphone keep their red. */
+   libs/ui/src/road/road.css. The colors of the ink and the paper are in walk-colors.css, which scripts/colorPairs.mjs makes. Errors and the sign
+   of the microphone keep their red. */
 @import url("road.css");
 @font-face { font-family: Hand; font-weight: 400; font-display: swap; size-adjust: 113%; src: url(fonts/patrick-hand-latin-400-normal.woff2) format("woff2"); }
 @font-face { font-family: Hand; font-weight: 700; font-display: swap; size-adjust: 106%; src: url(fonts/caveat-brush-latin-400-normal.woff2) format("woff2"); }
@@ -8,23 +9,22 @@
 @font-face { font-family: Averia; font-weight: 400; font-display: swap; src: url(fonts/AveriaSerifLibre-Regular.ttf) format("truetype"); }
 @font-face { font-family: Averia; font-weight: 700; font-display: swap; src: url(fonts/AveriaSerifLibre-Bold.ttf) format("truetype"); }
 :root[data-pen] {
-  --inkc: 62, 34, 172; --ink: rgb(var(--inkc)); --onInk: #fcfaf8; --paper: #f8f4f1; --sheet: #fcfaf8; --fg: #221b3d; --dim: #5b5474;
   --fine: repeating-linear-gradient(-45deg, rgba(var(--inkc), 0.17) 0, rgba(var(--inkc), 0.17) 1px, transparent 1px, transparent 5px);
   --dense: repeating-linear-gradient(-45deg, rgba(var(--inkc), 0.75) 0, rgba(var(--inkc), 0.75) 1px, transparent 1px, transparent 4px);
   --round: 11px 7px 12px 8px / 8px 12px 7px 11px; --small: 9px 5px 10px 6px / 6px 10px 5px 9px;
-  --vscode-foreground: var(--fg); --vscode-descriptionForeground: var(--dim); --vscode-disabledForeground: var(--dim); --vscode-errorForeground: #b3261e; --vscode-focusBorder: var(--ink);
+  --vscode-foreground: var(--fg); --vscode-descriptionForeground: var(--dim); --vscode-disabledForeground: var(--dim); --vscode-errorForeground: var(--red); --vscode-focusBorder: var(--ink);
   --vscode-panel-border: rgba(var(--inkc), 0.32); --vscode-widget-border: rgba(var(--inkc), 0.32); --vscode-textBlockQuote-border: var(--ink);
-  --vscode-editor-background: var(--paper); --vscode-sideBar-background: #f3eeec; --vscode-editorWidget-background: var(--sheet); --vscode-editorWidget-border: var(--ink);
+  --vscode-editor-background: var(--paper); --vscode-sideBar-background: var(--side); --vscode-editorWidget-background: var(--sheet); --vscode-editorWidget-border: var(--ink);
   --vscode-list-hoverBackground: rgba(var(--inkc), 0.09); --vscode-toolbar-hoverBackground: rgba(var(--inkc), 0.12); --vscode-list-activeSelectionBackground: rgba(var(--inkc), 0.13); --vscode-list-activeSelectionForeground: var(--fg);
   --vscode-textCodeBlock-background: rgba(var(--inkc), 0.08); --vscode-textLink-foreground: var(--ink); --vscode-textLink-activeForeground: var(--ink);
-  --vscode-button-background: var(--ink); --vscode-button-foreground: var(--onInk); --vscode-button-hoverBackground: #2a1580;
+  --vscode-button-background: var(--ink); --vscode-button-foreground: var(--onInk); --vscode-button-hoverBackground: var(--inkHover);
   --vscode-button-secondaryBackground: transparent; --vscode-button-secondaryForeground: var(--ink); --vscode-button-secondaryHoverBackground: rgba(var(--inkc), 0.1);
-  --vscode-input-background: var(--sheet); --vscode-input-foreground: var(--fg); --vscode-input-border: rgba(var(--inkc), 0.6); --vscode-input-placeholderForeground: #6a6382;
+  --vscode-input-background: var(--sheet); --vscode-input-foreground: var(--fg); --vscode-input-border: rgba(var(--inkc), 0.6); --vscode-input-placeholderForeground: var(--ph);
   --vscode-dropdown-background: var(--sheet); --vscode-dropdown-foreground: var(--fg); --vscode-badge-background: var(--ink); --vscode-badge-foreground: var(--onInk); --vscode-progressBar-background: var(--ink);
   --vscode-menu-background: var(--sheet); --vscode-menu-foreground: var(--fg); --vscode-menu-border: var(--ink); --vscode-menu-selectionBackground: var(--ink); --vscode-menu-selectionForeground: var(--onInk);
   --vscode-widget-shadow: rgba(var(--inkc), 0.22);
-  --vscode-editorWarning-foreground: var(--ink); --vscode-inputValidation-warningBorder: var(--ink); --vscode-inputValidation-errorBorder: #b3261e; --vscode-inputValidation-errorBackground: #f7e2df;
-  --vscode-testing-iconPassed: var(--ink); --vscode-charts-orange: var(--ink); --vscode-charts-blue: var(--ink); --vscode-charts-green: var(--ink); --vscode-charts-yellow: var(--ink); --vscode-charts-purple: var(--ink); --vscode-charts-red: #b3261e;
+  --vscode-editorWarning-foreground: var(--ink); --vscode-inputValidation-warningBorder: var(--ink); --vscode-inputValidation-errorBorder: var(--red); --vscode-inputValidation-errorBackground: var(--redGround);
+  --vscode-testing-iconPassed: var(--ink); --vscode-charts-orange: var(--ink); --vscode-charts-blue: var(--ink); --vscode-charts-green: var(--ink); --vscode-charts-yellow: var(--ink); --vscode-charts-purple: var(--ink); --vscode-charts-red: var(--red);
   --vscode-gitDecoration-addedResourceForeground: var(--ink); --vscode-gitDecoration-deletedResourceForeground: var(--dim);
   --vscode-diffEditor-insertedLineBackground: rgba(var(--inkc), 0.13); --vscode-diffEditor-removedLineBackground: transparent;
   --vscode-debugTokenExpression-name: var(--ink); --vscode-debugTokenExpression-number: var(--ink); --vscode-debugTokenExpression-string: var(--fg);
@@ -34,11 +34,7 @@
 :root[data-style="walk"]:not([data-calm]) { --hand: Hand, "HanziPen TC", "PingFang TC", -apple-system, sans-serif; --display: var(--hand); --vscode-font-family: var(--hand); --vscode-font-size: 14px; }
 :root[data-style="ink"] { --display: Averia, Georgia, "Songti TC", serif; }
 @media (prefers-color-scheme: dark) {
-  :root[data-pen] {
-    --inkc: 203, 194, 255; --onInk: #161039; --paper: #161039; --sheet: #1d1646; --fg: #ebe8fb; --dim: #aea7d2;
-    --vscode-sideBar-background: #120c30; --vscode-button-hoverBackground: #e6e0ff; --vscode-input-placeholderForeground: #a39cc9; --vscode-widget-shadow: #00000080;
-    --vscode-errorForeground: #ff9a8a; --vscode-charts-red: #ff9a8a; --vscode-inputValidation-errorBorder: #ff9a8a; --vscode-inputValidation-errorBackground: #45203f;
-  }
+  :root[data-pen] { --vscode-widget-shadow: #00000080; }
 }
 
 /* ------------------------------------------- the window: edges that a pen drew */
@@ -81,7 +77,7 @@
 [data-pen] :is(button, summary, input, select, textarea, [tabindex]):focus-visible { outline: 2px dashed var(--ink); outline-offset: 2px; }
 [data-pen] .menu { padding: 7px; border-width: 1.7px; border-radius: var(--round); }
 [data-pen] dialog { padding: 22px; border: 1.7px solid var(--ink); border-radius: 14px 9px 15px 10px / 10px 15px 9px 14px; background: var(--sheet); }
-[data-pen] dialog::backdrop { background: rgba(28, 18, 72, 0.45); }
+[data-pen] dialog::backdrop { background: var(--shade); }
 [data-pen] .toast { border: 1.7px solid var(--ink); border-left-width: 7px; border-radius: var(--round); background: var(--sheet); }
 [data-pen] .toast.error { border-color: var(--vscode-charts-red); }
 

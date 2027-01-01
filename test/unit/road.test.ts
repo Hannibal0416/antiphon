@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import type { DeskChat } from '@antiphon/shared/desk/messages';
+import { WALK_COLORS } from '@antiphon/shared/desk/style';
 import { widthOf } from '@antiphon/ui/choirs/cast';
 import type { OnStage } from '@antiphon/ui/choirs/home';
 import { colorsOf } from '@antiphon/ui/hub/looks/map3d/people';
@@ -26,37 +27,67 @@ const COLORS = new Set(Array.from(fs.readFileSync('libs/ui/src/road/road.css', '
 const some = (n: number): OnStage[] =>
   Array.from({ length: n }, (_, i) => ({ title: ['Fix the total', '修正購物車的總金額', 'A long title that needs two lines'][i % 3], state: STATES[i % 4], who: i }));
 
-test('colors: every text can be read on its ground, and Home has the same ones without the app', async () => {
+test('colors: in Violet and each pair every text can be read on its ground, and Home has the same violet without the app', async () => {
   const { contrast } = (await import(path.resolve('scripts/colorPairs.mjs'))) as { contrast(a: string, b: string): number };
   const read = (file: string) => fs.readFileSync(file, 'utf8');
-  /** The colors of a rule, those of the light one under those of the dark one. */
-  const colors = (css: string, start: string, under: Record<string, string> = {}) => {
+  const declared = (css: string, start: string, under: Record<string, string> = {}) => {
     const from = css.indexOf(start);
     assert.ok(from >= 0, start);
     const all = { ...under };
     for (const [, name, value] of css.slice(from, css.indexOf('}', from)).matchAll(/--([\w-]+): ([^;]+);/g)) all[name] = value;
-    const [r, g, b] = all.inkc.split(',').map(Number);
-    all.ink = `#${[r, g, b].map((x) => x.toString(16).padStart(2, '0')).join('')}`;
     return all;
   };
-  const value = (all: Record<string, string>, name: string): string => all[name].replace(/^var\(--(.+)\)$/, (_, other) => value(all, other));
-  const app = read('apps/desktop/styles/walk.css');
-  const light = colors(app, ':root[data-pen] {');
-  const dark = colors(app.slice(app.indexOf('prefers-color-scheme: dark')), ':root[data-pen] {', light);
-  const home = read('libs/ui/src/road/road.css');
-  const day = colors(home, '.road {');
-  const night = colors(home, '.vscode-dark .road', day);
-  for (const [a, b] of [[light, day], [dark, night]]) assert.deepEqual([a.ink, a.paper], [b.ink, b.paper]); // prettier-ignore
-  for (const all of [light, dark]) {
-    for (const ground of ['paper', 'sheet', 'vscode-sideBar-background'])
-      for (const text of ['fg', 'dim', 'ink', 'vscode-errorForeground', 'vscode-input-placeholderForeground']) {
-        const is = contrast(value(all, text), value(all, ground));
-        assert.ok(is >= 4.5, `${text} on ${ground}: ${is.toFixed(1)}`);
+  /** Of "62, 34, 172". */
+  const hex = (rgb: string) =>
+    `#${rgb
+      .split(',')
+      .map((x) => Number(x).toString(16).padStart(2, '0'))
+      .join('')}`;
+  /** What is seen of a color that lets the ground through. */
+  const over = (ground: string, above: string, part: number) =>
+    hex([1, 3, 5].map((i) => Math.round(parseInt(ground.slice(i, i + 2), 16) * (1 - part) + parseInt(above.slice(i, i + 2), 16) * part)).join());
+  const made = read('apps/desktop/styles/walk-colors.css');
+  const evening = made.indexOf('prefers-color-scheme: dark');
+  const pair = (id: string) => {
+    const start = `[data-pen="${id}"][data-pen], [data-pen="${id}"][data-pen] .road {`;
+    return { light: declared(made.slice(0, evening), start), dark: declared(made.slice(evening), start) };
+  };
+  for (const id of Object.keys(WALK_COLORS))
+    for (const [when, all] of Object.entries(pair(id))) {
+      const reads = (text: string, ground: string, on = all[ground]) => {
+        const is = contrast(all[text], on);
+        assert.ok(is >= 4.5, `${id}, ${when}: ${text} on ${ground}: ${is.toFixed(1)}`);
+      };
+      assert.equal(hex(all.inkc), all.ink, `${id}, ${when}`);
+      for (const ground of ['paper', 'sheet', 'side']) {
+        for (const text of ['fg', 'dim', 'ink', 'red', 'ph']) reads(text, ground);
+        // 13 % is how much ink lies over a chosen row (walk.css).
+        reads('dim', `a chosen row of ${ground}`, over(all[ground], all.ink, 0.13));
       }
-    assert.ok(contrast(all.onInk, all.ink) >= 4.5 && contrast(all.onInk, all['vscode-button-hoverBackground']) >= 4.5);
-    assert.ok(contrast(value(all, 'vscode-errorForeground'), all['vscode-inputValidation-errorBackground']) >= 4.5);
-  }
-  for (const all of [day, night]) for (const text of ['written', 'written2']) assert.ok(contrast(all[text], all.paper) >= 4.5, text);
+      reads('onInk', 'ink');
+      reads('onInk', 'inkHover');
+      reads('red', 'redGround');
+      reads('written', 'paper');
+      reads('written2', 'paper');
+    }
+
+  const shown = (id: string) => Object.values(pair(id)).map((all) => [all.ink, all.paper]);
+  // Violet is what it was before there were pairs, and rose is "Forest and rose": the night color writes by day, and the other way round.
+  assert.deepEqual(shown('violet'), [['#3e22ac', '#f8f4f1'], ['#cbc2ff', '#161039']]); // prettier-ignore
+  assert.deepEqual(shown('rose'), [['#044a2c', '#fff0f5'], ['#ffb3cb', '#042112']]); // prettier-ignore
+
+  const home = read('libs/ui/src/road/road.css');
+  const day = declared(home, '.road {');
+  const night = declared(home, '.vscode-dark .road', day);
+  const violet = pair('violet');
+  for (const [app, vsCode] of [[violet.light, day], [violet.dark, night]])
+    assert.deepEqual([app.inkc, app.paper, app.written, app.written2], [vsCode.inkc, vsCode.paper, vsCode.written, vsCode.written2]); // prettier-ignore
+
+  // All that has a color of its own is from the pair, but the shadow of the dark, the pale white over a hovered answer, and the black fill
+  // that a face beside an answer has before its own parts paint over it.
+  const walk = read('apps/desktop/styles/walk.css');
+  assert.deepEqual(walk.match(/#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b/gi), ['#00000080', '#000']);
+  assert.deepEqual(walk.match(/rgba?\(\s*\d[^)]*\)/g), ['rgba(255, 255, 255, 0.14)']);
 
   // The singers have no colors of their own here: all that "Two choirs" gives one is ink or paper.
   const theirs = (all: Record<string, string>) => Object.entries(all).filter(([name]) => name.startsWith('c-'));
@@ -94,7 +125,7 @@ test('desk: in "Ink walk" the chats are houses at the road, and how a house is d
   const show = (page: string, calm = false) => d.state({ projects: [projectOf('p1', { chats })], front: { project: 'p1', page }, style: { ...STYLE, style: 'ink', calm } });
   show('chat1');
   const root = d.document.documentElement;
-  assert.deepEqual([root.dataset.style, root.dataset.pen, d.$('.band').classList.contains('inky'), d.all('.band .c-one').length], ['ink', '', true, 0]);
+  assert.deepEqual([root.dataset.style, root.dataset.pen, d.$('.band').classList.contains('inky'), d.all('.band .c-one').length], ['ink', 'violet', true, 0]);
   // Dashed, solid, hatched, and with a tick
   const has = (kind: string) => d.all('.band .c-singer').map((e) => e.querySelectorAll(kind).length > 0);
   assert.deepEqual([has('.ik-dash'), has('.ik-solid'), has('.ik-h')], [[true, false, false, false], [false, true, false, false], [false, false, true, false]]); // prettier-ignore
@@ -361,3 +392,33 @@ test('Home in 3D: every house and every singer can be drawn, in every state', (t
   const [quiet, done, waits] = ['ink ', 'ink done', 'ink you'].map((k) => sizes.get(k)!);
   assert.ok(quiet < done && done < waits, `${quiet} ${done} ${waits}`);
 });
+
+for (const kind of ROADS)
+  test(`Home in 3D (${kind}): another pair of colors is drawn by the same scene, which keeps its place`, async (t) => {
+    const { p, changed } = await openHome(t, HOME_CHATS, 'map');
+    const { window, document } = p;
+    const did: string[] = [];
+    window.IntersectionObserver = class {
+      observe() {}
+      disconnect() {}
+    };
+    window.matchMedia = () => ({ matches: false });
+    // Without a size nobody would see the scene.
+    Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', { get: () => 800 });
+    window.antiphonMap3d = {
+      [kind](host: HTMLElement) {
+        did.push('begins');
+        host.append(document.createElement('canvas'));
+        return { update: () => did.push('drawn again'), close: () => did.push('ends') };
+      },
+    };
+    document.documentElement.dataset.scene = '3d';
+    document.documentElement.dataset.pen = 'violet';
+    await changed('preferences', { look: kind });
+    for (const script of p.all('script[src$="map3d.js"]')) script.dispatchEvent(new window.Event('load'));
+    await p.settle(10);
+    assert.deepEqual(did.splice(0), ['begins']);
+    document.documentElement.dataset.pen = 'rose';
+    await p.settle(5);
+    assert.deepEqual([did, p.errors], [['drawn again'], []]);
+  });

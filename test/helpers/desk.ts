@@ -23,7 +23,7 @@ export const projectOf = (id: string, more: Partial<DeskProject> = {}): DeskProj
   ...more,
 });
 
-export const STYLE: Style = { style: 'choirs', colors: 'paper', calm: false, scene: 'auto' };
+export const STYLE: Style = { style: 'choirs', colors: 'paper', walkColors: 'violet', calm: false, scene: 'auto' };
 
 /** The page of the window of the desktop app, with its built script, in a simulated browser. The pages in its frames stay empty. */
 export function openDesk(o: { width?: number; moves?: boolean; script?: 'desk' | 'own' } = {}) {

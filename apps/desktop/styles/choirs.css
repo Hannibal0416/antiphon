@@ -129,6 +129,7 @@
 .swatch:has(:focus-visible) { outline: 2px solid var(--vscode-focusBorder); outline-offset: 2px; }
 .swatch input { position: absolute; opacity: 0; }
 .sample { height: 40px; border-radius: 8px; background: linear-gradient(100deg, var(--c-night) 52%, var(--c-seam) 52% 55%, var(--c-day) 55%); }
+.sample[data-pen] { border: 1.5px solid var(--ink); background: linear-gradient(100deg, var(--ink) 52%, var(--paper) 52%); }
 
 /* ------------------------------------------- the page of a chat: what the agent says grows out of the night at the left, the user's words out of the day at the right */
 [data-style="choirs"] body.tab { --pad: max(22px, calc(50vw - 374px)); --edge: 14px; padding-right: var(--edge); background: linear-gradient(to left, var(--c-day) var(--edge), transparent var(--edge)) var(--vscode-editor-background); }
