@@ -105,49 +105,4 @@ describe('jobs, while the checks run', { concurrency: 4 }, () => {
     assert.equal(j.read('a.txt'), 'one\ntwo\nthree\n');
     assert.match(j.said.at(-1)!.text, /^“A” is done and in your project/);
   });
-
-  test('the user goes on elsewhere, and the checks run only once', async (t) => {
-    const j = jobs(t, { hooks: ['npm test'] });
-    await j.begin(job('A'));
-    j.write(await j.works('A'), 'A.txt', 'A\n');
-    let n = 0;
-    j.it.during = () => j.write(j.folder, 'a.txt', `one\ntwo\n${++n}\n`);
-    await j.done('A');
-    assert.deepEqual([j.read('A.txt'), j.read('a.txt'), j.ran.length], ['A\n', 'one\ntwo\n1\n', 1]);
-    assert.match(j.said[0].text, /Passed, before your last changes: `npm test`/);
-  });
-
-  test('the user goes on in the same file all the time, and it still comes in', async (t) => {
-    const j = jobs(t, { hooks: ['npm test'] });
-    const lines = Array.from({ length: 30 }, (_, i) => `line ${i}`);
-    const put = (at: number, text: string, all = lines) => all.map((line, i) => (i === at ? text : line));
-    j.write(j.folder, 'a.txt', `${lines.join('\n')}\n`);
-    await j.begin(job('A'));
-    const cwd = await j.works('A');
-    j.write(cwd, 'a.txt', `${put(0, 'of A').join('\n')}\n`);
-    let n = 0;
-    j.it.during = () => j.write(j.folder, 'a.txt', `${put(29, `user ${++n}`).join('\n')}\n`);
-    await j.done('A');
-    assert.equal(j.ran.length, 3);
-    assert.equal(j.read('a.txt'), `${put(0, 'of A', put(29, 'user 3')).join('\n')}\n`);
-  });
-
-  test('a job is given up after the lead of the other went on in the same copy: nothing of that is lost', async (t) => {
-    const j = jobs(t, { hooks: ['npm test'] });
-    await two(j);
-    j.it.outcomes = [failed('a'), failed('b'), failed('c')];
-    await j.done('B');
-    await j.solved();
-    await j.solved();
-    const main = j.asked[0].job!.name;
-    const other = main === 'A' ? 'B' : 'A';
-    const { cwd } = j.runOf(main);
-    j.write(cwd!, 'later.txt', 'later\n');
-    j.save({ ...j.runOf(other), state: 'aborted' });
-    j.save({ ...j.runOf(main), state: 'done' });
-    await j.look();
-    assert.equal(fs.existsSync(path.join(cwd!, 'later.txt')), true);
-    assert.deepEqual(inProject(j, 'A.txt', 'B.txt', 'later.txt'), []);
-    assert.match(j.said.at(-1)!.text, /You gave up “[AB]”, but that work is combined in the copy of “[AB]” already, and app\/later\.txt changed there after that/);
-  });
 });

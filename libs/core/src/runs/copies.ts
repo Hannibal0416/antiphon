@@ -206,12 +206,6 @@ export class Copies {
     if (now !== tree) await bringOver(copy.root, now, tree, `${copy.root}.back`);
   }
 
-  /** Deletes what is new in a copy since then, such as what the tests wrote. Files that git ignores stay. */
-  async dropNew(copy: ProjectCopy, tree: string): Promise<void> {
-    this.check(copy);
-    for (const c of await changesBetween(copy.root, tree, await this.treeOf(copy))) if (c.kind === 'A') fs.rmSync(path.join(copy.root, c.file), { recursive: true, force: true });
-  }
-
   /** Takes changes that were brought into the project out of it again. What changed there since stays. */
   undo(repo: string, { from, to }: Pick<Combined, 'from' | 'to'>): Promise<Combined> {
     return this.inLine(() => {

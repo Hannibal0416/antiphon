@@ -64,7 +64,7 @@ type State = 'waits' | 'works' | 'in' | 'out' | 'left';
 /** Nothing of other work is in the copy. */
 const NOTHING: Partial<Group> & Pick<Group, 'merged' | 'tries' | 'lost' | 'single'> = {
   ...{ merged: {}, combined: undefined, open: undefined, tries: 0, checked: undefined, lost: [], single: [], undone: undefined, checking: undefined, start: undefined },
-  ...{ seen: undefined, clashed: undefined, later: undefined, times: undefined, beside: undefined },
+  ...{ seen: undefined, clashed: undefined, later: undefined, times: undefined, beside: undefined, takenBack: undefined },
 };
 
 interface Group {
@@ -113,6 +113,8 @@ interface Group {
   times?: number;
   /** What changed in there while the checks ran. It is not part of the result. */
   beside?: string[];
+  /** What was taken back in there for the same reason, and a tree of git that still has it. */
+  takenBack?: Record<string, string>;
   /** What was said already, so that it isn't said twice. */
   told: string[];
   /** Files that came into the project with it. Git doesn't follow them until the user commits them. */
@@ -515,8 +517,8 @@ export class Orchestra {
       g = this.keep({ ...g, undone: undefined });
     }
     if (g.checking) {
-      await copies.dropNew(copyOf(), g.checking);
-      g = this.keep({ ...g, checking: undefined });
+      // The window was closed while they ran, and nobody worked in there.
+      g = await this.takeBack(g, copyOf(), g.checking);
     }
     if (main.next) {
       // Its lead has done what it was asked.
@@ -591,7 +593,7 @@ export class Orchestra {
         const inResult = new Set((await copies.changes(repo, copyOf().base, checked!.result)).map((c) => c.file));
         isFine = !(await copies.changes(repo, copyOf().base, project)).some((c) => inResult.has(c.file));
       }
-      if (checked && checked.after !== checked.result && (isBehind || own.some(isNew)) && !isFine) await copies.putBack(copyOf(), checked.result);
+      if (checked && checked.after !== checked.result && (isBehind || own.some(isNew)) && !isFine) g = await this.takeBack(g, copyOf(), checked.result);
       if (isBehind && !isFine) {
         const { base } = copyOf();
         g = this.keep({ ...g, undone: { tree: trees.get(main.id)!, base } });
@@ -627,18 +629,27 @@ export class Orchestra {
       else if (checks.length) {
         if ((g.times ?? 0) >= ROUNDS) break;
         g = this.keep({ ...g, checking: result, times: (g.times ?? 0) + 1 });
-        const { failed, noted, isTouched } = await this.runChecks(checks, main.cwd ?? copyOf().root, main.id);
+        const { failed, noted, isTouched } = await this.runChecks(checks, main.cwd ?? copyOf().root, main.id, () => {
+          // So that nothing of that is taken back if the window closes now.
+          const saved = this.read(g.id);
+          if (saved) this.write({ ...saved, checking: undefined });
+        });
         if (this.closed) return;
         // They can take long, so all that can have changed meanwhile is looked at again.
         this.again.add(g.id);
         const now = new Map(this.host.runs().map((r) => [r.id, r]));
-        // Somebody worked in there, and that can't be told from what the checks wrote. Or the user gave one up.
-        if (isTouched || own.some((r) => now.get(r.id)?.live || now.get(r.id)?.state !== 'done')) return this.write({ ...g, checking: undefined, times: (g.times ?? 1) - 1 });
+        const isOver = (r: ListedRun) => !now.get(r.id)?.live && now.get(r.id)?.state === 'done';
+        if (isTouched || !own.every(isOver)) {
+          const again = { ...g, checking: undefined, times: (g.times ?? 1) - 1 };
+          // What somebody did in there can't be told from what the checks wrote, so all of it stays.
+          if (isTouched || !isOver(main)) this.write(again);
+          else await this.takeBack(again, copyOf(), result);
+          return;
+        }
         const after = await copies.treeOf(copyOf());
         const beside = (await copies.changes(repo, result, after)).map((c) => c.file);
         if (failed) {
-          await copies.putBack(copyOf(), result);
-          g = this.keep({ ...g, checking: undefined });
+          g = await this.takeBack(g, copyOf(), result);
           return this.askLead(
             g,
             main,
@@ -685,6 +696,15 @@ export class Orchestra {
       return;
     }
     throw new Error('the project changes all the time');
+  }
+
+  /** Puts a copy back to how it was before the checks. The user can have changed something there by hand, so it is named later. */
+  private async takeBack(g: Group, copy: ProjectCopy, tree: string): Promise<Group> {
+    const { copies } = this.host;
+    const now = await copies.treeOf(copy);
+    const files = (await copies.changes(copy.repo, tree, now)).filter((c) => c.kind !== 'D').map((c) => [c.file, now]);
+    await copies.putBack(copy, tree);
+    return this.keep({ ...g, checking: undefined, checked: undefined, beside: undefined, takenBack: { ...g.takenBack, ...Object.fromEntries(files) } });
   }
 
   private keep(g: Group): Group {
@@ -736,8 +756,12 @@ export class Orchestra {
       ? ` Two sides clashed, and ${lines.length === 1 ? 'this line is' : 'these lines are'} gone, so look whether that is right:\n${lines.slice(0, MAX_LOST).join('\n')}${lines.length > MAX_LOST ? `\nand ${lines.length - MAX_LOST} more` : ''}`
       : '';
     const beside = g.beside?.length ? ` Changed while the checks ran, so it is only in the copy: ${some(g.beside)}.` : '';
+    const back = Object.entries(g.takenBack ?? {});
+    const taken = back.length
+      ? ` Changed in the copy while the checks ran, and taken back there: ${some(back.map(([f]) => f))}. Git still has it, such as with \`git show ${back[0][1].slice(0, 12)}:${back[0][0]}\`.`
+      : '';
     if (!files) return `${who}. Nothing ${single || lost ? 'of it came into' : 'had to change in'} your project.${single}${lost}`;
-    return `${who} and in your project. ${nFiles(files)} changed, nothing is committed. ${checks}${beside}${single}${lost}`;
+    return `${who} and in your project. ${nFiles(files)} changed, nothing is committed. ${checks}${beside}${taken}${single}${lost}`;
   }
 
   /** What has to end before something may go into the project. */
@@ -810,10 +834,16 @@ export class Orchestra {
     await this.host.goOn({ ...run, next });
   }
 
-  private async runChecks(checks: Check[], cwd: string, run: string): Promise<{ failed?: Outcome & { command: string }; noted: string[]; isTouched: boolean }> {
+  private async runChecks(checks: Check[], cwd: string, run: string, touched: () => void): Promise<{ failed?: Outcome & { command: string }; noted: string[]; isTouched: boolean }> {
     const noted: string[] = [];
     let isTouched = false;
-    const watch = () => (isTouched ||= this.host.isUsed(run));
+    const watch = () => {
+      if (!isTouched && this.host.isUsed(run)) {
+        isTouched = true;
+        touched();
+      }
+      return isTouched;
+    };
     const timer = setInterval(watch, WATCH_MS);
     this.host.working(++this.checking > 0);
     try {
