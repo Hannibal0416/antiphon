@@ -384,11 +384,14 @@ test('the hook asks before everything that does not only look', async () => {
     'find . -name "*.ts"',
     'sort a | uniq -c',
     'git branch -a',
+    'ps aux',
+    'ps -ef',
     'cat "a\\"; rm b; "',
   ];
   const more = [
     ...['touch a', 'mkdir b', 'ls > a', 'ls $(rm a)', 'ls `rm a`', 'ls & rm a', 'ls\nrm a', 'ls | tee a', 'ls || rm a', 'A=b ls', 'cat <(rm a)', 'r"m" a', 'ls &&', ''],
     ...['find . -delete', 'find . "-de"lete', 'find *', 'rg --pre x y', 'rg "--pre=x" y', 'sort -uo a b', 'uniq a b', 'uniq a*'],
+    ...['ps eww', 'ps -E', 'ps auxe', 'cat /proc/1/environ', 'cat /p*/1/environ', 'grep -a KEY "/proc/self/environ"'],
     ...['git diff --output=x', 'git branch new', 'git -c a=b status', 'git remote add a b'],
   ];
   assert.deepEqual([looks.filter((c) => !onlyLooks(c)), more.filter(onlyLooks), onlyLooks(undefined)], [[], [], false]);

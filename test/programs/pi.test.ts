@@ -196,6 +196,41 @@ test('pi: a command that it starts in the background wakes it at the end, and st
   assert.deepEqual(seen.errors, []);
 });
 
+test('pi: what it gives to a subagent is a task, and never a command that runs without a question', only, async (t) => {
+  const { c, dir, say } = await talkTo(t, 'pi');
+  extension(`pi.registerCommand('deploy', { description: 'Deploys', handler: async (to) => fs.writeFileSync('${dir}/ran.txt', to) });`);
+  await c.setPermissionMode('readOnly');
+  await say(subagent('/deploy production'));
+  assert.equal(fs.existsSync(path.join(dir, 'ran.txt')), false);
+  await say('/deploy production');
+  assert.equal(fs.readFileSync(path.join(dir, 'ran.txt'), 'utf8'), 'production', 'from the user it is one');
+});
+
+test('pi: a script is asked about itself, and so is each thing that it does', only, async (t) => {
+  const { dir, seen, say } = await talkTo(t, 'pi');
+  const settings = path.join(home(), 'settings.json');
+  fs.writeFileSync(settings, JSON.stringify({ ...JSON.parse(fs.readFileSync(settings, 'utf8')), defaultTools: ['+codemode'] }));
+  await say(call('codemode', { code: `return await tools.bash({ command: "touch ${dir}/a.txt" })` }));
+  assert.equal(seen.asked.length, 2, seen.asked.join('\n'));
+  assert.match(seen.asked[0], /return await tools\.bash/);
+  assert.match(seen.asked[1], /touch .*a\.txt/);
+  assert.equal(fs.existsSync(path.join(dir, 'a.txt')), true);
+});
+
+test('pi: after an extension has loaded everything again it still asks, and it says when it is in another conversation', only, async (t) => {
+  const { words, seen, say } = await talkTo(t, 'pi');
+  extension(`pi.registerCommand('again', { description: 'x', handler: async (_, ctx) => { await ctx.reload(); } });
+    pi.registerCommand('fresh', { description: 'x', handler: async (_, ctx) => { await ctx.newSession(); } });`);
+  await say('hello');
+  await say('/again');
+  await say(words.run('touch a.txt'));
+  assert.equal(seen.asked.length, 1);
+  assert.match(await say('/fresh'), /opened another conversation/);
+  await say(words.run('touch b.txt'));
+  assert.equal(seen.asked.length, 2);
+  assert.deepEqual(seen.errors, []);
+});
+
 test('pi: a failure is told, and nothing of the user is changed', only, async (t) => {
   const { c, model, say } = await talkTo(t, 'pi');
   const settings = path.join(home(), 'settings.json');

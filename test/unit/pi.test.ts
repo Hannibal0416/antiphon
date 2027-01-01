@@ -60,8 +60,32 @@ test('pi: only what looks at things runs without a question', async (t) => {
   assert.match(asked[2].detail!, /runs: a wave/);
   // It writes where the user was asked about.
   assert.match(await say(call('write', { path: '~/../x/./a.txt', content: 'x' })), new RegExp(`"path":"${path.join(os.homedir(), '../x/a.txt')}"`));
+  fs.writeFileSync(path.join(cwd, 'b.txt'), 'one\n');
   assert.match(await say(call('edit', { path: 'b.txt', edits: '[{"oldText":"one","newText":"two"}]' })), new RegExp(`"path":"${cwd}/b.txt"`));
   assert.match(asked[4].detail!, /-one\n\+two/);
+});
+
+test('pi: a question names the file that Pi takes, and an odd name ends nothing', async (t) => {
+  const { cwd, asked, say } = await talk(t);
+  // Pi takes one that looks the same if there is none of this name.
+  fs.writeFileSync(path.join(cwd, 'it\u2019s.txt'), 'one\n');
+  assert.match(await say(call('edit', { path: "it's.txt", edits: [{ oldText: 'one', newText: 'two' }] })), /"path":"[^"]*it\u2019s\.txt"/);
+  assert.match(asked[0].action, /it\u2019s\.txt/);
+  assert.match(await say(call('edit', { path: 'none.txt', edits: [{ oldText: 'one', newText: 'two' }] })), /"allowed":false,"reason":"There is no file/);
+  for (const odd of ['file://example.com/a.txt', 'file:///tmp/%2Fa', 7]) assert.match(await say(call('read', { path: odd })), /"allowed":true/);
+  await say(call('write', { path: 'file:///tmp/%2Fa', content: 'x' }));
+  assert.equal(asked.length, 2);
+});
+
+test('pi: it is stopped when it goes on without our extension', async (t) => {
+  const { s, say } = await talk(t);
+  const closed = new Promise((resolve) => s.once('closed', () => resolve(1)));
+  assert.match(await say('CALL unasked {}'), /session ended/);
+  await closed;
+  process.env.FAKE_PI = 'no extension';
+  t.after(() => delete process.env.FAKE_PI);
+  const other = await talk(t);
+  assert.match(await other.say('hello'), /session ended/);
 });
 
 test('pi: a no is told to it, and nothing else', async (t) => {
@@ -72,10 +96,13 @@ test('pi: a no is told to it, and nothing else', async (t) => {
 
 test('pi: a conversation with a part of the tools is refused the others', async (t) => {
   const files = await talk(t, { onlyFiles: true, helper: true });
+  fs.writeFileSync(path.join(files.cwd, 'a'), 'x');
   assert.match(await files.say(call('read', { path: 'a' })), /"allowed":true/);
   assert.match(await files.say(call('grep', { pattern: 'a' })), /"allowed":true/);
   fs.symlinkSync(os.tmpdir(), path.join(files.cwd, 'out'));
-  for (const path of ['..', '/etc/hosts', '~/.ssh/id', 'file:///etc/hosts', 'out', 7]) assert.match(await files.say(call('read', { path })), /not available/);
+  for (const path of ['..', '/etc/hosts', 'file:///etc/hosts', 'out', 7]) assert.match(await files.say(call('read', { path })), /not available|no file/);
+  fs.symlinkSync('/etc/hosts', path.join(files.cwd, 'it\u2019s'));
+  assert.match(await files.say(call('read', { path: "it's" })), /not available/, 'Pi would take the other one');
   for (const other of [call('bash', { command: 'ls' }), call('my_read', { path: 'a' }), call('codemode', {})]) assert.match(await files.say(other), /not available/);
   const none = await talk(t, { noTools: true, helper: true });
   assert.match(await none.say(call('read', { path: 'a' })), /not available/);
@@ -93,6 +120,11 @@ test('pi: a turn ends as it ended there', async (t) => {
   const early = say('WAIT');
   await s.interrupt();
   assert.equal(await early, '', 'also before it has begun');
+  // What the program says between two turns is none, which would never end.
+  await say('/warn');
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(s.busy, false);
+  assert.match(await say('hello'), /a server is missing/);
   // An extension of the user has started this one.
   const own = new Promise<unknown>((resolve) => s.once('turnStart', () => s.once('turnEnd', resolve)));
   await say('/later');

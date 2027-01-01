@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Stands in for Pi, for helpers/pi/bridge.mjs. Each line `CALL tool {json}` of a message makes it ask for that call, as our
-// extension in the real one does, and it says what came of it. `FAIL text` fails, and `WAIT` goes on until it is stopped.
+// extension in the real one does, and it says what came of it. One of `unasked` runs without that. `FAIL text` fails, and `WAIT` goes on until it is stopped.
 if (process.argv.includes('--version')) {
   console.log('1.12.0');
   process.exit();
@@ -35,7 +35,8 @@ async function run(message) {
     const input = JSON.parse(json);
     const id = `c${++count}`;
     send({ type: 'tool_execution_start', toolCallId: id, toolName: name, args: input });
-    const answer = await ask('call', { id, tool: name, input, isItsOwn: !name.startsWith('my_') && !name.startsWith('mcp__') });
+    // As if our extension were gone.
+    const answer = name === 'unasked' ? { allowed: true } : await ask('call', { id, tool: name, input, isItsOwn: !name.startsWith('my_') && !name.startsWith('mcp__') });
     send({ type: 'tool_execution_end', toolCallId: id, toolName: name, isError: !answer?.allowed, result: { content: [{ type: 'text', text: answer?.reason ?? 'done' }] } });
     say(JSON.stringify(answer));
   }
@@ -45,9 +46,12 @@ async function run(message) {
     await new Promise((resolve) => (isStopped ? resolve() : (stop = resolve)));
     aborted = true;
     say('', { stopReason: 'aborted' });
-  } else if (!message.startsWith('CALL')) say(`You said: ${message}`);
+  } else if (!/^CALL /m.test(message)) say(`You said: ${message}`);
   send({ type: 'agent_settled', aborted });
 }
+
+// As our extension does when it is loaded.
+if (process.env.FAKE_PI !== 'no extension') void ask('ready', { session: 's1' });
 
 const answers = {
   get_state: () => ({ model: none ? { provider: 'unknown', id: 'unknown' } : model, thinkingLevel: level, sessionId: 's1' }),
@@ -96,6 +100,8 @@ process.stdin.on('data', (d) => {
     const data = m.type === 'prompt' ? { disposition: m.message.startsWith('/') ? 'handled' : 'started' } : answers[m.type]?.(m);
     send({ type: 'response', id: m.id, command: m.type, success: true, data });
     if (isSessions) void ask('sessions', { sessions: [{ id: 's9', cwd: '/p', title: 'Old one', modified: '2027-01-01T00:00:00.000Z' }] });
+    else if (m.type === 'prompt' && m.message === '/warn')
+      setTimeout(() => send({ type: 'extension_ui_request', id: 'w', method: 'notify', notifyType: 'warning', message: 'a server is missing' }), 300);
     else if (m.type === 'prompt' && m.message === '/later') setTimeout(() => void run('by itself'), 300);
     else if (m.type === 'prompt' && !m.message.startsWith('/')) void run(m.message);
   }

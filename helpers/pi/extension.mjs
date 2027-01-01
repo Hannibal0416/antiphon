@@ -7,11 +7,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createBashToolDefinition, getAgentDir, parseFrontmatter, SessionManager } from '@earendil-works/pi-coding-agent';
 
-/** Pi loads this again for another conversation in the same program. What it is given is not for the commands that Pi runs. */
-const KEPT = Symbol.for('antiphon');
-globalThis[KEPT] ??= JSON.parse(process.env.ANTIPHON_PI ?? '{}');
-delete process.env.ANTIPHON_PI;
-const given = globalThis[KEPT];
+const given = JSON.parse(process.env.ANTIPHON_PI ?? '{}');
 
 /** Resolves with the answer, or undefined if there is none, as when the user stops the turn. With null as the signal, that doesn't matter. */
 async function ask(ctx, kind, about, signal = ctx.signal) {
@@ -179,10 +175,10 @@ function bashTool(pi, cwd) {
         if (!behind.delete(id)) return;
         const text = (result ? textOf(result.content) : error.message).slice(-SHOWN);
         const state = isStopped ? 'stopped' : error ? 'failed' : 'completed';
-        await ask(ctx, 'ended', { id, state, text }, null);
+        const answer = await ask(ctx, 'ended', { id, state, text }, null);
         const how = { stopped: 'was stopped by the user. Do not start it again by yourself', failed: 'has failed', completed: 'has ended' }[state];
         const content = `<antiphon_tools>This command in the background ${how}: ${JSON.stringify(params.command)}. It printed:\n\n${text}</antiphon_tools>`;
-        pi.sendMessage({ customType: 'antiphon', content, display: true }, { triggerTurn: !isStopped });
+        pi.sendMessage({ customType: 'antiphon', content, display: true }, { triggerTurn: !isStopped && !!answer?.wakes });
       });
       return {
         content: [
@@ -201,11 +197,18 @@ function bashTool(pi, cwd) {
 const literal = (value) => value.replaceAll('$', '$$$$').replace(/^!/, '$!');
 
 export default function (pi) {
-  for (const { name, command, args, env } of given.servers ?? []) {
-    pi.registerMcpServer(name, { command, args, env: Object.fromEntries(env.map((e) => [e.name, literal(e.value)])), exposure: 'direct' });
-  }
-
+  let ready;
+  /** It also says that everything below is in place. Without that, no turn begins. */
+  const begin = async (ctx) => {
+    const { servers } = await ask(ctx, 'ready', { session: ctx.sessionManager.getSessionId() }, null);
+    for (const { name, command, args, env } of servers) {
+      pi.registerMcpServer(name, { command, args, env: Object.fromEntries(env.map((e) => [e.name, literal(e.value)])), exposure: 'direct' });
+    }
+  };
   pi.on('session_start', (_event, ctx) => {
+    // Pi only reads answers once this is over.
+    ready = begin(ctx);
+    ready.catch(() => {}); // the first turn fails with it
     if (given.only === 'none' || given.only === 'files') return;
     pi.registerTool(questionTool);
     if (given.isSubagent) return;
@@ -216,13 +219,15 @@ export default function (pi) {
   const isBuiltIn = (tool) => pi.getAllTools().find((t) => t.name === tool)?.sourceInfo?.source === 'builtin';
   let bashIsOurs = false;
   // Only now it is known whether another extension brings a tool of this name, which then counts.
-  pi.on('before_agent_start', (_event, ctx) => {
+  pi.on('before_agent_start', async (_event, ctx) => {
+    await ready;
     if (bashIsOurs || given.isSubagent || given.only === 'none' || given.only === 'files') return;
     if (!isBuiltIn('bash') || !pi.getActiveTools().includes('bash')) return;
     bashIsOurs = true;
     pi.registerTool(bashTool(pi, ctx.cwd));
   });
-  pi.on('session_shutdown', () => {
+  pi.on('session_shutdown', (_event, ctx) => {
+    ctx.ui.notify(JSON.stringify({ antiphon: 'closing' }));
     const all = [...behind.values()];
     behind.clear();
     for (const stop of all) stop();

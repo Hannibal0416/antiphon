@@ -104,7 +104,7 @@ export function brings(folder: string): string[] {
     ...some(hooks, 'hook'),
     ...(plugins || has('.opencode', 'plugins') || has('.opencode', 'plugin') ? ['plugins of OpenCode'] : []),
     ...(extensions ? ['extensions of Pi'] : []),
-    ...some(files('.claude', 'commands'), 'command'),
+    ...some(files('.claude', 'commands') + files('.pi', 'prompts'), 'command'),
     ...some(files('.claude', 'agents') + files('.agents', 'agents') + files('.pi', 'agents'), 'sub-agent'),
     ...(has('.claude', 'skills') || has('.agents', 'skills') || has('.pi', 'skills') ? ['skills'] : []),
     ...(servers.length ? [`tool servers (${servers.join(', ')})`] : []),

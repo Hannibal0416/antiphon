@@ -4,7 +4,7 @@
 // extension.mjs tells it. Nothing of this is written into the user's settings.
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,12 +15,13 @@ const program = process.argv[2] ?? 'pi';
 const only = process.env.ANTIPHON_PI_ONLY;
 const EXTENSION = fileURLToPath(new URL('extension.mjs', import.meta.url));
 
-/** What only looks at things. A script of `codemode` can't do more than call other tools, which are asked about. */
-const LOOKS = new Set(['read', 'grep', 'find', 'ls', 'codemode', 'tool_search', 'list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource']);
+/** What only looks at things. Not a script of `codemode`: it can also use models that make pictures, which nothing else would ask about. */
+const LOOKS = new Set(['read', 'grep', 'find', 'ls', 'tool_search', 'list_mcp_resources', 'list_mcp_resource_templates']);
 const FILES = new Set(['read', 'grep', 'find', 'ls']);
 const CHANGES = new Set(['edit', 'write']);
 
-const NOT_INSTALLED = -32001;
+/** Not one that a protocol has a meaning for. `acpSession.ts` knows it. */
+const NOT_INSTALLED = -31001;
 const AUTH_REQUIRED = -32000;
 const UNKNOWN = -32601;
 /** How long Pi may take to end before it is stopped. */
@@ -31,6 +32,9 @@ const MOST_SUBAGENTS = 8;
 const MAX_FILE = 1_000_000;
 
 const NOT_HERE = 'This is not available in this conversation.';
+const NO_FILE = 'There is no file with exactly this name. Look for it first, and use the name as it is there.';
+const UNASKED = "Pi goes on without Antiphon's extension, and would change files and run commands without asking you. So Antiphon has stopped it. Open the conversation again";
+const ANOTHER = 'A command has opened another conversation in Pi. What is said from now on is kept in that one: you find it in the list of earlier conversations.';
 const SAID_NO = 'The user said no to this call, so it did not run. Do not try the same in another way. Go on without it, or ask the user how to go on.';
 const PLANS = 'Plan mode is on, so no files are changed.';
 const STOPPED = 'The user stopped this subagent, so there is no report. Leave it stopped, and do not start another one for its task by yourself.';
@@ -57,9 +61,23 @@ function lines(stream, heard) {
       } catch {
         continue; // not part of the protocol
       }
-      heard(message);
+      try {
+        heard(message);
+      } catch (err) {
+        // One odd message must not end everything.
+        process.stderr.write(`${err.message}\n`);
+      }
     }
   });
+}
+
+/** What went wrong, from what it has printed for people. Advice for the terminal comes last. */
+function reasonIn(printed) {
+  const all = printed
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('Hint:'));
+  return all.find((l) => l.includes('Failed to load extension')) ?? all.pop();
 }
 
 /** A running Pi. */
@@ -83,7 +101,7 @@ class Pi {
       ended?.(err);
     };
     this.child.on('error', (err) => end(err.code === 'ENOENT' ? fail('Pi is not installed', NOT_INSTALLED) : err));
-    this.child.on('close', () => end(fail(this.complaints.trim().split('\n').pop() || 'Pi stopped unexpectedly')));
+    this.child.on('close', () => end(fail(this.why || reasonIn(this.complaints) || 'Pi stopped unexpectedly')));
     this.child.stdin.on('error', () => {}); // it may end while we write
     this.child.stderr.on('data', (d) => (this.complaints = (this.complaints + d).slice(-2000)));
     lines(this.child.stdout, (m) => {
@@ -113,6 +131,13 @@ class Pi {
     if (this.child.stdin.writable) this.child.stdin.write(`${JSON.stringify(message)}\n`);
   }
 
+  /** Ends it, because it must not go on. */
+  end(why) {
+    this.why ??= why;
+    this.child.kill();
+    setTimeout(() => this.isOver || this.child.kill('SIGKILL'), ENDS_MS).unref();
+  }
+
   /** Lets it finish saving. */
   close() {
     if (this.isOver) return this.ended;
@@ -124,23 +149,37 @@ class Pi {
 
 /** Where a tool of Pi looks for a file. */
 function place(file, cwd) {
-  const full = file === '~' ? homedir() : file.startsWith('~/') ? path.join(homedir(), file.slice(2)) : /^file:\/\//.test(file) ? fileURLToPath(file) : file;
+  let full = file === '~' ? homedir() : file.startsWith('~/') ? path.join(homedir(), file.slice(2)) : file;
+  try {
+    if (full.startsWith('file://')) full = fileURLToPath(full);
+  } catch {
+    // Pi can't read it either.
+  }
   return path.resolve(cwd, full);
 }
 
-const real = (file) => {
-  try {
-    return realpathSync(file);
-  } catch {
-    return file; // there is nothing to read
-  }
-};
+/** Names that look the same, such as with another kind of space or apostrophe. */
+const alike = (name) =>
+  name
+    .normalize('NFC')
+    .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
+    .replace(/\u2019/g, "'");
 
-/** Also a link can lead out of a project. Without a path, a tool looks in all of it. */
+/** A file that has to be there. If nothing has this name, Pi takes one that looks the same, so it has to be known which. */
+function existing(file, cwd) {
+  const at = place(file, cwd);
+  if (existsSync(at)) return at;
+  try {
+    const name = readdirSync(path.dirname(at)).find((n) => alike(n) === alike(path.basename(at)));
+    return name && path.join(path.dirname(at), name);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether a file that is there is in the project. Also a link can lead out of it. */
 function isInside(file, cwd) {
-  if (file === undefined) return true;
-  if (typeof file !== 'string') return false;
-  const from = path.relative(real(cwd), real(place(file, cwd)));
+  const from = path.relative(realpathSync(cwd), realpathSync(file));
   return from !== '..' && !from.startsWith(`..${path.sep}`) && !path.isAbsolute(from);
 }
 
@@ -154,8 +193,7 @@ function fileNow(file) {
 }
 
 /** What an edit changes, from its input. Some models give it in another form, which Pi puts right. */
-function changes(tool, input, cwd) {
-  const file = place(input.path, cwd);
+function changes(tool, input, file) {
   if (tool === 'write') return [{ type: 'diff', path: file, oldText: fileNow(file) ?? null, newText: String(input.content ?? '') }];
   let { edits } = input;
   try {
@@ -179,9 +217,9 @@ const toolPrefix = ({ name }) => `mcp__${name.replace(/\W/g, '_')}__`;
 function described(tool, given, cwd, servers) {
   const input = isObject(given) ? given : {};
   const kind = KINDS[tool];
-  const file = typeof input.path === 'string' ? place(input.path, cwd) : undefined;
+  const file = typeof input.path === 'string' ? (tool !== 'write' && existing(input.path, cwd)) || place(input.path, cwd) : undefined;
   if (kind === 'execute') return { name: tool, kind, title: String(input.command), rawInput: input };
-  if (kind === 'edit' && file) return { name: tool, kind, title: path.basename(file), locations: [{ path: file }], content: changes(tool, input, cwd), rawInput: {} };
+  if (kind === 'edit' && file) return { name: tool, kind, title: path.basename(file), locations: [{ path: file }], content: changes(tool, input, file), rawInput: {} };
   if (kind) return { name: tool, kind, title: tool, rawInput: input, ...(file && kind === 'read' && { locations: [{ path: file }] }) };
   const server = servers.find((s) => tool.startsWith(toolPrefix(s)));
   if (server) {
@@ -196,6 +234,14 @@ function described(tool, given, cwd, servers) {
 /** One conversation with Pi, or one subagent. */
 class Talk {
   isRunning = false;
+  /** Our extension is there, and asks before each call. */
+  isGuarded = false;
+  /** The calls that it has asked about. */
+  questioned = new Set();
+  /** What Antiphon waits for: prompts, and the summary of the conversation. */
+  waits = 0;
+  /** What it wants to say with the next turn. */
+  unsaid = [];
   /** How many messages the model has written. */
   messages = 0;
   /** The model's last message, which says how the turn ended. */
@@ -214,7 +260,7 @@ class Talk {
 
   constructor(bridge, { cwd, servers, args, parent, id }) {
     Object.assign(this, { bridge, cwd, servers, parent, id });
-    const given = { servers, only, isSubagent: !!parent };
+    const given = { only, isSubagent: !!parent };
     this.pi = new Pi(args, { cwd, given, heard: (m) => this.heard(m), ended: (err) => this.ended(err) });
   }
 
@@ -222,8 +268,9 @@ class Talk {
     this.bridge.notify('session/update', { sessionId: this.id, update });
   }
 
-  /** Words of the program, not of the model. */
+  /** Words of the program, not of the model. Between two turns, they would look like the start of one, so they wait for the next. */
   say(text) {
+    if (!this.parent && !this.isRunning && !this.waits) return void this.unsaid.push(text);
     this.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
   }
 
@@ -240,6 +287,7 @@ class Talk {
     switch (m.type) {
       case 'agent_start':
         this.isRunning = true;
+        if (!this.isGuarded) return this.pi.end(UNASKED);
         // It was stopped before it had begun, when there was nothing to stop yet.
         if (this.isStopped && this.settled.size) void this.pi.ask('abort').catch(() => {});
         return;
@@ -262,6 +310,7 @@ class Talk {
       case 'tool_execution_end': {
         const text = textOf((m.result ?? m.partialResult)?.content);
         const isOver = m.type === 'tool_execution_end';
+        if (isOver && !this.questioned.delete(m.toolCallId) && !m.isError) return this.pi.end(UNASKED);
         // What an edit has changed is told already, and is shown.
         const isNews = text && !(CHANGES.has(m.toolName) && !m.isError);
         if (!isOver && !isNews) return;
@@ -329,8 +378,10 @@ class Talk {
     try {
       if (!ours) return await this.askedByOthers(m, answer);
       const { antiphon: kind, ...about } = ours;
+      if (kind === 'closing') return void (this.isGuarded = false);
       if (kind === 'output') return void (this.behind.get(about.id)?.state === 'running' && this.behind.set(about.id, { state: 'running', text: about.text }));
-      const given = await this[{ call: 'mayCall', question: 'question', plan: 'plan', subagent: 'subagent', sessions: 'sessions', command: 'command', ended: 'commandEnded' }[kind]](about);
+      const given =
+        await this[{ call: 'mayCall', question: 'question', plan: 'plan', subagent: 'subagent', sessions: 'sessions', command: 'command', ended: 'commandEnded', ready: 'ready' }[kind]](about);
       answer({ value: JSON.stringify(given ?? null) });
     } catch {
       answer(undefined);
@@ -338,13 +389,35 @@ class Talk {
     return undefined;
   }
 
+  /** Our extension is loaded, maybe again. It gets the servers from here, because others can see what a program is started with. */
+  ready({ session }) {
+    this.isGuarded = true;
+    // The user's extensions can do that, too.
+    if (this.id && !this.parent && session !== this.id && !this.isCopied) {
+      for (const [id, { state, text }] of this.behind) if (state === 'running') this.behind.set(id, { state: 'stopped', text });
+      if (!this.isElsewhere) this.say(ANOTHER);
+      this.isElsewhere = true;
+    }
+    return { servers: this.servers };
+  }
+
   /** Whether a call may run, and which file it is about. */
   async mayCall({ id, tool, input, isOurs, isItsOwn }) {
+    this.questioned.add(id);
     const no = (reason) => ({ allowed: false, reason });
-    if (only === 'none' || (only === 'files' && !(isItsOwn && FILES.has(tool) && isInside(input?.path, this.cwd)))) return no(NOT_HERE);
+    if (only === 'none' || (only === 'files' && !(isItsOwn && FILES.has(tool)))) return no(NOT_HERE);
+    if (only === 'files') {
+      // Without a path, a tool looks in all of the project.
+      if (input?.path === undefined) return { allowed: true };
+      const file = typeof input.path === 'string' ? existing(input.path, this.cwd) : undefined;
+      return !file ? no(NO_FILE) : isInside(file, this.cwd) ? { allowed: true, path: file } : no(NOT_HERE);
+    }
     if (isOurs || (isItsOwn && LOOKS.has(tool))) return { allowed: true };
     if (isItsOwn && tool === 'bash' && onlyLooks(input?.command)) return { allowed: true };
     if (this.main.plans && CHANGES.has(tool)) return no(`${PLANS} ${this.parent ? 'Only look, and report what you found.' : 'Finish your plan, and show it with antiphon_plan.'}`);
+    const given = isItsOwn && CHANGES.has(tool) && typeof input?.path === 'string' ? input.path : undefined;
+    const file = given === undefined ? undefined : tool === 'write' ? place(given, this.cwd) : existing(given, this.cwd);
+    if (given !== undefined && !file) return no(NO_FILE);
     const about = described(tool, input, this.cwd, this.servers);
     // The tool of an extension can have the name of one of Pi's, and do something else.
     const call = isItsOwn || about._meta ? about : { ...about, kind: 'other', title: tool, content: [], rawInput: { ...shown(input ?? {}), variant: tool } };
@@ -357,7 +430,7 @@ class Talk {
       ],
     });
     if (outcome?.optionId !== 'yes') return no(SAID_NO);
-    return { allowed: true, ...(isItsOwn && CHANGES.has(tool) && typeof input?.path === 'string' && { path: place(input.path, this.cwd) }) };
+    return { allowed: true, path: file };
   }
 
   question({ questions }) {
@@ -388,6 +461,8 @@ class Talk {
   commandEnded({ id, state, text }) {
     this.orders.delete(id);
     this.behind.set(id, { state, text });
+    // After the user has stopped it, it waits for them.
+    return { wakes: !this.isStopped };
   }
 
   /** The user's own extensions can ask something, too. */
@@ -469,11 +544,28 @@ class Talk {
   }
 
   async prompt(parts) {
-    const text = parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n\n');
+    this.waits++;
+    for (const text of this.unsaid.splice(0)) this.say(text);
+    try {
+      return await this.answered(parts);
+    } finally {
+      this.waits--;
+    }
+  }
+
+  async answered(parts) {
+    const words = parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n\n');
+    // Only what the user types may be a command of Pi: these run without a question. What another agent asks for is a task.
+    const text = this.parent || only ? `Your task:\n\n${words}` : words;
     const [, compact, keep] = /^\/(compact)(?:\s+([^]*))?$/.exec(text.trim()) ?? [];
     this.isStopped = false;
     if (compact) {
-      await this.pi.ask('compact', keep && { customInstructions: keep });
+      try {
+        await this.pi.ask('compact', keep && { customInstructions: keep });
+      } catch (err) {
+        if (this.isStopped) return { stopReason: 'cancelled' };
+        throw err;
+      }
       await this.tellUsage();
       return { stopReason: 'end_turn' };
     }
@@ -505,6 +597,7 @@ class Talk {
   }
 
   async stop() {
+    if (!this.parent && !this.isRunning && !this.waits) return;
     this.isStopped = true;
     for (const own of this.subagents.values()) {
       own.isStopped = true;
@@ -513,8 +606,7 @@ class Talk {
     const own = this.parent?.subagents.get(this.id);
     if (own) own.isStopped = true;
     // What waits would be said after all.
-    await this.pi.ask('clear_queue').catch(() => {});
-    await this.pi.ask('abort').catch(() => {});
+    await Promise.all(['clear_queue', 'abort'].map((what) => this.pi.ask(what).catch(() => {})));
     // Nothing else can go on in it.
     if (this.parent) void this.pi.close();
   }
@@ -654,7 +746,9 @@ const METHODS = {
 
   /** Ends at a message of the user, without it. The program is in the copy after that, so nothing else can be done with it. */
   async '_antiphon/copy'(bridge, { sessionId, before }) {
-    const { pi } = bridge.talk(sessionId);
+    const talk = bridge.talk(sessionId);
+    const { pi } = talk;
+    talk.isCopied = true;
     const { cancelled } = await (before ? pi.ask('fork', { entryId: before }) : pi.ask('clone'));
     if (cancelled) throw fail('an extension of Pi does not allow a copy');
     return { sessionId: (await pi.ask('get_state')).sessionId };
@@ -685,7 +779,12 @@ const METHODS = {
   /** What became of a command in the background. */
   '_antiphon/command': (bridge, { sessionId, id }) => bridge.talk(sessionId).behind.get(id) ?? null,
   '_antiphon/steer': (bridge, { sessionId, prompt }) => bridge.talk(sessionId).steer(prompt),
-  'session/cancel': (bridge, { sessionId }) => bridge.talk(sessionId).stop(),
+  'session/cancel'(bridge, { sessionId }) {
+    // A subagent may still wait for its turn.
+    const waiting = [...bridge.talks.values()].map((t) => t.subagents.get(sessionId)).find(Boolean);
+    if (waiting) waiting.isStopped = true;
+    return bridge.talks.get(sessionId)?.stop();
+  },
 };
 
 new Bridge();

@@ -173,7 +173,7 @@ const READ_ONLY = {
 
 export const AUTH_REQUIRED = -32000;
 /** From our own program that starts the agent, if that isn't there. */
-const NOT_INSTALLED = -32001;
+const NOT_INSTALLED = -31001;
 /** How long it may take to stop when it is told to. */
 const STOP_MS = 10_000;
 /** How long an agent may take to ask for our tools. It never does if it is not allowed to use them. */
@@ -1317,7 +1317,7 @@ function real(file: string): string {
  * Allowing edits is not meant to allow that too.
  */
 const RUNS_LATER =
-  /^(?:.*\/)?(?:\.(?:git|husky|githooks|vscode)\/|\.mcp\.json$|\.(?:claude|grok|codex|copilot|cursor|gemini|opencode|pi|agents)\/(?:settings[^/]*\.json$|config\.toml$|mcp[^/]*\.json$|opencode\.jsonc?$|hooks|plugins?\/|extensions?\/|tools?\/|rules\/)|opencode\.jsonc?$|\.github\/hooks\/)/i;
+  /^(?:.*\/)?(?:\.(?:git|husky|githooks|vscode)\/|\.mcp\.json$|\.(?:claude|grok|codex|copilot|cursor|gemini|opencode|pi|agents)\/(?:settings[^/]*\.json$|config\.toml$|mcp[^/]*\.json$|opencode\.jsonc?$|hooks|plugins?\/|extensions?\/|tools?\/|rules\/)|opencode\.jsonc?$|\.pi\/(?:npm|git|agent)\/|\.github\/hooks\/)/i;
 
 function runsLater(file: string, folder: string): boolean {
   const at = path.resolve(folder, file);
