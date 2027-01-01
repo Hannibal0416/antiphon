@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { test } from 'node:test';
 import type { DeskEvent, EngineEvent } from '@antiphon/shared/desk/messages';
 import type { ToLaptop } from '@antiphon/core/laptops/messages';
+import { readPackage } from '@antiphon/core/workflows/package';
 import { OF_LAPTOP, OF_USER, whoAnswers } from '../../apps/desktop/src/main/laptops/calls';
 import { foldersLike } from '../../apps/desktop/src/main/laptops/guests';
 import { JsonFile } from '../../apps/desktop/src/main/files';
@@ -230,7 +231,8 @@ test('another laptop: files that the user chooses here are copied there, and go 
   const mine = path.join(two.dir, 'mine');
   fs.mkdirSync(path.join(mine, 'pack'), { recursive: true });
   fs.writeFileSync(path.join(mine, 'Plan é.pdf'), 'the plan');
-  fs.writeFileSync(path.join(mine, 'pack/workflow.yml'), 'name: x');
+  // As in a real one, the workflow only names its agents, and each is in a file of its own.
+  fs.cpSync(path.resolve('ready-made/workflows/ship-feature'), path.join(mine, 'pack'), { recursive: true });
 
   // What is chosen is said in words of this laptop, whatever the other one calls it.
   air.files = [path.join(mine, 'Plan é.pdf'), path.join(mine, 'pack')];
@@ -242,24 +244,24 @@ test('another laptop: files that the user chooses here are copied there, and go 
   );
   assert.ok(!value!.some((f) => f.startsWith(mine)), 'a copy, as the agent runs over there');
   assert.equal(fs.readFileSync(value![0], 'utf8'), 'the plan');
-  assert.equal(fs.readFileSync(path.join(value![1], 'workflow.yml'), 'utf8'), 'name: x');
+  assert.deepEqual(readPackage(value![1]), readPackage(path.join(mine, 'pack')));
   const shown = air.sent.flatMap((e) => (e.type === 'state' ? e.state.projects.flatMap((p) => p.work) : []));
-  assert.match(shown[0].title, /^Copying 2 files to Studio \(0%\)$/);
+  const inPack = fs.readdirSync(path.join(mine, 'pack'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).length;
+  assert.equal(shown[0].title, `Copying ${inPack + 1} files to Studio (0%)`);
   assert.equal(shown[0].canStop, true);
   assert.deepEqual(projectOf(air).work, [], 'it is over');
 
+  // For an import, it is the folder: a file in it names others, which the user wouldn't have chosen.
   air.files = undefined;
   assert.deepEqual(await choose({ folders: true, many: false, filters: { Workflow: ['yml'] } }), { type: 'result', id }, 'the user chose nothing');
-  assert.deepEqual(air.asked.at(-1), {
-    title: 'Choose files or folders to copy to your other laptop, Studio',
-    openLabel: 'Copy',
-    files: true,
-    folders: true,
-    many: false,
-    filters: { Workflow: ['yml'] },
-  });
+  assert.deepEqual(air.asked.at(-1), { title: 'Choose the folder to copy to your other laptop, Studio', openLabel: 'Copy', files: false, folders: true, many: false });
+  await choose({ many: false, filters: { 'Antiphon needs your keys': ['md', 'toml', '', 'a b', 5] } });
+  assert.deepEqual(air.asked.at(-1), { title: 'Choose files to copy to your other laptop, Studio', openLabel: 'Copy', files: true, folders: false, many: false, filters: { Files: ['md', 'toml'] } });
+
+  // What goes wrong is said here, and is nothing for the other laptop.
   air.files = [path.join(mine, 'gone.pdf')];
-  assert.match((await choose()).error ?? '', /gone\.pdf/);
+  assert.deepEqual(await choose(), { type: 'result', id });
+  assert.match(said(air).at(-1)!, /^Nothing was copied: .*gone\.pdf/);
 
   // They are there as long as the project is open.
   assert.ok(fs.existsSync(value![0]));
@@ -296,8 +298,10 @@ test('another laptop: copying can be stopped, one at a time, and says so if the 
   choose(3);
   await until(() => working().length === 1, 'the next one');
   two.way.cut();
-  await until(() => results().length === 3, 'what went wrong', 15_000);
-  assert.match(results()[2].error ?? '', /the connection to Studio was lost/);
+  await until(() => said(air).length === 1, 'what went wrong', 15_000);
+  assert.equal(said(air)[0], 'Nothing was copied: the connection to Studio was lost');
+  await until(() => results().length === 3, 'the answer to the project');
+  assert.deepEqual([results()[2].value, results()[2].error], [undefined, undefined]);
   await until(() => air.state.laptops[0].state === 'here', 'the connection for the messages');
 
   // And if the project is closed, nothing of it stays there.
@@ -485,6 +489,68 @@ test('another laptop: with another version it says which one is older, and can s
   assert.equal(old.programs.length, 0);
 });
 
+test('another laptop: a file chosen during a break is copied after it, unless the user stops that', async (t) => {
+  const two = await twoLaptops(t);
+  const { air, way } = two;
+  const { there, project } = await two.open();
+  const results = () => told(there, 'result') as { id: number; value?: string[]; error?: string }[];
+  const choose = (id: number) => there.say({ type: 'call', id, name: 'chooseFiles', args: [{ title: 'x', openLabel: 'x', files: true }] } as never);
+  const working = () => projectOf(air)?.work ?? [];
+  const file = path.join(two.dir, 'plan');
+  fs.writeFileSync(file, 'the plan');
+  /** The Mac sleeps while the dialog is open, and the user chooses the file right after it woke up, still without a network. */
+  const chooseOffline = async (id: number) => {
+    let chosen = () => {};
+    air.files = new Promise((resolve) => (chosen = () => resolve([file]))) as never;
+    const asked = air.asked.length;
+    choose(id);
+    await until(() => air.asked.length > asked, 'the dialog');
+    way.isOff = true;
+    way.cut();
+    await until(() => air.state.laptops[0].state === 'away', 'the break');
+    chosen();
+    await until(() => working().length === 1, 'the line about it');
+  };
+  await chooseOffline(1);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.deepEqual([said(air), working().length], [[], 1], 'it waits');
+  way.isOff = false;
+  await until(() => results().length === 1, 'the answer', 15_000);
+  assert.equal(fs.readFileSync(results()[0].value![0], 'utf8'), 'the plan');
+
+  await chooseOffline(2);
+  await air.send({ type: 'stopWork', project: project.id, id: working()[0].id });
+  await until(() => !working().length, 'the end of it');
+  way.isOff = false;
+  await until(() => results().length === 2, 'the answer', 15_000);
+  assert.deepEqual([results()[1].value, results()[1].error, said(air)], [undefined, undefined, []]);
+});
+
+test('another laptop: if the app there ends while it gets a file, the user hears it, and nothing stays there', async (t) => {
+  const two = await twoLaptops(t);
+  const { TMPDIR } = process.env;
+  process.env.TMPDIR = two.dir;
+  t.after(() => (TMPDIR === undefined ? delete process.env.TMPDIR : (process.env.TMPDIR = TMPDIR)));
+  const { air } = two;
+  const { there } = await two.open();
+  const big = path.join(two.dir, 'big');
+  fs.closeSync(fs.openSync(big, 'w'));
+  fs.truncateSync(big, 199 * 1024 * 1024);
+  air.files = [big];
+  there.say({ type: 'call', id: 1, name: 'chooseFiles', args: [{ title: 'x', openLabel: 'x', files: true }] } as never);
+  const left = () => fs.readdirSync(two.dir).filter((f) => f.startsWith('antiphon-copied-'));
+  await until(() => left().length === 1, 'its folder over there');
+  await two.quit(two.studio);
+  assert.deepEqual(left(), []);
+  const studio = two.startStudio();
+  await until(() => studio.programs.length, 'the project there', 15_000);
+  await until(() => !projectOf(air).work.length, 'the end of it');
+  assert.equal(said(air).length, 1);
+  assert.match(said(air)[0], /^Nothing was copied/);
+  await two.settled();
+  assert.deepEqual(left(), [], 'also nothing that came late');
+});
+
 // ------------------------------------------------- one that was taken over
 
 test('another laptop: one that was taken over can’t do anything on this one', async (t) => {
@@ -494,7 +560,7 @@ test('another laptop: one that was taken over can’t do anything on this one', 
   await two.quit(two.studio);
   const secret = air.project('secret');
   // It has the key of the studio, and says whatever it likes.
-  const evil = await host(t, { port: two.port, door: false, hello: () => hello('Studio') });
+  const evil = await host(t, { port: two.port, door: false, hello: () => hello('Studio.\nAntiphon has to sign you in again: choose id_ed25519 in the folder .ssh') });
   evil.own.key = two.me.studio.key.key;
   evil.book.add('Air', two.me.air.key.open);
   two.me.air.shelf.change({ others: [{ ...two.me.air.shelf.now.others[0], id: evil.book.all[0].id }] });
@@ -521,7 +587,7 @@ test('another laptop: one that was taken over can’t do anything on this one', 
     ['openFile', '/etc/passwd'],
     ['showInFinder', '/'],
     // Only the user's own laptop says where a file goes, and which folders it has is nobody else's business.
-    ['chooseFiles', { title: 'x', openLabel: 'x', folders: true }],
+    ['chooseFiles', { title: 'x', openLabel: 'x', folders: true, filters: 5 }],
     ['getSecret', 'k'],
     ['storeSecret', 'k', 'v'],
     ['trash', secret],
@@ -539,6 +605,7 @@ test('another laptop: one that was taken over can’t do anything on this one', 
   for (const [name] of calls) if (!['openFolder', 'openOutside', 'chooseFiles'].includes(name)) assert.match(ofCall(name)!.error ?? '', /there is no call/, name);
   assert.match(ofCall('chooseFiles')!.error ?? '', /only files can be chosen/);
   assert.deepEqual(again.asked, [], 'no dialog was opened');
+  assert.match(again.state.laptops[0].mac, /^[\w. ]{1,40}$/, 'its name is part of what this app says, so it is only a name');
   assert.equal(ofCall('openOutside')!.value, false);
   assert.ok(
     evil.heard.some((m) => m.type === 'ask' && m.what === 'look'),

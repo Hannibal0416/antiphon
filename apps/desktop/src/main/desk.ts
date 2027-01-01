@@ -117,7 +117,7 @@ interface Project {
   /** Which page was in front of it last. */
   page?: string;
   /** The user chooses files of this laptop for it, or they are being copied to the one that it is on. */
-  bringing?: { stop: AbortController; title?: string };
+  bringing?: { stop: AbortController; title?: string; isLeft?: boolean };
   /** Agents that are signed in. */
   agents: { id: string; name: string }[];
   /** Which terminals are in which window of their own. The others are in the panel. */
@@ -589,7 +589,10 @@ export class Desk {
   /** Nobody hears the answers to its questions any more, and the next engine counts them from 1 again. */
   private emptied(project: Project): void {
     project.pages = undefined;
-    project.bringing?.stop.abort();
+    if (project.bringing) {
+      project.bringing.isLeft = true;
+      project.bringing.stop.abort();
+    }
     for (const event of project.asks.values()) if (event.type === 'question') this.host.send({ project: project.id, type: 'questionGone', id: event.id });
     project.asks.clear();
     this.closeAllOf(project);
@@ -764,24 +767,29 @@ export class Desk {
 
   /**
    * Files of this laptop for a project on another one. That one may be taken over one day. So only what the user chooses here
-   * goes there, in a dialog that says where to in words of our own. In which folder over there something is put is no question
-   * for this laptop.
+   * goes there, in a dialog that says where to in words of our own, and what goes wrong is said here too. In which folder over
+   * there something is put is no question for this laptop.
    */
   private async bring(project: Project, laptop: string, { files, folders, many, filters }: Parameters<EngineCalls['chooseFiles']>[0]): Promise<string[] | undefined> {
     const { calls, laptops } = this.host;
     if (files !== true) throw new Error('only files can be chosen here');
     if (project.bringing) throw new Error('other files are still being copied');
     const mac = laptops.macOf(laptop);
+    // What can be a folder, such as a workflow, could also be chosen by a file in it that names the others. Those wouldn't go along.
+    const isFolder = folders === true;
+    const endings = Object.values(filters ?? {})
+      .flat()
+      .filter((ending) => typeof ending === 'string' && /^\w{1,10}$/.test(ending));
     const stop = new AbortController();
     const now: Project['bringing'] = (project.bringing = { stop });
     try {
       const chosen = await calls.chooseFiles({
-        title: `Choose ${folders === true ? 'files or folders' : 'files'} to copy to your other laptop, ${mac}`,
+        title: `Choose ${isFolder ? 'the folder' : 'files'} to copy to your other laptop, ${mac}`,
         openLabel: 'Copy',
-        files,
-        folders: folders === true,
+        files: !isFolder,
+        folders: isFolder,
         many: many === true,
-        ...(filters && { filters }),
+        ...(!isFolder && endings.length && { filters: { Files: endings } }),
       });
       if (!chosen?.length) return undefined;
       const all = await filesOf(chosen);
@@ -805,8 +813,9 @@ export class Desk {
       });
       return chosen.map((file, i) => path.posix.join(at, nameOf(file, i)));
     } catch (err) {
-      if (err instanceof Stopped) return undefined;
-      throw err;
+      if (now.isLeft) this.say('error', `Nothing was copied, because the project began again on ${mac}. Choose it once more.`);
+      else if (!(err instanceof Stopped)) this.say('error', `Nothing was copied: ${errMessage(err)}`);
+      return undefined;
     } finally {
       project.bringing = undefined;
       this.sendState();

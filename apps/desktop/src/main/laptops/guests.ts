@@ -26,6 +26,8 @@ const IDLE_MS = 24 * 60 * 60_000;
 const LOOK_MS = 10 * 60_000;
 /** The list of files is the first that comes. */
 const SAYS_MS = 20_000;
+/** So often this Mac is told to stay awake while files come. */
+const COMES_MS = 30_000;
 /** Suggestions for a path. */
 const MOST = 50;
 
@@ -134,18 +136,19 @@ export class Guests implements Hears {
   /** The user chose files over there for a project here. The engine isn't told: the other laptop hears where they are, and answers it. */
   async stream(guest: GuestLaptop, socket: Socket): Promise<void> {
     let answer: { at: string } | { error: string };
-    let at: string | undefined;
     try {
       const { folder, files } = (await readMessage(socket, LONGEST_LIST, SAYS_MS)) as Partial<FilesList>;
       const seat = this.seats.get(`${guest.id} ${folder}`);
       if (!seat) throw new Error(`the project is not open on ${macName()} any more`);
-      this.o.used();
-      seat.usedAt = Date.now();
-      at = seat.arrived.next();
-      await takeFiles(socket, files, at, seat.over.signal);
-      answer = { at };
+      let told = 0;
+      const used = () => {
+        if (Date.now() - told < COMES_MS) return;
+        told = seat.usedAt = Date.now();
+        this.o.used();
+      };
+      used();
+      answer = { at: await seat.arrived.next((at) => takeFiles(socket, files, at, seat.over.signal, used)) };
     } catch (err) {
-      if (at) fs.rmSync(at, { recursive: true, force: true });
       answer = { error: errMessage(err) };
     }
     if (socket.destroyed) return;
@@ -168,6 +171,7 @@ export class Guests implements Hears {
 
   async leaveAll(): Promise<void> {
     clearInterval(this.looking);
+    for (const seat of this.seats.values()) seat.over.abort();
     await Promise.all([...this.seats.values()].map((s) => s.engine.leave().then(() => s.arrived.remove())));
   }
 
@@ -230,7 +234,7 @@ export class Guests implements Hears {
       ended: (why) => {
         this.seats.delete(key);
         seat.over.abort();
-        seat.arrived.remove();
+        void seat.arrived.remove();
         this.says.get(guest.id)?.({ type: 'ended', folder, why });
         this.o.changed();
       },

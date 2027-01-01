@@ -16,6 +16,8 @@ export const LONGEST_LIST = 4 * 1024 * 1024;
 const LONGEST_ANSWER = 20_000;
 /** After so long without a byte, the other laptop is asleep or has no network. */
 const STALLS_MS = 30_000;
+/** The one that takes them can't know why nothing comes: a file there may have to come out of iCloud first. */
+const STALLS_THERE_MS = 10 * 60_000;
 
 /** A file, or a folder if it has no size. */
 export interface ToCopy {
@@ -71,17 +73,21 @@ export async function filesOf(chosen: string[]): Promise<ToCopy[]> {
 
 export const bytesOf = (files: ToCopy[]): number => files.reduce((n, f) => n + (f.size ?? 0), 0);
 
-async function* read(files: ToCopy[], sent: (bytes: number) => void): AsyncGenerator<Buffer> {
+async function* read(files: ToCopy[], sent: (bytes: number) => void, reads: (is: boolean) => void): AsyncGenerator<Buffer> {
   for (const { from, size } of files) {
     if (!size) continue;
     let left = size;
     try {
+      reads(true);
       // The other side was told how long it is, so what was added since then stays here.
       for await (const part of fs.createReadStream(from, { end: size - 1 }) as AsyncIterable<Buffer>) {
+        reads(false);
         left -= part.length;
         yield part;
         sent(part.length);
+        reads(true);
       }
+      reads(false);
     } catch (err) {
       throw new Unreadable(errMessage(err));
     }
@@ -95,11 +101,15 @@ export interface Sending {
   files: ToCopy[];
   signal: AbortSignal;
   sent(bytes: number): void;
+  /** Shorter for the tests. */
+  stalls?: number;
 }
 
 /** Gives back the folder over there in which they are. */
-export async function sendFiles(socket: Duplex, { folder, files, signal, sent }: Sending): Promise<string> {
-  const quiet = quietFor(socket, STALLS_MS);
+export async function sendFiles(socket: Duplex, { folder, files, signal, sent, stalls = STALLS_MS }: Sending): Promise<string> {
+  let isReading = false;
+  // While a file here takes its time and nothing else waits to go over, the other laptop can't be why.
+  const quiet = quietFor(socket, stalls, () => isReading && !socket.writableLength);
   const stop = () => void socket.destroy();
   signal.addEventListener('abort', stop);
   try {
@@ -109,10 +119,17 @@ export async function sendFiles(socket: Duplex, { folder, files, signal, sent }:
     const answer = readMessage(socket, LONGEST_ANSWER) as Promise<{ at?: unknown; error?: unknown }>;
     const sending = pipeline(
       Readable.from(
-        read(files, (bytes) => {
-          quiet.not();
-          sent(bytes);
-        }),
+        read(
+          files,
+          (bytes) => {
+            quiet.not();
+            sent(bytes);
+          },
+          (is) => {
+            if (isReading && !is) quiet.not();
+            isReading = is;
+          },
+        ),
       ),
       socket,
       { end: false },
@@ -131,8 +148,8 @@ export async function sendFiles(socket: Duplex, { folder, files, signal, sent }:
 }
 
 /** Ends a connection on which nothing moves any more. */
-function quietFor(socket: Duplex, ms: number): { not(): void; over(): void } {
-  const late = setTimeout(() => socket.destroy(), ms);
+function quietFor(socket: Duplex, ms: number, isFine = () => false): { not(): void; over(): void } {
+  const late: NodeJS.Timeout = setTimeout(() => void (isFine() ? late.refresh() : socket.destroy()), ms);
   late.unref?.();
   return { not: () => void late.refresh(), over: () => clearTimeout(late) };
 }
@@ -147,10 +164,10 @@ function checked(list: unknown): Omit<ToCopy, 'from'>[] {
   return files as Omit<ToCopy, 'from'>[];
 }
 
-/** Writes what comes into this folder. */
-export async function takeFiles(socket: Duplex, list: unknown, dir: string, signal: AbortSignal): Promise<void> {
+/** Writes what comes into this folder. `came` is called for each part of it. */
+export async function takeFiles(socket: Duplex, list: unknown, dir: string, signal: AbortSignal, came?: () => void): Promise<void> {
   const files = checked(list);
-  const quiet = quietFor(socket, STALLS_MS);
+  const quiet = quietFor(socket, STALLS_THERE_MS);
   const stop = () => void socket.destroy();
   signal.addEventListener('abort', stop);
   const bytes = (socket as Readable).iterator({ destroyOnReturn: false }) as AsyncIterableIterator<Buffer>;
@@ -169,6 +186,7 @@ export async function takeFiles(socket: Duplex, list: unknown, dir: string, sign
             if (!next || next.done) throw new Lost();
             waiting = next.value;
             quiet.not();
+            came?.();
           }
           const part = waiting.subarray(0, left);
           await file.writeFile(part);
@@ -191,18 +209,31 @@ export class Arrived {
   private dir: string | undefined;
   private count = 0;
   private isOver = false;
+  private readonly coming = new Set<Promise<void>>();
 
-  /** A new folder for what comes at once. Only the user of this Mac gets in. */
-  next(): string {
+  /** A new folder for what comes at once, which `write` puts there. Only the user of this Mac gets in. What came only in part goes again. */
+  async next(write: (dir: string) => Promise<void>): Promise<string> {
     if (this.isOver) throw new Error('the project was closed');
     this.dir ??= fs.mkdtempSync(path.join(os.tmpdir(), 'antiphon-copied-'));
     const at = path.join(this.dir, String(++this.count));
     fs.mkdirSync(at, { mode: 0o700 });
-    return at;
+    const coming = write(at);
+    this.coming.add(coming);
+    try {
+      await coming;
+      return at;
+    } catch (err) {
+      fs.rmSync(at, { recursive: true, force: true });
+      throw err;
+    } finally {
+      this.coming.delete(coming);
+    }
   }
 
-  remove(): void {
+  /** What is still being written has to be stopped before. It is waited for, or it would make its folder once more. */
+  async remove(): Promise<void> {
     this.isOver = true;
+    await Promise.allSettled(this.coming);
     if (this.dir) fs.rmSync(this.dir, { recursive: true, force: true });
     this.dir = undefined;
   }

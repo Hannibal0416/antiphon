@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as net from 'node:net';
@@ -154,16 +155,62 @@ test('laptop files: if something goes wrong in the middle, both sides hear why',
   await assert.rejects(sendFiles(here, { folder: '/shop', files: await filesOf([file]), signal: never(), sent() {} }), /connection was lost/);
 });
 
-test('laptop files: the folder on the other laptop is for its user only, and goes at the end', (t) => {
+test('laptop files: a file that takes long to be read is waited for, but not a laptop that is gone', async (t) => {
+  const dir = folder(t);
+  // As one that has to come out of iCloud first: it can be opened, and then says nothing for a while.
+  const slow = path.join(dir, 'slow');
+  execFileSync('mkfifo', [slow]);
+  const [here, there] = await pair(t);
+  const to = folder(t);
+  let parts = 0;
+  const taking = readMessage(there, 1000).then(async (list) => {
+    await takeFiles(there, (list as { files: unknown }).files, to, never(), () => void parts++);
+    there.end('{"at":"/x"}\n');
+  });
+  const sending = sendFiles(here, { folder: '/shop', files: [{ from: slow, as: '0/slow', size: 10 }], signal: never(), sent() {}, stalls: 50 });
+  const pipe = await fs.promises.open(slow, 'w');
+  await pipe.write('12345');
+  await new Promise((r) => setTimeout(r, 300));
+  await pipe.write('67890');
+  await pipe.close();
+  assert.equal(await sending, '/x');
+  await taking;
+  assert.equal(fs.readFileSync(path.join(to, '0/slow'), 'utf8'), '1234567890');
+  assert.ok(parts >= 2, 'the other one knows that it is still coming');
+
+  // Nobody reads what goes over.
+  const large = path.join(dir, 'large');
+  fs.writeFileSync(large, Buffer.alloc(30_000_000));
+  const [stuck] = await pair(t);
+  await assert.rejects(sendFiles(stuck, { folder: '/shop', files: await filesOf([large]), signal: never(), sent() {}, stalls: 50 }), /connection was lost/);
+});
+
+test('laptop files: the folder on the other laptop is for its user only, and goes at the end', async (t) => {
   const arrived = new Arrived();
   t.after(() => arrived.remove());
-  const [a, b] = [arrived.next(), arrived.next()];
+  const write = async (dir: string) => fs.writeFileSync(path.join(dir, 'x'), 'x');
+  const [a, b] = [await arrived.next(write), await arrived.next(write)];
   assert.notEqual(a, b);
-  assert.equal(fs.statSync(path.dirname(a)).mode & 0o777, 0o700);
-  fs.writeFileSync(path.join(a, 'x'), 'x');
-  arrived.remove();
-  assert.ok(!fs.existsSync(path.dirname(a)));
-  assert.throws(() => arrived.next(), /closed/, 'nothing comes after that');
+  const all = path.dirname(a);
+  assert.equal(fs.statSync(all).mode & 0o777, 0o700);
+  await assert.rejects(
+    arrived.next(async (dir) => (await write(dir), Promise.reject(new Error('only a part came')))),
+    /only a part/,
+  );
+  assert.deepEqual(fs.readdirSync(all).sort(), [path.basename(a), path.basename(b)].sort());
+  // One is still being written when the project is closed, and makes its folder once more.
+  let goOn = () => {};
+  const late = arrived.next(async (dir) => {
+    await new Promise<void>((r) => (goOn = r));
+    fs.mkdirSync(path.join(dir, 'late'), { recursive: true });
+    throw new Error('stopped');
+  });
+  const isStopped = assert.rejects(late, /stopped/);
+  const gone = arrived.remove();
+  goOn();
+  await Promise.all([gone, isStopped]);
+  assert.ok(!fs.existsSync(all));
+  await assert.rejects(arrived.next(write), /closed/, 'nothing comes after that');
 });
 
 // ------------------------------------------------- the connection for them
@@ -208,6 +255,28 @@ test('laptop files: they have a connection of their own, on which both sides pro
   wrong.state = 'here';
   await assert.rejects(wrong.stream(), /isn’t the Antiphon which you added/);
   assert.equal(came.length, 1);
+});
+
+test('laptop files: the user can stop it while the connection is still being made', async (t) => {
+  const { a, other } = await two(t);
+  for (const answer of ['', 'HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: antiphon\r\n\r\n']) {
+    // It takes the connection and then says nothing, as a laptop that has just fallen asleep.
+    const came: net.Socket[] = [];
+    const silent = net.createServer((socket) => (came.push(socket), socket.on('error', () => {}).once('data', () => socket.write(answer || ''))));
+    await new Promise<void>((r) => silent.listen(0, '127.0.0.1', r));
+    t.after(() => (came.forEach((s) => s.destroy()), silent.close()));
+    const link = a.link({ ...other, host: `studio:${(silent.address() as net.AddressInfo).port}` });
+    link.state = 'here';
+    const stop = new AbortController();
+    const failed = assert.rejects(link.stream(stop.signal), /^Error: Studio could not be reached$/);
+    await until(() => came.length === 1, 'the connection');
+    await new Promise((r) => setTimeout(r, 50));
+    const at = Date.now();
+    stop.abort();
+    await failed;
+    assert.ok(Date.now() - at < 1000);
+    await until(() => came[0].closed, 'its end');
+  }
 });
 
 test('laptop files: what was signed for the messages doesn’t count for files', async (t) => {
