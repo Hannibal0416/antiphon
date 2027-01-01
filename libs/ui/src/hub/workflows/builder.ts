@@ -117,7 +117,7 @@ function block(host: BuilderHost, w: Workflow, b: Block): HTMLElement {
   el.append(head, ...blockFields(host, w, b));
   for (const { part, nodes } of order.partsOf(b)) {
     const inside = make('div', 'blockPart');
-    if (b.kind === 'if') inside.append(make('p', 'blockWhen', part === 'do' ? 'Then' : 'Otherwise'));
+    if (b.kind === 'if') inside.append(make('p', 'blockWhen', part === 'do' ? 'Then' : 'Else'));
     inside.append(...list(host, w, nodes, { block: b.id, part }));
     el.append(inside);
   }

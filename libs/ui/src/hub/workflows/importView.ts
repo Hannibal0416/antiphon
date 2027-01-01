@@ -52,7 +52,7 @@ export function drawImport(i: Importing, host: { draw(): void; run(): void; canc
       if (isBlock(node)) {
         li.className = 'importBlock';
         li.append(`${blockText(node)}:`, listOf(node.do));
-        if (node.kind === 'if' && node.else.length) li.append('Otherwise:', listOf(node.else));
+        if (node.kind === 'if' && node.else.length) li.append('Else:', listOf(node.else));
         continue;
       }
       const n = w.steps.findIndex((s) => s.id === node.step);

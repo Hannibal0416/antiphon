@@ -724,6 +724,12 @@ test('blocks: chosen with the switch, changed beside them, and saved', async (t)
   };
   b.told.changed();
   assert.equal(b.opened, 1);
+  // A condition without other steps gets a place for them, and keeps it while it is empty.
+  b.told.chosen({ kind: 'block', id: 'b1' });
+  p.button('+ Else').click();
+  const condition = () => b.state.blocks.blocks[0].next.block;
+  assert.deepEqual([condition().type, condition().extraState.block.condition], ['ifElse', 'it rains']);
+  assert.equal(p.all('.blocksDetails button').filter((x) => x.textContent === '+ Else').length, 0, 'it has one now');
   p.button('Save').click();
   await p.settle(10);
   const w = p.calls.find((c) => c.name === 'workflows.save')!.args[0].workflow;

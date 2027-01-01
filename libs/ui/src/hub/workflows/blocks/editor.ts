@@ -13,11 +13,12 @@ import { agentGroups, capital, NEW_AGENT } from '../parts';
 import { drawDetails } from './details';
 import {
   blockData,
+  elsesIn,
   fromBlocks,
   hookData,
   leadData,
   memberData,
-  NEW_BLOCKS,
+  newBlocks,
   saved,
   sameShape,
   serverData,
@@ -153,13 +154,34 @@ export class BlocksEditor {
 
   private put(w: Workflow, group: string): void {
     if (!this.workspace) return;
-    const { workflow, loose, lead } = this.read();
+    const state = this.workspace.state();
+    const { workflow, loose, lead } = fromBlocks(state, this.host.workflow());
     if (sameShape(workflow, w)) this.workspace.setData((what) => dataOf(w, what), group || String(Date.now()));
-    else this.workspace.load(toBlocks(w, loose, lead));
+    else this.workspace.load(toBlocks(w, loose, lead, elsesIn(state)));
+  }
+
+  /** The workflow stays the same: only its block gets a place for other steps. */
+  private addElse(id: string): void {
+    if (!this.workspace) return;
+    const state = this.workspace.state();
+    const { workflow, loose, lead } = fromBlocks(state, this.host.workflow());
+    this.workspace.load(toBlocks(workflow, loose, lead, elsesIn(state).add(id)));
+    this.draw();
+  }
+
+  private hasElse(id: string): boolean {
+    return !!this.workspace && elsesIn(this.workspace.state()).has(id);
   }
 
   private stamp(): string {
-    return JSON.stringify([this.chosen, key(this.host.workflow()), this.host.agents()?.map((a) => a.ref), this.host.skills()?.length, this.host.servers()]);
+    return JSON.stringify([
+      this.chosen,
+      this.chosen?.kind === 'block' && this.hasElse(this.chosen.id),
+      key(this.host.workflow()),
+      this.host.agents()?.map((a) => a.ref),
+      this.host.skills()?.length,
+      this.host.servers(),
+    ]);
   }
 
   private draw(): void {
@@ -177,6 +199,8 @@ export class BlocksEditor {
       letUse: this.host.letUse,
       change: (w: Workflow, draw?: boolean) => this.fromDetails(w, draw),
       newAgent: this.host.newAgent,
+      hasElse: (id: string) => this.hasElse(id),
+      addElse: (id: string) => this.addElse(id),
     };
     keepFocus(this.details, () => this.details.replaceChildren(...drawDetails(host, this.chosen)));
   }
@@ -204,7 +228,7 @@ export class BlocksEditor {
   private groups(): Group[] {
     const agent = (a: { ref: string; description: string }) => ({ ...saved(memberData(edit.newMember(a.ref))), fields: { NOTE: cut(a.description, MOST_IN_LIST) } });
     const agents = agentGroups(this.host.agents() ?? []).map((g) => ({ label: g.title, blocks: g.agents.map(agent) }));
-    const groups: Group[] = [{ title: 'Steps', parts: [{ blocks: Object.values(NEW_BLOCKS).map((d) => saved(d)) }] }];
+    const groups: Group[] = [{ title: 'Steps', parts: [{ blocks: newBlocks() }] }];
     groups[AGENTS_AT] = { title: 'Sub-agents', create: NEW_AGENT, parts: agents };
     const skill = (s: { ref: string; description: string }) => ({ ...saved(skillData(s.ref)), fields: { NOTE: cut(s.description, MOST_IN_LIST) } });
     const skills = skillGroups(this.host.skills() ?? []).map((g) => ({ label: g.title, blocks: g.skills.map(skill) }));

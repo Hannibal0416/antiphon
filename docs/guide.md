@@ -340,7 +340,7 @@ Open a workflow to see its steps and who does what, with which model. Press **Ed
 
 | | Does |
 |---|---|
-| **If / else** | Its steps only if something is true, such as *the bug can be reproduced*. Otherwise those under *else*, if there are any |
+| **If / else** | Its steps only if something is true, such as *the bug can be reproduced*. Otherwise those under *else*, if there are any. In Blocks there are two, as in Scratch: **If … then**, and one with **Else**. A plain one gets an else with **+ Else** in its settings |
 | **Repeat until** | Its steps again and again, until something is true, such as *all tests pass*, at most as many rounds as you say |
 | **For each** | Its steps once for each item of a list, one after the other, at most as many items as you say |
 
