@@ -169,7 +169,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   });
   const agentsEvent = (): PanelEvent => ({ type: 'agents', items: signedIn.ids.map((id) => ({ id, name: agents[id].name })) });
   const share = app.editor?.((c) => {
-    const lines = c?.selection ? `, lines ${c.selection.from}-${c.selection.to}` : '';
+    const lines = c?.selection?.lines ? `, lines ${c.selection.lines.join('-')}` : '';
     all.post({
       type: 'editor',
       enabled: host().settings('antiphon').get('shareEditor', true),

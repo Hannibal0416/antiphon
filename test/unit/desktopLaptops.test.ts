@@ -526,9 +526,10 @@ test('another laptop: while it is away the user is told, and nothing there waits
     { type: 'shellOpen', project: project.id, shell: 's1', cols: 80, rows: 24 },
     { type: 'files', project: project.id, open: true },
     { type: 'readFile', project: project.id, file: 'a.txt' },
+    { type: 'looksAt', project: project.id, at: { file: 'a.txt', selected: { lines: [1, 2], text: 'x' } } },
   );
   there.say({ type: 'shells', shells: [{ id: 's1', title: 'zsh', group: 's1' }] });
-  await until(() => told(there, 'readFile').length, 'the file');
+  await until(() => told(there, 'looksAt').length, 'the file');
   two.way.isOff = true;
   two.way.cut();
   await until(() => projectOf(air).away, 'the note');
@@ -546,9 +547,10 @@ test('another laptop: while it is away the user is told, and nothing there waits
   await until(() => projectOf(air).chats.length, 'what happened meanwhile');
   await until(() => told(there, 'shellOpen').length === 2, 'the terminal is drawn again');
   assert.deepEqual(told(there, 'shellOpen').at(-1), { type: 'shellOpen', shell: 's1', cols: 80, rows: 24 });
-  assert.deepEqual(told(there, 'files', 'readFile').slice(-2), [
+  assert.deepEqual(told(there, 'files', 'readFile', 'looksAt').slice(-3), [
     { type: 'files', open: true },
     { type: 'readFile', file: 'a.txt' },
+    { type: 'looksAt', at: { file: 'a.txt', selected: { lines: [1, 2], text: 'x' } } },
   ]);
   assert.deepEqual([told(there, 'shellInput'), told(there, 'newChat').length], [[], 1]);
 });

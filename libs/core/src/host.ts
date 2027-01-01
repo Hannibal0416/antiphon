@@ -216,8 +216,8 @@ export interface Host {
   trash(file: string): PromiseLike<void>;
   /** Calls `changed` when a file in the folder that fits the pattern is made, changed or deleted. */
   watch(folder: string, pattern: string, changed: () => void): Watch;
-  /** Files of the open project that a user may want to add, without what is built or downloaded. */
-  projectFiles(): PromiseLike<ProjectFile[]>;
+  /** Files of the open project that a user may want to add, without what is built or downloaded. `most`: 5,000 if it isn't said. */
+  projectFiles(most?: number): PromiseLike<ProjectFile[]>;
   /** Saves those of them that are open with changes. */
   saveOpen(files: string[]): PromiseLike<void>;
   /** All of them next to how they were. */

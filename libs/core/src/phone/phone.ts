@@ -220,7 +220,7 @@ const chatHtml = (): string =>
     theme: '/theme.css',
     app: {
       name: 'Antiphon',
-      has: { voice: false, screen: false, editor: false, pages: false, claudePanel: false, trustPage: false, mac: false, phone: false, awake: false, finder: false, trash: true },
+      has: { voice: false, screen: false, editor: false, openFiles: false, pages: false, claudePanel: false, trustPage: false, mac: false, phone: false, awake: false, finder: false, trash: true },
     },
   }).replace('<html ', '<html data-style="choirs" data-colors="paper" ');
 

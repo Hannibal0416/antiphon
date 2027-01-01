@@ -11,11 +11,12 @@ export interface Declared {
   enumDescriptions?: string[];
 }
 
-/** For what VS Code has and this app hasn't: an editor, and a chat in the side bar that asks what to go on with. */
-export const LEFT_OUT = ['shareEditor', 'sessionOnStart'];
+/** For what VS Code has and this app hasn't: a chat in the side bar that asks what to go on with. */
+export const LEFT_OUT = ['sessionOnStart'];
 
 const ABOUT: Record<string, string> = {
   agent: 'Who you talk to in a new conversation.',
+  shareEditor: 'Tell the agent which file you have open next to the chat, and send what you have selected in it, with each message. The chat shows what is shared.',
   schedules: 'Turn on the scheduler: schedules then start workflows or ask assistants at set times while Antiphon is open. Each run uses your limits.',
   projectsFolder: 'Where the app makes new projects, also those from /newcode in the remote chat.',
   configDir: 'Advanced: another config folder for Claude Code. Leave empty (recommended) to use the same account and sessions as Claude Code.',

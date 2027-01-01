@@ -91,6 +91,7 @@ test('phone: what is only for the Mac is refused', async (t) => {
   const no = [
     { type: 'permissionMode', value: 'bypassPermissions' },
     { type: 'addFile', from: 'computer' },
+    { type: 'findFiles', text: 'id_rsa' },
     { type: 'pasteImage', mediaType: 'image/png', data: '' },
     { type: 'openFile', path: '/etc/passwd' },
     { type: 'openHub', tab: 'accounts' },

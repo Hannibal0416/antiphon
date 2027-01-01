@@ -5,6 +5,7 @@ import type { AskView } from '@antiphon/shared/agents/common/asks';
 import type { CodingAgent } from '../agents/common/agent';
 import type { EditReviewer } from '../agents/common/askQueue';
 import { addFiles, addScreenshot, pasteImage } from '../commands/addFiles';
+import { FileFinder } from '../commands/findFiles';
 import { openFile } from '../commands/openFile';
 import { fork, pickRewind } from '../commands/rewindPicker';
 import { chooseModel } from '../commands/modelPicker';
@@ -30,7 +31,7 @@ import { WorkflowByText } from '../workflows/byText';
 import { WorkflowHelper } from '../workflows/helper';
 import { listReady } from '../workflows/ready';
 import { TeamChoice } from '../workflows/teamChoice';
-import type { KeptChat, PanelCommand, PanelEvent } from '@antiphon/shared/panel/messages';
+import type { FoundFile, KeptChat, PanelCommand, PanelEvent } from '@antiphon/shared/panel/messages';
 import type { StartsApart } from '../runs/apart';
 import type { ElsewhereChat } from '../together/following';
 import { Following, NotNow, writtenIn } from '../together/following';
@@ -507,6 +508,19 @@ export class Chat implements Watched {
     await addFiles((files) => following.attach(files), from, this.host.share);
   }
 
+  /** Also in a chat that another window runs: this one has the same files. */
+  private async findFiles(text: string): Promise<void> {
+    const cwd = this.following ? this.following.now.cwd : this.c?.workingDir;
+    let files: FoundFile[] = [];
+    try {
+      files = await this.finder.find(text, cwd ?? workspaceDir());
+    } finally {
+      // Without an answer, the list would wait for ever.
+      this.page.postTo(undefined, { type: 'foundFiles', text, files });
+    }
+  }
+  private readonly finder = new FileFinder();
+
   /** The buttons above a diff. */
   answerEdit(id: number, answer: 'yes' | 'no'): void {
     if (this.following) this.following.answerEdit(id, answer);
@@ -830,6 +844,8 @@ export class Chat implements Watched {
         return this.commentOnScreen();
       case 'commentOnPage':
         return this.commentOnPage();
+      case 'findFiles':
+        return this.attempt("Couldn't look for files", this.findFiles(cmd.text));
     }
     if (this.following) return this.receiveThere(cmd, this.following);
     switch (cmd.type) {

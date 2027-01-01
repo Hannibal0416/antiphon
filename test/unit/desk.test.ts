@@ -509,8 +509,70 @@ test('desk: a file is found by its name, read in colors, and opened in the edito
   d.press('Open in your editor');
   assert.deepEqual(d.said(), [{ type: 'openFile', project: 'shop', file: 'src/a9.ts' }]);
   d.press('Back to the list');
-  assert.deepEqual(d.said(), [{ type: 'readFile', project: 'shop' }]);
+  assert.deepEqual(d.said(), [
+    { type: 'readFile', project: 'shop' },
+    { type: 'looksAt', project: 'shop' },
+  ]);
   assert.equal(d.document.activeElement.dataset.path, 'src/a9.ts');
+  assert.deepEqual(d.errors, []);
+});
+
+test('desk: the chat hears which file the user sees, and what they selected in it', async () => {
+  const d = openDesk();
+  const shop = projectOf('shop', { chats: [chat('c1')] });
+  d.state({ projects: [shop, projectOf('blog')], front: { project: 'shop', page: 'c1' } });
+  d.press('Files');
+  d.hear({ type: 'files', project: 'shop', files: FILES });
+  const looks = () => d.said().flatMap((c) => (c.type === 'looksAt' ? [c.at] : []));
+  const open = (file: string, text: string) => {
+    d.hear({ type: 'showFile', project: 'shop', file });
+    d.hear({ type: 'file', project: 'shop', file: { file, kind: 'text', text } });
+  };
+  const selection = d.document.getSelection();
+  const select = async (from: [Node, number], to: [Node, number]) => {
+    selection.setBaseAndExtent(...from, ...to);
+    // The simulated browser doesn't say it.
+    d.document.dispatchEvent(new d.window.Event('selectionchange'));
+    await new Promise((r) => setTimeout(r, 200));
+    return looks();
+  };
+  assert.deepEqual(looks(), [], 'the list is no file');
+  open('src/a9.ts', 'let one;\nlet two;\nlet three;\n');
+  assert.deepEqual(looks(), [{ file: 'src/a9.ts' }]);
+  const all = d.$('.fileText .lines');
+  const words = [...all.querySelectorAll('.hljs-keyword')].map((k: any) => k.firstChild);
+  // From the middle of the first line to the start of the third, which isn't meant.
+  assert.deepEqual(await select([words[0], 1], [words[2], 0]), [{ file: 'src/a9.ts', selected: { lines: [1, 2], text: 'et one;\nlet two;\n' } }]);
+  assert.deepEqual(await select([words[1], 0], [words[1], 3]), [{ file: 'src/a9.ts', selected: { lines: [2, 2], text: 'let' } }]);
+  // Pulled beyond the end, and begun in the numbers.
+  assert.deepEqual(await select([d.$('.fileText .n'), 0], [d.$('.fileText'), 3]), [{ file: 'src/a9.ts', selected: { lines: [1, 3], text: 'let one;\nlet two;\nlet three;' } }]);
+  assert.deepEqual(await select([d.$('.fileText .n').firstChild, 0], [d.$('.fileText .n').firstChild, 2]), [{ file: 'src/a9.ts' }], 'the numbers are no part of it');
+  // It is behind another tab, and then behind another project.
+  await select([words[1], 0], [words[1], 3]);
+  d.press('Page');
+  assert.deepEqual(looks(), [undefined]);
+  d.press('Files');
+  assert.deepEqual(
+    looks().map((at) => at?.file),
+    ['src/a9.ts'],
+  );
+  d.state({ projects: [shop, projectOf('blog')], front: { project: 'blog', page: 'hub' } });
+  assert.deepEqual(looks(), [undefined]);
+  d.state({ projects: [shop, projectOf('blog')], front: { project: 'shop', page: 'c1' } });
+  looks();
+  // A page has no lines of the file, and an agent needs no more than this.
+  open('readme.md', '# Shop\n\nThe *best* one');
+  assert.deepEqual(looks(), [{ file: 'readme.md' }]);
+  assert.deepEqual(await select([d.$('.filePage em').firstChild, 0], [d.$('.filePage em').firstChild, 4]), [{ file: 'readme.md', selected: { text: 'best' } }]);
+  open('long.txt', 'x'.repeat(50_000));
+  looks();
+  const [long] = await select([d.$('.fileText .lines').firstChild, 0], [d.$('.fileText .lines').firstChild, 50_000]);
+  assert.deepEqual([long!.selected!.text.length, long!.selected!.lines], [20_001, [1, 1]]);
+  // A picture is a file too, and one that is gone is none.
+  d.hear({ type: 'showFile', project: 'shop', file: 'a.png' });
+  d.hear({ type: 'file', project: 'shop', file: { file: 'a.png', kind: 'picture', type: 'image/png', data: '' } });
+  d.hear({ type: 'file', project: 'shop', file: { file: 'a.png', kind: 'none', why: 'gone' } });
+  assert.deepEqual(looks(), [{ file: 'a.png' }, undefined]);
   assert.deepEqual(d.errors, []);
 });
 
@@ -628,7 +690,8 @@ test('desk: a Markdown file is shown as it is meant to be seen, and nothing in i
       ['In it', 'data:image/png;base64,AAAA', undefined],
     ],
   );
-  assert.deepEqual(d.said(), [{ type: 'readPicture', project: 'shop', file: 'docs/a b.png' }]);
+  const read = () => d.said().filter((c) => c.type !== 'looksAt');
+  assert.deepEqual(read(), [{ type: 'readPicture', project: 'shop', file: 'docs/a b.png' }]);
   d.hear({ type: 'picture', project: 'shop', file: { file: 'docs/a b.png', kind: 'picture', type: 'image/png', data: 'BBBB' } });
   assert.equal(page.querySelector('img').src, 'data:image/png;base64,BBBB');
   // The links: none has an address of its own, and those that lead nowhere are only text.
@@ -647,20 +710,20 @@ test('desk: a Markdown file is shown as it is meant to be seen, and nothing in i
     { type: 'openLink', url: 'https://example.com/a?b' },
   ]);
   press('the plan');
-  assert.deepEqual(d.said(), [{ type: 'readFile', project: 'shop', file: 'docs/plan.md' }]);
+  assert.deepEqual(read(), [{ type: 'readFile', project: 'shop', file: 'docs/plan.md' }]);
   d.hear({ type: 'file', project: 'shop', file: { file: 'docs/plan.md', kind: 'text', text: '[up](../src/../readme.md) [folder](.)' } });
   press('up');
-  assert.deepEqual(d.said(), [{ type: 'readFile', project: 'shop', file: 'readme.md' }]);
+  assert.deepEqual(read(), [{ type: 'readFile', project: 'shop', file: 'readme.md' }]);
   d.press('Back to plan.md');
   d.press('Back to readme.md');
   d.said();
   d.hear({ type: 'file', project: 'shop', file: { file: 'readme.md', kind: 'text', text: README } });
   // The picture is there at once, and asked for again, because it may have changed.
   assert.equal(d.$('.filePage img').src, 'data:image/png;base64,BBBB');
-  assert.deepEqual(d.said(), [{ type: 'readPicture', project: 'shop', file: 'docs/a b.png' }]);
+  assert.deepEqual(read(), [{ type: 'readPicture', project: 'shop', file: 'docs/a b.png' }]);
   // On the same page, one can go back too, and a heading that isn't there leads nowhere.
   press('here');
-  assert.deepEqual(d.said(), [{ type: 'readFile', project: 'shop', file: 'readme.md' }]);
+  assert.deepEqual(read(), [{ type: 'readFile', project: 'shop', file: 'readme.md' }]);
   d.hear({ type: 'file', project: 'shop', file: { file: 'readme.md', kind: 'text', text: README.replace('#the-shop', '#nowhere') } });
   d.said();
   press('here');
@@ -2586,6 +2649,7 @@ test('own window: a file of the project, with its own name, and another window f
   d.hear({ type: 'file', project: 'shop', file: { file: 'src/cart.ts', kind: 'text', text: 'let a;\n' } });
   assert.match(d.text('.fileText'), /let a;/);
   assert.equal(d.document.title, 'cart.ts — shop');
+  assert.deepEqual(d.said(), [{ type: 'looksAt', project: 'shop', at: { file: 'src/cart.ts' } }]);
   // The window has a button for that.
   assert.throws(() => d.button('Close the files'));
   d.press('Open in a new window');

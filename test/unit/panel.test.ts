@@ -326,6 +326,85 @@ test('workflows have a group of their own among the slash commands, and the bett
   assert.deepEqual(shown(), ['Commands', '/review <pr>', 'Workflows', '/big-review']);
 });
 
+const file = (path: string, mention = `@${path}`) => ({ mention, name: path.split('/').at(-1)!, folder: path.split('/').slice(0, -1).join('/') });
+const found = (text: string, ...files: ReturnType<typeof file>[]): PanelEvent => ({ type: 'foundFiles', text, files });
+
+test('files with @: what is typed after it is looked for, and Enter writes the chosen one', (t) => {
+  const p = panel(t);
+  const rows = () => p.all('#menu .row').map((r) => [...r.children].map((x: any) => x.textContent).join(' in '));
+  p.type('Look at @');
+  assert.deepEqual(p.sent.splice(0), [{ type: 'findFiles', text: '' }]);
+  assert.equal(p.text('#menu'), 'Looking for files…');
+  p.type('Look at @ca');
+  p.type('Look at @car');
+  p.post(found('ca', file('old.ts')));
+  assert.deepEqual(rows(), [], 'an answer to what isn’t there any more');
+  p.post(found('car', file('src/cart.ts'), file('car.md')));
+  assert.deepEqual(rows(), ['cart.ts in src', 'car.md in ']);
+  p.sent.length = 0;
+  p.type('Look at @cart');
+  assert.deepEqual(rows(), ['cart.ts in src', 'car.md in '], 'they stay until the next ones are there');
+  p.post(found('cart', file('src/cart.ts'), file('test/cart.ts')));
+  p.key('ArrowDown');
+  p.key('Enter');
+  assert.equal(p.$('#input').value, 'Look at @test/cart.ts ');
+  assert.equal(p.$('#menu').hidden, true);
+  assert.deepEqual(p.sent.splice(0), [{ type: 'findFiles', text: 'cart' }], 'it isn’t sent yet');
+  p.type('Look at @test/cart.ts and more');
+  p.key('Enter');
+  assert.deepEqual(p.sent, [{ type: 'send', text: 'Look at @test/cart.ts and more' }]);
+});
+
+test('files with @: in the middle of a text, behind Chinese, and never in an address', (t) => {
+  const p = panel(t);
+  const typed = (before: string, after = '') => {
+    p.$('#input').value = before + after;
+    p.$('#input').setSelectionRange(before.length, before.length);
+    p.$('#input').dispatchEvent(new p.window.Event('input', { bubbles: true }));
+    return p.sent.splice(0).map((c) => (c.type === 'findFiles' ? c.text : c.type));
+  };
+  assert.deepEqual(typed('See @so', ' and fix it'), ['so']);
+  p.post(found('so', file('my notes/so.md', '@"my notes/so.md"')));
+  p.click('#menu .row');
+  assert.equal(p.$('#input').value, 'See @"my notes/so.md"  and fix it');
+  assert.equal(p.$('#input').selectionStart, 'See @"my notes/so.md" '.length);
+  assert.deepEqual(typed('看看@so'), ['so']);
+  p.post(found('so', file('so.md')));
+  p.key('Tab');
+  assert.equal(p.$('#input').value, '看看 @so.md ', 'an agent knows it by the space');
+  for (const text of ['me@home', 'a.b-c@home', 'npm i @', '/model @']) typed(text);
+  assert.deepEqual(typed('me@home'), []);
+  assert.deepEqual(typed('see @a@b'), []);
+  assert.deepEqual(typed('(@so'), ['so']);
+  assert.deepEqual(typed('/review @ca'), ['ca'], 'also for a command');
+});
+
+test('files with @: Enter that is faster than the files waits for them, and sends if there is nothing to choose', (t) => {
+  const p = panel(t);
+  p.type('@cart');
+  p.key('Enter');
+  assert.deepEqual(p.sent.splice(0), [{ type: 'findFiles', text: 'cart' }]);
+  p.post(found('cart', file('src/cart.ts'), file('cart.md')));
+  assert.equal(p.$('#input').value, '@src/cart.ts ');
+  p.type('Hi @bob');
+  p.key('Enter');
+  p.post(found('bob'));
+  assert.deepEqual(p.sent.splice(0), [
+    { type: 'findFiles', text: 'bob' },
+    { type: 'send', text: 'Hi @bob' },
+  ]);
+  // The whole name is there already.
+  p.type('Fix @src/cart.ts');
+  p.post(found('src/cart.ts', file('src/cart.ts')));
+  assert.equal(p.$('#menu').hidden, true);
+  p.key('Enter');
+  assert.deepEqual(p.sent.splice(0).at(-1), { type: 'send', text: 'Fix @src/cart.ts' });
+  p.type('@x');
+  p.key('Escape');
+  p.post(found('x', file('x.ts')));
+  assert.equal(p.$('#menu').hidden, true, 'the user doesn’t want one');
+});
+
 test('files, the open editor and sharing', (t) => {
   const p = panel(t);
   p.post(

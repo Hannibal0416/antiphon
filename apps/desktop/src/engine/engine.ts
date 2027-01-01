@@ -15,6 +15,7 @@ import { Calls } from './calls';
 import { ChatPages } from './chats';
 import { FarEars } from './farEars';
 import { desktopHost } from './host';
+import { FileInSight } from './inSight';
 import { Questions } from './questions';
 import { Reading } from './reading';
 import { Review } from './review';
@@ -37,7 +38,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
   const log = (text: string) => send({ type: 'log', text });
   let settings: Record<string, unknown> = {};
   let everywhere: Record<string, unknown> = {};
-  let project: { window: AntiphonWindow; pages: ChatPages; review: Review; readings: Map<string, Reading>; shells: Shells; folder: string } | undefined;
+  let project: { window: AntiphonWindow; pages: ChatPages; review: Review; readings: Map<string, Reading>; inSight: FileInSight; shells: Shells; folder: string } | undefined;
   let hub: { view: HubView; receive(request: HubRequest): void } | undefined;
   let status: DeskStatus[] = [];
   /** Chats of other windows that can be opened here. */
@@ -89,6 +90,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
       show: ({ text, tooltip }) => setStatus(name, { name, text: plain(text), tooltip }),
       hide: () => setStatus(name),
     });
+    let inSight!: FileInSight;
     const window: AntiphonWindow = openWindow({
       // Other windows of this Mac show where the chat is.
       name: o.guest ? `Antiphon on ${o.guest.mac}` : 'Antiphon',
@@ -98,6 +100,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
       status: { voice: { show: ({ text }) => void (voice = plain(text)), hide() {} }, sharing: item('sharing'), runs: item('runs'), watching: item('watching') },
       pages,
       review: review.proposed,
+      editor: (changed) => (inSight = new FileInSight(o.folder, changed)),
       showHub: () => send({ type: 'show', page: HUB }),
       openFolder: (folder) => calls.call('openFolder', folder),
       openSettings: () => void calls.call('openSettings'),
@@ -111,7 +114,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
         },
       },
     });
-    project = { window, pages, review, readings, shells, folder: o.folder };
+    project = { window, pages, review, readings, inSight, shells, folder: o.folder };
     sendPages();
     pages.allAtOnce(() => {
       for (const chat of o.chats) window.chats.reopen(pages.restored(chat), chat);
@@ -173,7 +176,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
     if (command.type === 'start') return start(command.start);
     if (command.type === 'result') return calls.result(command);
     if (!project) return;
-    const { window, pages, review, readings, shells } = project;
+    const { window, pages, review, readings, inSight, shells } = project;
     switch (command.type) {
       case 'settings': {
         settings = command.settings;
@@ -225,6 +228,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
         return farEars.heard(command.line, command.event);
       case 'quiet':
         readings.get('')!.close();
+        inSight.looks();
         return window.quiet();
       case 'shellOpen':
         return shells.of(command.shell)?.open(command.cols, command.rows);
@@ -256,9 +260,12 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
       case 'files':
         if (command.open) return readingIn(project, command.window).open();
         readings.get(command.window ?? '')?.close();
+        inSight.looks(command.window);
         return void (command.window && readings.delete(command.window));
       case 'readFile':
         return readingIn(project, command.window).read(command.file);
+      case 'looksAt':
+        return inSight.looks(command.window, command.at);
       case 'readPicture':
         return readingIn(project, command.window).picture(command.file);
       case 'leave':

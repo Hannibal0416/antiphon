@@ -122,6 +122,18 @@ const FEATURES = [
     ],
   },
   {
+    title: 'The files of your project in a message',
+    plain:
+      'You type an @ and a few letters, and the file is found, also by its folder and behind Chinese words. In an address such as me@home, nothing happens. In the desktop app, the lines that you select next to a chat go along with your next message. We checked that they are the right ones, that the chat always shows them first, and that they are gone when you close the file. A phone gets none of this.',
+    match: [
+      /^files with @: /,
+      /^files are found by what the user types/,
+      /^together: the files for an @/,
+      /^engine: (?:an @ finds|what the user sees and selects)/,
+      /^desk: the chat hears which file/,
+    ],
+  },
+  {
     title: 'The app on your iPhone and iPad',
     plain:
       'We checked the list and the chat, and that nothing you type is lost when the internet is away. The phone can always say No. It can say Yes only to a command, only if it shows the whole command, and only if you turned that on at your Mac. A change to a file needs your Yes at the Mac.',

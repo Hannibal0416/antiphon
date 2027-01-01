@@ -447,10 +447,7 @@ export class Conversation extends EventEmitter {
     if (files.length) message += `\n\n${files.map(mention).join('\n')}`;
     const editor = this.editorContext();
     const shared = this.attached.map((a) => a.label);
-    if (editor?.selection) {
-      const { from, to } = editor.selection;
-      shared.push(attachmentLabel(editor.file, [from, to]));
-    }
+    if (editor?.selection) shared.push(attachmentLabel(editor.file, editor.selection.lines));
     if (shared.length) this.emit('info', `📎 ${shared.join(', ')}`);
     if (this.attached.length) {
       this.attached = [];

@@ -84,6 +84,7 @@ export const vscodeHost = (secrets: Secrets, review?: () => Pick<DiffReview, 'ke
       voice: isAtThisMac,
       screen: isAtThisMac || !!farScreen,
       editor: true,
+      openFiles: true,
       pages: hasBrowser(),
       claudePanel: true,
       trustPage: true,
@@ -161,8 +162,8 @@ export const vscodeHost = (secrets: Secrets, review?: () => Pick<DiffReview, 'ke
     const all = [w.onDidChange(changed), w.onDidCreate(changed), w.onDidDelete(changed), w];
     return { dispose: () => all.forEach((d) => d.dispose()) };
   },
-  projectFiles: async () =>
-    (await vscode.workspace.findFiles('**/*', '**/{node_modules,.git,dist,out,build,target,.venv}/**', 5000)).map((uri) => ({ file: uri.fsPath, shown: vscode.workspace.asRelativePath(uri) })),
+  projectFiles: async (most = 5000) =>
+    (await vscode.workspace.findFiles('**/*', '**/{node_modules,.git,dist,out,build,target,.venv}/**', most)).map((uri) => ({ file: uri.fsPath, shown: vscode.workspace.asRelativePath(uri) })),
   saveOpen: async (files) => {
     for (const d of vscode.workspace.textDocuments) if (d.isDirty && files.includes(d.uri.fsPath)) await d.save();
   },
