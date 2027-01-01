@@ -8,8 +8,8 @@ const LAYOUTS: [Layout, string][] = [
   ['read', 'Reading'],
 ];
 
-/** The menu bar of the Mac. `open` asks for a folder. */
-export function menuBar(does: (command: MenuCommand) => void, open: () => void, openUrl: (url: string) => void, look: () => void, show: (layout: Layout) => void): MenuItemConstructorOptions[] {
+/** The menu bar of the Mac. */
+export function menuBar(does: (command: MenuCommand) => void, openUrl: (url: string) => void, look: () => void, show: (layout: Layout) => void): MenuItemConstructorOptions[] {
   const item = (label: string, command: MenuCommand, accelerator?: string): MenuItemConstructorOptions => ({ label, accelerator, click: () => does(command) });
   const line: MenuItemConstructorOptions = { type: 'separator' };
   return [
@@ -37,7 +37,8 @@ export function menuBar(does: (command: MenuCommand) => void, open: () => void, 
         item('Saved Chats…', 'savedChats', 'CmdOrCtrl+Shift+O'),
         line,
         item('New Project…', 'newProject', 'CmdOrCtrl+Shift+N'),
-        { label: 'Open Project…', accelerator: 'CmdOrCtrl+O', click: open },
+        item('Open Project…', 'openProject', 'CmdOrCtrl+O'),
+        item('Other Laptops…', 'laptops'),
         line,
         item('Close Chat', 'closeChat', 'CmdOrCtrl+W'),
       ],

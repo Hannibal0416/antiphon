@@ -21,6 +21,8 @@ export interface FilesHost extends PointingHost {
   browse(url: string): void;
   /** One of the project, in the browser. */
   browseFile(file: string): void;
+  /** It is on another laptop, where no editor of this one gets to. Of a web page, only its code can be shown. */
+  isElsewhere?: boolean;
   /** One of the project as a view, which nothing leads out of. */
   openView(view: string, file: string, to: { part?: string; at?: [number, number] }): void;
   /** In the user's editor. */
@@ -231,7 +233,7 @@ export class FilesPane {
   private aiming: AbortController | undefined;
 
   private get canPreview(): boolean {
-    if (this.last && isWebPage(this.last.file)) return this.last.kind === 'text' || (this.last.kind === 'none' && !!this.last.isFile);
+    if (this.last && isWebPage(this.last.file)) return !this.host.isElsewhere && (this.last.kind === 'text' || (this.last.kind === 'none' && !!this.last.isFile));
     return this.last?.kind === 'text' && isMarkdown(this.last.file) && this.last.text.length <= MOST_PREVIEW;
   }
 
@@ -295,7 +297,7 @@ export class FilesPane {
     const where = make('span', 'dim where', folderOf(file));
     where.title = file;
     const edit = iconButton('edit', 'Open in your editor', () => this.host.edit(file, line));
-    head.append(back, ...(before ? [iconButton('files', 'Back to the list', () => this.toList())] : []), title, where, this.switch, this.tools, edit, ...ends);
+    head.append(back, ...(before ? [iconButton('files', 'Back to the list', () => this.toList())] : []), title, where, this.switch, this.tools, ...(this.host.isElsewhere ? [] : [edit]), ...ends);
     this.drawSwitch();
     this.element.replaceChildren(head, make('p', 'fileNone dim', 'Reading…'), this.pointing.rest);
   }
@@ -433,10 +435,8 @@ export class FilesPane {
     if (this.isPreview && isWebPage(shown.file)) return this.webPage(shown.file);
     if (shown.kind === 'none') {
       const none = make('div', 'fileNone');
-      none.append(
-        make('p', 'dim', shown.why),
-        button('Open in your editor', 'secondary', () => this.host.edit(shown.file)),
-      );
+      none.append(make('p', 'dim', shown.why));
+      if (!this.host.isElsewhere) none.append(button('Open in your editor', 'secondary', () => this.host.edit(shown.file)));
       return none;
     }
     if (shown.kind === 'picture') {

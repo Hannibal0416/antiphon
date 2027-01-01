@@ -1,4 +1,8 @@
+import type { AppHas } from '@antiphon/shared/app';
 import { aboutApp } from '../page';
+
+/** The styles of the page, in this order, without `hub.css` of its script. */
+export const HUB_STYLES = ['hub', 'agents', 'skills', 'hooks', 'copies', 'workflows', 'runs', 'inbox', 'assistants', 'board', 'accounts', 'schedules'];
 
 export interface HubHtmlOptions {
   css: unknown[];
@@ -13,12 +17,14 @@ export interface HubHtmlOptions {
   menuElsewhere?: boolean;
   /** Colors for an app that gives its pages none. */
   theme?: string;
+  /** Where it is shown, if that isn't the app of this window. */
+  app?: { name: string; has: AppHas };
 }
 
 /** The settings page. libs/ui/src/hub fills it. */
 export function hubHtml(o: HubHtmlOptions): string {
   return `<!doctype html>
-<html lang="en" ${aboutApp()}>
+<html lang="en" ${aboutApp(o.app)}>
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${o.cspSource}; img-src https://avatars.githubusercontent.com; ${o.theme ? `font-src ${o.cspSource}; ` : ''}script-src 'nonce-${o.nonce}';">

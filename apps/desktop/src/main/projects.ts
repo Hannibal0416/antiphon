@@ -2,6 +2,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { tilde } from '@antiphon/core/util';
 import type { RecentProject } from '@antiphon/shared/desk/messages';
+import type { Kept } from './desk';
+import type { JsonFile } from './files';
 
 /** The name of each project: its folder, and with the one around it if another one has the same. */
 export function namesOf(folders: string[]): string[] {
@@ -9,10 +11,57 @@ export function namesOf(folders: string[]): string[] {
   return folders.map((folder, i) => (names.some((n, j) => j !== i && n.toLowerCase() === names[i].toLowerCase()) ? path.join(path.basename(path.dirname(folder)), names[i]) : names[i]));
 }
 
-export const recentOf = (folders: string[]): RecentProject[] => {
-  const names = namesOf(folders);
-  return folders.map((folder, i) => ({ folder, name: names[i], path: tilde(folder) }));
+/** Where a project is. Without a laptop, it is on this one. */
+export interface Place {
+  laptop?: string;
+  folder: string;
+}
+/** A project as our files know it: its folder, which begins with a slash, and in front of that the laptop if it is another one. */
+export const keyOf = ({ laptop, folder }: Place): string => (laptop ? `${laptop}:${folder}` : folder);
+export function whereIs(key: string): Place {
+  const [, laptop, folder] = /^([\w-]+):(\/.*)$/s.exec(key) ?? [];
+  return laptop ? { laptop, folder } : { folder: key };
+}
+
+/** The same with the other laptop in it, for those that are there. */
+export function shownNames(keys: string[], macOf: (laptop: string) => string): string[] {
+  const places = keys.map(whereIs);
+  return places.map(({ laptop, folder }) => {
+    const next = places.filter((p) => p.laptop === laptop).map((p) => p.folder);
+    const name = namesOf(next)[next.indexOf(folder)];
+    return laptop ? `${name} on ${macOf(laptop)}` : name;
+  });
+}
+
+/** The home folder of another Mac can have another name. */
+export const shownPath = ({ laptop, folder }: Place): string => (laptop ? folder.replace(/^\/Users\/[^/]+(?=\/|$)/, '~') : tilde(folder));
+
+export const recentOf = (keys: string[], macOf: (laptop: string) => string = () => ''): RecentProject[] => {
+  const names = shownNames(keys, macOf);
+  return keys.map((key, i) => ({ folder: key, name: names[i], path: shownPath(whereIs(key)) }));
 };
+
+const MAX_RECENT = 20;
+
+/** Which folders of this laptop the user trusts, and which projects they had open. */
+export class Folders {
+  constructor(private readonly kept: JsonFile<Kept>) {}
+
+  /** Nothing in it could do anything, or the user said so before. */
+  isTrusted(folder: string): boolean {
+    return this.kept.now.trusted.includes(folder) || isEmpty(folder);
+  }
+
+  trust(folder: string): void {
+    const { trusted } = this.kept.now;
+    if (!trusted.includes(folder)) this.kept.change({ trusted: [...trusted, folder] });
+  }
+
+  /** The user opened this one just now. */
+  used(key: string): void {
+    this.kept.change({ recent: [key, ...this.kept.now.recent.filter((k) => k !== key)].slice(0, MAX_RECENT) });
+  }
+}
 
 /** The folder as it is on the disk, so that a link to a project is the same project. Undefined if there is none. */
 export function realFolder(folder: string): string | undefined {

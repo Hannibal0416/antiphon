@@ -1,6 +1,15 @@
 import type { DeskChat, DeskProject, DeskState } from '@antiphon/shared/desk/messages';
 
-export const EMPTY: DeskState = { projects: [], recent: [], nearby: [], projectsFolder: '', agents: [], layout: 'side', style: { style: 'choirs', colors: 'paper', calm: false, scene: 'auto' } };
+export const EMPTY: DeskState = {
+  projects: [],
+  recent: [],
+  nearby: [],
+  projectsFolder: '',
+  agents: [],
+  laptops: [],
+  layout: 'side',
+  style: { style: 'choirs', colors: 'paper', calm: false, scene: 'auto' },
+};
 
 export interface Place {
   project: DeskProject;

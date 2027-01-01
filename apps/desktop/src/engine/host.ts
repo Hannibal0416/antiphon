@@ -1,10 +1,12 @@
 import type { AppCommand, Host } from '@antiphon/core/host';
 import type { EngineStart } from '@antiphon/shared/desk/messages';
+import { hasHere } from '../pages';
 import type { Calls } from './calls';
 import { projectFiles } from './files';
 import type { Questions } from './questions';
 import type { Reading } from './reading';
 import type { Review } from './review';
+import type { Shells } from './shells';
 import { runInTerminal, typeInTerminal } from './terminal';
 import { watchFolder } from './watch';
 
@@ -16,13 +18,14 @@ export interface Parts {
   questions: Questions;
   review: Review;
   reading: Reading;
+  shells: Shells;
   /** One of our own commands, such as `antiphon.remoteChat`. */
   run(command: AppCommand): void;
 }
 
 /** Antiphon as an app of its own. This runs in the engine of a project, and what an engine can't do is asked of the main process. */
-export function desktopHost({ start, settings, calls, questions, review, reading, run }: Parts): Host {
-  const { folder, root, language, windowsPid } = start;
+export function desktopHost({ start, settings, calls, questions, review, reading, shells, run }: Parts): Host {
+  const { folder, root, language, windowsPid, guest } = start;
   const open = (file: string) => calls.call('openPath', file);
   const terminal = { folder, open };
   const { askSecret, showError, tell, ask, askText, pick, pickMany, progress } = questions;
@@ -32,8 +35,7 @@ export function desktopHost({ start, settings, calls, questions, review, reading
       macName: 'Antiphon',
       newWindow: 'the Antiphon app',
       notTrusted: () => ['Antiphon most likely waits for you to say that you trust the folder, and only you can do that, at the Mac:', '- In the window of Antiphon, press Trust and open.'],
-      // An editor is what the user has besides.
-      has: { voice: true, screen: true, editor: false, pages: false, claudePanel: false, trustPage: false, mac: true, phone: true, awake: true, trash: true },
+      has: hasHere(!!guest),
       showsWaiting: true,
       windowsPid: () => windowsPid,
       isInFront: () => calls.call('isInFront'),
@@ -76,8 +78,9 @@ export function desktopHost({ start, settings, calls, questions, review, reading
     showChanges: review.showChanges,
     openOutside: (url) => calls.call('openOutside', url),
     copy: (text) => void calls.call('copy', text),
-    runInTerminal: (name, program) => runInTerminal(name, program, terminal),
-    typeInTerminal: (_, command) => void typeInTerminal(command, terminal).catch((err: Error) => showError(`The terminal could not be opened: ${err.message}`)),
+    // Nobody sits at this Mac then, so it runs in a terminal of the project.
+    runInTerminal: (name, program) => (guest ? shells.run(name, program) : runInTerminal(name, program, terminal)),
+    typeInTerminal: (_, command) => (guest ? shells.type(command) : void typeInTerminal(command, terminal).catch((err: Error) => showError(`The terminal could not be opened: ${err.message}`))),
     run: async (command) => run(command),
   };
 }

@@ -1,11 +1,8 @@
-import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import { agents } from '@antiphon/core/agents/index';
 import { openInBrowser } from '@antiphon/core/commands/openFile';
 import { setHost, shipped } from '@antiphon/core/host';
-import { hubHtml } from '@antiphon/core/hub/html';
-import { HUB_STYLES, type HubView } from '@antiphon/core/hub/hubPage';
-import { pageHtml } from '@antiphon/core/panel/html';
+import type { HubView } from '@antiphon/core/hub/hubPage';
 import type { ElsewhereChat } from '@antiphon/core/together/following';
 import type { Memory, StatusItem } from '@antiphon/core/window/app';
 import { openWindow, type AntiphonWindow } from '@antiphon/core/window/window';
@@ -13,6 +10,7 @@ import type { AgentId } from '@antiphon/shared/agents/common/abilities';
 import { HUB, type DeskStatus, type EngineCommand, type EngineEvent, type EngineStart, type VoiceCommand } from '@antiphon/shared/desk/messages';
 import type { HubRequest } from '@antiphon/shared/hub/messages';
 import type { PanelCommand } from '@antiphon/shared/panel/messages';
+import { projectPages } from '../pages';
 import { Calls } from './calls';
 import { ChatPages } from './chats';
 import { desktopHost } from './host';
@@ -21,8 +19,6 @@ import { Reading } from './reading';
 import { Review } from './review';
 import { Shells } from './shells';
 
-/** The address of what ships with the app, for its pages. The main process answers it. */
-export const APP = 'antiphon://app';
 /** What a click on a line about the background does. */
 const STATUS: Record<Exclude<DeskStatus['name'], 'voice'>, [command: string, ...args: unknown[]]> = { sharing: ['stopSharing'], runs: ['runs'], watching: ['watching'] };
 /** Without the icons of VS Code. */
@@ -59,6 +55,8 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
       return pages.idOf(page) ?? '';
     };
     const review = new Review(send, o.folder, current);
+    const shells = new Shells(o.folder, send);
+    sendPages = () => send({ type: 'open', pages: projectPages({ isGuest: !!o.guest, displayLanguage: settings.displayLanguage, language: o.language }) });
     const reading = new Reading(send, o.folder);
     // Those of windows of their own are added once they are open.
     const readings = new Map([['', reading]]);
@@ -70,6 +68,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
         questions,
         review,
         reading,
+        shells,
         run: (command) => {
           if (command === 'openSettings') return void calls.call('openSettings');
           window.commands[command.replace('antiphon.', '')]?.();
@@ -88,7 +87,8 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
       hide: () => setStatus(name),
     });
     const window: AntiphonWindow = openWindow({
-      name: 'Antiphon',
+      // Other windows of this Mac show where the chat is.
+      name: o.guest ? `Antiphon on ${o.guest.mac}` : 'Antiphon',
       log: { append: log, appendLine: (text) => log(`${text}\n`) },
       storage: o.storage,
       memory: { everywhere: remembering('everywhere', () => everywhere), project: remembering('project', () => o.memory.project) },
@@ -108,7 +108,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
         },
       },
     });
-    project = { window, pages, review, readings, shells: new Shells(o.folder, send), folder: o.folder };
+    project = { window, pages, review, readings, shells, folder: o.folder };
     sendPages();
     pages.allAtOnce(() => {
       for (const chat of o.chats) window.chats.reopen(pages.restored(chat), chat);
@@ -116,20 +116,8 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
     log(`Antiphon started for ${o.folder}, from ${shipped()}, as ${process.pid}\n`);
   }
 
-  /** The same for each chat. What is in it comes as messages. Those that are open stay as they are. */
-  function sendPages(): void {
-    const nonce = randomBytes(16).toString('base64');
-    const file = (name: string) => `${APP}/dist/${name}`;
-    const common = { theme: file('styles/theme.css'), cspSource: APP, nonce };
-    send({
-      type: 'open',
-      pages: {
-        chat: pageHtml({ ...common, css: file('styles/panel.css'), script: file('panel.js'), inTab: true }),
-        hub: hubHtml({ ...common, css: [...HUB_STYLES.map((s) => file(`styles/${s}.css`)), file('hub.css')], dist: `${APP}/dist`, script: file('hub.js'), menuElsewhere: true }),
-      },
-    });
-  }
-
+  /** Those that are open stay as they are. */
+  let sendPages = () => {};
   let usedAt = 0;
   /** Such as "Listening". */
   let voice = '';

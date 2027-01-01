@@ -1,5 +1,8 @@
+import { randomUUID } from 'node:crypto';
+import type { Program } from '@antiphon/core/agents/common/agent';
 import type { DeskShell, EngineEvent } from '@antiphon/shared/desk/messages';
-import { endedWell, shellOf } from './shell';
+import { endedWell, shellOf, userShell, type First } from './shell';
+import { quote } from './terminal';
 
 interface Terminal {
   id: string;
@@ -19,7 +22,7 @@ export class Shells {
   ) {}
 
   /** Its shell starts once it is shown, because only then it is known how large it is. */
-  make(id: string, beside?: string): void {
+  make(id: string, beside?: string, first?: First): void {
     if (this.of(id)) return;
     const shell = shellOf(
       this.folder,
@@ -28,11 +31,29 @@ export class Shells {
         this.send({ ...event, shell: id });
       },
       () => this.tell(),
+      first,
     );
     const next = this.all.find((t) => t.id === beside);
     const made = { id, group: next?.group ?? this.newGroup(), shell };
     this.all.splice(next ? this.all.indexOf(next) + 1 : this.all.length, 0, made);
     this.tell();
+  }
+
+  /** Runs a program in a new terminal, which the user sees. Ends when the program does, or the terminal. */
+  async run(name: string, { file, args, env }: Program): Promise<void> {
+    await new Promise<void>((done) => this.show({ file: '/bin/sh', args: ['-c', `printf '%s\\n\\n' ${quote(name)}; exec ${[file, ...args].map(quote).join(' ')}`], env, done }));
+  }
+
+  /** Runs a command in a new terminal, which stays open. */
+  type(command: string): void {
+    this.show({ file: userShell(), args: ['-l', '-c', `printf '%s\\n' ${quote(`$ ${command}`)}; ${command}\nexec ${quote(userShell())} -l`] });
+  }
+
+  private show(first: First): void {
+    const id = `r${randomUUID()}`;
+    this.make(id, undefined, first);
+    this.of(id)!.begin();
+    this.send({ type: 'showShell', shell: id });
   }
 
   of(id: string): Terminal['shell'] | undefined {

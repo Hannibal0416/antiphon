@@ -12,6 +12,7 @@ import { BottomPanel } from './bottom';
 import { edgeOf } from './edge';
 import { FilesPane } from './files';
 import { Frames } from './frames';
+import { awayNote, foldersCame, laptopsChanged, laptopsNow, openLaptops, openWhere, placesCame } from './laptops';
 import { icon } from './icons';
 import { closeMenu, openMenu } from './menu';
 import { PagePane } from './page';
@@ -19,7 +20,7 @@ import { layoutPicture, LAYOUTS } from './layouts';
 import { Notes } from './notes';
 import { pointingTo, type PointingHost } from './pointing';
 import { listButton, rail, tabBar, type BarHost } from './bars';
-import { iconButton, jobsOfAll, mark, sideBar, tabName } from './side';
+import { agentsOf, iconButton, jobsOfAll, mark, sideBar, tabName } from './side';
 import { startPage } from './start';
 import { settingsChanged, openSettings } from './settings';
 import { newTerminalWindow, Terminals } from './terminals';
@@ -100,6 +101,8 @@ middle.append(start, frames.place);
 const terminals = new Terminals({ send: (command) => app.send(command), empty: () => bottom.hide() });
 /** Another tab, such as one for output, only has to be added here. */
 const bottom = new BottomPanel([terminals], { hidden: () => frames.focus(state), changed: () => drawTop() });
+/** Above the page of a project whose laptop is away. */
+let away: HTMLElement | undefined;
 main.append(top, stage, middle, bottom.element);
 
 /** Next to the page, see drawPane(). */
@@ -122,7 +125,7 @@ middle.append(pane);
 document.body.append(side, main);
 
 const goTo = ({ project, chat }: Place) => app.send({ type: 'front', project: project.id, page: chat.id });
-const newProject = () => void newProjectDialog(state, (name, agent) => app.send({ type: 'makeProject', name, ...(agent && { agent }) }));
+const newProject = () => void newProjectDialog(state, (name, agent, laptop) => app.send({ type: 'makeProject', name, ...(agent && { agent }), ...(laptop && { laptop }) }));
 
 function closeChat(project: DeskProject, id: string): void {
   const chat = project.chats.find((c) => c.id === id);
@@ -135,7 +138,7 @@ function closeChat(project: DeskProject, id: string): void {
 
 /** Each agent keeps its own. */
 function savedChats(project: DeskProject, by: HTMLElement): void {
-  const { agents } = state;
+  const agents = agentsOf(state, project);
   const show = (agent?: string) => {
     leaveList();
     app.send({ type: 'savedChats', project: project.id, ...(agent && { agent }) });
@@ -263,6 +266,7 @@ function draw(): void {
     return top;
   });
   drawBand();
+  drawAway();
   announce();
   if (over) {
     // It stays open while something changes in it, and closes once the user went somewhere.
@@ -380,6 +384,15 @@ function drawTop(): void {
       b.setAttribute('aria-label', name === 'voice' ? `${says}. Go to the chat` : `${says}. Stop sharing`);
       parts.push(named(b, `${name} ${p.id}`));
     }
+  if (state.usedBy) {
+    // What it means comes first, because a long name is cut off.
+    const says = `Used from ${state.usedBy.join(' and ')}`;
+    const b = button('', 'pill usedBy', () => openLaptops(state, (command) => app.send(command)));
+    b.append(icon('laptop')!, make('span', '', says));
+    b.title = `This Mac is used from ${state.usedBy.join(' and ')}. Click to see what is open there, or to end it.`;
+    b.setAttribute('aria-label', b.title);
+    parts.push(named(b, 'usedBy'));
+  }
   if (state.update) {
     const b = button('', 'pill update', () => app.send({ type: 'update' }));
     b.append(icon('update')!, make('span', '', 'Restart to update'));
@@ -423,6 +436,16 @@ function drawTop(): void {
     parts.push(layoutButton());
   }
   top.replaceChildren(...parts);
+}
+
+function drawAway(): void {
+  const project = projectOf(state);
+  const note = project?.away ? awayNote(project, (command) => app.send(command)) : undefined;
+  bottom.element.inert = !!note;
+  if (note && away?.textContent === note.textContent) return;
+  away?.remove();
+  away = note;
+  if (note) middle.before(note);
 }
 
 let bandDrawn = '';
@@ -478,7 +501,7 @@ function layoutButton(): HTMLElement {
 }
 
 /** With several projects, also which one it is. */
-const signOf = (p: DeskProject, name: DeskStatus['name'], text: string) => (state.projects.length > 1 ? `${text} ${name === 'voice' ? 'in' : 'for'} ${p.name}` : text);
+const signOf = (p: DeskProject, name: DeskStatus['name'], text: string) => (state.projects.length > 1 || p.laptop ? `${text} ${name === 'voice' ? 'in' : 'for'} ${p.name}` : text);
 
 /** For a screen reader, and only when the microphone or sharing goes on or off: what is heard changes all the time. */
 const [heard, heardUpdate] = [make('div', 'onlyHeard'), make('div', 'onlyHeard')];
@@ -529,7 +552,7 @@ function drawMiddle(): void {
     );
   } else if (project.state !== 'open') {
     start = make('div', 'nothing');
-    start.append(make('p', 'dim', project.state === 'opening' ? `${project.name} opens…` : (project.problem ?? '')));
+    start.append(make('p', 'dim', project.state === 'opening' ? (project.away ? '' : `${project.name} opens…`) : (project.problem ?? '')));
   }
   if (start) middle.prepend(start);
 }
@@ -570,6 +593,7 @@ function openFiles(project: string): FilesPane {
     browseFile: (file) => app.send({ type: 'browseFile', project, file }),
     openView: (view, file, { part, at }) => app.send({ type: 'openView', project, view, file, ...(part && { part }), ...(at && { at }) }),
     ...pointingIn(project),
+    isElsewhere: !!state.projects.find((p) => p.id === project)?.laptop,
     edit: (file, line) => app.send({ type: 'openFile', project, file, ...(line && { line }) }),
     openWindow: (file, line) => app.send({ type: 'openOwn', project, shows: { kind: 'files', ...(file !== undefined && { file }), ...(line && { line }) } }),
     close: () => leaveBeside(project),
@@ -651,6 +675,7 @@ function togglePane(id: 'files' | 'page'): void {
 function showBeside(id: 'files' | 'page'): void {
   const project = projectOf(state);
   if (project?.state !== 'open') return void toast('info', 'Open a project first.');
+  if (id === 'page' && project.laptop) return void toast('info', `A page that runs on ${project.laptop.mac} can’t be shown here yet.`);
   if (isWall()) {
     if (!chatOf(state)) return void toast('info', 'Go to a chat of the project first.');
     isLarge = true;
@@ -678,7 +703,7 @@ function drawPane(key: string): void {
   const shown = own?.element ?? (seen && shownChanges.get(key)!.element);
   for (const b of tabs.querySelectorAll('button')) {
     const id = b.dataset.name!.slice('beside '.length);
-    b.hidden = id === 'changes' && !now;
+    b.hidden = (id === 'changes' && !now) || (id === 'page' && !!projectOf(state)?.laptop);
     b.setAttribute('aria-pressed', String(id === seen));
   }
   if (shown && shown.parentElement !== pane) pane.append(shown);
@@ -737,6 +762,7 @@ function hear(event: DeskEvent): void {
       // The app has them, for when it is opened again.
       for (const id of notes.keys()) if (!state.projects.some((p) => p.id === id)) notes.delete(id);
       draw();
+      laptopsNow(state);
       return drawTrust();
     case 'page':
       return frames.deliver(event.project, event.page, event.event);
@@ -747,7 +773,8 @@ function hear(event: DeskEvent): void {
         event.question,
         (answer) => asked.delete(key) && app.send({ type: 'answer', project, id, answer }),
         (at) => app.send({ type: 'at', project, id, ...at }),
-        state.projects.length > 1 || state.front?.project !== project ? state.projects.find((p) => p.id === project)?.name : undefined,
+        // One from another laptop always says so: whoever has that one could ask anything.
+        state.projects.length > 1 || state.front?.project !== project || projectOf(state)?.laptop ? state.projects.find((p) => p.id === project)?.name : undefined,
       );
       return void asked.set(key, { ...it, waits: event.question.kind === 'tell' && event.question.waits });
     }
@@ -793,6 +820,12 @@ function hear(event: DeskEvent): void {
     case 'showShell':
       bottom.show('terminal');
       return terminals.choose(event.shell);
+    case 'laptops':
+      return laptopsChanged(event.view, event.failed);
+    case 'places':
+      return placesCame(event.laptop, event.places, event.failed);
+    case 'folders':
+      return foldersCame(event.laptop, event.path, event.folders);
     case 'own':
       // For the windows of their own only.
       return;
@@ -811,6 +844,10 @@ function menu(does: MenuCommand): void {
   switch (does) {
     case 'newProject':
       return newProject();
+    case 'openProject':
+      return openWhere(state, (command) => app.send(command), top);
+    case 'laptops':
+      return openLaptops(state, (command) => app.send(command));
     case 'newChat':
       return project ? app.send({ type: 'newChat', project: project.id }) : newProject();
     case 'closeChat':

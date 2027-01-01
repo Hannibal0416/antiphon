@@ -98,9 +98,51 @@ export interface DeskProject {
   work: DeskWork[];
   /** How many questions wait that belong to no chat, such as one of a workflow. */
   asks: number;
+  /** It is on this other laptop of the user. `name` says so too. */
+  laptop?: { id: string; mac: string };
+  /** That laptop can't be reached now, and this says why. What works there goes on. */
+  away?: string;
+  /** The agents there, which can be others than here. */
+  agents?: { id: string; name: string }[];
+}
+
+/** Another laptop of the user whose projects can be used here. */
+export interface DeskLaptop {
+  id: string;
+  /** As its user calls it. */
+  mac: string;
+  state: 'connecting' | 'here' | 'away' | 'old' | 'refused';
+  /** Why it isn't here. */
+  why?: string;
+  /** It has loaded the version that it needs, and could start again with that one. */
+  canUpdate?: boolean;
+}
+
+/** What the dialog about other laptops shows. */
+export interface LaptopsView {
+  /** Whether others can use this one. */
+  door: { on: boolean; ready: boolean; problem?: string; /** The page of Tailscale for it. */ solve?: string; code?: { code: string; until: number } };
+  /** Those that can use this one. */
+  guests: { id: string; name: string; added: number; seen: number; isHere: boolean; /** The names of its open projects. */ projects: string[] }[];
+  /** Macs in the user's Tailscale network that aren't added yet. Undefined until it is known. */
+  peers?: { name: string; mac: string; online: boolean }[];
+  /** Why they can't be listed. */
+  problem?: string;
+  solve?: string;
+  /** This laptop, as the others see it. */
+  mac: string;
+}
+
+/** What can be opened on another laptop. */
+export interface LaptopPlaces {
+  recent: RecentProject[];
+  open: (RecentProject & { app: string })[];
+  /** Where new projects are made there. */
+  projectsFolder: string;
 }
 
 export interface RecentProject {
+  /** For one on another laptop, this has the laptop in it too. */
   folder: string;
   name: string;
   path: string;
@@ -144,13 +186,17 @@ export interface DeskState {
   style: Style;
   front?: Front;
   /** Where the user is asked before a folder is opened for the first time. */
-  trust?: { folder: string; name: string; path: string; /** What in it could run by itself, such as "2 hooks". */ brings: string[] };
+  trust?: { folder: string; name: string; path: string; /** What in it could run by itself, such as "2 hooks". */ brings: string[]; /** The other laptop that it is on. */ mac?: string };
   /** Where new projects are made. */
   projectsFolder: string;
   /** The agents to start a chat with. */
   agents: { id: string; name: string }[];
   /** The agent also gets the HTML of a part that the user says something about, where it is in the page, and its size. */
   withDetails?: boolean;
+  /** The other laptops that the user has added here. */
+  laptops: DeskLaptop[];
+  /** The names of those that use this one now. */
+  usedBy?: string[];
 }
 
 // ------------------------------------------------------------- questions
@@ -315,6 +361,12 @@ export type DeskEvent =
   | { type: 'said'; tone: Tone; text: string }
   /** From the menu bar of the Mac. */
   | { type: 'menu'; does: MenuCommand }
+  /** For the dialog about other laptops, while it is open. `failed` = why the last thing in it went wrong. */
+  | { type: 'laptops'; view: LaptopsView; failed?: string }
+  /** What the user can open on this one. */
+  | { type: 'places'; laptop: string; places?: LaptopPlaces; failed?: string }
+  /** The folders there that begin like this path. */
+  | { type: 'folders'; laptop: string; path: string; folders: string[] }
   /** For a window of its own, before anything else: what it shows. */
   | { type: 'own'; own: OwnWindow }
   /** It has just come to the panel, and the user wants to go on there. */
@@ -323,6 +375,8 @@ export type DeskEvent =
 
 export type MenuCommand =
   | 'newProject'
+  | 'openProject'
+  | 'laptops'
   | 'newChat'
   | 'closeChat'
   | 'savedChats'
@@ -343,9 +397,9 @@ export type TerminalCommand = 'newTerminal' | 'newTerminalWindow' | 'splitTermin
 export type DeskCommand =
   | ({ project: string } & ForEngine)
   | { type: 'ready' }
-  /** Without a folder, the user chooses one. */
-  | { type: 'openProject'; folder?: string }
-  | { type: 'makeProject'; name: string; agent?: string }
+  /** Without a folder, the user chooses one. On another laptop, the folder is a path as it is there. */
+  | { type: 'openProject'; folder?: string; laptop?: string }
+  | { type: 'makeProject'; name: string; agent?: string; laptop?: string }
   | { type: 'closeProject'; project: string }
   /** The answer to `DeskState.trust`, and for which folder. */
   | { type: 'trust'; folder: string; yes: boolean }
@@ -357,6 +411,22 @@ export type DeskCommand =
   /** Starts the app again, with the version in `DeskState.update`. */
   | { type: 'update' }
   | { type: 'loadSettings' }
+  /** The user looks at the dialog about other laptops, or has closed it. */
+  | { type: 'laptops'; open: boolean }
+  /** Whether others can use this one. */
+  | { type: 'letIn'; on: boolean }
+  /** Shows a new code for one more, or takes it away. */
+  | { type: 'laptopCode'; show: boolean }
+  | { type: 'removeGuest'; id: string }
+  /** `name` = its name in Tailscale. */
+  | { type: 'addLaptop'; name: string; code: string }
+  | { type: 'removeLaptop'; laptop: string }
+  /** Tries now to reach it. */
+  | { type: 'reachLaptop'; laptop: string }
+  /** See `DeskLaptop.canUpdate`. */
+  | { type: 'updateLaptop'; laptop: string }
+  | { type: 'loadPlaces'; laptop: string }
+  | { type: 'loadFolders'; laptop: string; path: string }
   /** See `DeskState.withDetails`. */
   | { type: 'withDetails'; is: boolean }
   /** Without a value, the usual one counts again. */
@@ -394,6 +464,8 @@ export interface EngineStart {
   chats: KeptChat[];
   /** Who sings for its first chat. */
   firstSinger: number;
+  /** The user sits at another laptop, which has this name, and uses the project from there. */
+  guest?: { mac: string };
 }
 
 /** What only the main process can do. `call` has the answers. */
@@ -430,6 +502,8 @@ export type EngineEvent =
   | { type: 'show'; page: string }
   /** All terminals of the project. Where they are shown, the main process knows. */
   | { type: 'shells'; shells: Omit<DeskShell, 'window'>[] }
+  /** The user has to do something in this one. */
+  | { type: 'showShell'; shell: string }
   | { type: 'statuses'; status: DeskStatus[] }
   | { type: 'work'; work: DeskWork[] }
   | { type: 'agents'; agents: { id: string; name: string }[] }

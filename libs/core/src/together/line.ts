@@ -1,9 +1,10 @@
 import type { Socket } from 'node:net';
+import { StringDecoder } from 'node:string_decoder';
 
 /** Whoever listens stopped reading, so this much waits for them. Then it is better to hang up than to fill the memory. */
 const MOST_WAITING = 64 * 1024 * 1024;
 
-/** One connection between two windows on this Mac. Each message is a line of JSON, and they arrive in the order in which they were sent. */
+/** One connection between two windows on this Mac, or with another laptop. Each message is a line of JSON, and they arrive in the order in which they were sent. */
 export class Line<Out, In> {
   private rest = '';
   private isOver = false;
@@ -11,8 +12,9 @@ export class Line<Out, In> {
   private readonly over: (() => void)[] = [];
 
   constructor(private readonly socket: Socket) {
-    socket.setEncoding('utf8');
-    socket.on('data', (text: string) => this.read(text));
+    // A letter can come in two parts. Node doesn't let the socket of a web server do that itself.
+    const decoder = new StringDecoder('utf8');
+    socket.on('data', (part: Buffer) => this.read(decoder.write(part)));
     socket.on('error', () => socket.destroy());
     socket.on('close', () => this.end());
   }
@@ -32,9 +34,20 @@ export class Line<Out, In> {
   }
 
   send(message: Out): void {
+    this.sendText(JSON.stringify(message));
+  }
+
+  /** The same for one that is JSON already. */
+  sendText(message: string): void {
     if (this.isOver) return;
-    this.socket.write(`${JSON.stringify(message)}\n`);
+    this.socket.write(`${message}\n`);
     if (this.socket.writableLength > MOST_WAITING) this.end();
+  }
+
+  /** At once, for one whose other side is gone or can't be trusted. */
+  drop(): void {
+    this.end();
+    this.socket.destroy();
   }
 
   /** What was sent before still arrives. */
@@ -47,7 +60,10 @@ export class Line<Out, In> {
 
   private read(text: string): void {
     // A picture comes in many parts.
-    if (!text.includes('\n')) return void (this.rest += text);
+    if (!text.includes('\n')) {
+      this.rest += text;
+      return this.rest.length > MOST_WAITING ? this.drop() : undefined;
+    }
     const lines = (this.rest + text).split('\n');
     this.rest = lines.pop()!;
     for (const line of lines) {

@@ -3,6 +3,7 @@ import { deskApp, followColors, wear } from '../app';
 import { make } from '../elements';
 import { toast } from './dialogs';
 import { FilesPane } from './files';
+import { awayNote } from './laptops';
 import { Notes } from './notes';
 import { PagePane } from './page';
 import { pointingTo } from './pointing';
@@ -20,6 +21,8 @@ let state: DeskState = EMPTY;
 /** What the window shows, once it is known. */
 let shown: { hear(event: DeskEvent): void; draw(project: DeskProject): void } | undefined;
 let own: OwnWindow | undefined;
+/** The laptop of the project can't be reached now. */
+let away: HTMLElement | undefined;
 let name = '';
 
 const project = () => state.projects.find((p) => p.id === own?.project);
@@ -106,6 +109,7 @@ function pane(what: Extract<OwnWindow, { kind: 'files' | 'page' }>): typeof show
   const files = new FilesPane({
     ...common,
     folder: project()?.folder ?? '',
+    isElsewhere: !!project()?.laptop,
     read: (file) => app.send({ type: 'readFile', project: id, ...(file !== undefined && { file }) }),
     picture: (file) => app.send({ type: 'readPicture', project: id, file }),
     browseFile: (file) => app.send({ type: 'browseFile', project: id, file }),
@@ -131,6 +135,11 @@ function pane(what: Extract<OwnWindow, { kind: 'files' | 'page' }>): typeof show
 function draw(): void {
   const now = project();
   if (!now || !shown) return;
+  const note = now.away ? awayNote(now, (command) => app.send(command)) : undefined;
+  away?.remove();
+  away = note;
+  for (const el of document.body.children) (el as HTMLElement).inert = !!note;
+  if (note) document.body.prepend(note);
   shown.draw(now);
   if (name) titled(name);
 }

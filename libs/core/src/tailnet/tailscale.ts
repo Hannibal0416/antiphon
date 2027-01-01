@@ -1,5 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
+import { isIP } from 'node:net';
 
 /** What the user has to do so that it works, in words for them. */
 export class TailscaleError extends Error {
@@ -20,6 +21,17 @@ export interface Tailnet {
   login: string;
 }
 
+/** Another Mac of the same user in this network. */
+export interface Peer {
+  /** Such as "my-mac.tail1234.ts.net". */
+  name: string;
+  /** As its user calls it, such as "Hannibal's MacBook Pro". */
+  mac: string;
+  online: boolean;
+  /** Where it is, if its name can't be looked up. */
+  address?: string;
+}
+
 /** An app that was opened from the Dock doesn't know the folders of the user's shell. */
 const PLACES = ['tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale', '/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale'];
 const TAKES_MS = 15_000;
@@ -37,6 +49,7 @@ interface Status {
   BackendState?: string;
   Self?: { DNSName?: string; UserID?: number; Tags?: string[] };
   User?: Record<string, { LoginName?: string }>;
+  Peer?: Record<string, { DNSName?: string; HostName?: string; OS?: string; UserID?: number; Online?: boolean; TailscaleIPs?: string[]; Tags?: string[] }>;
 }
 interface Serve {
   TCP?: Record<string, unknown>;
@@ -45,8 +58,8 @@ interface Serve {
 }
 
 /**
- * Tailscale brings the phone to this Mac, and nobody else: it encrypts all of it, and gives the Mac a name and a certificate,
- * without which a page can't be on the Home Screen with alerts. Only the entry with our port is ever changed.
+ * Tailscale brings the user's phone and other laptops to this Mac, and nobody else: it encrypts all of it, and gives the Mac a
+ * name and a certificate, without which a page can't be on the Home Screen with alerts. Only the entry with our port is ever changed.
  */
 export class Tailscale {
   /** The program, once it was found. */
@@ -62,6 +75,17 @@ export class Tailscale {
     const login = status.Self?.Tags?.length ? undefined : status.User?.[String(status.Self?.UserID)]?.LoginName;
     if (!login) throw new TailscaleError('Tailscale doesn’t say who this Mac belongs to, as with a Mac that has tags. Sign in to Tailscale on it with your own account.');
     return { name, login };
+  }
+
+  /** The user's other Macs. Not those of others in the same network, nor those with tags, which belong to nobody. */
+  async peers(): Promise<Peer[]> {
+    const status = parse<Status>(await this.run(['status', '--json']));
+    return Object.values(status?.Peer ?? {}).flatMap(({ DNSName = '', HostName, OS, UserID, Online, TailscaleIPs, Tags }) => {
+      const name = DNSName.replace(/\.$/, '').toLowerCase();
+      if (OS !== 'macOS' || UserID !== status?.Self?.UserID || Tags?.length || !/^[a-z0-9.-]+$/.test(name)) return [];
+      const address = TailscaleIPs?.find((ip) => isIP(ip) === 4) ?? TailscaleIPs?.[0];
+      return [{ name, mac: HostName || name.split('.')[0], online: Online === true, ...(address && { address }) }];
+    });
   }
 
   /** What the user has at this port already: ours, something else, or nothing. */
@@ -105,7 +129,7 @@ export class Tailscale {
       return output;
     }
     this.file = undefined;
-    throw new TailscaleError('Tailscale is not on this Mac. Install it, sign in, and do the same on your phone.', INSTALL);
+    throw new TailscaleError('Tailscale is not on this Mac. Install it, sign in, and do the same on your other device.', INSTALL);
   }
 }
 

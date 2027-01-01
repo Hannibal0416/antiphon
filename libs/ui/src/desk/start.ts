@@ -1,6 +1,7 @@
 import type { DeskCommand, DeskState } from '@antiphon/shared/desk/messages';
 import { button, make } from '../elements';
 import { icon } from './icons';
+import { openLaptops, openWhere } from './laptops';
 
 /** What is there without an open project. */
 export function startPage(s: DeskState, host: { send(command: DeskCommand): void; newProject(): void }): HTMLElement {
@@ -10,11 +11,15 @@ export function startPage(s: DeskState, host: { send(command: DeskCommand): void
   logo.src = `${window.location.origin}/media/logo.png`;
   logo.alt = '';
   const buttons = make('div', 'bar');
-  buttons.append(
-    button('New project…', '', host.newProject),
-    button('Open project…', 'secondary', () => host.send({ type: 'openProject' })),
+  const open = button('Open project…', 'secondary', () => openWhere(s, host.send, open));
+  buttons.append(button('New project…', '', host.newProject), open);
+  left.append(
+    logo,
+    make('h1', '', 'Antiphon'),
+    make('p', 'dim', 'Work with your coding agents'),
+    buttons,
+    button('Use another laptop…', 'link', () => openLaptops(s, host.send)),
   );
-  left.append(logo, make('h1', '', 'Antiphon'), make('p', 'dim', 'Work with your coding agents'), buttons);
   const right = make('div', 'startRight');
   if (s.nearby.length) right.append(make('h2', '', `Open in ${[...new Set(s.nearby.map((n) => n.app))].join(' and ')}`));
   for (const n of s.nearby) {
