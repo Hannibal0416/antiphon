@@ -274,6 +274,8 @@ export class Views {
   /** On a screen of its own, the page is as large as that one, and shown as small as its place is. */
   private fit(it: View): void {
     const { page, size, at } = it;
+    // Electron takes all of the app down with it if the program of the page has ended. Once the page is there again, this is called again.
+    if (page.isDestroyed() || page.isCrashed()) return;
     if (!size || !at?.width) {
       page.disableDeviceEmulation();
       return page.setZoomFactor(it.zoom);
