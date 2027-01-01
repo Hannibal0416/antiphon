@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Readable } from 'node:stream';
-import type { Place, ViewCommand, ViewEvent } from '@antiphon/shared/desk/views';
+import type { Place, PointTool, ViewCommand, ViewEvent } from '@antiphon/shared/desk/views';
 import { Picker } from '@antiphon/core/design/picker';
 import { bodyOf } from '@antiphon/core/design/source';
 import type { Watch } from '@antiphon/core/host';
@@ -13,6 +13,8 @@ import { canShow, nameOf, partOf, pathOf, rootOf } from './pageFiles';
 import { forget, sessionOf, wordsFor } from './running';
 import { addressOf, fileAt, rulesFor, SEALED, servedAt } from './sealed';
 
+/** Heard before the page while the user picks something in it. */
+const TOOL_KEYS: Record<string, PointTool> = { a: 'comment', g: 'grab', d: 'draw' };
 /** A page that saves several files at once loads again only once. */
 const SETTLES_MS = 300;
 /** A page goes somewhere because of the user only this soon after a click or a key. A script can go by itself at any time. */
@@ -207,6 +209,8 @@ export class Views {
         return command.to === 'back' ? this.goBack(it) : it.page.reload();
       case 'pickIn':
         return void this.pick(it, command.is).catch(() => this.unpick(it, true));
+      case 'shootView':
+        return void this.shoot(it).catch(() => this.unpick(it, true));
       case 'sizeView':
         if (it.file) return;
         it.size = command.size;
@@ -312,6 +316,20 @@ export class Views {
 
   private async pick(it: View, is: boolean): Promise<void> {
     if (!is) return this.unpick(it);
+    await this.pickerOf(it).start();
+  }
+
+  /** The tools are only there for this picture, and then the page is as before. */
+  private async shoot(it: View): Promise<void> {
+    const picker = this.pickerOf(it);
+    const shot = await picker.shoot();
+    // The user can have gone on with another tool, or called it off.
+    if (it.picker !== picker || picker.isPicking) return;
+    this.tell(it, { says: 'shot', it: shot });
+    this.drop(it);
+  }
+
+  private pickerOf(it: View): Picker {
     if (!it.picker) {
       const tools = it.page.debugger;
       if (!tools.isAttached()) tools.attach('1.3');
@@ -323,6 +341,7 @@ export class Views {
           isOwn: () => !it.file,
           // The one that is locked in has an address that says nothing to anyone.
           name: (url) => (it.file ? (fileAt(it.name, url)?.file ?? '') : nameOf(it.folder, url)),
+          wantsDetails: true,
           picked: (picked) => this.tell(it, { says: 'picked', it: picked }),
           source: (id, source) => this.tell(it, { says: 'source', id, source }),
           failed: () => it.picker === picker && this.unpick(it, true),
@@ -331,19 +350,23 @@ export class Views {
       );
       it.picker = picker;
     }
-    await it.picker.start();
+    return it.picker;
   }
 
   private unpick(it: View, isWrong = false): void {
+    if (!it.picker && !isWrong) return;
+    this.drop(it);
+    this.tell(it, { says: 'unpicked', ...(isWrong && { isWrong }) });
+  }
+
+  private drop(it: View): void {
     const { picker } = it;
-    if (!picker && !isWrong) return;
     it.picker = undefined;
     // With the end of the tools, all that they did to the page is undone.
     void picker?.stop().catch(() => {});
     const tools = it.page.isDestroyed() ? undefined : it.page.debugger;
     tools?.removeAllListeners('message');
     if (tools?.isAttached()) tools.detach();
-    this.tell(it, { says: 'unpicked', ...(isWrong && { isWrong }) });
   }
 
   /** Nothing leads out of the pages that are locked in. The rules in each page's headers say the same, and each has to hold if the other one doesn't. */
@@ -407,8 +430,13 @@ export class Views {
       if (type === 'mouseDown' || type === 'mouseUp' || type === 'rawKeyDown' || type === 'keyDown') it.used = Date.now();
     });
     // The Tab key goes round in the page, so there has to be a way out, also of one that is busy for ever.
-    page.on('before-input-event', (e, { type, key, shift }) => {
+    page.on('before-input-event', (e, { type, key, shift, meta, control, alt }) => {
       if (type !== 'keyDown') return;
+      const tool = it.picker && !(meta || control || alt || shift) && TOOL_KEYS[key];
+      if (tool) {
+        e.preventDefault();
+        return this.tell(it, { says: 'tool', tool });
+      }
       if (key === 'Escape' && it.picker) this.unpick(it);
       else if (!leadsOut(key, shift)) return;
       e.preventDefault();

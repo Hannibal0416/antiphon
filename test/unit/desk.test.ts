@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { DeskChat, DeskState, DeskStatus, Question, DeskOther } from '@antiphon/shared/desk/messages';
+import type { Note, Picked } from '@antiphon/shared/screen/picked';
 import { fitted } from '../../libs/ui/src/desk/sizes';
 import { ownPage } from '@antiphon/ui/desk/address';
 import { pathFrom } from '@antiphon/ui/desk/preview';
@@ -12,6 +13,16 @@ import { openDesk, projectOf } from '../helpers/desk';
 // The page in the window of the desktop app, with its real script: the list, the dialogs and the changes.
 
 const chat = (id: string, state: DeskChat['state'] = '', title = `Chat ${id}`): DeskChat => ({ id, title, agent: 'claude', state, singer: 0 });
+const PICKED: Picked = {
+  id: 7,
+  element: { tag: '<b>', selector: '#a', page: 'http://localhost:3000/' },
+  name: 'SaveButton',
+  box: { x: 10, y: 10, width: 20, height: 20 },
+  view: { width: 400, height: 500 },
+  place: 'here',
+  title: 'Shop',
+  picture: 'aa==',
+};
 const AGENTS = [
   { id: 'claude', name: 'Claude' },
   { id: 'codex', name: 'Codex' },
@@ -387,7 +398,10 @@ test('desk: the files of a project are next to its chats in every layout, once t
     assert.equal(d.$('.files'), null, layout);
     d.said();
     d.press('Side panel');
-    assert.deepEqual(d.said(), [{ type: 'files', project: 'shop', open: true }]);
+    assert.deepEqual(
+      d.said().filter((c) => c.type !== 'loadNotes'),
+      [{ type: 'files', project: 'shop', open: true }],
+    );
     assert.equal(d.document.activeElement, d.$('.findFile input'), layout);
     // On the wall, the chat gets the room first.
     assert.equal(d.all('.tile:not([hidden])').length, 1, layout);
@@ -1047,6 +1061,7 @@ test('desk: comments on a page are written in the window, and stay until they ar
     d.type('.pointCard textarea', text);
     d.$('.pointCard').dispatchEvent(new d.window.Event('submit', { cancelable: true, bubbles: true }));
   };
+  d.hear({ type: 'notes', project: 'shop', notes: [] });
   picked('Nobody');
   assert.equal(d.$('.pointCard'), null, 'nobody asked for it');
   d.press('Comment on the page');
@@ -1130,8 +1145,162 @@ test('desk: comments on a page are written in the window, and stay until they ar
   d.press('Comment on the page');
   picked('Title');
   d.type('.pointCard textarea', 'Half a thought');
+  // The app keeps them with every change, and they are there again with the panel, in the files too.
+  const kept = () =>
+    (
+      d
+        .said()
+        .filter((c) => c.type === 'keepNotes')
+        .at(-1) as { notes: Note[] } | undefined
+    )?.notes.map((n) => n.text);
+  assert.deepEqual(kept(), ['Make it red']);
   d.press('Close the page');
-  assert.match(d.text('.toast'), /The page was closed, so your comments were not sent\.#1 Make it red\n#2 Half a thought/);
+  assert.equal(d.$('.toast'), null);
+  assert.deepEqual(kept(), ['Make it red', 'Half a thought']);
+  d.press('Side panel');
+  assert.deepEqual(chips(), ['1SaveButton', '2Title']);
+  d.press('Files');
+  assert.deepEqual(d.all('.files .pointChip').length, 2);
+  assert.deepEqual(d.errors, []);
+});
+
+test('desk: what was said about a page the last time is there again, and nothing is written over it before', () => {
+  const d = openDesk();
+  const shop = projectOf('shop', { chats: [chat('c1')], pages: { urls: ['http://localhost:3000/'], front: 0 } });
+  d.state({ projects: [shop], front: { project: 'shop', page: 'c1' }, layout: 'side' });
+  d.press('Page');
+  const { view } = d.said().find((c) => c.type === 'openPage') as { view: string };
+  const picked = { ...PICKED, id: 1 };
+  const write = (name: string, text: string) => {
+    d.hear({ type: 'view', view, says: 'picked', it: { ...picked, id: 1, name } });
+    d.type('.pointCard textarea', text);
+    d.press('Add');
+  };
+  const kept = () => d.said().flatMap((c) => (c.type === 'keepNotes' ? [c.notes.map((n) => [n.text, n.picked.element.source])] : []));
+  d.press('Comment on the page');
+  write('New', 'Now');
+  assert.deepEqual(kept(), []);
+  d.hear({ type: 'notes', project: 'shop', notes: [{ text: 'Before', picked: { ...picked, name: 'Old' } }] });
+  assert.deepEqual(
+    d.all('.pointChip').map((b: any) => b.textContent),
+    ['1Old', '2New'],
+  );
+  assert.deepEqual(kept(), [
+    [
+      ['Before', undefined],
+      ['Now', undefined],
+    ],
+  ]);
+  // The number of a part begins again with the app, so this isn't about the old one.
+  d.hear({ type: 'view', view, says: 'source', id: 1, source: 'a.tsx:1' });
+  assert.deepEqual(kept(), [
+    [
+      ['Before', undefined],
+      ['Now', 'a.tsx:1'],
+    ],
+  ]);
+  d.press('Throw these comments away');
+  assert.deepEqual(kept(), [[]]);
+  assert.match(d.text('.toast'), /#1 Before\n#2 Now/);
+  assert.deepEqual(d.errors, []);
+});
+
+test('desk: the user draws on a picture of the page, and it becomes a note like the others', async () => {
+  const d = openDesk();
+  // It knows only pointers that are really there.
+  d.window.Element.prototype.setPointerCapture = () => {};
+  const shop = projectOf('shop', { chats: [chat('c1')], pages: { urls: ['http://localhost:3000/'], front: 0 } });
+  d.state({ projects: [shop], front: { project: 'shop', page: 'c1' }, layout: 'side' });
+  d.press('Page');
+  d.hear({ type: 'notes', project: 'shop', notes: [] });
+  const { view } = d.said().find((c) => c.type === 'openPage') as { view: string };
+  const did = () => d.said().flatMap((c) => (c.type === 'shootView' ? ['shoot'] : c.type === 'pickIn' ? [c.is ? 'pick' : 'stop'] : []));
+  const shot = { page: 'http://localhost:3000/', view: { width: 400, height: 500 }, place: 'here', title: 'Shop', picture: 'aa==' };
+  const line = (...points: [number, number][]) =>
+    points.forEach(([clientX, clientY], i) =>
+      d.$('.sketch').dispatchEvent(new d.window.MouseEvent(i === 0 ? 'pointerdown' : i === points.length - 1 ? 'pointerup' : 'pointermove', { clientX, clientY, button: 0, bubbles: true })),
+    );
+  const lines = () => d.all('.sketch .line').map((p: any) => p.getAttribute('d'));
+  const key = (key: string, on: any = d.document.body, more: object = {}) => on.dispatchEvent(new d.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more }));
+  d.hear({ type: 'view', view, says: 'shot', it: shot });
+  assert.equal(d.$('.sketch'), null, 'nobody asked for it');
+  d.press('Comment on the page');
+  d.press('Draw');
+  assert.deepEqual(did(), ['pick', 'shoot']);
+  d.hear({ type: 'view', view, says: 'picked', it: PICKED });
+  assert.equal(d.$('.pointCard'), null, 'a click from before');
+  d.hear({ type: 'view', view, says: 'shot', it: shot });
+  assert.match(d.$('.viewPlace').style.backgroundImage, /aa==/);
+  assert.ok(d.button('Add').disabled && d.button('Undo').disabled);
+  line([10, 10], [11, 10]);
+  assert.deepEqual(lines(), [], 'a click is no line');
+  line([10, 10], [20, 10], [30, 20]);
+  d.press('Box');
+  line([5, 5], [40, 45]);
+  d.press('Arrow');
+  line([100, 100], [900, 100]);
+  assert.deepEqual(lines().slice(0, 2), ['M10 10L20 10L30 20', 'M5 5H40V45H5Z']);
+  assert.match(lines()[2], /^M100 100L400 100M/, 'it ends at the edge of the page');
+  key('z', d.document.body, { metaKey: true });
+  assert.equal(lines().length, 2);
+  // In the text, that is for the text, and so are the letters of the tools.
+  d.type('.points input', 'Move this');
+  key('z', d.$('.points input'), { metaKey: true });
+  key('g', d.$('.points input'));
+  assert.equal(lines().length, 2);
+  did();
+  key('Enter', d.$('.points input'));
+  assert.equal(d.$('.sketch'), null);
+  assert.deepEqual([d.text('.pointChip'), d.$('.pointChip').title, did()], ['1Drawing', 'Move this', ['pick']]);
+  // Looked at again: it can lose its text, and is still something.
+  d.$('.pointChip').click();
+  assert.equal(lines().length, 2);
+  d.type('.pointCard textarea', '');
+  d.$('.pointCard').dispatchEvent(new d.window.Event('submit', { cancelable: true, bubbles: true }));
+  assert.equal(d.$('.pointCard'), null);
+  const { notes } = d.sent.filter((c) => c.type === 'keepNotes').at(-1) as { notes: Note[] };
+  assert.deepEqual([notes[0].text, notes[0].shapes!.map((s) => s.tool), notes[0].picked.box], ['', ['pen', 'box'], { x: 2, y: 2, width: 41, height: 46 }]);
+  // Escape throws only this one away, and the keys choose a tool, in the page too.
+  d.hear({ type: 'view', view, says: 'tool', tool: 'draw' });
+  d.hear({ type: 'view', view, says: 'shot', it: shot });
+  line([10, 10], [90, 90]);
+  key('Escape');
+  assert.deepEqual([d.$('.sketch'), d.all('.pointChip').length, d.button('Comment').getAttribute('aria-pressed')], [null, 1, 'true']);
+  did();
+  for (const k of ['d', 'g', 'a']) key(k);
+  assert.deepEqual(did(), ['shoot', 'pick', 'pick']);
+  // What was drawn isn't lost with the panel.
+  key('d');
+  d.hear({ type: 'view', view, says: 'shot', it: shot });
+  line([10, 10], [90, 90]);
+  d.press('Close the page');
+  assert.equal((d.sent.filter((c) => c.type === 'keepNotes').at(-1) as { notes: Note[] }).notes.length, 2);
+  assert.deepEqual(d.errors, []);
+});
+
+test('desk: page details and Copy, and Grab needs a chat', async () => {
+  const d = openDesk();
+  const shop = projectOf('shop', { chats: [chat('c1')], pages: { urls: ['http://localhost:3000/'], front: 0 } });
+  const show = (page: string, withDetails = false) => d.state({ projects: [shop], front: { project: 'shop', page }, layout: 'side', ...(withDetails && { withDetails }) });
+  show('c1');
+  d.press('Page');
+  d.hear({ type: 'notes', project: 'shop', notes: [{ text: 'Blue', picked: { ...PICKED, details: { html: '<b>Hi</b>', path: 'html > b', size: '3 × 4' } } }] });
+  d.press('Comment on the page');
+  const copied: string[] = [];
+  Object.defineProperty(d.window.navigator, 'clipboard', { value: { writeText: async (x: string) => void copied.push(x) } });
+  d.press('Copy as text');
+  await new Promise((r) => setTimeout(r, 5));
+  assert.match(d.text('.points'), /Copied/);
+  assert.equal(copied[0], '#1 Blue\nSaveButton <b>\nSelector: #a\nPage: http://localhost:3000/');
+  d.press('Page details');
+  assert.deepEqual(d.said().at(-1), { type: 'withDetails', is: true });
+  show('c1', true);
+  assert.equal(d.button('Page details').getAttribute('aria-pressed'), 'true');
+  d.press('Copy as text');
+  assert.match(copied[1], /Path: html > b\nSize: 3 × 4\nHTML: <b>Hi<\/b>$/);
+  assert.equal(d.button('Grab').disabled, false);
+  show('hub', true);
+  assert.deepEqual([d.button('Grab').disabled, d.button('Grab').title], [true, 'Go to a chat of this project first']);
   assert.deepEqual(d.errors, []);
 });
 

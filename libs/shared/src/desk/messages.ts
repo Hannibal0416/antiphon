@@ -1,3 +1,4 @@
+import type { Note } from '../screen/picked';
 import type { KeptPages } from './pages';
 import type { HubEvent, HubRequest, TabId } from '../hub/messages';
 import type { FileShown, ProjectFiles } from './files';
@@ -124,6 +125,8 @@ export interface DeskState {
   projectsFolder: string;
   /** The agents to start a chat with. */
   agents: { id: string; name: string }[];
+  /** The agent also gets the HTML of a part that the user says something about, where it is in the page, and its size. */
+  withDetails?: boolean;
 }
 
 // ------------------------------------------------------------- questions
@@ -264,6 +267,8 @@ export type DeskEvent =
   | ({ project: string } & ForDesk)
   | { type: 'state'; state: DeskState }
   | { type: 'settings'; items: SettingItem[] }
+  /** What the user said about the pages of this project the last time, and didn't send. */
+  | { type: 'notes'; project: string; notes: Note[] }
   /** Said by the app itself, not by a project. */
   | { type: 'said'; tone: Tone; text: string }
   /** From the menu bar of the Mac. */
@@ -290,6 +295,8 @@ export type DeskCommand =
   /** Starts the app again, with the version in `DeskState.update`. */
   | { type: 'update' }
   | { type: 'loadSettings' }
+  /** See `DeskState.withDetails`. */
+  | { type: 'withDetails'; is: boolean }
   /** Without a value, the usual one counts again. */
   | { type: 'setting'; name: string; value?: unknown }
   /** Shows a web page of this project as a view. */
@@ -298,6 +305,9 @@ export type DeskCommand =
   | { type: 'openPage'; project: string; view: string; url: string }
   /** Which pages are open, for the next time. */
   | { type: 'keepPages'; project: string; pages: KeptPages }
+  | { type: 'loadNotes'; project: string }
+  /** All that the user said about its pages and didn't send yet. */
+  | { type: 'keepNotes'; project: string; notes: Note[] }
   /** What these pages stored for this project, such as a sign-in. */
   | { type: 'forgetPages'; project: string }
   | ViewCommand;

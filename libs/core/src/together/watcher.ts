@@ -20,6 +20,7 @@ const MAY = new Set<PanelCommand['type']>([
   'addFile',
   'pasteImage',
   'comments',
+  'grab',
   'removeAttachment',
   'rewind',
   'openFile',

@@ -1,5 +1,5 @@
 import type { ScreenComment } from '@antiphon/shared/screen/comments';
-import type { Picked } from '@antiphon/shared/screen/picked';
+import type { Note, Picked } from '@antiphon/shared/screen/picked';
 
 export interface Size {
   width: number;
@@ -7,10 +7,7 @@ export interface Size {
 }
 export type Box = ScreenComment['box'];
 
-export interface Remark {
-  text: string;
-  picked: Picked;
-}
+export type Remark = Note;
 
 // These are as for comments on the screen (native/screen-comments/Rules.swift).
 /** Longest side of the picture that is sent: about 2,000 tokens. */
@@ -43,6 +40,12 @@ export function boxIn(box: Box, view: Size, at: Box): Box {
   const [kx, ky] = [at.width / view.width, at.height / view.height];
   const [x, y] = [Math.round(at.x + box.x * kx), Math.round(at.y + box.y * ky)];
   return { x, y, width: Math.max(0, Math.round(at.x + (box.x + box.width) * kx) - x), height: Math.max(0, Math.round(at.y + (box.y + box.height) * ky) - y) };
+}
+
+/** The whole picture of a page, as large as it fits, but never larger than the page was. */
+export function wholeIn(view: Size, room: Size): Box {
+  const k = Math.min(1, room.width / view.width, room.height / view.height);
+  return { x: Math.max(0, (room.width - view.width * k) / 2), y: 0, width: view.width * k, height: view.height * k };
 }
 
 /** What a close-up shows, in the pixels of the page's picture. None if the large picture shows it as large. */

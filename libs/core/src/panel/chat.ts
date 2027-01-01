@@ -876,6 +876,11 @@ export class Chat implements Watched {
         const sending = comments ? this.conversation.sendComments(comments) : Promise.reject(new Error('something is missing in them'));
         return this.attempt('Your comments were not sent', sending);
       }
+      case 'grab': {
+        const part = wholeComments(cmd.part);
+        if (part) return this.conversation.grab(part);
+        return this.attempt("Couldn't add the part of the page", Promise.reject(new Error('something is missing in it')));
+      }
       case 'removeAttachment':
         return this.conversation.removeAttachment(cmd.id);
       case 'rewind':

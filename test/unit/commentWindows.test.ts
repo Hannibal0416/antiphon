@@ -68,6 +68,9 @@ test('comments in a window: a chat that runs in another window takes them too', 
   there.say({ type: 'commentOnScreen' });
   await until(() => sentIn(there) === 1 && sentIn(w.here) === 1, 'the comments in both');
   assert.equal(w.app.shown().length, 0);
+  // A part without a comment waits in both, for a message from either.
+  there.say({ type: 'grab', part: COMMENTS });
+  await until(() => last(there, 'attachments')?.items.length === 1 && last(w.here, 'attachments')?.items.length === 1, 'the part in both');
 });
 
 const window = (id: number): ShareTarget => ({ kind: 'window', id, label: `App: ${id}`, bounds: {} }) as ShareTarget;

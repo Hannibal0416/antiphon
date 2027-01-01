@@ -1,7 +1,17 @@
 import * as path from 'node:path';
+import type { ScreenComments } from '@antiphon/shared/screen/comments';
 
-/** A file waiting to go along with the next message, spoken or typed. */
-export interface Attachment {
+/** Something that waits to go along with the next message, spoken or typed. */
+export type Attachment = AttachedFile | AttachedPart;
+
+/** A part of a web page that the user picked without a comment. */
+export interface AttachedPart {
+  id: number;
+  label: string;
+  part: ScreenComments;
+}
+
+export interface AttachedFile {
   id: number;
   label: string;
   path: string;
@@ -10,7 +20,7 @@ export interface Attachment {
 }
 
 /** Claude Code reads "@path" in a message as "include this file". */
-export function mention(a: Pick<Attachment, 'path' | 'lines'>): string {
+export function mention(a: Pick<AttachedFile, 'path' | 'lines'>): string {
   const target = a.lines ? `${a.path}#L${a.lines[0]}-${a.lines[1]}` : a.path;
   if (target.includes('"')) return `Attached file: ${target}`;
   return /\s/.test(target) ? `@"${target}"` : `@${target}`;

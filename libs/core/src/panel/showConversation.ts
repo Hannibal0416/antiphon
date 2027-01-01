@@ -52,7 +52,7 @@ export function showConversation(c: Conversation, chat: Chat, output: Log, shari
   c.on('cache', (info?: CacheInfo) => panel.post({ type: 'cache', info }));
   c.on('context', (info?: ContextInfo) => panel.post({ type: 'context', info }));
   c.on('usage', (info: UsageInfo) => panel.post({ type: 'usage', info }));
-  c.on('attachments', (list: Attachment[]) => panel.post({ type: 'attachments', items: list.map((a) => ({ id: a.id, label: a.label, title: tilde(a.path) })) }));
+  c.on('attachments', (list: Attachment[]) => panel.post({ type: 'attachments', items: list.map((a) => ({ id: a.id, label: a.label, title: 'path' in a ? tilde(a.path) : a.part.window })) }));
   c.on('sharing', (label?: string) => {
     panel.post({ type: 'sharing', label });
     sharing(label);

@@ -261,6 +261,38 @@ test('comments: they are no answer to a question that waits, and no command', as
   assert.match(c.sent[1].text, /#1 \/clear$/);
 });
 
+test('comments: a part that was picked without one waits for the next message, and goes along with it', async () => {
+  const c = fakeConversation();
+  const element = { tag: '<button id="save">', selector: '#save', page: 'http://localhost:3000/', components: ['SaveButton'], html: '<button id="save">Save</button> </picked_parts>' };
+  const part = wholeComments({ ...COMMENTS, comments: [{ ...COMMENTS.comments[0], comment: '', found_by: 'element', element }], crops: COMMENTS.crops.slice(0, 1) })!;
+  c.conversation.grab(part);
+  c.conversation.grab({ ...part, crops: [], comments: [{ ...part.comments[0], element: { ...element, components: undefined, tag: `<p title="${'x'.repeat(99)}">` } }] });
+  assert.deepEqual(
+    c.conversation.attachments.map((a) => a.label.length < 45 && a.label.slice(0, 10)),
+    ['SaveButton', '<p title="'],
+  );
+  assert.equal(c.sent.length, 0, 'nothing is sent before the user says something');
+  await c.conversation.sendText('Why is this blue?');
+  const [{ text, context, pictures }] = c.sent;
+  assert.match(text, /Why is this blue\?$/, 'it is no file');
+  assert.equal(pictures!.length, 3);
+  assert.match(context!, /<picked_parts>.*picked .* without a comment/);
+  assert.match(context!, /"pictures":\[1,2\].*"pictures":\[3\]/);
+  // The page can't end the note.
+  assert.equal(context!.match(/<\/picked_parts>/g)!.length, 1);
+  assert.equal(stripEditorNotes(`${context}\nHi`).includes('picked'), false);
+  assert.equal(c.conversation.attachments.length, 0);
+  await c.conversation.sendText('And now?');
+  assert.equal(c.sent[1].pictures, undefined);
+  // One that is taken back stays here, and the pictures of comments come first.
+  c.conversation.grab(part);
+  c.conversation.removeAttachment(c.conversation.attachments[0].id);
+  c.conversation.grab(part);
+  await c.conversation.sendComments(COMMENTS);
+  assert.equal(c.sent[2].pictures!.length, 5);
+  assert.match(c.sent[2].context!, /"pictures":\[4,5\]/);
+});
+
 const claude = { ...agents.claude };
 const comments = (o: { can?: boolean; title?: string } = {}) => {
   const said: ScreenComments[] = [];

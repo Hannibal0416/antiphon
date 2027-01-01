@@ -48,7 +48,8 @@ export class Card {
     element.append(title, this.source, write, buttons);
     element.addEventListener('submit', (e) => {
       e.preventDefault();
-      if (this.text) done(true);
+      // A drawing says something without a word too.
+      if (this.text || before?.shapes) done(true);
       else write.focus();
     });
     write.addEventListener('keydown', (e) => {

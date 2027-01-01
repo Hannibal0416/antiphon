@@ -27,3 +27,6 @@ export function timeAgo(ms: number): string {
   const d = Math.round(h / 24);
   return `${d} day${d === 1 ? '' : 's'} ago`;
 }
+
+/** Such as "1 comment" and "2 comments". */
+export const counted = (n: number, what: string): string => `${n} ${what}${n === 1 ? '' : 's'}`;

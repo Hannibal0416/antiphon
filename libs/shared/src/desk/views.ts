@@ -1,4 +1,7 @@
-import type { Picked } from '../screen/picked';
+import type { Picked, Shot } from '../screen/picked';
+
+/** What the user does with a page while it is still: they say something about a part, take a part into their message, or draw. */
+export type PointTool = 'comment' | 'grab' | 'draw';
 
 /** Where something is in the window, in the pixels of its page. */
 export interface Place {
@@ -27,6 +30,8 @@ export type ViewCommand =
   | { type: 'toolsOfView'; view: string }
   /** The user picks a part of it to comment on. After each one, this is said again for the next. */
   | { type: 'pickIn'; view: string; is: boolean }
+  /** A picture of it to draw on. That ends the picking. */
+  | { type: 'shootView'; view: string }
   /** Puts the cursor into it. */
   | { type: 'focusView'; view: string }
   | { type: 'closeView'; view: string };
@@ -57,6 +62,9 @@ export type ViewEvent = { type: 'view'; view: string } & (
   | { says: 'misses'; hosts: string[] }
   | { says: 'fails'; why: string }
   | { says: 'picked'; it: Picked }
+  | { says: 'shot'; it: Shot }
+  /** The user chose another tool with its key, while they picked something. */
+  | { says: 'tool'; tool: PointTool }
   /** Where the one with this id is written, once it was found. */
   | { says: 'source'; id: number; source: string }
   /** Nothing can be picked any more: the user pressed Escape, or it went wrong. */

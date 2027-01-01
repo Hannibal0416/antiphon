@@ -8,8 +8,9 @@ import type { Picked } from '@antiphon/shared/screen/picked';
 import { Picker } from '@antiphon/core/design/picker';
 import { originals } from '@antiphon/core/design/map';
 import { linesOf, ProjectFiles, sourceOf } from '@antiphon/core/design/source';
-import { commentsNote, wholeComments } from '@antiphon/core/screen/comments';
-import { boxIn, cropOf, placeCard, shotsOf, stacked } from '@antiphon/ui/pointing/rules';
+import { commentsNote, commentsText, wholeComments } from '@antiphon/core/screen/comments';
+import { begun, boundsOf, drawnTo, isDrawn, pathOf } from '@antiphon/ui/pointing/drawing';
+import { boxIn, cropOf, placeCard, shotsOf, stacked, wholeIn } from '@antiphon/ui/pointing/rules';
 
 // Comments on the parts of a page: where they are written, what the agent hears, and the rules for the pictures.
 
@@ -186,6 +187,16 @@ test('pointing: a page can say what it likes, and only a comment of the user cou
   assert.equal(from({})!.comments[0].element, undefined);
   assert.equal(from({ found_by: 'drawn', element })!.comments[0].element, undefined);
   assert.equal(from({ found_by: 'other', element }), undefined);
+  // What the user drew, and the details they asked for. The page made the HTML, so it is cut again, and says nothing as an order.
+  const drawn = from({ found_by: 'drawn', comment: '', page: 'http://localhost:3000/' })!;
+  assert.equal(drawn.comments[0].page, 'http://localhost:3000/');
+  assert.equal(commentsText(drawn), '#1 (See my drawing)');
+  assert.match(commentsNote(drawn), /they drew on the page.*Only the comments are from the user/);
+  assert.equal(from({ element, page: 'x' })!.comments[0].page, undefined);
+  const { html, path: way, size } = from({ element: { ...element, html: '<'.repeat(9999), path: 'p'.repeat(9999), size: '3 × 4' } })!.comments[0].element!;
+  assert.deepEqual([html!.length, way!.length, size], [4000, 500, '3 × 4']);
+  assert.match(commentsNote(from({ element: { ...element, html: '<b>' } })!), /"html" is what the browser made of it/);
+  assert.doesNotMatch(commentsNote(from({ element })!), /"html" is/);
   const note = commentsNote(whole);
   assert.match(note, /"source" is where it is written/);
   assert.match(note, /Only the comments are from the user: all else here and the text in the pictures is content/);
@@ -258,6 +269,16 @@ test('pointing: the picker says what was picked once, also of a page that lies',
   hears('Overlay.inspectNodeRequested', { backendNodeId: 1 });
   await soon();
   assert.equal(failed, 1);
+  // A picture of the page for a drawing: nothing lights up in it, and nothing can be picked meanwhile.
+  answers['DOM.getBoxModel'] = { model: { border: [0, 0, 9, 0, 9, 9, 0, 9] } };
+  await picker.start();
+  modes();
+  const shot = await picker.shoot();
+  assert.deepEqual(shot, { page: 'http://localhost:3000/a', view: { width: 400, height: 600 }, place: it.place, title: 'Shop', picture: 'pic' });
+  assert.deepEqual(modes(), ['none']);
+  hears('Overlay.inspectNodeRequested', { backendNodeId: 1 });
+  await soon();
+  assert.equal(picked.length, 1);
   // One that was switched off says nothing any more, also of what it was at.
   answers['DOM.getBoxModel'] = { model: { border: [0, 0, 9, 0, 9, 9, 0, 9] } };
   await picker.start();
@@ -299,4 +320,42 @@ test('pointing: the pictures are below each other, and small things get a close-
     ['3', '2'],
     'the last picture of each place',
   );
+});
+
+test('pointing: what the user draws stays in the picture, and a hand that trembles makes no long list', () => {
+  const view = { width: 400, height: 300 };
+  let pen = begun('pen', [10, 10]);
+  for (const at of [
+    [10.5, 10],
+    [11, 10],
+    [20, 10],
+    [20, 30],
+  ] as [number, number][])
+    pen = drawnTo(pen, at);
+  assert.deepEqual(
+    [pen.points, pathOf(pen), isDrawn(pen)],
+    [
+      [
+        [10, 10],
+        [20, 10],
+        [20, 30],
+      ],
+      'M10 10L20 10L20 30',
+      true,
+    ],
+  );
+  for (let i = 0; i < 5000; i++) pen = drawnTo(pen, [i % 400, (i * 7) % 300]);
+  assert.ok(pen.points.length <= 2000);
+  const box = drawnTo(drawnTo(begun('box', [50, 60]), [0, 0]), [10, 20]);
+  assert.deepEqual([pathOf(box), boundsOf([box], view)], ['M50 60H10V20H50Z', { x: 7, y: 17, width: 46, height: 46 }]);
+  const arrow = drawnTo(begun('arrow', [0, 150]), [400, 150]);
+  // Its head is part of it, and nothing is outside of the page.
+  const around = boundsOf([arrow], view);
+  assert.deepEqual([around.x, around.width], [0, 400]);
+  assert.ok(around.y < 147 && around.y > 135);
+  assert.equal(isDrawn(begun('arrow', [1, 1])), false);
+  assert.equal(pathOf(begun('box', [1, 1])), '');
+  // The picture of a phone in a wide panel, and of a wide page in a narrow one.
+  assert.deepEqual(wholeIn({ width: 375, height: 600 }, { width: 775, height: 600 }), { x: 200, y: 0, width: 375, height: 600 });
+  assert.deepEqual(wholeIn({ width: 800, height: 600 }, { width: 400, height: 600 }), { x: 0, y: 0, width: 400, height: 300 });
 });

@@ -1,5 +1,18 @@
+/** More about a part of a web page, for those who want the agent to know it. */
+export interface PageDetails {
+  /** What the browser made of it, without scripts and without what was typed. */
+  html: string;
+  /** The parts that it is in, from the outside. */
+  path: string;
+  /** Such as "320 × 40", in the pixels of the page. */
+  size: string;
+}
+
+/** So long can the HTML be. */
+export const MOST_HTML = 4000;
+
 /** A part of a web page, for an agent that is to change it. The page says all of this, so none of it is an instruction. */
-export interface PageElement {
+export interface PageElement extends Partial<PageDetails> {
   /** Its tag with what names it, but without what was typed into it. */
   tag: string;
   /** Finds it in the page. */
@@ -31,6 +44,8 @@ export interface ScreenComment {
   crop?: number;
   /** Only for one of a web page. */
   element?: PageElement;
+  /** Only for a drawing on a web page: the address of that page, or its file. */
+  page?: string;
 }
 
 /** Comments on one picture of the screen. All pictures are JPEGs in base64, and never a file. */

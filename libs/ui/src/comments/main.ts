@@ -4,7 +4,7 @@ import { connect } from '../app';
 import { button, make } from '../elements';
 import { Card, chips, type CardWords } from '../pointing/card';
 import { commentsOf, isOther } from '../pointing/picture';
-import type { Box, Remark } from '../pointing/rules';
+import { wholeIn, type Remark } from '../pointing/rules';
 import { tr } from '../words';
 
 // Comments on the parts of a web page that is in VS Code's own browser. The part is picked there. Then this page is in its
@@ -47,10 +47,8 @@ const tell = (): void => {
 /** The whole picture, as large as it fits, but never larger than the page was. */
 function place(): void {
   if (!shown) return;
-  const { width: w, height: h } = shown.view;
   const all = { width: room.clientWidth, height: room.clientHeight };
-  const k = Math.min(1, all.width / w, all.height / h);
-  const at: Box = { x: Math.max(0, (all.width - w * k) / 2), y: 0, width: w * k, height: h * k };
+  const at = wholeIn(shown.view, all);
   Object.assign(still.style, { left: `${at.x}px`, top: `${at.y}px`, width: `${at.width}px`, height: `${at.height}px` });
   card?.place(at, all);
 }
