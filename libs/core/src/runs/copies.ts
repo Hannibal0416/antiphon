@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { run, type Ran } from '../board/gh';
 import { toolEnv } from '../config';
 import { host } from '../host';
-import { bringOver } from './combine';
+import { bringOver, copyIndex, QUIET, type Combined } from './combine';
 import type { ProjectCopy } from '@antiphon/shared/runs/api';
 
 /** What the agents read from the project, also if it isn't committed. */
@@ -53,6 +53,8 @@ export async function ask(cwd: string, args: string[], env?: NodeJS.ProcessEnv, 
   return ran.stdout;
 }
 
+type BroughtCopy = { copy: ProjectCopy } & Pick<Combined, 'files' | 'renamed'>;
+
 /** Copies of the project (git worktrees), so that several runs can change it at the same time. */
 export class Copies {
   /** `dir` is where they are kept. */
@@ -97,9 +99,9 @@ export class Copies {
   /**
    * Makes the same changes in the project, without committing them. Git compares how the copy was at first, how it is now and how
    * the project is now, so what others changed meanwhile stays. All or nothing: if both changed the same places, nothing is changed.
-   * Returns the copy as it counts from now on, and how many files changed in the project.
+   * Returns the copy as it counts from now on, how many files changed in the project, and which changes went into a renamed file.
    */
-  bring(copy: ProjectCopy): Promise<{ copy: ProjectCopy; files: number }> {
+  bring(copy: ProjectCopy): Promise<BroughtCopy> {
     // One after the other, or the second one would not see what the first one changes.
     const now = this.last.then(() => this.bringNow(copy));
     this.last = now.catch(() => {});
@@ -107,14 +109,14 @@ export class Copies {
   }
   private last: Promise<unknown> = Promise.resolve();
 
-  private async bringNow(copy: ProjectCopy): Promise<{ copy: ProjectCopy; files: number }> {
+  private async bringNow(copy: ProjectCopy): Promise<BroughtCopy> {
     this.check(copy);
     const theirs = await this.treeOf(copy);
     const same = (await git(copy.root, ['diff', '--quiet', '--no-ext-diff', copy.base, theirs])).code === 0;
-    if (same) return { copy, files: 0 };
-    const { files } = await bringOver(copy.repo, copy.base, theirs, copy.root);
+    if (same) return { copy, files: 0, renamed: [] };
+    const { files, renamed } = await bringOver(copy.repo, copy.base, theirs, copy.root);
     // The next time, only what is new since then.
-    return { copy: { ...copy, base: theirs, brought: Date.now() }, files };
+    return { copy: { ...copy, base: theirs, brought: Date.now() }, files, renamed };
   }
 
   /** The copy as it is now, also what isn't committed. */
@@ -122,8 +124,11 @@ export class Copies {
     // An index of its own, so the one the agents use stays as it is.
     const env = { GIT_INDEX_FILE: `${copy.root}.index` };
     try {
-      await ask(copy.root, ['read-tree', copy.base], env);
-      await ask(copy.root, ['add', '-A', '--', '.', ...copy.placed.map((f) => `:(top,exclude,literal)${f}`)], env);
+      // It begins with theirs, which knows a file whose name only changed its capitals, also on a disk that doesn't tell them apart.
+      const own = path.resolve(copy.root, (await ask(copy.root, ['rev-parse', '--git-path', 'index'])).replace(/\n$/, ''));
+      if (fs.existsSync(own)) copyIndex(own, env.GIT_INDEX_FILE);
+      if (copy.placed.length) await ask(copy.root, [...QUIET, 'update-index', '--force-remove', '-z', '--stdin'], env, copy.placed.map((f) => `${f}\0`).join(''));
+      await ask(copy.root, [...QUIET, 'add', '-A', '--', '.', ...copy.placed.map((f) => `:(top,exclude,literal)${f}`)], env);
       return (await ask(copy.root, ['write-tree'], env)).trim();
     } finally {
       fs.rmSync(env.GIT_INDEX_FILE, { force: true });

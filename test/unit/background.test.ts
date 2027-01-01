@@ -352,7 +352,7 @@ test('the page answers a run in the background and brings its changes over', asy
     'runs.list': () => runs,
     'runs.answer': nothing,
     'runs.say': nothing,
-    'runs.bring': () => 2,
+    'runs.bring': () => ({ files: 2, renamed: [] }),
     'runs.delete': nothing,
     'hub.confirm': ({ detail }) => (asked.push(detail!), true),
   });

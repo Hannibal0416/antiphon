@@ -239,9 +239,97 @@ describe('bring', { concurrency: 4 }, () => {
     git(repo, 'config', '--unset', 'merge.ours.driver');
   });
 
+  test('links to folders, and those that lead nowhere, come over as links', async (t) => {
+    const link = (d: string, file: string, to: string) => {
+      fs.rmSync(path.join(d, file), { force: true });
+      fs.symlinkSync(to, path.join(d, file));
+    };
+    const { bring, folder } = await bringBoth(t, {
+      before: (d) => {
+        fs.mkdirSync(path.join(d, 'one'));
+        fs.writeFileSync(path.join(d, 'one/x'), 'x\n');
+        for (const f of ['changed', 'gone']) link(d, f, 'one');
+      },
+      a: () => {},
+      b: (d) => {
+        link(d, 'changed', 'two');
+        fs.rmSync(path.join(d, 'gone'));
+        link(d, 'new', 'one');
+      },
+    });
+    assert.equal((await bring()).files, 2, 'one that is gone and one like it count as moved');
+    assert.deepEqual([fs.readlinkSync(path.join(folder, 'changed')), fs.readlinkSync(path.join(folder, 'new')), fs.existsSync(path.join(folder, 'gone'))], ['two', 'one', false]);
+  });
+
+  test('a change goes into the file that the user renamed, not into a backup that looks like it', async (t) => {
+    const change = { a: () => {}, b: (d: string) => edit(d, 'long.txt', 'line 6\n', 'B\n') };
+    const known = await bringBoth(t, {
+      ...change,
+      between: (d) => {
+        fs.copyFileSync(path.join(d, 'long.txt'), path.join(d, 'long.txt.bak'));
+        git(d, 'mv', 'long.txt', 'settings.txt');
+        edit(d, 'settings.txt', 'line 12\n', 'mine\n');
+      },
+    });
+    assert.deepEqual((await known.bring()).renamed, [['app/long.txt', 'app/settings.txt']]);
+    assert.deepEqual([known.read('settings.txt'), known.read('long.txt.bak')], [numbered(12).replace('line 6\n', 'B\n').replace('line 12\n', 'mine\n'), numbered(12)]);
+    // With two that fit, only the user can tell.
+    const unknown = await bringBoth(t, {
+      ...change,
+      between: (d) => {
+        fs.copyFileSync(path.join(d, 'long.txt'), path.join(d, 'long.txt.bak'));
+        fs.renameSync(path.join(d, 'long.txt'), path.join(d, 'settings.txt'));
+      },
+    });
+    await assert.rejects(unknown.bring(), /app\/long\.txt/);
+    assert.deepEqual([unknown.read('settings.txt'), unknown.read('long.txt.bak')], [numbered(12), numbered(12)]);
+  });
+
+  test('an empty folder in the way, or a git repository in the copy, changes nothing', async (t) => {
+    const { bring, b, folder } = await bringBoth(t, {
+      a: () => {},
+      b: (d) => {
+        fs.writeFileSync(path.join(d, 'build'), 'a file\n');
+        fs.writeFileSync(path.join(d, 'a first.txt'), 'x\n');
+      },
+      between: (d) => fs.mkdirSync(path.join(d, 'build/tmp/cache'), { recursive: true }),
+    });
+    await assert.rejects(bring(), /places: app\/build\/tmp\/cache\./);
+    fs.rmSync(path.join(folder, 'build'), { recursive: true });
+    const inner = path.join(b.cwd, 'inner');
+    fs.mkdirSync(inner);
+    fs.writeFileSync(path.join(inner, 'x'), 'x\n');
+    git(inner, 'init', '-q');
+    git(inner, 'add', '-A');
+    git(inner, 'commit', '-qm', 'x');
+    await assert.rejects(bring(), /app\/inner has a git repository of its own/);
+    assert.deepEqual([fs.existsSync(path.join(folder, 'a first.txt')), fs.existsSync(path.join(folder, 'inner'))], [false, false]);
+  });
+
+  test('what was put into the copy is no change, also if the agent commits it', async (t) => {
+    const { folder, copies } = repository(t);
+    const { copy, cwd } = await copies.make(folder, 'aaaaaaaa-x');
+    assert.deepEqual(copy.placed, ['app/.claude/agents/qa.md']);
+    fs.writeFileSync(path.join(cwd, 'new.txt'), 'new\n');
+    git(cwd, 'add', '-A');
+    git(cwd, 'commit', '-qm', 'all of it');
+    fs.writeFileSync(path.join(folder, '.claude/agents/qa.md'), 'mine');
+    assert.equal((await copies.bring(copy)).files, 1);
+    assert.equal(fs.readFileSync(path.join(folder, '.claude/agents/qa.md'), 'utf8'), 'mine');
+  });
+
   test('a name can change only its case', async (t) => {
-    const { bring, folder } = await bringBoth(t, { a: () => {}, b: (d) => git(d, 'mv', 'old.txt', 'OLD.txt') });
+    const { bring, folder, read } = await bringBoth(t, {
+      a: () => {},
+      b: (d) => {
+        git(d, 'mv', 'old.txt', 'OLD.txt');
+        git(d, 'mv', 'long.txt', 'Long.txt');
+        edit(d, 'Long.txt', 'line 6\n', 'B\n');
+      },
+      between: (d) => edit(d, 'long.txt', 'line 1\n', 'mine\n'),
+    });
     await bring();
+    assert.equal(read('Long.txt'), numbered(12).replace('line 1\n', 'mine\n').replace('line 6\n', 'B\n'));
     assert.deepEqual(
       fs.readdirSync(folder).filter((f) => /old/i.test(f)),
       ['OLD.txt'],
@@ -272,19 +360,36 @@ test('with an older git, only files that the project did not change are taken ov
   assert.deepEqual([read('old.txt'), read('long.txt')], ['new\n', numbered(12).replace('line 1\n', 'A\n')]);
 });
 
-test('if git stops in the middle, each file gets back what it had', async (t) => {
+test('if git stops in the middle, each file, link and folder gets back what it had', async (t) => {
   const { dir, folder, repo, bring, read } = await bringBoth(t, {
+    before: (d) => {
+      fs.writeFileSync(path.join(d, 'data'), 'data\n');
+      fs.mkdirSync(path.join(d, 'deep/er'), { recursive: true });
+      fs.writeFileSync(path.join(d, 'deep/er/x.txt'), 'x\n');
+      fs.symlinkSync('deep', path.join(d, 'link'));
+      fs.symlinkSync('nowhere', path.join(d, 'lost'));
+    },
     a: () => {},
     b: (d) => {
       edit(d, 'long.txt', 'line 6\n', 'B\n');
-      fs.rmSync(path.join(d, 'old.txt'));
+      for (const f of ['old.txt', 'data', 'link', 'lost']) fs.rmSync(path.join(d, f));
+      fs.rmSync(path.join(d, 'deep'), { recursive: true });
+      fs.mkdirSync(path.join(d, 'data'));
+      fs.writeFileSync(path.join(d, 'data/x'), 'x\n');
       fs.writeFileSync(path.join(d, 'new.txt'), 'new\n');
     },
     between: (d) => edit(d, 'long.txt', 'line 1\n', 'mine\n'),
   });
   const before = git(repo, 'status', '--porcelain');
-  otherGit(t, dir, 'apply', 'echo broken > app/long.txt; rm app/old.txt; echo new > app/new.txt; echo "error: unable to write file app/x" >&2; exit 1');
-  await assert.rejects(bring(), /Nothing was changed/);
+  const broken = 'cd app; echo broken > long.txt; rm old.txt link lost data; rm -r deep; mkdir data; echo x > data/x; echo new > new.txt; echo "error: unable to write file app/y" >&2; exit 1';
+  otherGit(t, dir, 'apply', `case " $* " in *" --check "*) ;; *) ${broken};; esac`);
+  await assert.rejects(bring(), /unable to write file app\/y\. Nothing was changed/);
   assert.equal(read('long.txt'), numbered(12).replace('line 1\n', 'mine\n'));
-  assert.deepEqual([read('old.txt'), fs.existsSync(path.join(folder, 'new.txt')), git(repo, 'status', '--porcelain')], ['old\n', false, before]);
+  assert.deepEqual([read('old.txt'), read('data'), read('deep/er/x.txt')], ['old\n', 'data\n', 'x\n']);
+  assert.deepEqual([fs.readlinkSync(path.join(folder, 'link')), fs.readlinkSync(path.join(folder, 'lost'))], ['deep', 'nowhere']);
+  assert.deepEqual([fs.existsSync(path.join(folder, 'new.txt')), git(repo, 'status', '--porcelain')], [false, before]);
+  assert.deepEqual(
+    fs.readdirSync(path.join(dir, 'copies')).filter((f) => /\.(before|patch|index)$/.test(f)),
+    [],
+  );
 });

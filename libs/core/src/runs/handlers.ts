@@ -86,7 +86,7 @@ export function runsHandlers(ctx: HubContext): Handlers<RunsApi> {
       const brought = await copies.bring(copy);
       if (brought.copy !== copy) store.save({ ...plain(find(id)), copy: brought.copy });
       ctx.runs.brought(id, brought.copy);
-      return brought.files;
+      return { files: brought.files, renamed: brought.renamed };
     },
     'runs.openCopy': ({ id }) => ctx.openFolder(copyOf(id).run.cwd ?? copyOf(id).copy.root),
     'runs.delete': async ({ ids }) => {

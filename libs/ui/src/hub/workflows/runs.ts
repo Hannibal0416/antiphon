@@ -376,10 +376,11 @@ export class Runs {
           () =>
             void this.act('Could not bring the changes into the project', async () => {
               this.brought.delete(id);
-              const n = await call('runs.bring', { id });
+              const { files: n, renamed } = await call('runs.bring', { id });
+              const moved = renamed.slice(0, 3).map(([was, now]) => ` What it changed in ${was} is in ${now}.`);
               this.brought.set(
                 id,
-                n ? `${n} ${n === 1 ? 'file' : 'files'} changed in the project. Nothing is committed, so you can look at the changes first.` : 'There is nothing new to bring over.',
+                n ? `${n} ${n === 1 ? 'file' : 'files'} changed in the project. Nothing is committed, so you can look at the changes first.${moved.join('')}` : 'There is nothing new to bring over.',
               );
             }),
         ),

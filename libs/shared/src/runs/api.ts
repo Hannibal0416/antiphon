@@ -273,8 +273,8 @@ export interface RunsApi {
   'runs.answer'(p: { id: string; ask: number; answer?: string }): void;
   /** Writes to the lead of a run in the background. */
   'runs.say'(p: { id: string; text: string }): void;
-  /** Makes the changes of its copy in the project too. Returns how many files that were. */
-  'runs.bring'(p: { id: string }): number;
+  /** Makes the changes of its copy in the project too. Returns how many files that were, and which changes went into a file that the user had renamed. */
+  'runs.bring'(p: { id: string }): { files: number; renamed: [string, string][] };
   /** Opens its copy in a new window. */
   'runs.openCopy'(p: { id: string }): void;
   /** Only takes them off the list, and deletes their copies. Those that still work are left out. */
