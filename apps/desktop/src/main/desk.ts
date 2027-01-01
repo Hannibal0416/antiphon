@@ -1,7 +1,23 @@
 import * as path from 'node:path';
 import { makeProject, projectsFolder } from '@antiphon/core/projects';
 import { errMessage, tilde } from '@antiphon/core/util';
-import type { DeskCommand, DeskEvent, DeskProject, EngineCalls, EngineCommand, EngineEvent, EngineStart, ForDesk, ForEngine, Front, Layout, MenuCommand, Tone } from '@antiphon/shared/desk/messages';
+import type {
+  DeskCommand,
+  DeskEvent,
+  DeskProject,
+  EngineCalls,
+  EngineCommand,
+  EngineEvent,
+  EngineStart,
+  ForDesk,
+  ForEngine,
+  Front,
+  Layout,
+  MenuCommand,
+  OwnWindow,
+  TerminalCommand,
+  Tone,
+} from '@antiphon/shared/desk/messages';
 import type { KeptPages } from '@antiphon/shared/desk/pages';
 import type { ViewCommand } from '@antiphon/shared/desk/views';
 import type { Note } from '@antiphon/shared/screen/picked';
@@ -80,18 +96,20 @@ export interface DeskHost {
   calls: Omit<Calls, 'saveSetting' | 'openFolder' | 'openSettings' | 'isInFront'>;
   /** Opens an address of the web in the browser. */
   openLink(url: string): Promise<void>;
-  /** Pages of their own over the window. */
+  /** Pages of their own over a window. Without `window`, it is the one with the chats. */
   views: {
-    openFile(view: string, folder: string, file: string, to: { part?: string; at?: [number, number] }): void;
-    openPage(view: string, folder: string, url: string): void;
+    openFile(view: string, folder: string, file: string, to: { part?: string; at?: [number, number] }, window?: string): void;
+    openPage(view: string, folder: string, url: string, window?: string): void;
     forgetPages(folder: string): Promise<void>;
     act(command: ViewCommand): void;
-    closeAll(): void;
+    closeAll(window?: string): void;
   };
   /** What the user said about pages and didn't send yet, by the folder of the project. */
   notes: { read(folder: string): Note[]; write(folder: string, notes: Note[]): void };
-  /** For the page in the window. */
-  send(event: DeskEvent): void;
+  /** For the page in the window with the chats, or in this one of its own. */
+  send(event: DeskEvent, window?: string): void;
+  /** Windows that show one thing. `showMain` brings the one with the chats to the front. */
+  windows: { open(own: OwnWindow): void; close(id: string): void; showMain(): void };
   closeWindow(): void;
   /** Ends this one, if the user agrees, and starts the new one. */
   restart(): Promise<void>;
@@ -108,13 +126,15 @@ interface Project {
   engine?: EngineProgram;
   pages?: { chat: string; hub: string };
   /** What an engine said about it last. */
-  shown: Omit<DeskProject, 'id' | 'name' | 'path' | 'asks' | 'folder'>;
+  shown: Omit<DeskProject, 'id' | 'name' | 'path' | 'asks' | 'folder' | 'chat'>;
   chats: KeptChat[];
   /** Which page was in front of it last. */
   page?: string;
   /** Agents that are signed in. */
   agents: { id: string; name: string }[];
   left?: () => void;
+  /** Which terminals are in which window of their own. The others are in the panel. */
+  places: Map<string, string>;
   /** Questions without an answer, and changes next to a chat, for a window that opens again. */
   asks: Map<string, ForDesk>;
 }
@@ -140,11 +160,24 @@ const FOR_ENGINE = new Set<string>([
   'readPicture',
   'browseFile',
   'voice',
+  'shellOpen',
+  'shellInput',
+  'shellSize',
+  'shellDrawn',
+  'shellNew',
+  'shellKill',
 ] satisfies ForEngine['type'][]);
 /** These need no project, so they also work while the app starts. */
 const ANYTIME = new Set<string>(['ready', 'closeWindow', 'loadSettings', 'setting', 'openLink', 'update'] satisfies DeskCommand['type'][]);
 /** What these show is in front, wherever the user pressed for it. */
 const SHOWS = new Set<string>(['openTab', 'newChat', 'follow', 'savedChats', 'status'] satisfies ForEngine['type'][]);
+
+/** What these say goes to the window where the file is. */
+const READS = new Set<string>(['files', 'readFile', 'readPicture'] satisfies ForEngine['type'][]);
+/** What the menu bar can do in a window with terminals. */
+const TERMINAL = new Set<string>(['newTerminal', 'splitTerminal', 'killTerminal'] satisfies TerminalCommand[]);
+/** What an engine has until it says more. */
+const noneOpen = () => ({ chats: [], shells: [], others: [], status: [], work: [] });
 
 /** Its question lies over the page of any project. */
 const isAsking = ({ asks }: Project) => [...asks.values()].some((e) => e.type === 'question');
@@ -168,6 +201,9 @@ export class Desk {
   private listens = false;
   private update: string | undefined;
   private readonly unsaid: DeskEvent[] = [];
+  /** The windows of their own. `isUsed`: a terminal is or was in it. */
+  private readonly own = new Map<string, { own: OwnWindow; isUsed?: boolean }>();
+  private lastOwn = 0;
   /** Chosen in the menu bar while there was none. */
   private chosen: MenuCommand | undefined;
 
@@ -186,28 +222,49 @@ export class Desk {
     for (const command of this.early.splice(0)) void this.receive(command);
   }
 
-  async receive(command: DeskCommand): Promise<void> {
+  /** `from` = the window of its own that says it. */
+  async receive(command: DeskCommand, from?: string): Promise<void> {
+    if (from && !this.own.has(from)) return;
     if (!this.begun && !ANYTIME.has(command.type)) return void this.early.push(command);
     try {
-      await this.act(command);
+      await this.act(command, from);
     } catch (err) {
-      this.say('error', sentence(errMessage(err)));
+      const text = sentence(errMessage(err));
+      if (from) this.host.send({ type: 'said', tone: 'error', text }, from);
+      else this.say('error', text);
     }
   }
 
-  private async act(command: DeskCommand): Promise<void> {
+  private async act(command: DeskCommand, from?: string): Promise<void> {
     if ('project' in command) {
       const project = this.projects.find((p) => p.id === command.project);
       if (!project) return;
       if (command.type === 'closeProject') return this.close(project);
-      if (command.type === 'front') return this.goTo(project, command.page);
-      if (command.type === 'openView') return this.host.views.openFile(command.view, project.folder, command.file, command);
-      if (command.type === 'openPage') return this.openPage(project, command.view, command.url);
+      if (command.type === 'front') {
+        this.goTo(project, command.page);
+        return from ? this.host.windows.showMain() : undefined;
+      }
+      if (command.type === 'openView') return this.host.views.openFile(command.view, project.folder, command.file, command, from);
+      if (command.type === 'openPage') return this.openPage(project, command.view, command.url, from);
+      if (command.type === 'openOwn') return void this.openOwn(project, command.shows);
+      if (command.type === 'shellWindow') {
+        project.places.set(command.shell, this.openOwn(project, { kind: 'terminal' }));
+        return project.engine?.send({ type: 'shellNew', shell: command.shell });
+      }
+      if (command.type === 'moveShell') return this.moveShell(project, command.shell, command.to);
       if (command.type === 'keepPages') return this.keepPages(project, command.pages);
       if (command.type === 'forgetPages') return this.host.views.forgetPages(project.folder);
-      if (command.type === 'loadNotes') return this.host.send({ type: 'notes', project: project.id, notes: this.host.notes.read(project.folder) });
-      if (command.type === 'keepNotes') return this.host.notes.write(project.folder, command.notes);
-      const { project: _, ...rest } = command;
+      if (command.type === 'loadNotes') return this.host.send({ type: 'notes', project: project.id, notes: this.host.notes.read(project.folder) }, from);
+      if (command.type === 'keepNotes') {
+        this.host.notes.write(project.folder, command.notes);
+        // Each window has the whole list, and the next one that keeps it would bring the old one back.
+        for (const window of this.windowsOf(project)) if (window !== from) this.host.send({ type: 'notes', project: project.id, notes: command.notes }, window);
+        return;
+      }
+      if (command.type === 'shellNew' && from) project.places.set(command.shell, from);
+      // It was taken to another window meanwhile, and only one draws it.
+      if ('shell' in command && project.places.get(command.shell) !== from) return;
+      const { project: _, ...rest } = { ...command, ...(READS.has(command.type) && { window: from }) };
       if (command.type === 'answer') project.asks.delete(`question ${command.id}`);
       if (SHOWS.has(command.type) && this.front?.project !== project.id) this.goTo(project);
       if (command.type === 'answer') this.tellWaiting();
@@ -216,6 +273,12 @@ export class Desk {
     }
     switch (command.type) {
       case 'ready':
+        if (from) {
+          // Its page can have begun again.
+          this.host.views.closeAll(from);
+          this.host.send({ type: 'own', own: this.own.get(from)!.own }, from);
+          return this.sendState();
+        }
         this.listens = true;
         this.sendState();
         for (const said of this.unsaid.splice(0)) this.host.send(said);
@@ -269,9 +332,85 @@ export class Desk {
     }
   }
 
-  private openPage({ folder }: Project, view: string, url: string): void {
+  private openPage({ folder }: Project, view: string, url: string, window?: string): void {
     if (!canShow(url)) throw new Error('only pages of this computer can be shown here');
-    this.host.views.openPage(view, folder, url);
+    this.host.views.openPage(view, folder, url, window);
+  }
+
+  // ---------------------------------------------------- windows of their own
+
+  private openOwn(project: Project, shows: { kind: 'terminal' } | Extract<DeskCommand, { type: 'openOwn' }>['shows']): string {
+    const id = `w${++this.lastOwn}`;
+    const own: OwnWindow = { ...shows, id, project: project.id };
+    this.own.set(id, { own });
+    this.host.windows.open(own);
+    return id;
+  }
+
+  private moveShell(project: Project, shell: string, to: 'window' | 'panel'): void {
+    if (!project.shown.shells.some((s) => s.id === shell)) return;
+    if (to === 'window') project.places.set(shell, this.openOwn(project, { kind: 'terminal' }));
+    else project.places.delete(shell);
+    project.engine?.send({ type: 'shellLeft', shell, alone: true });
+    this.closeEmpty(project);
+    this.changed();
+    if (to === 'window') return;
+    if (this.front?.project !== project.id) this.goTo(project);
+    this.host.windows.showMain();
+    // After the state in which it is there.
+    setImmediate(() => this.host.send({ type: 'showShell', project: project.id, shell }));
+  }
+
+  /** The user closed it, or it was closed here. What ran in it goes back into the panel. */
+  ownClosed(id: string): void {
+    const { own } = this.own.get(id) ?? {};
+    this.own.delete(id);
+    this.host.views.closeAll(id);
+    const project = this.projects.find((p) => p.id === own?.project);
+    if (!project) return;
+    project.engine?.send({ type: 'files', open: false, window: id });
+    for (const [shell, window] of project.places) {
+      if (window !== id) continue;
+      project.places.delete(shell);
+      project.engine?.send({ type: 'shellLeft', shell });
+    }
+    this.changed();
+  }
+
+  /** Nothing is left in it once its last terminal has ended or went elsewhere. */
+  private closeEmpty(project: Project): void {
+    const used = new Set(project.shown.shells.map((s) => project.places.get(s.id)));
+    for (const [id, it] of this.own) {
+      if (it.own.project !== project.id || it.own.kind !== 'terminal') continue;
+      if (used.has(id)) it.isUsed = true;
+      // A new one waits for its first.
+      else if (it.isUsed) this.closeOwn(id);
+    }
+  }
+
+  private closeOwn(id: string): void {
+    this.host.windows.close(id);
+    this.ownClosed(id);
+  }
+
+  private closeAllOf(project: Project): void {
+    for (const [id, { own }] of this.own) if (own.project === project.id) this.closeOwn(id);
+    project.places.clear();
+  }
+
+  /** Undefined = the one with the chats. */
+  private windowsOf(project: Project): (string | undefined)[] {
+    return [undefined, ...[...this.own].flatMap(([id, { own }]) => (own.project === project.id ? [id] : []))];
+  }
+
+  /** From the menu bar, while this window of its own is in front. False if it is for the one with the chats. */
+  menuIn(id: string, does: MenuCommand): boolean {
+    const { own } = this.own.get(id) ?? {};
+    if (!own || !(does === 'closeChat' || does === 'newTerminalWindow' || (own.kind === 'terminal' && TERMINAL.has(does)))) return false;
+    // As Cmd+W does anywhere: it is the window in front that closes.
+    if (does === 'closeChat') this.closeOwn(id);
+    else this.host.send({ type: 'menu', does }, id);
+    return true;
   }
 
   private keepPages({ folder }: Project, now: KeptPages): void {
@@ -319,7 +458,11 @@ export class Desk {
     this.listens = false;
     this.host.views.closeAll();
     // Nobody would see that the microphone is on. One that only waits for macOS must not come on later.
-    for (const p of this.projects) p.engine?.send({ type: 'quiet' });
+    for (const p of this.projects) {
+      p.engine?.send({ type: 'quiet' });
+      // Those in windows of their own are still seen.
+      for (const { id } of p.shown.shells) if (!p.places.has(id)) p.engine?.send({ type: 'shellLeft', shell: id });
+    }
   }
 
   /** The page of a chat, or the settings page of a project. The window asks for it by its address. */
@@ -364,7 +507,7 @@ export class Desk {
   }
 
   private add(folder: string, chats: KeptChat[]): Project {
-    const project: Project = { id: `p${++this.lastId}`, folder, chats, agents: [], asks: new Map(), shown: { state: 'opening', chats: [], others: [], status: [], work: [] } };
+    const project: Project = { id: `p${++this.lastId}`, folder, chats, agents: [], asks: new Map(), places: new Map(), shown: { state: 'opening', ...noneOpen() } };
     this.projects.push(project);
     this.start(project);
     return project;
@@ -373,7 +516,7 @@ export class Desk {
   private start(project: Project): void {
     const { folder } = project;
     const { host } = this;
-    project.shown = { state: 'opening', chats: [], others: [], status: [], work: [] };
+    project.shown = { state: 'opening', ...noneOpen() };
     const engine = host.start(
       folder,
       (event) => project.engine === engine && this.heard(project, event),
@@ -402,12 +545,14 @@ export class Desk {
     // Nobody hears the answer any more, and the next engine counts its questions from 1 again.
     for (const event of project.asks.values()) if (event.type === 'question') this.host.send({ project: project.id, type: 'questionGone', id: event.id });
     project.asks.clear();
-    project.shown = { state: 'ended', problem: why, chats: [], others: [], status: [], work: [] };
+    project.shown = { state: 'ended', problem: why, ...noneOpen() };
+    this.closeAllOf(project);
     this.changed();
     this.tellWaiting();
   }
 
   private close(project: Project): void {
+    this.closeAllOf(project);
     this.projects = this.projects.filter((p) => p !== project);
     void this.leave(project);
     if (this.front?.project === project.id) {
@@ -502,6 +647,12 @@ export class Desk {
         // A project in the back, such as one that is told something in a chat app, must not take the user away from where they write.
         if (this.front && this.front.project !== project.id) return void (project.page = event.page);
         return this.goTo(project, event.page);
+      case 'shells': {
+        for (const { id } of shown.shells) if (!event.shells.some((s) => s.id === id)) project.places.delete(id);
+        shown.shells = event.shells;
+        this.closeEmpty(project);
+        return this.changed();
+      }
       case 'statuses': {
         const listened = isListening(project);
         shown.status = event.status;
@@ -531,7 +682,7 @@ export class Desk {
         return project.left?.();
       default:
         this.keepAsk(project, event);
-        this.host.send({ project: project.id, ...event });
+        this.host.send({ project: project.id, ...event }, 'shell' in event ? project.places.get(event.shell) : 'window' in event ? event.window : undefined);
         if (event.type === 'question') this.tellWaiting(waits(event) ? this.waitsIn(project, event.question.text) : undefined);
         if (event.type === 'questionGone') this.tellWaiting();
         return;
@@ -614,10 +765,19 @@ export class Desk {
     const open = new Set(projects.map((p) => p.folder));
     const nearby = this.nearby.filter((n) => !open.has(n.folder));
     const agents = new Map(projects.flatMap((p) => p.agents).map((a) => [a.id, a]));
-    host.send({
+    const event: DeskEvent = {
       type: 'state',
       state: {
-        projects: projects.map((p, i) => ({ id: p.id, name: names[i], path: tilde(p.folder), folder: p.folder, ...(p.folder in pages && { pages: pages[p.folder] }), ...p.shown, asks: asksOf(p) })),
+        projects: projects.map((p, i) => ({
+          id: p.id,
+          name: names[i],
+          path: tilde(p.folder),
+          folder: p.folder,
+          ...(p.folder in pages && { pages: pages[p.folder] }),
+          ...p.shown,
+          ...placed(p),
+          asks: asksOf(p),
+        })),
         recent: recentOf(host.kept.now.recent.filter((f) => !open.has(f))),
         nearby: recentOf(nearby.map((n) => n.folder)).map((r, i) => ({ ...r, app: nearby[i].app })),
         layout: host.settings.all.layout as Layout,
@@ -629,7 +789,9 @@ export class Desk {
         agents: [...agents.values()],
         ...(host.kept.now.withDetails && { withDetails: true }),
       },
-    });
+    };
+    host.send(event);
+    for (const id of this.own.keys()) host.send(event, id);
     const { chosen } = this;
     if (!chosen || !this.listens) return;
     this.chosen = undefined;
@@ -641,6 +803,12 @@ type Asked = Extract<ForDesk, { type: 'question' }>;
 const waits = (e: ForDesk): e is Asked & { question: { text: string } } => e.type === 'question' && e.question.kind === 'tell' && !!e.question.waits;
 /** Questions of a project that stand in the way of something. */
 const asksOf = (p: Project): number => [...p.asks.values()].filter(waits).length;
+
+/** What only this side knows about its chats and terminals. */
+const placed = ({ shown: { chats, shells }, page, places }: Project): Pick<DeskProject, 'chat' | 'shells'> => ({
+  ...(chats.some((c) => c.id === page) && { chat: page }),
+  shells: shells.map((s) => ({ ...s, ...(places.has(s.id) && { window: places.get(s.id) }) })),
+});
 
 const sentence = (text: string) => `${text[0]?.toUpperCase()}${text.slice(1)}${/[.!?]$/.test(text) ? '' : '.'}`;
 

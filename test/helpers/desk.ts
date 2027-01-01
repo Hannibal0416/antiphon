@@ -15,6 +15,7 @@ export const projectOf = (id: string, more: Partial<DeskProject> = {}): DeskProj
   folder: `/home/me/work/${id}`,
   state: 'open',
   chats: [],
+  shells: [],
   others: [],
   status: [],
   work: [],
@@ -25,17 +26,17 @@ export const projectOf = (id: string, more: Partial<DeskProject> = {}): DeskProj
 export const STYLE: Style = { style: 'choirs', colors: 'paper', calm: false, scene: 'auto' };
 
 /** The page of the window of the desktop app, with its built script, in a simulated browser. The pages in its frames stay empty. */
-export function openDesk(o: { width?: number; moves?: boolean } = {}) {
+export function openDesk(o: { width?: number; moves?: boolean; script?: 'desk' | 'own' } = {}) {
   const errors: string[] = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', (e: Error) => !/Not implemented|resource/.test(e.message) && errors.push(e.message));
-  const dom = new JSDOM(deskHtml('x').replace(/<script[\s\S]*<\/script>/, ''), { runScripts: 'outside-only', virtualConsole, url: 'https://app.test/' });
+  const dom = new JSDOM(deskHtml('x').replace(/<script[\s\S]*<\/script>/, ''), { pretendToBeVisual: true, runScripts: 'outside-only', virtualConsole, url: 'https://app.test/' });
   const { window } = dom;
   const sent: DeskCommand[] = [];
   let heard!: (event: DeskEvent) => void;
   window.antiphonApp = { send: (c: DeskCommand) => sent.push(structuredClone(c)), listen: (f: typeof heard) => (heard = f), pathOf: (file: { path: string }) => file.path };
   // Missing from the simulated browser.
-  window.matchMedia = (query: string) => ({ matches: !(o.moves && /reduced-motion/.test(query)), addEventListener() {} });
+  window.matchMedia = (query: string) => ({ matches: !(o.moves && /reduced-motion/.test(query)), addEventListener() {}, addListener() {}, removeListener() {} });
   window.HTMLElement.prototype.scrollIntoView = () => {};
   window.requestAnimationFrame = (draw: () => void) => window.setTimeout(draw, 5);
   if (!window.crypto?.getRandomValues) Object.defineProperty(window, 'crypto', { value: globalThis.crypto });
@@ -51,7 +52,7 @@ export function openDesk(o: { width?: number; moves?: boolean } = {}) {
   window.HTMLDialogElement.prototype.close = function () {
     this.open = false;
   };
-  vm.runInContext(fs.readFileSync(path.join(DIST, 'desk.js'), 'utf8'), dom.getInternalVMContext());
+  vm.runInContext(fs.readFileSync(path.join(DIST, `${o.script ?? 'desk'}.js`), 'utf8'), dom.getInternalVMContext());
   const { document } = window;
   const $ = (selector: string): any => document.querySelector(selector);
   const button = (label: string): any => {

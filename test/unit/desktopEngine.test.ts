@@ -866,3 +866,145 @@ test('engine: only the microphone turns the microphone on, and nothing that is c
   await new Promise((r) => setTimeout(r, 400));
   assert.deepEqual([isOn(), e.of('call').filter((c) => c.name === 'mayListen').length], [false, asked]);
 });
+
+test('engine: the terminal of the project runs in it, says nothing to a window that is gone, and ends with it', async (t) => {
+  const e = start(t);
+  process.env.SHELL = '/bin/sh';
+  // npm brings it without this bit; the build of the app sets it in its own copy.
+  fs.chmodSync(path.resolve('node_modules/node-pty/prebuilds', `darwin-${process.arch}`, 'spawn-helper'), 0o755);
+  const printed = () =>
+    e
+      .of('shellOutput')
+      .map((x) => x.text)
+      .join('');
+  e.send({ type: 'shellNew', shell: 'a' });
+  e.send({ type: 'shellOpen', shell: 'a', cols: 80, rows: 24 });
+  e.send({ type: 'shellSize', shell: 'a', cols: 90, rows: 10 });
+  e.send({ type: 'shellInput', shell: 'a', text: 'echo "$PWD $(stty size) $$."\r' });
+  const line = new RegExp(`${e.project} 10 90 (\\d+)\\.`);
+  await until(() => line.test(printed()), 'the shell answers');
+  const pid = Number(line.exec(printed())![1]);
+  // A shell that goes on would keep the test running for good.
+  t.after(() => {
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {
+      // It ended, as it should.
+    }
+  });
+  e.send({ type: 'shellDrawn', shell: 'a', count: printed().length });
+  // The window with the chats can be gone while this one is in a window of its own, so that alone doesn't count.
+  e.send({ type: 'quiet' });
+  e.send({ type: 'shellLeft', shell: 'a' });
+  const before = e.of('shellOutput').length;
+  e.send({ type: 'shellInput', shell: 'a', text: 'echo "un""seen" > done\r' });
+  await until(() => fs.existsSync(path.join(e.project, 'done')), 'it ran');
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(e.of('shellOutput').length, before);
+  e.send({ type: 'shellOpen', shell: 'a', cols: 80, rows: 24 });
+  assert.equal(e.of('shellOutput').at(-1)!.again, true);
+  e.send({ type: 'leave' });
+  await until(() => {
+    try {
+      return !process.kill(pid, 0);
+    } catch {
+      return true;
+    }
+  }, 'the shell is gone');
+});
+
+test('engine: several terminals, next to each other or alone, and each ends by itself', async (t) => {
+  const e = start(t);
+  process.env.SHELL = '/bin/sh';
+  fs.chmodSync(path.resolve('node_modules/node-pty/prebuilds', `darwin-${process.arch}`, 'spawn-helper'), 0o755);
+  t.after(() => e.send({ type: 'leave' }));
+  const list = () =>
+    e
+      .of('shells')
+      .at(-1)!
+      .shells.map((s) => `${s.id} ${s.group}`);
+  const printed = (shell: string) =>
+    e
+      .of('shellOutput')
+      .flatMap((x) => (x.shell === shell ? [x.text] : []))
+      .join('');
+  const type = (shell: string, text: string) => e.send({ type: 'shellInput', shell, text: `${text}\r` });
+  for (const shell of ['a', 'b']) e.send({ type: 'shellNew', shell });
+  e.send({ type: 'shellNew', shell: 'a2', beside: 'a' });
+  // The same again changes nothing.
+  e.send({ type: 'shellNew', shell: 'a' });
+  assert.deepEqual(list(), ['a g1', 'a2 g1', 'b g2']);
+  for (const shell of ['a', 'a2', 'b']) {
+    e.send({ type: 'shellOpen', shell, cols: 80, rows: 24 });
+    type(shell, `echo "I am $((1)) ${shell} $$."`);
+  }
+  const pids: Record<string, number> = {};
+  for (const shell of ['a', 'a2', 'b']) {
+    const line = new RegExp(`I am 1 ${shell} (\\d+)\\.`);
+    await until(() => line.test(printed(shell)), `${shell} answers`);
+    pids[shell] = Number(line.exec(printed(shell))![1]);
+  }
+  assert.equal(new Set(Object.values(pids)).size, 3);
+  // To another window: it prints nothing until it is open there, and then all of it once more.
+  e.send({ type: 'shellLeft', shell: 'a', alone: true });
+  assert.deepEqual(list(), ['a2 g1', 'b g2', 'a g3']);
+  const before = e.of('shellOutput').length;
+  type('a', 'echo "mean""while" > seen; cat seen');
+  await until(() => fs.existsSync(path.join(e.project, 'seen')), 'it goes on');
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(e.of('shellOutput').length, before);
+  e.send({ type: 'shellOpen', shell: 'a', cols: 90, rows: 10 });
+  const again = e.of('shellOutput').at(-1)!;
+  assert.ok(again.again && again.text.includes('I am 1 a') && again.text.includes('\r\nmeanwhile\r\n'));
+  // One that ends well is gone. Another code is something to read.
+  type('b', 'exit 0');
+  await until(() => list().length === 2, 'b is gone');
+  // So is one that the user leaves right after Ctrl+C, whose code the shell then ends with.
+  e.send({ type: 'shellNew', shell: 'c' });
+  e.send({ type: 'shellOpen', shell: 'c', cols: 80, rows: 24 });
+  type('c', 'echo "re""ady"; sleep 20');
+  await until(() => printed('c').includes('\nready'), 'c sleeps');
+  e.send({ type: 'shellInput', shell: 'c', text: '\x03' });
+  type('c', 'exit');
+  await until(() => list().length === 2, 'c is gone');
+  type('a2', 'exit 3');
+  await until(() => e.of('shellEnded').length, 'a2 says so');
+  assert.deepEqual(e.of('shellEnded'), [{ type: 'shellEnded', shell: 'a2', code: 3 }]);
+  e.send({ type: 'shellKill', shell: 'a2' });
+  e.send({ type: 'shellKill', shell: 'a' });
+  assert.deepEqual(list(), []);
+  await until(() => {
+    try {
+      return !process.kill(pids.a, 0);
+    } catch {
+      return true;
+    }
+  }, 'its shell has ended');
+});
+
+test('engine: each window reads a file of its own', async (t) => {
+  const e = start(t);
+  fs.writeFileSync(path.join(e.project, 'one.txt'), 'one');
+  fs.writeFileSync(path.join(e.project, 'two.txt'), 'two');
+  e.send({ type: 'files', open: true });
+  e.send({ type: 'readFile', file: 'one.txt' });
+  e.send({ type: 'files', open: true, window: 'w1' });
+  e.send({ type: 'readFile', file: 'two.txt', window: 'w1' });
+  const read = () => e.of('file').map((x) => [x.window, x.file.file, x.file.kind === 'text' && x.file.text]);
+  assert.deepEqual(read(), [
+    [undefined, 'one.txt', 'one'],
+    ['w1', 'two.txt', 'two'],
+  ]);
+  await until(() => e.of('files').length === 2, 'both lists');
+  fs.writeFileSync(path.join(e.project, 'two.txt'), 'changed');
+  await until(() => read().length === 3, 'the change');
+  assert.deepEqual(read()[2], ['w1', 'two.txt', 'changed']);
+  // The one with the chats closes, and the other one goes on.
+  e.send({ type: 'quiet' });
+  fs.writeFileSync(path.join(e.project, 'two.txt'), 'again');
+  await until(() => read().length === 4, 'the next change');
+  e.send({ type: 'files', open: false, window: 'w1' });
+  fs.writeFileSync(path.join(e.project, 'two.txt'), 'nobody');
+  await new Promise((r) => setTimeout(r, 800));
+  assert.equal(read().length, 4);
+});

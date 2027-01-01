@@ -18,7 +18,12 @@ export interface PageHost extends PointingHost {
   forget(): void;
   /** Which pages are open, for the next time. */
   keep(pages: KeptPages): void;
-  close(): void;
+  /** One more window of its own, with the page at this address. */
+  openWindow(url: string): void;
+  /** What the page in front is called, for the title of a window. */
+  titled?(name: string): void;
+  /** Without it, it is in a window that the user closes. */
+  close?(): void;
 }
 
 /** Each is a program of its own. */
@@ -34,6 +39,7 @@ export class PagePane {
   private readonly back = iconButton('back', 'Back', () => this.steer('back'));
   private readonly again = iconButton('again', 'Load it again', () => this.steer('reload'));
   private readonly add = iconButton('plus', 'New page', () => this.addTab());
+  private readonly outside = iconButton('outside', 'Open in a new window', () => this.host.openWindow(this.now.url));
   /** Says that it isn't as wide as the pane, and undoes it. */
   private readonly sized = button('', 'pageSize link', () => this.now.resize(undefined));
   private readonly row = make('div', 'pageTabs');
@@ -85,16 +91,7 @@ export class PagePane {
     const more = iconButton('more', 'More', () => this.more(more));
     more.dataset.key = 'page more';
     const head = make('header', '');
-    head.append(
-      this.back,
-      this.again,
-      where,
-      this.sized,
-      this.pointing.button,
-      this.add,
-      more,
-      iconButton('close', 'Close the page', () => host.close()),
-    );
+    head.append(this.back, this.again, where, this.sized, this.pointing.button, this.add, this.outside, more, ...(host.close ? [iconButton('close', 'Close the page', () => host.close!())] : []));
     this.row.setAttribute('role', 'group');
     this.row.setAttribute('aria-label', 'Open pages');
     this.element.append(head, this.row, this.find.element, this.pointing.rest);
@@ -263,6 +260,8 @@ export class PagePane {
     if (!now) return;
     this.back.disabled = !now.place || !now.canGoBack;
     this.again.disabled = !now.place;
+    this.outside.disabled = !now.url;
+    this.host.titled?.(now.title || shortOf(now.url) || 'Page');
     this.pointing.button.hidden = !now.place;
     this.add.disabled = tabs.length >= MOST_PAGES;
     this.element.classList.toggle('busy', now.isBusy);

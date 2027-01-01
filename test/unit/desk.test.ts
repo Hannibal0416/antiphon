@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { DeskChat, DeskState, DeskStatus, Question, DeskOther } from '@antiphon/shared/desk/messages';
+import { isDeepStrictEqual } from 'node:util';
+import type { DeskChat, DeskCommand, DeskEvent, DeskShell, DeskState, DeskStatus, MenuCommand, OwnWindow, Question, DeskOther } from '@antiphon/shared/desk/messages';
 import type { Note, Picked } from '@antiphon/shared/screen/picked';
 import { fitted } from '../../libs/ui/src/desk/sizes';
 import { ownPage } from '@antiphon/ui/desk/address';
@@ -8,6 +9,7 @@ import { pathFrom } from '@antiphon/ui/desk/preview';
 import { EMPTY } from '@antiphon/ui/desk/state';
 import { MOST_IN_FOLDER, Tree } from '@antiphon/ui/desk/tree';
 import { onWall } from '@antiphon/ui/desk/wall';
+import { Notes } from '@antiphon/ui/desk/notes';
 import { openDesk, projectOf } from '../helpers/desk';
 
 // The page in the window of the desktop app, with its real script: the list, the dialogs and the changes.
@@ -2088,4 +2090,568 @@ test('desk: chats and projects of VS Code are in the list, and a chat that runs 
   d.press('blog');
   assert.deepEqual(d.said(), [{ type: 'openProject', folder: '/work/blog' }]);
   assert.deepEqual(d.errors, []);
+});
+
+// ----------------------------------------------------- the terminal pane
+
+const twoProjects: Partial<DeskState> = {
+  projects: [projectOf('shop', { chats: [chat('c1')] }), projectOf('blog', { chats: [chat('c2')] })],
+  front: { project: 'shop', page: 'c1' },
+};
+
+/** The window with two projects, and what its terminals show and send. `own` = it is a window of its own, which shows only terminals. */
+function withTerminal(o: Parameters<typeof openDesk>[0] & { own?: string } = {}) {
+  const d = openDesk({ ...o, ...(o.own && { script: 'own' as const }) });
+  let now = twoProjects;
+  /** As the app has them, by project. They are called s1, s2 and so on here, because the window makes up their names. */
+  const all: Record<string, DeskShell[]> = {};
+  const names = new Map<string, string>();
+  const called = <T>(x: T): T => JSON.parse([...names].reduce((text, [id, name]) => text.replaceAll(id, name), JSON.stringify(x)));
+  const real = (name: string) => [...names].find(([, n]) => n === name)?.[0] ?? name;
+  const state = (next: Partial<DeskState> = now) => {
+    now = next;
+    // They end with their engine.
+    for (const id of Object.keys(all)) if (now.projects!.find((p) => p.id === id)?.state !== 'open') delete all[id];
+    d.state({ ...now, projects: now.projects!.map((p) => ({ ...p, shells: p.state === 'open' ? (all[p.id] ?? []) : [] })) });
+  };
+  let heard = 0;
+  /** Does what the window asked for, as the app would. */
+  const answer = () => {
+    const before = JSON.stringify(all);
+    for (const c of d.sent.slice(heard)) {
+      if (c.type === 'shellNew') {
+        names.set(c.shell, `s${names.size + 1}`);
+        const list = (all[c.project] ??= []);
+        const beside = list.find((s) => s.id === c.beside);
+        list.splice(beside ? list.indexOf(beside) + 1 : list.length, 0, { id: c.shell, title: 'zsh', group: beside?.group ?? c.shell, ...(o.own && { window: o.own }) });
+      } else if (c.type === 'shellKill') all[c.project] = all[c.project].filter((s) => s.id !== c.shell);
+    }
+    heard = d.sent.length;
+    if (JSON.stringify(all) !== before) state();
+    heard = d.sent.length;
+  };
+  const said = () => {
+    heard = 0;
+    return called(d.said());
+  };
+  state();
+  said();
+  const shown = () => d.all('.bottom:not([hidden]) .screen:not([hidden])');
+  const ofShells = (cs: DeskCommand[]) => cs.filter((c) => c.type.startsWith('shell') && c.type !== 'shellNew');
+  const input = () => d.$('.bottom .screen:not([hidden]) textarea');
+  return {
+    ...d,
+    said,
+    state,
+    answer,
+    toggle() {
+      d.hear({ type: 'menu', does: 'terminal' });
+      answer();
+    },
+    does(does: MenuCommand) {
+      d.hear({ type: 'menu', does });
+      answer();
+    },
+    click(label: string) {
+      d.button(label).click();
+      answer();
+    },
+    /** What was said to shells, but for the wish for a new one. */
+    shells: () => ofShells(said()),
+    /** The same, but they stay, to be waited for. */
+    unread: () => called(ofShells(d.sent)),
+    shown,
+    /** The lines of the terminal that is to be seen. */
+    lines: () =>
+      shown()
+        .flatMap((s: Element) => [...s.querySelectorAll('.xterm-rows > div')])
+        .map((row: any) => row.textContent.replace(/\u00a0/g, ' ').trimEnd())
+        .filter(Boolean),
+    /** What the list at the side says. */
+    list: () => d.all('.terminalLine').map((l: Element) => `${l.textContent}${l.querySelector('[aria-pressed="true"]') ? ' *' : ''}`),
+    input,
+    enter: () => input().dispatchEvent(new d.window.KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true, cancelable: true })),
+    output: (shell: string, text: string, again?: true) => d.hear({ type: 'shellOutput', project: 'shop', shell: real(shell), text, ...(again && { again }) }),
+    ended: (shell: string, how: { code?: number; error?: string }) => d.hear({ type: 'shellEnded', project: 'shop', shell: real(shell), ...how }),
+    title(shell: string, title: string) {
+      for (const list of Object.values(all)) for (const s of list) if (s.id === real(shell)) s.title = title;
+      state();
+    },
+  };
+}
+/** What a terminal got is drawn a moment later, and much later on a busy computer. So this waits for it, and then says what is there instead. */
+async function soonIs<T>(read: () => T, expected: T): Promise<void> {
+  for (const end = Date.now() + 8000; !isDeepStrictEqual(read(), expected) && Date.now() < end;) await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(read(), expected, 'it didn’t come in time');
+}
+
+test('desk: the menu shows the terminal of the project below its chats, with the cursor in it, and hides it again', async () => {
+  const d = withTerminal();
+  assert.ok(d.$('.bottom').hidden);
+  d.toggle();
+  assert.deepEqual(d.shells(), [{ type: 'shellOpen', project: 'shop', shell: 's1', cols: 80, rows: 24 }]);
+  assert.equal(d.$('.middle').nextElementSibling, d.$('.bottom'));
+  assert.equal(d.shown().length, 1);
+  assert.equal(d.document.activeElement, d.input());
+  d.enter();
+  assert.deepEqual(d.shells(), [{ type: 'shellInput', project: 'shop', shell: 's1', text: '\r' }]);
+  d.toggle();
+  assert.ok(d.$('.bottom').hidden);
+  assert.equal(d.document.activeElement, d.$('iframe'));
+  d.output('s1', '/tmp/shop\r\ndone\r\n');
+  await soonIs(d.unread, [{ type: 'shellDrawn', project: 'shop', shell: 's1', count: 17 }]);
+  d.said();
+  d.toggle();
+  await soonIs(d.lines, ['/tmp/shop', 'done']);
+  assert.deepEqual(d.shells(), []);
+  assert.deepEqual(d.errors, []);
+});
+
+test('desk: without an open project there is no terminal', () => {
+  const d = openDesk();
+  d.state({});
+  d.hear({ type: 'menu', does: 'terminal' });
+  assert.ok(d.$('.bottom').hidden);
+  // Nor is it shown once one is there: the menu did nothing.
+  d.state(twoProjects);
+  assert.ok(d.$('.bottom').hidden);
+  d.state({ projects: [projectOf('shop', { state: 'opening' })], front: { project: 'shop' } });
+  d.hear({ type: 'menu', does: 'terminal' });
+  assert.ok(d.$('.bottom').hidden);
+});
+
+test('desk: each project has its own terminal, in every layout and on any page, and no chat is moved', async () => {
+  for (const layout of ['side', 'tabs', 'wall', 'read'] as const) {
+    const d = withTerminal();
+    d.state({ ...twoProjects, layout });
+    d.toggle();
+    d.output('s1', 'in shop');
+    const frames = d.all('iframe');
+    const moved: Node[] = [];
+    new d.window.MutationObserver((all: MutationRecord[]) =>
+      moved.push(...all.flatMap((m) => [...m.removedNodes].filter((n) => (n as Element).querySelector?.('iframe') || n.nodeName === 'IFRAME'))),
+    ).observe(d.$('main'), {
+      childList: true,
+      subtree: true,
+    });
+    d.said();
+    d.state({ ...twoProjects, layout, front: { project: 'blog', page: 'c2' } });
+    d.answer();
+    assert.deepEqual(d.shells(), [{ type: 'shellOpen', project: 'blog', shell: 's2', cols: 80, rows: 24 }], layout);
+    // Once its own is drawn, that of the other one would be seen too.
+    d.output('s2', 'in blog');
+    await soonIs(d.lines, ['in blog']);
+    d.state({ ...twoProjects, layout, front: { project: 'shop', page: 'hub' } });
+    await soonIs(d.lines, ['in shop']);
+    assert.deepEqual([d.shells().filter((c) => c.type !== 'shellDrawn'), d.shown().length], [[], 1], layout);
+    d.state({ ...twoProjects, layout });
+    d.hear({ type: 'changes', project: 'shop', page: 'c1', changes: { title: 'a.txt', files: [] } });
+    assert.equal(d.shown().length, 1, layout);
+    assert.ok(frames.every((f) => f.isConnected) && !moved.length, layout);
+    assert.deepEqual(d.errors, [], layout);
+  }
+});
+
+test('desk: a closed project and a stopped engine take their terminal with them', () => {
+  const d = withTerminal();
+  d.toggle();
+  d.shells();
+  d.state({ ...twoProjects, projects: [projectOf('shop', { state: 'ended' }), projectOf('blog')] });
+  assert.ok(d.$('.bottom').hidden);
+  assert.equal(d.all('.bottom .screen').length, 0);
+  d.state(twoProjects);
+  d.answer();
+  assert.deepEqual(d.shells(), [{ type: 'shellOpen', project: 'shop', shell: 's2', cols: 80, rows: 24 }]);
+  d.state({ projects: [projectOf('blog')], front: { project: 'blog' } });
+  d.answer();
+  assert.equal(d.all('.bottom .screen').length, 1);
+  assert.equal(d.document.adoptedStyleSheets.length, 1);
+});
+
+test('desk: a shell that ended says so, and Enter starts a new one', async () => {
+  const d = withTerminal();
+  d.toggle();
+  d.shells();
+  d.ended('s1', { code: 3 });
+  await soonIs(d.lines, ['The shell has ended (code 3). Press Enter for a new one.']);
+  d.key('.bottom textarea', 'Escape', { keyCode: 27 });
+  assert.deepEqual(d.shells(), []);
+  d.enter();
+  assert.deepEqual(d.shells(), [{ type: 'shellOpen', project: 'shop', shell: 's1', cols: 80, rows: 24 }]);
+  d.enter();
+  assert.deepEqual(d.shells(), [{ type: 'shellInput', project: 'shop', shell: 's1', text: '\r' }]);
+  d.ended('s1', { error: 'no /none/sh' });
+  await soonIs(() => d.lines().at(-1), 'The shell could not start: no /none/sh. Press Enter to try again.');
+});
+
+test('desk: a question in old output is not answered a second time', async () => {
+  const d = withTerminal();
+  d.toggle();
+  d.shells();
+  const ask = '\u001b[6n';
+  d.output('s1', `old${ask}`, true);
+  // An answer would be sent before it says that this is drawn.
+  await soonIs(d.unread, [{ type: 'shellDrawn', project: 'shop', shell: 's1', count: 7 }]);
+  d.said();
+  d.output('s1', ask);
+  await soonIs(d.unread, [
+    { type: 'shellInput', project: 'shop', shell: 's1', text: '\u001b[1;4R' },
+    { type: 'shellDrawn', project: 'shop', shell: 's1', count: 4 },
+  ]);
+});
+
+test('desk: emoji take two cells, as the shell counts them, also in old output that is shown again', async () => {
+  const d = withTerminal();
+  d.toggle();
+  d.shells();
+  d.output('s1', '😀', true);
+  d.output('s1', '\u001b[6n');
+  // Where the cursor is after each: in the third column. CJK letters are the measure.
+  for (const letter of ['🚀', '✅', '中']) d.output('s1', `\r\n${letter}\u001b[6n`);
+  await soonIs(() => d.unread().flatMap((c) => (c.type === 'shellInput' ? [c.text] : [])), ['\u001b[1;3R', '\u001b[2;3R', '\u001b[3;3R', '\u001b[4;3R']);
+});
+
+test('desk: the terminal takes the new colors of the window, after light and dark or the style changed', async () => {
+  const d = withTerminal();
+  // In place of the styles of the app, which the simulated browser doesn't load.
+  const styles = d.document.createElement('style');
+  styles.textContent = '.bottom { color: rgb(1, 2, 3) } body.night .screen { color: rgb(4, 5, 6) } :root[data-look] body.night .screen { color: rgb(7, 8, 9) }';
+  d.document.head.append(styles);
+  d.toggle();
+  /** The color xterm writes its text in, as the window applies it. */
+  const drawn = () => d.document.adoptedStyleSheets.flatMap((s: any) => [...s.cssRules]).find((r: any) => r.selectorText.endsWith(' .xterm-rows') && r.style.color)?.style.color;
+  await soonIs(drawn, 'rgb(1, 2, 3)');
+  d.document.body.classList.add('night');
+  await soonIs(drawn, 'rgb(4, 5, 6)');
+  d.document.documentElement.setAttribute('data-look', 'other');
+  await soonIs(drawn, 'rgb(7, 8, 9)');
+});
+
+test('desk: Ctrl+` in the terminal is left to the menu, and no shell gets it', () => {
+  const d = withTerminal();
+  d.toggle();
+  d.shells();
+  // 192 is the key on a US keyboard. Other layouts give the same key a number that xterm sends as a control character, such as 220.
+  for (const keyCode of [192, 220]) {
+    const notPrevented = d.key('.bottom textarea', '`', { code: 'Backquote', ctrlKey: true, keyCode });
+    assert.deepEqual([notPrevented, d.shells()], [true, []], `${keyCode}`);
+  }
+});
+
+test('desk: a page in a frame can’t type into a terminal', () => {
+  const d = withTerminal();
+  d.toggle();
+  d.said();
+  for (const data of [
+    { type: 'shellInput', text: 'touch /tmp/x\r' },
+    { type: 'shellOpen', cols: 1, rows: 1 },
+  ]) {
+    d.window.dispatchEvent(new d.window.MessageEvent('message', { data, source: d.$('iframe').contentWindow }));
+  }
+  // It reaches the chat, as what it is: a message of that page, which the chat doesn't know.
+  assert.deepEqual(
+    d.said().map((c) => c.type),
+    ['page', 'page'],
+  );
+});
+
+test('desk: dragging its upper edge makes the terminal higher, but never lower than a few lines', () => {
+  const d = withTerminal();
+  d.toggle();
+  const [pane, grip] = [d.$('.bottom'), d.$('.bottom .grip')];
+  pane.getBoundingClientRect = () => ({ bottom: 800 });
+  // The simulated browser has no pointer to capture.
+  grip.setPointerCapture = () => {};
+  assert.equal(pane.style.flexBasis, '240px');
+  const at = (type: string, clientY: number) => grip.dispatchEvent(new d.window.MouseEvent(type, { clientY, bubbles: true }));
+  at('pointerdown', 560);
+  assert.ok(pane.classList.contains('dragged'));
+  at('pointermove', 400);
+  assert.equal(pane.style.flexBasis, '400px');
+  at('pointermove', 790);
+  assert.equal(pane.style.flexBasis, '100px');
+  at('pointerup', 790);
+  assert.ok(!pane.classList.contains('dragged'));
+  at('pointermove', 100);
+  assert.equal(pane.style.flexBasis, '100px');
+});
+
+test('desk: who types in the terminal goes on there after choosing another layout', () => {
+  const d = withTerminal();
+  d.toggle();
+  d.state({ ...twoProjects, layout: 'tabs' });
+  assert.equal(d.document.activeElement, d.input());
+});
+
+test('desk: the button at the top shows and hides the panel, in every layout, and says whether it is open', () => {
+  for (const layout of ['side', 'tabs', 'wall', 'read'] as const) {
+    const d = withTerminal();
+    d.state({ ...twoProjects, layout });
+    const pressed = () => d.button('Bottom panel').getAttribute('aria-pressed');
+    assert.equal(pressed(), 'false', layout);
+    d.click('Bottom panel');
+    assert.deepEqual([pressed(), d.shown().length, d.$('.bottomTabs').textContent, d.document.activeElement === d.input()], ['true', 1, 'Terminal', true], layout);
+    assert.equal(d.button('Terminal').getAttribute('aria-pressed'), 'true');
+    d.click('Bottom panel');
+    assert.deepEqual([pressed(), d.$('.bottom').hidden], ['false', true], layout);
+    // It was only hidden.
+    d.said();
+    d.click('Bottom panel');
+    assert.deepEqual(d.said(), [], layout);
+    d.click('Hide the panel');
+    assert.ok(d.$('.bottom').hidden, layout);
+    assert.deepEqual(d.errors, [], layout);
+  }
+  const d = openDesk();
+  d.state({});
+  assert.throws(() => d.button('Bottom panel'), 'without a project, there is nothing to show');
+});
+
+test('desk: the panel can have all of the room, until the user goes elsewhere', () => {
+  const d = withTerminal();
+  d.toggle();
+  const isLarge = () => d.document.body.classList.contains('bottomLarge');
+  d.click('Maximize the panel');
+  assert.ok(isLarge());
+  // Something changes, and it stays so.
+  d.state();
+  assert.ok(isLarge());
+  d.state({ ...twoProjects, front: { project: 'blog', page: 'c2' } });
+  assert.ok(!isLarge());
+  d.click('Maximize the panel');
+  d.does('files');
+  assert.ok(!isLarge(), 'the files would be behind it');
+  d.click('Maximize the panel');
+  d.toggle();
+  assert.ok(!isLarge());
+});
+
+test('desk: several terminals: a new one, one next to another, switching, and ending them', () => {
+  const d = withTerminal();
+  d.toggle();
+  // One has its name at the top, and needs no list.
+  assert.deepEqual([d.list(), d.text('.terminalName')], [[], 'zsh']);
+  d.said();
+  d.click('New Terminal');
+  assert.deepEqual(d.said(), [
+    { type: 'shellNew', project: 'shop', shell: 's2' },
+    { type: 'shellOpen', project: 'shop', shell: 's2', cols: 80, rows: 24 },
+  ]);
+  assert.deepEqual([d.list(), d.$('.terminalName'), d.shown().length], [['zsh', 'zsh *'], null, 1]);
+  assert.equal(d.document.activeElement, d.input());
+  d.title('s2', 'node');
+  assert.deepEqual(d.list(), ['zsh', 'node *']);
+  // Next to the first one, and not to the one that was made last.
+  d.all('.terminalLine .row')[0].click();
+  d.enter();
+  assert.deepEqual(d.shells(), [{ type: 'shellInput', project: 'shop', shell: 's1', text: '\r' }]);
+  d.does('splitTerminal');
+  assert.deepEqual([d.list(), d.shown().length], [['┌zsh', '└zsh *', 'node'], 2]);
+  // Whoever goes to one of them has the buttons for it.
+  d.all('.screen:not([hidden]) textarea')[0].focus();
+  assert.deepEqual(d.list(), ['┌zsh *', '└zsh', 'node']);
+  const key = (code: string) =>
+    d.document.activeElement.dispatchEvent(new d.window.KeyboardEvent('keydown', { code, key: code === 'BracketLeft' ? '{' : '}', metaKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+  key('BracketLeft');
+  assert.deepEqual([d.list(), d.shown().length], [['┌zsh', '└zsh', 'node *'], 1], 'it goes round');
+  key('BracketRight');
+  assert.deepEqual(d.list(), ['┌zsh *', '└zsh', 'node']);
+  // The one next to it has the cursor then.
+  d.said();
+  d.does('killTerminal');
+  assert.deepEqual(d.said(), [{ type: 'shellKill', project: 'shop', shell: 's1' }]);
+  assert.deepEqual([d.list(), d.document.activeElement === d.input()], [['zsh *', 'node'], true]);
+  d.all('.terminalLine')[1].querySelector('[aria-label="Kill Terminal"]').click();
+  d.answer();
+  assert.deepEqual([d.list(), d.shown().length, d.document.adoptedStyleSheets.length], [[], 1, 1]);
+  // As in VS Code, the panel goes with the last one, and the next time there is a new one.
+  d.click('Kill Terminal');
+  assert.ok(d.$('.bottom').hidden);
+  d.said();
+  d.toggle();
+  assert.deepEqual(
+    d.said().map((c) => c.type),
+    ['shellNew', 'shellOpen'],
+  );
+  assert.deepEqual(d.errors, []);
+});
+
+test('desk: the menu bar makes a terminal also while the panel is hidden, and ends none that isn’t seen', () => {
+  const d = withTerminal();
+  d.does('newTerminal');
+  assert.deepEqual([d.shown().length, d.list()], [1, []], 'one, not two');
+  d.does('newTerminal');
+  assert.equal(d.list().length, 2);
+  d.toggle();
+  d.said();
+  d.does('killTerminal');
+  assert.deepEqual(d.said(), []);
+});
+
+test('desk: a terminal can go to a window of its own, from the buttons and from the list', () => {
+  const d = withTerminal();
+  d.toggle();
+  const choose = (label: string) => {
+    const entry = d.all('.menu .entry').find((e) => e.querySelector('strong').textContent === label);
+    assert.ok(entry, `${label} in ${d.text('.menu')}`);
+    entry.click();
+    d.answer();
+  };
+  d.said();
+  d.click('Start a terminal…');
+  assert.deepEqual(
+    d.all('.menu .entry').map((e) => e.textContent),
+    ['New Terminal⌃⇧`', 'New Terminal Window⌃⌥⇧`', 'Split Terminal⌘\\'],
+  );
+  choose('New Terminal Window');
+  d.does('newTerminalWindow');
+  assert.deepEqual(
+    d.said().map((c) => [c.type, 'project' in c && c.project]),
+    [
+      ['shellWindow', 'shop'],
+      ['shellWindow', 'shop'],
+    ],
+  );
+  d.click('New Terminal');
+  d.said();
+  d.$('.terminalLine').dispatchEvent(new d.window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  assert.deepEqual(
+    d.all('.menu .entry strong').map((e) => e.textContent),
+    ['Split Terminal', 'Move Terminal into New Window', 'Kill Terminal'],
+  );
+  choose('Move Terminal into New Window');
+  assert.deepEqual(d.said(), [{ type: 'moveShell', project: 'shop', shell: 's1', to: 'window' }]);
+  // Once it is there, this window has nothing of it.
+  const before = d.all('.screen').length;
+  const list = [{ id: 't', title: 'zsh', group: 't', window: 'w1' }];
+  d.hear({ type: 'state', state: { ...EMPTY, ...twoProjects, projects: [projectOf('shop', { chats: [chat('c1')], shells: list })] } as DeskState });
+  assert.deepEqual([before, d.all('.screen').length], [2, 0]);
+});
+
+// ---------------------------------------------------- windows of their own
+
+const own = (d: ReturnType<typeof openDesk>, what: OwnWindow, more: Partial<DeskState> = twoProjects) => {
+  d.hear({ type: 'own', own: what });
+  d.state(more);
+};
+
+test('own window: terminals, with a list once there are several, and a way back into the panel', () => {
+  const d = withTerminal({ own: 'w1' });
+  assert.deepEqual(d.errors, []);
+  d.hear({ type: 'own', own: { id: 'w1', project: 'shop', kind: 'terminal' } });
+  const shells = (...ids: string[]): Partial<DeskState> => ({
+    projects: [projectOf('shop', { shells: [...ids.map((id) => ({ id, title: 'zsh', group: id, window: 'w1' })), { id: 'other', title: 'vim', group: 'other' }] })],
+  });
+  const show = (...ids: string[]) => d.hear({ type: 'state', state: { ...EMPTY, ...shells(...ids) } as DeskState });
+  // It isn't there yet, and the window makes none by itself: the app does.
+  show();
+  assert.deepEqual(
+    d.said().map((c) => c.type),
+    [],
+  );
+  show('a');
+  assert.deepEqual(d.shells(), [{ type: 'shellOpen', project: 'shop', shell: 'a', cols: 80, rows: 24 }]);
+  assert.deepEqual([d.all('.screen').length, d.document.activeElement, d.document.title], [1, d.$('.screen textarea'), 'zsh — shop']);
+  d.button('More about this terminal').click();
+  assert.deepEqual(
+    d.all('.menu .entry strong').map((e) => e.textContent),
+    ['Move Terminal into Panel'],
+  );
+  d.$('.menu .entry').click();
+  assert.deepEqual(d.said(), [{ type: 'moveShell', project: 'shop', shell: 'a', to: 'panel' }]);
+  show('a', 'b');
+  assert.equal(d.list().length, 2);
+  d.hear({ type: 'menu', does: 'splitTerminal' });
+  assert.deepEqual(
+    d
+      .said()
+      .filter((c) => c.type === 'shellNew')
+      .map((c) => c.type === 'shellNew' && c.beside),
+    ['a'],
+  );
+  assert.deepEqual(d.errors, []);
+});
+
+test('own window: a file of the project, with its own name, and another window from there', () => {
+  const d = openDesk({ script: 'own' });
+  assert.deepEqual(d.said(), [{ type: 'ready' }]);
+  own(d, { id: 'w1', project: 'shop', kind: 'files', file: 'src/cart.ts', line: 3 });
+  assert.deepEqual(
+    d.said().filter((c) => c.type !== 'loadNotes'),
+    [
+      { type: 'files', project: 'shop', open: true },
+      { type: 'readFile', project: 'shop', file: 'src/cart.ts' },
+    ],
+  );
+  d.hear({ type: 'file', project: 'shop', file: { file: 'src/cart.ts', kind: 'text', text: 'let a;\n' } });
+  assert.match(d.text('.fileText'), /let a;/);
+  assert.equal(d.document.title, 'cart.ts — shop');
+  // The window has a button for that.
+  assert.throws(() => d.button('Close the files'));
+  d.press('Open in a new window');
+  assert.deepEqual(d.said(), [{ type: 'openOwn', project: 'shop', shows: { kind: 'files', file: 'src/cart.ts', line: 3 } }]);
+  // What changes elsewhere doesn't begin it again.
+  d.state({ ...twoProjects, layout: 'tabs' });
+  assert.deepEqual([d.said(), d.errors], [[], []]);
+});
+
+test('own window: a running page, which isn’t one of those that come back', async () => {
+  const d = openDesk({ script: 'own' });
+  own(d, { id: 'w1', project: 'shop', kind: 'page', url: 'http://localhost:3000/' });
+  const opened = d.said().filter((c) => c.type === 'openPage');
+  assert.deepEqual(
+    opened.map((c) => c.type === 'openPage' && c.url),
+    ['http://localhost:3000/'],
+  );
+  const { view } = opened[0] as Extract<DeskCommand, { type: 'openPage' }>;
+  d.hear({ type: 'view', view, says: 'is', url: 'http://localhost:3000/cart', title: 'Cart', back: true, busy: false } as DeskEvent);
+  assert.equal(d.document.title, 'Cart — shop');
+  await new Promise((r) => setTimeout(r, 1200));
+  assert.deepEqual(
+    d.said().filter((c) => c.type === 'keepPages'),
+    [],
+  );
+  assert.deepEqual(d.errors, []);
+});
+
+test('desk: files and the page next to a chat open in windows of their own, and stay where they are', () => {
+  const d = openDesk();
+  d.state(twoProjects);
+  d.hear({ type: 'menu', does: 'files' });
+  d.said();
+  d.press('Open in a new window');
+  assert.deepEqual(d.said(), [{ type: 'openOwn', project: 'shop', shows: { kind: 'files' } }]);
+  d.hear({ type: 'menu', does: 'page' });
+  const outside = d.$('aside.page [aria-label="Open in a new window"]');
+  assert.ok(outside.disabled, 'there is no page yet');
+  d.type('.pageAddress input', 'localhost:3000');
+  d.$('.pageAddress').dispatchEvent(new d.window.Event('submit', { bubbles: true, cancelable: true }));
+  d.said();
+  outside.click();
+  assert.deepEqual(d.said(), [{ type: 'openOwn', project: 'shop', shows: { kind: 'page', url: 'http://localhost:3000/' } }]);
+  assert.ok(!d.$('aside.page').hidden);
+});
+
+test('notes: those of another window take the place of the list here, and one that is open stays itself', () => {
+  const note = (text: string, id: number) => ({ text, picked: { id, name: text, picture: 'aa' } }) as unknown as Note;
+  const kept: string[][] = [];
+  const notes = new Notes(
+    () => {},
+    (all) => kept.push(all.map((n) => n.text)),
+  );
+  notes.load([]);
+  const mine = note('a', 7);
+  notes.all.push(mine);
+  notes.changed();
+  notes.load([note('b', 3), note('a', 7)]);
+  assert.deepEqual(
+    notes.all.map((n) => [n.text, n.picked.id]),
+    [
+      ['b', 0],
+      ['a', 7],
+    ],
+  );
+  assert.equal(notes.all[1], mine);
+  // The other window has kept them already.
+  assert.deepEqual(kept, [['a']]);
 });

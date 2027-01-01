@@ -13,6 +13,7 @@
     "@antiphon/core": "*",
     "@antiphon/shared": "*",
     "@antiphon/ui": "*",
-    "electron": "45.8.2"
+    "electron": "45.8.2",
+    "node-pty": "1.1.0"
   }
 }

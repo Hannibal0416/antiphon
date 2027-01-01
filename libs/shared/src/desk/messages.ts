@@ -55,6 +55,27 @@ export interface DeskWork {
   canStop: boolean;
 }
 
+/** A terminal of a project. Its shell runs whether or not something shows it. */
+export interface DeskShell {
+  id: string;
+  /** The program that runs in front in it, such as "zsh". */
+  title: string;
+  /** Those of the same group are next to each other. */
+  group: string;
+  /** The window of its own that it is in. Without one, it is in the panel at the bottom. */
+  window?: string;
+}
+
+/** What a window of its own shows, next to the one with the chats. `id` = the window. */
+export type OwnWindow = { id: string; project: string } & (
+  | { kind: 'terminal' }
+  /** Without a file, only the list. */
+  | { kind: 'files'; file?: string; line?: number }
+  | { kind: 'page'; url: string }
+);
+/** The address of such a window ends with this and its id. */
+export const OWN = '/own/';
+
 export interface DeskProject {
   id: string;
   /** Its folder, or with the one around it if two have the same. */
@@ -69,6 +90,9 @@ export interface DeskProject {
   state: 'opening' | 'open' | 'ended';
   problem?: string;
   chats: DeskChat[];
+  /** The one that was in front last. Comments from a window of its own go there. */
+  chat?: string;
+  shells: DeskShell[];
   others: DeskOther[];
   status: DeskStatus[];
   work: DeskWork[];
@@ -217,14 +241,22 @@ export type ForDesk =
   /** Next to this chat. */
   | { type: 'changes'; page: string; changes: DeskChanges }
   | { type: 'changesGone'; proposal: number }
-  /** The files of the project, also each time they change while the user has them open. */
-  | { type: 'files'; files: ProjectFiles }
+  /** The files of the project, also each time they change while the user has them open. `window`: see `ForEngine`. */
+  | { type: 'files'; files: ProjectFiles; window?: string }
   /** What is in one of them. */
-  | { type: 'file'; file: FileShown }
+  | { type: 'file'; file: FileShown; window?: string }
   /** A picture that a Markdown file shows. */
-  | { type: 'picture'; file: FileShown }
+  | { type: 'picture'; file: FileShown; window?: string }
   /** The user pressed its name in a chat. */
-  | { type: 'showFile'; file: string; line?: number };
+  | { type: 'showFile'; file: string; line?: number }
+  | ({ shell: string } & ShellSays);
+
+/** From a shell. */
+export type ShellSays =
+  /** What it printed. `again` = printed before, for a page that comes to it later. */
+  | { type: 'shellOutput'; text: string; again?: true }
+  /** It ended with this code, or could not start for this reason. One that ended well is gone instead. */
+  | { type: 'shellEnded'; code?: number; error?: string };
 
 /** From the desk, for an engine. */
 export type ForEngine =
@@ -250,14 +282,24 @@ export type ForEngine =
   | { type: 'openFile'; file: string; line?: number }
   /** A web page of the project, in the user's browser. */
   | { type: 'browseFile'; file: string }
-  /** The user opened the list of files, or closed it. */
-  | { type: 'files'; open: boolean }
+  /** The user opened the list of files, or closed it. `window` = the window of its own where they did. The main process says that, so that each window has its own file. */
+  | { type: 'files'; open: boolean; window?: string }
   /** The path begins in the project. Without one, the user looks at none any more. */
-  | { type: 'readFile'; file?: string }
+  | { type: 'readFile'; file?: string; window?: string }
   /** For a Markdown file that shows it. */
-  | { type: 'readPicture'; file: string }
+  | { type: 'readPicture'; file: string; window?: string }
   /** From the menu bar, for the chat in front. */
-  | { type: 'voice'; does: VoiceCommand };
+  | { type: 'voice'; does: VoiceCommand }
+  /** A new terminal, whose name the window makes up. `beside` = the one that it is next to. */
+  | { type: 'shellNew'; shell: string; beside?: string }
+  /** It is shown with this size. Starts its shell if none runs. */
+  | { type: 'shellOpen'; shell: string; cols: number; rows: number }
+  | { type: 'shellInput'; shell: string; text: string }
+  | { type: 'shellSize'; shell: string; cols: number; rows: number }
+  /** The page has drawn this many characters of the output. */
+  | { type: 'shellDrawn'; shell: string; count: number }
+  /** Ends it, with what runs in it. */
+  | { type: 'shellKill'; shell: string };
 
 export type VoiceCommand = 'start' | 'stop' | 'toggleMute' | 'shareScreen' | 'stopSharing' | 'screenshot' | 'commentOnScreen';
 
@@ -273,10 +315,30 @@ export type DeskEvent =
   | { type: 'said'; tone: Tone; text: string }
   /** From the menu bar of the Mac. */
   | { type: 'menu'; does: MenuCommand }
+  /** For a window of its own, before anything else: what it shows. */
+  | { type: 'own'; own: OwnWindow }
+  /** It has just come to the panel, and the user wants to go on there. */
+  | { type: 'showShell'; project: string; shell: string }
   | ViewEvent;
 
 export type MenuCommand =
-  'newProject' | 'newChat' | 'closeChat' | 'savedChats' | 'settings' | 'nextChat' | 'previousChat' | 'files' | 'page' | 'waiting' | 'talk' | Exclude<VoiceCommand, 'start' | 'stop'>;
+  | 'newProject'
+  | 'newChat'
+  | 'closeChat'
+  | 'savedChats'
+  | 'settings'
+  | 'nextChat'
+  | 'previousChat'
+  | 'files'
+  | 'page'
+  | 'terminal'
+  | TerminalCommand
+  | 'waiting'
+  | 'talk'
+  | Exclude<VoiceCommand, 'start' | 'stop'>;
+
+/** For the terminals of the window in front. */
+export type TerminalCommand = 'newTerminal' | 'newTerminalWindow' | 'splitTerminal' | 'killTerminal';
 
 export type DeskCommand =
   | ({ project: string } & ForEngine)
@@ -308,6 +370,12 @@ export type DeskCommand =
   | { type: 'loadNotes'; project: string }
   /** All that the user said about its pages and didn't send yet. */
   | { type: 'keepNotes'; project: string; notes: Note[] }
+  /** A new terminal in a window of its own. */
+  | { type: 'shellWindow'; project: string; shell: string }
+  /** Takes a terminal into a new window of its own, or back into the panel, with all that runs in it. */
+  | { type: 'moveShell'; project: string; shell: string; to: 'window' | 'panel' }
+  /** Opens a window of its own with the files of the project, or with one of its pages. */
+  | { type: 'openOwn'; project: string; shows: { kind: 'files'; file?: string; line?: number } | { kind: 'page'; url: string } }
   /** What these pages stored for this project, such as a sign-in. */
   | { type: 'forgetPages'; project: string }
   | ViewCommand;
@@ -360,6 +428,8 @@ export type EngineEvent =
   | { type: 'others'; others: DeskOther[] }
   /** It wants this page in front. */
   | { type: 'show'; page: string }
+  /** All terminals of the project. Where they are shown, the main process knows. */
+  | { type: 'shells'; shells: Omit<DeskShell, 'window'>[] }
   | { type: 'statuses'; status: DeskStatus[] }
   | { type: 'work'; work: DeskWork[] }
   | { type: 'agents'; agents: { id: string; name: string }[] }
@@ -380,4 +450,6 @@ export type EngineCommand =
   | { type: 'memory'; key: string; value: unknown }
   /** Nobody can see any more what is heard and shown. */
   | { type: 'quiet' }
+  /** No window shows this terminal now, until the next `shellOpen`. `alone`: it isn't next to the others any more. */
+  | { type: 'shellLeft'; shell: string; alone?: boolean }
   | { type: 'leave' };

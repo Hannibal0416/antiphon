@@ -3,33 +3,15 @@ import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { DeskCommand, DeskEvent, EngineEvent } from '@antiphon/shared/desk/messages';
-import {
-  app,
-  autoUpdater,
-  BrowserWindow,
-  clipboard,
-  dialog,
-  ipcMain,
-  Menu,
-  nativeTheme,
-  net,
-  Notification,
-  powerMonitor,
-  protocol,
-  safeStorage,
-  session,
-  shell,
-  systemPreferences,
-  utilityProcess,
-} from 'electron';
+import type { DeskCommand, EngineEvent } from '@antiphon/shared/desk/messages';
+import { app, autoUpdater, clipboard, dialog, ipcMain, Menu, nativeTheme, net, Notification, powerMonitor, protocol, safeStorage, session, shell, systemPreferences, utilityProcess } from 'electron';
 import { sharedDir } from '@antiphon/core/live/files';
 import { appOf, LiveRegistry } from '@antiphon/core/live/registry';
 import { checkKept, Desk, type EngineProgram } from './desk';
 import { isObject, JsonFile, shownAsPage } from './files';
 import { menuBar } from './menu';
 import { canShow } from './pageFiles';
-import { APP, isPage, pageAt } from './page';
+import { APP, pageAt } from './page';
 import { SecretFile } from './secrets';
 import { declaredIn, EDITORS, Settings } from './settings';
 import { shellEnv, withoutOthers } from './shellEnv';
@@ -37,6 +19,7 @@ import { isNewer, Updates } from './updates';
 import { SEALED } from './sealed';
 import { NoteFiles } from './notes';
 import { Views } from './views';
+import { Windows } from './windows';
 
 // The main process: the window, the menu bar, what is kept, and one engine for each open project.
 
@@ -52,8 +35,8 @@ protocol.registerSchemesAsPrivileged([
   { scheme: SEALED, privileges: { standard: true, corsEnabled: true, stream: true } },
 ]);
 
-let window: BrowserWindow | undefined;
 let desk: Desk | undefined;
+const windows = new Windows(path.join(root, 'dist/preload.js'), { used: () => desk?.used(), ownClosed: (id) => desk?.ownClosed(id) });
 let settings: Settings;
 /** Folders that were dropped on the Dock before the app was ready. */
 const early: string[] = [];
@@ -69,7 +52,6 @@ const USED_MS = 10_000;
 const IDLE_S = 60;
 
 const data = (name: string) => path.join(app.getPath('userData'), name);
-const send = (event: DeskEvent) => window?.webContents.send('desk', event);
 const log = (text: string) => {
   if (process.env.ANTIPHON_LOG) process.stderr.write(text);
   fs.appendFile(data('log.txt'), text, () => {});
@@ -122,35 +104,25 @@ function startEngine(env: NodeJS.ProcessEnv, folder: string, heard: (event: Engi
 }
 
 function openWindow(): void {
-  if (window) return window.show();
+  if (windows.main) return windows.main.show();
   const place = new JsonFile(data('window.json'), (x) => ({ bounds: isObject(x.bounds) ? (x.bounds as unknown as Electron.Rectangle) : undefined }));
-  const w = new BrowserWindow({
+  const w = windows.make(`${APP}/`, {
     width: 1200,
     height: 800,
     ...place.now.bounds,
     minWidth: 720,
     minHeight: 480,
-    title: 'Antiphon',
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 14, y: 15 },
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1f1f1f' : '#ffffff',
-    webPreferences: { preload: path.join(root, 'dist/preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
-  window = w;
-  // Nothing in the window may lead anywhere else. Links go through openOutside.
-  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  w.webContents.on('will-navigate', (e) => e.preventDefault());
-  w.webContents.on('will-frame-navigate', (e) => !isPage(e.url) && e.preventDefault());
+  windows.main = w;
   w.on('close', () => place.change({ bounds: w.getNormalBounds() }));
-  // From another app: the shortcut for comments on the screen goes to the window that was used last.
-  w.on('focus', () => desk?.used());
   w.on('closed', () => {
-    window = undefined;
+    windows.main = undefined;
     desk?.windowClosed();
   });
   // It begins again, and hears nothing until then.
   w.webContents.on('did-start-navigation', (e) => e.isMainFrame && !e.isSameDocument && e.url === `${APP}/` && desk?.windowClosed());
-  void w.loadURL(`${APP}/`);
 }
 
 let left = false;
@@ -307,16 +279,21 @@ function main(): void {
         // What records is a program of its own, but macOS counts it as this app.
         mayListen: async () => process.platform !== 'darwin' || systemPreferences.askForMediaAccess('microphone'),
       },
-      send,
+      send: (event, id) => windows.send(event, id),
+      windows: { open: (own) => windows.openOwn(own), close: (id) => windows.closeOwn(id), showMain: openWindow },
       notes: new NoteFiles(data('notes')),
-      views: new Views(() => window, path.join(root, 'dist/sealedPreload.js'), send),
-      closeWindow: () => window?.close(),
+      views: new Views(
+        (id) => windows.get(id),
+        path.join(root, 'dist/sealedPreload.js'),
+        (event, id) => windows.send(event, id),
+      ),
+      closeWindow: () => windows.main?.close(),
       restart: () => quit(true, true),
       chooseFolder: async () => (await choose({ title: 'Open project', buttonLabel: 'Open', properties: ['openDirectory', 'createDirectory'] }))?.[0],
       settingsChanged: (changed) => changed.includes('appearance') && theme(),
       waits(waiting, now) {
         app.setBadgeCount(waiting);
-        if (!now || window?.isFocused() || !Notification.isSupported()) return;
+        if (!now || windows.main?.isFocused() || !Notification.isSupported()) return;
         const note = new Notification({ title: `${now.project} waits for you`, body: now.title.slice(0, 200) });
         note.on('click', () => {
           openWindow();
@@ -348,14 +325,19 @@ function main(): void {
       if (!found) return new Response('There is nothing here', { status: 404 });
       return new Response(typeof found.body === 'string' ? found.body : new Uint8Array(found.body), { headers: found.headers });
     });
-    // Only the page of the window itself can send this. The pages in it have addresses of their own, so they can't reach it.
-    ipcMain.on('desk', (e, command: DeskCommand) => e.senderFrame && !e.senderFrame.parent && e.senderFrame.url === `${APP}/` && void it.receive(command));
+    // Only the page of a window itself can send this. The pages in it have addresses of their own, so they can't reach it.
+    ipcMain.on('desk', (e, command: DeskCommand) => {
+      const from = windows.from(e.senderFrame);
+      if (from) void it.receive(command, from.id);
+    });
     Menu.setApplicationMenu(
       Menu.buildFromTemplate(
         menuBar(
           (command) => {
             // There is nothing to close, and no reason to open a window for that.
-            if (command === 'closeChat' && !window) return;
+            const own = windows.focusedOwn;
+            if (own !== undefined && it.menuIn(own, command)) return;
+            if (command === 'closeChat' && !windows.main) return;
             openWindow();
             it.menu(command);
           },
@@ -378,22 +360,22 @@ function main(): void {
     env = await shellEnv();
     it.begin();
     // The windows of VS Code say in a file what they have open.
-    const windows = new LiveRegistry(sharedDir('live'), { id: '', app: 'Antiphon' }, () => { throw new Error('this one has none'); }); // prettier-ignore
+    const others = new LiveRegistry(sharedDir('live'), { id: '', app: 'Antiphon' }, () => { throw new Error('this one has none'); }); // prettier-ignore
     const lookAround = () =>
       it.setNearby(
-        windows
+        others
           .list()
           .filter((w) => w.folder && w.app !== 'Antiphon')
           .map((w) => ({ folder: w.folder, app: appOf(w) })),
       );
     lookAround();
     setInterval(lookAround, LOOK_AROUND_MS);
-    setInterval(() => window?.isFocused() && powerMonitor.getSystemIdleTime() < IDLE_S && desk?.used(), USED_MS).unref();
+    setInterval(() => windows.isFocused && powerMonitor.getSystemIdleTime() < IDLE_S && desk?.used(), USED_MS).unref();
   });
 }
 
 async function choose(o: Electron.OpenDialogOptions): Promise<string[] | undefined> {
-  const { canceled, filePaths } = window ? await dialog.showOpenDialog(window, o) : await dialog.showOpenDialog(o);
+  const { canceled, filePaths } = windows.main ? await dialog.showOpenDialog(windows.main, o) : await dialog.showOpenDialog(o);
   return canceled ? undefined : filePaths;
 }
 

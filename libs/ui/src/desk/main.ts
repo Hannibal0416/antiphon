@@ -5,10 +5,10 @@ import { roadBand, roomOnRoad } from '../road/band';
 import { onStage, type OnStage } from '../choirs/home';
 import { button, make } from '../elements';
 import { keepFocus } from '../hub/split';
-import type { ScreenComments } from '@antiphon/shared/screen/comments';
 import { changesPane } from './changes';
 import { ask, newProjectDialog, toast, trustDialog, type Asked } from './dialogs';
 import { keepingFocus, named } from './again';
+import { BottomPanel } from './bottom';
 import { edgeOf } from './edge';
 import { FilesPane } from './files';
 import { Frames } from './frames';
@@ -17,11 +17,12 @@ import { closeMenu, openMenu } from './menu';
 import { PagePane } from './page';
 import { layoutPicture, LAYOUTS } from './layouts';
 import { Notes } from './notes';
-import type { PointingHost } from './pointing';
+import { pointingTo, type PointingHost } from './pointing';
 import { listButton, rail, tabBar, type BarHost } from './bars';
 import { iconButton, jobsOfAll, mark, sideBar, tabName } from './side';
 import { startPage } from './start';
 import { settingsChanged, openSettings } from './settings';
+import { newTerminalWindow, Terminals } from './terminals';
 import { chatOf, chatsOf, EMPTY, nextWaiting, projectOf, stepped, type Place } from './state';
 import { keyOf, onWall } from './wall';
 
@@ -61,6 +62,7 @@ const wantsChanges = new Set<string>();
 /** The chats whose changes the user hid with the rest. */
 const putAside = new Set<string>();
 const SIDE_PANEL = 'Side panel';
+const BOTTOM_PANEL = 'Bottom panel';
 let trusting: { folder: string; asked?: Asked } | undefined;
 
 const frames = new Frames({
@@ -95,7 +97,10 @@ let side: HTMLElement = make('nav', 'side');
 let start: HTMLElement | undefined = make('div', 'nothing starting');
 start.append(make('p', 'dim', 'Antiphon starts…'));
 middle.append(start, frames.place);
-main.append(top, stage, middle);
+const terminals = new Terminals({ send: (command) => app.send(command), empty: () => bottom.hide() });
+/** Another tab, such as one for output, only has to be added here. */
+const bottom = new BottomPanel([terminals], { hidden: () => frames.focus(state), changed: () => drawTop() });
+main.append(top, stage, middle, bottom.element);
 
 /** Next to the page, see drawPane(). */
 const pane = make('div', 'beside');
@@ -239,6 +244,12 @@ function leaveList(): void {
   document.querySelector<HTMLElement>('[data-name="list"]')?.focus();
 }
 
+/** The project in front, if it is open. */
+const openOne = () => {
+  const project = projectOf(state);
+  return project?.state === 'open' ? project : undefined;
+};
+
 function draw(): void {
   const key = state.front ? `${state.front.project}/${state.front.page ?? ''}` : '';
   const next = bar() ?? make('nav', 'none');
@@ -267,12 +278,17 @@ function draw(): void {
     return middle;
   });
   drawPane(key);
+  // Read before the panel is drawn: whoever types there goes on there.
+  const isTyping = key === drawn && bottom.hasFocus;
+  if (key !== drawn) bottom.makeRoom();
+  terminals.known(state.projects);
+  bottom.draw(openOne());
   // One that waits doesn't move the tabs while the user looks for another.
   const tab = `${state.layout} ${key} ${state.front?.page === HUB ? frames.tabs.get(state.front.project) : ''}`;
   if (tab !== drawnTab) side.querySelector('.tabs [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   if (key !== drawn) closeMenu();
   // After another layout was chosen, the user goes on where they were.
-  if ((key !== drawn || (drawnLayout && state.layout !== drawnLayout)) && state.front?.page && state.front.page !== HUB) frames.focus(state);
+  if ((key !== drawn || (drawnLayout && state.layout !== drawnLayout)) && state.front?.page && state.front.page !== HUB && !isTyping) frames.focus(state);
   drawn = key;
   drawnTab = tab;
   drawnLayout = state.layout;
@@ -385,11 +401,20 @@ function drawTop(): void {
       eye.setAttribute('aria-pressed', String(!calm));
       parts.push(eye);
     }
+    if (openOne()) {
+      const isShown = bottom.isShown();
+      const b = iconButton('bottom', BOTTOM_PANEL, () => bottom.toggle());
+      b.title = isShown ? 'Hide the bottom panel' : 'Show the bottom panel, with your terminals';
+      b.classList.add('ofPanel');
+      b.setAttribute('aria-pressed', String(isShown));
+      parts.push(b);
+    }
     // On the wall, it is the chat in front that gets them beside it.
     if (project?.state === 'open' && (here || !hasWall() || isLarge)) {
       const isSeen = !!besides();
       const b = iconButton('side', SIDE_PANEL, toggleBeside);
       b.title = isSeen ? 'Hide the side panel' : 'Show the files of the project and your page';
+      b.classList.add('ofPanel');
       b.setAttribute('aria-pressed', String(isSeen));
       parts.push(b);
     }
@@ -524,25 +549,14 @@ function besides(): Beside | undefined {
 
 /** Comments on a page of this project go to the chat that it is next to. */
 function pointingIn(project: string): PointingHost {
-  const here = () => (state.front?.project === project ? chatOf(state)?.chat : undefined);
-  const tell = (command: { type: 'comments'; comments: ScreenComments } | { type: 'grab'; part: ScreenComments }) => {
-    const chat = here();
-    if (!chat) throw new Error('No chat is next to the page.');
-    app.send({ type: 'page', project, page: chat.id, command });
-    frames.focus(state);
-  };
-  return {
-    view: (command) => app.send(command),
-    chat: () => {
-      const chat = here();
-      return chat && { name: `“${chat.title}”` };
-    },
-    deliver: (comments) => tell({ type: 'comments', comments }),
-    grab: (part) => tell({ type: 'grab', part }),
+  return pointingTo({
+    project,
+    chat: () => (state.front?.project === project ? chatOf(state)?.chat : undefined),
+    send: (command) => app.send(command),
+    told: () => frames.focus(state),
     notes: notesOf(project),
     withDetails: () => !!state.withDetails,
-    setDetails: (is) => app.send({ type: 'withDetails', is }),
-  };
+  });
 }
 
 function openFiles(project: string): FilesPane {
@@ -557,6 +571,7 @@ function openFiles(project: string): FilesPane {
     openView: (view, file, { part, at }) => app.send({ type: 'openView', project, view, file, ...(part && { part }), ...(at && { at }) }),
     ...pointingIn(project),
     edit: (file, line) => app.send({ type: 'openFile', project, file, ...(line && { line }) }),
+    openWindow: (file, line) => app.send({ type: 'openOwn', project, shows: { kind: 'files', ...(file !== undefined && { file }), ...(line && { line }) } }),
     close: () => leaveBeside(project),
   });
   files.set(project, made);
@@ -574,6 +589,7 @@ function openPage(project: string): PagePane {
       browse: (url) => app.send({ type: 'openLink', url }),
       keep: (now) => app.send({ type: 'keepPages', project, pages: now }),
       forget: () => app.send({ type: 'forgetPages', project }),
+      openWindow: (url) => app.send({ type: 'openOwn', project, shows: { kind: 'page', url } }),
       close: () => leaveBeside(project),
     },
     state.projects.find((p) => p.id === project)?.pages,
@@ -611,6 +627,7 @@ function dropFiles(project: string): void {
 
 /** This is what the user wants to see in the project now. */
 function showFirst(project: string, id: 'files' | 'page'): void {
+  bottom.makeRoom();
   opened.add(project);
   lastOf.set(project, id);
   for (const all of [wantsChanges, putAside]) for (const key of all) if (key.startsWith(`${project}/`)) all.delete(key);
@@ -770,6 +787,15 @@ function hear(event: DeskEvent): void {
       return void [...files.values(), ...pages.values()].some((pane) => pane.hearView(event));
     case 'settings':
       return settingsChanged(event.items);
+    case 'shellOutput':
+    case 'shellEnded':
+      return terminals.hear(event);
+    case 'showShell':
+      bottom.show('terminal');
+      return terminals.choose(event.shell);
+    case 'own':
+      // For the windows of their own only.
+      return;
     case 'said':
       return void toast(event.tone, event.text);
     case 'menu':
@@ -799,6 +825,17 @@ function menu(does: MenuCommand): void {
       return togglePane(does);
     case 'waiting':
       return goToWaiting();
+    case 'terminal':
+      return bottom.toggle('terminal');
+    case 'newTerminalWindow':
+      return project?.state === 'open' ? newTerminalWindow(project.id, (command) => app.send(command)) : undefined;
+    case 'newTerminal':
+    case 'splitTerminal':
+      if (!bottom.isShown('terminal')) bottom.show('terminal');
+      return terminals.does(does);
+    case 'killTerminal':
+      // Never one that the user doesn't see.
+      return bottom.isShown('terminal') ? terminals.does(does) : undefined;
     case 'talk': {
       const now = withStatus('voice');
       if (now) return app.send({ type: 'voice', project: now.id, does: 'stop' });

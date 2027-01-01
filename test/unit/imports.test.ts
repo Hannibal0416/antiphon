@@ -25,7 +25,13 @@ interface Lib {
 const LIBS: Record<string, Lib> = {
   shared: { libs: [], node: false, packages: [], types: [], macOS: [] },
   // The packages are built into the pages.
-  ui: { libs: ['shared'], node: false, packages: ['blockly/core', 'blockly/msg/en', 'highlight.js/lib/common', 'markdown-it', 'three'], types: [], macOS: [] },
+  ui: {
+    libs: ['shared'],
+    node: false,
+    packages: ['@xterm/addon-fit', '@xterm/addon-unicode11', '@xterm/xterm', 'blockly/core', 'blockly/msg/en', 'highlight.js/lib/common', 'markdown-it', 'three'],
+    types: [],
+    macOS: [],
+  },
   // The Agent SDK is loaded when Claude is used; see libs/core/src/agents/claude/sdk.ts.
   core: { libs: ['shared'], node: true, packages: ['yaml', 'zod'], types: ['@anthropic-ai/claude-agent-sdk'], macOS: ['AppKit', 'CoreGraphics'] },
 };
@@ -51,7 +57,7 @@ const USES_VSCODE = [
 ].map((f) => `apps/vscode/src/${f}`);
 
 /** The same for the desktop app and `electron`. Its engines run without a window, and what the window decides is in desk.ts. */
-const USES_ELECTRON = ['main/main.ts', 'main/menu.ts', 'main/running.ts', 'main/views.ts', 'preload.ts', 'sealedPreload.ts'].map((f) => `apps/desktop/src/${f}`);
+const USES_ELECTRON = ['main/main.ts', 'main/menu.ts', 'main/running.ts', 'main/views.ts', 'main/windows.ts', 'preload.ts', 'sealedPreload.ts'].map((f) => `apps/desktop/src/${f}`);
 
 const read = (file: string) => fs.readFileSync(path.resolve(file), 'utf8');
 /** What is really there. macOS leaves a .DS_Store in libs/, and after a change of branches the folder of a lib can stay without its files. */
@@ -271,7 +277,7 @@ test('each app is where Nx and the type check look for it', () => {
     assert.equal(own.scripts?.typecheck, 'tsc --noEmit');
     // Under devDependencies, because all of them are built in. VS Code would look for the others.
     assert.equal(own.dependencies, undefined);
-    const uses = { vscode: [...libs, '@types/vscode'], desktop: [...libs, 'electron'], phone: ['shared', 'ui'] }[app]!.map((name) => (libs.includes(name) ? `@antiphon/${name}` : name));
+    const uses = { vscode: [...libs, '@types/vscode'], desktop: [...libs, 'electron', 'node-pty'], phone: ['shared', 'ui'] }[app]!.map((name) => (libs.includes(name) ? `@antiphon/${name}` : name));
     assert.deepEqual(own.devDependencies, Object.fromEntries(uses.map((name) => [name, devDependencies[name]])));
     return own.name;
   });

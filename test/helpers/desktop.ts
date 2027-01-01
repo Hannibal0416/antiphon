@@ -25,7 +25,7 @@ export function newHome(): string {
 }
 
 /** Opens the real app and looks into its window, as the developer tools do. */
-export async function openDesktop(home: string, more: string[] = []) {
+export async function openDesktop(home: string, more: string[] = [], o: { env?: NodeJS.ProcessEnv; sleeps?: boolean } = {}) {
   const electron = createRequire(path.resolve('package.json'))('electron') as unknown as string;
   const env: NodeJS.ProcessEnv = {
     ...process.env,
@@ -36,13 +36,18 @@ export async function openDesktop(home: string, more: string[] = []) {
     ANTIPHON_OPEN: 'log',
     FAKE_WINDOW: '1',
     FAKE_PROMPTS: path.join(home, 'prompts.jsonl'),
+    ...o.env,
   };
   delete env.NODE_OPTIONS;
   delete env.ELECTRON_RUN_AS_NODE;
+  // A shell would read and write the files of the person who runs the tests, whatever HOME says.
+  delete env.ENV;
+  delete env.ZDOTDIR;
+  delete env.HISTFILE;
   // One that is packaged brings its own Electron.
   const packaged = process.env.ANTIPHON_APP;
   // The home folder of a test has no keychain. macOS would ask what to do about that, and the app would stand still until someone answers.
-  const args = [...(packaged ? [] : [APP]), '--remote-debugging-port=0', '--use-mock-keychain', ...AWAKE, ...(process.platform === 'linux' ? ['--no-sandbox'] : []), ...more];
+  const args = [...(packaged ? [] : [APP]), '--remote-debugging-port=0', '--use-mock-keychain', ...(o.sleeps ? [] : AWAKE), ...(process.platform === 'linux' ? ['--no-sandbox'] : []), ...more];
   const child = spawn(packaged ? path.resolve(packaged, 'Contents/MacOS/Antiphon') : electron, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
   const ended = new Promise<number | null>((resolve) => child.on('exit', resolve));
   let said = '';
@@ -56,12 +61,19 @@ export async function openDesktop(home: string, more: string[] = []) {
     void ended.then(() => reject(new Error(`the app ended: ${said}`)));
   });
   const host = await address;
-  const page = await soon(async () => {
-    const all = (await (await fetch(`http://${host}/json`)).json()) as { type: string; url: string; webSocketDebuggerUrl: string }[];
-    return all.find((p) => p.type === 'page' && p.url.startsWith('antiphon://app'));
-  }, 'the window');
-  const { ask, frames } = await talkTo(page.webSocketDebuggerUrl);
-  await ask('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+  type Target = { type: string; url: string; webSocketDebuggerUrl: string };
+  const targets = async () => (await (await fetch(`http://${host}/json`)).json()) as Target[];
+  /** The window that is there now. */
+  let now: Awaited<ReturnType<typeof talkTo>> | undefined;
+  /** Looks into it. One that was closed and opened again is a new page. */
+  const attach = async () => {
+    const page = await soon(async () => (await targets()).find((p) => p.type === 'page' && p.url === 'antiphon://app/'), 'the window');
+    now?.close();
+    now = await talkTo(page.webSocketDebuggerUrl);
+    await now.lookIn();
+  };
+  await attach();
+  const ask = (method: string, params: object = {}, sessionId?: string) => now!.ask(method, params, sessionId);
 
   const evaluate = evaluator(ask);
   /** What can be done in the window itself, or in the page of the chat or of the settings that the user sees. */
@@ -88,17 +100,17 @@ export async function openDesktop(home: string, more: string[] = []) {
   const shown = place(
     async () => {
       const src = await evaluate<string | undefined>(`return ($('.tile.front iframe') ?? $('.tile:not([hidden]) iframe'))?.src`);
-      for (const { session } of frames.values()) {
+      for (const { session } of now!.frames.values()) {
         const at = await evaluate<string>('return location.href', session).catch(() => '');
         if (src && at === src) return session;
       }
-      throw new Error(`no page is in front (${src}, ${frames.size} frames)`);
+      throw new Error(`no page is in front (${src}, ${now!.frames.size} frames)`);
     },
     evaluate,
     ask,
   );
   /** The pages that lie over the window. */
-  const viewsNow = async () => ((await (await fetch(`http://${host}/json`)).json()) as { url: string; webSocketDebuggerUrl: string }[]).filter((p) => /^(?:antiphon-page|https?|file):/.test(p.url));
+  const viewsNow = async () => (await targets()).filter((p) => /^(?:antiphon-page|https?|file):/.test(p.url));
   /** One of them, by a part of its address. */
   const view = async (address: string) => {
     const it = await soon(
@@ -108,6 +120,29 @@ export async function openDesktop(home: string, more: string[] = []) {
     );
     const own = await talkTo(it.webSocketDebuggerUrl);
     return place(async () => undefined, evaluator(own.ask), own.ask);
+  };
+  /** The windows of their own, for a terminal, files or a page. */
+  const windowsNow = async () => (await targets()).filter((p) => p.url.startsWith('antiphon://app/own/'));
+  /** The one in which this is true. */
+  const ownWindow = async (what: string, code: string) => {
+    const talks = new Map<string, Awaited<ReturnType<typeof talkTo>>>();
+    const found = await soon(
+      async () => {
+        for (const { webSocketDebuggerUrl: at } of await windowsNow()) {
+          let talk = talks.get(at);
+          if (!talk) {
+            talks.set(at, (talk = await talkTo(at)));
+            await talk.lookIn();
+          }
+          if (await evaluator(talk.ask)<boolean>(`return !!(${code})`).catch(() => false)) return talk;
+        }
+      },
+      `a window of its own with ${what}`,
+      () => said,
+    );
+    for (const talk of talks.values()) if (talk !== found) talk.close();
+    const shot = async (file: string) => fs.writeFileSync(file, Buffer.from((await found.ask('Page.captureScreenshot')).data, 'base64'));
+    return { ...place(async () => undefined, evaluator(found.ask), found.ask), shot, ask: found.ask };
   };
   /** Writes to the agent in front. */
   const write = async (text: string) => {
@@ -125,7 +160,44 @@ export async function openDesktop(home: string, more: string[] = []) {
     clearTimeout(late);
     return code;
   };
-  return { ...top, page: shown, view, views: async () => (await viewsNow()).length, write, shot, quit, ask, said: () => said, home, child };
+  /** Runs this in the main program, which the developer tools of the window don’t reach, so the app has to be started with `--inspect=0`. */
+  const main = async <T>(expression: string): Promise<T> => {
+    const socket = new WebSocket(await soon(async () => /Debugger listening on (ws:\S+)/.exec(said)?.[1], 'the main program'));
+    await new Promise((resolve, reject) => {
+      socket.onopen = resolve;
+      socket.onerror = reject;
+    });
+    const answer = await new Promise<any>((resolve) => {
+      socket.onmessage = (e) => resolve(JSON.parse(String(e.data)));
+      socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, includeCommandLineAPI: true, returnByValue: true, awaitPromise: true } }));
+    });
+    socket.close();
+    if (answer.error || answer.result.exceptionDetails) throw new Error(JSON.stringify(answer));
+    return answer.result.result.value;
+  };
+  /** Chooses an item of the menu as a click does, and says which keys it has. */
+  const menu = (label: string) =>
+    // In a block, because what is asked here stays known to the next time.
+    main<string | undefined>(`{ const find = (items) => items.flatMap((i) => (i.label === ${JSON.stringify(label)} && !i.submenu ? [i] : find(i.submenu?.items ?? [])));
+      const [item] = find(require('electron').Menu.getApplicationMenu().items); item.click(); item.accelerator }`);
+  return {
+    ...top,
+    page: shown,
+    view,
+    views: async () => (await viewsNow()).length,
+    ownWindow,
+    windows: async () => (await windowsNow()).length,
+    write,
+    attach,
+    main,
+    menu,
+    shot,
+    quit,
+    ask,
+    said: () => said,
+    home,
+    child,
+  };
 }
 
 const evaluator =
@@ -155,15 +227,31 @@ async function talkTo(address: string) {
     if (m.id) {
       waiting.get(m.id)?.(m);
       waiting.delete(m.id);
-    } else if (m.method === 'Target.attachedToTarget') frames.set(m.params.targetInfo.targetId, { session: m.params.sessionId });
-    else if (m.method === 'Target.detachedFromTarget') for (const [target, f] of frames) if (f.session === m.params.sessionId) frames.delete(target);
+    } else if (m.method === 'Target.attachedToTarget') {
+      frames.set(m.params.targetInfo.targetId, { session: m.params.sessionId });
+      // It can be gone before it answers.
+      if (isLooking) focused(m.params.sessionId).catch(() => {});
+    }
+    if (m.method === 'Target.detachedFromTarget') for (const [target, f] of frames) if (f.session === m.params.sessionId) frames.delete(target);
   };
   const ask = (method: string, params: object = {}, sessionId?: string): Promise<any> =>
     new Promise((resolve, reject) => {
       waiting.set(++id, (m) => (m.error ? reject(new Error(m.error.message)) : resolve(m.result)));
       socket.send(JSON.stringify({ id, method, params, ...(sessionId && { sessionId }) }));
     });
-  return { ask, frames };
+  /**
+   * As if the user were at the window. Without that, a frame of a window that the system hasn’t given the focus, as when
+   * another app is in front or the screen is locked, never hears that it got it, and the window never that its chat was clicked.
+   */
+  const focused = (sessionId?: string) => ask('Emulation.setFocusEmulationEnabled', { enabled: true }, sessionId);
+  let isLooking = false;
+  /** For a window of ours, with the pages in its frames. */
+  const lookIn = async () => {
+    isLooking = true;
+    await ask('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+    await focused();
+  };
+  return { ask, frames, lookIn, close: () => socket.close() };
 }
 
 export type Desktop = Awaited<ReturnType<typeof openDesktop>>;

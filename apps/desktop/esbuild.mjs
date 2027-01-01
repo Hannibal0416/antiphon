@@ -35,11 +35,24 @@ await buildApp({
     copied(OUT, 'apps/vscode', ['media/logo.png']),
     copied(OUT, '.', ['LICENSE', ...HELPERS]),
     settings,
-    ...pages(OUT, { desk: 'libs/ui/src/desk/main.ts' }),
+    ...pages(OUT, { desk: 'libs/ui/src/desk/main.ts', own: 'libs/ui/src/desk/own.ts' }),
     ...phonePage(OUT),
     { entryPoints: [`${APP}/styles/**/*`], outbase: `${APP}/styles`, loader: { '.css': 'copy', '.woff2': 'copy', '.ttf': 'copy', '.txt': 'copy' }, outdir: `${OUT}/dist/styles`, logLevel: 'warning' },
     // The road of the two walks, which Home in VS Code has too.
     { entryPoints: ['libs/ui/src/road/road.css'], loader: { '.css': 'copy' }, outdir: `${OUT}/dist/styles`, logLevel: 'warning' },
+    // What the terminal pane needs: its styles, and the licenses of what it is made with.
+    {
+      ...copied(`${OUT}/dist`, 'node_modules', []),
+      entryPoints: {
+        'styles/xterm': 'node_modules/@xterm/xterm/css/xterm.css',
+        'xterm-LICENSE.txt': 'node_modules/@xterm/xterm/LICENSE',
+        'xterm-addon-fit-LICENSE.txt': 'node_modules/@xterm/addon-fit/LICENSE',
+        'xterm-addon-unicode11-LICENSE.txt': 'node_modules/@xterm/addon-unicode11/LICENSE',
+        'node-pty-LICENSE.txt': 'node_modules/node-pty/LICENSE',
+      },
+    },
+    // The native part of node-pty, where its bundled code looks for it, next to engine.js.
+    copied(`${OUT}/dist`, 'node_modules/node-pty', ['prebuilds/darwin-arm64/pty.node', 'prebuilds/darwin-arm64/spawn-helper']),
     // The Agent SDK is only loaded when Claude is used; see libs/core/src/agents/claude/sdk.ts.
     forNode({
       isPublic,
@@ -50,3 +63,5 @@ await buildApp({
     }),
   ],
 });
+// npm brings it without the right to run it.
+fs.chmodSync(`${OUT}/dist/prebuilds/darwin-arm64/spawn-helper`, 0o755);
