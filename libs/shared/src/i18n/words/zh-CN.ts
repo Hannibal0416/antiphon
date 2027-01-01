@@ -195,6 +195,8 @@ export default {
   'Cards for this project, or a GitHub board you link': '这个项目的卡片，或你关联的 GitHub 看板',
   Connectors: '连接器',
   'Where work comes from: GitHub, Slack, Discord and Telegram': '工作的来源：GitHub、Slack、Discord 和 Telegram',
+  Apps: '应用',
+  'Apps on your Mac that your workflows may use, such as Perplexity': '工作流可以使用的 Mac 应用，例如 Perplexity',
   Preferences: '偏好设置',
   'Look, voice, microphone and permissions': '外观、语音、麦克风和权限',
   'Look, permissions and projects': '外观、权限和项目',

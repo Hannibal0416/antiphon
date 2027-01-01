@@ -2,6 +2,8 @@ import * as path from 'node:path';
 import { agentsCall, BUILT_IN_SERVERS, wordsOf, type McpServer, type McpServerInfo } from '@antiphon/shared/mcp/api';
 import { isServerName } from '@antiphon/shared/workflows/edit';
 import type { McpEntry } from '../agents/common/agent';
+import { removeApp, usableApps, type UsableApp } from '../apps/apps';
+import { appServers } from '../apps/serve';
 import { toolEnv } from '../config';
 import { appName, host } from '../host';
 import { readJson, sharedDir, writeJson } from '../live/files';
@@ -37,7 +39,13 @@ function problemOf(s: Partial<McpServer> | undefined): string | undefined {
 
 const find = (name: string): McpServer | undefined => [...own(), ...BUILT_IN_SERVERS].find((s) => s.name === name);
 
-export const knownServers = (): string[] => [...new Set([...own(), ...BUILT_IN_SERVERS].map((s) => s.name))];
+const findApp = (name: string): UsableApp | undefined => usableApps().find((a) => a.name === name);
+/** As it is among what the user allowed. No command looks like this. */
+const permitOf = (app: UsableApp) => `app ${app.id}`;
+
+/** Without the apps. */
+export const serverNames = (): string[] => [...new Set([...own(), ...BUILT_IN_SERVERS].map((s) => s.name))];
+export const knownServers = (): string[] => [...new Set([...serverNames(), ...usableApps().map((a) => a.name)])];
 
 async function allowed(): Promise<string[]> {
   try {
@@ -51,17 +59,26 @@ async function allowed(): Promise<string[]> {
 export async function listServers(): Promise<McpServerInfo[]> {
   const [mine, ok] = [own(), await allowed()];
   const others = BUILT_IN_SERVERS.filter((b) => !mine.some((s) => s.name === b.name));
-  return [...mine.map((s) => ({ ...s, builtIn: false })), ...others.map((s) => ({ ...s, builtIn: true }))].map((s) => ({ ...s, allowed: ok.includes(s.command) }));
+  const servers = [...mine.map((s) => ({ ...s, builtIn: false })), ...others.map((s) => ({ ...s, builtIn: true }))].map((s) => ({ ...s, allowed: ok.includes(s.command) }));
+  return [...servers, ...usableApps().map((a) => ({ name: a.name, command: '', keys: [], about: `Uses the app ${a.title}`, app: a.title, builtIn: false, allowed: ok.includes(permitOf(a)) }))];
 }
 
 export function saveServer({ name, command, keys }: McpServer): void {
   const server = { name, command: typeof command === 'string' ? command.trim() : command, keys };
   const problem = problemOf(server);
   if (problem) throw new Error(problem);
+  if (findApp(name)) throw new Error(`an app has the name ${name} already`);
   writeJson(file(), [...own().filter((s) => s.name !== name), server]);
 }
 
 export async function removeServer(name: string): Promise<void> {
+  const app = findApp(name);
+  if (app) {
+    removeApp(name);
+    // Added again, it is asked about again.
+    if (!usableApps().some((a) => a.id === app.id)) await host().secrets.store(ALLOWED, JSON.stringify((await allowed()).filter((x) => x !== permitOf(app))));
+    return;
+  }
   const gone = own().find((s) => s.name === name);
   writeJson(
     file(),
@@ -76,7 +93,8 @@ let last: Promise<unknown> = Promise.resolve();
 /** Asks for what isn't allowed yet, and then for keys that are missing. Throws if the user doesn't want it. */
 export function allowServers(names: string[]): Promise<void> {
   const now = last.then(async () => {
-    const servers = names.map((name) => find(name) ?? missing(name));
+    for (const app of names.flatMap((name) => findApp(name) ?? [])) await allowApp(app);
+    const servers = names.filter((name) => !findApp(name)).map((name) => find(name) ?? missing(name));
     const known = await allowed();
     const fresh = [...new Map(servers.filter((s) => !known.includes(s.command)).map((s) => [s.command, s])).values()];
     if (fresh.length) {
@@ -90,6 +108,16 @@ export function allowServers(names: string[]): Promise<void> {
   });
   last = now.catch(() => {});
   return now;
+}
+
+async function allowApp(app: UsableApp): Promise<void> {
+  const known = await allowed();
+  if (known.includes(permitOf(app))) return;
+  const detail =
+    `Agents of workflows that name it can then open ${app.title}, read all that its windows show, and click and type there, in every project, also while you are away. ${appName()} doesn't ask again. ` +
+    `They see what you have there yourself, such as earlier chats, and what they type goes to the maker of ${app.title}. Some services don't allow that their app is used by a program: look at their terms.`;
+  if ((await host().ask('warning', { text: `Let agents use ${app.title}?`, detail }, 'Allow')) !== 'Allow') throw new Error(`you didn't allow the app ${app.title}`);
+  await host().secrets.store(ALLOWED, JSON.stringify([...known, permitOf(app)].slice(-MOST)));
 }
 
 /** Asks for all of them again. One that the user leaves empty stays as it was. */
@@ -139,6 +167,8 @@ function tryOut(name: string, entry: McpEntry, cwd: string, again = false): Prom
 
 export async function testServer(name: string, cwd: string): Promise<string[]> {
   await allowServers([name]);
+  const app = findApp(name);
+  if (app) return appServers().test(app);
   return tryOut(name, await entryOf(name), cwd, true);
 }
 
@@ -148,6 +178,13 @@ export async function readyServers(names: string[], cwd: string): Promise<McpEnt
   await allowServers(names);
   return Promise.all(
     names.map(async (name) => {
+      const app = findApp(name);
+      if (app)
+        return appServers()
+          .ready(app)
+          .catch((err) => {
+            throw new Error(`the app ${app.title} can't be used: ${errMessage(err)}`);
+          });
       const entry = await entryOf(name);
       await tryOut(name, entry, cwd);
       return entry;

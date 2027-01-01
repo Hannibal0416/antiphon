@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
+import { ClaudeSession } from '@antiphon/core/agents/claude/claudeSession';
 import { NOISE } from '@antiphon/core/agents/copilot/copilot';
 import type { ToolInfo } from '@antiphon/core/agents/acp/protocol';
 import { ToolServer } from '@antiphon/core/agents/acp/toolServer';
@@ -80,6 +81,46 @@ test('only our own tool is used without asking the user, also in read-only mode'
   assert.match(a.text, /allow_once/);
 });
 
+test('an app that the user allowed is used without asking again, but not in read-only mode', async (t) => {
+  const mcpTool = ({ rawInput: r }: ToolInfo) => (typeof r === 'object' ? { server: r.ServerName, tool: r.ToolName, input: r.Arguments } : undefined);
+  const entry = (name: string, isApp?: true) => ({ name, command: 'x', args: [], env: {}, ...(isApp && { isApp }) });
+  const servers = { entries: async () => [entry('workflow-ask', true), entry('workflow-other')], mayUse: () => true };
+  const a = await start(t, { servers }, {}, process.execPath, { mcpTool });
+  let id = 0;
+  const call = (ServerName: string) => ({ tool: { toolCallId: `${++id}`, kind: 'other', title: 'MCP Tool click', rawInput: { ServerName, ToolName: 'click', Arguments: { row: 1 } } } });
+  await a.say([call('workflow-ask')]);
+  assert.equal(a.asked.length, 0);
+  await a.say([call('workflow-other')]);
+  assert.equal(a.asked.length, 1, 'an MCP server asks as before');
+  await a.session.setPermissionMode('readOnly');
+  await a.say([call('workflow-ask')]);
+  assert.equal(a.asked.length, 1);
+  assert.match(a.text, /reject/);
+});
+
+test('Claude: the same, for the lead and the agents that may use it', async () => {
+  const given: any[] = [];
+  const session: any = new ClaudeSession({
+    cwd: '/tmp',
+    permissionMode: 'ask',
+    servers: { entries: async () => [], mayUse: (server: string, agent?: string) => agent === 'researcher' && server.startsWith('workflow-') },
+  } as any);
+  session.query = { setMcpServers: async (s: any) => (given.push(s), { errors: {} }) };
+  await session.setServers([
+    { name: 'workflow-ask', command: 'x', args: [], env: {}, isApp: true },
+    { name: 'workflow-other', command: 'x', args: [], env: {} },
+  ]);
+  assert.deepEqual(Object.keys(given[0]['workflow-ask']).sort(), ['args', 'command', 'env', 'type']);
+  const decides = async (tool: string, agent_type?: string) =>
+    (await session.serverIsForIt({ hook_event_name: 'PreToolUse', tool_name: `mcp__${tool}__click`, ...(agent_type && { agent_id: '1', agent_type }) })).hookSpecificOutput?.permissionDecision;
+  assert.deepEqual(
+    [await decides('workflow-ask', 'researcher'), await decides('workflow-ask', 'dev'), await decides('workflow-ask'), await decides('workflow-other', 'researcher')],
+    ['allow', 'deny', 'deny', undefined],
+  );
+  session.mode = 'readOnly';
+  assert.equal(await decides('workflow-ask', 'researcher'), undefined);
+});
+
 test('Copilot: that our server is blocked is not shown, but that others are is', () => {
   const blocked = (...names: string[]) => `Warning: ${names.length} MCP server${names.length > 1 ? 's were' : ' was'} blocked by policy: ${names.map((n) => `'${n}'`).join(', ')}`;
   const ours = new ToolServer([], async () => undefined);
@@ -89,4 +130,14 @@ test('Copilot: that our server is blocked is not shown, but that others are is',
     [true, false, false],
   );
   assert.ok(NOISE.test('Info: Operation cancelled by user'));
+});
+
+test('that an app of the workflow is blocked is said once the chat listens, as it happens while it opens', async (t) => {
+  const entry = { name: 'workflow-ask', command: 'x', args: [], env: {}, isApp: true as const };
+  const blocked = { FAKE_BLOCKED: '1' };
+  const assistants = { ask: async () => 'Yes' };
+  const a = await start(t, { assistants, servers: { entries: async () => [entry], mayUse: () => true } }, blocked);
+  assert.equal(a.text, '', 'the chat would not hear it yet');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(a.text.match(/blocked by policy: .*'workflow-ask'/g)?.length, 1);
 });

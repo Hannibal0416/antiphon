@@ -44,7 +44,7 @@ export async function extensionTests(check: Check): Promise<void> {
   const known = rows().filter((r) => !registered.has(`antiphon.${r.command}`));
   check(registered.has('workbench.view.extension.antiphonMenu') && !known.length, 'extension: the logo in the activity bar opens a menu whose commands exist', known.map((r) => r.command).join());
 
-  for (const command of ['home', 'runs', 'preferences', 'agents', 'skills', 'commands', 'hooks', 'workflows', 'connectors', 'inbox', 'board', 'schedules', 'accounts'])
+  for (const command of ['home', 'runs', 'preferences', 'agents', 'skills', 'commands', 'hooks', 'workflows', 'connectors', 'apps', 'inbox', 'board', 'schedules', 'accounts'])
     await vscode.commands.executeCommand(`antiphon.${command}`);
   await sleep(1000);
   await settled(() => vscode.window.tabGroups.all.flatMap((g) => g.tabs).some((t) => t.label === 'Antiphon'));

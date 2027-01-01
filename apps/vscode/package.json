@@ -159,6 +159,11 @@
         "category": "Antiphon"
       },
       {
+        "command": "antiphon.apps",
+        "title": "Open Apps",
+        "category": "Antiphon"
+      },
+      {
         "command": "antiphon.assistants",
         "title": "Open Assistants",
         "category": "Antiphon"

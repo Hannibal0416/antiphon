@@ -62,6 +62,8 @@ export interface McpEntry {
   command: string;
   args: string[];
   env: Record<string, string>;
+  /** It is Antiphon's own way to an app that the user allowed, so nobody is asked before each step there. */
+  isApp?: true;
 }
 
 /** The MCP servers of the workflow that is led. */

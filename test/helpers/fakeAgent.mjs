@@ -111,6 +111,10 @@ const methods = {
       ready();
     }
     if (_meta) log.push(['new', _meta]);
+    // As Copilot does where the organization forbids MCP servers: right after the answer.
+    const names = mcpServers?.map((m) => `'${m.name}'`);
+    if (process.env.FAKE_BLOCKED)
+      setTimeout(() => update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `Warning: ${names.length} MCP servers were blocked by policy: ${names.join(', ')}` } }));
     if (process.env.FAKE_SIGNED_OUT) throw { code: -32000, message: 'Authentication required' };
     if (process.env.FAKE_WINDOW) mine = randomUUID();
     return { sessionId: mine, configOptions: config };

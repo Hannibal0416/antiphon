@@ -3,7 +3,9 @@ import type { Handlers } from '@antiphon/shared/hub/messages';
 import type { McpApi } from '@antiphon/shared/mcp/api';
 import { host } from '../host';
 import type { HubContext } from '../hub/context';
-import { allowServers, askKeys, listServers, removeServer, saveServer, testServer } from './servers';
+import { addApp, installedApps, usableApps } from '../apps/apps';
+import { DRIVER_STEPS, driverState } from '../apps/driver';
+import { allowServers, askKeys, listServers, removeServer, saveServer, serverNames, testServer } from './servers';
 
 export function mcpHandlers(ctx: Pick<HubContext, 'cwd' | 'setupChanged' | 'changed'>): Handlers<McpApi> {
   const changed = () => {
@@ -12,6 +14,18 @@ export function mcpHandlers(ctx: Pick<HubContext, 'cwd' | 'setupChanged' | 'chan
     return listServers();
   };
   return {
+    'apps.installed': () => (process.platform === 'darwin' ? installedApps() : []),
+    'apps.add': async ({ path, name }) => {
+      const app = await addApp(path, name, serverNames());
+      // It is kept without that too, and asked again before it is used.
+      await allowServers([app.name]).catch(() => {});
+      return { name: app.name, servers: await changed() };
+    },
+    'apps.driver': () => driverState(),
+    'apps.step': ({ step }) => {
+      if (!Object.hasOwn(DRIVER_STEPS, step)) throw new Error('there is no such step');
+      host().typeInTerminal('Cua Driver', DRIVER_STEPS[step]);
+    },
     'mcp.list': () => listServers(),
     'mcp.save': async ({ server }) => {
       saveServer(server);
@@ -20,7 +34,14 @@ export function mcpHandlers(ctx: Pick<HubContext, 'cwd' | 'setupChanged' | 'chan
       return changed();
     },
     'mcp.remove': async ({ name }) => {
-      if ((await host().ask('warning', { text: `Remove the MCP server ${name}?`, detail: 'Workflows that use it stop before they begin, until you add it again.' }, 'Remove')) !== 'Remove')
+      const app = usableApps().find((a) => a.name === name);
+      if (
+        (await host().ask(
+          'warning',
+          { text: app ? `Remove the app ${app.title} from Antiphon?` : `Remove the MCP server ${name}?`, detail: 'Workflows that use it stop before they begin, until you add it again.' },
+          'Remove',
+        )) !== 'Remove'
+      )
         return listServers();
       await removeServer(name);
       return changed();

@@ -54,6 +54,7 @@ export const PAGES: [string, [TabId, string][]][] = [
     'Connections',
     [
       ['connectors', 'Connectors'],
+      ['apps', 'Apps'],
       ['accounts', 'Accounts'],
       ['copies', 'Sharing'],
     ],

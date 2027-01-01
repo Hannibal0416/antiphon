@@ -129,6 +129,7 @@ const MENUS: Record<MenuName, () => boolean | void> = {
     page(tr('Inbox'), tr('Work that came in, such as GitHub issues, for your workflows'), 'inbox');
     page(tr('Project board'), tr('Cards for this project, or a GitHub board you link'), 'board');
     page(tr('Connectors'), tr('Where work comes from: GitHub, Slack, Discord and Telegram'), 'connectors');
+    page(tr('Apps'), tr('Apps on your Mac that your workflows may use, such as Perplexity'), 'apps');
     page(tr('Preferences'), has('voice') ? tr('Look, voice, microphone and permissions') : tr('Look, permissions and projects'), 'preferences');
     accountsRow();
     row({ label: tr('All settings…'), description: has('voice') ? tr('Voice, microphone and more, in {0}', appName) : tr('What Preferences leaves out') }, () => post({ type: 'openSettings' }));

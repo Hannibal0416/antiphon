@@ -36,6 +36,7 @@ export interface BlocksHost {
   skills(): SkillInfo[] | undefined;
   servers(): McpServerInfo[] | undefined;
   withServer: BuilderHost['withServer'];
+  letUse?: BuilderHost['letUse'];
   /** Keeps the change. The page draws all but the blocks. */
   change(w: Workflow): void;
   /** There are more or fewer blocks that are not connected. */
@@ -173,6 +174,7 @@ export class BlocksEditor {
       skills: this.host.skills,
       servers: this.host.servers,
       withServer: this.host.withServer,
+      letUse: this.host.letUse,
       change: (w: Workflow, draw?: boolean) => this.fromDetails(w, draw),
       newAgent: this.host.newAgent,
     };
@@ -207,14 +209,16 @@ export class BlocksEditor {
     const skill = (s: { ref: string; description: string }) => ({ ...saved(skillData(s.ref)), fields: { NOTE: cut(s.description, MOST_IN_LIST) } });
     const skills = skillGroups(this.host.skills() ?? []).map((g) => ({ label: g.title, blocks: g.skills.map(skill) }));
     groups.push({ title: 'Skills', empty: 'No skills yet. You can make some on the Skills page.', parts: skills });
-    const mcp = (this.host.servers() ?? []).map((s) => ({ ...saved(serverData(s.name)), fields: { NOTE: cut(s.about ?? s.command, MOST_IN_LIST) } }));
-    groups.push({ title: 'MCP servers', create: NEW_SERVER, parts: [{ label: 'For an agent, a step or the lead', blocks: mcp }] });
+    const gives = (list: McpServerInfo[]) => list.map((s) => ({ ...saved(serverData(s.name)), fields: { NOTE: cut(s.about ?? s.command, MOST_IN_LIST) } }));
+    const servers = this.host.servers() ?? [];
+    groups[APPS_AT] = { title: 'Apps', create: NEW_APP, parts: [{ label: 'For an agent, a step or the lead', blocks: gives(servers.filter((s) => s.app)) }] };
+    groups.push({ title: 'MCP servers', create: NEW_SERVER, parts: [{ label: 'For an agent, a step or the lead', blocks: gives(servers.filter((s) => !s.app)) }] });
     groups.push({ title: 'Hooks', parts: [{ label: 'When the agents of a step are done', blocks: [saved(hookData(edit.newHook()))] }] });
     return groups;
   }
 
   private async create(group: number): Promise<void> {
-    if (!(await (group === AGENTS_AT ? this.host.newAgent() : this.host.withServer('new'))) || this.closed) return;
+    if (!(await (group === AGENTS_AT ? this.host.newAgent() : this.host.withServer(group === APPS_AT ? 'app' : 'new'))) || this.closed) return;
     this.showGroups();
     // The dialog closed the list, and the new one is to be dragged from there.
     this.workspace?.openGroup(group);
@@ -269,6 +273,8 @@ function dataOf(w: Workflow, what: Chosen): BlockData | undefined {
 
 /** The place of the sub-agents in the list of new blocks. */
 const AGENTS_AT = 1;
+const APPS_AT = 3;
+const NEW_APP = 'Add an app…';
 const NEW_SERVER = 'Add your own…';
 const MOST = 60;
 const MOST_IN_LIST = 38;
@@ -295,7 +301,7 @@ function noteOf(w: Workflow, agents: AgentInfo[] | undefined, skills: SkillInfo[
   if (d.kind === 'server') {
     const m = what.kind === 'server' && what.member !== undefined ? w.steps.find((s) => s.id === what.step)?.members[what.member] : undefined;
     const problem = serverProblem(servers, d.server, m, agents);
-    return problem ? { text: problem, warns: true } : { text: '' };
+    return problem ? { text: problem, warns: true } : { text: servers?.find((s) => s.name === d.server)?.app ? 'an app' : '' };
   }
   const m = edit.asInFile(d.member, agents);
   const known = !agents || !m.agent || [...agents, ...edit.BUILT_IN].some((a) => a.ref === m.agent);

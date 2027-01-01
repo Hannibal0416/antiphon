@@ -1,0 +1,11 @@
+/* The Apps page */
+.page-apps .state { display: inline-flex; align-items: center; gap: 6px; color: var(--vscode-descriptionForeground); }
+.page-apps .state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.page-apps .state.ready::before { background: var(--vscode-testing-iconPassed, #73c991); }
+.page-apps .state.missing::before { background: var(--vscode-editorWarning-foreground, #bf8803); }
+.page-apps .setupSteps { display: grid; gap: 14px; margin: 12px 0; padding-left: 22px; }
+.page-apps .setupSteps p { margin: 4px 0 8px; }
+.page-apps .passed { padding-left: 8px; border-left: 3px solid var(--vscode-testing-iconPassed, #73c991); }
+.page-apps .runDialog { width: min(520px, calc(100vw - 40px)); padding: 16px; border: 1px solid var(--vscode-panel-border); border-radius: 6px; color: var(--vscode-foreground); background: var(--vscode-editorWidget-background); }
+.page-apps .runDialog::backdrop { background: rgba(0, 0, 0, 0.4); }
+.page-apps .runDialog .actions { margin-top: 12px; }

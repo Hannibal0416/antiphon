@@ -19,7 +19,7 @@ test('opens the page that was asked for, and the menu leads to the others', asyn
       ['Team', 'Sub-agents', 'Assistants', 'Workflows'],
       ['Work', 'Runs', 'Inbox', 'Board', 'Schedules'],
       ['Tools', 'Skills', 'Commands', 'Hooks'],
-      ['Connections', 'Connectors', 'Accounts', 'Sharing'],
+      ['Connections', 'Connectors', 'Apps', 'Accounts', 'Sharing'],
       ['', 'Preferences'],
     ],
   );
