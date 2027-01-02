@@ -25,7 +25,7 @@ export const rows = (): Row[] => [
   { label: tr('Connectors'), icon: 'plug', command: 'connectors', about: tr('Where work comes from: GitHub, Slack, Discord and Telegram') },
   { label: tr('Apps'), icon: 'extensions', command: 'apps', about: tr('Apps on your Mac that your workflows may use, such as Perplexity') },
   { label: tr('Accounts'), icon: 'account', command: 'accounts', about: tr('Install, sign in to and test each agent') },
-  { label: tr('Preferences'), icon: 'settings-gear', command: 'preferences', about: tr('Look, voice, microphone and permissions') },
+  { label: tr('Preferences'), icon: 'settings-gear', command: 'preferences', about: tr('Display language, look, voice, microphone and permissions') },
 ];
 
 /** VS Code shows the side bar again as it was, which is no click on the logo. */

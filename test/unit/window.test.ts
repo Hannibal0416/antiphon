@@ -9,6 +9,7 @@ import { Here } from '@antiphon/core/live/here';
 import { RunNotices } from '@antiphon/core/runs/runNotices';
 import { Scheduler } from '@antiphon/core/schedules/scheduler';
 import { ASK_PROJECT } from '@antiphon/core/workflows/askPlaces';
+import type { Preferences } from '@antiphon/shared/preferences/api';
 import type { ListedRun } from '@antiphon/shared/runs/api';
 import { newMember } from '@antiphon/shared/workflows/edit';
 import { TEMPLATES } from '../helpers/templates';
@@ -191,6 +192,12 @@ test('window: preferences are saved by the app, and the page hears when they cha
   hub.got.length = 0;
   window.settingsChanged((name) => ['antiphon', 'antiphon.look'].includes(name));
   assert.deepEqual(hub.got, [{ type: 'changed', topic: 'preferences' }]);
+  // The display language is saved the same way, and nothing else with it.
+  assert.equal(((await hub.ask('preferences.read')) as Preferences).displayLanguage, 'auto');
+  app.did.length = 0;
+  await hub.ask('preferences.set', { displayLanguage: 'de' });
+  assert.deepEqual(app.did, [['saveSetting', 'displayLanguage', 'de']]);
+  assert.equal(((await hub.ask('preferences.read')) as Preferences).displayLanguage, 'de');
   // Another account of Claude concerns only the chats with Claude.
   const page = pages[0].look();
   window.settingsChanged((name) => ['antiphon', 'antiphon.configDir'].includes(name));

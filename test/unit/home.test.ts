@@ -151,6 +151,7 @@ const PREFERENCES: Preferences = {
   speechRate: 190,
   silenceSeconds: 1.5,
   language: 'auto',
+  displayLanguage: 'auto',
   maxBackgroundRuns: 3,
   worktrees: true,
   backgroundAgent: '',
@@ -181,6 +182,94 @@ async function page(tab: 'home' | 'preferences', more: object = {}) {
   await p.settle(20);
   return { p, now };
 }
+
+test('Preferences begins with the display language, in VS Code’s words', async (t) => {
+  const { p } = await page('preferences');
+  t.after(() => p.close());
+  assert.deepEqual(
+    p
+      .all('.prefs h2')
+      .slice(0, 2)
+      .map((x) => x.textContent),
+    ['Display language', 'Look'],
+  );
+  const list = p.$('[data-key=displayLanguage]');
+  assert.equal(list.closest('label').querySelector('span').textContent, 'Show Antiphon in');
+  assert.deepEqual(
+    [...list.options].map((o: HTMLOptionElement) => [o.value, o.text]),
+    [
+      ['auto', 'The same as VS Code'],
+      ['en', 'English'],
+      ['zh-TW', '繁體中文'],
+      ['zh-CN', '简体中文'],
+      ['ja', '日本語'],
+      ['de', 'Deutsch'],
+    ],
+  );
+  assert.equal(list.value, 'auto');
+  assert.equal(
+    list.closest('label').querySelector('.hint').textContent,
+    'It counts for the chat and the menu behind the logo; these pages are in English. Chats that you open after a change use it. Reload the window to change the open ones and the menu.',
+  );
+  assert.deepEqual(p.errors, []);
+});
+
+test('a display language is saved at once and alone, and one set elsewhere is shown', async (t) => {
+  const { p, now } = await page('preferences');
+  t.after(() => p.close());
+  const list = () => p.$('[data-key=displayLanguage]');
+  p.fill('[data-key=displayLanguage]', 'de');
+  await p.settle(20);
+  assert.deepEqual([now.displayLanguage, now.language, list().value], ['de', 'auto', 'de']);
+  p.fill('[data-key=displayLanguage]', 'auto');
+  await p.settle(20);
+  assert.equal(now.displayLanguage, 'auto');
+  now.displayLanguage = 'ja';
+  p.post({ type: 'changed', topic: 'preferences' });
+  await p.settle(20);
+  assert.equal(list().selectedOptions[0].text, '日本語');
+  assert.deepEqual(p.errors, []);
+});
+
+test('an unknown display language shows as the first choice, and is kept until one is chosen', async (t) => {
+  const { p } = await page('preferences', { 'preferences.read': () => ({ ...PREFERENCES, displayLanguage: 'fr' }) });
+  t.after(() => p.close());
+  assert.equal(p.$('[data-key=displayLanguage]').value, 'auto');
+  assert.equal(
+    p.calls.find((c) => c.name === 'preferences.set'),
+    undefined,
+  );
+});
+
+test('a preference that can’t be saved is said so, and what is saved is shown again', async (t) => {
+  const { p } = await page('preferences', {
+    'preferences.set': () => {
+      throw new Error('the settings file is read-only');
+    },
+  });
+  t.after(() => p.close());
+  p.fill('[data-key=displayLanguage]', 'de');
+  await p.settle(30);
+  assert.equal(p.$('#problem').hidden, false);
+  assert.match(p.text('#problem'), /^Could not change the setting: the settings file is read-only/);
+  assert.equal(p.$('[data-key=displayLanguage]').value, 'auto');
+});
+
+test('a folder that couldn’t be saved is shown once it is saved elsewhere', async (t) => {
+  const { p, now } = await page('preferences', {
+    'preferences.set': () => {
+      throw new Error('the settings file is read-only');
+    },
+  });
+  t.after(() => p.close());
+  p.fill('[data-key=projectsFolder]', '~/code');
+  await p.settle(30);
+  assert.equal(p.$('[data-key=projectsFolder]').value, '~/workspace');
+  now.projectsFolder = '~/code';
+  p.post({ type: 'changed', topic: 'preferences' });
+  await p.settle(30);
+  assert.equal(p.$('[data-key=projectsFolder]').value, '~/code');
+});
 
 test('each look can be chosen and shows Home; one that is gone becomes the first', async (t) => {
   const { p, now } = await page('preferences');

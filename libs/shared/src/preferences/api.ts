@@ -23,6 +23,8 @@ export interface Preferences {
   speechRate: number;
   silenceSeconds: number;
   language: string;
+  /** The language in which Antiphon is shown; "auto" = the one of the app. */
+  displayLanguage: string;
   maxBackgroundRuns: number;
   /** Work in the background can get a git worktree of its own. */
   worktrees: boolean;

@@ -21,6 +21,7 @@ const USUAL: Preferences = {
   speechRate: 190,
   silenceSeconds: 2,
   language: 'auto',
+  displayLanguage: 'auto',
   maxBackgroundRuns: 3,
   worktrees: true,
   orchestrator: true,
