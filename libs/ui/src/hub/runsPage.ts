@@ -1,5 +1,6 @@
 import { loadSignedIn } from './otherAgents';
 import { attempt, goTo, type Page } from './page';
+import { closeFile } from './workflows/fileDialog';
 import { Runs } from './workflows/runs';
 
 export const runs = new Runs();
@@ -28,8 +29,12 @@ export const runsPage: Page = {
     );
   },
   shown: () => runs.draw(),
-  left: () => runs.picture.close(),
+  left() {
+    runs.picture.close();
+    closeFile();
+  },
   select(id) {
+    closeFile();
     // A filter could hide it.
     runs.only('');
     runs.split.open(id);

@@ -3,6 +3,7 @@ import type { Handlers } from '@antiphon/shared/hub/messages';
 import type { ListedRun, Run, RunsApi, Where } from '@antiphon/shared/runs/api';
 import { usesWorktrees } from './copies';
 import { handedOver } from './handover';
+import { readRunFile } from './readFile';
 
 /** Where a workflow was started last. */
 export const LAST_PLACE = 'runs.where';
@@ -100,6 +101,11 @@ export function runsHandlers(ctx: HubContext): Handlers<RunsApi> {
       const { job } = find(id);
       if (!job) throw new Error('only the result of a job that the chat handed over can be undone');
       return ctx.runs.undo(job.group);
+    },
+    'runs.readFile': ({ id, path }) => {
+      const run = list().find((r) => r.id === id);
+      if (!run) throw new Error('it is no longer in the list');
+      return readRunFile(run, path);
     },
     'runs.openCopy': ({ id }) => ctx.openFolder(copyOf(id).run.cwd ?? copyOf(id).copy.root),
     'runs.delete': async ({ ids }) => {

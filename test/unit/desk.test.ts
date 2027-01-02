@@ -5,7 +5,7 @@ import type { DeskChat, DeskCommand, DeskEvent, DeskShell, DeskState, DeskStatus
 import type { Note, Picked } from '@antiphon/shared/screen/picked';
 import { fitted } from '../../libs/ui/src/desk/sizes';
 import { ownPage } from '@antiphon/ui/desk/address';
-import { pathFrom } from '@antiphon/ui/desk/preview';
+import { pathFrom } from '@antiphon/ui/preview';
 import { EMPTY } from '@antiphon/ui/desk/state';
 import { MOST_IN_FOLDER, Tree } from '@antiphon/ui/desk/tree';
 import { onWall } from '@antiphon/ui/desk/wall';

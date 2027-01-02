@@ -25,6 +25,15 @@
 .runDetails .md p { margin-bottom: 8px; }
 .runDetails .md > :last-child { margin-bottom: 0; }
 
+/* A file that it wrote, in front of the page. file.css has the text itself. */
+.fileDialog { width: min(860px, calc(100vw - 40px)); height: calc(100vh - 60px); max-width: none; max-height: none; padding: 14px; border: 1px solid var(--vscode-panel-border); border-radius: 6px; color: var(--vscode-foreground); background: var(--vscode-editor-background); }
+.fileDialog[open] { display: flex; flex-direction: column; gap: 10px; }
+.fileDialog::backdrop { background: rgba(0, 0, 0, 0.4); }
+.fileDialogHead { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.fileDialogHead h2 { flex: 1 1 200px; min-width: 0; font-size: 1em; }
+.fileDialogHead .actions { display: flex; flex: none; gap: 8px; margin: 0; }
+.fileDialog .filePage { padding: 8px 12px 24px; border-top: 1px solid var(--vscode-panel-border); }
+
 /* What came out of a run that is done */
 .reportTiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 0; }
 .reportTiles > div { padding: 10px 12px; }

@@ -24,7 +24,7 @@ await esbuild.build({
   logLevel: 'error',
 });
 const { pageHtml, hubHtml } = await import(path.join(work, 'html.mjs'));
-const css = ['hub', 'agents', 'skills', 'hooks', 'copies', 'workflows', 'runs', 'inbox', 'assistants', 'board', 'accounts', 'apps', 'schedules'].map((s) => `/dist/styles/${s}.css`);
+const css = ['hub', 'file', 'agents', 'skills', 'hooks', 'copies', 'workflows', 'runs', 'inbox', 'assistants', 'board', 'accounts', 'apps', 'schedules'].map((s) => `/dist/styles/${s}.css`);
 const inside = (html) =>
   html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '<link rel="stylesheet" href="/scripts/gifs/theme.css"><script>window.acquireVsCodeApi = () => parent.pageApi(window);</script>');
 const pages = {

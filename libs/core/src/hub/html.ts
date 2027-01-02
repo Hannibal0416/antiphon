@@ -2,7 +2,7 @@ import type { AppHas } from '@antiphon/shared/app';
 import { aboutApp } from '../page';
 
 /** The styles of the page, in this order, without `hub.css` of its script. */
-export const HUB_STYLES = ['hub', 'agents', 'skills', 'hooks', 'copies', 'workflows', 'runs', 'inbox', 'assistants', 'board', 'accounts', 'apps', 'schedules'];
+export const HUB_STYLES = ['hub', 'file', 'agents', 'skills', 'hooks', 'copies', 'workflows', 'runs', 'inbox', 'assistants', 'board', 'accounts', 'apps', 'schedules'];
 
 export interface HubHtmlOptions {
   css: unknown[];

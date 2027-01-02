@@ -6,7 +6,7 @@ import { coloredFile } from '../colors';
 import { button, make } from '../elements';
 import { icon } from './icons';
 import { Pointing, type PointingHost } from './pointing';
-import { MOST_PREVIEW, preview } from './preview';
+import { MOST_PREVIEW, preview } from '../preview';
 import { iconButton, row } from './side';
 import { Tree, type Row } from './tree';
 import { ViewBar, ViewPlace } from './view';

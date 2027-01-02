@@ -16,6 +16,7 @@ export const deskHtml = (nonce: string, script: 'desk' | 'own' = 'desk'): string
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${APP}; img-src ${APP} data:; font-src ${APP}; frame-src ${script === 'desk' ? 'antiphon:' : "'none'"}; script-src 'nonce-${nonce}';">
 <link rel="stylesheet" href="${APP}/dist/styles/theme.css">
 <link rel="stylesheet" href="${APP}/dist/styles/pointing.css">
+<link rel="stylesheet" href="${APP}/dist/styles/file.css">
 <link rel="stylesheet" href="${APP}/dist/styles/xterm.css">
 <link rel="stylesheet" href="${APP}/dist/styles/desk.css">
 <title>Antiphon</title>
