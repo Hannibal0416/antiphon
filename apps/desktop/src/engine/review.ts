@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { diffRows } from '@antiphon/core/editor/diffRows';
+import { fileChange } from '@antiphon/core/editor/diffRows';
 import { propose, readText, type Proposal } from '@antiphon/core/editor/edits';
 import type { ChangedFile } from '@antiphon/core/host';
 import type { WindowApp } from '@antiphon/core/window/app';
@@ -68,12 +68,6 @@ export class Review {
   /** Null = it wasn't, or isn't, there. Undefined = it can't be shown as text. */
   private file(file: string, before: string | null, after: string | null | undefined): DeskChanges['files'][number] {
     const inside = path.relative(this.folder, file);
-    return {
-      file,
-      shown: inside.startsWith('..') ? file : inside,
-      isNew: before === null,
-      isGone: after === null,
-      rows: after === undefined ? [{ kind: 'gap', text: 'It can’t be shown as text.' }] : diffRows(before ?? '', after ?? ''),
-    };
+    return fileChange(file, inside.startsWith('..') ? file : inside, before, after);
   }
 }

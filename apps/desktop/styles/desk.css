@@ -321,7 +321,11 @@ body.empty .top { position: absolute; z-index: 1; width: 100%; border: 0; }
 .hljs-comment, .hljs-quote, .hljs-meta { color: var(--vscode-descriptionForeground); font-style: italic; }
 .hljs-deletion { color: var(--vscode-errorForeground); }
 
-/* The changes of an agent */
+/* What was changed, by the agent of a chat or in a worktree */
+.whose { padding: 8px 14px; }
+.treeWhere, .treeSays { padding: 7px 14px; overflow-wrap: anywhere; }
+.treeWhere { border-bottom: 1px solid var(--line); font-size: 12px; }
+.treeSays { color: var(--dim); }
 .changes .answer { padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .changedFiles { flex: 1; min-height: 0; overflow: auto; }
 .file summary { display: flex; align-items: center; gap: 8px; padding: 7px 14px; border-bottom: 1px solid var(--line); background: var(--vscode-sideBar-background); }

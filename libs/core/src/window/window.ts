@@ -65,6 +65,7 @@ import { readBranch } from '../branch';
 import { Copies, usesWorktrees, warnWithoutGit } from '../runs/copies';
 import { changedSince, lookBefore } from '../runs/changes';
 import { RunStore } from '../runs/store';
+import type { RunInCopy } from '../editor/worktrees';
 import { errMessage, macName, tilde, workspaceDir } from '../util';
 import type { Memory, WindowApp } from './app';
 import { makeProject, PROJECTS_FOLDER, projectsFolder } from '../projects';
@@ -118,6 +119,10 @@ export interface AntiphonWindow {
   readonly hub: HubPage;
   /** What the user can do, by the names that VS Code has for them after "antiphon.". */
   readonly commands: Record<string, (...args: unknown[]) => unknown>;
+  /** The runs of workflows that have a copy of a project. */
+  runsInCopies(): RunInCopy[];
+  /** The user merged all of a run's copy, up to this commit. */
+  mergedCopy(id: string, commit: string): void;
   /** No chat listens or shows the screen from here on, also none that was about to. */
   quiet(): void;
   /** The user has just come to this window, or left it. The others hear it at once, because the shortcut for comments goes to the last one. */
@@ -1373,7 +1378,17 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     // Another window can go on with a conversation once its agent has stopped here.
     await keeper.allFree(STOP_MS);
   };
-  return { chats: all, follow, hub, commands, quiet: () => all.all.forEach((c) => c.quiet()), used: beatSoon, settingsChanged, dispose, leave };
+  const runsInCopies = () => (openFolder ? runs.list(openFolder, isHere) : []).flatMap((r) => (r.copy ? [{ ...r, copy: r.copy }] : []));
+  // What it did is in the project by then, so "Bring into project" only has what comes after it.
+  const mergedCopy = (id: string, commit: string) => {
+    const run = runsInCopies().find((r) => r.id === id);
+    if (!run) return;
+    const copy = { ...run.copy, base: commit, brought: Date.now() };
+    runs.patch(id, { copy });
+    background?.brought(id, copy);
+    all.withRun(id)?.opened?.runBrought(copy);
+  };
+  return { chats: all, follow, hub, commands, runsInCopies, mergedCopy, quiet: () => all.all.forEach((c) => c.quiet()), used: beatSoon, settingsChanged, dispose, leave };
 }
 
 /** Whoever writes from a phone can't choose at the Mac what the other computer may see. */

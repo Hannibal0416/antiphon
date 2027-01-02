@@ -3,6 +3,7 @@ import type { KeptPages } from './pages';
 import type { HubEvent, HubRequest, TabId } from '../hub/messages';
 import type { FileShown, LooksAt, ProjectFiles } from './files';
 import type { KeptChat, PanelCommand, PanelEvent } from '../panel/messages';
+import type { RunState } from '../runs/api';
 import type { Style } from './style';
 import type { ViewCommand, ViewEvent } from './views';
 import type { EarsCommand, EarsEvent, MicState } from '../voice/ears';
@@ -257,9 +258,37 @@ export interface DiffRow {
 
 export interface DeskChanges {
   title: string;
-  files: { file: string; shown: string; isNew: boolean; isGone: boolean; rows: DiffRow[] }[];
+  files: { file: string; shown: string; isNew: boolean; isGone: boolean; rows: DiffRow[]; /** Of a change that is too long to be shown. */ count?: { added: number; gone: number } }[];
   /** An edit that waits for an answer. */
   proposal?: number;
+}
+
+/** A folder of the same git repository in which somebody can work: the one of the project, a copy for a run, or one that the user or an agent made. */
+export interface DeskWorktree {
+  root: string;
+  /** The project is in it. */
+  isProject?: true;
+  /** Without one, it is at a commit. */
+  branch?: string;
+  commit?: string;
+  /** The run of a workflow that works in it. */
+  run?: { workflow: string; title: string; state: RunState };
+}
+
+/** What is different in one of them. */
+export interface WorktreeView {
+  trees: DeskWorktree[];
+  /** The one that was asked for. Without it, the one of the project. */
+  root?: string;
+  /** What it is compared with: where it split off from this branch, what the run in it began with, its last commit, or nothing, as there is no commit yet. */
+  from?: { branch: string } | 'run' | 'commit' | 'nothing';
+  files: DeskChanges['files'];
+  /** So many files are left out. */
+  more: number;
+  /** Why nothing can be shown, for the user. */
+  why?: string;
+  /** The branch that it can be merged into, or why not now. */
+  merge?: { into: string; why?: string };
 }
 
 // --------------------------------------------------------------- settings
@@ -288,6 +317,8 @@ export type ForDesk =
   /** Next to this chat. */
   | { type: 'changes'; page: string; changes: DeskChanges }
   | { type: 'changesGone'; proposal: number }
+  /** What is different in a worktree, also each time it changes while the user looks at it. */
+  | { type: 'worktree'; view: WorktreeView }
   /** The files of the project, also each time they change while the user has them open. `window`: see `ForEngine`. */
   | { type: 'files'; files: ProjectFiles; window?: string }
   /** What is in one of them. */
@@ -331,6 +362,10 @@ export type ForEngine =
   | { type: 'browseFile'; file: string }
   /** The user opened the list of files, or closed it. `window` = the window of its own where they did. The main process says that, so that each window has its own file. */
   | { type: 'files'; open: boolean; window?: string }
+  /** The user looks at what is different in this worktree, or in the one of the project, or has stopped. */
+  | { type: 'worktree'; open: boolean; root?: string }
+  /** The user wants the work of this one in the branch that it came from. They are asked first. */
+  | { type: 'mergeWorktree'; root: string }
   /** The path begins in the project. Without one, the user looks at none any more. */
   | { type: 'readFile'; file?: string; window?: string }
   /** For a Markdown file that shows it. */
@@ -389,6 +424,7 @@ export type MenuCommand =
   | 'nextChat'
   | 'previousChat'
   | 'files'
+  | 'changes'
   | 'page'
   | 'terminal'
   | TerminalCommand

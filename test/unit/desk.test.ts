@@ -391,6 +391,85 @@ test('desk: changes stand next to their chat, and are accepted there', () => {
   assert.deepEqual(d.errors, []);
 });
 
+test('desk: the changes of each worktree are next to the chat, by the workflow that works in it', () => {
+  for (const layout of ['side', 'tabs', 'wall', 'read'] as const) {
+    const d = openDesk();
+    const shop = projectOf('shop', { chats: [chat('c1')] });
+    const front = { project: 'shop', page: 'c1' };
+    d.state({ layout, projects: [shop], front });
+    const about = () => d.said().filter((c) => c.type === 'worktree' || c.type === 'mergeWorktree');
+    const seen = () => d.$('.beside:not([hidden]) > aside:not([hidden])');
+    d.hear({ type: 'menu', does: 'changes' });
+    assert.deepEqual(about(), [{ type: 'worktree', project: 'shop', open: true }], layout);
+    const trees = [
+      { root: '/w/shop', isProject: true as const, branch: 'develop' },
+      { root: '/c/shop-1', branch: 'fix/cart', run: { workflow: '/fix-bug', title: 'The <b>cart', state: 'working' as const } },
+      { root: '/c/shop-2', commit: 'abc1234', run: { workflow: '/ship', title: 'Search', state: 'done' as const } },
+      { root: '/w/mine', branch: 'try' },
+    ];
+    const file = (root: string, shown: string, text = 'x') => ({ file: `${root}/${shown}`, shown, isNew: false, isGone: false, rows: [{ kind: 'added' as const, n: 1, text }] });
+    d.hear({ type: 'worktree', project: 'shop', view: { trees, from: 'commit', files: [], more: 0 } });
+    assert.match(seen().textContent, /Not committed yet.*Nothing is different/);
+    assert.deepEqual(
+      d.all('.whose option').map((o) => o.textContent),
+      ['Project folder (develop)', '/fix-bug: The <b>cart · works', '/ship: Search · done', 'try'],
+    );
+    const choose = (value: string) => {
+      d.$('.whose select').value = value;
+      d.$('.whose select').dispatchEvent(new d.window.Event('change'));
+    };
+    choose('//c/shop-1');
+    assert.deepEqual(about(), [{ type: 'worktree', project: 'shop', open: true, root: '/c/shop-1' }]);
+    // An answer about the one before comes late.
+    d.hear({ type: 'worktree', project: 'shop', view: { trees, from: 'commit', files: [file('/w/shop', 'late')], more: 0 } });
+    assert.doesNotMatch(seen().textContent, /late/);
+    const view = {
+      trees,
+      root: '/c/shop-1',
+      from: 'run' as const,
+      files: [file('/c/shop-1', 'a.ts'), file('/c/shop-1', 'b.ts')],
+      more: 2,
+      merge: { into: 'develop', why: 'The workflow still works on it' },
+    };
+    d.hear({ type: 'worktree', project: 'shop', view });
+    assert.match(seen().textContent, /What this workflow changed.*On the branch fix\/cart, in shop-1.*still works on it\..*a\.ts.*b\.ts.*2 more files/);
+    assert.ok(d.button('Merge into develop…').disabled);
+    // What the user folded stays so, and what is the same isn't drawn again.
+    const [a, b] = d.all('.changes:not([hidden]) details');
+    a.open = false;
+    d.hear({ type: 'worktree', project: 'shop', view: { ...view, files: [file('/c/shop-1', 'a.ts', 'y'), file('/c/shop-1', 'b.ts')], more: 0, merge: { into: 'develop' } } });
+    const now = d.all('.changes:not([hidden]) details');
+    assert.deepEqual([now[0] === a, now[0].open, now[1] === b, now.length], [false, false, true, 2]);
+    d.press('Merge into develop…');
+    assert.deepEqual(about(), [{ type: 'mergeWorktree', project: 'shop', root: '/c/shop-1' }]);
+
+    // An edit that waits for an answer goes in front, and the user can go back and forth.
+    d.hear({ type: 'changes', project: 'shop', page: 'c1', changes: { title: 'A change', proposal: 7, files: [] } });
+    assert.match(seen().textContent, /A change.*Accept/);
+    assert.equal(d.$('.whose select').value, 'chat');
+    choose('//c/shop-1');
+    assert.match(seen().textContent, /What this workflow changed|Looking/);
+    d.$('[data-name="beside files"]').click();
+    assert.deepEqual(about().at(-1), { type: 'worktree', project: 'shop', open: false });
+    d.$('[data-name="beside changes"]').click();
+    assert.deepEqual([d.$('.whose select').value, about()], ['//c/shop-1', [{ type: 'worktree', project: 'shop', open: true, root: '/c/shop-1' }]]);
+    choose('chat');
+    assert.match(seen().textContent, /A change/);
+    d.hear({ type: 'menu', does: 'changes' });
+    assert.ok(d.$('.beside').hidden, layout);
+    assert.deepEqual(about().at(-1), { type: 'worktree', project: 'shop', open: false });
+    // Its engine ends, and the next one is asked again.
+    d.hear({ type: 'changesGone', project: 'shop', proposal: 7 });
+    d.hear({ type: 'menu', does: 'changes' });
+    d.state({ layout, projects: [{ ...shop, state: 'ended' }], front });
+    d.said();
+    d.state({ layout, projects: [shop], front });
+    d.hear({ type: 'menu', does: 'changes' });
+    assert.deepEqual(about(), [{ type: 'worktree', project: 'shop', open: true }]);
+    assert.deepEqual(d.errors, [], layout);
+  }
+});
+
 const FILES = { names: ['readme.md', 'src/a10.ts', 'src/a9.ts', 'src/deep/ä b.ts', 'Makefile'], more: false };
 const rowsOf = (d: ReturnType<typeof openDesk>) => d.all('.fileList .row').map((r) => r.querySelector('.rowText').textContent);
 
@@ -638,10 +717,10 @@ test('desk: a file that was pressed in a chat opens at its line, also beside the
   d.state({ layout: 'side', projects, front: { project: 'blog', page: 'c1' } });
   assert.match(d.text('.beside > aside:not([hidden])'), /Another/);
   d.state({ layout: 'side', projects, front: { project: 'shop', page: 'c1' } });
-  d.all('.besideTabs button:not([hidden])')[2].click();
+  d.$('[data-name="beside changes"]').click();
   d.press('Close the changes');
   assert.deepEqual([seen('.files'), seen('.besideTabs')], [true, true]);
-  assert.equal(d.all('.besideTabs button:not([hidden])').length, 2);
+  assert.equal(d.all('.besideTabs button:not([hidden])').length, 3);
   // What can't be shown says why.
   d.hear({ type: 'showFile', project: 'shop', file: 'x.bin' });
   d.hear({ type: 'file', project: 'shop', file: { file: 'x.bin', kind: 'none', why: 'This file is not text.' } });
@@ -964,15 +1043,15 @@ test('desk: the running page of a project is next to its chats in every layout, 
   const tabs = () =>
     [...d.window.document.querySelectorAll('.besideTabs button')].filter((b: any) => !b.hidden).map((b: any) => `${b.textContent}${b.getAttribute('aria-pressed') === 'true' ? '*' : ''}`);
   d.press('Files');
-  assert.deepEqual(tabs(), ['Files*', 'Page']);
+  assert.deepEqual(tabs(), ['Files*', 'Changes', 'Page']);
   d.hear({ type: 'changes', project: 'shop', page: 'c1', changes: { title: 'Edit', files: [] } });
-  assert.deepEqual(tabs(), ['Files', 'Page', 'Changes*']);
-  d.window.document.querySelectorAll('.besideTabs button')[1].click();
-  assert.deepEqual(tabs(), ['Files', 'Page*', 'Changes']);
+  assert.deepEqual(tabs(), ['Files', 'Changes*', 'Page']);
+  d.$('[data-name="beside page"]').click();
+  assert.deepEqual(tabs(), ['Files', 'Changes', 'Page*']);
   assert.ok(isSeen());
   // Another chat of the project has no changes, but the same page.
   d.state({ projects: [shop], front: { project: 'shop', page: 'c2' }, layout: 'side' });
-  assert.deepEqual(tabs(), ['Files', 'Page*']);
+  assert.deepEqual(tabs(), ['Files', 'Changes', 'Page*']);
   assert.ok(isSeen());
 
   // A project that closes takes its page along. The next time, it is where the user left it.
@@ -1004,19 +1083,19 @@ test('desk: one button opens what is next to the chat, at the tab that was seen 
     [isOpen(), tabs()],
     [
       [true, true],
-      ['Files*', 'Page'],
+      ['Files*', 'Changes', 'Page'],
     ],
   );
   assert.equal(d.$('.page'), null, 'it begins once it is chosen');
   d.press('Page');
-  assert.deepEqual(tabs(), ['Files', 'Page*']);
+  assert.deepEqual(tabs(), ['Files', 'Changes', 'Page*']);
   d.press('Side panel');
   assert.deepEqual([isOpen(), d.$('.page'), d.$('.files')], [[false, false], null, null]);
   d.press('Side panel');
-  assert.deepEqual(tabs(), ['Files', 'Page*']);
+  assert.deepEqual(tabs(), ['Files', 'Changes', 'Page*']);
   // The keys go to one of them, and hide it if it is seen.
   d.hear({ type: 'menu', does: 'files' });
-  assert.deepEqual(tabs(), ['Files*', 'Page']);
+  assert.deepEqual(tabs(), ['Files*', 'Changes', 'Page']);
   d.hear({ type: 'menu', does: 'files' });
   assert.deepEqual(isOpen(), [false, false]);
   // Changes open it by themselves. When it is hidden, they wait there, because an agent can wait for the answer.
@@ -1025,16 +1104,16 @@ test('desk: one button opens what is next to the chat, at the tab that was seen 
     [isOpen(), tabs()],
     [
       [true, true],
-      ['Files', 'Page', 'Changes*'],
+      ['Files', 'Changes*', 'Page'],
     ],
   );
   d.press('Side panel');
   assert.deepEqual(isOpen(), [false, false]);
   d.press('Side panel');
-  assert.deepEqual(tabs(), ['Files*', 'Page', 'Changes']);
+  assert.deepEqual(tabs(), ['Files*', 'Changes', 'Page']);
   d.press('Side panel');
   d.hear({ type: 'changes', project: 'shop', page: 'c1', changes: { title: 'Another', files: [] } });
-  assert.deepEqual(tabs(), ['Files', 'Page', 'Changes*']);
+  assert.deepEqual(tabs(), ['Files', 'Changes*', 'Page']);
   d.press('Close the changes');
   assert.deepEqual(isOpen(), [false, false], 'nothing else was open');
   assert.deepEqual(d.errors, []);

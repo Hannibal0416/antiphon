@@ -1238,3 +1238,62 @@ test('engine: each window reads a file of its own', async (t) => {
   await new Promise((r) => setTimeout(r, 800));
   assert.equal(read().length, 4);
 });
+
+test('engine: what is different in a worktree follows what happens there, and only its own worktrees are shown', async (t) => {
+  const e = start(t);
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=a', '-c', 'user.email=a@b.c', ...args], { cwd: e.project, stdio: 'pipe' });
+  const views = () => e.of('worktree').map((x) => x.view);
+  const last = () => views().at(-1);
+  e.send({ type: 'worktree', open: true });
+  await until(() => /no git repository/.test(last()?.why ?? ''), 'that there is no git');
+  git('init', '-q', '-b', 'main');
+  for (const [k, v] of [
+    ['user.name', 'a'],
+    ['user.email', 'a@b.c'],
+  ])
+    git('config', k, v);
+  fs.writeFileSync(path.join(e.project, 'a.txt'), 'a\n');
+  git('add', '-A');
+  git('commit', '-qm', 'x');
+  git('switch', '-qc', 'develop');
+  const at = path.join(e.dir, 'copy');
+  git('worktree', 'add', '-q', '-b', 'work', at);
+  e.send({ type: 'worktree', open: true, root: at });
+  await until(() => last()?.root === at && last()?.trees.length === 2, 'the worktree');
+  assert.equal(last()!.merge, undefined, 'there is nothing to merge');
+  fs.writeFileSync(path.join(at, 'new.txt'), 'n\n');
+  await until(() => last()?.files[0]?.shown === 'new.txt', 'the new file');
+  assert.match(last()!.merge!.into, /develop|main/);
+
+  // The user is asked before anything is merged.
+  const asked = () => e.of('question').filter((q) => q.question.kind === 'ask');
+  e.send({ type: 'mergeWorktree', root: at });
+  await until(() => asked().length === 1, 'the question');
+  const q = asked()[0].question as { text: string; detail: string };
+  assert.match(`${q.text} ${q.detail}`, /^Merge “work” into \w+\? 1 file is not committed/);
+  e.send({ type: 'answer', id: asked()[0].id });
+  // The answer has to be taken in first.
+  await new Promise((r) => setTimeout(r, 200));
+  e.send({ type: 'mergeWorktree', root: at });
+  await until(() => asked().length === 2, 'the question again');
+  assert.ok(!fs.existsSync(path.join(e.project, 'new.txt')));
+  e.send({ type: 'answer', id: asked()[1].id, answer: 'Merge' });
+  const into = last()!.merge!.into;
+  const has = () => execFileSync('git', ['ls-tree', '--name-only', into], { cwd: e.project, encoding: 'utf8' }).includes('new.txt');
+  await until(has, 'it is merged');
+  await until(() => last()?.files.length === 0, 'nothing is different any more');
+
+  e.send({ type: 'worktree', open: true, root: e.dir });
+  await until(() => last()?.root === e.dir, 'an answer');
+  assert.deepEqual([last()!.files, last()!.why], [[], 'This worktree isn’t there any more.']);
+  e.send({ type: 'mergeWorktree', root: e.dir });
+  await until(() => asked().length === 3, 'why not');
+  assert.match(JSON.stringify(asked()[2].question), /not merged.*isn’t there any more/);
+  e.send({ type: 'worktree', open: true, root: at });
+  await until(() => last()?.root === at, 'the worktree again');
+  e.send({ type: 'worktree', open: false });
+  const before = views().length;
+  fs.writeFileSync(path.join(at, 'more.txt'), 'n\n');
+  await new Promise((r) => setTimeout(r, 900));
+  assert.equal(views().length, before);
+});

@@ -177,7 +177,7 @@ test('the page that the user works on runs next to its chat, and only pages of t
   await app.press('Files');
   await app.until('both', `$('.beside > .files:not([hidden])') && $('.beside > .page').hidden && byText('Page')`);
   assert.equal(await app.views(), 1);
-  await app.run(`$('.besideTabs button:not([hidden]) + button').click()`);
+  await app.run(`$('[data-name="beside page"]').click()`);
   await app.until('the page', `$('.beside > .files').hidden && !$('.beside > .page').hidden`);
 
   // Its server stops, and begins again.
