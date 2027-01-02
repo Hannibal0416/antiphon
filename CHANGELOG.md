@@ -2,6 +2,7 @@
 
 ## Not released yet
 
+- **Say it once, and every agent knows it:** tell the agent in the chat "remember that I prefer short answers", and all your agents, assistants and workflows know it from the start. Notes about you count in all projects, others only in theirs. The chat shows each new note, with **Undo**. Switch it off under **Preferences**, **Shared memory**.
 - **See what you sent:** click the name of a file that went along with a message. A picture opens over the chat, up to 10 MB, and any other file opens as a file does.
 - **See that a workflow goes on, also with the eye closed:** in the desktop app, the eye at the top right still hides the singers and what moves, but the dotted lines to the steps and agents that work keep moving. If your Mac is set to reduce motion, they rest too.
 - **Read the spec before you approve it:** when a workflow in the background asks you something, **View Spec** above the question shows the spec right there, and **View Session** the sub-agent that wrote it.

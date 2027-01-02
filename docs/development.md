@@ -188,6 +188,7 @@ libs/core/src/       the engine: everything that needs Node but no VS Code
   runs/              the list of workflow runs, one file each in VS Code's storage for the extension
   board/             the project's own board, and GitHub Projects through gh
   assistants/        who only reads the project and answers
+  memory/            what all agents know about the user and the project, and how one in a chat changes it
   messengers/        Slack, Discord and Telegram
   inbox/             connectors, the queue of what came in, and triage
   mcp/               the MCP servers that workflows give to their agents: what they are, keys, permits, trying them

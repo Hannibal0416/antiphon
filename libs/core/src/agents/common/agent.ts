@@ -91,6 +91,8 @@ export interface SessionOptions {
   helpers?: HelperTools;
   /** Asking the user's assistants. */
   assistants?: AssistantTools;
+  /** Saves something in the memory that all agents share. */
+  memory?: AgentTool;
   /** What it uses a browser with. Each asks the user by itself where it has to. */
   browser?: AgentTool[];
   /** It works for a team lead, so nobody talks with it. */

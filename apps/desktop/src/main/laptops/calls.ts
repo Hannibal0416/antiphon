@@ -90,6 +90,7 @@ export const OF_LAPTOP: ReadonlySet<string> = new Set([
   'orchestrator',
   'resumeAfterLimit',
   'projectsFolder',
+  'memory',
   'askAssistants',
   'browser',
 ]);

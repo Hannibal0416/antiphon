@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -7,6 +8,9 @@ import * as path from 'node:path';
  * the windows of one install, so VS Code and VS Code Insiders, or two profiles, would not see each other there.
  */
 export const sharedDir = (...parts: string[]): string => path.join(os.homedir(), '.antiphon', ...parts);
+
+/** Stands for a project in the name of a file there. By its whole path, as its name can be the same as another one's. */
+export const folderKey = (folder: string): string => createHash('sha256').update(folder).digest('hex').slice(0, 12);
 
 /** Never half a file for another window, and only the user may read it: it holds chat titles and message text. */
 export function writeJson(file: string, value: unknown): void {

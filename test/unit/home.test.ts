@@ -141,6 +141,7 @@ const PREFERENCES: Preferences = {
   sessionOnStart: 'ask',
   shareEditor: true,
   orchestrator: true,
+  memory: true,
   askAssistants: true,
   browser: true,
   resumeAfterLimit: true,

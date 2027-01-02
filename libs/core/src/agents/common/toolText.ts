@@ -43,6 +43,12 @@ export function summarizeTool(name: string, input: Record<string, unknown>): str
         : '';
     case 'mcp__assistants__ask':
       return [s(input.assistant), s(input.question)].filter(Boolean).join(': ');
+    case 'mcp__memory__save':
+      return [input.add, input.remove]
+        .flatMap((notes) => (Array.isArray(notes) ? notes : []))
+        .map(s)
+        .filter(Boolean)
+        .join(' · ');
     case 'mcp__browser__open':
       return s(input.url);
     case 'mcp__browser__click':

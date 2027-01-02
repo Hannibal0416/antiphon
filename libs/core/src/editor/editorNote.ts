@@ -31,7 +31,7 @@ export function editorNote(c: EditorContext): string {
 /** Removes those notes again, for showing earlier messages. */
 export function stripEditorNotes(text: string): string {
   return text.replace(
-    /<(ide_opened_file|ide_selection|shared_screen|files_rewound|agent_team|user_assistants|antiphon_tools|create_request|voice_conversation|permission_mode|screen_comments|picked_parts)>[\s\S]*?<\/\1>\s*/g,
+    /<(ide_opened_file|ide_selection|shared_screen|files_rewound|agent_team|user_assistants|user_memory|antiphon_tools|create_request|voice_conversation|permission_mode|screen_comments|picked_parts)>[\s\S]*?<\/\1>\s*/g,
     '',
   );
 }
