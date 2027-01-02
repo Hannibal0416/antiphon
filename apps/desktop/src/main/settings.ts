@@ -70,7 +70,8 @@ const OWN: Record<string, Declared> = {
   calm: {
     type: 'boolean',
     default: false,
-    description: 'No singers or houses above the chat, and nothing that moves by itself. “Choir walk” then also writes with the font of the Mac. The eye at the top right changes it too.',
+    description:
+      'No singers or houses above the chat, and nothing that moves by itself but the lines to what works in a workflow and on Home. “Choir walk” then also writes with the font of the Mac. The eye at the top right changes it too.',
   },
   homeIn3d: {
     type: 'string',
