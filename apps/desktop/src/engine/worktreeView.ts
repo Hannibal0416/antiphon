@@ -1,5 +1,5 @@
 import { host, type Watch } from '@antiphon/core/host';
-import { folderOf, mergeBack, notCommitted } from '@antiphon/core/editor/mergeBack';
+import { BothChanged, folderOf, mergeBack, notCommitted, solveBrief } from '@antiphon/core/editor/mergeBack';
 import { changesIn, parentOf, worktreesOf, type Known, type RunInCopy } from '@antiphon/core/editor/worktrees';
 import { ask } from '@antiphon/core/runs/copies';
 import { errMessage } from '@antiphon/core/util';
@@ -30,6 +30,8 @@ export class WorktreeView {
     private readonly folder: string,
     private readonly runs: () => RunInCopy[],
     private readonly merged: (run: string, commit: string) => void,
+    /** Begins a chat with this. */
+    private readonly askAgent: (text: string) => void,
   ) {}
 
   open(root?: string): void {
@@ -161,7 +163,19 @@ export class WorktreeView {
     // Its agent may have gone on while the question was open.
     await found();
     const to = into;
-    const { commit, wasThere } = await host().progress(`Merging into ${to}…`, () => mergeBack({ root, into: to, message: name, placed: run?.copy.placed }));
+    const done = await host()
+      .progress(`Merging into ${to}…`, () => mergeBack({ root, into: to, message: name, placed: run?.copy.placed }))
+      .then(undefined, (err: unknown) => {
+        if (err instanceof BothChanged) return err;
+        throw err;
+      });
+    if (done instanceof BothChanged) {
+      const solve = 'Solve with an Agent';
+      const detail = `${errMessage(done)}. An agent can merge ${to} into the worktree in a new chat, and solve it there. You look at the result, and then merge again.`;
+      if ((await host().ask('warning', { text: 'It was not merged', detail: detail[0].toUpperCase() + detail.slice(1) }, solve)) === solve) this.askAgent(solveBrief(root, to, done.files));
+      return;
+    }
+    const { commit, wasThere } = done;
     if (run) this.merged(run.id, commit);
     void host().tell('info', wasThere ? `${to} has all of “${name}” already.` : `“${name}” is merged into ${to}.`);
   }

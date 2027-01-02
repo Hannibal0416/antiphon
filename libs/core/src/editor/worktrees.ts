@@ -75,16 +75,30 @@ export async function splitFrom(root: string, run?: RunInCopy): Promise<{ base: 
   const head = await line(root, 'rev-parse', '--verify', '--quiet', 'HEAD^{commit}');
   if (!head) return { base: (await baseOf(root))!, from: 'nothing' };
   const copy = run?.copy;
-  if (copy && !copy.brought && (await line(root, 'rev-parse', '--verify', '--quiet', `${copy.base}^{tree}`))) return { base: copy.base, from: 'run' };
+  if (copy && !copy.brought && (await line(root, 'rev-parse', '--verify', '--quiet', `${copy.base}^{tree}`))) {
+    const parent = await parentOf(root, run);
+    const met = parent && (await meets(root, parent));
+    // What came in from its branch since, such as to solve a conflict, is not its work either.
+    const hasMore = met && met !== copy.base && (await git(root, ['merge-base', '--is-ancestor', copy.base, met], ENV)).code === 0;
+    return { base: hasMore ? met : copy.base, from: 'run' };
+  }
   const parent = await parentOf(root, run);
   if (!parent) return { base: head, from: 'commit' };
-  let base: string | undefined;
-  // The user's own one can be old, and so can that of the server. The newer place counts, or the work of others would show as well.
-  for (const ref of [`refs/heads/${parent}`, `refs/remotes/origin/${parent}`]) {
-    const place = await line(root, 'merge-base', ref, 'HEAD');
-    if (place && (!base || (await git(root, ['merge-base', '--is-ancestor', base, place], ENV)).code === 0)) base = place;
-  }
+  const base = await meets(root, parent);
   return base ? { base, from: { branch: parent } } : { base: head, from: 'commit' };
+}
+
+/** The last commit of a branch that the worktree has too, also from a merge that isn't finished. */
+async function meets(root: string, parent: string): Promise<string | undefined> {
+  let base: string | undefined;
+  const comesIn = await line(root, 'rev-parse', '--verify', '--quiet', 'MERGE_HEAD');
+  // The user's own branch can be old, and so can that of the server. The newer place counts, or the work of others would show as well.
+  for (const ref of [`refs/heads/${parent}`, `refs/remotes/origin/${parent}`])
+    for (const tip of ['HEAD', ...(comesIn ? [comesIn] : [])]) {
+      const place = await line(root, 'merge-base', ref, tip);
+      if (place && (!base || (await git(root, ['merge-base', '--is-ancestor', base, place], ENV)).code === 0)) base = place;
+    }
+  return base;
 }
 
 /** So many branches are compared, those that were used last. */

@@ -4,6 +4,7 @@ import { openInBrowser } from '@antiphon/core/commands/openFile';
 import { setHost, shipped } from '@antiphon/core/host';
 import type { HubView } from '@antiphon/core/hub/hubPage';
 import type { ElsewhereChat } from '@antiphon/core/together/following';
+import type { Chat } from '@antiphon/core/panel/chat';
 import type { Memory, StatusItem } from '@antiphon/core/window/app';
 import { openWindow, type AntiphonWindow } from '@antiphon/core/window/window';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
@@ -120,6 +121,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
       o.folder,
       () => window.runsInCopies(),
       (run, commit) => window.mergedCopy(run, commit),
+      (text) => void newChat(project!).conversation.sendText(text),
     );
     project = { window, pages, review, worktree, readings, inSight, shells, folder: o.folder };
     sendPages();
@@ -150,12 +152,13 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
   }
 
   /** An unused one if there is one, so that they don't pile up. */
-  function newChat({ window, pages }: NonNullable<typeof project>, agent?: string): void {
+  function newChat({ window, pages }: NonNullable<typeof project>, agent?: string): Chat {
     const { chats } = window;
     const side = pages.get(pages.idOf(chats.side.page))!;
     const chat = side.listed ? chats.newTab() : chats.side;
     if (agent && Object.hasOwn(agents, agent) && chat.agent.id !== agent) chat.useAgent(agent as AgentId, false);
     chat.page.show();
+    return chat;
   }
 
   function closeChat({ window, pages }: NonNullable<typeof project>, id: string): void {
@@ -215,7 +218,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
         window.hub.go(command.tab);
         return send({ type: 'show', page: HUB });
       case 'newChat':
-        return newChat(project, command.agent);
+        return void newChat(project, command.agent);
       case 'closeChat':
         return closeChat(project, command.page);
       case 'follow': {

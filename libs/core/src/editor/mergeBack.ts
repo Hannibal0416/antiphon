@@ -21,6 +21,26 @@ export interface MergeBack {
   placed?: string[];
 }
 
+/** Both changed the same places. Nothing has changed. */
+export class BothChanged extends Error {
+  constructor(
+    readonly files: string[],
+    into: string,
+  ) {
+    super(`both sides changed the same places in ${listed(files)}. ${into} is as it was`);
+  }
+}
+
+/** For an agent that puts the two together in the worktree, so that the merge works afterwards. The user looks at the result first. */
+export const solveBrief = (root: string, into: string, files: string[]): string =>
+  [
+    `Please solve a merge conflict in another git worktree of this repository, at ${JSON.stringify(root)}. Work only in that folder, not in the folder of this project.`,
+    `1. There, run \`git merge ${into}\`. These files clash: ${files.map((f) => JSON.stringify(f)).join(', ')}.`,
+    '2. Look at what each side wanted, and keep both. If they contradict each other, ask me instead of choosing.',
+    '3. Run the checks of the project that fit, then commit the merge there.',
+    `Don't change the branch ${into} itself, and don't push anything. At the end, tell me briefly how you solved each file. I will look at the changes and merge them myself.`,
+  ].join('\n');
+
 /** What would be committed first, by the paths in the worktree. */
 export async function notCommitted(root: string, placed: string[] = []): Promise<string[]> {
   const out = await ask(root, ['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all', ...only(placed)], { GIT_OPTIONAL_LOCKS: '0' });
@@ -55,8 +75,7 @@ export async function mergeBack({ root, into, message, placed }: MergeBack): Pro
   const tried = await git(root, ['merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', before, commit]);
   if (tried.code === 129) throw new Error('this needs git 2.38 or newer');
   const [tree, ...clashes] = tried.stdout.split('\0').filter(Boolean);
-  if (tried.code === 1)
-    throw new Error(`both sides changed the same places in ${listed(clashes)}. ${into} is as it was. Ask an agent to merge ${into} into the worktree and solve it there, then try again`);
+  if (tried.code === 1) throw new BothChanged(clashes, into);
   said(tried, 'Git could not try the merge');
 
   const words = `Merge ${message.split('\n')[0]} into ${into}`;

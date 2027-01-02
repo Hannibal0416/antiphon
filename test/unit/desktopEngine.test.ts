@@ -1297,3 +1297,50 @@ test('engine: what is different in a worktree follows what happens there, and on
   await new Promise((r) => setTimeout(r, 900));
   assert.equal(views().length, before);
 });
+
+test('engine: a conflict can be given to an agent in a new chat, and only if the user wants it', async (t) => {
+  const e = start(t);
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe', encoding: 'utf8' }).trim();
+  const write = (cwd: string, text: string) => {
+    fs.writeFileSync(path.join(cwd, 'a.txt'), text);
+    git(cwd, 'add', '-A');
+    git(cwd, 'commit', '-qm', 'x');
+  };
+  git(e.project, 'init', '-q', '-b', 'main');
+  for (const [k, v] of [
+    ['user.name', 'a'],
+    ['user.email', 'a@b.c'],
+  ])
+    git(e.project, 'config', k, v);
+  write(e.project, 'a\n');
+  const at = path.join(e.dir, 'copy');
+  git(e.project, 'worktree', 'add', '-q', '-b', 'work', at);
+  write(at, 'theirs\n');
+  write(e.project, 'mine\n');
+  const before = git(e.project, 'rev-parse', 'main');
+  // The chat that is there is used already, so a new one is made.
+  e.send({ type: 'newChat' });
+  e.say('chat1', { type: 'ready' });
+  e.say('chat1', { type: 'send', text: 'Hello' });
+  await until(() => e.page('chat1').some((x) => x.type === 'assistantEnd'), 'the first chat');
+  const asked = () => e.of('question').filter((q) => q.question.kind === 'ask');
+  for (const [n, answer] of [
+    [0, undefined],
+    [2, 'Solve with an Agent'],
+  ] as const) {
+    e.send({ type: 'mergeWorktree', root: at });
+    await until(() => asked().length === n + 1, 'the question');
+    e.send({ type: 'answer', id: asked()[n].id, answer: 'Merge' });
+    await until(() => asked().length === n + 2, 'the conflict');
+    assert.match(JSON.stringify(asked()[n + 1].question), /same places in a\.txt\. main is as it was.*Solve with an Agent/);
+    assert.equal(e.chats().length, 1);
+    e.send({ type: 'answer', id: asked()[n + 1].id, ...(answer && { answer }) });
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  await until(() => e.chats().length === 2, 'the new chat');
+  const { id } = e.chats().find((c) => c.id !== 'chat1')!;
+  e.say(id, { type: 'ready' });
+  await until(() => JSON.stringify(e.page(id)).includes('Please solve a merge conflict'), 'what the agent gets');
+  assert.ok(JSON.stringify(e.page(id)).includes(at));
+  assert.equal(git(e.project, 'rev-parse', 'main'), before);
+});

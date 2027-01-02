@@ -5,7 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { Copies } from '@antiphon/core/runs/copies';
-import { mergeBack, notCommitted } from '@antiphon/core/editor/mergeBack';
+import { BothChanged, mergeBack, notCommitted } from '@antiphon/core/editor/mergeBack';
 import { changesIn, LIMITS, parentOf, worktreesOf } from '@antiphon/core/editor/worktrees';
 
 // What is different in a git worktree, with real repositories.
@@ -292,4 +292,35 @@ test('merging back: with a conflict, files of the user in the way, or a hook tha
   await assert.rejects(mergeBack({ root: at, into: 'main', message: 'x' }), /no such words/);
   assert.deepEqual(state(), before);
   await assert.rejects(mergeBack({ root: at, into: 'none', message: 'x' }), /no branch none/);
+});
+
+test('merging back: after a conflict was solved in the worktree, only the work of the run is shown, and it merges', async (t) => {
+  const r = repo(t);
+  for (const [k, v] of [
+    ['user.name', 'a'],
+    ['user.email', 'a@b.c'],
+  ])
+    r.git(r.root, 'config', k, v);
+  const { copy } = await new Copies(path.join(r.dir, 'copies')).make(r.root, 'aaaaaaaa');
+  const run = { id: 'r', workflow: '/fix', title: 'x', state: 'done' as const, live: undefined, from: { branch: 'main' }, copy };
+  const at = copy.root;
+  r.put(at, 'a.txt', 'one\nits own\n');
+  r.put(r.root, 'a.txt', 'one\nof the user\n');
+  r.put(r.root, 'other.txt', 'x\n');
+  r.commit(r.root);
+  await assert.rejects(mergeBack({ root: at, into: 'main', message: 'x' }), (err) => err instanceof BothChanged && err.files.join() === 'a.txt');
+  const seen = async () => brief((await changesIn(at, { run })).files);
+  assert.deepEqual(await seen(), ['a.txt: -two,+its own']);
+  assert.throws(() => r.git(at, 'merge', 'main'));
+  // In the middle of it, and after it.
+  assert.deepEqual(
+    (await changesIn(at, { run })).files.map((f) => f.shown),
+    ['a.txt'],
+  );
+  await assert.rejects(mergeBack({ root: at, into: 'main', message: 'x' }), /isn’t finished in the worktree/);
+  r.put(at, 'a.txt', 'one\nof the user\nits own\n');
+  r.commit(at);
+  assert.deepEqual(await seen(), ['a.txt: +its own']);
+  await mergeBack({ root: at, into: 'main', message: 'x' });
+  assert.equal(fs.readFileSync(path.join(r.root, 'a.txt'), 'utf8'), 'one\nof the user\nits own\n');
 });
