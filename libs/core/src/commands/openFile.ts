@@ -14,8 +14,11 @@ export async function openFile(target: string, cwd: string, how?: Opens): Promis
   } catch {
     // a plain "%" in the name
   }
-  const m = /^(.*?)(?:#L?(\d+)(?:-L?\d+)?|:(\d+)(?:[-:]\d+)?)?$/s.exec(name.replace(/^file:\/\//, ''));
-  const file = path.resolve(cwd, (m?.[1] ?? name).replace(/^~(?=\/)/, os.homedir()));
+  const resolve = (p: string) => path.resolve(cwd, p.replace(/^~(?=\/)/, os.homedir()));
+  const whole = name.replace(/^file:\/\//, '');
+  // A file can be called `notes#3` or `report:12`. Then that file is meant, not a line of another one.
+  const m = fs.existsSync(resolve(whole)) ? null : /^(.*?)(?:#L?(\d+)(?:-L?\d+)?|:(\d+)(?:[-:]\d+)?)?$/s.exec(whole);
+  const file = resolve(m?.[1] ?? whole);
   if (!fs.existsSync(file)) {
     void host().tell('info', `There is no file ${tilde(file)}.`);
     return;

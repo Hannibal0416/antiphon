@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import * as path from 'node:path';
 import { BrowserUse } from './browser/browserTools';
 import { askingAt, host } from './host';
 import type { SessionKeeper } from './together/keeper';
@@ -25,6 +26,7 @@ import { claudeName, ourTools, TextCalls, toolAnswers, toolsNote } from './agent
 import { StartBlocks, type WorkflowUse } from './agents/common/startBlocks';
 import type { AgentTool } from './agents/common/tools';
 import type { ScreenComments } from '@antiphon/shared/screen/comments';
+import type { SentFile } from '@antiphon/shared/panel/messages';
 import { summarizeTool } from './agents/common/toolText';
 import { attachmentLabel, mention, type Attachment } from './editor/attachments';
 import { editorNote, type EditorContext } from './editor/editorNote';
@@ -78,7 +80,7 @@ function failureSpeech(error: string, failure: Failure | undefined, isReply: boo
  *  'openSessions' ()                            show the session list
  *  'openRewind'   ()                            show the messages to rewind to
  *  'forkAll'      ()                            /fork was typed
- *  'info'          (text: string)
+ *  'info'          (text: string, files?: SentFile[])
  *  'meta'          (meta: SessionMeta)
  *  'cache'         (info?: CacheInfo)
  *  'context'       (info?: ContextInfo)           how full the conversation is
@@ -460,9 +462,14 @@ export class Conversation extends EventEmitter {
     const parts = this.attached.flatMap((a) => ('part' in a ? [a.part] : []));
     if (files.length) message += `\n\n${files.map(mention).join('\n')}`;
     const editor = isFromAfar ? undefined : this.editorContext();
-    const shared = this.attached.map((a) => a.label);
-    if (editor?.selection) shared.push(attachmentLabel(editor.file, editor.selection.lines));
-    if (shared.length) this.emit('info', `📎 ${shared.join(', ')}`);
+    const shared: SentFile[] = this.attached.map((a) => ('path' in a ? { label: a.label, path: a.path, ...(a.lines && { lines: a.lines }) } : { label: a.label }));
+    if (editor?.selection) {
+      const { file } = editor;
+      const { lines } = editor.selection;
+      // A never-saved tab has a title in place of a path. A file with unsaved changes is still there to open.
+      shared.push({ label: attachmentLabel(file, lines), ...(path.isAbsolute(file) && { path: file }), ...(lines && { lines }) });
+    }
+    if (shared.length) this.emit('info', `📎 ${shared.map((f) => f.label).join(', ')}`, shared);
     if (this.attached.length) {
       this.attached = [];
       this.emit('attachments', this.attached);

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { test } from 'node:test';
 import type { PanelEvent } from '@antiphon/shared/panel/messages';
 import { door } from '../helpers/phone';
@@ -29,6 +31,30 @@ test('phone: it shows a chat with all that was said, and what it writes arrives 
   assert.ok(!p.events(ref).some((e) => ['keep', 'shared', 'editor', 'agents'].includes(e.type)));
   await p.do({ type: 'leave', chat: ref });
   await until(() => !lastOf(here.got, 'shared')?.alsoIn.length, 'it left');
+});
+
+test('phone: what was sent is a line of text, without where the files are, and shows no picture', async (t) => {
+  const w = await door(t);
+  const { here } = await w.chat('Hello');
+  const plan = path.join(w.project, 'plan.png');
+  fs.writeFileSync(plan, 'plan');
+  w.window.chats.all.at(-1)!.conversation.attach([{ path: plan }]);
+  here.say({ type: 'send', text: steps({ say: 'Sent' }) });
+  await until(() => textOf(here.got).includes('Sent'), 'the answer');
+  assert.ok(JSON.stringify(here.got).includes(plan), 'the Mac has its path');
+  const p = await w.phone();
+  const ref = await p.chat('Hello');
+  await p.do({ type: 'open', chat: ref });
+  await until(() => p.events(ref).filter((e) => e.type === 'assistantEnd').length > 1, 'what was said');
+  assert.deepEqual(
+    p.events(ref).filter((e) => e.type === 'info'),
+    [{ type: 'info', text: '📎 plan.png' }],
+  );
+  assert.ok(!JSON.stringify(p.got).includes(plan));
+  // The path is right, but a phone can't ask for it.
+  assert.equal((await p.do({ type: 'do', chat: ref, command: { type: 'showPicture', path: plan } })).status, 422);
+  assert.equal(here.of('sentPicture').length, 0);
+  assert.equal(p.events(ref).filter((e) => e.type === 'sentPicture').length, 0);
 });
 
 test('phone: what is selected on the Mac goes along only with what is written there', async (t) => {
@@ -111,6 +137,7 @@ test('phone: what is only for the Mac is refused', async (t) => {
     { type: 'findFiles', text: 'id_rsa' },
     { type: 'pasteImage', mediaType: 'image/png', data: '' },
     { type: 'openFile', path: '/etc/passwd' },
+    { type: 'showPicture', path: '/etc/passwd' },
     { type: 'openHub', tab: 'accounts' },
     { type: 'openSettings' },
     { type: 'mic' },

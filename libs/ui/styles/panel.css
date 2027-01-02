@@ -281,7 +281,7 @@ button.caret { padding: 4px 0; }
 .efforts button.on { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
 
 
-#usageDialog, #mapDialog {
+#usageDialog, #mapDialog, #pictureDialog {
   box-sizing: border-box;
   width: min(480px, calc(100vw - 16px));
   max-width: none;
@@ -292,10 +292,22 @@ button.caret { padding: 4px 0; }
   color: var(--vscode-foreground);
   background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
 }
-#usageDialog::backdrop, #mapDialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+#usageDialog::backdrop, #mapDialog::backdrop, #pictureDialog::backdrop { background: rgba(0, 0, 0, 0.5); }
 .dialogBody { padding: 14px; }
 .dialogHead, .summary, .meterLine { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .dialogHead h2 { margin: 0; font-size: 1.15em; }
+/* As wide as the picture, which is seen whole without scrolling. */
+#pictureDialog { width: fit-content; max-width: calc(100vw - 16px); }
+#pictureTitle { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#pictureSays { margin: 10px 0 0; }
+/* The squares show where it is clear. What is taken off is what is around it: the edges, and the title above it. */
+#picture {
+  display: block;
+  margin: 10px auto 0;
+  max-width: calc(100vw - 72px);
+  max-height: calc(100vh - 110px);
+  background: repeating-conic-gradient(#8882 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+}
 .dialogBody h3 { margin: 16px 0 6px; font-size: 1em; }
 .summary { margin: 10px 0; }
 

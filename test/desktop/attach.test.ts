@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
+import * as http from 'node:http';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import { newHome, openDesktop } from '../helpers/desktop';
 
-// The files of a project in a message, in the real desktop app: with an @, and by selecting lines next to the chat.
+// The files of a message, in the real desktop app: with an @, by selecting lines next to the chat, and seeing what was sent.
 
 const steps = (...all: object[]) => JSON.stringify(all);
 
@@ -137,5 +138,134 @@ test('the desktop app: an @ finds a file, and what is selected next to the chat 
     assert.match(JSON.stringify(last()), /The user selected this text in the preview of .*plan\.md:\\\\?nFirst/);
     await app.press('Close the files');
     await app.page.until('no chip', `!$('#editorChip').textContent`);
+  });
+});
+
+test('the desktop app: a click on the name of a sent picture shows it over the chat', async (t) => {
+  const home = newHome();
+  const shop = path.join(home, 'work/shop');
+  fs.mkdirSync(shop, { recursive: true });
+  fs.writeFileSync(path.join(home, 'data/projects.json'), JSON.stringify({ recent: [shop] }));
+  // Whatever the picture would load or do from there arrives here.
+  const asked: string[] = [];
+  const server = http.createServer((req, res) => {
+    asked.push(req.url!);
+    res.end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const at = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const logo = path.join(shop, 'logo.svg');
+  fs.writeFileSync(
+    logo,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" onload="fetch('${at}/script')"><rect width="200" height="100" fill="teal"/><script>fetch('${at}/script')</script><image href="${at}/image.png" width="50" height="50"/></svg>`,
+  );
+  const app = await openDesktop(home, ['--inspect=0']);
+  t.after(async () => {
+    await app.quit();
+    server.close();
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+  const picture = async (name: string) => {
+    if (!process.env.PICTURES) return;
+    fs.mkdirSync(process.env.PICTURES, { recursive: true });
+    await app.shot(path.join(process.env.PICTURES, `sent-${name}.png`));
+  };
+  const key = async (key: string, code: number) => {
+    for (const type of ['keyDown', 'keyUp'])
+      await app.page.tools('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code, ...(type === 'keyDown' && key === 'Enter' && { text: '\r' }) });
+  };
+  const escape = () => key('Escape', 27);
+  const paste = (width: number, height: number) =>
+    app.page.run(`const canvas = new OffscreenCanvas(${width}, ${height});
+      const draw = canvas.getContext('2d');
+      draw.fillStyle = 'orange';
+      draw.fillRect(0, 0, ${width}, ${height});
+      draw.fillStyle = 'navy';
+      draw.fillRect(${width} / 4, ${height} / 4, ${width} / 2, ${height} / 2);
+      const data = new DataTransfer();
+      data.items.add(new File([await canvas.convertToBlob({ type: 'image/png' })], 'x.png', { type: 'image/png' }));
+      $('#input').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));`);
+  const chips = (n: number) => app.page.until(`${n} chips`, `all('#chips .chip').length === ${n}`);
+  const name = (text: string) => `all('#log a[data-picture]').find((a) => a.textContent === ${JSON.stringify(text)})`;
+  /** With the keyboard, as someone does who came there with Tab. */
+  const open = async (text: string) => {
+    await app.page.until(`the name ${text}`, name(text));
+    await app.page.run(`${name(text)}.focus()`);
+    await key('Enter', 13);
+    await app.page.until('the picture', `$('#pictureDialog').open && $('#picture').complete && $('#picture').naturalWidth && !$('#picture').hidden`);
+  };
+  const shown = () =>
+    app.page.run<{ title: string; alt: string; natural: number[]; size: number[]; whole: boolean; scrolls: boolean }>(`
+      const img = $('#picture'); const r = img.getBoundingClientRect(); const dialog = $('#pictureDialog'); const d = dialog.getBoundingClientRect();
+      return { title: $('#pictureTitle').textContent, alt: img.alt, natural: [img.naturalWidth, img.naturalHeight], size: [r.width, r.height],
+        whole: d.left >= 0 && d.top >= 0 && d.right <= innerWidth && d.bottom <= innerHeight && r.left >= d.left && r.right <= d.right && r.bottom <= d.bottom,
+        scrolls: dialog.scrollHeight > dialog.clientHeight || dialog.scrollWidth > dialog.clientWidth };`);
+  /** The list to rewind to, or what is said when there is nothing yet. */
+  const rewinding = `$('#pickList') || all('.toast').find((t) => t.textContent.includes('go back to'))`;
+  const closed = () => app.page.until('it is closed', `!$('#pictureDialog').open`);
+
+  await app.press('shop');
+  await app.press('Trust and open');
+  await app.page.until('its page', `$('#input') && document.readyState === 'complete'`);
+  await app.until('what it says without git', `$('.toast')?.textContent.includes('no git repository with a commit')`);
+  await app.press('Not Now');
+  await paste(4000, 3000);
+  await chips(1);
+  await paste(16, 16);
+  await chips(2);
+  await app.main(`require('electron').dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [${JSON.stringify(logo)}] })`);
+  await app.page.run(`$('#add').click()`);
+  await app.page.press('From computer');
+  await chips(3);
+  await app.write(steps({ say: 'Got them' }));
+  await app.page.until('the answer', `all('#log .msg.assistant').at(-1)?.textContent.includes('Got them')`);
+  // A small chat, as next to other things. The frame stays where it is, or it would load again.
+  await app.run(`const f = $('.tile.front iframe, .tile:not([hidden]) iframe'); f.style.width = '400px'; f.style.height = '600px'; f.style.flex = 'none';`);
+  await app.page.until('it is small', `innerWidth === 400 && innerHeight === 600`);
+
+  await t.test('a large one is seen whole, with its proportions and without scrolling', async () => {
+    await open('pasted-image-1.png');
+    const it = await shown();
+    assert.deepEqual([it.title, it.alt, it.natural], ['pasted-image-1.png', 'pasted-image-1.png', [4000, 3000]]);
+    assert.deepEqual([it.whole, it.scrolls], [true, false], JSON.stringify(it));
+    assert.ok(Math.abs(it.size[0] / it.size[1] - 4 / 3) < 0.01, JSON.stringify(it));
+    await picture('large');
+    await escape();
+    await closed();
+  });
+
+  await t.test('a small one keeps its size', async () => {
+    await open('pasted-image-2.png');
+    assert.deepEqual((await shown()).size, [16, 16]);
+    await picture('small');
+    await app.page.run(`$('#pictureClose').click()`);
+    await closed();
+  });
+
+  await t.test('an SVG is drawn, and neither runs its script nor loads anything', async () => {
+    await open('logo.svg');
+    assert.deepEqual((await shown()).natural, [200, 100]);
+    await picture('svg');
+    await new Promise((r) => setTimeout(r, 500));
+    assert.deepEqual(asked, []);
+    await escape();
+    await closed();
+  });
+
+  await t.test('Escape twice closes only the pop-up: the agent goes on, and nothing is rewound', async () => {
+    await app.write(steps({ say: 'At work' }, { sleep: 3000 }, { say: ' and done' }));
+    await app.page.until('it works', `all('#log .msg.assistant').at(-1)?.textContent.includes('At work')`);
+    await open('pasted-image-1.png');
+    await escape();
+    await escape();
+    await closed();
+    assert.ok(await app.page.run(`return document.activeElement === ${name('pasted-image-1.png')}`), 'the name has the focus again');
+    await app.page.until('the agent went on', `all('#log .msg.assistant').at(-1)?.textContent.includes('and done')`);
+    assert.ok(!(await app.run(`return !!(${rewinding})`)), 'nothing is rewound');
+    // Without the pop-up, the same keys do ask for it.
+    await new Promise((r) => setTimeout(r, 1000));
+    await escape();
+    await escape();
+    await app.until('the rewind', rewinding);
   });
 });

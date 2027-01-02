@@ -1,5 +1,6 @@
 import type { PanelEvent } from '@antiphon/shared/panel/messages';
 import { renderMap, showInMap } from './agentMap';
+import { pictureCame } from './sentPicture';
 import { has } from './app';
 import { renderAsk, renderOnPhone } from './ask';
 import { input, keep, placesCursor, post } from './dom';
@@ -7,7 +8,7 @@ import { renderAttachments, renderBar, renderBranch, renderCache, renderChanges,
 import { filesFound, refreshMenu, showMenu } from './menus';
 import { ui } from './state';
 import { forgetTools, toolFinished, toolOutput, toolStarted } from './tools';
-import { assistantMessage, clearTranscript, endReply, messageSent, note, picture, replyText, rewindable, userMessage } from './transcript';
+import { assistantMessage, clearTranscript, endReply, filesSent, messageSent, note, picture, replyText, rewindable, userMessage } from './transcript';
 import { renderContext, renderUsage } from './usage';
 
 function show(ev: PanelEvent): void {
@@ -37,6 +38,8 @@ function show(ev: PanelEvent): void {
       renderContext();
       renderMap();
       return renderUsage();
+    case 'sentPicture':
+      return pictureCame(ev);
     case 'usage':
       ui.usage = ev.info;
       return renderUsage();
@@ -108,7 +111,7 @@ function show(ev: PanelEvent): void {
     case 'picture':
       return picture(ev.data, ev.address);
     case 'info':
-      return note(ev.text, '', ev.runs, ev.undo);
+      return ev.files ? filesSent(ev.files) : note(ev.text, '', ev.runs, ev.undo);
     case 'error':
       return note(`⚠ ${ev.text}`, 'error');
     case 'clear':

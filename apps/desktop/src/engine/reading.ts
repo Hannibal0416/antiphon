@@ -4,7 +4,7 @@ import type { Watch } from '@antiphon/core/host';
 import { errMessage } from '@antiphon/core/util';
 import type { EngineEvent } from '@antiphon/shared/desk/messages';
 import type { FileShown } from '@antiphon/shared/desk/files';
-import { isWebPage } from '@antiphon/shared/previews';
+import { isWebPage, pictureType } from '@antiphon/shared/previews';
 import { pathInProject } from '../inProject';
 import { projectFiles } from './files';
 import { watchFolder } from './watch';
@@ -15,18 +15,6 @@ const MOST_LINES = 50_000;
 const MOST_PICTURE = 20 * 1024 * 1024;
 /** An agent changes several files at once, and an installation thousands. */
 const SETTLES_MS = 300;
-
-const PICTURES: Record<string, string> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-  avif: 'image/avif',
-  bmp: 'image/bmp',
-  ico: 'image/x-icon',
-  svg: 'image/svg+xml',
-};
 
 /** What is in a file of the project, to look at. */
 export function readShown(folder: string, file: string): FileShown {
@@ -39,7 +27,7 @@ export function readShown(folder: string, file: string): FileShown {
     const stat = fs.statSync(real);
     // Reading anything else, such as a pipe, could take forever.
     if (!stat.isFile()) return none('This is not a file that can be shown.');
-    const type = PICTURES[path.extname(real).slice(1).toLowerCase()];
+    const type = pictureType(real);
     if (stat.size > (type ? MOST_PICTURE : MOST_TEXT)) return none('This file is too large to show here.', true);
     const data = fs.readFileSync(real);
     if (type) return { file, kind: 'picture', type, data: data.toString('base64') };

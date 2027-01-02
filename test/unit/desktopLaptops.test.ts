@@ -146,6 +146,19 @@ test('another laptop: a project there is opened after a yes, runs there, and is 
   assert.deepEqual(air.wired.working, [], 'nothing stops if this app is closed');
 });
 
+test('another laptop: a click on a sent picture is asked over there, and the picture comes back', async (t) => {
+  const two = await twoLaptops(t);
+  const { there, project } = await two.open();
+  const command = { type: 'showPicture' as const, path: '/Users/studio/shop/plan.png' };
+  await two.air.send({ type: 'page', project: project.id, page: 'chat1', command });
+  await until(() => told(there, 'page').length, 'the click');
+  assert.deepEqual(told(there, 'page'), [{ type: 'page', page: 'chat1', command }]);
+  const event = { type: 'sentPicture' as const, path: command.path, data: 'data:image/png;base64,cGxhbg==' };
+  there.say({ type: 'page', page: 'chat1', event });
+  await until(() => ofType(two.air, 'page').length, 'the picture');
+  assert.deepEqual(ofType(two.air, 'page'), [{ type: 'page', project: project.id, page: 'chat1', event }]);
+});
+
 test('another laptop: its recent projects, its folders, and a new project', async (t) => {
   const two = await twoLaptops(t);
   const { air, studio } = two;

@@ -350,4 +350,7 @@ export default {
   Browser: 'ブラウザー',
   'The page {0} in the agent’s browser': 'エージェントのブラウザーに表示されたページ {0}',
   'Show it larger or smaller': '大きく、または小さく表示',
+  'This picture isn’t there any more.': 'この画像はもうありません。',
+  'This picture is larger than 10 MB, so it can’t be shown here.': 'この画像は 10 MB を超えているため、ここには表示できません。',
+  'This file can’t be shown as a picture.': 'このファイルは画像として表示できません。',
 } satisfies Words;

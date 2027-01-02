@@ -348,4 +348,7 @@ export default {
   Browser: '瀏覽器',
   'The page {0} in the agent’s browser': '代理瀏覽器中的頁面 {0}',
   'Show it larger or smaller': '放大或縮小顯示',
+  'This picture isn’t there any more.': '這張圖片已經不存在了。',
+  'This picture is larger than 10 MB, so it can’t be shown here.': '這張圖片超過 10 MB，無法在此顯示。',
+  'This file can’t be shown as a picture.': '此檔案無法以圖片顯示。',
 } satisfies Words;

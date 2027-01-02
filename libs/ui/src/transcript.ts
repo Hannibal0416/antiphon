@@ -1,4 +1,7 @@
+import type { SentFile } from '@antiphon/shared/panel/messages';
+import { pictureType } from '@antiphon/shared/previews';
 import { has } from './app';
+import { showPicture } from './sentPicture';
 import { $, button, make, post } from './dom';
 import { ui } from './state';
 import { render } from './markdown';
@@ -68,6 +71,24 @@ function addNew(change: () => void): void {
   keepEnd(change);
   news = !atEnd;
   drawToEnd();
+}
+
+/** The line of what went along with a message. A name can be clicked to see the file, where that is on this Mac. */
+export function filesSent(files: SentFile[]): void {
+  const names = files.flatMap((f, i) => [i ? ', ' : '', nameOf(f)]);
+  const line = make('p', 'note', '📎 ');
+  line.append(...names);
+  append(line);
+}
+
+function nameOf({ label, path, lines }: SentFile): Node | string {
+  if (!path || !has('mac')) return label;
+  const link = make('a', '', label);
+  link.href = '#';
+  if (!lines && pictureType(path)) link.dataset.picture = path;
+  // `openFile` decodes what it gets, and reads the lines from the end.
+  else link.dataset.file = path.replaceAll('%', '%25') + (lines ? `#L${lines[0]}-${lines[1]}` : '');
+  return link;
 }
 
 export function userMessage(text: string, id: string): HTMLElement {
@@ -207,7 +228,11 @@ export function clearTranscript(): void {
 log.addEventListener('click', (e) => {
   const target = e.target as HTMLElement;
   const link = target.closest<HTMLElement>('a[data-file]');
-  if (link) {
+  const shown = target.closest<HTMLElement>('a[data-picture]');
+  if (shown) {
+    e.preventDefault();
+    showPicture(shown.dataset.picture!, shown.textContent!);
+  } else if (link) {
     e.preventDefault();
     // It is on the Mac.
     if (has('mac')) post({ type: 'openFile', path: link.dataset.file ?? '', ...(link.dataset.preview !== undefined && { preview: true }) });

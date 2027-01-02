@@ -42,6 +42,7 @@ import type { Line } from '../together/line';
 import type { AskedEdit, ChatNow, FileToAdd, FromRunner, FromWatcher, Refusal } from '../together/messages';
 import { Watcher, type Watched } from '../together/watcher';
 import type { ChatPage, NewPage } from './page';
+import { readPicture } from './readPicture';
 import { BranchSign } from './branch';
 import { askThere, showConversation, type Log } from './showConversation';
 
@@ -692,6 +693,13 @@ export class Chat implements Watched {
     this.page.postTo(this.asker?.view, event);
   }
 
+  private async showPicture(file: string): Promise<void> {
+    // Taken now: the user can do something somewhere else while the file is read.
+    const asker = this.asker?.view;
+    const answer = this.page.wasSent(file) ? await readPicture(file) : { why: 'gone' as const };
+    this.page.postTo(asker, { type: 'sentPicture', path: file, ...answer });
+  }
+
   /** The list of conversations, for the user who typed the command for it. */
   pickHere(): Promise<void> {
     return this.atAsker(() => this.useSession());
@@ -937,6 +945,8 @@ export class Chat implements Watched {
         return this.rewind(cmd.id);
       case 'openFile':
         return this.attempt("Couldn't open the file", openFile(cmd.path, this.c?.workingDir ?? workspaceDir(), cmd.preview ? 'preview' : 'read'));
+      case 'showPicture':
+        return void this.showPicture(cmd.path);
       case 'runInBackground':
         return this.attempt("Couldn't move the command to the background", this.conversation.runInBackground(cmd.id));
       case 'stopCommand':
