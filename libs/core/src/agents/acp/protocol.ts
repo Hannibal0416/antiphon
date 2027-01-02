@@ -55,9 +55,20 @@ export interface ToolInfo {
   _meta?: { 'x.ai/requestingSessionId'?: string; is_mcp_tool_call?: boolean; 'opencode/child-session'?: { id?: string }; antiphon?: { server: string; tool: string; input: unknown } } | null;
 }
 
+/** What a turn has used so far. */
+export interface TurnUsage {
+  /** Without those from the cache. */
+  inputTokens?: number;
+  /** Its thoughts included. */
+  outputTokens?: number;
+  cachedReadTokens?: number;
+  cachedWriteTokens?: number;
+}
+
 export interface UpdateMeta {
   'github.com/copilot'?: { agentId?: string };
   terminal_output_delta?: { data?: string };
+  antigravity?: { turnUsage?: TurnUsage };
   /** How much of the context is in use, from agents that say it with everything they send. */
   totalTokens?: number;
   /** Which message of the user this is, counted from 0, from agents that say it. */

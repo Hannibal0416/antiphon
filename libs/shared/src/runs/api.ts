@@ -59,7 +59,7 @@ export interface RunAgent {
   step?: number;
   /** Of the loops around its step, the outermost first. Missing if the lead didn't say. */
   items?: RunItem[];
-  /** All its tokens, as one number. Missing when its coding agent reports none. */
+  /** What its conversation took at last, as one number: not each of its steps again. Missing when its coding agent doesn't report it. */
   tokens?: number;
   /** Why it failed, if that is known, such as at a usage limit. */
   failure?: Failure;

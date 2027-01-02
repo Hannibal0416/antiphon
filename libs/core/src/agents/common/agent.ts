@@ -176,6 +176,8 @@ export interface SessionEvents {
   limitWait: [resetsAt: number];
   /** What the conversation has used in all so far, subagents included, sent at the end of each turn. Only agents that report it. */
   usage: [totals: UsageByModel];
+  /** The same from agents that say after each answer of their model what was used since the last one. `context`: how many tokens the conversation takes now. */
+  used: [part: UsageByModel, context: number];
   error: [err: Error];
   closed: [];
 }

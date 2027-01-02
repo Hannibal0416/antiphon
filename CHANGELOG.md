@@ -2,6 +2,8 @@
 
 ## Not released yet
 
+- **Antigravity's tokens in the report of a run:** the report now also counts what Antigravity used, as a lead and as an agent of a step, with a row for its model. It gives no cost, so the cost there is still only Claude's. Runs from before stay as they were.
+- **What the cache did in a run:** the report now shows the cache hit rate and the cost of reading from the cache and writing to it, for the whole run and for each model of Claude, also for runs you already have.
 - **Say it once, and every agent knows it:** tell the agent in the chat "remember that I prefer short answers", and all your agents, assistants and workflows know it from the start. Notes about you count in all projects, others only in theirs. The chat shows each new note, with **Undo**. Read and change them under **Assistants**, **Shared memory**, or switch it off under **Preferences**. It takes the place of the ready-made assistant *memory-keeper*; yours keeps working, and **Move to shared memory…** takes its notes over.
 - **See what you sent:** click the name of a file that went along with a message. A picture opens over the chat, up to 10 MB, and any other file opens as a file does.
 - **See that a workflow goes on, also with the eye closed:** in the desktop app, the eye at the top right still hides the singers and what moves, but the dotted lines to the steps and agents that work keep moving. If your Mac is set to reduce motion, they rest too.

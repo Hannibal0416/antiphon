@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
+import { antigravityUsage } from '@antiphon/core/agents/antigravity/usage';
 import { diffLines, filesOf, permissionRequest } from '@antiphon/core/agents/acp/toolInfo';
 import { start, watch } from '../helpers/acp';
 
@@ -292,4 +293,25 @@ test('stopping, and the end of the program, stop the subagents too', async (t) =
     seen.tasks.map((x) => x.status),
     ['stopped'],
   );
+});
+
+test('what each answer of the model used is counted once, also in a turn that is stopped', async (t) => {
+  const a = await start(t, {}, {}, undefined, { turnUsage: antigravityUsage });
+  const seen: unknown[] = [];
+  a.session.on('used', (part, context) => seen.push([part, context]));
+  const says = (used: number, inputTokens: number, cachedReadTokens: number) => ({
+    update: { sessionUpdate: 'usage_update', used, size: 1000, _meta: { antigravity: { turnUsage: { inputTokens, outputTokens: 2, cachedReadTokens, totalTokens: 1 } } } },
+  });
+  const part = (input: number, output: number, cacheRead: number, model = 'auto') => ({ [model]: { input, output, cacheRead, cacheWrite: 0 } });
+  await a.say([usage(0), says(100, 98, 0), says(150, 110, 90), says(150, 110, 90)]);
+  assert.deepEqual(seen.splice(0), [
+    [part(98, 2, 0), 100],
+    [part(12, 0, 90), 150],
+  ]);
+  await a.session.setModel('big-sonnet');
+  const turn = a.say([says(400, 300, 100), { sleep: 5000 }]);
+  while (!seen.length) await new Promise((r) => setTimeout(r, 5));
+  await a.session.interrupt();
+  await turn;
+  assert.deepEqual(seen, [[part(300, 2, 100, 'big-sonnet'), 400]], 'a new turn counts from nothing, though its numbers are higher');
 });
