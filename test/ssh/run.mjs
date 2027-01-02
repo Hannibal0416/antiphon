@@ -174,7 +174,7 @@ function standIn(dist) {
   const { fromHelper } = JSON.parse(fs.readFileSync(path.join(root, 'test/native/messages.json'), 'utf8'));
   const said = (event) => fromHelper.find((m) => m.event === event);
   const answers = {
-    check: [{ event: 'state', version: 1, can: ['text', 'rectangle'], problems: [] }],
+    check: [{ ...said('state'), problems: [] }],
     freeze: [said('frozen'), said('done')],
     live: [{ event: 'live', id: 1 }, said('done')],
     cancel: [{ event: 'cancelled', id: 1 }],
