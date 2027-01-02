@@ -378,6 +378,8 @@ if #available(macOS 14.0, *) {
     it.isHeld = { isHeld }
     it.pointerAt = { CGPoint(x: 140, y: 340) }
     it.take = { _ in frozen }
+    // Dozens of cards are opened here, and what is tried is what becomes of them, not the reading.
+    it.find = { _, _ in read + shapes }
     it.start()
     return it
   }
@@ -457,6 +459,16 @@ if #available(macOS 14.0, *) {
   }
   steps["emptySend"] = emptySent
 
+  // With nothing waiting, Cmd+Return and the button send the one comment at once.
+  var alone: [[Any]] = []
+  for how in 0..<2 {
+    write("alone")
+    if how == 0 { enter([.command]) } else { press("Send", card) }
+    rest(0.2)
+    alone.append([news(), live.panel == nil, waiting.panel == nil])
+  }
+  steps["sentAlone"] = alone
+
   // The bar.
   for text in ["one", "two", "three"] { attach(text) }
   press("Remove last", bar)
@@ -470,8 +482,7 @@ if #available(macOS 14.0, *) {
   press("Discard", bar)
   steps["discarded"] = [news(), waiting.panel == nil, waiting.first, lastDraft()] as [Any]
   attach("one")
-  waiting.chat = "Fix the menu · shop"
-  live.chat = "Fix the menu · shop"
+  outbox.name("Fix the menu · shop", of: 1)
   steps["renamed"] = bar.map(labels) ?? []
   press("Discard", bar)
   _ = news()
@@ -517,6 +528,8 @@ if #available(macOS 14.0, *) {
   isHeld = false
   rest(0.2)
   steps["over"] = [news(), isOpen, waiting.panel != nil] as [Any]
+  outbox.name("Fix the footer · shop", of: 1)
+  steps["renamedAfterwards"] = bar.map(labels) ?? []
   press("Send", bar)
   steps["sentAfterwards"] = [news(), waiting.panel == nil] as [Any]
 
@@ -538,6 +551,24 @@ if #available(macOS 14.0, *) {
   rest(0.2)
   press("Discard", bar)
   steps["discardedAfterwards"] = news()
+
+  // A picture takes a moment, and the next comment is written meanwhile. What is said last is what Antiphon keeps.
+  live = share(5)
+  var pending: [() -> Void] = []
+  outbox.later = { pending.append($0) }
+  write("first")
+  enter()
+  attach("second")
+  let from = events.count
+  for work in pending { work() }
+  outbox.later = { $0() }
+  let after = events[from...].map(short)
+  // The message of the first, and after it the second as not sent yet.
+  steps["meanwhile"] = [after.contains("done #1 first in 1"), Array(after.drop { !$0.hasPrefix("done") }.suffix(1))] as [Any]
+  press("Discard", bar)
+  live.stop { outbox.over(5) }
+  rest(0.2)
+  _ = news()
 
   // The number is also in the mark.
   let remark = [Remark(found: Found(by: .drawn, box: CGRect(x: 100, y: 100, width: 80, height: 40), text: nil), text: "x")]

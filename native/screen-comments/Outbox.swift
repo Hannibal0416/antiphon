@@ -6,14 +6,17 @@ final class Outbox {
   let waiting = Waiting()
   var make: (Int, Frozen, [Remark], [Found], Int) -> Event? = { done($0, $1, $2, texts: $3, first: $4) }
   var say: (Event) -> Void = emit
-  /// Off the main thread, as a picture takes a moment, and one after the other, so that the end of sharing isn't told before
-  /// the last comment.
+  /// Off the main thread, as a picture takes a moment, and one after the other. All that is said goes this way: the end of
+  /// sharing must not be told before the last comment, nor what is written now before a message that Antiphon then takes
+  /// to have it.
   var later: (@escaping () -> Void) -> Void = { [queue = DispatchQueue(label: "outgoing", qos: .userInitiated)] work in queue.async(execute: work) }
   private var id = 0
   /// What is in the open card.
   private var writing: [String] = []
   /// Of the sharing that ended, while pictures of it still wait.
   private var ended: Int?
+  /// Takes the title of the chat to the card, while sharing.
+  private var sharing: (id: Int, name: (String) -> Void)?
 
   init() {
     waiting.changed = { [unowned self] in
@@ -28,7 +31,7 @@ final class Outbox {
     self.id = id
     writing = []
     guard let picture = make(id, frozen, remarks, texts, waiting.first) else {
-      say(noPicture(id, remarks))
+      tell(noPicture(id, remarks))
       return draft(id, [])
     }
     waiting.attach(picture, on: display)
@@ -54,20 +57,28 @@ final class Outbox {
   /// For when this program ends too early: Antiphon then still has all that was written.
   func draft(_ id: Int, _ writing: [String]) {
     self.writing = writing
-    say(Event(event: "draft", id: id, unsent: written(waiting.texts + writing)))
+    tell(Event(event: "draft", id: id, unsent: written(waiting.texts + writing)))
   }
 
   /// Sharing has ended, and no card is open.
   func over(_ id: Int) {
+    if sharing?.id == id { sharing = nil }
     ended = id
     settle()
+  }
+
+  /// The title of the chat, also after sharing ended, while pictures still wait.
+  func name(_ chat: String, of id: Int?) {
+    if let sharing, sharing.id == id { sharing.name(chat) } else { waiting.chat = chat }
   }
 
   private func settle() {
     guard let id = ended, waiting.texts.isEmpty else { return }
     ended = nil
-    later { [say] in say(Event(event: "cancelled", id: id)) }
+    tell(Event(event: "cancelled", id: id))
   }
+
+  private func tell(_ event: Event) { later { [say] in say(event) } }
 
   private let noPicture: (Int, [Remark]) -> Event = { Event(event: "error", id: $0, code: "no_picture", message: "it could not be written", unsent: written($1.map(\.text))) }
 
@@ -81,6 +92,7 @@ final class Outbox {
     live.attached = { [unowned self] in attach(id, $0, [$1], $2, on: $3) }
     live.sendWaiting = { [unowned self] in send(id) }
     live.wrote = { [unowned self] in draft(id, $0) }
+    sharing = (id, { live.chat = $0 })
     return live
   }
 }

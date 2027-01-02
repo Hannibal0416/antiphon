@@ -20,6 +20,8 @@ final class Live {
   /// Where the pointer is, and what is seen there.
   var pointerAt: () -> CGPoint = pointer
   var take: (Area) async throws -> Frozen = freeze
+  /// The texts and rectangles of a picture. Reading takes seconds on some Macs, and not every test is about it.
+  var find: (CGImage, CGSize) -> [Found] = { findTexts(in: $0, display: $1) + findRectangles(in: $0, display: $1) }
 
   private let area: Area
   /// It can get another title meanwhile.
@@ -227,8 +229,8 @@ final class Live {
         shown.last = (frozen, [])
         shown.view.isWaiting = false
       }
-      let size = frozen.bounds.size
-      let found = await Task.detached(priority: .userInitiated) { findTexts(in: frozen.image, display: size) + findRectangles(in: frozen.image, display: size) }.value
+      let (size, find) = (frozen.bounds.size, find)
+      let found = await Task.detached(priority: .userInitiated) { find(frozen.image, size) }.value
       guard self.shown === shown else { return }
       // A comment that has begun is about the picture from before.
       if shown.view.isWriting {

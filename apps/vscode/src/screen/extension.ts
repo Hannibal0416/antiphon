@@ -7,6 +7,7 @@ import { Eyes } from '@antiphon/core/screen/far/eyes';
 import { FarKeys } from '@antiphon/core/screen/far/keys';
 import { ASK, TELL, type FarEvent, type FarQuestion } from '@antiphon/core/screen/far/messages';
 import { LastUsed } from '@antiphon/core/window/lastUsed';
+import { memoryOf, written } from '@antiphon/core/window/memory';
 import { errMessage } from '@antiphon/core/util';
 import { vscodeHost } from '../vscodeHost';
 
@@ -21,8 +22,9 @@ const STOP = 'antiphon-screen.stop';
 /** Set while this one runs, and ends what is on the screen. */
 let close: (() => void) | undefined;
 
-export function deactivate(): void {
+export async function deactivate(): Promise<void> {
   close?.();
+  await written();
 }
 
 /** Passes a press of the shortcut on. Fails if Antiphon doesn't answer at once: a screen that freezes a minute later is of no use. */
@@ -71,10 +73,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const sign = vscode.window.createStatusBarItem('sharing', vscode.StatusBarAlignment.Right, 102);
   sign.command = STOP;
   // VS Code keeps this on the Mac, so what couldn't be said while it closed is offered the next time.
-  const unsent = new Unsent({
-    recall: <T>(key: string) => context.workspaceState.get<T>(key),
-    remember: (key, value) => void context.workspaceState.update(key, value),
-  });
+  const unsent = new Unsent(memoryOf(context.workspaceState));
   let isClosing = false;
   const eyes = new Eyes({
     tell,

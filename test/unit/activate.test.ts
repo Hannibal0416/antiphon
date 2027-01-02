@@ -80,7 +80,17 @@ test('the built extension starts and stops, and has every command of package.jso
   hub.opened({ post: (e: unknown) => heard.push(e) })({ type: 'ready' });
   told.settings({ affectsConfiguration: (name) => name === 'antiphon' });
   assert.deepEqual(heard.at(-1), { type: 'changed', topic: 'preferences' });
+  // VS Code keeps nothing of what is still being written once deactivate() is done, such as comments that weren't sent.
+  let finish = () => {};
+  const writing = new Promise<undefined>((resolve) => (finish = () => resolve(undefined)));
+  context.globalState.update = () => writing;
+  hub.handlers['hub.foldMenu']({ folded: false });
   for (const s of context.subscriptions) s.dispose();
-  await extension.deactivate();
+  let isClosed = false;
+  const closing = extension.deactivate().then(() => (isClosed = true));
+  for (let i = 0; i < 100; i++) await new Promise(setImmediate);
+  assert.equal(isClosed, false, 'it waits for what is being written');
+  finish();
+  await closing;
   assert.equal(fs.existsSync(path.join(project, '.claude')), false, 'nothing is put into the project');
 });

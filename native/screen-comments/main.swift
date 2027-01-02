@@ -14,7 +14,7 @@ private var wanted = 0
 /// Held for as long as this program has an overlay.
 private var lock: Lock?
 /// While the screen is shared.
-private var live: (id: Int, name: (String) -> Void, stop: (@escaping () -> Void) -> Void)?
+private var live: (id: Int, stop: (@escaping () -> Void) -> Void)?
 private let outbox = Outbox()
 
 if let at = CommandLine.arguments.firstIndex(of: "--messages"), CommandLine.arguments.count > at + 1 {
@@ -114,7 +114,7 @@ private func heard(_ command: Command) {
     guard let area = command.window.map(Area.window) ?? command.display.map(Area.display) else { return fail(id, "no_area") }
     live?.stop {}
     let it = outbox.share(area, id: id, chat: command.chat ?? "", texts: Texts(command.texts), lock: command.lock, failed: { fail(id, $0) })
-    live = (id, { it.chat = $0 }, it.stop)
+    live = (id, it.stop)
     Task { @MainActor in
       let may = await mayCapture()
       guard live?.id == id else { return }
@@ -123,9 +123,8 @@ private func heard(_ command: Command) {
       emit(Event(event: "live", id: id))
     }
   case "chat":
-    // Also after sharing ended, while pictures still wait.
     guard let chat = command.chat else { return }
-    if live?.id == command.id { live?.name(chat) } else { outbox.waiting.chat = chat }
+    outbox.name(chat, of: command.id)
   case "cancel":
     guard let id = command.id else { return }
     if live?.id == id {
