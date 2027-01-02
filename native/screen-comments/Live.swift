@@ -20,14 +20,24 @@ final class Live {
   /// Where the pointer is, and what is seen there.
   var pointerAt: () -> CGPoint = pointer
   var take: (Area) async throws -> Frozen = freeze
+  /// The texts and rectangles of a picture. Reading takes seconds on some Macs, and not every test is about it.
+  var find: (CGImage, CGSize) -> [Found] = { findTexts(in: $0, display: $1) + findRectangles(in: $0, display: $1) }
 
   private let area: Area
   /// It can get another title meanwhile.
   var chat: String {
-    didSet { view?.chat = chat }
+    didSet {
+      view?.chat = chat
+      waiting.chat = chat
+    }
   }
   private let texts: Texts
   private let lock: String?
+  private let waiting: Waiting
+  /// A comment that is to wait, and the display that it was attached on.
+  var attached: (Frozen, Remark, [Found], CGDirectDisplayID) -> Void = { _, _, _, _ in }
+  /// Send on an empty card, while comments wait.
+  var sendWaiting: () -> Void = {}
   private let said: (Frozen, Remark, [Found]) -> Void
   /// What the user has written so far, whenever that changes.
   var wrote: ([String]) -> Void = { _ in }
@@ -55,8 +65,10 @@ final class Live {
     init(_ panel: OverlayPanel, _ view: OverlayView) { (self.panel, self.view) = (panel, view) }
   }
 
-  init(_ area: Area, chat: String, texts: Texts, lock: String?, said: @escaping (Frozen, Remark, [Found]) -> Void, failed: @escaping (Error) -> Void = { _ in }) {
+  init(_ area: Area, chat: String, texts: Texts, lock: String?, waiting: Waiting = Waiting(), said: @escaping (Frozen, Remark, [Found]) -> Void, failed: @escaping (Error) -> Void = { _ in }) {
     (self.area, self.chat, self.texts, self.lock, self.said, self.failed) = (area, chat, texts, lock, said, failed)
+    self.waiting = waiting
+    waiting.chat = chat
   }
 
   func start() {
@@ -73,6 +85,7 @@ final class Live {
     timer = nil
     ending = nil
     hide()
+    waiting.isCovered = false
     over()
   }
 
@@ -91,6 +104,7 @@ final class Live {
     guard isHeld() else {
       since = nil
       isBlocked = false
+      waiting.isCovered = false
       return hide()
     }
     if isBlocked { return }
@@ -98,7 +112,10 @@ final class Live {
     since = began
     if Date().timeIntervalSince(began) < HELD { return }
     let now = place()
-    guard let now, isFree() else { return hide() }
+    guard let now, isFree() else {
+      waiting.isCovered = false
+      return hide()
+    }
     let to = inAppKit(now)
     if shown == nil { show(to) }
     guard let shown, !shown.isLooking, Date().timeIntervalSince(shown.looked) > AGAIN else { return }
@@ -125,10 +142,22 @@ final class Live {
     }
     let panel = OverlayPanel(frame: frame, isLive: true)
     let view = OverlayView(nil, size: frame.size, chat: chat, texts: texts) { [weak self] remarks in
-      guard let self, let remark = remarks?.first, let (frozen, found) = self.shown?.last else { return }
-      self.hide()
-      self.since = nil
+      // Nothing: Esc. Empty: sent from an empty card.
+      guard let self, let remarks else { return }
+      guard let remark = remarks.first else {
+        self.close()
+        return self.sendWaiting()
+      }
+      guard let (frozen, found) = self.shown?.last else { return }
+      self.close()
       self.said(frozen, remark, found.filter { $0.by == .text })
+    }
+    view.first = waiting.first
+    view.isFull = waiting.isFull
+    view.attached = { [weak self] remarks in
+      guard let self, let remark = remarks.first, let (frozen, found) = self.shown?.last else { return }
+      self.close()
+      self.attached(frozen, remark, found.filter { $0.by == .text }, self.display(of: frozen))
     }
     view.isWaiting = true
     view.presses = { [weak self] in self?.takeAgain() }
@@ -136,10 +165,25 @@ final class Live {
     view.wrote = { [weak self] in self?.wrote($0) }
     panel.contentView = view
     panel.send = { [weak view] in view?.send() }
+    panel.attach = { [weak view] in view?.attach() }
     shown = Shown(panel, view)
     shown?.pointing = pointing
+    waiting.isCovered = true
     // In front, but not where the keys go: those still belong to the app behind it.
     panel.orderFrontRegardless()
+  }
+
+  /// The card is done with, and the keys have to be held for a while again.
+  private func close() {
+    hide()
+    since = nil
+  }
+
+  private func display(of frozen: Frozen) -> CGDirectDisplayID {
+    if case .display(let id) = area { return id }
+    var found: CGDirectDisplayID = 0
+    var count: UInt32 = 0
+    return CGGetDisplaysWithRect(frozen.bounds, 1, &found, &count) == .success && count > 0 ? found : CGMainDisplayID()
   }
 
   private func hide() {
@@ -185,8 +229,8 @@ final class Live {
         shown.last = (frozen, [])
         shown.view.isWaiting = false
       }
-      let size = frozen.bounds.size
-      let found = await Task.detached(priority: .userInitiated) { findTexts(in: frozen.image, display: size) + findRectangles(in: frozen.image, display: size) }.value
+      let (size, find) = (frozen.bounds.size, find)
+      let found = await Task.detached(priority: .userInitiated) { find(frozen.image, size) }.value
       guard self.shown === shown else { return }
       // A comment that has begun is about the picture from before.
       if shown.view.isWriting {

@@ -329,6 +329,276 @@ if #available(macOS 14.0, *) {
   said["live"] = steps
 }
 
+// ------------------------------------------------------------------- several pictures
+
+if #available(macOS 14.0, *) {
+  var steps: [String: Any] = [:]
+  var events: [Event] = []
+  var isHeld = false
+  var isFailing = false
+  var firsts: [Int] = []
+  let outbox = Outbox()
+  let waiting = outbox.waiting
+  outbox.make = { id, picture, remarks, texts, first in
+    firsts.append(first)
+    return isFailing ? nil : done(id, picture, remarks, texts: texts, first: first)
+  }
+  outbox.say = { events.append($0) }
+  outbox.later = { $0() }
+
+  func short(_ e: Event) -> String {
+    var words = [e.event]
+    if let code = e.code { words.append(code) }
+    var all = e.comments ?? []
+    for more in e.more ?? [] { all += more.comments }
+    words += all.map { "#\($0.id) \($0.comment)" }
+    if e.event == "done" { words.append("in \(1 + (e.more?.count ?? 0))") }
+    if let unsent = e.unsent { words.append(unsent.replacingOccurrences(of: "\n", with: " ")) }
+    return words.joined(separator: " ")
+  }
+  /// What was said since the last time, without the drafts.
+  var told = 0
+  func news() -> [String] {
+    defer { told = events.count }
+    return events[told...].filter { $0.event != "draft" }.map(short)
+  }
+  func lastDraft() -> String { events.last { $0.event == "draft" }?.unsent?.replacingOccurrences(of: "\n", with: " ") ?? "" }
+
+  func buttons(_ view: NSView?) -> [NSButton] { (view?.subviews.compactMap { $0 as? NSButton } ?? []).sorted { $0.frame.minX < $1.frame.minX } }
+  func labels(_ view: NSView?) -> [String] { view?.subviews.compactMap { ($0 as? NSTextField)?.stringValue } ?? [] }
+  func press(_ title: String, _ view: NSView?) {
+    guard let button = buttons(view).first(where: { $0.title == title }) else { return said["noButton"] = "\(title) in \(buttons(view).map(\.title))" }
+    button.performClick(nil)
+    rest()
+  }
+  var bar: NSView? { waiting.panel?.contentView }
+
+  func share(_ id: Int, _ words: Texts = Texts(nil)) -> Live {
+    let it = outbox.share(.display(CGMainDisplayID()), id: id, chat: "Fix login · shop", texts: words, lock: nil) { _ in said["failedToShare"] = true }
+    it.isHeld = { isHeld }
+    it.pointerAt = { CGPoint(x: 140, y: 340) }
+    it.take = { _ in frozen }
+    // Dozens of cards are opened here, and what is tried is what becomes of them, not the reading.
+    it.find = { _, _ in read + shapes }
+    it.start()
+    return it
+  }
+  var live = share(1)
+  var card: NSView? { live.view?.isWriting == true ? live.view?.subviews.last : nil }
+  /// Holds the keys, clicks the button in the picture, and writes. With `isStillHeld` the keys stay down.
+  func write(_ text: String, isStillHeld: Bool = false) {
+    isHeld = true
+    wait(for: { (live.view?.found.count ?? 0) > 5 })
+    guard let panel = live.panel else { return said["noPanel"] = text }
+    mouse(.leftMouseDown, 140, 340, [], panel)
+    mouse(.leftMouseUp, 140, 340, [], panel)
+    isHeld = isStillHeld
+    rest(0.3)
+    if !text.isEmpty { type(text, panel) }
+  }
+  func enter(_ held: NSEvent.ModifierFlags = []) {
+    if let panel = live.panel { key(ENTER, "\r", held, panel) }
+    rest(0.2)
+  }
+  func attach(_ text: String) {
+    write(text)
+    press("Attach", card)
+    rest(0.2)
+  }
+  func state() -> [Any] { [waiting.texts, bar.map(labels) ?? []] }
+
+  // With nothing waiting.
+  write("")
+  steps["buttons"] = buttons(card).map(\.title)
+  steps["noBar"] = waiting.panel == nil
+  type("This is the list", live.panel!)
+  press("Attach", card)
+  rest(0.2)
+  steps["attached"] = [news(), lastDraft(), live.panel == nil] as [Any]
+  steps["bar"] = state() + [buttons(bar).map(\.title), waiting.panel?.isKeyWindow == false, waiting.panel?.canBecomeKey == false]
+  if let panel = waiting.panel, let screen = NSScreen.screens.first {
+    steps["place"] = [abs(panel.frame.midX - screen.frame.midX) < 2, panel.frame.minY < screen.frame.minY + 200, panel.level.rawValue < NSWindow.Level.screenSaver.rawValue, panel.isMovableByWindowBackground]
+  }
+
+  // With one waiting: the keys stay down, and the bar stays away until they are let go.
+  write("", isStillHeld: true)
+  let empty = buttons(card).map(\.title)
+  type("The menu covers it", live.panel!)
+  steps["numbers"] = [empty, buttons(card).map(\.title)]
+  steps["hiddenWhileWriting"] = waiting.panel == nil
+  enter([.command, .control])
+  let whileHeld = waiting.panel == nil
+  isHeld = false
+  rest(0.3)
+  steps["keys"] = [news(), whileHeld, waiting.panel != nil, waiting.texts] as [Any]
+
+  attach("   ")
+  steps["spaces"] = [news(), waiting.texts, card == nil] as [Any]
+  write("wrong place")
+  key(ESC, "\u{1b}", [], live.panel!)
+  rest(0.3)
+  steps["escape"] = [news(), waiting.texts, lastDraft()] as [Any]
+  write("wrong place")
+  press("Cancel esc", card)
+  rest(0.3)
+  steps["cancel"] = [news(), waiting.texts] as [Any]
+
+  write("Now it is gone")
+  steps["draft"] = lastDraft()
+  enter()
+  steps["three"] = [news(), firsts, waiting.panel == nil] as [Any]
+
+  // An empty card that is sent, in each of the three ways.
+  var emptySent: [[String]] = []
+  for how in 0..<3 {
+    attach("one")
+    write("")
+    if how == 0 { enter() } else if how == 1 { enter([.command]) } else { press("Send (1)", card) }
+    rest(0.2)
+    emptySent.append(news())
+  }
+  steps["emptySend"] = emptySent
+
+  // With nothing waiting, Cmd+Return and the button send the one comment at once.
+  var alone: [[Any]] = []
+  for how in 0..<2 {
+    write("alone")
+    if how == 0 { enter([.command]) } else { press("Send", card) }
+    rest(0.2)
+    alone.append([news(), live.panel == nil, waiting.panel == nil])
+  }
+  steps["sentAlone"] = alone
+
+  // The bar.
+  for text in ["one", "two", "three"] { attach(text) }
+  press("Remove last", bar)
+  steps["removedLast"] = state() + [lastDraft(), news()]
+  press("Send", bar)
+  steps["sentFromBar"] = [news(), waiting.panel == nil] as [Any]
+  attach("one")
+  press("Remove last", bar)
+  steps["removedOnly"] = [news(), waiting.panel == nil, lastDraft()] as [Any]
+  for text in ["one", "two", "three"] { attach(text) }
+  press("Discard", bar)
+  steps["discarded"] = [news(), waiting.panel == nil, waiting.first, lastDraft()] as [Any]
+  attach("one")
+  outbox.name("Fix the menu · shop", of: 1)
+  steps["renamed"] = bar.map(labels) ?? []
+  press("Discard", bar)
+  _ = news()
+
+  // No picture can be made.
+  attach("one")
+  isFailing = true
+  let before = events.count
+  attach("two")
+  steps["noPictureOnAttach"] = [events[before...].map(short), waiting.texts, waiting.first] as [Any]
+  _ = news()
+  isFailing = false
+  attach("two")
+  isFailing = true
+  write("three")
+  press("Send (3)", card)
+  rest(0.2)
+  steps["noPictureOnSend"] = news()
+  isFailing = false
+
+  // Ten at most.
+  for n in 1...9 {
+    outbox.attach(1, frozen, [Remark(found: Found(by: .drawn, box: CGRect(x: 100, y: 100, width: 80, height: 40), text: nil), text: "c\(n)")], [], on: CGMainDisplayID())
+  }
+  write("the tenth")
+  let canAttach = buttons(card).first { $0.title == "Attach" }?.isEnabled ?? true
+  enter([.command, .control])
+  steps["full"] = [canAttach, card != nil, live.view?.writing ?? [], waiting.texts.count, news()] as [Any]
+  press("Send (10)", card)
+  rest(0.2)
+  let ten = events.last { $0.event == "done" }
+  steps["ten"] = [ten.map(short) ?? "", (ten?.more?.count ?? 0) + 1] as [Any]
+  _ = news()
+
+  // Sharing ends while pictures wait.
+  attach("one")
+  attach("two")
+  live.stop { outbox.over(1) }
+  rest(0.2)
+  isHeld = true
+  rest(0.8)
+  let isOpen = live.panel != nil
+  isHeld = false
+  rest(0.2)
+  steps["over"] = [news(), isOpen, waiting.panel != nil] as [Any]
+  outbox.name("Fix the footer · shop", of: 1)
+  steps["renamedAfterwards"] = bar.map(labels) ?? []
+  press("Send", bar)
+  steps["sentAfterwards"] = [news(), waiting.panel == nil] as [Any]
+
+  // Sharing ends while the user writes.
+  live = share(2)
+  attach("one")
+  attach("two")
+  write("three")
+  live.stop { outbox.over(2) }
+  rest(0.2)
+  let stays = card != nil
+  enter()
+  rest(0.3)
+  steps["overWhileWriting"] = [stays, news(), live.panel == nil] as [Any]
+
+  live = share(3)
+  attach("one")
+  live.stop { outbox.over(3) }
+  rest(0.2)
+  press("Discard", bar)
+  steps["discardedAfterwards"] = news()
+
+  // A picture takes a moment, and the next comment is written meanwhile. What is said last is what Antiphon keeps.
+  live = share(5)
+  var pending: [() -> Void] = []
+  outbox.later = { pending.append($0) }
+  write("first")
+  enter()
+  attach("second")
+  let from = events.count
+  for work in pending { work() }
+  outbox.later = { $0() }
+  let after = events[from...].map(short)
+  // The message of the first, and after it the second as not sent yet.
+  steps["meanwhile"] = [after.contains("done #1 first in 1"), Array(after.drop { !$0.hasPrefix("done") }.suffix(1))] as [Any]
+  press("Discard", bar)
+  live.stop { outbox.over(5) }
+  rest(0.2)
+  _ = news()
+
+  // The number is also in the mark.
+  let remark = [Remark(found: Found(by: .drawn, box: CGRect(x: 100, y: 100, width: 80, height: 40), text: nil), text: "x")]
+  steps["marked"] = done(1, frozen, remark, texts: [])?.picture?.data != done(1, frozen, remark, texts: [], first: 2)?.picture?.data
+
+  // The longest words: nothing is cut or lies on something else.
+  let german = Texts(["to": "An", "cancel": "Abbrechen", "send": "Senden", "attach": "Anhängen", "waiting": "Bilder warten", "removeLast": "Letztes entfernen", "discard": "Verwerfen"])
+  func fits(_ view: NSView?) -> Bool {
+    guard let view else { return false }
+    let all = buttons(view)
+    let isWhole = all.allSatisfy { view.bounds.contains($0.frame) && $0.frame.width >= $0.intrinsicContentSize.width }
+    return isWhole && zip(all, all.dropFirst()).allSatisfy { $0.alignmentRect(forFrame: $0.frame).maxX <= $1.alignmentRect(forFrame: $1.frame).minX }
+  }
+  live = share(4, german)
+  waiting.words = german
+  write("eins")
+  press("Anhängen", card)
+  rest(0.2)
+  write("zwei")
+  let cardTitles = buttons(card).map(\.title)
+  steps["germanCard"] = [cardTitles, fits(card), (card?.frame.width ?? 0) >= 300] as [Any]
+  if let view = card { look("9-attach", view) }
+  enter([.command, .control])
+  steps["germanBar"] = [buttons(bar).map(\.title), labels(bar), fits(bar)] as [Any]
+  if let view = bar { look("10-waiting", view) }
+  press("Verwerfen", bar)
+  live.stop { outbox.over(4) }
+  said["attach"] = steps
+}
+
 // A window that is smaller than a card, at the edge of the display.
 do {
   var sent: [Remark] = []

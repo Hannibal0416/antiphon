@@ -26,11 +26,20 @@ function compiled(name: string, files: string[]): string {
   execFileSync('swiftc', ['-swift-version', '5', '-target', 'arm64-apple-macos13.0', '-o', to, ...files.slice(0, -1), begins], { stdio: ['ignore', 'ignore', 'inherit'] });
   return to;
 }
+/** What a program that was started here says. One that hangs blocks node, so the time limit of the test can't end it. */
+function outputOf(program: string, args: string[], seconds: number): string {
+  try {
+    return execFileSync(program, args, { encoding: 'utf8', timeout: seconds * 1000, killSignal: 'SIGKILL' });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ETIMEDOUT') throw error;
+    throw new Error(`${path.basename(program)} did not finish within ${seconds} seconds`);
+  }
+}
 const code = (): string[] => fs.readdirSync(FROM).filter((f) => f.endsWith('.swift') && f !== 'main.swift').sort().map((f) => path.join(FROM, f)); // prettier-ignore
 
 test('overlay: it reads and writes the messages as the app does', only, () => {
   const helper = compiled('helper', [...code(), path.join(FROM, 'main.swift')]);
-  const read = JSON.parse(execFileSync(helper, ['--messages', 'test/native/messages.json'], { encoding: 'utf8' }));
+  const read = JSON.parse(outputOf(helper, ['--messages', 'test/native/messages.json'], 30));
   assert.deepEqual(read, JSON.parse(fs.readFileSync('test/native/messages.json', 'utf8')));
 });
 
@@ -48,7 +57,7 @@ interface Said {
 }
 
 test('overlay: the user points at texts and rectangles, comments, changes, deletes and sends', only, async (t) => {
-  const said = JSON.parse(execFileSync(compiled('rehearsal', [...code(), 'test/native/rehearsal.swift']), { encoding: 'utf8' })) as Said;
+  const said = JSON.parse(outputOf(compiled('rehearsal', [...code(), 'test/native/rehearsal.swift']), [], 120)) as Said;
 
   await t.test('finds texts in several languages, and what is around them', () => {
     const texts = said.texts.map((f) => f.text);
@@ -120,6 +129,79 @@ test('overlay: the user points at texts and rectangles, comments, changes, delet
       ended: [true, true, true],
       blind: [true, true],
     });
+  });
+
+  await t.test('Attach keeps a comment, and all that waits is sent as one message', () => {
+    const attach = said.attach as Record<string, unknown>;
+    assert.equal(said.noButton, undefined);
+    assert.equal(said.noPanel, undefined);
+    assert.equal(said.failedToShare, undefined);
+    assert.deepEqual(attach.buttons, ['Cancel esc', 'Send', 'Attach']);
+    assert.equal(attach.noBar, true);
+    assert.deepEqual(attach.attached, [[], 'This is the list', true]);
+    assert.deepEqual(attach.bar, [['This is the list'], ['To: Fix login · shop', 'Pictures waiting: 1'], ['Remove last', 'Discard', 'Send'], true, true]);
+    assert.deepEqual(attach.place, [true, true, true, true]);
+    assert.deepEqual(attach.numbers, [
+      ['Cancel esc', 'Send (1)', 'Attach'],
+      ['Cancel esc', 'Send (2)', 'Attach'],
+    ]);
+    assert.equal(attach.hiddenWhileWriting, true);
+    // Control+Command+Return, and the bar is there only once the keys are let go.
+    assert.deepEqual(attach.keys, [[], true, true, ['This is the list', 'The menu covers it']]);
+    const two = ['This is the list', 'The menu covers it'];
+    assert.deepEqual(attach.spaces, [[], two, true]);
+    assert.deepEqual(attach.escape, [[], two, '#1 This is the list #2 The menu covers it']);
+    assert.deepEqual(attach.cancel, [[], two]);
+    assert.equal(attach.draft, '#1 This is the list #2 The menu covers it #3 Now it is gone');
+    assert.deepEqual(attach.three, [['done #1 This is the list #2 The menu covers it #3 Now it is gone in 3'], [1, 2, 3], true]);
+    assert.deepEqual(attach.emptySend, [['done #1 one in 1'], ['done #1 one in 1'], ['done #1 one in 1']]);
+    assert.deepEqual(
+      attach.sentAlone,
+      [
+        [['done #1 alone in 1'], true, true],
+        [['done #1 alone in 1'], true, true],
+      ],
+      'with nothing waiting, Cmd+Return and Send send at once',
+    );
+  });
+
+  await t.test('the waiting bar removes, discards, sends and follows the title of the chat', () => {
+    const attach = said.attach as Record<string, unknown>;
+    assert.deepEqual(attach.removedLast, [['one', 'two'], ['To: Fix login · shop', 'Pictures waiting: 2'], '#1 one #2 two', []]);
+    assert.deepEqual(attach.sentFromBar, [['done #1 one #2 two in 2'], true]);
+    assert.deepEqual(attach.removedOnly, [[], true, '']);
+    assert.deepEqual(attach.discarded, [[], true, 1, '']);
+    assert.deepEqual(attach.renamed, ['To: Fix the menu · shop', 'Pictures waiting: 1']);
+    assert.deepEqual(attach.renamedAfterwards, ['To: Fix the footer · shop', 'Pictures waiting: 2'], 'also once sharing has ended');
+  });
+
+  await t.test('a picture that cannot be made gives back only its comment, and ten pictures are the most', () => {
+    const attach = said.attach as Record<string, unknown>;
+    assert.deepEqual(attach.noPictureOnAttach, [['draft #1 one #2 two', 'error no_picture two', 'draft one'], ['one'], 2]);
+    assert.deepEqual(attach.noPictureOnSend, ['done #1 one #2 two in 2', 'error no_picture three']);
+    const nine = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `c${n}`);
+    assert.deepEqual(attach.full, [false, true, ['the tenth'], 9, []]);
+    assert.deepEqual(attach.ten, [`done ${nine.map((c, i) => `#${i + 1} ${c}`).join(' ')} #10 the tenth in 10`, 10]);
+    assert.equal(attach.marked, true);
+  });
+
+  await t.test('what waits can still be sent after sharing ended, and then it is over', () => {
+    const attach = said.attach as Record<string, unknown>;
+    assert.deepEqual(attach.over, [[], false, true]);
+    assert.deepEqual(attach.sentAfterwards, [['done #1 one #2 two in 2', 'cancelled'], true]);
+    assert.deepEqual(attach.overWhileWriting, [true, ['done #1 one #2 two #3 three in 3', 'cancelled'], true]);
+    assert.deepEqual(attach.discardedAfterwards, ['cancelled']);
+  });
+
+  await t.test('what is written while a picture is made is told after that message, so that it stays', () => {
+    const attach = said.attach as Record<string, unknown>;
+    assert.deepEqual(attach.meanwhile, [true, ['draft second']]);
+  });
+
+  await t.test('the longest words cut no button', () => {
+    const attach = said.attach as Record<string, unknown>;
+    assert.deepEqual(attach.germanCard, [['Abbrechen esc', 'Senden (2)', 'Anhängen'], true, true]);
+    assert.deepEqual(attach.germanBar, [['Letztes entfernen', 'Verwerfen', 'Senden'], ['An: Fix login · shop', 'Bilder warten: 2'], true]);
   });
 
   await t.test('a card has room next to a small window, which stays where it is', () => {

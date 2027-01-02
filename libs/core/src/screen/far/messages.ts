@@ -10,7 +10,7 @@ import type { Pointer, ShareTarget } from '../screenShare';
  */
 
 /** Raise it when one side couldn't understand the other any more. The user updates them one by one. */
-export const FAR_VERSION = 1;
+export const FAR_VERSION = 2;
 
 /** The command of Antiphon Screen. */
 export const ASK = 'antiphon-screen.ask';

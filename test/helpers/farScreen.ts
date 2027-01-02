@@ -11,7 +11,20 @@ export const sent = <T>(x: T): T => (x === undefined ? x : (JSON.parse(JSON.stri
 export const target = (id: number, label = `App: ${id}`): ShareTarget => ({ kind: 'window', id, label, bounds: { x: 0, y: 0, width: 800, height: 600 }, pid: 7 });
 
 /** What the buttons of the overlay say on the Mac. */
-export const TEXTS: OverlayTexts = { to: 'An', hint: 'Klick', placeholder: 'Kommentar', add: 'Dazu', save: 'Sichern', delete: 'Weg', cancel: 'Abbrechen', send: 'Senden' };
+export const TEXTS: OverlayTexts = {
+  to: 'An',
+  hint: 'Klick',
+  placeholder: 'Kommentar',
+  add: 'Dazu',
+  save: 'Sichern',
+  delete: 'Weg',
+  cancel: 'Abbrechen',
+  send: 'Senden',
+  attach: 'Anhängen',
+  waiting: 'Bilder warten',
+  removeLast: 'Letztes entfernen',
+  discard: 'Verwerfen',
+};
 
 /** The user's Mac, whose user always chooses `chooses`. The overlay is the one of the host, which a test can replace. */
 export function pretendMac() {

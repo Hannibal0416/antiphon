@@ -232,6 +232,8 @@ They are the ones of the desktop app, in another place: the same picker (`libs/c
 
 `native/screen-comments/` is a program of its own that the engine starts, once for each time the user freezes the screen, once for as long as something is shared, and once for the global keys in the window that holds them. It takes the picture (`Capture.swift`), finds texts and boxes with Apple's Vision (`Find.swift`), shows the overlay (`Overlay.swift`, and `Live.swift` over what is shared), and draws what is sent (`Compose.swift`). It ends with its input, so nothing stays on the screen if the app crashes.
 
+While something is shared, the helper also keeps what the user attached and hasn't sent (`Waiting.swift`, with its bar in `WaitingBar.swift`), so no picture leaves it before Send. `Outbox.swift` makes the pictures and sends them as one `done`, whose `more` has the pictures after the first. Each `draft` has the texts of all that waits, so they come back if the helper ends. After sharing ends, it says `cancelled` only once nothing waits.
+
 - **Messages** are one line of JSON each. `test/native/messages.json` has an example of all, which `test/unit/screenComments.test.ts` reads for our side and `test/native/overlay.test.ts` for the helper's.
 - **Pictures are never files:** they go through the output of the helper into the message to the agent.
 - **The permission** belongs to the app that started the helper, as for sharing the screen. After an update of a copy that isn't signed, macOS can show the switch as on and still refuse.

@@ -3,7 +3,8 @@ import { setHost } from '@antiphon/core/host';
 import type { HubPage } from '@antiphon/core/hub/hubPage';
 import { computerId } from '@antiphon/core/live/computer';
 import type { Chats } from '@antiphon/core/panel/chats';
-import type { Memory, StatusItem } from '@antiphon/core/window/app';
+import type { StatusItem } from '@antiphon/core/window/app';
+import { memoryOf, written } from '@antiphon/core/window/memory';
 import { menuIsFolded, openWindow, type AntiphonWindow } from '@antiphon/core/window/window';
 import { DiffReview } from './editor/diffReview';
 import { CHAT_TAB, VSCodeEditor } from './editor/editorContext';
@@ -56,8 +57,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
   };
   status.sharing.bar.backgroundColor = new vscode.ThemeColor('statusBarItem.errorBackground');
 
-  const memory = (kept: vscode.Memento): Memory => ({ recall: (key) => kept.get(its(key)), remember: (key, value) => void kept.update(its(key), value) });
-  const everywhere = memory(context.globalState);
+  const everywhere = memoryOf(context.globalState, its);
   const review = new DiffReview();
   const hubTab = new HubTab(extensionUri, () => menuIsFolded(everywhere));
   let side: VoicePanel | undefined;
@@ -68,7 +68,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ revi
     name: vscode.env.appName ?? 'VS Code',
     log: output,
     storage: context.globalStorageUri.fsPath,
-    memory: { everywhere, project: memory(context.workspaceState) },
+    memory: { everywhere, project: memoryOf(context.workspaceState, its) },
     status,
     pages: {
       side: (on) => (side = new VoicePanel(extensionUri, on)),
@@ -113,4 +113,5 @@ export async function deactivate(): Promise<void> {
   const window = open;
   open = undefined;
   await window?.leave();
+  await written();
 }
