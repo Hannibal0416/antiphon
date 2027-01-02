@@ -183,6 +183,7 @@ test('overlay: the user points at texts and rectangles, comments, changes, delet
     assert.deepEqual(attach.full, [false, true, ['the tenth'], 9, []]);
     assert.deepEqual(attach.ten, [`done ${nine.map((c, i) => `#${i + 1} ${c}`).join(' ')} #10 the tenth in 10`, 10]);
     assert.equal(attach.marked, true);
+    assert.equal(attach.notStill, true, 'live pictures alone do not say that one is of a frozen screen');
   });
 
   await t.test('what waits can still be sent after sharing ended, and then it is over', () => {
@@ -208,6 +209,7 @@ test('overlay: the user points at texts and rectangles, comments, changes, delet
     const frozen = said.frozen as Record<string, unknown>;
     assert.equal(said.noFrozenButton, undefined);
     assert.equal(said.noFrozen, undefined);
+    assert.deepEqual(frozen.stills, [true], 'every message here holds a picture of a frozen screen, and says so');
     assert.equal(said.noLivePanel, undefined);
     const bar = (send: string, attach = 'Attach ⌃⌘↩') => ['Cancel esc', send, attach];
     assert.deepEqual(frozen.nothing, bar('(Send ⌘↩)', '(Attach ⌃⌘↩)'));
@@ -293,6 +295,14 @@ test('overlay: the user points at texts and rectangles, comments, changes, delet
         0,
       ],
     );
+    // From the bottom of the display, as windows are placed: its place, above one, above two, beside one, and no room above.
+    assert.deepEqual(said.bars, [
+      [300, 36, 400, 56],
+      [300, 100, 400, 56],
+      [300, 164, 400, 56],
+      [300, 36, 400, 56],
+      [300, 74, 400, 56],
+    ]);
     assert.deepEqual(said.managers, [true, true, true, true, false, false, false, true, false]);
     assert.deepEqual(said.keys, [true, true, true, false, false, false, false, false, false, false, true]);
     // Z is where Y is on an American keyboard, which GitHub's Mac has.

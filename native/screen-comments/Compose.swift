@@ -106,7 +106,7 @@ func done(_ id: Int, _ frozen: Frozen, _ remarks: [Remark], texts: [Found], firs
   }
   let at = remarks.first.map { CGPoint(x: $0.found.box.midX, y: $0.found.box.midY) }
   let window = frozen.windows.first { w in at.map { w.box.contains($0) } ?? true }
-  return Event(event: "done", id: id, window: window?.label ?? "", picture: Event.Picture(width: Int(size.width), height: Int(size.height), data: data), comments: comments, crops: crops)
+  return Event(event: "done", id: id, window: window?.label ?? "", picture: Event.Picture(width: Int(size.width), height: Int(size.height), data: data), comments: comments, crops: crops, frozen: frozen.isStill ? true : nil)
 }
 
 /// Several pictures as one message: the first, with the others in `more`.
@@ -116,5 +116,7 @@ func together(_ all: [Event]) -> Event? {
     one.picture.map { Event.More(window: one.window ?? "", picture: $0, comments: one.comments ?? [], crops: one.crops ?? []) }
   }
   if !more.isEmpty { first.more = more }
+  // For the whole message: a live picture can come first.
+  if all.contains(where: { $0.frozen == true }) { first.frozen = true }
   return first
 }

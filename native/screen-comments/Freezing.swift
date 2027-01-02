@@ -47,7 +47,8 @@ final class Freezing {
     let display = under()
     Task { @MainActor in
       do {
-        let frozen = try await take(display)
+        var frozen = try await take(display)
+        frozen.isStill = true
         if me == wanted { show(id, frozen, display, command) }
       } catch {
         guard me == wanted else { return }

@@ -16,6 +16,8 @@ struct Frozen {
   let scale: CGFloat
   /// Front to back, in points from the top left of `bounds`.
   let windows: [Window]
+  /// The screen was frozen for it. Not for a picture that is commented on live, while it is shared.
+  var isStill = false
 
   struct Window {
     let label: String

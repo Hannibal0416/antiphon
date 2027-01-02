@@ -161,7 +161,7 @@ test('over SSH: comments on the frozen screen arrive with their pictures', async
   const live = far.live(o);
   await live.freeze();
   await until(() => got.length === 1, 'the comments');
-  assert.deepEqual(got, [COMMENTS]);
+  assert.deepEqual(got, [{ ...COMMENTS, frozen: true }]);
   const freeze = helper.heard().find((h) => h !== 'end' && h.cmd === 'freeze') as { chat: string; texts: object };
   assert.deepEqual([freeze.chat, freeze.texts], ['Login · shop', TEXTS], 'the buttons say what they do');
   const ends = () => commandsOf(helper).filter((c) => c === 'end').length;

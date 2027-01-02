@@ -33,6 +33,7 @@
     {
       "event": "done",
       "id": 2,
+      "frozen": true,
       "window": "Chrome: Dashboard",
       "picture": { "width": 1600, "height": 1034, "data": "UElDMQ==" },
       "comments": [{ "id": 1, "comment": "one", "found_by": "text", "text": "Export CSV", "box": { "x": 840, "y": 120, "width": 110, "height": 36 }, "crop": 1 }],

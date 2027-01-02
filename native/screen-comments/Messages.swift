@@ -44,6 +44,8 @@ struct Event: Codable {
   var comments: [Comment]?
   /// As base64, so that no picture becomes a file.
   var crops: [String]?
+  /// On a `done` with a picture of a frozen screen, among others or alone. Antiphon then shows the chat.
+  var frozen: Bool?
   /// The later pictures of a message that has several, in their order.
   var more: [More]?
   var code: String?

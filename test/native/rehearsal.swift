@@ -515,6 +515,7 @@ if #available(macOS 14.0, *) {
   rest(0.2)
   let ten = events.last { $0.event == "done" }
   steps["ten"] = [ten.map(short) ?? "", (ten?.more?.count ?? 0) + 1] as [Any]
+  steps["notStill"] = ten != nil && ten?.frozen == nil
   _ = news()
 
   // Sharing ends while pictures wait.
@@ -925,6 +926,7 @@ if #available(macOS 14.0, *) {
   press("Abbrechen esc", top)
   press("Verwerfen", bar)
   unlink(file)
+  steps["stills"] = Array(Set(events.filter { $0.event == "done" }.map { $0.frozen == true }))
   said["frozen"] = steps
 }
 
@@ -981,6 +983,15 @@ said["cards"] = [
   placeCard(CGSize(width: 300, height: 100), at: CGRect(origin: .zero, size: display), in: display),
 ].map(list)
 said["visible"] = visible(CGRect(x: 0, y: 0, width: 100, height: 100), behind: [CGRect(x: 50, y: 50, width: 100, height: 100), CGRect(x: 500, y: 0, width: 10, height: 10)]).map(list)
+let low = CGRect(x: 300, y: 36, width: 400, height: 56)
+let whole = CGRect(x: 0, y: 0, width: 1000, height: 600)
+said["bars"] = [
+  steppedUp(low, over: [], in: whole),
+  steppedUp(low, over: [low], in: whole),
+  steppedUp(low, over: [CGRect(x: 200, y: 100, width: 600, height: 56), low], in: whole),
+  steppedUp(low, over: [CGRect(x: 750, y: 36, width: 200, height: 56)], in: whole),
+  steppedUp(low, over: [low], in: CGRect(x: 0, y: 0, width: 1000, height: 130)),
+].map(list)
 said["covered"] = visible(CGRect(x: 0, y: 0, width: 100, height: 100), behind: [CGRect(x: -5, y: -5, width: 200, height: 200)]).count
 said["managers"] = [("com.1password.1password", ""), ("x", "1Password 8"), ("com.apple.Passwords", "パスワード"), ("x", "Passwords"), ("com.google.Chrome", "Google Chrome"), ("x", "Passwords for cats"), (nil, nil), ("com.apple.Passwords.MenuBarExtra", "x"), ("com.apple.passwordsmith", "x")].map {
   PasswordManagers.isOne(id: $0.0, name: $0.1)

@@ -51,10 +51,26 @@ final class WaitingBar: NSPanel {
     }
     for v in [to, waiting] + buttons { view.addSubview(v) }
     // Where the user dragged it to, it stays.
-    let middle = on == room ? CGPoint(x: frame.midX, y: frame.minY) : CGPoint(x: room.midX, y: room.minY + 36)
+    let isPlaced = on == room
+    let middle = isPlaced ? CGPoint(x: frame.midX, y: frame.minY) : CGPoint(x: room.midX, y: room.minY + 36)
     on = room
     contentView = view
-    setFrame(CGRect(x: middle.x - size.width / 2, y: middle.y, width: size.width, height: size.height), display: true)
+    let place = CGRect(x: middle.x - size.width / 2, y: middle.y, width: size.width, height: size.height)
+    // Only a bar that opens steps up: one that is there doesn't jump.
+    setFrame(isPlaced ? place : steppedUp(place, over: otherBars(), in: room), display: true)
+  }
+
+  /// The bars of other chats and windows, each in a process of this helper. macOS tells where they are without a permission.
+  private func otherBars() -> [CGRect] {
+    let listed = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    let top = NSScreen.screens.first?.frame.maxY ?? 0
+    return listed.compactMap { w in
+      guard w[kCGWindowOwnerName as String] as? String == ProcessInfo.processInfo.processName, w[kCGWindowOwnerPID as String] as? Int32 != getpid(),
+        w[kCGWindowLayer as String] as? Int == level.rawValue, let bounds = w[kCGWindowBounds as String] as? NSDictionary, let box = CGRect(dictionaryRepresentation: bounds)
+      else { return nil }
+      // The list counts from the top of the main display.
+      return CGRect(x: box.minX, y: top - box.maxY, width: box.width, height: box.height)
+    }
   }
 
   @objc private func pressedRemove() { remove() }

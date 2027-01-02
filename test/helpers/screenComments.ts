@@ -33,7 +33,13 @@ export function screenHelper(t: TestContext, answers: Partial<Record<ToHelper['c
   const answer = (a: typeof answers) =>
     fs.writeFileSync(
       path.join(dir, 'answers.json'),
-      JSON.stringify({ check: [READY], freeze: [FROZEN, { ...DONE, id: 2 }, { event: 'cancelled', id: 2 }], live: [{ event: 'live', id: 1 }], cancel: [{ event: 'cancelled', id: 1 }], ...a }),
+      JSON.stringify({
+        check: [READY],
+        freeze: [FROZEN, { ...DONE, id: 2, frozen: true }, { event: 'cancelled', id: 2 }],
+        live: [{ event: 'live', id: 1 }],
+        cancel: [{ event: 'cancelled', id: 1 }],
+        ...a,
+      }),
     );
   answer(answers);
   return {

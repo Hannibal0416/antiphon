@@ -39,6 +39,9 @@ test('comments: only whole ones are taken, with nothing in them that does not be
   ];
   for (const [what, change] of bad) assert.equal(wholeComments({ ...COMMENTS, ...change }), undefined, what);
   for (const x of [undefined, null, 'x', []]) assert.equal(wholeComments(x), undefined);
+  // The mark of a frozen screen shows the chat, so only that very word of the helper counts.
+  assert.equal(wholeComments({ ...COMMENTS, frozen: true })!.frozen, true);
+  assert.equal(wholeComments({ ...COMMENTS, frozen: 'yes' })!.frozen, undefined);
 });
 
 test('comments: several moments are one message, numbered through, with each whole picture followed by its close-ups', () => {
@@ -155,7 +158,7 @@ test('comments: freezing asks the helper to check and to freeze, and it ends onc
   assert.deepEqual(helper.heard(), [], 'nothing runs before the first time');
   await it.freeze();
   await until(() => helper.heard().at(-1) === 'end', 'it ended');
-  assert.deepEqual([it.said, it.problems], [[COMMENTS], []]);
+  assert.deepEqual([it.said, it.problems], [[{ ...COMMENTS, frozen: true }], []]);
   const [check, freeze, ...more] = helper.heard();
   assert.deepEqual(check, { cmd: 'check' });
   const { lock, ...rest } = freeze as { lock: string };
