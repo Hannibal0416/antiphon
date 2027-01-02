@@ -526,16 +526,27 @@ test('another laptop: while it is away the user is told, and nothing there waits
     { type: 'shellOpen', project: project.id, shell: 's1', cols: 80, rows: 24 },
     { type: 'files', project: project.id, open: true },
     { type: 'readFile', project: project.id, file: 'a.txt' },
+    { type: 'worktree', project: project.id, open: true, root: '/c/one' },
     { type: 'looksAt', project: project.id, at: { file: 'a.txt', selected: { lines: [1, 2], text: 'x' } } },
   );
   there.say({ type: 'shells', shells: [{ id: 's1', title: 'zsh', group: 's1' }] });
   await until(() => told(there, 'looksAt').length, 'the file');
+  // What a laptop says that was taken over can't break the window here.
+  const view = { trees: [], files: [], more: 0 };
+  there.say({ type: 'worktree', view: { trees: 'x' } } as never);
+  there.say({ type: 'worktree', view });
+  await until(() => ofType(air, 'worktree').length, 'what is different');
+  assert.deepEqual(
+    ofType(air, 'worktree').map((e) => e.view),
+    [view],
+  );
   two.way.isOff = true;
   two.way.cut();
   await until(() => projectOf(air).away, 'the note');
   assert.match(projectOf(air).away!, /Studio/);
   await until(() => told(there, 'shellLeft').length, 'the terminal goes on without a window');
   assert.deepEqual(told(there, 'files').at(-1), { type: 'files', open: false });
+  assert.deepEqual(told(there, 'worktree').at(-1), { type: 'worktree', open: false });
   await until(() => !studio.state.usedBy, 'the sign over there');
   // These would come much too late.
   await air.send({ type: 'shellInput', project: project.id, shell: 's1', text: 'rm x\n' } as never, { type: 'newChat', project: project.id });
@@ -552,6 +563,7 @@ test('another laptop: while it is away the user is told, and nothing there waits
     { type: 'readFile', file: 'a.txt' },
     { type: 'looksAt', at: { file: 'a.txt', selected: { lines: [1, 2], text: 'x' } } },
   ]);
+  assert.deepEqual(told(there, 'worktree').at(-1), { type: 'worktree', open: true, root: '/c/one' });
   assert.deepEqual([told(there, 'shellInput'), told(there, 'newChat').length], [[], 1]);
 });
 

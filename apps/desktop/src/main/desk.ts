@@ -166,6 +166,8 @@ const FOR_ENGINE = new Set<string>([
   'review',
   'openFile',
   'files',
+  'worktree',
+  'mergeWorktree',
   'readFile',
   'readPicture',
   'looksAt',
@@ -197,7 +199,7 @@ const LAPTOP = new Set<string>([
   'loadFolders',
 ] satisfies LaptopCommand['type'][]);
 /** While its laptop is away, these would come there much later, when the user thinks of something else. */
-const NOT_LATER = new Set<string>(['shellInput', 'shellNew', 'newChat', 'savedChats', 'openTab', 'follow', 'voice'] satisfies ForEngine['type'][]);
+const NOT_LATER = new Set<string>(['mergeWorktree', 'shellInput', 'shellNew', 'newChat', 'savedChats', 'openTab', 'follow', 'voice'] satisfies ForEngine['type'][]);
 /** What these show is in front, wherever the user pressed for it. */
 const SHOWS = new Set<string>(['openTab', 'newChat', 'follow', 'savedChats', 'status'] satisfies ForEngine['type'][]);
 

@@ -233,6 +233,16 @@ test('desktop: without the window with the chats, terminals in windows of their 
   assert.deepEqual(a.windows, ['w1 closes', 'w2 closes']);
 });
 
+test('desktop: what is different in a worktree is asked of the engine of that project only', async (t) => {
+  const { a, shop, one } = await two(t);
+  one.got.length = 0;
+  await a.send({ type: 'worktree', project: shop, open: true, root: '/c/one' }, { type: 'mergeWorktree', project: shop, root: '/c/one' });
+  assert.deepEqual(one.got, [
+    { type: 'worktree', open: true, root: '/c/one' },
+    { type: 'mergeWorktree', root: '/c/one' },
+  ]);
+});
+
 test('desktop: files and pages in windows of their own are apart from those next to the chat', async (t) => {
   const { a, shop, one } = await two(t);
   const [{ folder }] = (await a.send({ type: 'ready' }), a.state.projects);

@@ -13,7 +13,7 @@ const BUILT = new Set(['.git', '.DS_Store', '.venv', 'venv', '__pycache__', 'dis
 const ENV = { GIT_OPTIONAL_LOCKS: '0' }; // agents use git at the same time
 
 /** Files that may differ, by their path from `folder`, or in full if they are outside of it. `inBase`: the commit has them. */
-type Found = Map<string, { inBase: boolean }>;
+export type Found = Map<string, { inBase: boolean }>;
 
 /** Remembers how a folder is before the work. Undefined if that can't be followed. It only reads. */
 export async function lookBefore(folder: string): Promise<Since | undefined> {
@@ -56,20 +56,20 @@ export function mergeFiles(folder: string, known: RunFile[] = [], found: RunFile
 }
 
 /** The commit to compare with, or the empty tree before the first one. Undefined without git. */
-async function baseOf(folder: string): Promise<string | undefined> {
+export async function baseOf(folder: string): Promise<string | undefined> {
   if ((await git(folder, ['rev-parse', '--is-inside-work-tree'], ENV)).stdout.trim() !== 'true') return undefined;
   const head = await git(folder, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], ENV);
   return head.code === 0 ? head.stdout.trim() : (await ask(folder, ['hash-object', '-t', 'tree', '/dev/null'], ENV)).trim();
 }
 
-async function list(folder: string, base: string | undefined): Promise<Found | undefined> {
+export async function list(folder: string, base: string | undefined, env: NodeJS.ProcessEnv = ENV): Promise<Found | undefined> {
   if (!base) return walk(folder);
-  const line = async (arg: string) => (await ask(folder, ['rev-parse', arg], ENV)).replace(/\n$/, '');
+  const line = async (arg: string) => (await ask(folder, ['rev-parse', arg], env)).replace(/\n$/, '');
   const [root, prefix] = [await line('--show-toplevel'), await line('--show-prefix')];
   const only = ['--', '.', ...NEVER.map((dir) => `:(exclude,glob)**/${dir}/**`)];
   const [changed, others] = await Promise.all([
-    ask(root, ['diff', '--name-status', '-z', '--no-renames', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', base, ...only], ENV),
-    ask(root, ['ls-files', '--others', '--exclude-standard', '-z', ...only], ENV),
+    ask(root, ['diff', '--name-status', '-z', '--no-renames', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', base, ...only], env),
+    ask(root, ['ls-files', '--others', '--exclude-standard', '-z', ...only], env),
   ]);
   const found: Found = new Map();
   const add = (file: string, inBase: boolean) => found.set(file.startsWith(prefix) ? file.slice(prefix.length) : path.join(root, file), { inBase });

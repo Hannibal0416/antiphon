@@ -28,6 +28,7 @@ const MAY = new Set<string>([
   'questionGone',
   'changes',
   'changesGone',
+  'worktree',
   'files',
   'file',
   'picture',
@@ -55,6 +56,10 @@ function makesSense(event: Record<string, unknown>): boolean {
   // The questions of the microphone are this laptop's own.
   if (typeof event.type === 'string' && /^(?:question|questionGone|wrong)$/.test(event.type) && !(Number(event.id) < EARS_ASK_FROM)) return false;
   if (event.type === 'question' || event.type === 'changes') return isObject(event[event.type]);
+  if (event.type === 'worktree') {
+    const { view } = event as { view?: Record<string, unknown> };
+    return isObject(view) && ['trees', 'files'].every((name) => Array.isArray(view![name]) && (view![name] as unknown[]).every(isObject));
+  }
   if (event.type === 'ears') return Number.isSafeInteger(event.line) && isObject(event.command);
   return (LISTS[String(event.type)] ?? []).every((name) => Array.isArray(event[name]) && event[name].every(isObject));
 }

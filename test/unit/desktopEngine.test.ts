@@ -1238,3 +1238,109 @@ test('engine: each window reads a file of its own', async (t) => {
   await new Promise((r) => setTimeout(r, 800));
   assert.equal(read().length, 4);
 });
+
+test('engine: what is different in a worktree follows what happens there, and only its own worktrees are shown', async (t) => {
+  const e = start(t);
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=a', '-c', 'user.email=a@b.c', ...args], { cwd: e.project, stdio: 'pipe' });
+  const views = () => e.of('worktree').map((x) => x.view);
+  const last = () => views().at(-1);
+  e.send({ type: 'worktree', open: true });
+  await until(() => /no git repository/.test(last()?.why ?? ''), 'that there is no git');
+  git('init', '-q', '-b', 'main');
+  for (const [k, v] of [
+    ['user.name', 'a'],
+    ['user.email', 'a@b.c'],
+  ])
+    git('config', k, v);
+  fs.writeFileSync(path.join(e.project, 'a.txt'), 'a\n');
+  git('add', '-A');
+  git('commit', '-qm', 'x');
+  git('switch', '-qc', 'develop');
+  const at = path.join(e.dir, 'copy');
+  git('worktree', 'add', '-q', '-b', 'work', at);
+  e.send({ type: 'worktree', open: true, root: at });
+  await until(() => last()?.root === at && last()?.trees.length === 2, 'the worktree');
+  assert.equal(last()!.merge, undefined, 'there is nothing to merge');
+  fs.writeFileSync(path.join(at, 'new.txt'), 'n\n');
+  await until(() => last()?.files[0]?.shown === 'new.txt', 'the new file');
+  assert.match(last()!.merge!.into, /develop|main/);
+
+  // The user is asked before anything is merged.
+  const asked = () => e.of('question').filter((q) => q.question.kind === 'ask');
+  e.send({ type: 'mergeWorktree', root: at });
+  await until(() => asked().length === 1, 'the question');
+  const q = asked()[0].question as { text: string; detail: string };
+  assert.match(`${q.text} ${q.detail}`, /^Merge “work” into \w+\? 1 file is not committed/);
+  e.send({ type: 'answer', id: asked()[0].id });
+  // The answer has to be taken in first.
+  await new Promise((r) => setTimeout(r, 200));
+  e.send({ type: 'mergeWorktree', root: at });
+  await until(() => asked().length === 2, 'the question again');
+  assert.ok(!fs.existsSync(path.join(e.project, 'new.txt')));
+  e.send({ type: 'answer', id: asked()[1].id, answer: 'Merge' });
+  const into = last()!.merge!.into;
+  const has = () => execFileSync('git', ['ls-tree', '--name-only', into], { cwd: e.project, encoding: 'utf8' }).includes('new.txt');
+  await until(has, 'it is merged');
+  await until(() => last()?.files.length === 0, 'nothing is different any more');
+
+  e.send({ type: 'worktree', open: true, root: e.dir });
+  await until(() => last()?.root === e.dir, 'an answer');
+  assert.deepEqual([last()!.files, last()!.why], [[], 'This worktree isn’t there any more.']);
+  e.send({ type: 'mergeWorktree', root: e.dir });
+  await until(() => asked().length === 3, 'why not');
+  assert.match(JSON.stringify(asked()[2].question), /not merged.*isn’t there any more/);
+  e.send({ type: 'worktree', open: true, root: at });
+  await until(() => last()?.root === at, 'the worktree again');
+  e.send({ type: 'worktree', open: false });
+  const before = views().length;
+  fs.writeFileSync(path.join(at, 'more.txt'), 'n\n');
+  await new Promise((r) => setTimeout(r, 900));
+  assert.equal(views().length, before);
+});
+
+test('engine: a conflict can be given to an agent in a new chat, and only if the user wants it', async (t) => {
+  const e = start(t);
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe', encoding: 'utf8' }).trim();
+  const write = (cwd: string, text: string) => {
+    fs.writeFileSync(path.join(cwd, 'a.txt'), text);
+    git(cwd, 'add', '-A');
+    git(cwd, 'commit', '-qm', 'x');
+  };
+  git(e.project, 'init', '-q', '-b', 'main');
+  for (const [k, v] of [
+    ['user.name', 'a'],
+    ['user.email', 'a@b.c'],
+  ])
+    git(e.project, 'config', k, v);
+  write(e.project, 'a\n');
+  const at = path.join(e.dir, 'copy');
+  git(e.project, 'worktree', 'add', '-q', '-b', 'work', at);
+  write(at, 'theirs\n');
+  write(e.project, 'mine\n');
+  const before = git(e.project, 'rev-parse', 'main');
+  // The chat that is there is used already, so a new one is made.
+  e.send({ type: 'newChat' });
+  e.say('chat1', { type: 'ready' });
+  e.say('chat1', { type: 'send', text: 'Hello' });
+  await until(() => e.page('chat1').some((x) => x.type === 'assistantEnd'), 'the first chat');
+  const asked = () => e.of('question').filter((q) => q.question.kind === 'ask');
+  for (const [n, answer] of [
+    [0, undefined],
+    [2, 'Solve with an Agent'],
+  ] as const) {
+    e.send({ type: 'mergeWorktree', root: at });
+    await until(() => asked().length === n + 1, 'the question');
+    e.send({ type: 'answer', id: asked()[n].id, answer: 'Merge' });
+    await until(() => asked().length === n + 2, 'the conflict');
+    assert.match(JSON.stringify(asked()[n + 1].question), /same places in a\.txt\. main is as it was.*Solve with an Agent/);
+    assert.equal(e.chats().length, 1);
+    e.send({ type: 'answer', id: asked()[n + 1].id, ...(answer && { answer }) });
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  await until(() => e.chats().length === 2, 'the new chat');
+  const { id } = e.chats().find((c) => c.id !== 'chat1')!;
+  e.say(id, { type: 'ready' });
+  await until(() => JSON.stringify(e.page(id)).includes('Please solve a merge conflict'), 'what the agent gets');
+  assert.ok(JSON.stringify(e.page(id)).includes(at));
+  assert.equal(git(e.project, 'rev-parse', 'main'), before);
+});

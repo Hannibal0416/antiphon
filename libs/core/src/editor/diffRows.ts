@@ -1,4 +1,4 @@
-import type { DiffRow } from '@antiphon/shared/desk/messages';
+import type { DeskChanges, DiffRow } from '@antiphon/shared/desk/messages';
 
 const CONTEXT = 3;
 /** Comparing more line pairs than this takes too long; then everything in between counts as changed. */
@@ -28,6 +28,17 @@ export function diffRows(before: string, after: string): DiffRow[] {
   });
   const near = (i: number) => rows.slice(Math.max(0, i - CONTEXT), i + CONTEXT + 1).some((r) => r.kind !== 'same');
   return rows.flatMap((r, i): DiffRow[] => (near(i) ? [r] : i > 0 && near(i - 1) ? [{ kind: 'gap', text: '' }] : []));
+}
+
+/** How a file was and is. Null = it wasn't, or isn't, there. Undefined = it can't be shown as text. */
+export function fileChange(file: string, shown: string, before: string | null | undefined, after: string | null | undefined): DeskChanges['files'][number] {
+  return {
+    file,
+    shown,
+    isNew: before === null,
+    isGone: after === null,
+    rows: before === undefined || after === undefined ? [{ kind: 'gap', text: 'It can’t be shown as text.' }] : diffRows(before ?? '', after ?? ''),
+  };
 }
 
 function middle(a: string[], b: string[]): [DiffRow['kind'], string][] {

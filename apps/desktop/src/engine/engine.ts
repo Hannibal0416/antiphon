@@ -4,6 +4,7 @@ import { openInBrowser } from '@antiphon/core/commands/openFile';
 import { setHost, shipped } from '@antiphon/core/host';
 import type { HubView } from '@antiphon/core/hub/hubPage';
 import type { ElsewhereChat } from '@antiphon/core/together/following';
+import type { Chat } from '@antiphon/core/panel/chat';
 import type { Memory, StatusItem } from '@antiphon/core/window/app';
 import { openWindow, type AntiphonWindow } from '@antiphon/core/window/window';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
@@ -20,6 +21,7 @@ import { Questions } from './questions';
 import { Reading } from './reading';
 import { Review } from './review';
 import { Shells } from './shells';
+import { WorktreeView } from './worktreeView';
 
 /** What a click on a line about the background does. */
 const STATUS: Record<Exclude<DeskStatus['name'], 'voice'>, [command: string, ...args: unknown[]]> = { sharing: ['stopSharing'], runs: ['runs'], watching: ['watching'] };
@@ -38,7 +40,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
   const log = (text: string) => send({ type: 'log', text });
   let settings: Record<string, unknown> = {};
   let everywhere: Record<string, unknown> = {};
-  let project: { window: AntiphonWindow; pages: ChatPages; review: Review; readings: Map<string, Reading>; inSight: FileInSight; shells: Shells; folder: string } | undefined;
+  let project: { window: AntiphonWindow; pages: ChatPages; review: Review; worktree: WorktreeView; readings: Map<string, Reading>; inSight: FileInSight; shells: Shells; folder: string } | undefined;
   let hub: { view: HubView; receive(request: HubRequest): void } | undefined;
   let status: DeskStatus[] = [];
   /** Chats of other windows that can be opened here. */
@@ -114,7 +116,14 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
         },
       },
     });
-    project = { window, pages, review, readings, inSight, shells, folder: o.folder };
+    const worktree = new WorktreeView(
+      send,
+      o.folder,
+      () => window.runsInCopies(),
+      (run, commit) => window.mergedCopy(run, commit),
+      (text) => void newChat(project!).conversation.sendText(text),
+    );
+    project = { window, pages, review, worktree, readings, inSight, shells, folder: o.folder };
     sendPages();
     pages.allAtOnce(() => {
       for (const chat of o.chats) window.chats.reopen(pages.restored(chat), chat);
@@ -143,12 +152,13 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
   }
 
   /** An unused one if there is one, so that they don't pile up. */
-  function newChat({ window, pages }: NonNullable<typeof project>, agent?: string): void {
+  function newChat({ window, pages }: NonNullable<typeof project>, agent?: string): Chat {
     const { chats } = window;
     const side = pages.get(pages.idOf(chats.side.page))!;
     const chat = side.listed ? chats.newTab() : chats.side;
     if (agent && Object.hasOwn(agents, agent) && chat.agent.id !== agent) chat.useAgent(agent as AgentId, false);
     chat.page.show();
+    return chat;
   }
 
   function closeChat({ window, pages }: NonNullable<typeof project>, id: string): void {
@@ -176,7 +186,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
     if (command.type === 'start') return start(command.start);
     if (command.type === 'result') return calls.result(command);
     if (!project) return;
-    const { window, pages, review, readings, inSight, shells } = project;
+    const { window, pages, review, worktree, readings, inSight, shells } = project;
     switch (command.type) {
       case 'settings': {
         settings = command.settings;
@@ -208,7 +218,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
         window.hub.go(command.tab);
         return send({ type: 'show', page: HUB });
       case 'newChat':
-        return newChat(project, command.agent);
+        return void newChat(project, command.agent);
       case 'closeChat':
         return closeChat(project, command.page);
       case 'follow': {
@@ -228,6 +238,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
         return farEars.heard(command.line, command.event);
       case 'quiet':
         readings.get('')!.close();
+        worktree.close();
         inSight.looks();
         return window.quiet();
       case 'shellOpen':
@@ -262,6 +273,10 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
         readings.get(command.window ?? '')?.close();
         inSight.looks(command.window);
         return void (command.window && readings.delete(command.window));
+      case 'worktree':
+        return command.open ? worktree.open(command.root) : worktree.close();
+      case 'mergeWorktree':
+        return void worktree.merge(command.root);
       case 'readFile':
         return readingIn(project, command.window).read(command.file);
       case 'looksAt':
@@ -270,6 +285,7 @@ export function engine(send: (event: EngineEvent) => void): (command: EngineComm
         return readingIn(project, command.window).picture(command.file);
       case 'leave':
         for (const reading of readings.values()) reading.close();
+        worktree.close();
         shells.end();
         void window
           .leave()

@@ -9,17 +9,26 @@ export interface Proposal {
   proposed: string;
 }
 
-const MAX_BYTES = 2 * 1024 * 1024;
+export const MAX_BYTES = 2 * 1024 * 1024;
 const lf = (s: string) => s.replace(/\r\n/g, '\n');
 
 /** The file's text; null if it doesn't exist, undefined if it can't be shown as plain UTF-8 text. */
 export function readText(file: string): string | null | undefined {
   try {
     if (fs.statSync(file).size > MAX_BYTES) return undefined;
-    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(fs.readFileSync(file));
-    return text.includes('\0') || text.startsWith('\uFEFF') ? undefined : lf(text);
+    return textOf(fs.readFileSync(file));
   } catch (err) {
     return (err as NodeJS.ErrnoException).code === 'ENOENT' ? null : undefined;
+  }
+}
+
+/** The same for what was read already, such as from git. */
+export function textOf(data: Buffer): string | undefined {
+  try {
+    const text = data.length > MAX_BYTES ? '\0' : new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data);
+    return text.includes('\0') || text.startsWith('\uFEFF') ? undefined : lf(text);
+  } catch {
+    return undefined;
   }
 }
 

@@ -52,6 +52,8 @@ interface Seat {
   shells: Map<string, { cols: number; rows: number }>;
   /** The windows of it that show the files, each with the one that is open, and what its user sees of it. */
   reading: Map<string | undefined, { file?: string; at?: LooksAt }>;
+  /** The worktree whose changes it shows. */
+  worktree?: { root?: string };
   /** Files of the other laptop that its user chose for this project. */
   arrived: Arrived;
   /** Connections of the other laptop to servers here, for the pages that it shows. */
@@ -280,6 +282,7 @@ export class Guests implements Hears {
     seat.say = undefined;
     seat.shells.clear();
     seat.reading.clear();
+    seat.worktree = undefined;
     for (const id of seat.calls) seat.engine.send({ type: 'result', id, error: `${seat.guest.name} is not connected any more` });
     seat.calls.clear();
   }
@@ -296,6 +299,7 @@ export class Guests implements Hears {
     seat.engine.send({ type: 'quiet' });
     for (const shell of seat.shells.keys()) seat.engine.send({ type: 'shellLeft', shell });
     for (const window of seat.reading.keys()) seat.engine.send({ type: 'files', open: false, ...(window && { window }) });
+    if (seat.worktree) seat.engine.send({ type: 'worktree', open: false });
   }
 
   /** Its page is gone, or asks again. */
@@ -315,6 +319,7 @@ export class Guests implements Hears {
       if (file !== undefined) seat.engine.send({ type: 'readFile', file, ...where });
       if (at) seat.engine.send({ type: 'looksAt', at, ...where });
     }
+    if (seat.worktree) seat.engine.send({ type: 'worktree', open: true, ...seat.worktree });
   }
 
   /** From the other laptop. */
@@ -345,6 +350,9 @@ export class Guests implements Hears {
       case 'files':
         if (command.open) seat.reading.set(command.window, {});
         else seat.reading.delete(command.window);
+        break;
+      case 'worktree':
+        seat.worktree = command.open ? { ...(command.root !== undefined && { root: command.root }) } : undefined;
         break;
       case 'readFile':
         if (seat.reading.has(command.window)) seat.reading.set(command.window, { ...seat.reading.get(command.window), file: command.file });
