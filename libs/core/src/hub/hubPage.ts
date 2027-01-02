@@ -8,6 +8,7 @@ import { host } from '../host';
 import { inboxHandlers } from '../inbox/handlers';
 import { agentsHandlers } from '../library/handlers';
 import { mcpHandlers } from '../mcp/handlers';
+import { memoryHandlers } from '../memory/handlers';
 import { messengersHandlers } from '../messengers/handlers';
 import { phoneHandlers } from '../phone/handlers';
 import { preferencesHandlers } from '../preferences/handlers';
@@ -42,6 +43,7 @@ export class HubPage {
       ...inboxHandlers(ctx),
       ...messengersHandlers(ctx),
       ...assistantsHandlers(ctx),
+      ...memoryHandlers(ctx),
       ...boardHandlers(ctx),
       ...accountsHandlers(ctx, agents, (name, program) => host().runInTerminal(name, program)),
       ...preferencesHandlers(),

@@ -13,12 +13,13 @@ import type { AgentTool } from './tools';
  * This extension's tools, for an agent that has them all in one place: from an MCP server, or, where an organization
  * forbids those, by writing calls into its reply. Claude has them in servers of its own, with shorter names.
  */
-export function ourTools({ board, workflows, assistants, browser }: Pick<SessionOptions, 'board' | 'workflows' | 'assistants' | 'browser'>, lead: AgentId): AgentTool[] {
+export function ourTools({ board, workflows, assistants, memory, browser }: Pick<SessionOptions, 'board' | 'workflows' | 'assistants' | 'memory' | 'browser'>, lead: AgentId): AgentTool[] {
   const named = (group: string, tools: AgentTool[]) => tools.map((t) => ({ ...t, name: `${group}_${t.name}` }));
   return [
     ...(workflows ? named('workflows', workflowTools(workflows, lead)) : []),
     ...(board ? named('board', boardTools(board)) : []),
     ...(assistants ? [askTool(assistants)] : []),
+    ...(memory ? named('memory', [memory]) : []),
     ...(browser ? named('browser', browser) : []),
   ];
 }
@@ -36,7 +37,7 @@ export const allowed = async (tool: string, input: Record<string, unknown>, ask:
 /** As Claude's tools are called, which the pages and the questions to the user know. */
 export function claudeName(tool: string): string {
   if (tool === 'ask') return 'mcp__assistants__ask';
-  const [, group, name] = /^(workflows|board|browser)_(.+)$/.exec(tool) ?? [];
+  const [, group, name] = /^(workflows|board|memory|browser)_(.+)$/.exec(tool) ?? [];
   return group ? `mcp__${group}__${name}` : tool;
 }
 

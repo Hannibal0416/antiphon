@@ -83,6 +83,12 @@ function draw(p: Preferences): void {
         ...(has('openFiles') ? [onOff(p, 'shareEditor', 'Tell the agent what I have open', 'The file, and the lines I have selected, go along with each message.')] : []),
         onOff(
           p,
+          'memory',
+          'Shared memory',
+          'Every agent knows from the start what you wanted remembered about you and the project, and can note more. The chat shows each new note, with Undo. Claude also keeps a memory of its own.',
+        ),
+        onOff(
+          p,
           'askAssistants',
           'Ask my assistants when one fits',
           'The agent in the chat asks them by itself. Each question is a request of its own, so it takes longer and counts against your limits.',
@@ -309,8 +315,12 @@ function number(p: Preferences, key: 'maxBackgroundRuns' | 'speechRate' | 'silen
   );
 }
 
-const onOff = (p: Preferences, key: 'bargeIn' | 'shareEditor' | 'askAssistants' | 'browser' | 'schedules' | 'resumeAfterLimit' | 'worktrees' | 'orchestrator', label: string, hint: string) =>
-  toggle(key, label, hint, p[key], (on) => void set({ [key]: on }));
+const onOff = (
+  p: Preferences,
+  key: 'bargeIn' | 'shareEditor' | 'memory' | 'askAssistants' | 'browser' | 'schedules' | 'resumeAfterLimit' | 'worktrees' | 'orchestrator',
+  label: string,
+  hint: string,
+) => toggle(key, label, hint, p[key], (on) => void set({ [key]: on }));
 
 function language(p: Preferences): HTMLElement {
   const box = textInput('language', p.language, 'auto', () => {});

@@ -18,6 +18,8 @@ import { askAssistant, keepNotes, type Question } from '../assistants/ask';
 import type { ChatAssistants } from '../assistants/inChat';
 import { statusOf } from '@antiphon/shared/runs/status';
 import { AssistantStore } from '../assistants/store';
+import type { ChatMemory } from '../memory/inChat';
+import { SharedMemory } from '../memory/shared';
 import type { HubContext } from '../hub/context';
 import { appName, host, pickOne, shipped } from '../host';
 import { HubPage } from '../hub/hubPage';
@@ -283,7 +285,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
             ),
             () => chat.teams,
           ),
-          { assistants: chatAssistants, suggests: true, browser: () => host().settings('antiphon').get('browser', true) },
+          { assistants: chatAssistants, memory: chatMemory(), suggests: true, browser: () => host().settings('antiphon').get('browser', true) },
         );
         for (const event of ['newConversation', 'disposed']) c.on(event, () => forgetStarts(chat));
         return c;
@@ -563,7 +565,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
           a.managesRuns,
         )
       : undefined;
-    const { orders, ...answer } = await askAssistant(agents[agent], a, { ...question, runs: now }, config, folder, { signal });
+    const { orders, ...answer } = await askAssistant(agents[agent], a, { ...question, runs: now, shared: question.from === undefined ? notesNow() : undefined }, config, folder, { signal });
     // The user may have stopped it, or taken this right from it, while it answered.
     if (!manage || !orders?.length || signal?.aborted || !new AssistantStore(folder).get(name).managesRuns) return answer;
     const { 'runs.resume': resume, 'runs.end': end } = runsHandlers({ ...hubContext, changed: (topic) => hub.changed(topic) });
@@ -633,6 +635,20 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     });
   const isHere = (id: string) => !!all.withRun(id) || !!background?.has(id);
   const openFolder = host().folder();
+  /** What all agents know about the user and this project. Also a run that works in a copy gets the notes of the project itself. */
+  const sharedNotes = new SharedMemory(openFolder);
+  const sharesMemory = () => host().settings('antiphon').get('memory', true);
+  /** For an assistant, which can still answer if they can't be read. */
+  const notesNow = (): string | undefined => {
+    if (!sharesMemory()) return undefined;
+    try {
+      return sharedNotes.forAgent();
+    } catch (err) {
+      log.appendLine(`Shared memory: ${errMessage(err)}`);
+      return undefined;
+    }
+  };
+  const chatMemory = (readOnly = false): ChatMemory => ({ isOn: sharesMemory, notes: sharedNotes, readOnly, changed: () => hub.changed('assistants') });
   // Without a space in the path, which some build tools can't take.
   const copies = new Copies(path.join(os.homedir(), '.antiphon', 'copies'));
   /** For the runs that were started from a chat: the mode it had then, and the chat, which gets the news while it has the same conversation. */
@@ -675,6 +691,8 @@ export function openWindow(app: WindowApp): AntiphonWindow {
           // One chosen for the run itself, when it was resumed after a limit, counts more.
           if (run.model) c.useModel(run.model);
           c.setReplyMode('text');
+          // What a stranger wrote may have started it, and it could pass on what it knows about the user.
+          if (!run.auto) c.memory = chatMemory(true);
           // What a stranger wrote may have started it: it may edit its copy, and asks for the rest, also if the chat needs no asking.
           // Without a copy, it would edit the user's own files, so it asks for that too.
           void c.setPermissionMode(
@@ -766,6 +784,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   }
   const hubContext: Omit<HubContext, 'changed'> = {
     cwd: workspaceDir,
+    memory: { isOn: sharesMemory, notes: sharedNotes },
     configDir: () => voiceConfigDir(readConfig().configDir),
     send: async (text, note) => {
       const { page, conversation: c } = all.mine;

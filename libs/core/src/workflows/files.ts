@@ -3,11 +3,11 @@ import * as path from 'node:path';
 import { randomBytes } from 'node:crypto';
 
 /** Replaces a file in one go, so a crash never leaves half of it. */
-export function writeWhole(file: string, text: string): void {
+export function writeWhole(file: string, text: string, mode = 0o644): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temp = path.join(path.dirname(file), `.${path.basename(file)}.${randomBytes(4).toString('hex')}.tmp`);
   try {
-    fs.writeFileSync(temp, text, { flag: 'wx', mode: fs.existsSync(file) ? fs.statSync(file).mode : 0o644 });
+    fs.writeFileSync(temp, text, { flag: 'wx', mode: fs.existsSync(file) ? fs.statSync(file).mode : mode });
     fs.renameSync(temp, file);
   } catch (err) {
     fs.rmSync(temp, { force: true });

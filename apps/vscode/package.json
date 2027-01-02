@@ -695,6 +695,11 @@
           "description": "Where /newcode in the remote chat makes new projects. Trust this folder in VS Code once, or each new project waits for you at the Mac.",
           "scope": "machine"
         },
+        "antiphon.memory": {
+          "type": "boolean",
+          "default": true,
+          "description": "Let every agent know from the start what you wanted remembered about you and the project, and note more by itself. The chat shows each new note, with Undo. The notes are in ~/.antiphon/memory."
+        },
         "antiphon.askAssistants": {
           "type": "boolean",
           "default": true,

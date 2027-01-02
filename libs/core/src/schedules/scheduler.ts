@@ -1,8 +1,8 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { appName } from '../host';
-import { readJson, withLock, writeJson } from '../live/files';
+import { folderKey, readJson, withLock, writeJson } from '../live/files';
 import type { LiveSchedule } from '../live/registry';
 import { errMessage, tilde } from '../util';
 import { DEFAULT_CAP, GRACE_MS, MAX_CAP, type Ran, type Schedule, type What } from '@antiphon/shared/schedules/api';
@@ -269,9 +269,8 @@ export class Scheduler {
     return path.join(this.host.dir, 'lists', `${this.key()}.json`);
   }
 
-  /** By the project's folder, as its name can be the same as another one's. */
   private key(): string {
-    return createHash('sha256').update(this.host.folder).digest('hex').slice(0, 12);
+    return folderKey(this.host.folder);
   }
 
   private file(): string {

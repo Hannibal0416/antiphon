@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { addField, AGENT_FIELDS, IGNORED_IN_PLUGINS, without } from '@antiphon/shared/library/fields';
 import { readSettings } from '@antiphon/core/library/settingsText';
+import { SharedMemory } from '@antiphon/core/memory/shared';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -149,6 +150,7 @@ test('the extension tells the others about changes, and deletes into the Trash',
   const h = agentsHandlers({
     cwd: () => places.cwd,
     configDir: () => places.configDir,
+    memory: { isOn: () => false, notes: new SharedMemory(undefined) },
     send: async () => {},
     onReply: () => {},
     setupChanged: () => said.push('setup'),

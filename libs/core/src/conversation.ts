@@ -16,6 +16,7 @@ import type { Job } from './runs/orchestra';
 import { titleOf, WorkTracker, type FollowChanges } from './board/workTracker';
 import type { Failure, ProjectCopy, Run } from '@antiphon/shared/runs/api';
 import { MODEL_SETTING, readConfig, type VoiceConfig } from './config';
+import { MemoryUse, type ChatMemory } from './memory/inChat';
 import { AssistantCalls, answersNote, ASSISTANTS_OFF, assistantsNote, type ChatAssistants } from './assistants/inChat';
 import type { AgentInfo } from '@antiphon/shared/library/api';
 import type { AgentId } from '@antiphon/shared/agents/common/abilities';
@@ -80,7 +81,7 @@ function failureSpeech(error: string, failure: Failure | undefined, isReply: boo
  *  'openSessions' ()                            show the session list
  *  'openRewind'   ()                            show the messages to rewind to
  *  'forkAll'      ()                            /fork was typed
- *  'info'          (text: string, files?: SentFile[])
+ *  'info'          (text: string, files?: SentFile[], undoNotes?: string)
  *  'meta'          (meta: SessionMeta)
  *  'cache'         (info?: CacheInfo)
  *  'context'       (info?: ContextInfo)           how full the conversation is
@@ -130,6 +131,8 @@ export class Conversation extends EventEmitter {
   private wasStopped = false;
   /** Those the agent can ask by itself. Nothing in the background, where nobody asks questions. */
   assistants: ChatAssistants | undefined;
+  /** What all agents know about the user and the project. */
+  memory: ChatMemory | undefined;
   /** Whether the agent may use a browser. Nothing in the background, where nobody would be asked about a website. */
   browser: (() => boolean) | undefined;
   private readonly browsing = new BrowserUse({
@@ -195,6 +198,7 @@ export class Conversation extends EventEmitter {
   private readonly toldTeams = new Map<string, string>();
   /** The same for the assistants it can ask. */
   private toldAssistants = '';
+  private readonly remembering = new MemoryUse({ memory: () => this.memory, info: (text, undo) => this.emit('info', text, undefined, undo) });
   /** The same for this extension's tools. */
   private toldTools = '';
   /** With Auto: what is led for the request that is worked on. */
@@ -488,6 +492,7 @@ export class Conversation extends EventEmitter {
       this.toolsChange(session),
       this.teamChange(),
       this.assistantsChange(session),
+      this.memoryChange(),
       note,
       this.rewindNote,
       editor && editorNote(editor),
@@ -599,7 +604,7 @@ export class Conversation extends EventEmitter {
   private afterCompact(): string | undefined {
     const brief = this.led()?.brief;
     const copy = this.run?.copy;
-    return [brief && compactedNote(brief, this.run), brief && copy && copyNote(copy)].filter(Boolean).join('\n') || undefined;
+    return [brief && compactedNote(brief, this.run), brief && copy && copyNote(copy), this.remembering.again(this.howToNote)].filter(Boolean).join('\n') || undefined;
   }
 
   /** This extension's tools for an agent that isn't Claude, which has them in a way of its own. */
@@ -612,7 +617,13 @@ export class Conversation extends EventEmitter {
     const { can, leads } = this.agent;
     if (!can.tools || leads.claudeTools) return [];
     return ourTools(
-      { board: this.tracker, workflows: this.workflowTools, assistants: this.assistants && this.asking, browser: browser && this.canBrowse ? this.browsing.tools() : undefined },
+      {
+        board: this.tracker,
+        workflows: this.workflowTools,
+        assistants: this.assistants && this.asking,
+        memory: this.memory?.isOn() ? this.remembering.tool : undefined,
+        browser: browser && this.canBrowse ? this.browsing.tools() : undefined,
+      },
       this.agent.id as AgentId,
     );
   }
@@ -642,10 +653,27 @@ export class Conversation extends EventEmitter {
   /** What to tell the agent if the assistants changed since its last message. */
   private assistantsChange(session: AgentSession): string | undefined {
     const all = this.agent.can.teams ? (this.assistants?.list() ?? []) : [];
-    const now = all.length ? assistantsNote(all, session.askTool) : '';
+    const now = all.length ? assistantsNote(all, session.askTool, !!this.howToNote && !!this.memory?.isOn()) : '';
     if (now === this.toldAssistants) return undefined;
     this.toldAssistants = now;
     return now || ASSISTANTS_OFF;
+  }
+
+  /** How the agent saves something in the shared memory. Undefined if it can only read it. */
+  private get howToNote(): string | undefined {
+    if (!this.remembering.tool) return undefined;
+    if (this.agent.leads.claudeTools) return '`mcp__memory__save` (load that tool first if you have to)';
+    return this.agent.can.tools ? '`memory_save`' : undefined;
+  }
+
+  /** What to tell the agent if the shared notes changed since its last message, but not by itself. */
+  private memoryChange(): string | undefined {
+    return this.remembering.change(this.howToNote);
+  }
+
+  /** The user takes back what the agent noted. Returns what to tell them. */
+  undoNotes(id: string): string {
+    return this.remembering.undo(id);
   }
 
   /** Another conversation is opened; without an ID, a new one. */
@@ -654,6 +682,7 @@ export class Conversation extends EventEmitter {
     this.found = this.started = undefined;
     this.workOver = false;
     this.toldAssistants = this.toldTools = '';
+    this.remembering.forget();
     if (from) this.toldTeams.set(from, this.toldTeam);
     this.toldTeam = (to && this.toldTeams.get(to)) || '';
   }
@@ -883,7 +912,7 @@ export class Conversation extends EventEmitter {
     this.interrupted = false;
     const id = randomUUID();
     this.emit('user', text, id);
-    session.send(text, [this.toolsChange(session), ...notes].filter(Boolean).join('\n'), undefined, id);
+    session.send(text, [this.toolsChange(session), this.memoryChange(), ...notes].filter(Boolean).join('\n'), undefined, id);
     this.emit('sent', id);
     this.changed();
   }
@@ -1444,7 +1473,7 @@ export class Conversation extends EventEmitter {
       if (workflow && !this.agent.leads.claudeTools)
         session.send(
           request || `Let's use the workflow ${name}. Ask me what to work on.`,
-          [this.toolsChange(session), commandNote([workflow.brief, late].filter(Boolean).join('\n\n'))].filter(Boolean).join('\n'),
+          [this.toolsChange(session), this.memoryChange(), commandNote([workflow.brief, late].filter(Boolean).join('\n\n'))].filter(Boolean).join('\n'),
         );
       else session.send(text);
       this.changed();
@@ -1640,6 +1669,7 @@ export class Conversation extends EventEmitter {
       workflows: this.agent.can.tools ? this.workflowTools : undefined,
       helpers: this.agent.leads.claudeTools ? this.helpers : undefined,
       assistants: this.assistants ? this.asking : undefined,
+      memory: this.agent.can.tools ? this.remembering.tool : undefined,
       browser: browses ? this.browsing.tools() : undefined,
       compactAt,
       servers: {
@@ -1695,6 +1725,7 @@ export class Conversation extends EventEmitter {
       this.share.forget();
       if (this.toldTeam) this.toldTeam = 'unsure'; // the summary may have lost them
       this.toldAssistants = this.toldTools = '';
+      this.remembering.forget();
       this.emit('info', 'Older messages were summarized to free up space.');
     });
     session.on('cleared', () => {
@@ -1702,6 +1733,7 @@ export class Conversation extends EventEmitter {
       this.tracker.left();
       this.toldTeam = '';
       this.toldAssistants = this.toldTools = '';
+      this.remembering.forget();
       this.found = this.started = undefined;
       this.workOver = false;
       this.notifiedMode = undefined;

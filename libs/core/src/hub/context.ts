@@ -1,4 +1,5 @@
 import type { SignedInAgents } from '../accounts/signedIn';
+import type { ChatMemory } from '../memory/inChat';
 import type { Maker } from '../library/chat';
 import type { Answer } from '@antiphon/shared/assistants/api';
 import type { Question } from '../assistants/ask';
@@ -28,6 +29,8 @@ export interface HubContext {
   onReply(listener: () => void): void;
   /** Agents, skills, hooks or workflows changed: Claude Code reads them again before the next message. */
   setupChanged(): void;
+  /** What all agents know. */
+  memory: Pick<ChatMemory, 'isOn' | 'notes'>;
   /** Tells the page that something changed, so it can load it again. */
   changed(topic: Topic): void;
   /** The open chats of this window. */

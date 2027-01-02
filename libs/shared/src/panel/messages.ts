@@ -87,7 +87,7 @@ export type PanelEvent =
   | ({ type: 'proposal' } & PhoneEdit)
   /** `runs`: it is about one in the background, so it leads to them. */
   /** `undo`: the jobs whose result can be taken out of the project again. */
-  | { type: 'info'; text: string; runs?: true; undo?: string; files?: SentFile[] }
+  | { type: 'info'; text: string; runs?: true; undo?: string; /** A change of the shared memory that can be taken back. */ undoNotes?: string; files?: SentFile[] }
   | { type: 'error'; text: string };
 
 /** From the page to the extension. */
@@ -122,6 +122,7 @@ export type PanelCommand =
   | { type: 'shareEditor'; value: boolean }
   | { type: 'orchestrator'; value: boolean }
   | { type: 'undoJobs'; group: string }
+  | { type: 'undoNotes'; id: string }
   | { type: 'rewind'; id?: string }
   /** `preview`: only for Markdown and web pages. */
   | { type: 'openFile'; path: string; preview?: boolean }

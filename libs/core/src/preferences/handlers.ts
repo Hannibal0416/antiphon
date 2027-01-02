@@ -11,6 +11,7 @@ const USUAL: Preferences = {
   permissionMode: 'ask',
   sessionOnStart: 'ask',
   shareEditor: true,
+  memory: true,
   askAssistants: true,
   browser: true,
   resumeAfterLimit: true,

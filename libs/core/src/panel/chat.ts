@@ -890,6 +890,8 @@ export class Chat implements Watched {
           'It was not undone',
           host.undoJobs(cmd.group).then((text) => page.post({ type: 'info', text })),
         );
+      case 'undoNotes':
+        return this.attempt(tr('It was not undone'), (async () => page.post({ type: 'info', text: this.conversation.undoNotes(cmd.id) }))());
       case 'useSession':
         return this.attempt("Couldn't open the conversation", this.useSession());
       case 'screenshot':
