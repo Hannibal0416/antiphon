@@ -14,6 +14,7 @@ import { pickSession, showHistory } from '../commands/sessionPicker';
 import { checkPrerequisites } from '../commands/setup';
 import { commentOnPage } from '../commands/commentOnPage';
 import { commentOnScreen, giveBack } from '../commands/commentOnScreen';
+import { NoComments } from '../screen/commentHelper';
 import { shareScreen } from '../commands/shareScreen';
 import { panelConfigDir, readConfig, voiceConfigDir } from '../config';
 import type { Conversation } from '../conversation';
@@ -89,6 +90,8 @@ export interface ChatHost {
   goTo(session: string, from: Chat): boolean;
   isOpenHere(session: string, from: Chat): boolean;
   openHub(tab: TabId): void;
+  /** Freezes the screen, for comments to this chat. Fails with `NoComments`. */
+  freeze(chat: Chat): Promise<void>;
   openSettings(): void;
   /** Opens a conversation in the panel of Claude Code. False if that isn't there. Undefined if this app never has it. */
   openInClaudeCode?(session: string): PromiseLike<boolean>;
@@ -130,6 +133,8 @@ export class Chat implements Watched {
   private isLost = false;
   private titled = false;
   private isClosed = false;
+  /** The user froze the screen, so the page is shown with what comes of it. */
+  private froze = false;
   /** Counts up whenever a microphone that still waits, for macOS or a download, must not come on any more. */
   private quiets = 0;
 
@@ -567,7 +572,15 @@ export class Chat implements Watched {
 
   /** The screen is the one in front of the user, also if the chat runs in another window. */
   commentOnScreen(): void {
-    this.attempt("Couldn't take comments on the screen", commentOnScreen({ agent: this.agent, title: this.title, said: (comments) => this.commented(comments, true) }));
+    const freeze = () => {
+      this.froze = true;
+      return this.host.freeze(this).catch((err: unknown) => {
+        // With `busy`, the user has the frozen screen already.
+        if (!(err instanceof NoComments) || err.why !== 'busy') this.froze = false;
+        throw err;
+      });
+    };
+    this.attempt("Couldn't take comments on the screen", commentOnScreen({ agent: this.agent, freeze }));
   }
 
   commentOnPage(): void {
@@ -577,7 +590,8 @@ export class Chat implements Watched {
   /** Comments on a frozen screen, or on what this chat shares. `shows`: the user may not see this chat, and wants to know what comes of them. */
   commented(comments: ScreenComments, shows = false): void {
     if (!this.isClosed) {
-      if (shows) this.page.show();
+      if (shows || this.froze) this.page.show();
+      this.froze = false;
       return this.receive({ type: 'comments', comments });
     }
     void giveBack(tr('The chat was closed, so your comments were not sent.'), commentsText(comments));

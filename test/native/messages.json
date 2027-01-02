@@ -1,7 +1,7 @@
 {
   "toHelper": [
     { "cmd": "check" },
-    { "cmd": "freeze", "id": 1, "chat": "Fix login · shop", "texts": { "send": "Senden", "to": "An", "attach": "Anhängen", "waiting": "Bilder warten", "removeLast": "Letztes entfernen", "discard": "Verwerfen" }, "lock": "/tmp/comments.lock" },
+    { "cmd": "freeze", "id": 2, "chat": "Fix login · shop", "texts": { "send": "Senden", "to": "An", "attach": "Anhängen", "waiting": "Bilder warten", "removeLast": "Letztes entfernen", "discard": "Verwerfen" }, "lock": "/tmp/comments.lock" },
     { "cmd": "live", "id": 2, "chat": "Fix login · shop", "texts": { "send": "Senden" }, "lock": "/tmp/comments.lock", "window": 4711 },
     { "cmd": "live", "id": 2, "chat": "Fix login · shop", "texts": {}, "lock": "/tmp/comments.lock", "display": 1 },
     { "cmd": "chat", "id": 2, "chat": "Fix logout · shop" },
@@ -9,8 +9,8 @@
     { "cmd": "shortcut", "keys": "ctrl+cmd+c" }
   ],
   "fromHelper": [
-    { "event": "state", "version": 2, "can": ["text", "rectangle"], "problems": ["screen-recording"] },
-    { "event": "frozen", "id": 1, "display": { "id": 1, "width_pt": 1728, "height_pt": 1117, "scale": 2, "origin": [-1728, 0] } },
+    { "event": "state", "version": 3, "can": ["text", "rectangle"], "problems": ["screen-recording"] },
+    { "event": "frozen", "id": 2, "display": { "id": 1, "width_pt": 1728, "height_pt": 1117, "scale": 2, "origin": [-1728, 0] } },
     {
       "event": "done",
       "id": 1,

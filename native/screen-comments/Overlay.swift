@@ -238,10 +238,11 @@ private final class Card: NSView, NSTextViewDelegate {
 /// Says which chat gets the comments, and sends them. The user can drag it away from what it covers.
 private final class Bar: NSView {
   let send: NSButton
+  let attach: NSButton
   private let hint: NSTextField
   private var at: CGPoint?
 
-  init(texts: Texts, chat: String, widest: CGFloat, target: AnyObject, send does: Selector, cancel: Selector) {
+  init(texts: Texts, chat: String, widest: CGFloat, target: AnyObject, send does: Selector, attach keeps: Selector, cancel: Selector) {
     let to = NSTextField(labelWithString: "\(texts.to): \(chat)")
     to.font = .systemFont(ofSize: 13, weight: .semibold)
     hint = NSTextField(labelWithString: texts.hint)
@@ -250,16 +251,19 @@ private final class Bar: NSView {
     for l in [to, hint] { l.lineBreakMode = .byTruncatingTail }
     // With room for the number that comes later.
     send = button("\(texts.send) (99) ⌘↩", target, does)
+    attach = button("\(texts.attach) ⌃⌘↩", target, keeps)
     let stop = button("\(texts.cancel) esc", target, cancel)
-    let words = min(max(to.fittingSize.width, hint.fittingSize.width), max(160, widest - send.frame.width - stop.frame.width - 80))
-    super.init(frame: CGRect(x: 0, y: 0, width: words + send.frame.width + stop.frame.width + 56, height: 56))
+    let buttons = send.frame.width + attach.frame.width + stop.frame.width
+    let words = min(max(to.fittingSize.width, hint.fittingSize.width), max(160, widest - buttons - 88))
+    super.init(frame: CGRect(x: 0, y: 0, width: words + buttons + 64, height: 56))
     dress(self, radius: 14)
     to.frame = CGRect(x: 16, y: 29, width: words, height: 17)
     hint.frame = CGRect(x: 16, y: 10, width: words, height: 16)
-    send.setFrameOrigin(CGPoint(x: frame.width - send.frame.width - 14, y: (56 - send.frame.height) / 2))
+    attach.setFrameOrigin(CGPoint(x: frame.width - attach.frame.width - 14, y: (56 - attach.frame.height) / 2))
+    send.setFrameOrigin(CGPoint(x: attach.frame.minX - send.frame.width - 8, y: (56 - send.frame.height) / 2))
     stop.setFrameOrigin(CGPoint(x: send.frame.minX - stop.frame.width - 8, y: (56 - stop.frame.height) / 2))
     send.bezelColor = MARK
-    for v in [to, hint, stop, send] { addSubview(v) }
+    for v in [to, hint, stop, send, attach] { addSubview(v) }
   }
   required init?(coder: NSCoder) { nil }
 
@@ -327,10 +331,14 @@ final class OverlayView: NSView {
   }
   /// All that the user has written, whenever that changes.
   var wrote: ([String]) -> Void = { _ in }
-  /// Live, as things are when it opens: the number of the next comment, and whether no further picture can wait.
-  var first = 1
-  var isFull = false
-  /// Live: the comment is to wait, and not to be sent yet.
+  /// As things are when it opens: the number of the next comment, and whether no further picture can wait.
+  var first = 1 {
+    didSet { changed() }
+  }
+  var isFull = false {
+    didSet { changed() }
+  }
+  /// The comments are to wait, and not to be sent yet.
   var attached: ([Remark]) -> Void = { _ in }
   /// Live: there is no picture yet of what is shared, so nothing could be sent.
   var isWaiting = false
@@ -355,7 +363,7 @@ final class OverlayView: NSView {
     marks = Marks(self)
     addSubview(marks)
     if isLive { return }
-    let bar = Bar(texts: texts, chat: chat, widest: bounds.width - 40, target: self, send: #selector(send), cancel: #selector(throwAway))
+    let bar = Bar(texts: texts, chat: chat, widest: bounds.width - 40, target: self, send: #selector(send), attach: #selector(attach), cancel: #selector(throwAway))
     bar.setFrameOrigin(CGPoint(x: (bounds.width - bar.frame.width) / 2, y: bounds.height - bar.frame.height - 36))
     addSubview(bar)
     self.bar = bar
@@ -399,8 +407,11 @@ final class OverlayView: NSView {
   private func changed() {
     marks?.needsDisplay = true
     guard let bar else { return }
-    bar.send.isEnabled = !remarks.isEmpty || open != nil
-    bar.send.title = remarks.isEmpty ? "\(texts.send) ⌘↩" : "\(texts.send) (\(remarks.count)) ⌘↩"
+    let mine = writing.count
+    let all = first - 1 + mine
+    bar.send.isEnabled = !remarks.isEmpty || open != nil || first > 1
+    bar.send.title = all == 0 ? "\(texts.send) ⌘↩" : "\(texts.send) (\(all)) ⌘↩"
+    bar.attach.isEnabled = !isFull && mine > 0
   }
 
   // ------------------------------------------------------------- the mouse
@@ -486,8 +497,12 @@ final class OverlayView: NSView {
 
   private func write(_ index: Int?, _ found: Found) {
     let card = Card(
-      texts: texts, text: index.map { remarks[$0].text } ?? "", isNew: index == nil, chat: isLive ? chat : nil, waiting: first - 1, isFull: isFull,
-      wrote: { [weak self] in if let self { self.wrote(self.writing) } },
+      texts: texts, text: index.map { remarks[$0].text } ?? "", isNew: index == nil, chat: isLive ? chat : nil, waiting: isLive ? first - 1 : 0, isFull: isFull,
+      wrote: { [weak self] in
+        guard let self else { return }
+        self.changed()
+        self.wrote(self.writing)
+      },
       keep: { [weak self] in self?.keep() },
       attach: { [weak self] in self?.attach() },
       close: { [weak self] in
@@ -581,8 +596,15 @@ final class OverlayView: NSView {
     return (index, found, text)
   }
 
-  func attach() {
-    guard isLive, !isFull, let (_, found, text) = take() else { return }
+  @objc func attach() {
+    if isFull { return }
+    if !isLive {
+      if writing.isEmpty { return }
+      keep()
+      isOver = true
+      return attached(remarks)
+    }
+    guard let (_, found, text) = take() else { return }
     if text.isEmpty { return wrote(writing) }
     attached([Remark(found: found, text: text)])
   }
@@ -590,7 +612,8 @@ final class OverlayView: NSView {
   @objc func send() {
     keep()
     if isLive { return }
-    if remarks.isEmpty { return bar?.pointOut() ?? () }
+    // Without a comment of its own, what waits still goes.
+    if remarks.isEmpty, first == 1 { return bar?.pointOut() ?? () }
     end(remarks)
   }
 
@@ -638,7 +661,7 @@ final class OverlayView: NSView {
         path.lineWidth = 2
         path.stroke()
       }
-      for (i, r) in of.remarks.enumerated() { drawMark(r.found.box.insetBy(dx: -2, dy: -2), number: i + 1, radius: RADIUS, line: 2, in: of.area.size) }
+      for (i, r) in of.remarks.enumerated() { drawMark(r.found.box.insetBy(dx: -2, dy: -2), number: of.first + i, radius: RADIUS, line: 2, in: of.area.size) }
     }
   }
 }

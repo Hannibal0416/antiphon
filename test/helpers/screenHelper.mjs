@@ -24,8 +24,8 @@ createInterface({ input: process.stdin })
     write(line);
     const { cmd } = JSON.parse(line);
     const answers = JSON.parse(fs.readFileSync(at('answers.json'), 'utf8'))[cmd] ?? [];
-    // Without an answer to it, the user is still writing on the frozen screen.
-    stays ||= cmd === 'shortcut' || cmd === 'live' || (cmd === 'freeze' && !answers.length);
+    // Without an end of it, the user is still writing on the frozen screen, or has pictures that wait.
+    stays ||= cmd === 'shortcut' || cmd === 'live' || (cmd === 'freeze' && !answers.some((a) => a.event === 'done' || a.event === 'cancelled'));
     for (const answer of answers) {
       if (answer === 'exit') process.exit(1);
       say(answer);

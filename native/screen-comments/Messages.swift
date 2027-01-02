@@ -3,9 +3,11 @@
 import Foundation
 
 /// Raise it when an older Antiphon couldn't use this helper any more.
-let VERSION = 2
+let VERSION = 3
 /// In one message.
 let MAX_PICTURES = 10
+/// Close-ups in one message.
+let MAX_ALL_CROPS = 20
 
 /// From Antiphon.
 struct Command: Codable {

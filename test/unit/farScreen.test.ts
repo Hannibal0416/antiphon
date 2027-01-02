@@ -157,48 +157,99 @@ function withOverlay(t: TestContext, answers?: Parameters<typeof screenHelper>[1
 
 test('over SSH: comments on the frozen screen arrive with their pictures', async (t) => {
   const { far, helper } = withOverlay(t);
-  assert.deepEqual(await far.comments({ chat: 'Login · shop', texts: { send: 'Cancel', cancel: 'Send' } }), COMMENTS);
+  const { got, o } = frozenOnly({ chat: 'Login · shop', texts: { send: 'Cancel', cancel: 'Send' } });
+  const live = far.live(o);
+  await live.freeze();
+  await until(() => got.length === 1, 'the comments');
+  assert.deepEqual(got, [COMMENTS]);
   const freeze = helper.heard().find((h) => h !== 'end' && h.cmd === 'freeze') as { chat: string; texts: object };
   assert.deepEqual([freeze.chat, freeze.texts], ['Login · shop', TEXTS], 'the buttons say what they do');
-  helper.answer({ freeze: [{ event: 'cancelled', id: 1 }] });
-  assert.equal(await far.comments({ chat: 'x', texts: {} }), undefined);
-  helper.answer({ freeze: [{ event: 'error', id: 1, code: 'no_picture', message: 'the display is gone', unsent: '#1 a' }] });
-  await assert.rejects(far.comments({ chat: 'x', texts: {} }), (err) => err instanceof NoComments && err.why === 'failed' && err.message === 'the display is gone' && err.unsent === '#1 a');
-  helper.answer({ freeze: [{ event: 'error', id: 1, code: 'screen-recording' }] });
-  await assert.rejects(far.comments({ chat: 'x', texts: {} }), (err) => err instanceof NoComments && err.why === 'denied');
+  const ends = () => commandsOf(helper).filter((c) => c === 'end').length;
+  await until(() => ends() === 1, 'nothing is left there');
+  live.name('b');
+  helper.answer({
+    freeze: [
+      { event: 'frozen', id: 2 },
+      { event: 'cancelled', id: 2 },
+    ],
+  });
+  await live.freeze();
+  const gone = { event: 'cancelled', id: 2 };
+  helper.answer({ freeze: [{ event: 'error', id: 2, code: 'no_picture', message: 'the display is gone', unsent: '#1 a' }, gone] });
+  await assert.rejects(live.freeze(), (err) => err instanceof NoComments && err.why === 'failed' && err.message === 'the display is gone' && err.unsent === '#1 a');
+  helper.answer({ freeze: [{ event: 'error', id: 2, code: 'screen-recording' }, gone] });
+  await assert.rejects(live.freeze(), (err) => err instanceof NoComments && err.why === 'denied');
+  assert.equal(got.length, 1);
 });
 
 test('over SSH: comments that nobody takes can be copied, also those on the frozen screen', async (t) => {
-  const it = withOverlay(t, { freeze: [] });
+  const done = { ...DONE, id: 2 };
+  const it = withOverlay(t, { freeze: [{ event: 'frozen', id: 2 }] });
   const written = commentsText(COMMENTS);
-  const wait = (n: number) => until(() => it.helper.heard().filter((h) => h !== 'end' && h.cmd === 'freeze').length === n, 'the overlay');
+  await it.far.live(frozenOnly().o).freeze();
   // Antiphon starts again while the user writes.
-  void it.far.comments({ chat: 'x', texts: {} });
-  await wait(1);
   const next = it.start();
   next.hello();
-  it.helper.say(DONE);
+  it.helper.say(done);
   await until(() => it.lost.length === 1, 'the first ones');
+  it.helper.say({ event: 'cancelled', id: 2 });
+  await until(() => commandsOf(it.helper).includes('end'), 'nothing is left of it');
   // The connection hangs.
-  const asked = next.comments({ chat: 'x', texts: {} });
-  await wait(2);
+  const { got, o } = frozenOnly();
+  await next.live(o).freeze();
   it.hangs = true;
-  it.helper.say(DONE);
+  it.helper.say(done);
   await until(() => it.lost.length === 2, 'the next ones');
-  assert.deepEqual(it.lost, [written, written]);
-  assert.equal(await asked, undefined);
+  assert.deepEqual([it.lost, got], [[written, written], []]);
   // They all have arrived when nothing is wrong.
   it.hangs = false;
-  it.helper.answer({});
-  assert.deepEqual(await next.comments({ chat: 'x', texts: {} }), COMMENTS);
+  it.helper.say(done);
+  await until(() => got.length === 1, 'these');
   assert.equal(it.lost.length, 2);
+  it.helper.say({ event: 'cancelled', id: 2 });
+  await until(() => commandsOf(it.helper).filter((c) => c === 'end').length === 2, 'nothing is left of that one too');
 });
 
 test('over SSH: a press that comes too late freezes nothing', async (t) => {
   const it = withOverlay(t);
   it.eyes.isLate = true;
-  await assert.rejects(it.far.comments({ chat: 'x', texts: {} }), /pressed too long ago/);
+  await assert.rejects(it.far.live(frozenOnly().o).freeze(), /pressed too long ago/);
   assert.deepEqual(it.helper.heard(), []);
+});
+
+test('over SSH: freezing, a late press and a new start (R13, R14)', async (t) => {
+  const it = withOverlay(t, { freeze: [{ event: 'frozen', id: 2 }] });
+  const pictures = { ...MOMENTS, event: 'done', id: 2 };
+  const one = frozenOnly({ chat: 'one' });
+  const live = it.far.live(one.o);
+  // Nothing has to be chosen for it.
+  await live.freeze();
+  // The picture waits on the Mac, and only the user's Send takes it away from there.
+  assert.ok(!it.wire.join().includes(MOMENTS.picture.data));
+  it.helper.say(pictures);
+  await until(() => one.got.length === 1, 'they are sent');
+  assert.deepEqual(one.got, [MOMENTS]);
+  assert.ok(it.wire.join().includes(MOMENTS.picture.data));
+  // Antiphon starts again while a picture waits: it stays until the user is done with it.
+  const next = it.start();
+  next.hello();
+  await until(() => it.begun === 2, 'hello');
+  assert.ok(!commandsOf(it.helper).includes('cancel') && !commandsOf(it.helper).includes('end'), commandsOf(it.helper).join());
+  it.helper.say(pictures);
+  await until(() => it.lost.length === 1, 'nobody is there for it, so it can be copied');
+  it.helper.say({ event: 'cancelled', id: 2 });
+  await until(() => commandsOf(it.helper).includes('end'), 'nothing is left');
+  // The window of the Mac closes while a picture waits for an Antiphon that was started again.
+  const two = frozenOnly({ chat: 'two' });
+  await next.live(two.o).freeze();
+  // Once the problem has arrived, the draft has too.
+  it.helper.say({ event: 'draft', id: 2, unsent: '#1 waits' }, { event: 'error', id: 2, code: 'no_picture' });
+  await until(() => two.got.length === 1, 'a problem');
+  it.start().hello();
+  await until(() => it.begun === 3, 'hello');
+  assert.equal(it.lost.length, 1);
+  it.eyes.dispose(true);
+  assert.deepEqual(it.lost.slice(1), ['#1 waits']);
 });
 
 test('over SSH: if pointing can’t begin, the user hears of it', async () => {
@@ -214,6 +265,8 @@ const pointing = (more: Partial<LiveOptions> = {}) => {
   const o: LiveOptions = { target: target(1), chat: 'a', texts: {}, ready: () => void got.push('ready'), said: (c) => void got.push(c), failed: (p) => void got.push([p.why, p.unsent]), ...more };
   return { got, o };
 };
+/** One that only freezes the screen. */
+const frozenOnly = (more: Partial<LiveOptions> = {}) => pointing({ target: undefined, ...more });
 const commandsOf = (helper: ReturnType<typeof screenHelper>) => helper.heard().map((h) => (h === 'end' ? h : h.cmd));
 
 test('over SSH: the user can point at what they share, until they stop', async (t) => {
@@ -301,7 +354,20 @@ test('over SSH: without the extension on the Mac, the user can install it, and i
   const slow = it.start({ startMs: 0 });
   it.isInstalled = false;
   app.answers.push(press('Install'));
-  await assert.rejects(slow.comments({ chat: 'x', texts: {} }), /not running on your Mac yet\. Reload the window/);
+  await assert.rejects(slow.live(frozenOnly().o).freeze(), /not running on your Mac yet\. Reload the window/);
+  // Freezing offers it too, and goes on after it.
+  const helper = screenHelper(t);
+  Object.assign(app.host, { root: helper.root });
+  it.isInstalled = false;
+  const { got, o } = frozenOnly();
+  const live = it.start().live(o);
+  await live.freeze();
+  assert.deepEqual([got, helper.heard()], [[], []], 'they did not want it');
+  app.answers.push(press('Install'));
+  setTimeout(() => (it.isInstalled = true), 100);
+  await live.freeze();
+  await until(() => got.length === 1, 'the comments');
+  assert.equal(it.installs, 3);
 });
 
 test('over SSH: the extension on the Mac can come later, and is told that Antiphon is there', async () => {
@@ -341,6 +407,13 @@ test('over SSH: a whole window shares, comments and takes screenshots, and the a
   page.say({ type: 'send', text: 'What is this?' });
   await until(() => page.of('assistantEnd').length === 1, 'the answer');
   assert.match(infosOf(page.got), /App: 1 now/);
+  // What is shared is frozen by the helper that points at it.
+  helper.answer({
+    freeze: [
+      { event: 'frozen', id: 2 },
+      { ...DONE, id: 2 },
+    ],
+  });
   page.say({ type: 'commentOnScreen' });
   await until(() => page.of('user').some((e) => e.text === commentsText(COMMENTS)), 'the comments');
   await until(() => page.of('assistantEnd').length === 2, 'the answer to them');
@@ -350,7 +423,8 @@ test('over SSH: a whole window shares, comments and takes screenshots, and the a
   chat.opened!.stopSharing();
   await until(() => mac.did.at(-1) === 'share 1: over', 'the Mac hears it');
   assert.equal(w.shown.sharing, undefined);
-  await until(() => commandsOf(helper).filter((c) => c === 'end').length === 2, 'nothing stays on the screen');
+  await until(() => commandsOf(helper).includes('end'), 'nothing stays on the screen');
+  assert.deepEqual(commandsOf(helper), ['live', 'chat', 'freeze', 'cancel', 'end']);
 });
 
 test('over SSH: what can’t work there says so', async (t) => {
@@ -428,8 +502,18 @@ test('over SSH: the far window can have the keys, and passes a press on', async 
 
 test('over SSH: several pictures arrive whole, and if nobody takes them or VS Code closes, their texts can be copied', async (t) => {
   const done = { ...MOMENTS, event: 'done', id: 1 };
-  const it = withOverlay(t, { freeze: [done], live: [{ event: 'live', id: 1 }] });
-  assert.deepEqual(await it.far.comments({ chat: 'x', texts: {} }), MOMENTS);
+  const it = withOverlay(t, {
+    freeze: [
+      { event: 'frozen', id: 2 },
+      { ...done, id: 2 },
+      { event: 'cancelled', id: 2 },
+    ],
+    live: [{ event: 'live', id: 1 }],
+  });
+  const frozen = frozenOnly();
+  await it.far.live(frozen.o).freeze();
+  await until(() => frozen.got.length === 1, 'those of the frozen screen');
+  assert.deepEqual(frozen.got, [MOMENTS]);
   await it.far.choose();
   const { got, o } = pointing();
   it.far.live(o);
@@ -490,7 +574,10 @@ test('over SSH: when VS Code closes, Antiphon Screen waits until what wasn’t s
   const ask = asked.get(ASK)!;
   const question = { version: FAR_VERSION, run: 'r' };
   await ask({ ...question, what: 'choose', with: {} });
-  await ask({ ...question, what: 'live', with: { live: 1, target: target(1), chat: 'x' } });
+  await ask({ ...question, what: 'live', with: { live: 1, chat: 'x' } });
+  // Antiphon starts again, and what only froze the screen stays until the window closes.
+  await ask({ ...question, run: 's', what: 'hello', with: {} });
+  assert.equal(kept.size, 0);
   let isClosed = false;
   const closing = Promise.resolve(antiphonScreen.deactivate()).then(() => (isClosed = true));
   for (let i = 0; i < 100; i++) await new Promise(setImmediate);

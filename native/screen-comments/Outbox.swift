@@ -4,7 +4,7 @@ import AppKit
 
 final class Outbox {
   let waiting = Waiting()
-  var make: (Int, Frozen, [Remark], [Found], Int) -> Event? = { done($0, $1, $2, texts: $3, first: $4) }
+  var make: (Int, Frozen, [Remark], [Found], Int, Int) -> Event? = { done($0, $1, $2, texts: $3, first: $4, closeUps: $5) }
   var say: (Event) -> Void = emit
   /// Off the main thread, as a picture takes a moment, and one after the other. All that is said goes this way: the end of
   /// sharing must not be told before the last comment, nor what is written now before a message that Antiphon then takes
@@ -13,7 +13,7 @@ final class Outbox {
   private var id = 0
   /// What is in the open card.
   private var writing: [String] = []
-  /// Of the sharing that ended, while pictures of it still wait.
+  /// Of what is over, while pictures still wait, or something else is still there.
   private var ended: Int?
   /// Takes the title of the chat to the card, while sharing.
   private var sharing: (id: Int, name: (String) -> Void)?
@@ -30,7 +30,7 @@ final class Outbox {
   func attach(_ id: Int, _ frozen: Frozen, _ remarks: [Remark], _ texts: [Found], on display: CGDirectDisplayID) {
     self.id = id
     writing = []
-    guard let picture = make(id, frozen, remarks, texts, waiting.first) else {
+    guard let picture = make(id, frozen, remarks, texts, waiting.first, waiting.closeUps) else {
       tell(noPicture(id, remarks))
       return draft(id, [])
     }
@@ -39,14 +39,14 @@ final class Outbox {
 
   /// All that waits, and `last` if something was written just now, as one message.
   func send(_ id: Int, last: (frozen: Frozen, remarks: [Remark], texts: [Found])? = nil) {
-    let first = waiting.first
+    let (first, closeUps) = (waiting.first, waiting.closeUps)
     let all = waiting.takeAll()
     writing = []
     later { [make, say, noPicture] in
       var pictures = all
       var failure: Event?
       if let last {
-        if let picture = make(id, last.frozen, last.remarks, last.texts, first) { pictures.append(picture) } else { failure = noPicture(id, last.remarks) }
+        if let picture = make(id, last.frozen, last.remarks, last.texts, first, closeUps) { pictures.append(picture) } else { failure = noPicture(id, last.remarks) }
       }
       if let event = together(pictures) { say(event) }
       if let failure { say(failure) }
@@ -60,7 +60,7 @@ final class Outbox {
     tell(Event(event: "draft", id: id, unsent: written(waiting.texts + writing)))
   }
 
-  /// Sharing has ended, and no card is open.
+  /// Sharing or a frozen screen is over, and no card is open.
   func over(_ id: Int) {
     if sharing?.id == id { sharing = nil }
     ended = id
@@ -73,12 +73,12 @@ final class Outbox {
   }
 
   private func settle() {
-    guard let id = ended, waiting.texts.isEmpty else { return }
+    guard let id = ended, sharing == nil, !waiting.isFrozen, waiting.texts.isEmpty else { return }
     ended = nil
     tell(Event(event: "cancelled", id: id))
   }
 
-  private func tell(_ event: Event) { later { [say] in say(event) } }
+  func tell(_ event: Event) { later { [say] in say(event) } }
 
   private let noPicture: (Int, [Remark]) -> Event = { Event(event: "error", id: $0, code: "no_picture", message: "it could not be written", unsent: written($1.map(\.text))) }
 

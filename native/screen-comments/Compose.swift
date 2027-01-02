@@ -80,8 +80,8 @@ func written(_ texts: [String]) -> String? {
 }
 
 /// The last message about a frozen picture. Nothing if macOS can't make a picture of it. `first` is the number of the first
-/// comment, as the pictures of one message are counted through.
-func done(_ id: Int, _ frozen: Frozen, _ remarks: [Remark], texts: [Found], first: Int = 1) -> Event? {
+/// comment, as the pictures of one message are counted through, and `closeUps` how many it may still have.
+func done(_ id: Int, _ frozen: Frozen, _ remarks: [Remark], texts: [Found], first: Int = 1, closeUps: Int = MAX_CROPS) -> Event? {
   let display = frozen.bounds.size
   let size = fitted(CGSize(width: frozen.image.width, height: frozen.image.height), longest: MAX_SIDE)
   let k = size.width / display.width
@@ -94,7 +94,7 @@ func done(_ id: Int, _ frozen: Frozen, _ remarks: [Remark], texts: [Found], firs
   var crops: [String] = []
   let comments = remarks.enumerated().map { i, r -> Event.Comment in
     var crop: Int?
-    if crops.count < MAX_CROPS, let part = cropOf(r.found.box, display: display, scale: frozen.scale) {
+    if crops.count < closeUps, let part = cropOf(r.found.box, display: display, scale: frozen.scale) {
       let from = CGRect(x: part.minX * frozen.scale, y: part.minY * frozen.scale, width: part.width * frozen.scale, height: part.height * frozen.scale)
       if let cut = frozen.image.cropping(to: from), let small = scaled(cut, to: fitted(CGSize(width: cut.width, height: cut.height), longest: MAX_CROP)), let text = jpeg(small, quality: 0.85) {
         crops.append(text)

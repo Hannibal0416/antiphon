@@ -397,7 +397,7 @@ Two, because the second changes how the frozen screen is started, also over SSH,
   - Files: all in Design under “The helper keeps what waits”, “The message” and “Texts when the window closes”, with their tests. The frozen screen stays as it is, and Control+Command+Return does nothing there yet.
   - Docs: `docs/guide.md`, “While you share” (Attach and its keys, the bar, ten at most, what happens when sharing ends) and “Good to know” (a picture for each moment; texts come back after the window was closed; in a meeting, the others see the bar if the whole screen is shared). `docs/development.md`, “Comments on the screen” (`Waiting.swift`, and that the helper keeps what waits). `CHANGELOG.md`, in “Comment on your screen” under what is not released.
   - Needs: nothing
-- [ ] **2: Attach on the frozen screen** (R11 to R14)
+- [x] **2: Attach on the frozen screen** (R11 to R14)
   - Files: all in Design under “The frozen screen”, with their tests
   - Docs: `docs/guide.md`, “Freeze the screen” (Attach, freezing again, which chat gets it). `docs/development.md`: a helper can now live for several frozen pictures. `CLAUDE.md` needs no change. `CHANGELOG.md`: the same entry says that it works on both.
   - Needs: 1

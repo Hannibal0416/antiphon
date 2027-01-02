@@ -112,7 +112,7 @@ export function activate(context: vscode.ExtensionContext): void {
   );
   close = () => {
     isClosing = true;
-    eyes.dispose();
+    eyes.dispose(true);
   };
   void unsent.offer(tr('Antiphon was closed before your comments were sent.'));
   // Antiphon may have been there first, as when this one was just installed. If not, it says hello itself.

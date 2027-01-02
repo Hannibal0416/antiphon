@@ -204,6 +204,71 @@ test('overlay: the user points at texts and rectangles, comments, changes, delet
     assert.deepEqual(attach.germanBar, [['Letztes entfernen', 'Verwerfen', 'Senden'], ['An: Fix login · shop', 'Bilder warten: 2'], true]);
   });
 
+  await t.test('Attach on the frozen screen keeps the picture, and it goes with the next one as one message', () => {
+    const frozen = said.frozen as Record<string, unknown>;
+    assert.equal(said.noFrozenButton, undefined);
+    assert.equal(said.noFrozen, undefined);
+    assert.equal(said.noLivePanel, undefined);
+    const bar = (send: string, attach = 'Attach ⌃⌘↩') => ['Cancel esc', send, attach];
+    assert.deepEqual(frozen.nothing, bar('(Send ⌘↩)', '(Attach ⌃⌘↩)'));
+    assert.deepEqual(frozen.nothingDoes, [true, ['frozen'], true], 'Send only points at the hint');
+    assert.deepEqual(frozen.nothingLeft, [['cancelled'], false, true]);
+    assert.deepEqual(frozen.alone, [bar('Send (2) ⌘↩'), ['frozen', 'done #1 one #2 two in 1', 'cancelled'], false, true]);
+    assert.deepEqual(frozen.cardStillOpen, [bar('Send (2) ⌘↩'), ['frozen'], false, true, '#1 This price #2 This tax']);
+    assert.deepEqual(frozen.waits, [
+      ['This price', 'This tax'],
+      ['To: Fix login · shop', 'Pictures waiting: 1'],
+    ]);
+    assert.deepEqual(frozen.barAway, [true, ['frozen']]);
+    assert.deepEqual(frozen.oneWaits, bar('Send (2) ⌘↩', '(Attach ⌃⌘↩)'));
+    assert.deepEqual(frozen.noCommentNoAttach, [true, 2, []]);
+    assert.deepEqual(frozen.third, [3, bar('Send (3) ⌘↩')]);
+    assert.equal(frozen.mark, true, 'the mark has the number too');
+    assert.deepEqual(frozen.together, [['done #1 This price #2 This tax #3 Should be like here in 2', 'cancelled'], false, true]);
+    assert.deepEqual(frozen.onlyWaiting, [['frozen', 'frozen', 'done #1 one in 1', 'cancelled'], false, true]);
+  });
+
+  await t.test('Cancel on the frozen screen drops only its picture, and Remove last a whole one', () => {
+    const frozen = said.frozen as Record<string, unknown>;
+    const dropped = [false, ['first'], true, 'first', []];
+    assert.deepEqual(frozen.cancel, [dropped, dropped, dropped]);
+    assert.deepEqual(frozen.cancelCommand, [false, true, []]);
+    assert.deepEqual(frozen.discardedLater, ['cancelled']);
+    assert.deepEqual(frozen.removed, [['one a', 'one b'], 3]);
+  });
+
+  await t.test('from the frozen screen too, ten pictures and twenty close-ups are the most', () => {
+    const frozen = said.frozen as Record<string, unknown>;
+    assert.deepEqual(frozen.full, [['Cancel esc', 'Send (10) ⌘↩', '(Attach ⌃⌘↩)'], [true, true], 10, false]);
+    assert.deepEqual(frozen.closeUps, [
+      [8, 8, 4],
+      [1, 2, 3, 4, 0, 0, 0, 0],
+    ]);
+  });
+
+  await t.test('a frozen screen that fails takes nothing along', () => {
+    const frozen = said.frozen as Record<string, unknown>;
+    assert.deepEqual(frozen.cannot, [
+      [['error screen-recording'], false, ['w1'], true, true],
+      [['error no_picture'], false, ['w1'], true, true],
+    ]);
+    assert.deepEqual(frozen.stuck, [true, [true, true], true, true, []]);
+    assert.deepEqual(frozen.busy, [['error busy'], true, ['kept']]);
+    assert.deepEqual(frozen.locked, [['error busy'], false, true, true]);
+    assert.equal(frozen.stillThere, true);
+    assert.deepEqual(frozen.unplugged, [['error display_gone two'], false, ['w1'], true, 'w1']);
+    assert.deepEqual(frozen.noPicture, [['error no_picture lost'], false, ['w1'], true]);
+    assert.deepEqual(frozen.discarded, ['cancelled']);
+    assert.deepEqual(frozen.noPictureAlone, ['error no_picture lost', 'cancelled']);
+  });
+
+  await t.test('while sharing, frozen and live pictures wait together', () => {
+    const frozen = said.frozen as Record<string, unknown>;
+    assert.deepEqual(frozen.mixed, [['To: Fix login · shop', 'Pictures waiting: 2'], [], ['done #1 live one #2 frozen two #3 frozen three #4 live four in 3']]);
+    assert.deepEqual(frozen.endedWhileFrozen, [[], ['cancelled']]);
+    assert.deepEqual(frozen.german, [['Abbrechen esc', 'Senden (2) ⌘↩', 'Anhängen ⌃⌘↩'], true]);
+  });
+
   await t.test('a card has room next to a small window, which stays where it is', () => {
     assert.deepEqual(said.smallWindow, [true, true, true, true, true, true]);
     assert.deepEqual(said.smallWindowBox, [[20, 30, 40, 20]]);

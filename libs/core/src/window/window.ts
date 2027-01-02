@@ -86,7 +86,7 @@ import { KeepAwake, needMac, type KeepAwakeWhen } from './keepAwake';
 import { chatName, explainNoComments, overlayTexts } from '../commands/commentOnScreen';
 import { Unsent } from '../commands/unsent';
 import { tr } from '../i18n';
-import type { LiveComments } from '../screen/commentHelper';
+import { NoComments, type LiveComments, type LiveOptions } from '../screen/commentHelper';
 import type { ShareTarget } from '../screen/screenShare';
 import { CommentShortcut } from '../screen/commentShortcut';
 import { commentInLast, farWindows } from '../screen/lastWindow';
@@ -192,6 +192,8 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   let pointing: { chat: Chat; at: string; live: LiveComments } | undefined;
   /** Sharing has ended for these, but the user can still finish a comment, and send the pictures that wait. */
   const finishing = new Map<LiveComments, Chat>();
+  /** For chats that freeze the screen while they share nothing. One each, so that the pictures that wait stay theirs. */
+  const frozen = new Map<Chat, LiveComments>();
   const unsent = new Unsent(memory.project);
   /** Said once, and not each time that something is shared. */
   const toldWhy = new Set<string>();
@@ -204,12 +206,9 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     pointing?.live.end();
     pointing = undefined;
     if (!target || !chat.agent.can.pictures) return;
-    const live = userScreen().live({
+    const live = commentsFor(chat, {
       target,
-      chat: chatName(chat),
-      texts: overlayTexts(),
       ready: () => chat.page.post({ type: 'info', text: tr('Hold Control and Command, and click something that you share, to comment on it.') }),
-      said: (comments) => chat.commented(comments),
       failed: (problem) => {
         if (problem.why === 'ended') return chat.page.post({ type: 'info', text: tr('You can’t comment on what you share any more. Stop sharing, and share it again.') });
         if (problem.why === 'failed' && !problem.unsent) return chat.page.post({ type: 'info', text: tr('Antiphon can’t take a picture of what you share, so you can’t comment on it.') });
@@ -217,19 +216,38 @@ export function openWindow(app: WindowApp): AntiphonWindow {
         toldWhy.add(problem.why);
         void explainNoComments(problem);
       },
-      debug: (text) => log.appendLine(text),
     });
     if (live) pointing = { chat, at, live };
+  }
+  /** What the user can say about their screen, for one chat. Undefined where there is no helper. */
+  function commentsFor(chat: Chat, o: Pick<LiveOptions, 'target' | 'ready' | 'failed'>): LiveComments | undefined {
+    return userScreen().live({
+      ...o,
+      chat: chatName(chat),
+      texts: overlayTexts(),
+      said: (comments) => chat.commented(comments),
+      debug: (text) => log.appendLine(text),
+    });
+  }
+  function freeze(chat: Chat): Promise<void> {
+    let live = pointing?.chat === chat ? pointing.live : frozen.get(chat);
+    if (!live) {
+      live = commentsFor(chat, { ready() {}, failed: (problem) => void explainNoComments(problem) });
+      if (!live) return Promise.reject(new NoComments('missing'));
+      frozen.set(chat, live);
+    }
+    return live.freeze();
   }
   /** The window closes, and its chats with it. So nobody could get a comment any more, and nothing may stay on the screen. */
   function stopPointing(): void {
     if (pointing) finishing.set(pointing.live, pointing.chat);
     pointing = undefined;
-    for (const live of finishing.keys()) {
+    for (const live of [...finishing.keys(), ...frozen.values()]) {
       const text = live.end(true);
       if (text) unsent.keep(text);
     }
     finishing.clear();
+    frozen.clear();
   }
   void unsent.offer(tr('Antiphon was closed before your comments were sent.'));
   const orchestratorOn = () => host().settings('antiphon').get('orchestrator', true);
@@ -314,6 +332,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
           tellChats();
           if (pointing?.chat === chat) pointing.live.name(chatName(chat));
           for (const [live, of] of finishing) if (of === chat) live.name(chatName(chat));
+          frozen.get(chat)?.name(chatName(chat));
         });
         beatSoon();
       },
@@ -340,6 +359,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
         hub.changed('workflows');
       },
       openHub,
+      freeze,
       openSettings: () => app.openSettings(),
       elsewhere: (session) => together.elsewhere(session),
       openInClaudeCode: app.openInClaudeCode && ((session) => app.openInClaudeCode!(session)),

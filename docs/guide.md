@@ -691,7 +691,9 @@ Show your agent what you mean in any app: click a button, a text or a picture, a
 1. Move the pointer to the display you want, and press **Control+Command+C**. It works in every app. The button next to the camera and **Antiphon: Comment on the Screen** in the command palette do the same, and in the desktop app the menu **Voice**.
 2. The display stands still. What can be clicked lights up under the pointer: texts, and boxes such as buttons and pictures. Click one, or draw a box around anything else. A line under a text works too.
 3. Write your comment and press Return. Shift+Return starts a new line. Add as many as you like. To change or delete one, click its number.
-4. Press **Send**, or Cmd+Return. Esc throws everything away.
+4. Press **Send**, or Cmd+Return. Esc throws this picture and its comments away.
+
+To send several pictures as one message, such as from two apps, press **Attach** instead, or **Control+Command+Return**. The picture and its comments wait, the screen goes on, and you find them on the bar at the bottom of the display, as [while you share](#while-you-share). Then go where you want, freeze again and go on: the numbers go on too, and **Send** sends all that waits. It works whether or not you share anything, and at most ten pictures go into one message. The new picture joins those of the chat that the bar on the frozen screen names. Each chat collects its own.
 
 The bar on the frozen screen says which chat gets the comments: the one you used last, in the window you used last. You can drag the bar away if it covers something. Once you have sent them, the page of that chat is shown there.
 
