@@ -2,7 +2,7 @@ import { placeText } from '@antiphon/shared/git';
 import { stepText } from '@antiphon/shared/runs/progress';
 import type { ListedRun, RunAgent, RunState, Where } from '@antiphon/shared/runs/api';
 import { button, make } from '../../elements';
-import { attempt } from '../page';
+import { attempt, showProblem } from '../page';
 import { call } from '../rpc';
 import { head, keepFocus, Split } from '../split';
 import { fillModels, nameOf, signedInAgents } from '../otherAgents';
@@ -11,7 +11,9 @@ import { select, textArea } from './parts';
 import { agentKey, runModel } from '../steps/model';
 import { StepsPicture } from '../steps/picture';
 import { lostAgents, lostText, NOT_DONE_SINCE, WHY } from '@antiphon/shared/runs/lost';
+import { agentsToRead, filesToRead, isSpec } from '@antiphon/shared/runs/toRead';
 import { span } from '@antiphon/shared/runs/status';
+import { showFile } from './fileDialog';
 import { hooksView, reportView, words } from './report';
 
 export const STATES: Record<RunState, string> = {
@@ -311,7 +313,7 @@ export class Runs {
       box.append(bar);
       return [...parts, box];
     }
-    box.append(make('strong', '', ask.question));
+    box.append(...this.toRead(r), make('strong', '', ask.question));
     for (const o of ask.options) {
       const line = make('div', 'runOption');
       if (ask.multiSelect) {
@@ -342,6 +344,34 @@ export class Runs {
       bar,
     );
     return [...parts, box];
+  }
+
+  /** What the question is about: the files that were written for it, and the agents that did the work. */
+  private toRead(r: ListedRun): HTMLElement[] {
+    const files = filesToRead(r);
+    const agents = agentsToRead(r).filter((a) => r.inMap || a.report);
+    if (!files.length && !agents.length) return [];
+    const bar = make('div', 'toolbar');
+    for (const path of files) bar.append(this.button(`View ${shortName(path, files)}`, 'secondary', `view.${r.id}.${path}`, () => void this.viewFile(r, path)));
+    for (const a of agents) {
+      const label = agents.length > 1 ? `View Session: ${a.name.split(':').at(-1)}` : 'View Session';
+      bar.append(this.button(label, 'secondary', `session.${keyOf(r, a)}`, () => void this.openAgent(r, a)));
+    }
+    return [bar];
+  }
+
+  /** Read each time, because the answer to a question can change it. */
+  private async viewFile(r: ListedRun, path: string): Promise<void> {
+    const text = await attempt('Could not read the file', () => call('runs.readFile', { id: r.id, path }));
+    const root = this.tools.closest<HTMLElement>('.page');
+    // The user may have gone to another page meanwhile.
+    if (text === undefined || !root || root.hidden) return;
+    showFile(root, path, text, {
+      folder: r.cwd ?? r.folder,
+      open: (file) => void this.openFile(r, file),
+      browse: (url) => call('hub.openUrl', { url }),
+      failed: (err) => showProblem('Could not open the link', err),
+    });
   }
 
   private reply(key: string, placeholder: string, label: string, send: (text: string) => Promise<unknown>): HTMLElement {
@@ -508,6 +538,14 @@ export class Runs {
       if (await call('hub.confirm', { message, detail, action: 'Delete' })) await call('runs.delete', { ids: runs.map((r) => r.id) });
     });
   }
+}
+
+/** What a button calls a file, with its folder if another one has the same name. */
+function shortName(path: string, all: string[]): string {
+  const [name, folder] = path.split('/').reverse();
+  const isOnly = all.filter((p) => p.split('/').at(-1) === name).length === 1;
+  if (isSpec(path)) return isOnly || !folder ? 'Spec' : `Spec: ${folder}`;
+  return isOnly || !folder ? name : `${folder}/${name}`;
 }
 
 const keyOf = (r: ListedRun, a: RunAgent) => `${r.id} ${a.id} ${a.started}`;

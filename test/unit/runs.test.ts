@@ -9,6 +9,7 @@ import { LocalBoard } from '@antiphon/core/board/localBoard';
 import type { HubContext } from '@antiphon/core/hub/context';
 import type { ListedRun, Run, RunAgent } from '@antiphon/shared/runs/api';
 import { runsHandlers } from '@antiphon/core/runs/handlers';
+import { agentsToRead, filesToRead } from '@antiphon/shared/runs/toRead';
 import { RunStore } from '@antiphon/core/runs/store';
 import type { TaskInfo } from '@antiphon/shared/types';
 import { fakeConversation, tick } from '../helpers/conversation';
@@ -251,6 +252,10 @@ test('a conversation suspends also when a sub-agent can’t be stopped by itself
   assert.deepEqual([interrupted, saved.at(-1)!.state, asked()], [1, 'suspended', undefined]);
 });
 
+const SPEC =
+  '# Plan\n\n[to the end](#the-end) [code](../../src/a.ts#L4) [web](http://a.b)\n\n- [x] One\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<img src=x onerror=alert(1)>\n\n![Sketch](sketch.png)\n\n## The end\n';
+const question = { id: 1, kind: 'question' as const, number: 1, total: 1, question: 'Do you approve the spec?', header: '', multiSelect: false, options: [] };
+
 async function page(t: TestContext, runs: ListedRun[]) {
   const state = { runs };
   const p = await openHub('runs', {
@@ -269,6 +274,10 @@ async function page(t: TestContext, runs: ListedRun[]) {
     'runs.delete': ({ ids }) => void (state.runs = state.runs.filter((r) => !ids.includes(r.id))),
     'hub.confirm': () => true,
     'hub.openFile': () => {},
+    'hub.openUrl': () => {
+      throw new Error('only https links can be opened');
+    },
+    'runs.readFile': () => SPEC,
   });
   t.after(() => {
     assert.deepEqual(p.errors, []);
@@ -517,6 +526,140 @@ test('what needs the user is there whichever part is shown', async (t) => {
   ]);
   p.$('[data-key="runs.part.agents.a"]').click();
   assert.match(p.text('.runAsk'), /Go on\?/);
+});
+
+test('above a question is what it is about: the spec, and who wrote it', async (t) => {
+  const writer: RunAgent = { id: 'w', name: 'crew:spec-writer', title: 'Write', status: 'completed', started: 1, ended: 5, step: 0, report: 'My report' };
+  const waits = {
+    state: 'waiting' as const,
+    live: 'here' as const,
+    at: 1,
+    cwd: '/copy',
+    steps: [
+      { title: 'Plan', agents: ['spec-writer'] },
+      { title: 'Approve', agents: [] },
+    ],
+    talk: { said: '', now: [], ask: question },
+  };
+  const files = [{ path: 'antiphon/specs/x/spec.md', made: true }];
+  const p = await page(t, [
+    run('a', { ...waits, inMap: true, agents: [writer], files }),
+    run('two', {
+      ...waits,
+      agents: [writer, { ...writer, id: 'p', name: 'spec-reviewer', started: 6, ended: 9 }],
+      files: [
+        { path: 'notes/plan.md', made: true },
+        { path: 'specs/a/spec.md', made: false },
+        { path: 'specs/b/spec.md', made: true },
+      ],
+    }),
+    run('none', { ...waits, files: [{ path: 'README.md', made: false }] }),
+    run('allow', { ...waits, agents: [writer], files, talk: { said: '', now: [], ask: { id: 2, kind: 'permission', title: 'Push?', detail: '' } } }),
+  ]);
+  const inBox = () => p.all('.runAsk button, .runAsk > strong').map((b) => b.textContent);
+  p.show('two');
+  assert.deepEqual(inBox().slice(0, 6), ['View Spec: a', 'View Spec: b', 'View plan.md', 'View Session: spec-writer', 'View Session: spec-reviewer', 'Do you approve the spec?']);
+  p.button('View Session: spec-writer').click();
+  await p.settle(10);
+  assert.match(p.text('.runAgent[open]'), /My report/, 'the map does not have it');
+  p.show('none');
+  assert.equal(inBox()[0], 'Do you approve the spec?');
+  p.show('allow');
+  assert.deepEqual(inBox(), ['Push?', 'Allow', 'Deny']);
+
+  p.show('a');
+  assert.deepEqual(inBox().slice(0, 3), ['View Spec', 'View Session', 'Do you approve the spec?']);
+  p.button('View Session').click();
+  const open = async () => {
+    p.button('View Spec').click();
+    await p.settle(10);
+  };
+  await open();
+  assert.deepEqual(p.did(), [
+    ['runs.showAgent', { id: 'a', agent: 'w' }],
+    ['runs.readFile', { id: 'a', path: 'antiphon/specs/x/spec.md' }],
+  ]);
+  const inside = (selector: string) => p.all(`.fileDialog .filePage ${selector}`);
+  assert.deepEqual([inside('h1')[0].textContent, inside('input')[0].checked, inside('td').length], ['Plan', true, 2]);
+  assert.equal(inside('img').length, 0, 'HTML is only text, and a picture is a link');
+  assert.match(p.text('.fileDialog .html'), /onerror/);
+  p.post({ type: 'changed', topic: 'runs' });
+  await p.settle(10);
+  let to = '';
+  p.window.HTMLElement.prototype.scrollIntoView = function () {
+    to = this.textContent;
+  };
+  inside('a')[0].click();
+  assert.deepEqual([to, p.all('.fileDialog').length], ['The end', 1], 'it stays open');
+  inside('a')[1].click();
+  await open();
+  p.button('Sketch').click();
+  await open();
+  p.button('Open file').click();
+  await p.settle(10);
+  assert.deepEqual(
+    p.calls.filter((c) => c.name === 'hub.openFile').map((c) => c.args[0].path),
+    ['/copy/antiphon/src/a.ts:4', '/copy/antiphon/specs/x/sketch.png', '/copy/antiphon/specs/x/spec.md'],
+  );
+  await open();
+  inside('a')[2].click();
+  await p.settle(10);
+  assert.deepEqual([p.all('.fileDialog').length, p.$('#problem').hidden], [0, false], 'a problem can be seen');
+  await open();
+  p.post({ type: 'show', tab: 'runs', entry: 'two' });
+  await p.settle(10);
+  assert.equal(p.all('.fileDialog').length, 0);
+});
+
+test('only what was written since the last approval is offered to read', () => {
+  const agent = (name: string, step: number | undefined, ended: number, status: RunAgent['status'] = 'completed'): RunAgent => ({
+    id: `${name}${ended}`,
+    name,
+    title: '',
+    status,
+    started: ended - 1,
+    ended,
+    step,
+  });
+  const steps = [['writer'], [], ['developer'], ['reviewer'], []].map((agents) => ({ title: '', agents }));
+  const agents = [agent('writer', 0, 2), agent('developer', 2, 4), agent('reviewer', 3, 6), agent('developer', 2, 8), agent('reviewer', 3, 10, 'failed')];
+  const at = (n: number) => agentsToRead({ steps, agents, at: n }).map((a) => a.id);
+  assert.deepEqual([at(0), at(1), at(2), at(4)], [['writer2'], ['writer2'], ['developer8'], ['reviewer6', 'developer8']]);
+  assert.deepEqual(
+    agentsToRead({ steps, at: 1, agents: [agent('b', undefined, 9), agent('a', undefined, 3)] }).map((a) => a.id),
+    ['b9'],
+  );
+  const made = (path: string, more = {}) => ({ path, made: true, ...more });
+  assert.deepEqual(filesToRead({}), []);
+  assert.deepEqual(filesToRead({ files: [made('a.md'), made('b.ts'), made('old/spec.md', { gone: true }), made('/else/spec.md'), made('b.md'), made('c.md'), made('s/spec.md', { made: false })] }), [
+    's/spec.md',
+    'a.md',
+    'b.md',
+  ]);
+});
+
+test('the page can read only Markdown files of a run, in the folder where it works', async (t) => {
+  const dir = folder(t);
+  const cwd = path.join(dir, 'copy');
+  fs.mkdirSync(cwd);
+  const write = (name: string, text: string) => fs.writeFileSync(path.join(cwd, name), text);
+  write('spec.md', '# Yes');
+  write('other.md', 'not of the run');
+  write('code.ts', 'x');
+  write('big.md', 'x'.repeat(1_000_001));
+  fs.writeFileSync(path.join(dir, 'secret.md'), 'secret');
+  fs.symlinkSync(path.join(dir, 'secret.md'), path.join(cwd, 'link.md'));
+  const store = new RunStore(path.join(dir, 'runs'));
+  const files = ['spec.md', 'code.ts', 'big.md', 'link.md', '../secret.md', 'lost.md'].map((name) => ({ path: name, made: true }));
+  store.save(run('a', { cwd, files: [...files, { path: 'gone.md', made: false, gone: true }] }));
+  const h = runsHandlers({ cwd: () => '/p', runs: { store, background: () => undefined, elsewhere: () => [], inChat: () => false, jobs: () => undefined } } as unknown as HubContext);
+  const read = async (name: string, id = 'a') => h['runs.readFile']({ id, path: name });
+  assert.equal(await read('spec.md'), '# Yes');
+  for (const name of ['other.md', 'code.ts', 'gone.md']) await assert.rejects(read(name), /not a Markdown file that this run/, name);
+  for (const name of ['link.md', '../secret.md']) await assert.rejects(read(name), /outside/, name);
+  await assert.rejects(read('big.md'), /too large/);
+  await assert.rejects(read('lost.md'), /no longer there/);
+  await assert.rejects(read('spec.md', 'b'), /no longer in the list/);
 });
 
 test('in the middle of a click a run is not drawn again', async (t) => {

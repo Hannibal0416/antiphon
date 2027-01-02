@@ -1,6 +1,6 @@
 import MarkdownIt from 'markdown-it';
-import { button, make } from '../elements';
-import { colored, costOf } from '../colors';
+import { button, make } from './elements';
+import { colored, costOf } from './colors';
 
 export interface PreviewHost {
   /** The whole path of the project's folder. */

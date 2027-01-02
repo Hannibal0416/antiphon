@@ -2,6 +2,7 @@
 
 ## Not released yet
 
+- **Read the spec before you approve it:** when a workflow in the background asks you something, **View Spec** above the question shows the spec right there, and **View Session** the sub-agent that wrote it.
 - **The changes of each workflow, side by side:** in the desktop app, **Changes** next to a chat now shows what is different in the project folder and in each git worktree, and names the workflow that works there, so you can tell apart what several of them do at the same time. **Merge into …** brings one back into the branch that it came from, after asking you. Press **Cmd+Shift+G**.
 - **Choir walk and Ink walk in your colors:** in the desktop app, both are now also there in the eight pairs of colors of *Two choirs*. Choose one under **Style and colors…**, **Walk colors**. In the light the paper is a pale tint of the pair’s bright color, and in the dark its bright color is the ink. They stay violet until you choose.
 - **The agent can use a browser:** ask it to open your page and try something out, and it clicks, types and looks by itself, in a Chrome window that you can watch. Your own pages are free, and it asks once for each other website. Sign in there once, and it stays signed in. It works with every agent, and on a computer without a screen too, where you see pictures in the chat. It needs Node.js. Turn it off under **Preferences**. [The guide](docs/guide.md#the-agents-browser) says more.

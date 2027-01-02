@@ -306,6 +306,8 @@ export interface RunsApi {
   'runs.bring'(p: { id: string }): { files: number; renamed: [string, string][] };
   /** Takes the result of a job, and of those it belongs to, out of the project again. Returns what to tell the user. */
   'runs.undo'(p: { id: string }): string;
+  /** The text of a Markdown file that it made or changed, by its path in `files`. */
+  'runs.readFile'(p: { id: string; path: string }): string;
   /** Opens its copy in a new window. */
   'runs.openCopy'(p: { id: string }): void;
   /** Only takes them off the list, and deletes their copies. Those that still work are left out. */
