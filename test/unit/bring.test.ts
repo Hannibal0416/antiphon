@@ -306,6 +306,22 @@ describe('bring', { concurrency: 4 }, () => {
     assert.deepEqual([fs.existsSync(path.join(folder, 'a first.txt')), fs.existsSync(path.join(folder, 'inner'))], [false, false]);
   });
 
+  test('agents that are ignored by git do not stop the changes', async (t) => {
+    const { copies, folder, repo, write } = repository(t);
+    write(repo, '.gitignore', '.agents/\n.claude/\n');
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-qm', 'y');
+    fs.mkdirSync(path.join(folder, '.agents/skills/tidy'), { recursive: true });
+    write(folder, '.agents/skills/tidy/SKILL.md', 'tidy');
+    const { copy, cwd } = await copies.make(folder, 'cccccccc-x');
+    assert.deepEqual([...copy.placed].sort(), ['app/.agents/skills/tidy/SKILL.md', 'app/.claude/agents/qa.md']);
+    write(cwd, 'new.txt', 'new\n');
+    write(cwd, '.claude/agents/qa.md', 'changed in the copy');
+    assert.equal((await copies.bring(copy)).files, 1);
+    assert.equal(fs.readFileSync(path.join(folder, 'new.txt'), 'utf8'), 'new\n');
+    assert.equal(fs.readFileSync(path.join(folder, '.claude/agents/qa.md'), 'utf8'), 'qa');
+  });
+
   test('what was put into the copy is no change, also if the agent commits it', async (t) => {
     const { folder, copies } = repository(t);
     const { copy, cwd } = await copies.make(folder, 'aaaaaaaa-x');

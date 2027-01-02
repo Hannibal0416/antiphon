@@ -255,8 +255,9 @@ export class Copies {
       // What was put there is not part of the work, unless the project has committed it since.
       const known = copy.placed.length ? list(await ask(copy.root, ['ls-tree', '-r', '--name-only', '-z', copy.base, '--', ...copy.placed], { GIT_LITERAL_PATHSPECS: '1' })) : [];
       const placed = copy.placed.filter((f) => !known.includes(f));
+      await ask(copy.root, [...QUIET, 'add', '-A'], env);
+      // Taken out afterwards, as `git add` fails if it is told to leave out a file that git ignores.
       if (placed.length) await ask(copy.root, [...QUIET, 'update-index', '--force-remove', '-z', '--stdin'], env, nul(placed));
-      await ask(copy.root, [...QUIET, 'add', '-A', '--', '.', ...placed.map((f) => `:(top,exclude,literal)${f}`)], env);
       // What the project follows although it ignores it would look as if it was deleted here.
       const gone = list(await ask(copy.root, ['diff', '--cached', '--name-only', '--no-renames', '--no-ext-diff', '--ignore-submodules=all', '--diff-filter=D', '-z', copy.base], env));
       const folder = new Folder(copy.root);
