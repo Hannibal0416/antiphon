@@ -330,3 +330,29 @@ test('together: what can’t be understood ends the connection, and nothing else
   w.here.say({ type: 'send', text: steps({ say: 'Still well' }) });
   await until(() => textOf(w.here.got).includes('Still well'), 'it goes on');
 });
+
+test('together: the other window has the links to what was sent, and shows its pictures, also after it took over', async (t) => {
+  const w = await twoWindows(t);
+  await until(() => w.here.of('assistantEnd').length, 'the answer');
+  const plan = path.join(w.project, 'plan.png');
+  fs.writeFileSync(plan, 'plan');
+  w.window.chats.all.at(-1)!.conversation.attach([{ path: plan }]);
+  w.here.say({ type: 'send', text: steps({ say: 'Sent' }) });
+  await until(() => w.here.of('assistantEnd').length > 1, 'the second answer');
+  const there = await w.follow();
+  await until(() => there.of('assistantEnd').length > 1, 'what was said before');
+  assert.deepEqual(
+    there.got.flatMap((e) => (e.type === 'info' && e.files ? [e.files] : [])),
+    [[{ label: 'plan.png', path: plan }]],
+  );
+  const picture = { type: 'sentPicture' as const, path: plan, data: `data:image/png;base64,${Buffer.from('plan').toString('base64')}` };
+  there.say({ type: 'showPicture', path: plan });
+  await until(() => there.of('sentPicture').length, 'the picture');
+  assert.deepEqual(there.of('sentPicture'), [picture]);
+  assert.equal(w.here.of('sentPicture').length, 0, 'only where it was asked for');
+  w.mine.close();
+  await until(() => infosOf(there.got).includes('It goes on here'), 'it goes on here');
+  there.say({ type: 'showPicture', path: plan });
+  await until(() => there.of('sentPicture').length > 1, 'the picture again');
+  assert.deepEqual(there.of('sentPicture').at(-1), picture);
+});

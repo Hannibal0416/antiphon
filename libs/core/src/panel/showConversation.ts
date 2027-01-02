@@ -1,4 +1,5 @@
 import type { AskView } from '@antiphon/shared/agents/common/asks';
+import type { SentFile } from '@antiphon/shared/panel/messages';
 import type { HistoryLine } from '../agents/common/agent';
 import { explainScreenAccess } from '../commands/shareScreen';
 import type { Conversation } from '../conversation';
@@ -74,9 +75,9 @@ export function showConversation(c: Conversation, chat: Chat, output: Log, shari
     output.appendLine(`[info] ${text}`);
     panel.post({ type: 'info', text, runs: true });
   });
-  c.on('info', (text: string) => {
+  c.on('info', (text: string, files?: SentFile[]) => {
     output.appendLine(`[info] ${text}`);
-    panel.post({ type: 'info', text });
+    panel.post({ type: 'info', text, ...(files && { files }) });
   });
   c.on('error', (text: string) => {
     output.appendLine(`[error] ${text}`);

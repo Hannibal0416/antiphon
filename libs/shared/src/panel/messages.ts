@@ -28,8 +28,18 @@ export interface FoundFile {
   folder: string;
 }
 
+/** A file that went along with a message. `path`: only for a file that the user can open. */
+export interface SentFile {
+  label: string;
+  path?: string;
+  lines?: [number, number];
+}
+
 /** From the extension to the page. */
 export type PanelEvent =
+  /** The answer to `showPicture`: `data` is a data URL. */
+  | { type: 'sentPicture'; path: string; data: string }
+  | { type: 'sentPicture'; path: string; why: 'gone' | 'large' | 'unknown' }
   | { type: 'meta'; meta: SessionMeta }
   | { type: 'keep'; chat: KeptChat }
   | { type: 'cache'; info?: CacheInfo }
@@ -77,7 +87,7 @@ export type PanelEvent =
   | ({ type: 'proposal' } & PhoneEdit)
   /** `runs`: it is about one in the background, so it leads to them. */
   /** `undo`: the jobs whose result can be taken out of the project again. */
-  | { type: 'info'; text: string; runs?: true; undo?: string }
+  | { type: 'info'; text: string; runs?: true; undo?: string; files?: SentFile[] }
   | { type: 'error'; text: string };
 
 /** From the page to the extension. */
@@ -115,6 +125,7 @@ export type PanelCommand =
   | { type: 'rewind'; id?: string }
   /** `preview`: only for Markdown and web pages. */
   | { type: 'openFile'; path: string; preview?: boolean }
+  | { type: 'showPicture'; path: string }
   | { type: 'copy'; text: string }
   | { type: 'runInBackground'; id: string }
   | { type: 'stopCommand'; id: string }

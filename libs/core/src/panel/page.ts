@@ -63,6 +63,8 @@ export abstract class ChatPage {
   readonly number = ++numbers;
   /** What to open once a page is there. */
   private toOpen: PanelEvent[] = [];
+  /** The files that went along with the messages of this conversation. */
+  private readonly sent = new Set<string>();
   /** Said only to the user of this window. */
   private readonly onlyHere = new WeakSet<PanelEvent>();
   private isSilent = false;
@@ -132,6 +134,11 @@ export abstract class ChatPage {
     this.closedView(view);
   }
 
+  /** Only such a file may be read for the page: it could ask for any file of the computer. */
+  wasSent(path: string): boolean {
+    return this.sent.has(path);
+  }
+
   /** Only for where the user asked for it: that view, or all of this window. */
   postTo(asker: PageView | undefined, event: PanelEvent): void {
     if (asker) return asker.post(event);
@@ -166,11 +173,13 @@ export abstract class ChatPage {
       this.latest.set(event.type, event);
     } else if (event.type === 'clear') {
       this.log = [];
-    } else if (event.type === 'openMenu' || event.type === 'foundFiles' || event.type === 'setInput' || (event.type === 'toolOutput' && !event.done)) {
+      this.sent.clear();
+    } else if (event.type === 'sentPicture' || event.type === 'openMenu' || event.type === 'foundFiles' || event.type === 'setInput' || (event.type === 'toolOutput' && !event.done)) {
       // Output of a running command is replaced every second, so only the last one is history.
       return false;
     } else {
       this.log.push(event);
+      if (event.type === 'info') for (const { path } of event.files ?? []) if (path) this.sent.add(path);
       if (event.type === 'picture' && this.log.filter((e) => e.type === 'picture').length > MOST_PICTURES)
         this.log.splice(
           this.log.findIndex((e) => e.type === 'picture'),

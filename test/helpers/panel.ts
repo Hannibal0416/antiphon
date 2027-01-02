@@ -42,6 +42,7 @@ export function openPanel(o: { inTab?: boolean; inDesktop?: boolean; without?: s
   };
   window.HTMLDialogElement.prototype.close = function () {
     this.open = false;
+    this.dispatchEvent(new window.Event('close'));
   };
   for (const s of scripts) vm.runInContext(fs.readFileSync(s, 'utf8'), dom.getInternalVMContext(), { filename: s });
   const { document } = window;

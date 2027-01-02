@@ -14,6 +14,7 @@ import type { ListedRun } from '@antiphon/shared/runs/api';
 import { newMember } from '@antiphon/shared/workflows/edit';
 import { TEMPLATES } from '../helpers/templates';
 import { press } from '../helpers/app';
+import { COMMENTS } from '../helpers/screenComments';
 import { startWindow, steps, until } from '../helpers/window';
 
 // A whole window in an app that isn't VS Code: its chats, runs, inbox and settings page, wired together, with a pretend agent.
@@ -533,6 +534,42 @@ test('window: pictures can be pasted again in a window that is opened after anot
   await paste(next);
   await next.leave();
   next.dispose();
+});
+
+test('window: the line of a message with files says of each where it is, but not of what is no file', async (t) => {
+  const { window, pages, project } = startWindow(t);
+  const page = pages[0].look();
+  const c = window.chats.all[0].conversation;
+  const notes = path.join(project, 'notes.md');
+  const cart = path.join(project, 'cart.ts');
+  const selected = (file: string, unsaved: boolean) => () => ({ label: '2 lines selected', file, unsaved, selection: { lines: [5, 6] as [number, number], text: 'x' } });
+  const lineFor = async (editor: ReturnType<typeof selected>) => {
+    const before = page.of('info').length;
+    c.editorContext = editor;
+    page.say({ type: 'send', text: steps({ say: 'ok' }) });
+    await until(() => page.of('info').length > before, 'the line');
+    return page.of('info')[before];
+  };
+  await pasteImage(c, 'image/png', Buffer.from('x').toString('base64'));
+  const picture = c.attachments[0];
+  assert.ok('path' in picture);
+  c.attach([{ path: notes }, { path: cart, lines: [2, 4] }]);
+  c.grab(COMMENTS);
+  const part = c.attachments.at(-1)!.label;
+  const first = await lineFor(selected(cart, false));
+  assert.equal(first.text, `📎 ${picture.label}, notes.md, cart.ts:2-4, ${part}, cart.ts:5-6`);
+  assert.deepEqual(first.files, [
+    { label: picture.label, path: picture.path },
+    { label: 'notes.md', path: notes },
+    { label: 'cart.ts:2-4', path: cart, lines: [2, 4] },
+    { label: part },
+    { label: 'cart.ts:5-6', path: cart, lines: [5, 6] },
+  ]);
+  await until(() => page.of('assistantEnd').length, 'the answer');
+  // With changes that aren't saved yet, it is still a file.
+  assert.deepEqual((await lineFor(selected(cart, true))).files, [{ label: 'cart.ts:5-6', path: cart, lines: [5, 6] }]);
+  await until(() => page.of('assistantEnd').length > 1, 'the second answer');
+  assert.deepEqual((await lineFor(selected('Untitled-1 (never saved)', true))).files, [{ label: 'Untitled-1 (never saved):5-6', lines: [5, 6] }]);
 });
 
 test('window: Home has the open chats, is told when one works or waits, and brings one to the front', async (t) => {

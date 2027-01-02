@@ -354,4 +354,7 @@ export default {
   Browser: 'Browser',
   'The page {0} in the agent’s browser': 'Die Seite {0} im Browser des Agenten',
   'Show it larger or smaller': 'Größer oder kleiner zeigen',
+  'This picture isn’t there any more.': 'Dieses Bild ist nicht mehr da.',
+  'This picture is larger than 10 MB, so it can’t be shown here.': 'Dieses Bild ist größer als 10 MB und kann deshalb hier nicht angezeigt werden.',
+  'This file can’t be shown as a picture.': 'Diese Datei kann nicht als Bild angezeigt werden.',
 } satisfies Words;

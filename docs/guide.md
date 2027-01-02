@@ -147,7 +147,7 @@ The Antiphon logo at the top right of the editor opens a new chat as a tab. Open
 | **Claude**, or another agent's name (upper left) | Says who you are talking to, and switches. See [Talking to other agents](#talking-to-other-agents). |
 | **People** (upper right) | Switches between a regular chat and an [agent team](#agents-workflows-and-the-board). |
 | **Gear** (upper right) | Opens one of the [settings pages](#agents-workflows-and-the-board), such as Home, Workflows, the Inbox or Preferences, or all settings in VS Code. Its row **Display language** opens Preferences, where you choose the [language](#display-language). |
-| **+** | Adds the current file or selection, project files, or anything from your computer. You can also paste an image. Files go with your next message, spoken or typed. **Comment on a web page…** is there too, see [Commenting on a web page](#commenting-on-a-web-page). |
+| **+** | Adds the current file or selection, project files, or anything from your computer. You can also paste an image. Files go with your next message, spoken or typed. After it was sent, click the name of a file in the chat to see it. A picture opens over the chat, up to 10 MB. **Comment on a web page…** is there too, see [Commenting on a web page](#commenting-on-a-web-page). |
 | **Camera** | Adds a picture of this VS Code window to your next message. Nothing is captured unless you click it. |
 | **Screen** | Shares a window or a whole screen with Claude until you stop. See [Sharing your screen](#sharing-your-screen). |
 | **Pointer on a screen** | Freezes the screen, so that you can click things on it and comment on them. See [Commenting on your screen](#commenting-on-your-screen). |

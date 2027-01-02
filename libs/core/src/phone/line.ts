@@ -285,7 +285,7 @@ export class PhoneLine {
       case 'chat':
         return this.send({ type: 'open', chat: ref, agent: message.agent, ...(message.session && { session: message.session }) });
       case 'event':
-        return NOT_THERE.has(message.event.type) ? undefined : this.send({ type: 'event', chat: ref, event: message.event });
+        return NOT_THERE.has(message.event.type) ? undefined : this.send({ type: 'event', chat: ref, event: forPhone(message.event) });
       case 'edit': {
         const edit = editOf(message);
         return edit && this.send({ type: 'edit', chat: ref, edit });
@@ -313,6 +313,9 @@ export class PhoneLine {
     });
   }
 }
+
+/** Where a file is on the Mac is nothing for a phone, which can't open it. */
+const forPhone = (event: PanelEvent): PanelEvent => (event.type === 'info' ? { ...event, files: undefined } : event);
 
 /** What it would do to the file, which is on this Mac. Undefined if that can't be told. */
 function editOf({ id, tool, input, cwd }: AskedEdit): PhoneEdit | undefined {

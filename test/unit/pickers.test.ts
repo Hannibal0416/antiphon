@@ -274,6 +274,24 @@ test('a file that an agent names is opened at its line', async (t) => {
   await assert.rejects(openInBrowser('../../etc/hosts', dir), /no longer there|only web pages/);
 });
 
+// What a click on the name of a sent file asks to open: its path, with % as %25.
+test('a file whose name looks like it has a line or a code is opened as it is', async (t) => {
+  const app = otherApp(t);
+  const dir = tmp(t);
+  for (const name of ['a%20b.txt', 'a b.txt', 'notes#3', 'notes', 'report:12', 'report', '100%25:7.txt']) fs.writeFileSync(path.join(dir, name), 'x');
+  const link = (name: string) => path.join(dir, name).replaceAll('%', '%25');
+  await openFile(link('a%20b.txt'), dir);
+  await openFile(link('notes#3'), dir);
+  await openFile(link('report:12'), dir);
+  await openFile(`${link('100%25:7.txt')}#L2-4`, dir);
+  assert.deepEqual(app.did.splice(0), [
+    ['openFile', path.join(dir, 'a%20b.txt'), undefined, undefined],
+    ['openFile', path.join(dir, 'notes#3'), undefined, undefined],
+    ['openFile', path.join(dir, 'report:12'), undefined, undefined],
+    ['openFile', path.join(dir, '100%25:7.txt'), 2, undefined],
+  ]);
+});
+
 test('the changes of a conversation are shown next to how the files were', async (t) => {
   const app = otherApp(t);
   const dir = tmp(t);

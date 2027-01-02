@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import type { PanelCommand, PanelEvent } from '@antiphon/shared/panel/messages';
+import type { PanelCommand, PanelEvent, SentFile } from '@antiphon/shared/panel/messages';
 import { VoicePanel } from '../../apps/vscode/src/panel/panel';
 import type { SessionMeta, TaskInfo, VoiceState } from '@antiphon/shared/types';
 import { otherApp } from '../helpers/app';
@@ -833,4 +833,125 @@ test('a chat that runs in another window says so, and leaves out what only that 
   p.post({ type: 'shared', alsoIn: [] });
   assert.ok(p.$('#shared').hidden && !p.document.body.classList.contains('runsElsewhere'));
   assert.match(p.$('#input').placeholder, /^Talk or type/);
+});
+
+const LINE: SentFile[] = [
+  { label: 'plan.PNG', path: '/shop/plan.PNG' },
+  { label: 'notes.md', path: '/shop/notes.md' },
+  { label: 'cart.ts:2-4', path: '/shop/cart.ts', lines: [2, 4] },
+  { label: 'Export CSV' },
+];
+const sentLine = (p: ReturnType<typeof openPanel>, files: SentFile[]) => p.post({ type: 'info', text: `📎 ${files.map((f) => f.label).join(', ')}`, files });
+
+test('sent files: each name that is a file is a link, and what a click sends says which file and how', (t) => {
+  const p = panel(t);
+  sentLine(p, LINE);
+  const line = p.$('#log .note');
+  assert.equal(line.textContent, '📎 plan.PNG, notes.md, cart.ts:2-4, Export CSV');
+  assert.deepEqual(
+    p.all('#log .note a').map((a) => [a.textContent, a.getAttribute('href'), a.className]),
+    [
+      ['plan.PNG', '#', ''],
+      ['notes.md', '#', ''],
+      ['cart.ts:2-4', '#', ''],
+    ],
+  );
+  p.click('#log .note a:nth-of-type(2)');
+  p.click('#log .note a:nth-of-type(3)');
+  assert.deepEqual(p.sent, [
+    { type: 'openFile', path: '/shop/notes.md' },
+    { type: 'openFile', path: '/shop/cart.ts#L2-4' },
+  ]);
+});
+
+test('sent files: a name is shown as it is, also if it looks like HTML, and a % in it is not lost', (t) => {
+  const p = panel(t);
+  const name = '<img src=x onerror=alert(1)>.png';
+  sentLine(p, [
+    { label: name, path: `/shop/${name}` },
+    { label: '100%25:7.txt:2-4', path: '/shop/100%25:7.txt', lines: [2, 4] },
+    { label: 'a%20b.txt', path: '/shop/a%20b.txt' },
+  ]);
+  assert.equal(p.all('#log img').length, 0);
+  assert.equal(p.$('#log .note a').textContent, name);
+  assert.deepEqual(
+    p.all('#log a[data-file]').map((a) => a.dataset.file),
+    ['/shop/100%2525:7.txt#L2-4', '/shop/a%2520b.txt'],
+  );
+});
+
+test('sent files: where the Mac is not, the names are text, and a line of an older window stays as it is', (t) => {
+  const p = openPanel({ without: 'mac' });
+  t.after(() => p.close());
+  sentLine(p, LINE);
+  p.post({ type: 'info', text: '📎 old.png' });
+  assert.equal(p.all('#log .note a').length, 0);
+  assert.deepEqual(
+    p.all('#log .note').map((n) => n.textContent),
+    ['📎 plan.PNG, notes.md, cart.ts:2-4, Export CSV', '📎 old.png'],
+  );
+});
+
+test('sent pictures: a click on the name opens a pop-up, which asks for the picture and shows it', (t) => {
+  const p = panel(t);
+  sentLine(p, LINE);
+  p.click('#log .note a');
+  assert.deepEqual(p.sent, [{ type: 'showPicture', path: '/shop/plan.PNG' }]);
+  const dialog = p.$('#pictureDialog');
+  assert.ok(dialog.open);
+  assert.equal(p.text('#pictureTitle'), 'plan.PNG');
+  assert.deepEqual([p.$('#pictureSays').hidden, p.text('#pictureSays'), p.$('#picture').hidden], [false, 'Loading…', true]);
+  assert.equal(p.$('#picture').getAttribute('alt'), 'plan.PNG');
+  p.post({ type: 'sentPicture', path: '/shop/plan.PNG', data: 'data:image/png;base64,eA==' });
+  assert.deepEqual([p.$('#pictureSays').hidden, p.$('#picture').hidden, p.$('#picture').getAttribute('src')], [true, false, 'data:image/png;base64,eA==']);
+  // Closed with the ×, and the picture is gone.
+  p.click('#pictureClose');
+  assert.ok(!dialog.open);
+  assert.equal(p.$('#picture').getAttribute('src'), null);
+  assert.deepEqual(p.errors, []);
+});
+
+test('sent pictures: a click outside of the pop-up closes it, one inside does not', (t) => {
+  const p = panel(t);
+  sentLine(p, LINE);
+  p.click('#log .note a');
+  p.click('#pictureTitle');
+  assert.ok(p.$('#pictureDialog').open);
+  p.click('#pictureDialog');
+  assert.ok(!p.$('#pictureDialog').open);
+});
+
+test('sent pictures: the pop-up says why a picture is not shown', (t) => {
+  const p = panel(t);
+  sentLine(p, LINE);
+  for (const [why, says] of [
+    ['gone', 'This picture isn’t there any more.'],
+    ['large', 'This picture is larger than 10 MB, so it can’t be shown here.'],
+    ['unknown', 'This file can’t be shown as a picture.'],
+  ] as const) {
+    p.click('#log .note a');
+    p.post({ type: 'sentPicture', path: '/shop/plan.PNG', why });
+    assert.deepEqual([p.text('#pictureSays'), p.$('#pictureSays').hidden, p.$('#picture').hidden], [says, false, true]);
+    p.click('#pictureClose');
+  }
+  // What the file holds is no picture.
+  p.click('#log .note a');
+  p.post({ type: 'sentPicture', path: '/shop/plan.PNG', data: 'data:image/png;base64,aGVsbG8=' });
+  p.$('#picture').dispatchEvent(new p.window.Event('error'));
+  assert.deepEqual([p.text('#pictureSays'), p.$('#pictureSays').hidden, p.$('#picture').hidden], ['This file can’t be shown as a picture.', false, true]);
+});
+
+test('sent pictures: an answer for another picture, or for a pop-up that is closed, changes nothing', (t) => {
+  const p = panel(t);
+  sentLine(p, [
+    { label: 'a.png', path: '/shop/a.png' },
+    { label: 'b.png', path: '/shop/b.png' },
+  ]);
+  p.click('#log .note a');
+  p.click('#pictureClose');
+  p.post({ type: 'sentPicture', path: '/shop/a.png', data: 'data:image/png;base64,YQ==' });
+  assert.equal(p.$('#picture').getAttribute('src'), null);
+  p.click('#log .note a:nth-of-type(2)');
+  p.post({ type: 'sentPicture', path: '/shop/a.png', why: 'gone' });
+  assert.deepEqual([p.text('#pictureTitle'), p.text('#pictureSays'), p.$('#picture').getAttribute('src')], ['b.png', 'Loading…', null]);
 });

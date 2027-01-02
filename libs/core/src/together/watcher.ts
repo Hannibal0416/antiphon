@@ -24,6 +24,7 @@ const MAY = new Set<PanelCommand['type']>([
   'removeAttachment',
   'rewind',
   'openFile',
+  'showPicture',
   'runInBackground',
   'stopCommand',
   'stopTask',

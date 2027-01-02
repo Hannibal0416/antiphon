@@ -134,6 +134,17 @@ ${o.theme ? `<link rel="stylesheet" href="${o.theme}">\n` : ''}<link rel="styles
     <div id="mapBody"></div>
   </div>
 </dialog>
+<dialog id="pictureDialog" aria-labelledby="pictureTitle">
+  <div class="dialogBody">
+    <div class="dialogHead">
+      <h2 id="pictureTitle"></h2>
+      <button type="button" class="tool" id="pictureClose" ${named(tr('Close'))}>
+        <svg viewBox="0 0 16 16"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg></button>
+    </div>
+    <p id="pictureSays" role="status"></p>
+    <img id="picture" hidden>
+  </div>
+</dialog>
 ${language === 'en' ? '' : `${wordsElement(WORDS[language])}\n`}<script nonce="${o.nonce}" src="${o.script}"></script>
 </body>
 </html>`;
