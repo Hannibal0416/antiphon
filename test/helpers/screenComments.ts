@@ -17,7 +17,7 @@ const { event: _e, id: _i, ...several } = MESSAGES.fromHelper.filter((m): m is D
 /** Three moments sent as one message, with one comment each, and a crop for the first and the last. */
 export const MOMENTS = several;
 
-export const READY = { event: 'state', version: 2, can: ['text', 'rectangle'], problems: [] };
+export const READY = { event: 'state', version: 3, can: ['text', 'rectangle'], problems: [] };
 const FROZEN = MESSAGES.fromHelper.find((m) => m.event === 'frozen')!;
 
 /** A folder as that of the app, with a stand-in for native/screen-comments. Without other answers, its user comments at once. */
@@ -31,7 +31,16 @@ export function screenHelper(t: TestContext, answers: Partial<Record<ToHelper['c
   fs.copyFileSync(path.resolve('test/helpers/screenHelper.mjs'), path.join(dir, 'helper.mjs'));
   fs.writeFileSync(file, `#!/bin/sh\nexec "${process.execPath}" "${path.join(dir, 'helper.mjs')}"\n`, { mode: 0o755 });
   const answer = (a: typeof answers) =>
-    fs.writeFileSync(path.join(dir, 'answers.json'), JSON.stringify({ check: [READY], freeze: [FROZEN, DONE], live: [{ event: 'live', id: 1 }], cancel: [{ event: 'cancelled', id: 1 }], ...a }));
+    fs.writeFileSync(
+      path.join(dir, 'answers.json'),
+      JSON.stringify({
+        check: [READY],
+        freeze: [FROZEN, { ...DONE, id: 2, frozen: true }, { event: 'cancelled', id: 2 }],
+        live: [{ event: 'live', id: 1 }],
+        cancel: [{ event: 'cancelled', id: 1 }],
+        ...a,
+      }),
+    );
   answer(answers);
   return {
     root,

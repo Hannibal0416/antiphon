@@ -55,6 +55,8 @@ export interface ScreenComments {
   picture: { width: number; height: number; data: string };
   comments: ScreenComment[];
   crops: string[];
+  /** One of its pictures is of a frozen screen, for which the chat's page is shown. */
+  frozen?: true;
   /** The later pictures of the same message, if the user attached several. The numbers of the comments go on through them. */
-  more?: Omit<ScreenComments, 'more'>[];
+  more?: Omit<ScreenComments, 'frozen' | 'more'>[];
 }

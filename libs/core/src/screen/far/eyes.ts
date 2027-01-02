@@ -49,6 +49,10 @@ export class Eyes {
   private readonly chosen = new Map<string, ShareTarget>();
   private readonly shares = new Map<number, { share: Shares; looks: Map<number, Look> }>();
   private readonly lives = new Map<number, LiveComments>();
+  /** Those of them that point at something shared. */
+  private readonly pointing = new WeakSet<LiveComments>();
+  /** Those that only froze the screen for an Antiphon that was started again. A picture may still wait there. */
+  private readonly ending = new Set<LiveComments>();
   private last = 0;
   /** A press of the shortcut got no answer in time. What it wanted may still arrive, but nobody waits for a frozen screen then. */
   isLate = false;
@@ -126,26 +130,12 @@ export class Eyes {
         fs.rmSync(dir, { recursive: true, force: true });
       }
     },
-    comments: async ({ ask, chat }) => {
-      if (this.isLate) throw new Error('the shortcut was pressed too long ago');
-      const { run } = this;
-      try {
-        const comments = await this.screen.comments({ chat: String(chat), texts: this.o.texts() });
-        // Not as the answer: nobody would know if that got lost.
-        if (comments) await this.tell({ event: 'commented', run, ask, comments }, commentsText(comments));
-        return {};
-      } catch (err) {
-        if (!(err instanceof NoComments)) throw err;
-        // Antiphon was started again meanwhile, and the one that asked is gone.
-        if (run !== this.run && err.unsent) this.o.lost(err.unsent);
-        return { problem: problemOf(err) };
-      }
-    },
     live: ({ live, target, chat }) => {
-      const { kind, id } = this.chosenOne(target);
+      if (this.lives.has(live)) return;
+      const chosen = target && this.chosenOne(target);
       const { run } = this;
       const it = this.screen.live({
-        target: { kind, id },
+        target: chosen && { kind: chosen.kind, id: chosen.id },
         chat: String(chat),
         texts: this.o.texts(),
         ready: () => void this.tell({ run, live, event: 'ready' }),
@@ -153,7 +143,25 @@ export class Eyes {
         failed: (problem) => void this.tell({ run, live, event: 'failed', problem: problemOf(problem) }, problem.unsent),
         debug: this.o.debug,
       });
-      if (it) this.lives.set(live, it);
+      if (!it) return;
+      this.lives.set(live, it);
+      if (target) this.pointing.add(it);
+    },
+    freeze: async ({ live }) => {
+      if (this.isLate) throw new Error('the shortcut was pressed too long ago');
+      const it = this.lives.get(live);
+      // There is none without the helper.
+      if (!it) return { problem: problemOf(new NoComments('missing')) };
+      const { run } = this;
+      try {
+        await it.freeze();
+        return {};
+      } catch (err) {
+        if (!(err instanceof NoComments)) throw err;
+        // Antiphon was started again meanwhile, and the one that asked is gone.
+        if (run !== this.run && err.unsent) this.o.lost(err.unsent);
+        return { problem: problemOf(err) };
+      }
     },
     name: ({ live, chat }) => this.lives.get(live)?.name(String(chat)),
     end: ({ live, now }) => {
@@ -218,10 +226,27 @@ export class Eyes {
     if (text) this.o.lost(text);
   }
 
-  /** Nothing is shared any more. A screen that is frozen stays so until the user is done, because they may be writing. */
-  dispose(): void {
+  /**
+   * Nothing is shared any more. What only froze the screen stays until the user is done, because they may be writing, unless the
+   * window of the Mac is closing.
+   */
+  dispose(isClosing = false): void {
     for (const { share } of this.shares.values()) share.dispose();
-    for (const live of [...this.lives.keys()]) this.endNow(live);
+    for (const [live, it] of this.lives) {
+      if (isClosing || this.pointing.has(it)) this.endNow(live);
+      else {
+        it.end();
+        this.ending.add(it);
+      }
+    }
+    this.lives.clear();
+    if (isClosing) {
+      for (const it of this.ending) {
+        const unsent = it.end(true);
+        if (unsent) this.o.lost(unsent);
+      }
+      this.ending.clear();
+    }
     this.shares.clear();
     this.chosen.clear();
     this.o.sees([]);

@@ -123,6 +123,15 @@ func badgeCenter(_ box: CGRect, radius: CGFloat, in display: CGSize) -> CGPoint 
   return CGPoint(x: min(max(box.minX - out, radius + 1), display.width - radius - 1), y: min(max(box.minY - out, radius + 1), display.height - radius - 1))
 }
 
+/// Where a bar opens: above those that are there already, so that none hides another, but still on the display. Here y
+/// grows upwards, as where windows are placed.
+func steppedUp(_ bar: CGRect, over others: [CGRect], in room: CGRect, gap: CGFloat = 8) -> CGRect {
+  var place = bar
+  for other in others.sorted(by: { $0.minY < $1.minY }) where place.intersects(other) { place.origin.y = other.maxY + gap }
+  place.origin.y = min(place.origin.y, room.maxY - place.height)
+  return place
+}
+
 // --------------------------------------------------------------- what nobody may see
 
 /// Their windows are left out of the picture, and black in it.

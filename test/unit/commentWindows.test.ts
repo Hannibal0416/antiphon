@@ -125,6 +125,178 @@ test('comments in a window: while sharing, the box has the title that the chat h
   await until(() => names().at(-1) === names()[0], 'the new one');
 });
 
+const FROZE = { event: 'frozen', id: 2 };
+const SENT = { ...DONE, id: 2, frozen: true };
+const OVER = { event: 'cancelled', id: 2 };
+/** The user attached the picture, which waits. */
+const ATTACHED = [FROZE, { event: 'draft', id: 2, unsent: '#1 one' }];
+
+test('comments in a window: freezing again adds to what waits of the chat, and another chat has its own', async (t) => {
+  const w = withHelper(t, { answers: { freeze: ATTACHED } });
+  const count = (cmd: string) => commandsOf(w.helper).filter((c) => c === cmd).length;
+  const first = { here: w.here, shows: w.pages.at(-1)!.shows };
+  first.here.say({ type: 'commentOnScreen' });
+  await until(() => count('freeze') === 1, 'the first picture');
+  w.window.commands.newChat();
+  const second = { page: w.pages.at(-1)!, here: w.pages.at(-1)!.look() };
+  const { shows } = second.page;
+  w.helper.answer({ freeze: [FROZE, SENT, OVER] });
+  second.here.say({ type: 'commentOnScreen' });
+  await until(() => sentIn(second.here) === 1, 'those of the other chat');
+  assert.equal(sentIn(first.here), 0);
+  assert.deepEqual([count('check'), second.page.shows], [2, shows + 1]);
+  first.here.say({ type: 'commentOnScreen' });
+  await until(() => sentIn(first.here) === 1, 'those of the first chat');
+  assert.deepEqual([count('check'), count('freeze'), sentIn(second.here)], [2, 3, 1]);
+});
+
+test('comments in a window: while a chat shares, freezing adds to what waits of sharing', async (t) => {
+  t.mock.method(ScreenShare.prototype, 'look', async () => undefined);
+  const w = withHelper(t, { answers: { live: [{ event: 'live', id: 1 }], freeze: ATTACHED } });
+  w.chat.opened!.startSharing(window(1));
+  await until(() => commandsOf(w.helper).includes('live'), 'the helper');
+  w.here.say({ type: 'commentOnScreen' });
+  await until(() => commandsOf(w.helper).includes('freeze'), 'asked');
+  assert.deepEqual(commandsOf(w.helper), ['live', 'freeze']);
+});
+
+test('comments in a window: a picture that waits on a frozen screen goes by the new title, and is not lost when the window closes', async (t) => {
+  const w = withHelper(t, { answers: { freeze: ATTACHED } });
+  w.here.say({ type: 'commentOnScreen' });
+  await until(() => commandsOf(w.helper).includes('freeze'), 'asked');
+  const renamed = () => w.helper.heard().some((h) => h !== 'end' && h.cmd === 'chat' && /^Fix the login/.test(h.chat));
+  w.here.say({ type: 'send', text: 'Fix the login' });
+  await until(renamed, 'the helper is told');
+  await until(() => w.here.of('assistantEnd').length === 1, 'the answer');
+  await w.window.leave();
+  w.window.dispose();
+  await until(() => w.helper.heard().includes('end'), 'it ended');
+  w.app.answers.push((asked) => asked.actions[0]);
+  const again = w.start();
+  t.after(async () => {
+    await again.leave();
+    again.dispose();
+  });
+  await until(() => w.app.did.some(([what]) => what === 'copy'), 'the copy');
+  assert.deepEqual(w.app.did.at(-1), ['copy', '#1 one']);
+});
+
+test('comments in a window: if the screen can’t freeze, the user hears why, and what waits stays', async (t) => {
+  // What waits is said first, so it has arrived once the user hears of the error.
+  const w = withHelper(t, { answers: { freeze: [ATTACHED[1], { event: 'error', id: 2, code: 'screen-recording' }] } });
+  w.here.say({ type: 'commentOnScreen' });
+  await until(() => /doesn’t let you comment on your screen yet/.test(w.app.shown().join()), 'the note');
+  assert.ok(!w.helper.heard().includes('end'));
+  await w.window.leave();
+  w.window.dispose();
+  w.app.answers.push((asked) => asked.actions[0]);
+  const again = w.start();
+  t.after(async () => {
+    await again.leave();
+    again.dispose();
+  });
+  await until(() => w.app.did.some(([what]) => what === 'copy'), 'the copy');
+  assert.deepEqual(w.app.did.at(-1), ['copy', '#1 one']);
+});
+
+/** The user attached the picture. The problem is said after it, so once the user hears of it, the picture has arrived. */
+const attached = (unsent: string) => [FROZE, { event: 'draft', id: 2, unsent }, { event: 'error', id: 2, code: 'macos' }];
+const heardOfProblem = (shown: string[]) => shown.filter((s) => /need macOS 14/.test(s)).length;
+
+test('comments in a window: a picture that was frozen before sharing stays, and freezing goes to the helper of sharing', async (t) => {
+  t.mock.method(ScreenShare.prototype, 'look', async () => undefined);
+  // The helper of sharing ends when sharing does, so what it had is given back.
+  const w = withHelper(t, { answers: { freeze: attached('#1 one'), live: [{ event: 'live', id: 1 }], cancel: ['exit'] } });
+  w.here.say({ type: 'commentOnScreen' });
+  await until(() => heardOfProblem(w.app.shown()) === 1, 'the first picture waits');
+  w.chat.opened!.startSharing(window(1));
+  await until(() => commandsOf(w.helper).includes('live'), 'the helper of sharing');
+  w.helper.answer({ freeze: attached('#1 two'), cancel: ['exit'] });
+  w.here.say({ type: 'commentOnScreen' });
+  await until(() => heardOfProblem(w.app.shown()) === 2, 'the second picture waits');
+  w.app.answers.push((asked) => asked.actions[0]);
+  w.chat.opened!.stopSharing();
+  await until(() => w.app.did.some(([what]) => what === 'copy'), 'the copy');
+  assert.deepEqual(w.app.did.at(-1), ['copy', '#1 two']);
+  // Only the helper of the first picture is left, and it can still send it.
+  w.helper.say(SENT);
+  await until(() => sentIn(w.here) === 1, 'the first picture');
+});
+
+test('comments in a window: each window has its own pictures that wait', async (t) => {
+  const w = await twoWindows(t);
+  await until(() => w.here.of('assistantEnd').length, 'the answer');
+  const helper = screenHelper(t, { freeze: attached('#1 one') });
+  Object.assign(w.app.host, { root: helper.root });
+  w.here.say({ type: 'commentOnScreen' });
+  await until(() => heardOfProblem(w.app.shown()) === 1, 'the first picture waits');
+  w.two.commands.newChat();
+  const there = w.pages.at(-1)!.look();
+  helper.answer({ freeze: attached('#1 two') });
+  there.say({ type: 'commentOnScreen' });
+  await until(() => heardOfProblem(w.app.shown()) === 2, 'the second picture waits');
+  await w.two.leave();
+  w.two.dispose();
+  await until(() => helper.heard().includes('end'), 'its helper ended');
+  // Only the helper of the first window is left.
+  helper.say(SENT);
+  await until(() => sentIn(w.here) === 1, 'the first picture');
+  assert.equal(sentIn(there), 0);
+  w.app.answers.push((asked) => asked.actions[0]);
+  w.open('Third App');
+  await until(() => w.app.did.some(([what]) => what === 'copy'), 'the copy');
+  assert.deepEqual(w.app.did.at(-1), ['copy', '#1 two']);
+});
+
+const LIVE = { event: 'live', id: 1 };
+
+test('comments in a window: after a frozen screen that brought nothing, a live comment doesn’t show the chat', async (t) => {
+  t.mock.method(ScreenShare.prototype, 'look', async () => undefined);
+  const cases = {
+    cancelled: [FROZE, OVER],
+    'busy with another chat': [{ event: 'error', id: 2, code: 'busy' }],
+  };
+  for (const [how, freeze] of Object.entries(cases)) {
+    const w = withHelper(t, { answers: { freeze, live: [LIVE, DONE] } });
+    const page = w.pages.at(-1)!;
+    const { shows } = page;
+    w.here.say({ type: 'commentOnScreen' });
+    // A cancelled one ends. Of a busy one the user hears nothing, as the other one is in front of them.
+    await until(() => (how === 'cancelled' ? w.helper.heard().includes('end') : commandsOf(w.helper).includes('freeze')), how);
+    w.chat.opened!.startSharing(window(1));
+    await until(() => sentIn(w.here) === 1, 'the live comment');
+    assert.equal(page.shows, shows, how);
+  }
+});
+
+test('comments in a window: only what holds a picture of a frozen screen shows the chat', async (t) => {
+  t.mock.method(ScreenShare.prototype, 'look', async () => undefined);
+  const w = withHelper(t, { answers: { freeze: ATTACHED, live: [LIVE, DONE] } });
+  const page = w.pages.at(-1)!;
+  const { shows } = page;
+  w.here.say({ type: 'commentOnScreen' });
+  await until(() => commandsOf(w.helper).includes('freeze'), 'asked');
+  w.chat.opened!.startSharing(window(1));
+  await until(() => sentIn(w.here) === 1, 'the live comment');
+  assert.equal(page.shows, shows);
+  // Only the helper of the frozen screen is left to speak.
+  w.chat.opened!.stopSharing();
+  await until(() => w.helper.heard().includes('end'), 'the other one ended');
+  w.helper.say(SENT);
+  await until(() => sentIn(w.here) === 2, 'the frozen one');
+  assert.equal(page.shows, shows + 1);
+});
+
+test('comments in a window: live and frozen pictures in one message show the chat', async (t) => {
+  t.mock.method(ScreenShare.prototype, 'look', async () => undefined);
+  const w = withHelper(t, { answers: { live: [LIVE, { ...MOMENTS, event: 'done', id: 1 }] } });
+  const page = w.pages.at(-1)!;
+  const { shows } = page;
+  w.chat.opened!.startSharing(window(1));
+  await until(() => w.here.of('user').length === 1, 'the message');
+  assert.equal(page.shows, shows + 1);
+});
+
 test('comments in a window: when it closes, the box is gone at once', async (t) => {
   for (const close of ['dispose', 'leave'] as const) {
     // The user is writing, so without that the helper would wait for them.

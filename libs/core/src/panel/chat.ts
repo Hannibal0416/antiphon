@@ -89,6 +89,8 @@ export interface ChatHost {
   goTo(session: string, from: Chat): boolean;
   isOpenHere(session: string, from: Chat): boolean;
   openHub(tab: TabId): void;
+  /** Freezes the screen, for comments to this chat. Fails with `NoComments`. */
+  freeze(chat: Chat): Promise<void>;
   openSettings(): void;
   /** Opens a conversation in the panel of Claude Code. False if that isn't there. Undefined if this app never has it. */
   openInClaudeCode?(session: string): PromiseLike<boolean>;
@@ -567,7 +569,7 @@ export class Chat implements Watched {
 
   /** The screen is the one in front of the user, also if the chat runs in another window. */
   commentOnScreen(): void {
-    this.attempt("Couldn't take comments on the screen", commentOnScreen({ agent: this.agent, title: this.title, said: (comments) => this.commented(comments, true) }));
+    this.attempt("Couldn't take comments on the screen", commentOnScreen({ agent: this.agent, freeze: () => this.host.freeze(this) }));
   }
 
   commentOnPage(): void {
@@ -577,7 +579,7 @@ export class Chat implements Watched {
   /** Comments on a frozen screen, or on what this chat shares. `shows`: the user may not see this chat, and wants to know what comes of them. */
   commented(comments: ScreenComments, shows = false): void {
     if (!this.isClosed) {
-      if (shows) this.page.show();
+      if (shows || comments.frozen) this.page.show();
       return this.receive({ type: 'comments', comments });
     }
     void giveBack(tr('The chat was closed, so your comments were not sent.'), commentsText(comments));

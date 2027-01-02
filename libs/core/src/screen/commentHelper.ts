@@ -40,7 +40,7 @@ export type FromHelper =
   | { event: 'shortcut' };
 
 /** Raise it together with the one in native/screen-comments/Messages.swift. */
-const VERSION = 2;
+const VERSION = 3;
 /** So long it can take to start, and to take the picture. */
 const ANSWERS_MS = 10_000;
 
@@ -119,58 +119,6 @@ function lockFile(): string {
   return lock;
 }
 
-/** Lets the user comment on a frozen picture of their screen. Undefined if they threw the comments away. Fails with `NoComments`. */
-export function askForComments(o: { chat: string; texts: Partial<OverlayTexts>; debug?(text: string): void; command?: string[] }): Promise<ScreenComments | undefined> {
-  const command = o.command ?? CommentHelper.command();
-  if (!command) return Promise.reject(new NoComments('missing'));
-  const lock = lockFile();
-  const id = 1;
-  /** What would be lost if the helper ended now. */
-  let draft: string | undefined;
-  return new Promise((resolve, reject) => {
-    const finish = (work: () => void) => {
-      clearTimeout(timer);
-      helper.end();
-      work();
-    };
-    const fail = (why: Problem, detail?: string, unsent?: string) => finish(() => reject(new NoComments(why, detail, unsent)));
-    const timer = setTimeout(() => fail('failed', 'it took too long'), ANSWERS_MS);
-    const helper = new CommentHelper(
-      command,
-      (e) => {
-        switch (e.event) {
-          case 'state':
-            if (e.version !== VERSION) return fail('failed', 'the helper is from another version');
-            if (e.problems.includes('macos')) return fail('macos');
-            if (e.problems.includes('screen-recording')) return fail('denied');
-            return helper.send({ cmd: 'freeze', id, chat: o.chat, texts: o.texts, lock });
-          case 'frozen':
-            // From here on, it is up to the user.
-            return clearTimeout(timer);
-          case 'draft':
-            return void (draft = e.unsent);
-          case 'done': {
-            const { event: _, id: from, ...comments } = e;
-            return from === id ? finish(() => resolve(comments)) : undefined;
-          }
-          case 'cancelled':
-            return e.id === id ? finish(() => resolve(undefined)) : undefined;
-          case 'error':
-            if (e.id !== undefined && e.id !== id) return;
-            if (e.code === 'macos' || e.code === 'busy') return fail(e.code);
-            return e.code === 'screen-recording' ? fail('denied') : fail('failed', e.message || e.code, e.unsent);
-        }
-      },
-      o.debug,
-    );
-    helper.onEnd = () => {
-      clearTimeout(timer);
-      reject(new NoComments('failed', 'the helper ended', draft));
-    };
-    helper.send({ cmd: 'check' });
-  });
-}
-
 /** A helper that ends by itself while something is shared is started again, but not without end. */
 const AGAIN_MS = 1000;
 const MOST_STARTS = 3;
@@ -178,7 +126,8 @@ const MOST_STARTS = 3;
 export const WORKED_MS = 60_000;
 
 export interface LiveOptions {
-  target: Pick<ShareTarget, 'kind' | 'id'>;
+  /** Without one, nothing is shared, and the helper only freezes the screen. */
+  target?: Pick<ShareTarget, 'kind' | 'id'>;
   chat: string;
   texts: Partial<OverlayTexts>;
   /** The user can begin. */
@@ -190,20 +139,28 @@ export interface LiveOptions {
   command?: string[];
   /** Instead of `WORKED_MS`, for the tests. */
   worked?: number;
+  /** Instead of `ANSWERS_MS`, for the tests. */
+  answers?: number;
 }
 
 export interface LiveComments {
+  /** Freezes the screen, to comment on it. Done when the frozen screen is there. Fails with `NoComments`. */
+  freeze(): Promise<void>;
   /** The chat has another title, which the box shows. */
   name(chat: string): void;
   /** `now`: also if the user is writing, and this gives back what they had written. Otherwise they can finish that. */
   end(now?: boolean): string | undefined;
 }
 
-/** Lets the user comment on what they share, for as long as they do. Undefined where there is no helper. */
+/** The helper gives back what is about sharing with the one id, and what is about freezing with the other. */
+const SHARING = 1;
+const FREEZING = 2;
+
+/** Lets the user comment on what they share, for as long as they do, and on a frozen picture of their screen. Undefined where there is no helper. */
 export function commentLive(o: LiveOptions): LiveComments | undefined {
   const command = o.command ?? CommentHelper.command();
   if (!command) return undefined;
-  const id = 1;
+  const { target } = o;
   let isEnding = false;
   let isReady = false;
   let starts = 0;
@@ -211,21 +168,41 @@ export function commentLive(o: LiveOptions): LiveComments | undefined {
   /** What would be lost if the helper ended now. */
   let draft: string | undefined;
   let again: NodeJS.Timeout | undefined;
+  /** The `freeze()` that the frozen screen hasn't come for yet. */
+  let wanted: { done(): void; fail(problem: NoComments): void } | undefined;
+  /** The helper has answered a `freeze` before. */
+  let hasAnswered = false;
+  let helper: CommentHelper | undefined;
   /** Each kind of problem is said once. */
   const told = new Set<string>();
   const failed = (problem: NoComments) => {
-    o.debug?.(`Comments on what is shared: ${problem.message}`);
+    o.debug?.(`Comments on the screen: ${problem.message}`);
     if (!problem.unsent && told.has(problem.why)) return;
     told.add(problem.why);
     o.failed(problem);
   };
+  const problem = (e: { code: string; message?: string; unsent?: string }) => {
+    const why = e.code === 'macos' || e.code === 'busy' ? e.code : e.code === 'screen-recording' ? 'denied' : 'failed';
+    return new NoComments(why, e.message || e.code, e.unsent);
+  };
+  const freezeNow = () => helper?.send({ cmd: 'freeze', id: FREEZING, chat, texts: o.texts, lock: lockFile() });
   const heard = (e: FromHelper) => {
-    if ('id' in e && e.id !== id) return;
+    if ('id' in e && e.id !== undefined && e.id !== SHARING && e.id !== FREEZING) return;
     switch (e.event) {
+      case 'state': {
+        // Only asked of one that shares nothing, and so has nothing that it could lose.
+        const why = e.problems.includes('macos') ? 'macos' : e.problems.includes('screen-recording') ? 'denied' : undefined;
+        if (e.version === VERSION && !why) return freezeNow();
+        helper?.end();
+        return wanted?.fail(new NoComments(why ?? 'failed', why ?? 'the helper is from another version'));
+      }
       case 'live':
         if (!isReady) o.ready();
         isReady = true;
         return;
+      case 'frozen':
+        hasAnswered = true;
+        return wanted?.done();
       case 'draft':
         return void (draft = e.unsent);
       case 'done': {
@@ -236,38 +213,69 @@ export function commentLive(o: LiveOptions): LiveComments | undefined {
       case 'error':
         // The user has it back now. They may be writing the next one already.
         if (draft === e.unsent) draft = undefined;
-        return failed(new NoComments(e.code === 'macos' ? 'macos' : e.code === 'screen-recording' ? 'denied' : 'failed', e.message || e.code, e.unsent));
+        if (!wanted || e.id === SHARING) return failed(problem(e));
+        hasAnswered = true;
+        return wanted.fail(problem(e));
       case 'cancelled':
-        return helper.end();
+        helper?.end();
+        // It had nothing left when this was asked for, so another one has to do it.
+        if (wanted && hasAnswered) start();
     }
   };
-  const start = (): CommentHelper => {
+  const start = () => {
+    clearTimeout(again);
     starts++;
+    hasAnswered = false;
     const began = Date.now();
     const it = new CommentHelper(command, heard, o.debug);
     it.onEnd = () => {
-      if (draft) failed(new NoComments('failed', 'the helper ended', draft));
+      const unsent = draft;
       draft = undefined;
-      if (isEnding) return;
+      if (wanted) wanted.fail(new NoComments('failed', 'the helper ended', unsent));
+      else if (unsent) failed(new NoComments('failed', 'the helper ended', unsent));
+      if (isEnding || !target) return;
       if (Date.now() - began > (o.worked ?? WORKED_MS)) starts = 0;
       if (starts >= MOST_STARTS) return failed(new NoComments('ended', 'the helper ends again and again'));
-      again = setTimeout(() => (helper = start()), AGAIN_MS);
+      again = setTimeout(start, AGAIN_MS);
     };
-    it.send({ cmd: 'live', id, chat, texts: o.texts, lock: lockFile(), ...(o.target.kind === 'window' ? { window: o.target.id } : { display: o.target.id }) });
-    return it;
+    helper = it;
+    if (!target) return it.send({ cmd: 'check' });
+    it.send({ cmd: 'live', id: SHARING, chat, texts: o.texts, lock: lockFile(), ...(target.kind === 'window' ? { window: target.id } : { display: target.id }) });
   };
-  let helper = start();
+  if (target) start();
   return {
+    freeze() {
+      if (wanted) return Promise.reject(new NoComments('busy'));
+      return new Promise((resolve, reject) => {
+        const over = () => {
+          clearTimeout(timer);
+          wanted = undefined;
+        };
+        const timer = setTimeout(() => {
+          if (!target && !draft) helper?.end();
+          wanted?.fail(new NoComments('failed', 'it took too long'));
+        }, o.answers ?? ANSWERS_MS);
+        wanted = { done: () => (over(), resolve()), fail: (why) => (over(), reject(why)) };
+        if (!helper || helper.isOver) {
+          start();
+          // One without anything shared is asked to check first.
+          if (target) freezeNow();
+        } else freezeNow();
+      });
+    },
     name(now) {
       if (now === chat) return;
       chat = now;
-      helper.send({ cmd: 'chat', id, chat });
+      helper?.send({ cmd: 'chat', id: target ? SHARING : FREEZING, chat });
     },
     end(now) {
       isEnding = true;
       clearTimeout(again);
-      if (!now) return void helper.send({ cmd: 'cancel', id });
-      helper.end();
+      // One that only froze the screen stays until the user is done with it.
+      if (!now) return void (target && helper?.send({ cmd: 'cancel', id: SHARING }));
+      helper?.end();
+      // Nobody is there any more to be told.
+      wanted?.done();
       const unsent = draft;
       draft = undefined;
       return unsent;

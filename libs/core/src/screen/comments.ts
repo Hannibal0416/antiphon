@@ -17,9 +17,10 @@ const isPicture = (x: unknown): x is string => typeof x === 'string' && x.length
 
 /** What came from the helper or from another window, with nothing in it but what belongs there. Undefined if something is missing. */
 export function wholeComments(x: unknown): ScreenComments | undefined {
-  const first = wholeMoment(x);
-  if (!first) return undefined;
-  const { more } = x as { more?: unknown };
+  const moment = wholeMoment(x);
+  if (!moment) return undefined;
+  const { more, frozen } = x as { more?: unknown; frozen?: unknown };
+  const first: ScreenComments = frozen === true ? { ...moment, frozen } : moment;
   if (!Array.isArray(more) || !more.length) return first;
   if (more.length >= MOST_PICTURES) return undefined;
   const later = more.map(wholeMoment);

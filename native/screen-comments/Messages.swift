@@ -3,9 +3,11 @@
 import Foundation
 
 /// Raise it when an older Antiphon couldn't use this helper any more.
-let VERSION = 2
+let VERSION = 3
 /// In one message.
 let MAX_PICTURES = 10
+/// Close-ups in one message.
+let MAX_ALL_CROPS = 20
 
 /// From Antiphon.
 struct Command: Codable {
@@ -42,6 +44,8 @@ struct Event: Codable {
   var comments: [Comment]?
   /// As base64, so that no picture becomes a file.
   var crops: [String]?
+  /// On a `done` with a picture of a frozen screen, among others or alone. Antiphon then shows the chat.
+  var frozen: Bool?
   /// The later pictures of a message that has several, in their order.
   var more: [More]?
   var code: String?

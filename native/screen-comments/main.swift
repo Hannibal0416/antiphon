@@ -1,21 +1,16 @@
 // Lets the user comment on what is on the screen: on a frozen picture of the display that the pointer is on, or live while
-// the screen is shared. Antiphon starts it for one picture, once more for the shortcut, and once for as long as something
-// is shared. It ends when its input closes, so nothing of it stays on the screen after the app. The messages are in
+// the screen is shared. Antiphon starts it for a frozen screen and for as long as pictures of one wait, once more for the
+// shortcut, and once for as long as something is shared. It ends when its input closes, so nothing of it stays on the screen after the app. The messages are in
 // Messages.swift.
 //
 // With --messages file.json it only reads and writes the messages in that file again; for the tests.
 import AppKit
 import Carbon.HIToolbox
 
-/// The overlay that is open.
-private var overlay: (id: Int, panel: OverlayPanel, view: OverlayView)?
-/// Counts up whenever a picture that is still taken isn't wanted any more.
-private var wanted = 0
-/// Held for as long as this program has an overlay.
-private var lock: Lock?
 /// While the screen is shared.
 private var live: (id: Int, stop: (@escaping () -> Void) -> Void)?
 private let outbox = Outbox()
+private let freezing = Freezing(outbox)
 
 if let at = CommandLine.arguments.firstIndex(of: "--messages"), CommandLine.arguments.count > at + 1 {
   struct Examples: Codable {
@@ -27,72 +22,12 @@ if let at = CommandLine.arguments.firstIndex(of: "--messages"), CommandLine.argu
   exit(0)
 }
 
-private func close() {
-  wanted += 1
-  overlay?.panel.orderOut(nil)
-  overlay = nil
-  lock = nil
-}
-
 private func fail(_ id: Int?, _ code: String, _ message: String = "", unsent: String? = nil) {
   emit(Event(event: "error", id: id, code: code, message: message, unsent: unsent))
 }
 
 private func fail(_ id: Int, _ error: Error) {
   if case CaptureProblem.notAllowed = error { fail(id, "screen-recording") } else { fail(id, "no_picture", "\(error)") }
-}
-
-@available(macOS 14.0, *)
-private func begin(_ id: Int, _ command: Command) {
-  close()
-  if let file = command.lock {
-    lock = Lock.soon(file)
-    if lock == nil { return fail(id, "busy") }
-  }
-  let me = wanted
-  let display = displayUnderPointer()
-  Task { @MainActor in
-    do {
-      let frozen = try await freeze(.display(display))
-      if me == wanted { show(id, frozen, display, command) }
-    } catch {
-      guard me == wanted else { return }
-      close()
-      fail(id, error)
-    }
-  }
-}
-
-private func show(_ id: Int, _ frozen: Frozen, _ display: CGDirectDisplayID, _ command: Command) {
-  guard let screen = NSScreen.screens.first(where: { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == display }) else {
-    close()
-    return fail(id, "no_picture", "the display is gone")
-  }
-  let panel = OverlayPanel(frame: screen.frame)
-  var texts: [Found] = []
-  let view = OverlayView(frozen.image, size: frozen.bounds.size, chat: command.chat ?? "", texts: Texts(command.texts)) { said in
-    // Off the screen first: the pictures take a moment.
-    close()
-    guard let said else { return emit(Event(event: "cancelled", id: id)) }
-    outbox.send(id, last: (frozen, said, texts))
-  }
-  view.wrote = { emit(Event(event: "draft", id: id, unsent: written($0))) }
-  panel.contentView = view
-  panel.send = { [weak view] in view?.send() }
-  overlay = (id, panel, view)
-  panel.makeKeyAndOrderFront(nil)
-  panel.makeFirstResponder(view)
-  let b = frozen.bounds
-  emit(Event(event: "frozen", id: id, display: Event.Display(id: display, width_pt: b.width, height_pt: b.height, scale: frozen.scale, origin: [b.minX, b.minY])))
-  for find in [findRectangles, findTexts] {
-    DispatchQueue.global(qos: .userInteractive).async {
-      let found = find(frozen.image, b.size)
-      DispatchQueue.main.async {
-        texts += found.filter { $0.by == .text }
-        view.add(found)
-      }
-    }
-  }
 }
 
 /// As the user wrote them.
@@ -107,7 +42,7 @@ private func heard(_ command: Command) {
   case "freeze":
     guard let id = command.id else { return fail(nil, "no_id") }
     guard #available(macOS 14.0, *) else { return fail(id, "macos") }
-    begin(id, command)
+    freezing.begin(id, command)
   case "live":
     guard let id = command.id else { return fail(nil, "no_id") }
     guard #available(macOS 14.0, *) else { return fail(id, "macos") }
@@ -133,8 +68,7 @@ private func heard(_ command: Command) {
         outbox.over(id)
       }
     } else {
-      close()
-      emit(Event(event: "cancelled", id: id))
+      freezing.cancel(id)
     }
   case "shortcut":
     keys = command.keys
@@ -149,13 +83,7 @@ signal(SIGPIPE, SIG_IGN)
 private let app = NSApplication.shared
 // Neither in the Dock nor in the menu bar.
 app.setActivationPolicy(.accessory)
-// A display that is gone takes the picture of it along.
-NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
-  guard let (id, panel, view) = overlay, !NSScreen.screens.contains(where: { $0.frame == panel.frame }) else { return }
-  let unsent = written(view.writing)
-  close()
-  if let unsent { fail(id, "display_gone", unsent: unsent) } else { emit(Event(event: "cancelled", id: id)) }
-}
+NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in freezing.screensChanged() }
 // Another keyboard layout can have the letter in another place.
 DistributedNotificationCenter.default().addObserver(forName: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil, queue: .main) { _ in
   if let keys, let now = Keys(keys, places: places()) { _ = shortcut.set(now) }

@@ -16,10 +16,16 @@ final class Waiting {
   var isCovered = false {
     didSet { if isCovered != oldValue { show() } }
   }
+  /// The screen is frozen, or about to be. Not the same as covered, which the live side also takes back by itself.
+  var isFrozen = false {
+    didSet { if isFrozen != oldValue { show() } }
+  }
   /// The number of the next comment.
   var first: Int { texts.count + 1 }
   /// The one that is sent with them is the last that fits into a message.
   var isFull: Bool { pictures.count >= MAX_PICTURES - 1 }
+  /// How many close-ups the next picture may have.
+  var closeUps: Int { min(MAX_CROPS, MAX_ALL_CROPS - pictures.reduce(0) { $0 + ($1.crops?.count ?? 0) }) }
   var texts: [String] { pictures.flatMap { $0.comments?.map(\.comment) ?? [] } }
   /// The bar, while it is on the screen.
   var panel: NSPanel? { bar?.isVisible == true ? bar : nil }
@@ -70,6 +76,6 @@ final class Waiting {
     let it = bar ?? WaitingBar(remove: { [weak self] in self?.removeLast() }, discard: { [weak self] in self?.discard() }, send: { [weak self] in self?.send() })
     bar = it
     it.say(words, chat: chat, count: pictures.count, on: display)
-    if isCovered { it.orderOut(nil) } else { it.orderFrontRegardless() }
+    if isCovered || isFrozen { it.orderOut(nil) } else { it.orderFrontRegardless() }
   }
 }

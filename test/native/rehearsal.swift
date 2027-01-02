@@ -339,9 +339,9 @@ if #available(macOS 14.0, *) {
   var firsts: [Int] = []
   let outbox = Outbox()
   let waiting = outbox.waiting
-  outbox.make = { id, picture, remarks, texts, first in
+  outbox.make = { id, picture, remarks, texts, first, closeUps in
     firsts.append(first)
-    return isFailing ? nil : done(id, picture, remarks, texts: texts, first: first)
+    return isFailing ? nil : done(id, picture, remarks, texts: texts, first: first, closeUps: closeUps)
   }
   outbox.say = { events.append($0) }
   outbox.later = { $0() }
@@ -515,6 +515,7 @@ if #available(macOS 14.0, *) {
   rest(0.2)
   let ten = events.last { $0.event == "done" }
   steps["ten"] = [ten.map(short) ?? "", (ten?.more?.count ?? 0) + 1] as [Any]
+  steps["notStill"] = ten != nil && ten?.frozen == nil
   _ = news()
 
   // Sharing ends while pictures wait.
@@ -599,6 +600,336 @@ if #available(macOS 14.0, *) {
   said["attach"] = steps
 }
 
+// ------------------------------------------------------------------- attach on the frozen screen
+
+if #available(macOS 14.0, *) {
+  var steps: [String: Any] = [:]
+  var events: [Event] = []
+  var isFailing = false
+  let outbox = Outbox()
+  let waiting = outbox.waiting
+  outbox.make = { id, picture, remarks, texts, first, closeUps in
+    isFailing ? nil : done(id, picture, remarks, texts: texts, first: first, closeUps: closeUps)
+  }
+  outbox.say = { events.append($0) }
+  outbox.later = { $0() }
+
+  let file = NSTemporaryDirectory() + "rehearsal-frozen-\(getpid()).lock"
+  var problem: CaptureProblem?
+  var isStuck = false
+  var isUnplugged = false
+  var taken = 0
+  let freezing = Freezing(outbox)
+  freezing.take = { _ in
+    taken += 1
+    if isStuck { try await Task.sleep(nanoseconds: 60_000_000_000) }
+    if let problem { throw problem }
+    return frozen
+  }
+  freezing.under = { CGMainDisplayID() }
+  freezing.frame = { _ in isUnplugged ? nil : CGRect(origin: .zero, size: SIZE) }
+  // As for the live cards: what is tried is what becomes of the comments, not the reading.
+  freezing.find = [{ _, _ in read + shapes }]
+
+  var told = 0
+  /// What was said since the last time, without the drafts.
+  func news() -> [String] {
+    defer { told = events.count }
+    return events[told...].filter { $0.event != "draft" }.map { e in
+      var words = [e.event]
+      if let code = e.code { words.append(code) }
+      var all = e.comments ?? []
+      for more in e.more ?? [] { all += more.comments }
+      words += all.map { "#\($0.id) \($0.comment)" }
+      if e.event == "done" { words.append("in \(1 + (e.more?.count ?? 0))") }
+      if let unsent = e.unsent { words.append(unsent.replacingOccurrences(of: "\n", with: " ")) }
+      return words.joined(separator: " ")
+    }
+  }
+  func lastDraft() -> String { events.last { $0.event == "draft" }?.unsent?.replacingOccurrences(of: "\n", with: " ") ?? "" }
+  func buttons(_ view: NSView?) -> [NSButton] { (view?.subviews.compactMap { $0 as? NSButton } ?? []).sorted { $0.frame.minX < $1.frame.minX } }
+  func labels(_ view: NSView?) -> [NSTextField] { view?.subviews.compactMap { $0 as? NSTextField } ?? [] }
+  func press(_ title: String, _ view: NSView?) {
+    guard let button = buttons(view).first(where: { $0.title == title }) else { return said["noFrozenButton"] = "\(title) in \(buttons(view).map(\.title))" }
+    button.performClick(nil)
+    rest(0.2)
+  }
+  /// The bar of the frozen screen, and the one of what waits.
+  var top: NSView? { freezing.view?.subviews.first { view in buttons(view).contains { $0.title.hasSuffix("⌘↩") } } }
+  var bar: NSView? { waiting.panel?.contentView }
+  var isOpen: Bool { freezing.panel != nil }
+  func state() -> [String] { buttons(top).map { $0.isEnabled ? $0.title : "(\($0.title))" } }
+  func waits() -> [Any] { [waiting.texts, labels(bar).map(\.stringValue)] }
+
+  func freeze(isGerman: Bool = false, isRefused: Bool = false) {
+    var command = Command(cmd: "freeze")
+    command.id = 2
+    command.chat = "Fix login · shop"
+    command.lock = file
+    if isGerman { command.texts = ["cancel": "Abbrechen", "send": "Senden", "attach": "Anhängen", "waiting": "Bilder warten", "removeLast": "Letztes entfernen", "discard": "Verwerfen"] }
+    freezing.begin(2, command)
+    if problem == nil, !isStuck, !isRefused { wait(for: { (freezing.view?.found.count ?? 0) > 5 }) } else { rest(0.5) }
+  }
+  /// Draws a box, which always works, and writes about it. With `isKept` the card is closed with Return.
+  func comment(_ text: String, isKept: Bool = true) {
+    guard let panel = freezing.panel, let view = freezing.view else { return said["noFrozen"] = text }
+    let n = view.remarks.count
+    drag(CGPoint(x: 100 + 130 * (n % 4), y: 450 + 70 * (n / 4)), CGPoint(x: 140 + 130 * (n % 4), y: 480 + 70 * (n / 4)), panel)
+    if !text.isEmpty { type(text, panel) }
+    if isKept { key(ENTER, "\r", [], panel) }
+  }
+  func hit(_ code: UInt16, _ letters: String, _ held: NSEvent.ModifierFlags = []) {
+    if let panel = freezing.panel { key(code, letters, held, panel) }
+    rest(0.2)
+  }
+  let ATTACH: NSEvent.ModifierFlags = [.command, .control]
+  func shot(_ view: NSView?) -> Data {
+    guard let view, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return Data() }
+    view.cacheDisplay(in: view.bounds, to: rep)
+    return rep.representation(using: .png, properties: [:]) ?? Data()
+  }
+
+  // No comment yet, and nothing waits.
+  freeze()
+  steps["nothing"] = state()
+  hit(ENTER, "\r", ATTACH)
+  hit(ENTER, "\r", [.command])
+  let hint = labels(top).first { $0.stringValue.hasPrefix("Click something") }
+  steps["nothingDoes"] = [isOpen, news(), hint?.textColor == MARK] as [Any]
+  hit(ESC, "\u{1b}")
+  steps["nothingLeft"] = [news(), isOpen, Lock(file) != nil] as [Any]
+
+  // One frozen picture goes as before.
+  freeze()
+  comment("one")
+  comment("two")
+  let two = state()
+  press("Send (2) ⌘↩", top)
+  steps["alone"] = [two, news(), isOpen, waiting.panel == nil] as [Any]
+
+  // Two pictures in one message.
+  freeze()
+  comment("This price")
+  comment("This tax", isKept: false)
+  let writing = state()
+  hit(ENTER, "\r", ATTACH)
+  steps["cardStillOpen"] = [writing, news(), isOpen, Lock(file) != nil, lastDraft()] as [Any]
+  steps["waits"] = waits()
+  freeze()
+  steps["barAway"] = [waiting.panel == nil, news()] as [Any]
+  steps["oneWaits"] = state()
+  hit(ENTER, "\r", ATTACH)
+  steps["noCommentNoAttach"] = [isOpen, waiting.texts.count, news()] as [Any]
+  comment("Should be like here")
+  steps["third"] = [freezing.view?.first ?? 0, state()] as [Any]
+  // Only the marks, as the bar changes with the number too.
+  var marks: NSView? { freezing.view?.subviews[1] }
+  let marked = shot(marks)
+  freezing.view?.first = 1
+  rest()
+  steps["mark"] = marked != shot(marks)
+  freezing.view?.first = 3
+  hit(ENTER, "\r", [.command])
+  steps["together"] = [news(), isOpen, waiting.panel == nil] as [Any]
+
+  // Send on the frozen bar, with a card that has no comment, sends what waits.
+  freeze()
+  comment("one")
+  press("Attach ⌃⌘↩", top)
+  freeze()
+  press("Send (1) ⌘↩", top)
+  steps["onlyWaiting"] = [news(), isOpen, waiting.panel == nil] as [Any]
+
+  // Cancel and Esc drop only the frozen picture.
+  freeze()
+  comment("first")
+  hit(ENTER, "\r", ATTACH)
+  var cancelled: [[Any]] = []
+  for how in 0..<3 {
+    freeze()
+    comment("second")
+    comment("third", isKept: how != 2)
+    // Esc closes the card first.
+    if how == 2 { hit(ESC, "\u{1b}") }
+    if how == 0 { press("Cancel esc", top) } else { hit(ESC, "\u{1b}") }
+    cancelled.append([isOpen, waiting.texts, waiting.panel != nil, lastDraft(), news().filter { $0 != "frozen" }])
+  }
+  steps["cancel"] = cancelled
+  // The same from Antiphon.
+  freeze()
+  freezing.cancel(2)
+  rest(0.2)
+  steps["cancelCommand"] = [isOpen, waiting.panel != nil, news().filter { $0 != "frozen" }] as [Any]
+
+  press("Discard", bar)
+  steps["discardedLater"] = news()
+  // Remove last takes a whole picture.
+  freeze()
+  comment("one a")
+  comment("one b")
+  hit(ENTER, "\r", ATTACH)
+  freeze()
+  comment("two a")
+  comment("two b")
+  hit(ENTER, "\r", ATTACH)
+  press("Remove last", bar)
+  freeze()
+  steps["removed"] = [waiting.texts, freezing.view?.first ?? 0] as [Any]
+  press("Cancel esc", top)
+  press("Discard", bar)
+  _ = news()
+
+  // Nine wait.
+  func remarks(_ count: Int, _ prefix: String) -> [Remark] {
+    (1...count).map { Remark(found: Found(by: .drawn, box: CGRect(x: 100 + $0 * 60, y: 100, width: 40, height: 30), text: nil), text: "\(prefix)\($0)") }
+  }
+  for n in 1...9 { outbox.attach(1, frozen, remarks(1, "c\(n)-"), [], on: CGMainDisplayID()) }
+  freeze()
+  comment("the tenth", isKept: false)
+  let full = state()
+  hit(ENTER, "\r", ATTACH)
+  let stays = [freezing.view?.isWriting == true, waiting.texts.count == 9]
+  hit(ENTER, "\r", [.command])
+  let ten = events.last { $0.event == "done" }
+  steps["full"] = [full, stays, (ten?.more?.count ?? 0) + 1, isOpen] as [Any]
+  _ = news()
+
+  // Twenty close-ups at most.
+  for n in ["a", "b"] { outbox.attach(1, frozen, remarks(8, n), [], on: CGMainDisplayID()) }
+  freeze()
+  for n in 1...8 { comment("c\(n)") }
+  hit(ENTER, "\r", [.command])
+  if let all = events.last(where: { $0.event == "done" }) {
+    let pictures = [(all.comments ?? [], all.crops ?? [])] + (all.more ?? []).map { ($0.comments, $0.crops) }
+    steps["closeUps"] = [pictures.map { $0.1.count }, (pictures.last?.0 ?? []).map { $0.crop ?? 0 }] as [Any]
+  }
+  _ = news()
+
+  // It can't freeze.
+  outbox.attach(1, frozen, remarks(1, "w"), [], on: CGMainDisplayID())
+  var cannot: [[Any]] = []
+  for why in [CaptureProblem.notAllowed, CaptureProblem.failed("no")] {
+    problem = why
+    freeze()
+    cannot.append([news(), isOpen, waiting.texts, waiting.panel != nil, Lock(file) != nil])
+  }
+  problem = nil
+  steps["cannot"] = cannot
+  isStuck = true
+  freezing.patience = 0.6
+  freeze()
+  let whileTaking = waiting.panel == nil
+  let before = taken
+  freezing.begin(2, Command(cmd: "freeze"))
+  rest(0.1)
+  let second = [taken == before, news() == ["error busy"]]
+  rest(0.8)
+  steps["stuck"] = [whileTaking, second, waiting.panel != nil, Lock(file) != nil, news()] as [Any]
+  isStuck = false
+  freezing.patience = 10
+
+  // Something is open already.
+  freeze()
+  comment("kept", isKept: false)
+  let shown = freezing.view
+  freeze()
+  steps["busy"] = [news().filter { $0 != "frozen" }, freezing.view === shown, freezing.view?.writing ?? []] as [Any]
+  press("Cancel esc", top)
+  var other = Lock(file)
+  freeze(isRefused: true)
+  steps["locked"] = [news(), isOpen, waiting.panel != nil, other != nil] as [Any]
+  other = nil
+
+  // The display is unplugged.
+  freeze()
+  freezing.screensChanged()
+  steps["stillThere"] = isOpen
+  comment("two")
+  isUnplugged = true
+  freezing.screensChanged()
+  rest(0.2)
+  isUnplugged = false
+  steps["unplugged"] = [news().filter { $0 != "frozen" }, isOpen, waiting.texts, waiting.panel != nil, lastDraft()] as [Any]
+
+  // No picture can be made.
+  freeze()
+  comment("lost")
+  isFailing = true
+  hit(ENTER, "\r", ATTACH)
+  isFailing = false
+  steps["noPicture"] = [news().filter { $0 != "frozen" }, isOpen, waiting.texts, waiting.panel != nil] as [Any]
+  press("Discard", bar)
+  steps["discarded"] = news()
+  freeze()
+  comment("lost")
+  isFailing = true
+  hit(ENTER, "\r", ATTACH)
+  isFailing = false
+  steps["noPictureAlone"] = news().filter { $0 != "frozen" }
+
+  // While the chat shares, what is live and what is frozen waits together.
+  var isHeld = false
+  let live = outbox.share(.display(CGMainDisplayID()), id: 1, chat: "Fix login · shop", texts: Texts(nil), lock: file) { _ in said["failedToShare"] = true }
+  live.isHeld = { isHeld }
+  live.pointerAt = { CGPoint(x: 140, y: 340) }
+  live.take = { _ in frozen }
+  live.find = { _, _ in read + shapes }
+  live.start()
+  func write(_ text: String) {
+    isHeld = true
+    wait(for: { (live.view?.found.count ?? 0) > 5 })
+    guard let panel = live.panel else { return said["noLivePanel"] = text }
+    mouse(.leftMouseDown, 140, 340, [], panel)
+    mouse(.leftMouseUp, 140, 340, [], panel)
+    isHeld = false
+    rest(0.3)
+    type(text, panel)
+  }
+  write("live one")
+  if let panel = live.panel { key(ENTER, "\r", ATTACH, panel) }
+  rest(0.3)
+  freeze()
+  comment("frozen two")
+  comment("frozen three")
+  hit(ENTER, "\r", ATTACH)
+  let one = labels(bar).map(\.stringValue)
+  // Cancel while sharing ends nothing.
+  freeze()
+  press("Cancel esc", top)
+  let afterCancel = news().filter { $0 != "frozen" }
+  write("live four")
+  if let panel = live.panel { key(ENTER, "\r", [], panel) }
+  rest(0.3)
+  steps["mixed"] = [one, afterCancel, news()] as [Any]
+  // Sharing ends while the screen is frozen.
+  freeze()
+  live.stop { outbox.over(1) }
+  rest(0.2)
+  let early = news().filter { $0 != "frozen" }
+  press("Cancel esc", top)
+  steps["endedWhileFrozen"] = [early, news()] as [Any]
+
+  // The longest words.
+  freeze(isGerman: true)
+  comment("eins")
+  press("Anhängen ⌃⌘↩", top)
+  freeze(isGerman: true)
+  func fits(_ view: NSView?) -> Bool {
+    guard let view else { return false }
+    let all = buttons(view)
+    let isWhole = all.allSatisfy { view.bounds.contains($0.frame) && $0.frame.width >= $0.intrinsicContentSize.width }
+    return isWhole && zip(all, all.dropFirst()).allSatisfy { $0.alignmentRect(forFrame: $0.frame).maxX <= $1.alignmentRect(forFrame: $1.frame).minX }
+  }
+  comment("zwei")
+  steps["german"] = [state(), fits(top)] as [Any]
+  if let view = freezing.view { look("11-frozen", view) }
+  press("Abbrechen esc", top)
+  press("Verwerfen", bar)
+  unlink(file)
+  steps["stills"] = Array(Set(events.filter { $0.event == "done" }.map { $0.frozen == true }))
+  said["frozen"] = steps
+}
+
 // A window that is smaller than a card, at the edge of the display.
 do {
   var sent: [Remark] = []
@@ -652,6 +983,15 @@ said["cards"] = [
   placeCard(CGSize(width: 300, height: 100), at: CGRect(origin: .zero, size: display), in: display),
 ].map(list)
 said["visible"] = visible(CGRect(x: 0, y: 0, width: 100, height: 100), behind: [CGRect(x: 50, y: 50, width: 100, height: 100), CGRect(x: 500, y: 0, width: 10, height: 10)]).map(list)
+let low = CGRect(x: 300, y: 36, width: 400, height: 56)
+let whole = CGRect(x: 0, y: 0, width: 1000, height: 600)
+said["bars"] = [
+  steppedUp(low, over: [], in: whole),
+  steppedUp(low, over: [low], in: whole),
+  steppedUp(low, over: [CGRect(x: 200, y: 100, width: 600, height: 56), low], in: whole),
+  steppedUp(low, over: [CGRect(x: 750, y: 36, width: 200, height: 56)], in: whole),
+  steppedUp(low, over: [low], in: CGRect(x: 0, y: 0, width: 1000, height: 130)),
+].map(list)
 said["covered"] = visible(CGRect(x: 0, y: 0, width: 100, height: 100), behind: [CGRect(x: -5, y: -5, width: 200, height: 200)]).count
 said["managers"] = [("com.1password.1password", ""), ("x", "1Password 8"), ("com.apple.Passwords", "パスワード"), ("x", "Passwords"), ("com.google.Chrome", "Google Chrome"), ("x", "Passwords for cats"), (nil, nil), ("com.apple.Passwords.MenuBarExtra", "x"), ("com.apple.passwordsmith", "x")].map {
   PasswordManagers.isOne(id: $0.0, name: $0.1)

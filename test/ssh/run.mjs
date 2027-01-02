@@ -175,7 +175,7 @@ function standIn(dist) {
   const said = (event) => fromHelper.find((m) => m.event === event);
   const answers = {
     check: [{ ...said('state'), problems: [] }],
-    freeze: [said('frozen'), said('done')],
+    freeze: [said('frozen'), said('done'), { event: 'cancelled', id: 2 }],
     live: [{ event: 'live', id: 1 }, said('done')],
     cancel: [{ event: 'cancelled', id: 1 }],
   };

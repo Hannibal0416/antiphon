@@ -80,8 +80,8 @@ func written(_ texts: [String]) -> String? {
 }
 
 /// The last message about a frozen picture. Nothing if macOS can't make a picture of it. `first` is the number of the first
-/// comment, as the pictures of one message are counted through.
-func done(_ id: Int, _ frozen: Frozen, _ remarks: [Remark], texts: [Found], first: Int = 1) -> Event? {
+/// comment, as the pictures of one message are counted through, and `closeUps` how many it may still have.
+func done(_ id: Int, _ frozen: Frozen, _ remarks: [Remark], texts: [Found], first: Int = 1, closeUps: Int = MAX_CROPS) -> Event? {
   let display = frozen.bounds.size
   let size = fitted(CGSize(width: frozen.image.width, height: frozen.image.height), longest: MAX_SIDE)
   let k = size.width / display.width
@@ -94,7 +94,7 @@ func done(_ id: Int, _ frozen: Frozen, _ remarks: [Remark], texts: [Found], firs
   var crops: [String] = []
   let comments = remarks.enumerated().map { i, r -> Event.Comment in
     var crop: Int?
-    if crops.count < MAX_CROPS, let part = cropOf(r.found.box, display: display, scale: frozen.scale) {
+    if crops.count < closeUps, let part = cropOf(r.found.box, display: display, scale: frozen.scale) {
       let from = CGRect(x: part.minX * frozen.scale, y: part.minY * frozen.scale, width: part.width * frozen.scale, height: part.height * frozen.scale)
       if let cut = frozen.image.cropping(to: from), let small = scaled(cut, to: fitted(CGSize(width: cut.width, height: cut.height), longest: MAX_CROP)), let text = jpeg(small, quality: 0.85) {
         crops.append(text)
@@ -106,7 +106,7 @@ func done(_ id: Int, _ frozen: Frozen, _ remarks: [Remark], texts: [Found], firs
   }
   let at = remarks.first.map { CGPoint(x: $0.found.box.midX, y: $0.found.box.midY) }
   let window = frozen.windows.first { w in at.map { w.box.contains($0) } ?? true }
-  return Event(event: "done", id: id, window: window?.label ?? "", picture: Event.Picture(width: Int(size.width), height: Int(size.height), data: data), comments: comments, crops: crops)
+  return Event(event: "done", id: id, window: window?.label ?? "", picture: Event.Picture(width: Int(size.width), height: Int(size.height), data: data), comments: comments, crops: crops, frozen: frozen.isStill ? true : nil)
 }
 
 /// Several pictures as one message: the first, with the others in `more`.
@@ -116,5 +116,7 @@ func together(_ all: [Event]) -> Event? {
     one.picture.map { Event.More(window: one.window ?? "", picture: $0, comments: one.comments ?? [], crops: one.crops ?? []) }
   }
   if !more.isEmpty { first.more = more }
+  // For the whole message: a live picture can come first.
+  if all.contains(where: { $0.frozen == true }) { first.frozen = true }
   return first
 }

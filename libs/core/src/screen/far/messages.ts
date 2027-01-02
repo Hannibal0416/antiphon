@@ -10,7 +10,7 @@ import type { Pointer, ShareTarget } from '../screenShare';
  */
 
 /** Raise it when one side couldn't understand the other any more. The user updates them one by one. */
-export const FAR_VERSION = 2;
+export const FAR_VERSION = 3;
 
 /** The command of Antiphon Screen. */
 export const ASK = 'antiphon-screen.ask';
@@ -43,9 +43,10 @@ export interface FarCalls {
   stop(o: { share: number }): void;
   /** The window that the user is in, as a PNG. */
   picture(o: object): { data: string } | 'denied';
-  /** Ends when the overlay is gone. What the user has written comes before that, as `commented`. `ask` is a number too. */
-  comments(o: { ask: number; chat: string }): { problem?: FarProblem };
-  live(o: { live: number; target: Pick<ShareTarget, 'kind' | 'id'>; chat: string }): void;
+  /** Without a target it only freezes the screen, and needs nothing that was chosen. */
+  live(o: { live: number; target?: Pick<ShareTarget, 'kind' | 'id'>; chat: string }): void;
+  /** Ends when the screen is frozen. What the user sends from it comes as `said` of that `live`. */
+  freeze(o: { live: number }): { problem?: FarProblem };
   name(o: { live: number; chat: string }): void;
   end(o: { live: number; now: boolean }): void;
 }
@@ -65,5 +66,4 @@ export type FarEvent =
   /** Antiphon Screen has just started, and Antiphon should say hello. */
   | { event: 'here' }
   /** For the start of Antiphon that began it. `TELL` answers false if that is over. */
-  | { event: 'commented'; run: string | undefined; ask: number; comments: ScreenComments }
   | ({ run: string | undefined; live: number } & ({ event: 'ready' } | { event: 'said'; comments: ScreenComments } | { event: 'failed'; problem: FarProblem }));

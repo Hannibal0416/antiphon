@@ -1,7 +1,6 @@
-import type { ScreenComments } from '@antiphon/shared/screen/comments';
 import { host } from '../host';
 import { chooseTarget } from './chooseTarget';
-import { askForComments, commentLive, type LiveComments, type LiveOptions, type OverlayTexts } from './commentHelper';
+import { commentLive, type LiveComments, type LiveOptions } from './commentHelper';
 import { captureWindow } from './screenshot';
 import { ScreenShare, type Look, type ShareTarget } from './screenShare';
 
@@ -23,8 +22,6 @@ export interface UserScreen {
   choose(): Promise<ShareTarget | 'denied' | undefined>;
   /** Saves a picture of the window the user is in, as a PNG. False if macOS doesn't allow it, and undefined if the user doesn't want what is needed for it. */
   picture(file: string): Promise<boolean | undefined>;
-  /** See `askForComments`. */
-  comments(o: { chat: string; texts: Partial<OverlayTexts> }): Promise<ScreenComments | undefined>;
   /** See `commentLive`. */
   live(o: LiveOptions): LiveComments | undefined;
 }
@@ -34,7 +31,6 @@ export const nearScreen: UserScreen = {
   share: () => new ScreenShare(),
   choose: chooseTarget,
   picture: captureWindow,
-  comments: askForComments,
   live: commentLive,
 };
 
