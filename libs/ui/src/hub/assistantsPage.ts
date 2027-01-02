@@ -1,6 +1,7 @@
 import type { Assistant, AssistantSettings, Answer, PackedAssistant } from '@antiphon/shared/assistants/api';
 import { HELPER_AGENTS, type AgentId } from '@antiphon/shared/agents/common/abilities';
 import { button, make } from '../elements';
+import type { About, SharedNotes } from '@antiphon/shared/memory/api';
 import type { ChannelSettings, ListedConnector } from '@antiphon/shared/inbox/api';
 import { channelName, MESSENGERS } from '@antiphon/shared/messengers/api';
 import { openConnector } from './connectorsPage';
@@ -20,6 +21,8 @@ interface Open {
   memory: string;
   before: string;
   settings: AssistantSettings;
+  /** Which of its notes go into the shared memory, while the user chooses. */
+  moving?: Map<string, About | ''>;
 }
 const SEES = 'With each question it gets the state, steps and results of the workflow runs in this project.';
 const MANAGES = 'It can resume, suspend and give up these runs when you ask for it. Nobody can have that done from a channel.';
@@ -30,6 +33,15 @@ let all: Assistant[] | undefined;
 let ready: PackedAssistant[] = [];
 /** No assistant can have a dot in its name. */
 const READY = 'ready.';
+const SHARED = 'shared.memory';
+const ABOUT: Record<About, { title: string; hint: string }> = {
+  user: { title: 'About you', hint: 'For all projects.' },
+  project: { title: 'This project', hint: 'Only for the project that is open.' },
+};
+/** What every agent knows. Undefined until it is read. */
+let shared: { on: boolean; lists: SharedNotes[] } | undefined;
+/** What was typed there, and what the file had then. */
+const typed = new Map<About, { text: string; before: string }>();
 let connectors: ListedConnector[] = [];
 /** What is open in each one; '' is the new one. Kept here, so drawing again loses nothing. Without one, it can be asked. */
 const open = new Map<string, Open>();
@@ -39,6 +51,7 @@ const split = new Split({
   what: 'assistants',
   show: (key) => {
     if (key === NEW) return importing ? importOf(importing) : newAssistant();
+    if (key === SHARED) return sharedMemory(shared!);
     return key.startsWith(READY) ? readyMade(ready.find((a) => READY + a.name === key)!) : assistant(all!.find((a) => a.name === key)!);
   },
 });
@@ -48,7 +61,7 @@ export const assistantsPage: Page = {
   id: 'assistants',
   title: 'Assistants',
   about:
-    'An assistant knows a part of the project and answers questions about it: yours here or in the chat, and those of others in a Slack, Discord or Telegram channel. It keeps notes from one question to the next.',
+    'An assistant knows a part of the project and answers questions about it: yours here or in the chat, and those of others in a Slack, Discord or Telegram channel. It keeps notes from one question to the next. What all your agents should know is in the shared memory.',
   add: { label: 'New assistant', run: () => showNew() },
   actions: [{ key: 'import', label: 'Import…', run: () => void readPackage() }],
   open(el) {
@@ -70,8 +83,9 @@ async function load(): Promise<void> {
       (view) => view.connectors,
       () => [],
     );
-    const [mine, found, offered] = await Promise.all([call('assistants.list'), inbox, call('assistants.ready'), loadSignedIn()]);
-    [all, connectors] = [mine, found];
+    const memory = call('memory.read').catch(() => undefined);
+    const [mine, found, offered, notes] = await Promise.all([call('assistants.list'), inbox, call('assistants.ready'), memory, loadSignedIn()]);
+    [all, connectors, shared] = [mine, found, notes];
     ready = offered.filter((r) => !mine.some((a) => a.name === r.name));
     draw();
   } catch (err) {
@@ -82,9 +96,65 @@ async function load(): Promise<void> {
 function draw(): void {
   if (!all) return;
   const entries = (some: AssistantSettings[], before = '') => some.map((a) => ({ key: before + a.name, name: a.name, about: a.description }));
-  // Otherwise the first ready-made one would open by itself.
-  if (!all.length && !ready.some((a) => READY + a.name === split.key)) split.open(NEW);
-  split.draw([{ key: 'all', entries: entries(all) }, ...(ready.length ? [{ key: 'ready', title: 'Ready-made', entries: entries(ready, READY) }] : [])]);
+  const memory = { key: SHARED, name: 'Shared memory', about: shared?.on ? 'What every agent knows from the start' : 'Switched off', off: !shared?.on };
+  // Without an assistant, the form for a new one, and not what is first in the list.
+  split.draw(
+    [
+      ...(shared ? [{ key: 'shared', entries: [memory] }] : []),
+      { key: 'all', entries: entries(all) },
+      ...(ready.length ? [{ key: 'ready', title: 'Ready-made', entries: entries(ready, READY) }] : []),
+    ],
+    all[0]?.name ?? NEW,
+  );
+}
+
+/** What every agent knows, whoever noted it. */
+function sharedMemory({ on, lists }: NonNullable<typeof shared>): HTMLElement[] {
+  const el = make('div', 'assistantForm');
+  if (!on) el.append(make('p', '', 'It is switched off, so no agent reads these notes or adds any. You can switch it on under Preferences.'));
+  for (const list of lists) el.append(...notesOf(list));
+  el.append(
+    make(
+      'p',
+      'hint',
+      'Say “remember that…” in a chat, and the agent notes it here. Your chats, your assistants and the workflows that you start read all of it. Questions from a channel, and workflows that a connector or a schedule starts, never get it. The files are in ~/.antiphon/memory, not in your project.',
+    ),
+  );
+  return [head('Shared memory', 'What every agent knows from the start, whichever one you talk to.', []), el];
+}
+
+function notesOf({ about, text, limit, problem }: SharedNotes): HTMLElement[] {
+  const { title, hint } = ABOUT[about];
+  if (problem) return [make('h3', '', title), make('p', '', `These notes can’t be read: ${problem}`)];
+  const was = typed.get(about);
+  // Something was noted, and nothing was typed.
+  const t = was && was.text !== was.before ? was : { text, before: text };
+  typed.set(about, t);
+  const size = make('p', 'hint', '');
+  const count = () => (size.textContent = `${hint} ${t.text.trim().length.toLocaleString('en-US')} of ${limit.toLocaleString('en-US')} characters.`);
+  const box = textArea(`shared.${about}`, t.text, 'Nothing yet. You can write notes too, one on each line.', 6, (v) => ((t.text = v), count()));
+  box.setAttribute('aria-label', title);
+  count();
+  const save = async () => {
+    const ok = await attempt('Could not save the notes', async () => {
+      await call('memory.save', { about, text: t.text, before: t.before });
+      return true;
+    });
+    if (ok) typed.delete(about);
+    await load();
+  };
+  const bar = make('div', 'toolbar');
+  bar.append(
+    keyed(
+      button('Save', '', () => void save()),
+      `saveShared.${about}`,
+    ),
+    keyed(
+      button('Undo changes', 'secondary', () => redraw(() => typed.delete(about))),
+      `undoShared.${about}`,
+    ),
+  );
+  return [make('h3', '', title), box, size, bar];
 }
 
 /** One that comes with the extension, to read before it is added. */
@@ -276,6 +346,7 @@ async function ask(a: Assistant, o: Open): Promise<void> {
 }
 
 function memoryOf(a: Assistant, o: Open): HTMLElement[] {
+  if (o.moving) return movingOf(a, o, o.moving);
   // It learned something, and nothing was typed.
   if (o.memory === o.before && a.memory !== o.before) o.memory = o.before = a.memory;
   const box = textArea(`notes.${a.name}`, o.memory, 'Nothing yet. You can write notes too, one on each line.', 8, (v) => (o.memory = v));
@@ -288,7 +359,35 @@ function memoryOf(a: Assistant, o: Open): HTMLElement[] {
     ),
     button('Undo changes', 'secondary', () => redraw(() => open.set(a.name, opened('memory', a)))),
   );
+  if (shared?.on && a.memory)
+    bar.append(
+      keyed(
+        button('Move to shared memory…', 'secondary', () => redraw(() => (o.moving = new Map(a.memory.split('\n').flatMap((l): [string, ''][] => (l.trim() ? [[l, '']] : [])))))),
+        `move.${a.name}`,
+      ),
+    );
   return [box, make('p', 'hint', 'It reads this before each question, and only the newest part if it gets very long. Delete what is wrong or outdated.'), bar];
+}
+
+/** The user says for each note where it belongs. */
+function movingOf(a: Assistant, o: Open, moving: NonNullable<Open['moving']>): HTMLElement[] {
+  const places: [About | '', string][] = [['', 'Leave here'], ...shared!.lists.map((l): [About, string] => [l.about, ABOUT[l.about].title])];
+  const rows = [...moving].map(([note, to], i) => {
+    const where = select(`moveTo.${i}`, places, to, (v) => redraw(() => moving.set(note, v as About | '')));
+    return field(note.replace(/^\s*[-*]\s+/, ''), where);
+  });
+  const chosen = [...moving].flatMap(([note, about]) => (about ? [{ note, about }] : []));
+  const move = keyed(
+    button('Move', '', () => void done(a.name, 'Could not move the notes', () => call('memory.move', { assistant: a.name, notes: chosen }))),
+    `moveNow.${a.name}`,
+  );
+  move.disabled = !chosen.length;
+  const bar = make('div', 'toolbar');
+  bar.append(
+    move,
+    button('Cancel', 'secondary', () => redraw(() => (o.moving = undefined))),
+  );
+  return [make('p', '', `Every agent knows what you move from then on, and ${a.name} no longer keeps it as its own note.`), ...rows, bar];
 }
 
 function formOf(o: Open, a?: Assistant): HTMLElement {

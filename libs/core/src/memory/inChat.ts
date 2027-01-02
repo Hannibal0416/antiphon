@@ -13,6 +13,8 @@ export interface ChatMemory {
   notes: SharedMemory;
   /** Nobody reads along in the background, so nothing is noted there. */
   readOnly?: boolean;
+  /** The page that shows the notes has to read them again. */
+  changed?(): void;
 }
 
 interface Host {
@@ -96,6 +98,7 @@ export class MemoryUse {
         if (knows) this.told = this.now(this.how) ?? this.told;
         const { added, removed } = change;
         if (!added.length && !removed.length) return 'That was noted already, so nothing changed.';
+        memory.changed?.();
         const id = randomUUID();
         this.changes.set(id, change);
         const list = (lines: string[]) => lines.map((l) => plainNote(l).replace(/^\d{4}-\d{2}-\d{2}: /, '')).join(' · ');
@@ -112,6 +115,7 @@ export class MemoryUse {
     if (!change || !memory) throw new Error(tr('it can’t be undone any more. Change the notes yourself'));
     const did = memory.notes.undo(change);
     this.changes.delete(id);
+    memory.changed?.();
     return did ? tr('Undone. The note is as it was before.') : tr('It was changed already, so there was nothing to undo.');
   }
 
