@@ -510,6 +510,23 @@ test('the desktop app: projects, chats, a permission, changes, pages, a restart,
     await app.until('the singers', `!$('.band').hidden && !$('dialog')`);
     await app.press('Home');
     await app.page.until('the same scene, or none', `$('.choirs canvas')`);
+    // Only the lines to what works go on without the eye, because they say that it does.
+    const lines = () =>
+      app.page.run<string[]>(`
+        const host = document.createElement('div');
+        host.innerHTML = ['stepsFlat', 'lookMap'].map((c) => '<svg class="' + c + '"><path class="line live" d="M0 0H9"/></svg>').join('');
+        document.body.append(host);
+        const names = document.getAnimations().filter((a) => host.contains(a.effect.target)).map((a) => a.animationName);
+        host.remove();
+        return names.sort()`);
+    await app.run(`antiphonApp.send({ type: 'setting', name: 'calm', value: true })`);
+    await app.page.until('Home knows it', `'calm' in document.documentElement.dataset`);
+    assert.deepEqual(await lines(), ['lookMapLine', 'stepsLine']);
+    await reduced('reduce');
+    assert.deepEqual(await lines(), [], 'as the Mac is set');
+    await reduced('');
+    await app.run(`antiphonApp.send({ type: 'setting', name: 'calm', value: false })`);
+    await app.page.until('Home has it back', `!('calm' in document.documentElement.dataset)`);
   });
 
   await step('it closes by itself, and what was open is back', async () => {

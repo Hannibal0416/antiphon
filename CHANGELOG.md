@@ -3,6 +3,7 @@
 ## Not released yet
 
 - **See what you sent:** click the name of a file that went along with a message. A picture opens over the chat, up to 10 MB, and any other file opens as a file does.
+- **See that a workflow goes on, also with the eye closed:** in the desktop app, the eye at the top right still hides the singers and what moves, but the dotted lines to the steps and agents that work keep moving. If your Mac is set to reduce motion, they rest too.
 - **Read the spec before you approve it:** when a workflow in the background asks you something, **View Spec** above the question shows the spec right there, and **View Session** the sub-agent that wrote it.
 - **The changes of each workflow, side by side:** in the desktop app, **Changes** next to a chat now shows what is different in the project folder and in each git worktree, and names the workflow that works there, so you can tell apart what several of them do at the same time. **Merge into …** brings one back into the branch that it came from, after asking you. Press **Cmd+Shift+G**.
 - **Choir walk and Ink walk in your colors:** in the desktop app, both are now also there in the eight pairs of colors of *Two choirs*. Choose one under **Style and colors…**, **Walk colors**. In the light the paper is a pale tint of the pair’s bright color, and in the dark its bright color is the ink. They stay violet until you choose.

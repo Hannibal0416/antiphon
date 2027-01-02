@@ -4,5 +4,5 @@
 @import url("choirs.css");
 @import url("walk-colors.css");
 @import url("walk.css");
-/* The eye at the top is closed: nothing moves by itself. */
-:root[data-calm] *, :root[data-calm] *::before, :root[data-calm] *::after { animation: none !important; }
+/* The eye at the top is closed: nothing moves by itself but the lines to what works, which say that it goes on. With less movement set on the Mac, they rest too. */
+:root[data-calm] :not(:is(.stepsFlat, .lookMap) .line.live), :root[data-calm] *::before, :root[data-calm] *::after { animation: none !important; }
