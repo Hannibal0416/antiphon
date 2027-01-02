@@ -319,6 +319,7 @@ export class Conversation extends EventEmitter {
         this.tracker.edited(file, original);
         this.emit('edited', file, original);
       },
+      used: (part) => this.tracker.used(part),
       changed: () => this.showTasks(this.tasksOf, this.ownTasks),
     });
     this.textCalls = new TextCalls({
@@ -1765,6 +1766,9 @@ export class Conversation extends EventEmitter {
     const fresh = !options.resume;
     session.on('usage', (totals) => {
       if (session === this.session) this.tracker.usage(totals, session.sessionId, fresh);
+    });
+    session.on('used', (part) => {
+      if (session === this.session) this.tracker.used(part);
     });
     session.on('turnEnd', ({ error, failure, isReply }) => {
       if (session !== this.session) return;

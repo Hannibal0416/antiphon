@@ -4,6 +4,8 @@ import * as path from 'node:path';
 import type { AgentCommand, AgentModel, AgentSession, Failure, PermissionReply, PermissionRequest, RewindResult, SessionEvents, SessionOptions } from '../common/agent';
 import type { Picture } from '../../screen/screenShare';
 import type { ContextInfo, EffortSetting, PermissionSetting, PlanLimit, TaskInfo, ToolCall } from '@antiphon/shared/types';
+import type { ModelTokens } from '@antiphon/shared/runs/api';
+import { since } from '@antiphon/shared/runs/usage';
 import { errMessage } from '../../util';
 import { bytes, Checkpoints, dropOldCheckpoints } from './checkpoints';
 import { undone } from './undone';
@@ -15,7 +17,7 @@ import { rememberHelper } from '../common/helperSessions';
 import { allowed, asksFirst, claudeName, NOT_NOW, ourTools, SAID_NO } from '../common/ourTools';
 import { summarizeTool } from '../common/toolText';
 import { kindIn } from './failures';
-import type { Choice, ConfigOption, Content, FormParams, Opened, PermissionParams, ToolInfo, Update } from './protocol';
+import type { Choice, ConfigOption, Content, FormParams, Opened, PermissionParams, ToolInfo, TurnUsage, Update, UpdateMeta } from './protocol';
 import { Shells, type ShellRules } from './shells';
 import { Subagents, type SubagentRules } from './subagents';
 import { askedFiles, commandOf, diffLines, filesOf, outputText, permissionRequest, toolCall } from './toolInfo';
@@ -120,6 +122,8 @@ export interface Profile {
   repeats?: RegExp;
   /** It never offers "always allow", so that is up to us. */
   noAlways?: boolean;
+  /** What the turn has used so far, from an agent that says it. Without what its subagents used. */
+  turnUsage?(meta: UpdateMeta | null | undefined): TurnUsage | undefined;
   /** Its titles don't show which conversations were those of helpers. */
   ownTitles?: boolean;
   /** The tool of an MCP server that it calls. Without this, it asks the user before it uses one of ours. */
@@ -273,6 +277,8 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
   private defaults: Record<string, string> = {};
   private commands: AgentCommand[] = [];
   private context = { used: 0, size: 0 };
+  /** What was already counted of this turn. */
+  private turnUsed: ModelTokens | undefined;
   /** How much context each model has, if the agent said it at the start. */
   private readonly sizes = new Map<string, number>();
   private turn: AbortController | undefined;
@@ -500,6 +506,7 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
     this.interrupted = false;
     this.lastMessage = undefined;
     this.refused = false;
+    this.turnUsed = undefined;
     this.turn = new AbortController();
   }
 
@@ -805,11 +812,23 @@ export class AcpSession extends EventEmitter<SessionEvents> implements AgentSess
         if (this.interrupted && u.state?.state === 'running') return;
         return this.subagents.child(u, child);
       case 'usage_update':
+        if (!subagent && !this.loading) this.countUsage(this.profile.turnUsage?.(u._meta), u.used);
         // Those of subagents come the same way, but are not about this conversation.
         if (subagent || this.subagents.running) return;
         this.context = { used: u.used, size: u.size };
         return;
     }
+  }
+
+  /** Counted at once and not at the end of the turn, which may never come. */
+  private countUsage(turn: TurnUsage | undefined, context: number): void {
+    if (!turn) return;
+    const model = this.option('model')?.currentValue || this.profile.name;
+    const now: ModelTokens = { input: turn.inputTokens ?? 0, output: turn.outputTokens ?? 0, cacheRead: turn.cachedReadTokens ?? 0, cacheWrite: turn.cachedWriteTokens ?? 0 };
+    // By one name for both, as the model can change during a turn.
+    const part = since({ [model]: now }, this.turnUsed ? { [model]: this.turnUsed } : {});
+    this.turnUsed = now;
+    if (Object.keys(part).length) this.emit('used', part, context);
   }
 
   /** Which message a piece of text belongs to. Without IDs, a new one begins after each tool call. */

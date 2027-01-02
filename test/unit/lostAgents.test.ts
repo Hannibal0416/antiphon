@@ -169,6 +169,7 @@ test('agents lost: an agent that runs with another program keeps the kind of its
     askQuestions: async () => undefined,
     closed: () => {},
     edited: () => {},
+    used: () => {},
     changed: () => {},
   });
   for (const description of ['a', 'b']) await helpers.start({ with: 'codex', agent: 'dev', description, prompt: 'x' });

@@ -2,6 +2,7 @@ import { MAX_FILES, type ListedRun, type ModelTokens, type RunAgent, type RunHoo
 import { lostAgents } from '@antiphon/shared/runs/lost';
 import { isSkipped, itemText, lastHooks, loopsOf, withoutStep, type LoopProgress } from '@antiphon/shared/runs/progress';
 import { span } from '@antiphon/shared/runs/status';
+import { allCacheCost, cacheCost, type CacheCost } from '@antiphon/shared/runs/cacheCost';
 import { cacheShare, total } from '@antiphon/shared/runs/usage';
 import { make } from '../../elements';
 import { render } from '../../markdown';
@@ -162,16 +163,21 @@ function timeline(r: ListedRun): HTMLElement | undefined {
 function usage(r: ListedRun): HTMLElement[] {
   const lead = nameOf(r.agent, '');
   const notes: string[] = [];
-  const others = [...new Set([...(r.leads ?? []).map((l) => l.agent), r.agent].filter((a) => a !== 'claude'))].map((a) => nameOf(a, ''));
-  if (others.length && r.usage) notes.push(`What ${others.join(' and ')} led is not in here: only Claude reports tokens and cost.`);
-  const helpers = [...new Set(r.agents.flatMap((a) => (a.by ? [a.by] : [])))];
-  if (helpers.length) notes.push(`Agents that ${helpers.join(' and ')} ran are not counted: only Claude reports tokens and cost.`);
+  const models = Object.entries(r.usage ?? {}).sort(([, a], [, b]) => (b.cost ?? 0) - (a.cost ?? 0));
+  // Claude always says what it cost, Antigravity never. Runs from before its tokens were counted have only Claude's.
+  const free = models.some(([, u]) => u.cost === undefined);
+  const leads = [...new Set([...(r.leads ?? []).map((l) => l.agent), r.agent])];
+  const others = leads.filter((a) => a !== 'claude' && !(a === 'antigravity' && free)).map((a) => nameOf(a, ''));
+  if (others.length) notes.push(`What ${others.join(' and ')} led is not in here: its tokens were not reported.`);
+  const silent = r.agents.filter((a) => a.tokens === undefined).map((a) => ledBy(r, a));
+  const helpers = [...new Set(silent)].filter((name) => name !== nameOf('claude', '') || r.agents.some((a) => a.by === name));
+  if (helpers.length) notes.push(`Agents that ${helpers.join(' and ')} ran are not counted where it says “${NOT_REPORTED}”.`);
   if (!r.usage) {
-    const why = r.agent === 'claude' ? 'No tokens or cost were noted for this run.' : `${lead} doesn't report tokens or cost, so there are none here.`;
+    const why = r.agent === 'claude' || r.agent === 'antigravity' ? 'No tokens or cost were noted for this run.' : `${lead} doesn't report tokens or cost, so there are none here.`;
     return [make('p', 'dim', why)];
   }
   const all = total(r.usage);
-  const share = cacheShare(all);
+  const allCache = allCacheCost(r.usage);
   const el = make('dl', 'reportTiles');
   const tile = (label: string, value: string) => {
     const box = make('div', 'box');
@@ -180,13 +186,19 @@ function usage(r: ListedRun): HTMLElement[] {
   };
   tile('Cost', all.cost === undefined ? NOT_REPORTED : usd(all.cost));
   tile('All input tokens', int(all.input + all.cacheRead + all.cacheWrite));
-  tile('Input read from the cache', share === undefined ? 'No input' : `${(100 * share).toFixed(1)}%`);
+  tile('Cache hit rate', hitRate(all));
+  tile('Cost of the cache', allCache ? usd(allCache.read + allCache.write) : NOT_REPORTED);
   tile('Output tokens', int(all.output));
-  const models = Object.entries(r.usage).sort(([, a], [, b]) => (b.cost ?? 0) - (a.cost ?? 0));
   const row = (name: string, u: ModelTokens): string[] => [name, int(u.input), int(u.cacheWrite), int(u.cacheRead), int(u.output), u.cost === undefined ? NOT_REPORTED : usd(u.cost)];
   const rows = models.map(([m, u]) => row(m, u));
   if (models.length > 1) rows.push(row('All', all));
   const parts: HTMLElement[] = [el, make('h4', '', 'By model'), table(['Model', 'Input, not cached', 'Written to the cache', 'Read from the cache', 'Output', 'Cost'], rows)];
+  const cacheRow = (name: string, u: ModelTokens, c: CacheCost | undefined) => [name, hitRate(u), ...(c ? [c.read, c.write, c.read + c.write].map(usd) : Array<string>(3).fill(NOT_REPORTED))];
+  const cacheRows = models.map(([m, u]) => cacheRow(m, u, cacheCost(m, u)));
+  if (models.length > 1) cacheRows.push(cacheRow('All', all, allCache));
+  parts.push(make('h4', '', 'Prompt cache'), table(['Model', 'Hit rate', 'Cost of reading', 'Cost of writing', 'Cost of the cache'], cacheRows));
+  notes.push('The hit rate is the part of all input that was read from the cache.');
+  if (allCache) notes.push("The cost of the cache is part of the cost above. It is worked out from that and Anthropic's prices, as Claude Code doesn't report it.");
   if (r.agents.length) {
     parts.push(
       make('h4', '', 'By agent'),
@@ -198,14 +210,20 @@ function usage(r: ListedRun): HTMLElement[] {
         }),
       ),
     );
-    notes.push("An agent's tokens come as one number, without a cost of their own. Its cost is in its model's row above.");
+    notes.push("An agent's tokens are about what its conversation took at the end, without a cost of their own. All that it used, step by step, is in its model's row above.");
   }
   if (r.usagePartial) notes.push('Some is missing: the conversation was opened again, and what it had used before could not be told apart.');
-  notes.unshift("As Claude Code reported it, Claude's agents included: an estimate, not a bill.");
+  if (free) notes.unshift(all.cost === undefined ? 'Antigravity reports tokens, but no cost.' : "The cost is only Claude's: Antigravity reports tokens, but no cost.");
+  if (all.cost !== undefined) notes.unshift("As Claude Code reported it, Claude's agents included: an estimate, not a bill.");
   return [...parts, ...notes.map((n) => make('p', 'dim', n))];
 }
 
 const NOT_REPORTED = 'Not reported';
+
+function hitRate(u: ModelTokens): string {
+  const share = cacheShare(u);
+  return share === undefined ? 'No input' : `${(100 * share).toFixed(1)}%`;
+}
 
 /** Who ran an agent: the one it was given to, or else the agent that led when it started. */
 const ledBy = (r: ListedRun, a: RunAgent) => a.by ?? nameOf([...(r.leads ?? [])].reverse().find((l) => l.from <= a.started)?.agent ?? r.agent, '');

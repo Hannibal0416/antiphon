@@ -10,6 +10,7 @@ import { toolEnv, type VoiceConfig } from '../../config';
 import { runProgram } from '../../runProgram';
 import { ANTIGRAVITY_LEADS } from './leading';
 import { antigravityLimits } from './limits';
+import { antigravityUsage } from './usage';
 import { antigravitySubagents, childOf } from './subagents';
 
 const HOW = 'Click Antigravity in the upper left of the chat and choose Accounts';
@@ -48,6 +49,7 @@ function profile(config: VoiceConfig): Profile {
     noise: /^$/,
     noAlways: true,
     ownTitles: true,
+    turnUsage: antigravityUsage,
     mcpTool: ({ name, rawInput }) => {
       if (name !== 'call_mcp_tool' || typeof rawInput !== 'object') return undefined;
       return { server: rawInput.ServerName, tool: rawInput.ToolName, input: rawInput.Arguments };

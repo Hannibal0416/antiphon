@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import type { AgentInfo } from '@antiphon/shared/library/api';
 import { HELPER_MARK, Helpers } from '@antiphon/core/agents/common/helpers';
 import type { TaskInfo } from '@antiphon/shared/types';
+import type { UsageByModel } from '@antiphon/shared/runs/api';
 import { asInFile, cleanWorkflow, emptyWorkflow, newMember } from '@antiphon/shared/workflows/edit';
 import { leadBrief } from '@antiphon/shared/workflows/brief';
 import { StartBlocks, withoutStartBlocks } from '@antiphon/core/agents/common/startBlocks';
@@ -55,6 +56,7 @@ function pretend(fail?: string) {
 function start(fail?: string) {
   const { sessions, session } = pretend(fail);
   const edited: string[] = [];
+  const used: UsageByModel[] = [];
   const asked: string[] = [];
   const roles: Record<string, Partial<AgentInfo>> = {
     reviewer: { prompt: 'Be strict.', tools: ['Read', 'Grep'] },
@@ -73,10 +75,11 @@ function start(fail?: string) {
     askQuestions: async () => undefined,
     closed: () => {},
     edited: (file) => edited.push(file),
+    used: (part) => used.push(part),
     changed: () => {},
   });
   const task = (agent: string, description = 'Step 1: go') => ({ with: 'copilot', agent, description, prompt: 'Look at it.' });
-  return { helpers, sessions, edited, asked, task };
+  return { helpers, sessions, edited, used, asked, task };
 }
 
 test('a helper gets its role and task, and the lead gets its last message', async () => {
@@ -117,6 +120,18 @@ test('a helper gets its role and task, and the lead gets its last message', asyn
   assert.ok(a.closed && b.closed);
   assert.match(await helpers.wait(), /you have all reports/);
   assert.equal(await helpers.leftOver(), undefined);
+});
+
+test('what a helper used is passed on at once, and its conversation counts as its tokens', async () => {
+  const { helpers, sessions, used, task } = start();
+  await helpers.start(task('dev'));
+  const part = (input: number) => ({ gemini: { input, output: 1, cacheRead: 0, cacheWrite: 0 } });
+  sessions[0].emit('used', part(100), 101);
+  sessions[0].emit('used', part(20), 130);
+  assert.deepEqual(used, [part(100), part(20)]);
+  assert.equal(helpers.tasks[0].tokens, 130);
+  helpers.stopAll();
+  assert.equal(helpers.tasks[0].tokens, 130, 'also if it was stopped');
 });
 
 test('a helper that can not start says why, and stopping ends the wait', async () => {

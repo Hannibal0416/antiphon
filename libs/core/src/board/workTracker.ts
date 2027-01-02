@@ -121,7 +121,7 @@ export class WorkTracker implements BoardTools {
   /** When the turn that goes on now began. */
   private turnBegan = 0;
   /** What each conversation had used in all, by session ID, when it last said so. */
-  private readonly used = new Map<string, UsageByModel>();
+  private readonly totals = new Map<string, UsageByModel>();
   /** What the lead used for a workflow's request before its first agent started, such as for its plan. */
   private early: UsageByModel | undefined;
   /** Some of `early` could not be told apart from what the conversation used before. */
@@ -197,11 +197,10 @@ export class WorkTracker implements BoardTools {
     // A turn that crashed or never started reports nothing at all. Kept as a total, the next one would count twice.
     if (!Object.values(totals).some((u) => u.input || u.output || u.cacheRead || u.cacheWrite || u.cost)) return;
     const run = this.job?.run;
-    let before = (session && this.used.get(session)) || (fresh ? {} : undefined);
+    let before = (session && this.totals.get(session)) || (fresh ? {} : undefined);
     if (!before && run && run.session === session) before = run.usageMark;
-    if (session) this.used.set(session, totals);
-    const counts = run && (run.state === 'working' || run.state === 'waiting' || (this.busy && (run.ended ?? 0) >= this.turnBegan));
-    if (!counts) {
+    if (session) this.totals.set(session, totals);
+    if (!run || !this.countsFor(run)) {
       // A workflow's request whose agents haven't started yet.
       if (this.request && before) this.early = plus(this.early, since(totals, before));
       else if (this.request) this.earlyPartial = true;
@@ -209,6 +208,18 @@ export class WorkTracker implements BoardTools {
     }
     if (!before) return this.put({ usageMark: totals, usagePartial: true });
     this.put({ usage: plus(run.usage, since(totals, before)), usageMark: totals });
+  }
+
+  /** What was used since the last time, by the lead or by another agent that works for it. */
+  used(part: UsageByModel): void {
+    const run = this.job?.run;
+    if (run && this.countsFor(run)) this.put({ usage: plus(run.usage, part) });
+    else if (this.request) this.early = plus(this.early, part);
+  }
+
+  /** What is used now belongs to this run. */
+  private countsFor(run: Run): boolean {
+    return run.state === 'working' || run.state === 'waiting' || (this.busy && (run.ended ?? 0) >= this.turnBegan);
   }
 
   /** A workflow was found for this request only. The messages after it are about its work, as after a slash command. */

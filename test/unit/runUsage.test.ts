@@ -6,6 +6,7 @@ import { test, type TestContext } from 'node:test';
 import { usageOf } from '@antiphon/core/agents/claude/claudeSession';
 import { WorkTracker, type TrackedTeam } from '@antiphon/core/board/workTracker';
 import type { Run, UsageByModel } from '@antiphon/shared/runs/api';
+import { allCacheCost, cacheCost } from '@antiphon/shared/runs/cacheCost';
 import { cacheShare, plus, since, total } from '@antiphon/shared/runs/usage';
 import type { TaskInfo } from '@antiphon/shared/types';
 
@@ -179,4 +180,37 @@ test('the time a run is stopped or waits for a usage limit is counted apart', (t
   at += 8 * 3_600_000;
   again.tracker.resume({ ...last(), pausedSince: undefined, updated: stopped.updated }); // stopped by another window
   assert.equal(again.last().paused, 9 * 3_600_000);
+});
+
+test('what an agent without a cost used counts next to the totals of Claude', (t) => {
+  const { tracker, agent, last } = track(t);
+  const GEMINI = 'gemini';
+  tracker.used({ [GEMINI]: tokens(900, 9) }); // before any request
+  tracker.usage({ [OPUS]: tokens(100, 100, 0, 0, 1) }, 's', true);
+  tracker.requested('Find dogs', TEAM);
+  tracker.used({ [GEMINI]: tokens(5, 1) }); // before its first agent
+  const done = agent();
+  tracker.used({ [GEMINI]: tokens(10, 2, 30) });
+  tracker.usage({ [OPUS]: tokens(110, 120, 0, 0, 1.25) }, 's', true);
+  tracker.used({ [GEMINI]: tokens(1, 1) });
+  done();
+  tracker.turnEnded(false);
+  const all = { [GEMINI]: tokens(16, 4, 30), [OPUS]: tokens(10, 20, 0, 0, 0.25) };
+  assert.deepEqual([last().state, last().usage], ['done', all]);
+  tracker.requested('thanks', undefined);
+  tracker.used({ [GEMINI]: tokens(7, 7) });
+  assert.deepEqual(last().usage, all, 'the chat after it is not its work');
+});
+
+test('the cost of the cache is worked out only where it fits the prices', () => {
+  const M = 1_000_000;
+  const near = (c: ReturnType<typeof cacheCost>) => c && [c.read, c.write].map((x) => Number(x.toFixed(6)));
+  assert.deepEqual(near(cacheCost('claude-sonnet-5-6', tokens(M, M, M, M, 2 + 10 + 0.1 + 2.5))), [0.1, 2.5], 'written for 5 minutes');
+  assert.deepEqual(near(cacheCost('claude-opus-4-5-20251101', tokens(M, M, M, M, 5 + 25 + 0.5 + 10))), [0.5, 10], 'for an hour, with a date in its name');
+  assert.equal(cacheCost('claude-sonnet-5-6', tokens(M, M, M, M, 29.2)), undefined, 'billed in another way');
+  for (const model of ['claude-opus-5-7', 'claude-opus-4-1', 'claude-opus-6', 'gpt']) assert.equal(cacheCost(model, tokens(M, M, M, M, 40)), undefined, model);
+  assert.deepEqual(cacheCost('claude-new', tokens(5, 5, 0, 0, 1)), { read: 0, write: 0 }, 'it used no cache');
+  assert.equal(cacheCost('claude-sonnet-5-6', tokens(5, 5, 5)), undefined, 'no cost at all');
+  assert.equal(allCacheCost({ 'claude-new': tokens(1, 1, 1, 1, 1), 'claude-haiku-5-5': tokens(1, 1, 0, 0, 1) }), undefined, 'one is not known');
+  assert.equal(allCacheCost({ gemini: tokens(1, 1, 1) }), undefined);
 });

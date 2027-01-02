@@ -780,12 +780,12 @@ test('the report shows where the time went, and what the run used as its lead re
     p.all('.reportPhases span').map((x) => (x as HTMLElement).style.width),
     ['25%', '50%', '16.6667%', '8.33333%'],
   );
-  assert.deepEqual(tiles().slice(-4), ['Cost$3.50', 'All input tokens1,001,000', 'Input read from the cache89.9%', 'Output tokens30,500']);
-  assert.deepEqual([...p.all('.reportTable').at(-2)!.querySelectorAll('th')].map((x) => x.textContent).slice(1, 2), ['Input, not cached']);
+  assert.deepEqual(tiles().slice(-5), ['Cost$3.50', 'All input tokens1,001,000', 'Cache hit rate89.9%', 'Cost of the cacheNot reported', 'Output tokens30,500']);
+  assert.deepEqual([...p.all('.reportTable').at(-3)!.querySelectorAll('th')].map((x) => x.textContent).slice(1, 2), ['Input, not cached']);
   const rows = (n: number) => [...p.all('.reportTable')[n].querySelectorAll('tbody tr')].map((r: any) => [...r.children].map((c: any) => c.textContent));
   const tables = p.all('.reportTable').length;
   assert.deepEqual(
-    rows(tables - 2),
+    rows(tables - 3),
     [
       ['claude-opus <img src=x>', '2,000', '98,000', '900,000', '30,000', '$3.50'],
       ['claude-haiku', '1,000', '0', '0', '500', 'under $0.01'],
@@ -828,4 +828,51 @@ test("in the report, a pause is not the lead's time, and an agent belongs to who
   const rows = [...p.all('.reportTable').at(-1)!.querySelectorAll('tbody tr')].map((r: any) => r.children[0].textContent);
   assert.deepEqual(rows, ['developer (Claude)', 'developer (Codex)']);
   assert.match(p.text('.runPart'), /As Claude Code reported it[\s\S]*What Codex led is not in here/);
+});
+
+test("the report counts Antigravity's tokens, and says that the cost is without it", async (t) => {
+  const steps = [{ title: 'Review', agents: ['reviewer'] }];
+  const agents: RunAgent[] = [{ id: 'v1', name: 'reviewer', step: 0, title: 'Review', status: 'completed', started: 1, ended: 60_000, by: 'Antigravity', tokens: 12_412 }];
+  const claude = { 'claude-opus': { input: 1_000, output: 1, cacheRead: 0, cacheWrite: 0, cost: 2 } };
+  const gemini = { gemini: { input: 500, output: 20, cacheRead: 3_000, cacheWrite: 0 } };
+  const p = await page(t, [
+    run('a', { steps, agents, started: 0, ended: 60_000, usage: { ...gemini, ...claude }, summary: 'Done' }),
+    run('b', { steps, agents: [], agent: 'antigravity', started: 0, ended: 60_000, usage: gemini, summary: 'Done' }),
+    run('old', { steps, agents: [{ ...agents[0], tokens: undefined }], started: 0, ended: 60_000, usage: claude, summary: 'Done' }),
+  ]);
+  const rows = (n: number) => [...p.all('.reportTable').at(n)!.querySelectorAll('tbody tr')].map((r: any) => [...r.children].map((c: any) => c.textContent));
+  p.show('a');
+  assert.deepEqual(rows(-3), [
+    ['claude-opus', '1,000', '0', '0', '1', '$2.00'],
+    ['gemini', '500', '0', '3,000', '20', 'Not reported'],
+    ['All', '1,500', '0', '3,000', '21', '$2.00'],
+  ]);
+  assert.deepEqual(rows(-1), [['reviewer (Antigravity)', '1. Review', '12,412']]);
+  assert.match(p.text('.runPart'), /The cost is only Claude's: Antigravity reports tokens, but no cost/);
+  assert.doesNotMatch(p.text('.runPart'), /not counted/);
+  p.show('b');
+  assert.match(p.text('.runPart'), /Antigravity reports tokens, but no cost/);
+  assert.doesNotMatch(p.text('.runPart'), /As Claude Code reported|is not in here/);
+  p.show('old');
+  assert.match(p.text('.runPart'), /Agents that Antigravity ran are not counted/);
+  assert.doesNotMatch(p.text('.runPart'), /but no cost/);
+});
+
+test('the report shows the hit rate and the cost of the cache for each model', async (t) => {
+  // The numbers of a real run.
+  const usage = {
+    'claude-sonnet-5-6': { input: 78_028, output: 458_569, cacheRead: 21_540_468, cacheWrite: 2_631_106, cost: 13.4735578 },
+    'claude-opus-5-6': { input: 26_860, output: 137_860, cacheRead: 5_115_967, cacheWrite: 813_485, cost: 8.9676144 },
+    gemini: { input: 250, output: 1, cacheRead: 750, cacheWrite: 0 },
+  };
+  const p = await page(t, [run('a', { agents: [], started: 0, ended: 60_000, usage, summary: 'Done' })]);
+  p.show('a');
+  const rows = [...p.all('.reportTable').at(-1)!.querySelectorAll('tbody tr')].map((r: any) => [...r.children].map((c: any) => c.textContent));
+  assert.deepEqual(rows, [
+    ['claude-sonnet-5-6', '88.8%', '$2.15', '$6.58', '$8.73'],
+    ['claude-opus-5-6', '85.9%', '$1.02', '$5.08', '$6.10'],
+    ['gemini', '75.0%', 'Not reported', 'Not reported', 'Not reported'],
+    ['All', '88.2%', '$3.18', '$11.66', '$14.83'],
+  ]);
+  assert.ok(p.all('.reportTiles > div').some((x) => x.textContent === 'Cost of the cache$14.83'));
 });

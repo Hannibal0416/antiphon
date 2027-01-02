@@ -1,6 +1,7 @@
 import type { AgentInfo } from '@antiphon/shared/library/api';
 import { changesNothing } from './files';
 import type { VoiceConfig } from '../../config';
+import type { UsageByModel } from '@antiphon/shared/runs/api';
 import type { EffortSetting, PermissionSetting, TaskInfo, TaskNote } from '@antiphon/shared/types';
 import { errMessage } from '../../util';
 import { missed, noteForSubagent } from './notes';
@@ -51,6 +52,7 @@ interface Host {
   askQuestions(session: unknown, name: string, ...ask: Parameters<QuestionAsker>): ReturnType<QuestionAsker>;
   closed(session: unknown): void;
   edited(file: string, original: string | null): void;
+  used(part: UsageByModel): void;
   changed(): void;
 }
 
@@ -295,6 +297,12 @@ export class Helpers implements HelperTools {
       this.host.changed();
     });
     s.on('edited', (file, original) => this.host.edited(file, original));
+    s.on('used', (part, context) => {
+      // As Claude counts its subagents: what the conversation takes, not each step again.
+      task.tokens = context;
+      this.host.used(part);
+      this.host.changed();
+    });
     s.on('error', (err) => (h.problem = err.message));
     s.on('model', async (id) => {
       const models = await s.supportedModels().catch(() => []);
