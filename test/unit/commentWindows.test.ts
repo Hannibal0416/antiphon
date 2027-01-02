@@ -8,7 +8,7 @@ import { sharedDir } from '@antiphon/core/live/files';
 import { OwnerLease } from '@antiphon/core/live/lease';
 import { wishAt } from '@antiphon/core/together/door';
 import { otherApp } from '../helpers/app';
-import { COMMENTS, DONE, MESSAGES, screenHelper } from '../helpers/screenComments';
+import { COMMENTS, DONE, MESSAGES, MOMENTS, screenHelper } from '../helpers/screenComments';
 import { infosOf, last, twoWindows, type Looks } from '../helpers/together';
 import { startWindow, until } from '../helpers/window';
 
@@ -39,6 +39,21 @@ test('comments in a window: the button and the command send them to the chat, as
   const [, freeze] = w.helper.heard() as { chat: string }[];
   assert.match(freeze.chat, / · project$/);
   assert.match(infosOf(w.here.got), /🖥 Picture sent: Chrome: Dashboard, with 3 comments and 2 close-ups/);
+});
+
+test('comments in a window: several pictures are one message, and the chat says how many, and which windows they show', async (t) => {
+  const w = withHelper(t);
+  w.chat.commented(MOMENTS);
+  await until(() => w.here.of('assistantEnd').length === 1, 'the answer');
+  assert.deepEqual(
+    w.here.of('user').map((e) => e.text),
+    ['#1 one\n#2 two\n#3 three'],
+  );
+  assert.match(infosOf(w.here.got), /🖥 3 pictures sent: Chrome: Dashboard, Notes: To do, with 3 comments and 2 close-ups/);
+  const [, second] = MOMENTS.more!;
+  w.chat.commented({ ...COMMENTS, crops: [], more: [{ ...second, window: '', crops: [] }] });
+  await until(() => w.here.of('assistantEnd').length === 2, 'the second answer');
+  assert.match(infosOf(w.here.got), /🖥 2 pictures sent: Chrome: Dashboard, your screen, with 4 comments and 0 close-ups/);
 });
 
 test('comments in a window: they are not lost with a chat that was closed meanwhile', async (t) => {
@@ -124,6 +139,61 @@ test('comments in a window: when it closes, the box is gone at once', async (t) 
     await until(() => w.helper.heard().filter((h) => h === 'end').length === 2, `both ended with ${close}`);
     assert.equal(commandsOf(w.helper).filter((c) => c === 'cancel').length, 1);
   }
+});
+
+test('comments in a window: what waited when it closed is offered again when it opens, until the user has answered', async (t) => {
+  const closed = /Antiphon was closed before your comments were sent/;
+  // The helper says what waits in it, and then that it is there, so the hint shows that both arrived.
+  const w = withHelper(t, {
+    answers: {
+      live: [
+        { event: 'draft', id: 1, unsent: '#1 one\n#2 two' },
+        { event: 'live', id: 1 },
+      ],
+    },
+  });
+  w.chat.opened!.startSharing(window(1));
+  await until(() => /Hold Control and Command/.test(infosOf(w.here.got)), 'what waits');
+  await w.window.leave();
+  w.window.dispose();
+  assert.equal(w.app.shown().length, 0);
+  w.app.answers.push((asked) => asked.actions[0]);
+  const again = w.start();
+  let third: typeof again | undefined;
+  t.after(async () => {
+    for (const other of [again, third]) {
+      await other?.leave();
+      other?.dispose();
+    }
+  });
+  await until(() => w.app.did.some(([what]) => what === 'copy'), 'the copy');
+  assert.match(w.app.shown().at(-1)!, closed);
+  assert.deepEqual(w.app.did.at(-1), ['copy', '#1 one\n#2 two']);
+  await again.leave();
+  again.dispose();
+  third = w.start();
+  assert.equal(w.app.shown().filter((s) => closed.test(s)).length, 1);
+});
+
+test('comments in a window: pictures that still wait after sharing ended go by the chat’s new title', async (t) => {
+  const w = withHelper(t, { answers: { live: [], cancel: [] } });
+  w.chat.opened!.startSharing(window(1));
+  await until(() => commandsOf(w.helper).includes('live'), 'the helper');
+  w.chat.opened!.startSharing(window(2));
+  await until(() => commandsOf(w.helper).filter((c) => c === 'live').length === 2, 'the other one');
+  const renamed = () => w.helper.heard().filter((h) => h !== 'end' && h.cmd === 'chat' && /^Fix the login/.test(h.chat));
+  w.here.say({ type: 'send', text: 'Fix the login' });
+  await until(() => renamed().length === 2, 'both are told');
+});
+
+test('comments in a window: several pictures are not lost with a chat that was closed meanwhile', async (t) => {
+  const w = withHelper(t);
+  w.pages.at(-1)!.close();
+  await until(() => !w.window.chats.all.includes(w.chat), 'it is closed');
+  w.app.answers.push((asked) => asked.actions[0]);
+  w.chat.commented(MOMENTS);
+  await until(() => w.app.did.some(([what]) => what === 'copy'), 'the copy');
+  assert.deepEqual(w.app.did.at(-1), ['copy', '#1 one\n#2 two\n#3 three']);
 });
 
 test('comments in a window: if pointing can’t work while sharing, the user hears why, and no hint', async (t) => {

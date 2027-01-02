@@ -31,7 +31,7 @@ import type { SentFile } from '@antiphon/shared/panel/messages';
 import { summarizeTool } from './agents/common/toolText';
 import { attachmentLabel, mention, type Attachment } from './editor/attachments';
 import { editorNote, type EditorContext } from './editor/editorNote';
-import { commentsNote, commentsText, nameOfPart, partsNote, picturesOf } from './screen/comments';
+import { commentsNote, commentsText, momentsOf, nameOfPart, partsNote, picturesOf } from './screen/comments';
 import { screenNote, type Look, type ShareTarget } from './screen/screenShare';
 import { Sharing } from './screen/sharing';
 import type { EarlierTasks, EffortSetting, MicMode, PermissionSetting, ReplyMode, SessionMeta, TaskInfo, UsageInfo, VoiceState } from '@antiphon/shared/types';
@@ -506,8 +506,12 @@ export class Conversation extends EventEmitter {
     if (seen?.type === 'picture') {
       this.emit('info', `🖥 Picture sent: ${seen.label}`);
     } else if (comments) {
-      const { window, crops } = comments;
-      this.emit('info', `🖥 Picture sent: ${window || 'your screen'}, with ${counted(comments.comments.length, 'comment')} and ${counted(crops.length, 'close-up')}`);
+      const moments = momentsOf(comments);
+      const sent = moments.length > 1 ? `${moments.length} pictures` : 'Picture';
+      const windows = [...new Set(moments.map((m) => m.window || 'your screen'))].join(', ');
+      const about = moments.flatMap((m) => m.comments).length;
+      const closeUps = moments.flatMap((m) => m.crops).length;
+      this.emit('info', `🖥 ${sent} sent: ${windows}, with ${counted(about, 'comment')} and ${counted(closeUps, 'close-up')}`);
     }
     pictures.push(...parts.flatMap(picturesOf));
     session.send(message, notes || undefined, pictures.length ? pictures : undefined, id);

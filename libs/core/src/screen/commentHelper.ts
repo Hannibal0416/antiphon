@@ -10,7 +10,7 @@ import { wholeComments } from './comments';
 import type { ShareTarget } from './screenShare';
 
 /** What the overlay shows, in the language of the user. */
-export type OverlayTexts = Record<'to' | 'hint' | 'placeholder' | 'add' | 'save' | 'delete' | 'cancel' | 'send', string>;
+export type OverlayTexts = Record<'to' | 'hint' | 'placeholder' | 'add' | 'save' | 'delete' | 'cancel' | 'send' | 'attach' | 'waiting' | 'removeLast' | 'discard', string>;
 
 /** Messages for native/screen-comments. test/native/messages.json has an example of each, which the tests of both sides read. */
 export type ToHelper =
@@ -40,7 +40,7 @@ export type FromHelper =
   | { event: 'shortcut' };
 
 /** Raise it together with the one in native/screen-comments/Messages.swift. */
-const VERSION = 1;
+const VERSION = 2;
 /** So long it can take to start, and to take the picture. */
 const ANSWERS_MS = 10_000;
 

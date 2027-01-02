@@ -312,6 +312,10 @@ export default {
   'Comments on the screen aren’t part of this copy of Antiphon. They need a Mac with Apple silicon.':
     'Kommentare zum Bildschirm sind in dieser Kopie von Antiphon nicht enthalten. Sie brauchen einen Mac mit Apple-Chip.',
   'The chat was closed, so your comments were not sent.': 'Der Chat wurde geschlossen, deshalb wurden deine Kommentare nicht gesendet.',
+  'Antiphon was closed before your comments were sent.': 'Antiphon wurde geschlossen, bevor deine Kommentare gesendet wurden.',
+  Attach: 'Anhängen',
+  'Pictures waiting': 'Bilder warten',
+  'Remove last': 'Letztes entfernen',
   'The picture of your screen got lost, so your comments were not sent.': 'Das Bild deines Bildschirms ist verloren gegangen, deshalb wurden deine Kommentare nicht gesendet.',
   'Antiphon can’t take a picture of what you share, so you can’t comment on it.': 'Antiphon kann kein Bild von dem machen, was du teilst, deshalb kannst du es nicht kommentieren.',
   'You can’t comment on what you share any more. Stop sharing, and share it again.': 'Du kannst nicht mehr kommentieren, was du teilst. Beende das Teilen und teile es neu.',

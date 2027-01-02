@@ -13,7 +13,11 @@ const { event: _, id: __, ...comments } = DONE;
 /** Three comments and two crops. */
 export const COMMENTS = comments;
 
-export const READY = { event: 'state', version: 1, can: ['text', 'rectangle'], problems: [] };
+const { event: _e, id: _i, ...several } = MESSAGES.fromHelper.filter((m): m is Done => m.event === 'done')[1];
+/** Three moments sent as one message, with one comment each, and a crop for the first and the last. */
+export const MOMENTS = several;
+
+export const READY = { event: 'state', version: 2, can: ['text', 'rectangle'], problems: [] };
 const FROZEN = MESSAGES.fromHelper.find((m) => m.event === 'frozen')!;
 
 /** A folder as that of the app, with a stand-in for native/screen-comments. Without other answers, its user comments at once. */

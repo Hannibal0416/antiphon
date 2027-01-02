@@ -3,7 +3,9 @@
 import Foundation
 
 /// Raise it when an older Antiphon couldn't use this helper any more.
-let VERSION = 1
+let VERSION = 2
+/// In one message.
+let MAX_PICTURES = 10
 
 /// From Antiphon.
 struct Command: Codable {
@@ -40,12 +42,21 @@ struct Event: Codable {
   var comments: [Comment]?
   /// As base64, so that no picture becomes a file.
   var crops: [String]?
+  /// The later pictures of a message that has several, in their order.
+  var more: [More]?
   var code: String?
   /// Only for the log.
   var message: String?
   /// What the user has written: with an error so that it isn't lost, and as a `draft` for when this program ends too early.
   var unsent: String?
 
+  /// What the fields of the same names say about the first picture.
+  struct More: Codable {
+    let window: String
+    let picture: Picture
+    let comments: [Comment]
+    let crops: [String]
+  }
   struct Display: Codable {
     let id: UInt32
     let width_pt: Double
@@ -90,6 +101,10 @@ struct Texts {
   var delete: String { given["delete"] ?? "Delete" }
   var cancel: String { given["cancel"] ?? "Cancel" }
   var send: String { given["send"] ?? "Send" }
+  var attach: String { given["attach"] ?? "Attach" }
+  var waiting: String { given["waiting"] ?? "Pictures waiting" }
+  var removeLast: String { given["removeLast"] ?? "Remove last" }
+  var discard: String { given["discard"] ?? "Discard" }
 }
 
 private let output = NSLock()

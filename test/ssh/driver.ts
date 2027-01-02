@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { Chats } from '@antiphon/core/panel/chats';
+import { FAR_VERSION } from '@antiphon/core/screen/far/messages';
 import type { PanelEvent } from '@antiphon/shared/panel/messages';
 
 // Runs next to Antiphon on the computer behind the connection, and uses it as the user does.
@@ -68,7 +69,9 @@ async function use(check: Check): Promise<void> {
   const picture = Buffer.from(look?.picture?.data ?? '', 'base64');
   check(look?.type === 'picture' && picture.length > 5000 && picture.readUInt16BE(0) === 0xffd8, 'a picture of it comes over', `${look?.type} ${look?.error ?? ''} ${picture.length} bytes, ${said()}`);
   chat.opened!.stopSharing();
-  const again = (await vscode.commands.executeCommand('antiphon-screen.ask', { version: 1, run: 'x', what: 'start', with: { share: 1, target: { kind: 'window', id: 1 } } })) as { no?: string };
+  const again = (await vscode.commands.executeCommand('antiphon-screen.ask', { version: FAR_VERSION, run: 'x', what: 'start', with: { share: 1, target: { kind: 'window', id: 1 } } })) as {
+    no?: string;
+  };
   check(again.no === 'failed', 'nothing is shared that was not chosen', JSON.stringify(again));
 
   got.length = 0;

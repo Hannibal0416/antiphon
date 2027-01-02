@@ -3,17 +3,21 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { setHost } from '@antiphon/core/host';
 import { commentsText } from '@antiphon/core/screen/comments';
 import { openInBrowser } from '@antiphon/core/commands/openFile';
 import { clips } from '@antiphon/core/voice/clips';
 import { NoComments, type LiveOptions } from '@antiphon/core/screen/commentHelper';
 import { FarKeys } from '@antiphon/core/screen/far/keys';
 import type { FarScreen } from '@antiphon/core/screen/far/farScreen';
-import { FAR_VERSION, type FarQuestion } from '@antiphon/core/screen/far/messages';
+import { ASK, FAR_VERSION, type FarQuestion } from '@antiphon/core/screen/far/messages';
 import { nearScreen, userScreen } from '@antiphon/core/screen/userScreen';
+import * as antiphonScreen from '../../apps/vscode/src/screen/extension';
 import { otherApp, press } from '../helpers/app';
 import { pretendMac, target, TEXTS, twoComputers } from '../helpers/farScreen';
-import { COMMENTS, DONE, screenHelper } from '../helpers/screenComments';
+import { COMMENTS, DONE, MOMENTS, screenHelper } from '../helpers/screenComments';
+import * as stub from '../stubs/vscode';
+import { testHost } from '../stubs/host';
 import { infosOf, last } from '../helpers/together';
 import { startWindow, until } from '../helpers/window';
 
@@ -420,4 +424,79 @@ test('over SSH: the far window can have the keys, and passes a press on', async 
   // The others don't take it for a window with chats.
   const live = path.join(process.env.HOME!, '.antiphon/live');
   assert.equal(fs.readdirSync(live).filter((f) => f.endsWith('.json')).length, 1);
+});
+
+test('over SSH: several pictures arrive whole, and if nobody takes them or VS Code closes, their texts can be copied', async (t) => {
+  const done = { ...MOMENTS, event: 'done', id: 1 };
+  const it = withOverlay(t, { freeze: [done], live: [{ event: 'live', id: 1 }] });
+  assert.deepEqual(await it.far.comments({ chat: 'x', texts: {} }), MOMENTS);
+  await it.far.choose();
+  const { got, o } = pointing();
+  it.far.live(o);
+  await until(() => got.length === 1, 'it is ready');
+  it.helper.say(done);
+  await until(() => got.length === 2, 'the pictures');
+  assert.deepEqual(got[1], MOMENTS);
+  const texts = '#1 one\n#2 two\n#3 three';
+  it.hangs = true;
+  it.helper.say(done);
+  await until(() => it.lost.length === 1, 'no answer');
+  // What still waits in the helper when the extension on the Mac ends.
+  it.hangs = false;
+  it.helper.say({ event: 'draft', id: 1, unsent: texts }, done);
+  await until(() => got.length === 3, 'the draft has arrived');
+  it.helper.say({ event: 'draft', id: 1, unsent: texts }, { event: 'error', id: 1, code: 'no_picture' });
+  await until(() => got.length === 4, 'a problem');
+  it.eyes.dispose();
+  assert.deepEqual(it.lost, [texts, texts]);
+});
+
+test('over SSH: when VS Code closes, Antiphon Screen waits until what wasn’t sent is kept', async (t) => {
+  // What VS Code has beyond the stand-in, for as long as this test runs.
+  const before = [stub.env, stub.window, stub.commands, stub.workspace].map((of) => [of, { ...of }] as const);
+  const asked = new Map<string, (question: unknown) => Promise<unknown>>();
+  const told: string[] = [];
+  const disposable = () => ({ dispose() {} });
+  Object.assign(stub.env, { remoteName: 'ssh-remote', appName: 'VS Code' });
+  Object.assign(stub.window, {
+    state: { focused: true },
+    onDidChangeWindowState: disposable,
+    createOutputChannel: () => ({ appendLine() {}, dispose() {} }),
+    createStatusBarItem: () => ({ show() {}, hide() {}, dispose() {} }),
+    showWarningMessage: async (message: string) => void told.push(message),
+  });
+  Object.assign(stub.commands, { registerCommand: (name: string, run: never) => (asked.set(name, run), disposable()) });
+  Object.assign(stub.workspace, { onDidChangeConfiguration: disposable });
+  t.mock.method(nearScreen, 'choose', async () => target(1));
+  t.mock.method(nearScreen, 'live', () => ({ name() {}, end: () => '#1 one\n#2 two' }));
+  const kept = new Map<string, unknown>();
+  let finish = () => {};
+  const writing = new Promise<void>((resolve) => (finish = resolve));
+  const context = {
+    secrets: {},
+    subscriptions: [] as { dispose(): void }[],
+    workspaceState: { get: (key: string) => kept.get(key), update: (key: string, value: unknown) => writing.then(() => void kept.set(key, value)) },
+  };
+  t.after(() => {
+    for (const s of context.subscriptions) s.dispose();
+    for (const [of, was] of before) {
+      for (const key of Object.keys(of)) if (!(key in was)) delete (of as Record<string, unknown>)[key];
+      Object.assign(of, was);
+    }
+    setHost(testHost);
+  });
+
+  antiphonScreen.activate(context as never);
+  const ask = asked.get(ASK)!;
+  const question = { version: FAR_VERSION, run: 'r' };
+  await ask({ ...question, what: 'choose', with: {} });
+  await ask({ ...question, what: 'live', with: { live: 1, target: target(1), chat: 'x' } });
+  let isClosed = false;
+  const closing = Promise.resolve(antiphonScreen.deactivate()).then(() => (isClosed = true));
+  for (let i = 0; i < 100; i++) await new Promise(setImmediate);
+  assert.equal(isClosed, false, 'VS Code is to wait');
+  finish();
+  await closing;
+  assert.deepEqual([...kept.values()], [['#1 one\n#2 two']]);
+  assert.deepEqual(told, [], 'it is offered the next time');
 });

@@ -12,6 +12,8 @@ private let CHAT_LINE: CGFloat = 20
 final class OverlayPanel: NSPanel {
   /// Command and Return.
   var send: () -> Void = {}
+  /// Control, Command and Return. Where nothing is attached, they are a key like any other.
+  var attach: (() -> Void)?
 
   /// `isLive`: the screen goes on behind it.
   init(frame: CGRect, isLive: Bool = false) {
@@ -57,6 +59,10 @@ final class OverlayPanel: NSPanel {
       send()
       return true
     }
+    if held == [.command, .control], event.keyCode == 36 || event.keyCode == 76, let attach {
+      attach()
+      return true
+    }
     // This program has no menu, which is where these come from in other apps.
     if held == .command || held == [.command, .shift], let key = event.charactersIgnoringModifiers?.lowercased() {
       let does: Selector? =
@@ -93,7 +99,18 @@ private final class PictureView: NSView {
   }
 }
 
-private func cardSize(isLive: Bool) -> CGSize { CGSize(width: CARD.width, height: CARD.height + (isLive ? CHAT_LINE : 0)) }
+/// Live, with three buttons in it, longer words need more room.
+private func cardSize(isLive: Bool, texts: Texts) -> CGSize {
+  if !isLive { return CARD }
+  // With the largest number that Send can have.
+  let buttons = ["\(texts.cancel) esc", "\(texts.send) (99)", texts.attach].map { NSButton(title: $0, target: nil, action: nil) }
+  let needed = buttons.reduce(32) { sum, b in
+    b.bezelStyle = .rounded
+    b.sizeToFit()
+    return sum + b.frame.width
+  }
+  return CGSize(width: max(CARD.width, needed), height: CARD.height + CHAT_LINE)
+}
 
 /// What the user writes about one thing.
 private final class Card: NSView, NSTextViewDelegate {
@@ -105,17 +122,25 @@ private final class Card: NSView, NSTextViewDelegate {
   private let keep: () -> Void
   private let close: () -> Void
   private let remove: () -> Void
+  private let attach: () -> Void
+  /// Live: how many comments wait, which go along with this one.
+  private let waiting: Int
+  private var ok: NSButton!
+  /// Where Send ends.
+  private var okEnd: CGFloat = 0
 
   init(
-    texts: Texts, text: String, isNew: Bool, chat: String?, wrote: @escaping () -> Void, keep: @escaping () -> Void, close: @escaping () -> Void, remove: @escaping () -> Void
+    texts: Texts, text: String, isNew: Bool, chat: String?, waiting: Int, isFull: Bool, wrote: @escaping () -> Void, keep: @escaping () -> Void, attach: @escaping () -> Void,
+    close: @escaping () -> Void, remove: @escaping () -> Void
   ) {
-    (self.texts, self.wrote, self.keep, self.close, self.remove) = (texts, wrote, keep, close, remove)
+    (self.texts, self.waiting, self.wrote, self.keep, self.attach, self.close, self.remove) = (texts, waiting, wrote, keep, attach, close, remove)
     to = NSTextField(labelWithString: "")
     hint = NSTextField(labelWithString: texts.placeholder)
     let isLive = chat != nil
-    super.init(frame: CGRect(origin: .zero, size: cardSize(isLive: isLive)))
+    super.init(frame: CGRect(origin: .zero, size: cardSize(isLive: isLive, texts: texts)))
+    let width = frame.width
     dress(self, radius: 10)
-    let scroll = NSScrollView(frame: CGRect(x: 10, y: 42, width: CARD.width - 20, height: CARD.height - 52))
+    let scroll = NSScrollView(frame: CGRect(x: 10, y: 42, width: width - 20, height: CARD.height - 52))
     scroll.hasVerticalScroller = true
     scroll.autohidesScrollers = true
     scroll.drawsBackground = false
@@ -139,16 +164,24 @@ private final class Card: NSView, NSTextViewDelegate {
     hint.textColor = .placeholderTextColor
     hint.setFrameOrigin(CGPoint(x: 15, y: scroll.frame.maxY - hint.frame.height))
     hint.isHidden = !text.isEmpty
-    let ok = button(isLive ? texts.send : isNew ? texts.add : texts.save, self, #selector(pressedKeep))
+    ok = button(isLive ? texts.send : isNew ? texts.add : texts.save, self, #selector(pressedKeep))
     ok.bezelColor = MARK
-    ok.setFrameOrigin(CGPoint(x: CARD.width - ok.frame.width - 10, y: 9))
-    for v in [scroll, hint, ok] { addSubview(v) }
+    okEnd = width - 10
+    for v in [scroll, hint, ok!] { addSubview(v) }
+    if isLive {
+      let later = button(texts.attach, self, #selector(pressedAttach))
+      later.setFrameOrigin(CGPoint(x: width - later.frame.width - 10, y: 9))
+      later.isEnabled = !isFull
+      addSubview(later)
+      okEnd = later.frame.minX - 4
+    }
+    count()
     if let chat {
       name(chat)
       to.font = .systemFont(ofSize: 11)
       to.textColor = .secondaryLabelColor
       to.lineBreakMode = .byTruncatingTail
-      to.frame = CGRect(x: 14, y: CARD.height - 4, width: CARD.width - 28, height: 16)
+      to.frame = CGRect(x: 14, y: CARD.height - 4, width: width - 28, height: 16)
       let stop = button("\(texts.cancel) esc", self, #selector(pressedClose))
       stop.setFrameOrigin(CGPoint(x: 10, y: 9))
       for v in [to, stop] { addSubview(v) }
@@ -164,16 +197,28 @@ private final class Card: NSView, NSTextViewDelegate {
   /// Which chat gets the comment.
   func name(_ chat: String) { to.stringValue = "\(texts.to): \(chat)" }
 
+  /// Send says how many comments go, if not only this one.
+  private func count() {
+    if waiting > 0 {
+      let isWritten = !input.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      ok.title = "\(texts.send) (\(waiting + (isWritten ? 1 : 0)))"
+      ok.sizeToFit()
+    }
+    ok.setFrameOrigin(CGPoint(x: okEnd - ok.frame.width, y: 9))
+  }
+
   // The overlay below would take it as a click on the picture.
   override func mouseDown(with event: NSEvent) {}
   override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
 
   @objc private func pressedKeep() { keep() }
+  @objc private func pressedAttach() { attach() }
   @objc private func pressedRemove() { remove() }
   @objc private func pressedClose() { close() }
 
   func textDidChange(_ notification: Notification) {
     hint.isHidden = !input.string.isEmpty || input.hasMarkedText()
+    count()
     wrote()
   }
 
@@ -236,7 +281,7 @@ private final class Bar: NSView {
   }
 }
 
-private func button(_ title: String, _ target: AnyObject, _ does: Selector) -> NSButton {
+func button(_ title: String, _ target: AnyObject, _ does: Selector) -> NSButton {
   let b = NSButton(title: title, target: target, action: does)
   b.bezelStyle = .rounded
   // Return and Esc belong to the text.
@@ -246,7 +291,7 @@ private func button(_ title: String, _ target: AnyObject, _ does: Selector) -> N
   return b
 }
 
-private func dress(_ view: NSView, radius: CGFloat) {
+func dress(_ view: NSView, radius: CGFloat) {
   view.wantsLayer = true
   view.shadow = NSShadow()
   view.layer?.cornerRadius = radius
@@ -282,6 +327,11 @@ final class OverlayView: NSView {
   }
   /// All that the user has written, whenever that changes.
   var wrote: ([String]) -> Void = { _ in }
+  /// Live, as things are when it opens: the number of the next comment, and whether no further picture can wait.
+  var first = 1
+  var isFull = false
+  /// Live: the comment is to wait, and not to be sent yet.
+  var attached: ([Remark]) -> Void = { _ in }
   /// Live: there is no picture yet of what is shared, so nothing could be sent.
   var isWaiting = false
   /// Live: the mouse button goes down. Nothing has changed yet for the app behind.
@@ -436,9 +486,10 @@ final class OverlayView: NSView {
 
   private func write(_ index: Int?, _ found: Found) {
     let card = Card(
-      texts: texts, text: index.map { remarks[$0].text } ?? "", isNew: index == nil, chat: isLive ? chat : nil,
+      texts: texts, text: index.map { remarks[$0].text } ?? "", isNew: index == nil, chat: isLive ? chat : nil, waiting: first - 1, isFull: isFull,
       wrote: { [weak self] in if let self { self.wrote(self.writing) } },
       keep: { [weak self] in self?.keep() },
+      attach: { [weak self] in self?.attach() },
       close: { [weak self] in
         guard let self else { return }
         self.closeCard()
@@ -449,7 +500,7 @@ final class OverlayView: NSView {
         if let index { self?.remarks.remove(at: index) }
       })
     let room = isLive ? display() : area
-    card.frame = placeCard(cardSize(isLive: isLive), at: found.box.offsetBy(dx: -room.minX, dy: -room.minY), in: room.size).offsetBy(dx: room.minX, dy: room.minY)
+    card.frame = placeCard(card.frame.size, at: found.box.offsetBy(dx: -room.minX, dy: -room.minY), in: room.size).offsetBy(dx: room.minX, dy: room.minY)
     // With its shadow.
     let needed = card.frame.insetBy(dx: -24, dy: -24).intersection(room)
     if isLive, !bounds.contains(needed) { reach(area.union(needed)) }
@@ -510,14 +561,30 @@ final class OverlayView: NSView {
 
   /// Takes over what is in the card. An empty one is no comment, and doesn't change one that was there.
   private func keep() {
-    guard let (index, found, card) = open else { return }
+    guard let (index, found, text) = take() else { return }
+    if text.isEmpty {
+      // Sent from an empty card, what waits still goes.
+      if isLive, first > 1 { ended([]) }
+      return
+    }
+    if isLive { return ended([Remark(found: found, text: text)]) }
+    if let index { remarks[index].text = text } else { remarks.append(Remark(found: found, text: text)) }
+  }
+
+  /// Closes the card, and says what was in it.
+  private func take() -> (Int?, Found, String)? {
+    guard let (index, found, card) = open else { return nil }
     // Letters that are still put together belong to it.
     card.input.unmarkText()
     let text = card.input.string.trimmingCharacters(in: .whitespacesAndNewlines)
     closeCard()
-    if text.isEmpty { return }
-    if isLive { return ended([Remark(found: found, text: text)]) }
-    if let index { remarks[index].text = text } else { remarks.append(Remark(found: found, text: text)) }
+    return (index, found, text)
+  }
+
+  func attach() {
+    guard isLive, !isFull, let (_, found, text) = take() else { return }
+    if text.isEmpty { return wrote(writing) }
+    attached([Remark(found: found, text: text)])
   }
 
   @objc func send() {
