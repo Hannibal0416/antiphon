@@ -44,6 +44,9 @@ export async function extensionTests(check: Check): Promise<void> {
   const known = rows().filter((r) => !registered.has(`antiphon.${r.command}`));
   check(registered.has('workbench.view.extension.antiphonMenu') && !known.length, 'extension: the logo in the activity bar opens a menu whose commands exist', known.map((r) => r.command).join());
 
+  const tooltip = rows().find((r) => r.command === 'preferences')?.about;
+  check(tooltip === 'Display language, look, voice, microphone and permissions', 'extension: the menu behind the logo says that Preferences has the display language', tooltip);
+
   for (const command of ['home', 'runs', 'preferences', 'agents', 'skills', 'commands', 'hooks', 'workflows', 'connectors', 'apps', 'inbox', 'board', 'schedules', 'accounts'])
     await vscode.commands.executeCommand(`antiphon.${command}`);
   await sleep(1000);

@@ -1,4 +1,5 @@
 import { HELPER_AGENTS, type AgentId } from '@antiphon/shared/agents/common/abilities';
+import { LANGUAGE_NAMES } from '@antiphon/shared/i18n/names';
 import type { Preferences } from '@antiphon/shared/preferences/api';
 import { appName, has } from '../app';
 import { button, make } from '../elements';
@@ -41,13 +42,19 @@ async function load(): Promise<void> {
 }
 
 async function set(changed: Partial<Preferences>): Promise<void> {
-  await attempt('Could not change the setting', () => call('preferences.set', changed));
-  await load();
+  const saved = await attempt('Could not change the setting', () => call('preferences.set', changed).then(() => true));
+  if (saved) await load();
+  // Reading them again would take the message away at once. The control goes back to what is saved.
+  else if (now) {
+    shown = '';
+    draw(now);
+  }
 }
 
 function draw(p: Preferences): void {
   keepFocus(root, () =>
     root.replaceChildren(
+      displayLanguage(p),
       section(
         'Look',
         'How Home shows what goes on, and workflows their steps.',
@@ -155,6 +162,26 @@ function draw(p: Preferences): void {
     ),
   );
 }
+
+/** First on the page, so that it is seen without scrolling by someone who can't read the page well. */
+const displayLanguage = (p: Preferences): HTMLElement =>
+  section(
+    'Display language',
+    '',
+    field(
+      'Show Antiphon in',
+      select(
+        'displayLanguage',
+        [['auto', `The same as ${has('trustPage') ? appName : 'the Mac'}`], ...Object.entries(LANGUAGE_NAMES)],
+        // Another value in the settings file counts like "auto", and stays there until the user chooses.
+        Object.hasOwn(LANGUAGE_NAMES, p.displayLanguage) ? p.displayLanguage : 'auto',
+        (v) => void set({ displayLanguage: v }),
+      ),
+      has('trustPage')
+        ? 'It counts for the chat and the menu behind the logo; these pages are in English. Chats that you open after a change use it. Reload the window to change the open ones and the menu.'
+        : 'It counts for the chat; these pages are in English. Chats that you open after a change use it. Quit and reopen Antiphon to change the open ones.',
+    ),
+  );
 
 const awake = (p: Preferences): HTMLElement =>
   section(

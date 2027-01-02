@@ -130,7 +130,9 @@ const MENUS: Record<MenuName, () => boolean | void> = {
     page(tr('Project board'), tr('Cards for this project, or a GitHub board you link'), 'board');
     page(tr('Connectors'), tr('Where work comes from: GitHub, Slack, Discord and Telegram'), 'connectors');
     page(tr('Apps'), tr('Apps on your Mac that your workflows may use, such as Perplexity'), 'apps');
-    page(tr('Preferences'), has('voice') ? tr('Look, voice, microphone and permissions') : tr('Look, permissions and projects'), 'preferences');
+    page(tr('Preferences'), has('voice') ? tr('Display language, look, voice, microphone and permissions') : tr('Display language, look, permissions and projects'), 'preferences');
+    // It has no page of its own: the list is at the top of Preferences.
+    page(tr('Display language'), tr('Show Antiphon in another language'), 'preferences');
     accountsRow();
     row({ label: tr('All settings…'), description: has('voice') ? tr('Voice, microphone and more, in {0}', appName) : tr('What Preferences leaves out') }, () => post({ type: 'openSettings' }));
   },
