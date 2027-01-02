@@ -79,14 +79,15 @@ func written(_ texts: [String]) -> String? {
   return texts.enumerated().map { "#\($0 + 1) \($1)" }.joined(separator: "\n")
 }
 
-/// The last message about a frozen picture. Nothing if macOS can't make a picture of it.
-func done(_ id: Int, _ frozen: Frozen, _ remarks: [Remark], texts: [Found]) -> Event? {
+/// The last message about a frozen picture. Nothing if macOS can't make a picture of it. `first` is the number of the first
+/// comment, as the pictures of one message are counted through.
+func done(_ id: Int, _ frozen: Frozen, _ remarks: [Remark], texts: [Found], first: Int = 1) -> Event? {
   let display = frozen.bounds.size
   let size = fitted(CGSize(width: frozen.image.width, height: frozen.image.height), longest: MAX_SIDE)
   let k = size.width / display.width
   let numbered = scaled(frozen.image, to: size) {
     for (i, r) in remarks.enumerated() {
-      drawMark(CGRect(x: r.found.box.minX * k, y: r.found.box.minY * k, width: r.found.box.width * k, height: r.found.box.height * k), number: i + 1, radius: 12, line: 2, in: size)
+      drawMark(CGRect(x: r.found.box.minX * k, y: r.found.box.minY * k, width: r.found.box.width * k, height: r.found.box.height * k), number: first + i, radius: 12, line: 2, in: size)
     }
   }
   guard let numbered, let data = jpeg(numbered) else { return nil }
@@ -101,9 +102,19 @@ func done(_ id: Int, _ frozen: Frozen, _ remarks: [Remark], texts: [Found]) -> E
       }
     }
     let said = r.found.text ?? textIn(r.found.box, texts)
-    return Event.Comment(id: i + 1, comment: r.text, found_by: r.found.by, text: said.map { String($0.prefix(MAX_TEXT)) }, box: pixels(r.found.box, display: display, picture: size), crop: crop)
+    return Event.Comment(id: first + i, comment: r.text, found_by: r.found.by, text: said.map { String($0.prefix(MAX_TEXT)) }, box: pixels(r.found.box, display: display, picture: size), crop: crop)
   }
   let at = remarks.first.map { CGPoint(x: $0.found.box.midX, y: $0.found.box.midY) }
   let window = frozen.windows.first { w in at.map { w.box.contains($0) } ?? true }
   return Event(event: "done", id: id, window: window?.label ?? "", picture: Event.Picture(width: Int(size.width), height: Int(size.height), data: data), comments: comments, crops: crops)
+}
+
+/// Several pictures as one message: the first, with the others in `more`.
+func together(_ all: [Event]) -> Event? {
+  guard var first = all.first else { return nil }
+  let more = all.dropFirst().compactMap { one in
+    one.picture.map { Event.More(window: one.window ?? "", picture: $0, comments: one.comments ?? [], crops: one.crops ?? []) }
+  }
+  if !more.isEmpty { first.more = more }
+  return first
 }

@@ -38,6 +38,10 @@ export const overlayTexts = (): OverlayTexts => ({
   delete: tr('Delete'),
   cancel: tr('Cancel'),
   send: tr('Send'),
+  attach: tr('Attach'),
+  waiting: tr('Pictures waiting'),
+  removeLast: tr('Remove last'),
+  discard: tr('Discard'),
 });
 
 /** How the overlay names the chat, so that the user sees where the comments go. */

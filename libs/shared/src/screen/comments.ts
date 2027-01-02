@@ -48,11 +48,13 @@ export interface ScreenComment {
   page?: string;
 }
 
-/** Comments on one picture of the screen. All pictures are JPEGs in base64, and never a file. */
+/** Comments on pictures of the screen, sent as one message. All pictures are JPEGs in base64, and never a file. */
 export interface ScreenComments {
   /** The window that the first comment is about, such as "Chrome: Dashboard". Empty if there was none. */
   window: string;
   picture: { width: number; height: number; data: string };
   comments: ScreenComment[];
   crops: string[];
+  /** The later pictures of the same message, if the user attached several. The numbers of the comments go on through them. */
+  more?: Omit<ScreenComments, 'more'>[];
 }

@@ -15,8 +15,7 @@ private var wanted = 0
 private var lock: Lock?
 /// While the screen is shared.
 private var live: (id: Int, name: (String) -> Void, stop: (@escaping () -> Void) -> Void)?
-/// So that the end of sharing isn't told before the last comment.
-private let outgoing = DispatchQueue(label: "outgoing", qos: .userInitiated)
+private let outbox = Outbox()
 
 if let at = CommandLine.arguments.firstIndex(of: "--messages"), CommandLine.arguments.count > at + 1 {
   struct Examples: Codable {
@@ -64,12 +63,6 @@ private func begin(_ id: Int, _ command: Command) {
   }
 }
 
-private func tell(_ id: Int, _ frozen: Frozen, _ remarks: [Remark], _ texts: [Found]) {
-  outgoing.async {
-    if let event = done(id, frozen, remarks, texts: texts) { emit(event) } else { fail(id, "no_picture", "it could not be written", unsent: written(remarks.map(\.text))) }
-  }
-}
-
 private func show(_ id: Int, _ frozen: Frozen, _ display: CGDirectDisplayID, _ command: Command) {
   guard let screen = NSScreen.screens.first(where: { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == display }) else {
     close()
@@ -81,7 +74,7 @@ private func show(_ id: Int, _ frozen: Frozen, _ display: CGDirectDisplayID, _ c
     // Off the screen first: the pictures take a moment.
     close()
     guard let said else { return emit(Event(event: "cancelled", id: id)) }
-    tell(id, frozen, said, texts)
+    outbox.send(id, last: (frozen, said, texts))
   }
   view.wrote = { emit(Event(event: "draft", id: id, unsent: written($0))) }
   panel.contentView = view
@@ -120,8 +113,7 @@ private func heard(_ command: Command) {
     guard #available(macOS 14.0, *) else { return fail(id, "macos") }
     guard let area = command.window.map(Area.window) ?? command.display.map(Area.display) else { return fail(id, "no_area") }
     live?.stop {}
-    let it = Live(area, chat: command.chat ?? "", texts: Texts(command.texts), lock: command.lock, said: { tell(id, $0, [$1], $2) }, failed: { fail(id, $0) })
-    it.wrote = { emit(Event(event: "draft", id: id, unsent: written($0))) }
+    let it = outbox.share(area, id: id, chat: command.chat ?? "", texts: Texts(command.texts), lock: command.lock, failed: { fail(id, $0) })
     live = (id, { it.chat = $0 }, it.stop)
     Task { @MainActor in
       let may = await mayCapture()
@@ -131,13 +123,15 @@ private func heard(_ command: Command) {
       emit(Event(event: "live", id: id))
     }
   case "chat":
-    if let chat = command.chat, live?.id == command.id { live?.name(chat) }
+    // Also after sharing ended, while pictures still wait.
+    guard let chat = command.chat else { return }
+    if live?.id == command.id { live?.name(chat) } else { outbox.waiting.chat = chat }
   case "cancel":
     guard let id = command.id else { return }
     if live?.id == id {
       live?.stop {
         live = nil
-        outgoing.async { emit(Event(event: "cancelled", id: id)) }
+        outbox.over(id)
       }
     } else {
       close()

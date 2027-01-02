@@ -13,7 +13,7 @@ import { FAR_VERSION, type FarQuestion } from '@antiphon/core/screen/far/message
 import { nearScreen, userScreen } from '@antiphon/core/screen/userScreen';
 import { otherApp, press } from '../helpers/app';
 import { pretendMac, target, TEXTS, twoComputers } from '../helpers/farScreen';
-import { COMMENTS, DONE, screenHelper } from '../helpers/screenComments';
+import { COMMENTS, DONE, MOMENTS, screenHelper } from '../helpers/screenComments';
 import { infosOf, last } from '../helpers/together';
 import { startWindow, until } from '../helpers/window';
 
@@ -420,4 +420,29 @@ test('over SSH: the far window can have the keys, and passes a press on', async 
   // The others don't take it for a window with chats.
   const live = path.join(process.env.HOME!, '.antiphon/live');
   assert.equal(fs.readdirSync(live).filter((f) => f.endsWith('.json')).length, 1);
+});
+
+test('over SSH: several pictures arrive whole, and if nobody takes them or VS Code closes, their texts can be copied', async (t) => {
+  const done = { ...MOMENTS, event: 'done', id: 1 };
+  const it = withOverlay(t, { freeze: [done], live: [{ event: 'live', id: 1 }] });
+  assert.deepEqual(await it.far.comments({ chat: 'x', texts: {} }), MOMENTS);
+  await it.far.choose();
+  const { got, o } = pointing();
+  it.far.live(o);
+  await until(() => got.length === 1, 'it is ready');
+  it.helper.say(done);
+  await until(() => got.length === 2, 'the pictures');
+  assert.deepEqual(got[1], MOMENTS);
+  const texts = '#1 one\n#2 two\n#3 three';
+  it.hangs = true;
+  it.helper.say(done);
+  await until(() => it.lost.length === 1, 'no answer');
+  // What still waits in the helper when the extension on the Mac ends.
+  it.hangs = false;
+  it.helper.say({ event: 'draft', id: 1, unsent: texts }, done);
+  await until(() => got.length === 3, 'the draft has arrived');
+  it.helper.say({ event: 'draft', id: 1, unsent: texts }, { event: 'error', id: 1, code: 'no_picture' });
+  await until(() => got.length === 4, 'a problem');
+  it.eyes.dispose();
+  assert.deepEqual(it.lost, [texts, texts]);
 });

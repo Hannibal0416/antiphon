@@ -1,0 +1,86 @@
+// Between what the user does with their comments and what Antiphon is told: it makes the pictures, keeps what waits, and
+// says it in the right order.
+import AppKit
+
+final class Outbox {
+  let waiting = Waiting()
+  var make: (Int, Frozen, [Remark], [Found], Int) -> Event? = { done($0, $1, $2, texts: $3, first: $4) }
+  var say: (Event) -> Void = emit
+  /// Off the main thread, as a picture takes a moment, and one after the other, so that the end of sharing isn't told before
+  /// the last comment.
+  var later: (@escaping () -> Void) -> Void = { [queue = DispatchQueue(label: "outgoing", qos: .userInitiated)] work in queue.async(execute: work) }
+  private var id = 0
+  /// What is in the open card.
+  private var writing: [String] = []
+  /// Of the sharing that ended, while pictures of it still wait.
+  private var ended: Int?
+
+  init() {
+    waiting.changed = { [unowned self] in
+      draft(id, writing)
+      settle()
+    }
+    waiting.send = { [unowned self] in send(id) }
+  }
+
+  /// A comment that is to wait. Its picture is made at once, so that the next one has the right number.
+  func attach(_ id: Int, _ frozen: Frozen, _ remarks: [Remark], _ texts: [Found], on display: CGDirectDisplayID) {
+    self.id = id
+    writing = []
+    guard let picture = make(id, frozen, remarks, texts, waiting.first) else {
+      say(noPicture(id, remarks))
+      return draft(id, [])
+    }
+    waiting.attach(picture, on: display)
+  }
+
+  /// All that waits, and `last` if something was written just now, as one message.
+  func send(_ id: Int, last: (frozen: Frozen, remarks: [Remark], texts: [Found])? = nil) {
+    let first = waiting.first
+    let all = waiting.takeAll()
+    writing = []
+    later { [make, say, noPicture] in
+      var pictures = all
+      var failure: Event?
+      if let last {
+        if let picture = make(id, last.frozen, last.remarks, last.texts, first) { pictures.append(picture) } else { failure = noPicture(id, last.remarks) }
+      }
+      if let event = together(pictures) { say(event) }
+      if let failure { say(failure) }
+    }
+    settle()
+  }
+
+  /// For when this program ends too early: Antiphon then still has all that was written.
+  func draft(_ id: Int, _ writing: [String]) {
+    self.writing = writing
+    say(Event(event: "draft", id: id, unsent: written(waiting.texts + writing)))
+  }
+
+  /// Sharing has ended, and no card is open.
+  func over(_ id: Int) {
+    ended = id
+    settle()
+  }
+
+  private func settle() {
+    guard let id = ended, waiting.texts.isEmpty else { return }
+    ended = nil
+    later { [say] in say(Event(event: "cancelled", id: id)) }
+  }
+
+  private let noPicture: (Int, [Remark]) -> Event = { Event(event: "error", id: $0, code: "no_picture", message: "it could not be written", unsent: written($1.map(\.text))) }
+
+  /// Sharing, with what the user does there coming here.
+  @available(macOS 14.0, *)
+  func share(_ area: Area, id: Int, chat: String, texts: Texts, lock: String?, failed: @escaping (Error) -> Void) -> Live {
+    self.id = id
+    ended = nil
+    waiting.words = texts
+    let live = Live(area, chat: chat, texts: texts, lock: lock, waiting: waiting, said: { [unowned self] in send(id, last: ($0, [$1], $2)) }, failed: failed)
+    live.attached = { [unowned self] in attach(id, $0, [$1], $2, on: $3) }
+    live.sendWaiting = { [unowned self] in send(id) }
+    live.wrote = { [unowned self] in draft(id, $0) }
+    return live
+  }
+}

@@ -84,6 +84,7 @@ import { BEAT_MS, type LiveRun } from '../live/registry';
 import type { DeskChat } from '../remote/desk';
 import { KeepAwake, needMac, type KeepAwakeWhen } from './keepAwake';
 import { chatName, explainNoComments, overlayTexts } from '../commands/commentOnScreen';
+import { Unsent } from '../commands/unsent';
 import { tr } from '../i18n';
 import type { LiveComments } from '../screen/commentHelper';
 import type { ShareTarget } from '../screen/screenShare';
@@ -189,8 +190,9 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   let sharer: Chat | undefined;
   /** While a chat shares something, the user can point at it. */
   let pointing: { chat: Chat; at: string; live: LiveComments } | undefined;
-  /** Sharing has ended for these, but the user can still finish a comment. */
-  const finishing = new Set<LiveComments>();
+  /** Sharing has ended for these, but the user can still finish a comment, and send the pictures that wait. */
+  const finishing = new Map<LiveComments, Chat>();
+  const unsent = new Unsent(memory.project);
   /** Said once, and not each time that something is shared. */
   const toldWhy = new Set<string>();
   function pointAt(chat: Chat, target: ShareTarget | undefined): void {
@@ -198,7 +200,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
     if (pointing?.chat !== chat && !target) return;
     // Its title changes all the time.
     if (pointing?.chat === chat && pointing.at === at) return;
-    if (pointing) finishing.add(pointing.live);
+    if (pointing) finishing.set(pointing.live, pointing.chat);
     pointing?.live.end();
     pointing = undefined;
     if (!target || !chat.agent.can.pictures) return;
@@ -221,11 +223,15 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   }
   /** The window closes, and its chats with it. So nobody could get a comment any more, and nothing may stay on the screen. */
   function stopPointing(): void {
-    if (pointing) finishing.add(pointing.live);
+    if (pointing) finishing.set(pointing.live, pointing.chat);
     pointing = undefined;
-    for (const live of finishing) live.end(true);
+    for (const live of finishing.keys()) {
+      const text = live.end(true);
+      if (text) unsent.keep(text);
+    }
     finishing.clear();
   }
+  void unsent.offer(tr('Antiphon was closed before your comments were sent.'));
   const orchestratorOn = () => host().settings('antiphon').get('orchestrator', true);
   /** Looked at now and then, as the agent is told without waiting for git. Undefined until that is known. */
   let hasCommit: boolean | undefined;
@@ -307,6 +313,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
         setImmediate(() => {
           tellChats();
           if (pointing?.chat === chat) pointing.live.name(chatName(chat));
+          for (const [live, of] of finishing) if (of === chat) live.name(chatName(chat));
         });
         beatSoon();
       },

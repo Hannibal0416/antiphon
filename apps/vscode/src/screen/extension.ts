@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
-import { giveBack, overlayTexts } from '@antiphon/core/commands/commentOnScreen';
+import { overlayTexts } from '@antiphon/core/commands/commentOnScreen';
+import { Unsent } from '@antiphon/core/commands/unsent';
 import { host, setHost } from '@antiphon/core/host';
 import { tr } from '@antiphon/core/i18n';
 import { Eyes } from '@antiphon/core/screen/far/eyes';
@@ -16,6 +17,13 @@ const NOTE_MS = 6000;
 
 /** Its only button. */
 const STOP = 'antiphon-screen.stop';
+
+/** Set while this one runs, and ends what is on the screen. */
+let close: (() => void) | undefined;
+
+export function deactivate(): void {
+  close?.();
+}
 
 /** Passes a press of the shortcut on. Fails if Antiphon doesn't answer at once: a screen that freezes a minute later is of no use. */
 async function pressed(eyes: Eyes): Promise<void> {
@@ -62,6 +70,12 @@ export function activate(context: vscode.ExtensionContext): void {
   // Antiphon has a sign of its own over there. This one says it also if that computer doesn't.
   const sign = vscode.window.createStatusBarItem('sharing', vscode.StatusBarAlignment.Right, 102);
   sign.command = STOP;
+  // VS Code keeps this on the Mac, so what couldn't be said while it closed is offered the next time.
+  const unsent = new Unsent({
+    recall: <T>(key: string) => context.workspaceState.get<T>(key),
+    remember: (key, value) => void context.workspaceState.update(key, value),
+  });
+  let isClosing = false;
   const eyes = new Eyes({
     tell,
     isInFront: () => vscode.window.state.focused,
@@ -74,7 +88,11 @@ export function activate(context: vscode.ExtensionContext): void {
       else sign.hide();
     },
     pictured: () => void vscode.window.setStatusBarMessage(`$(device-camera) ${tr('The other computer got a picture of this window')}`, NOTE_MS),
-    lost: (text) => void giveBack(tr('Antiphon on the other computer stopped or did not answer, so your comments may not have arrived.'), text),
+    lost: (text) => {
+      unsent.keep(text);
+      // Nobody answers a notice of a closing window, and it must not count as seen.
+      if (!isClosing) void unsent.offer(tr('Antiphon on the other computer stopped or did not answer, so your comments may not have arrived.'));
+    },
     debug,
   });
   context.subscriptions.push(
@@ -93,6 +111,11 @@ export function activate(context: vscode.ExtensionContext): void {
     eyes,
     { dispose: () => keys?.dispose() },
   );
+  close = () => {
+    isClosing = true;
+    eyes.dispose();
+  };
+  void unsent.offer(tr('Antiphon was closed before your comments were sent.'));
   // Antiphon may have been there first, as when this one was just installed. If not, it says hello itself.
   tell({ event: 'here' }).then(undefined, () => {});
 }
