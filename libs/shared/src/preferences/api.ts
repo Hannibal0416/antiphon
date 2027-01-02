@@ -11,6 +11,7 @@ export interface Preferences {
   sessionOnStart: string;
   shareEditor: boolean;
   /** The agent in the chat asks the user's assistants by itself. */
+  memory: boolean;
   askAssistants: boolean;
   /** The agent in the chat can use a browser. */
   browser: boolean;

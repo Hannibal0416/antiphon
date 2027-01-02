@@ -111,7 +111,9 @@ function show(ev: PanelEvent): void {
     case 'picture':
       return picture(ev.data, ev.address);
     case 'info':
-      return ev.files ? filesSent(ev.files) : note(ev.text, '', ev.runs, ev.undo);
+      return ev.files
+        ? filesSent(ev.files)
+        : note(ev.text, '', ev.runs, ev.undo !== undefined ? { type: 'undoJobs', group: ev.undo } : ev.undoNotes !== undefined ? { type: 'undoNotes', id: ev.undoNotes } : undefined);
     case 'error':
       return note(`⚠ ${ev.text}`, 'error');
     case 'clear':

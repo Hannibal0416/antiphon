@@ -35,14 +35,17 @@ const MAX_LISTED = 40;
 const tagged = (text: string) => `<user_assistants>${text.replaceAll('</user_assistants>', '<\\/user_assistants>')}</user_assistants>`;
 
 /** What the agent is told, in the first message and whenever something about it changes. */
-export function assistantsNote(all: ReturnType<ChatAssistants['list']>, tool?: string): string {
+export function assistantsNote(all: ReturnType<ChatAssistants['list']>, tool?: string, hasMemory = false): string {
   const list = all.slice(0, MAX_LISTED).map((a) => `- \`${a.name}\`: ${a.description.replace(/\s+/g, ' ').trim().slice(0, 300) || 'no description'}`);
   const how = tool
     ? `To ask one, use ${tool}.`
     : `To ask one, write this block into your reply and end your turn. The user does not see it. You get the answer as the next message:\n\n${START_FENCE}\n${JSON.stringify({ assistant: all[0].name, question: '<the question>' })}\n\`\`\``;
   const admins = all.filter((a) => a.managesRuns).map((a) => `\`${a.name}\``);
   const rules = [
-    'Ask one if the user names it, or if what the user asks or tells you is what it is for, also when you could find the answer yourself: it has notes you do not have. That includes something to remember, change or forget, if one keeps such things.',
+    'Ask one if the user names it, or if what the user asks or tells you is what it is for, also when you could find the answer yourself: it has notes you do not have.',
+    hasMemory
+      ? 'Something to remember, change or forget goes into the shared memory, which you have yourself. Pass it to an assistant instead only if the user names it, or if it is about the special topic that one keeps notes of, such as decisions. Never save it in both.'
+      : 'Something to remember, change or forget is for an assistant too, if one keeps such things.',
     'Do not ask for small talk, or for work: they only look and answer, so that stays with you. While you work on something, ask only if one probably knows what you would have to guess.',
     ...(admins.length
       ? [

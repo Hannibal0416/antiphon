@@ -3,12 +3,11 @@ import * as path from 'node:path';
 import { HELPER_AGENTS } from '@antiphon/shared/agents/common/abilities';
 import { formatFrontmatter, getText, parseFrontmatter, setText, type Frontmatter } from '@antiphon/shared/library/frontmatter';
 import { checkInside, isLink, writeWhole } from '../workflows/files';
+import { changeNotes, cleanNotes, editNotes, plainNote, readNotes } from '../memory/notes';
 import type { Assistant, AssistantSettings } from '@antiphon/shared/assistants/api';
 
 export const MAX_NAME = 40;
 const NAME = new RegExp(`^[a-z0-9][a-z0-9-]{0,${MAX_NAME - 1}}$`);
-const MAX_NOTE = 400;
-const MAX_NOTES = 5;
 
 /** The assistants of a project, each in a folder with its instructions and its memory. */
 export class AssistantStore {
@@ -61,42 +60,23 @@ export class AssistantStore {
 
   saveMemory(name: string, memory: string, before: string): void {
     this.get(name);
-    if (this.memory(name) !== before) throw new Error('it learned something in the meantime. Copy your text and open its memory again');
-    writeWhole(this.file(name, 'memory.md'), memory.trim() ? `${memory.trim()}\n` : '');
+    editNotes(this.file(name, 'memory.md'), (now) => {
+      if (now !== before) throw new Error('it learned something in the meantime. Copy your text and open its memory again');
+      return { text: memory.trim() };
+    });
   }
 
   /** Adds what it wants to remember, with the date. Returns what was new. */
   learn(name: string, notes: string[], day = new Date()): string[] {
     this.get(name);
-    const memory = this.memory(name);
-    const fresh = cleanNotes(notes).filter((n) => !memory.includes(n));
-    if (fresh.length) {
-      const date = day.toLocaleDateString('sv'); // 2026-12-24
-      writeWhole(this.file(name, 'memory.md'), `${[memory, ...fresh.map((n) => `- ${date}: ${n}`)].filter(Boolean).join('\n')}\n`);
-    }
-    return fresh;
+    const { added } = editNotes(this.file(name, 'memory.md'), (text) => changeNotes(text, { add: cleanNotes(notes) }, day));
+    return added.map((l) => plainNote(l).slice('2026-12-24: '.length));
   }
 
   /** Takes out notes that are written exactly like this. Returns those that were there. */
   forget(name: string, notes: string[]): string[] {
     this.get(name);
-    const plain = (line: string) =>
-      line
-        .replace(/^\s*[-*]\s+/, '')
-        .replace(/\s+/g, ' ')
-        .trim();
-    const unwanted = new Set(notes.map(plain).filter(Boolean));
-    const lines = this.memory(name).split('\n');
-    const gone = lines.filter((l) => unwanted.has(plain(l)));
-    if (gone.length)
-      writeWhole(
-        this.file(name, 'memory.md'),
-        lines
-          .filter((l) => !gone.includes(l))
-          .map((l) => `${l}\n`)
-          .join(''),
-      );
-    return gone.map(plain);
+    return editNotes(this.file(name, 'memory.md'), (text) => changeNotes(text, { remove: notes })).removed.map(plainNote);
   }
 
   /** For the Trash. */
@@ -109,8 +89,7 @@ export class AssistantStore {
   }
 
   private memory(name: string): string {
-    const file = this.file(name, 'memory.md');
-    return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n').trim() : '';
+    return readNotes(this.file(name, 'memory.md'));
   }
 
   private file(name: string, file: string): string {
@@ -147,10 +126,3 @@ export function formatAssistant(s: AssistantSettings): string {
   else if (s.seesRuns) setText(f, 'sees_runs', 'true');
   return formatFrontmatter(f);
 }
-
-/** Each on one line, and not too much at once. */
-export const cleanNotes = (notes: unknown): string[] =>
-  (Array.isArray(notes) ? notes : [])
-    .map((n) => String(n).replace(/\s+/g, ' ').trim().slice(0, MAX_NOTE))
-    .filter(Boolean)
-    .slice(0, MAX_NOTES);

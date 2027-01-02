@@ -75,9 +75,9 @@ export function showConversation(c: Conversation, chat: Chat, output: Log, shari
     output.appendLine(`[info] ${text}`);
     panel.post({ type: 'info', text, runs: true });
   });
-  c.on('info', (text: string, files?: SentFile[]) => {
+  c.on('info', (text: string, files?: SentFile[], undoNotes?: string) => {
     output.appendLine(`[info] ${text}`);
-    panel.post({ type: 'info', text, ...(files && { files }) });
+    panel.post({ type: 'info', text, ...(files && { files }), ...(undoNotes && { undoNotes }) });
   });
   c.on('error', (text: string) => {
     output.appendLine(`[error] ${text}`);

@@ -23,6 +23,7 @@ import { checkAccount } from './apiKey';
 import { parseQuestions } from '@antiphon/shared/agents/common/asks';
 import { describeAlways } from './claudeAsks';
 import { ASSISTANT_TOOLS, assistantServer } from './assistantServer';
+import { MEMORY_TOOLS, memoryServer } from './memoryServer';
 import { browserServer, browserToolNames } from './browserServer';
 import { HELPER_TOOLS, helperServer, othersPrompt } from './helperServer';
 import { rememberHelper } from '../common/helperSessions';
@@ -190,12 +191,13 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
     Object.assign(options, compactOptions(this.opts.compactAt));
     const env = await this.opts.env?.();
     if (env) options.env = env;
-    const { board, workflows, helpers, assistants, browser } = this.opts;
+    const { board, workflows, helpers, assistants, memory, browser } = this.opts;
     options.mcpServers = {
       ...(board && { board: boardServer(sdk, board) }),
       ...(workflows && { workflows: workflowServer(sdk, workflows) }),
       ...(helpers && { team: helperServer(sdk, helpers) }),
       ...(assistants && { assistants: assistantServer(sdk, assistants) }),
+      ...(memory && { memory: memoryServer(sdk, memory) }),
       ...(browser && { browser: browserServer(sdk, browser) }),
     };
     if (this.opts.onlyFiles) {
@@ -208,6 +210,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements AgentS
       ...(workflows ? WORKFLOW_TOOLS : []),
       ...(helpers ? HELPER_TOOLS : []),
       ...(assistants ? ASSISTANT_TOOLS : []),
+      ...(memory ? MEMORY_TOOLS : []),
       ...(browser ? browserToolNames(browser) : []),
     ];
     if (this.opts.resume) {

@@ -54,7 +54,7 @@ await esbuild.build({
   entryPoints: {
     ...Object.fromEntries(files.map((f) => [`${kind}-${f.replace(/\.ts$/, '')}`, path.join(dir, f)])),
     // Programs that some tests start.
-    ...Object.fromEntries(['otherWindow', 'holder'].map((name) => [name, path.join(root, `test/helpers/${name}.ts`)])),
+    ...Object.fromEntries(['otherWindow', 'holder', 'noter'].map((name) => [name, path.join(root, `test/helpers/${name}.ts`)])),
   },
   outdir: out,
   outExtension: { '.js': '.cjs' },

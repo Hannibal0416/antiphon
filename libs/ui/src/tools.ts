@@ -23,7 +23,11 @@ export function toolStarted(t: ToolCall): void {
   const actions = make('span', 'toolActions');
   head.append(
     make('span', 'toolDot'),
-    make('span', 'toolName', { board: tr('Board'), workflows: tr('Workflows'), assistants: tr('Assistant'), browser: tr('Browser') }[/^mcp__(\w+?)__/.exec(t.name)?.[1] ?? ''] ?? t.name),
+    make(
+      'span',
+      'toolName',
+      { board: tr('Board'), workflows: tr('Workflows'), assistants: tr('Assistant'), memory: tr('Memory'), browser: tr('Browser') }[/^mcp__(\w+?)__/.exec(t.name)?.[1] ?? ''] ?? t.name,
+    ),
     make('span', t.title ? 'toolTitle' : 'toolSummary', t.title || t.summary.split('\n')[0]),
     actions,
   );
