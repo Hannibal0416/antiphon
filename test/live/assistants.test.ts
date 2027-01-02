@@ -14,6 +14,7 @@ import { readConfig } from '@antiphon/core/config';
 import { Conversation } from '@antiphon/core/conversation';
 import type { Item } from '@antiphon/shared/inbox/api';
 import { askAgent } from '@antiphon/core/inbox/askAgent';
+import { SharedMemory } from '@antiphon/core/memory/shared';
 import { replyOf, replyQuestion } from '@antiphon/core/inbox/reply';
 import { AGENTS, closeAfter, noAccount, project, until } from '../helpers/live';
 
@@ -24,7 +25,7 @@ describe('assistants and answers', { concurrency: true }, () => {
       const cwd = project(t);
       noAccount(cwd);
       const store = new AssistantStore(cwd);
-      store.save(undefined, readReady('memory-keeper'));
+      store.save(undefined, readReady('decision-keeper'));
       store.save(undefined, readReady('project-guide'));
       const asked: string[] = [];
       const c = new Conversation(cwd, async () => 'no', agents);
@@ -54,10 +55,10 @@ describe('assistants and answers', { concurrency: true }, () => {
       };
       await say('Hello! How are you?');
       assert.deepEqual(asked, []);
-      await say('Please remember that I like invoices to be sent on Thursdays.');
+      await say('We decided today that invoices are sent on Thursdays, because the bank is slow on Fridays. Kim decided it.');
       console.log(agent.name, asked, said);
-      assert.match(asked.join(), /^memory-keeper: .*Thursday/s);
-      assert.match(store.get('memory-keeper').memory, /Thursday/);
+      assert.match(asked.join(), /^decision-keeper: .*Thursday/s);
+      assert.match(store.get('decision-keeper').memory, /Thursday/);
       assert.doesNotMatch(said, /antiphon-start/);
       assert.deepEqual(
         tools.filter((x) => /^(Write|Edit|Bash)/.test(x)),
@@ -65,6 +66,29 @@ describe('assistants and answers', { concurrency: true }, () => {
         'the assistant keeps it, so nobody else has to',
       );
       assert.doesNotMatch(said, /(couldn|can)['’]t (save|write|store)/i);
+    });
+    test(`${agent.name}: the agent notes what the user wants remembered, and nothing else`, { timeout: 170_000 }, async (t) => {
+      const cwd = project(t);
+      noAccount(cwd);
+      const notes = new SharedMemory(cwd, path.join(cwd, 'memory'));
+      const c = new Conversation(cwd, async () => 'no', agents);
+      closeAfter(t, async () => {
+        await c.detach();
+        c.dispose();
+      });
+      c.useAgent(agent.id as AgentId, false);
+      c.useModel(model);
+      c.setReplyMode('text');
+      c.memory = { isOn: () => true, notes };
+      const say = async (text: string) => {
+        await c.sendText(text);
+        await until(() => c.state === 'off', 80_000);
+      };
+      await say('Hello! Answer this one in French, please: how are you?');
+      assert.equal(notes.forAgent(), '');
+      await say('Please remember that I like invoices to be sent on Thursdays.');
+      console.log(agent.name, notes.forAgent());
+      assert.match(notes.forAgent(), /Thursday/);
     });
     test(`${agent.name}: an assistant reads the project and its memory, and learns`, { timeout: 100_000 }, async (t) => {
       const cwd = project(t);

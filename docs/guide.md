@@ -516,7 +516,6 @@ The same button is on the Connectors page, where you can also switch off a singl
 | **change-advisor** | What a change would affect before you make it: other code, tests, saved data and risks |
 | **decision-keeper** | What was decided and why. Tell it decisions, and it remembers them with the reason |
 | **product-support** | How the product behaves, in plain words without code. Good for a channel |
-| **memory-keeper** | Remembers your preferences, facts, plans and open points, and corrects or forgets them when you say so |
 | **workflow-admin** | How your workflow runs are doing: what waits for you, what failed, what works, and what came out. It also resumes, suspends or gives up a run when you ask |
 
 All ready-made workflows and assistants are also [listed on one page](../ready-made/README.md).
@@ -537,8 +536,9 @@ All ready-made workflows and assistants are also [listed on one page](../ready-m
 - **The chat shows each change,** with **Undo** next to it, which takes back only that one.
 - **Two lists:** notes about you count in all projects (at most 2,000 characters), notes about a project only there (at most 4,000). When a list is full, the agent has to shorten or remove older notes first. Nothing is dropped without showing it.
 - **Who reads it:** the agents in your chats, your assistants when you ask them, and workflows in the background that you start, which can't change it. Questions from a channel never get it, nor do workflows that a connector or a schedule started.
-- **Where it is:** in `~/.antiphon/memory`, never in your project. You can edit the files. For a project on another computer, they are on that computer.
+- **Where it is:** in `~/.antiphon/memory`, never in your project. You can read and change the notes on the **Assistants** page, under **Shared memory** at the top of the list. For a project on another computer, they are on that computer.
 - **Claude keeps its own memory too,** which the other agents don't see. It is asked to save such things only here, but may not always do so.
+- <a id="move-notes"></a>**If you have memory-keeper,** the assistant that did this before, it is your own copy and keeps working. Open its **Memory**, press **Move to shared memory…**, and say for each note whether it is about you or the project. Then you can delete it.
 - Agents are told never to note passwords or keys. To switch all of it off, use **Shared memory** under **Preferences**. The notes stay where they are.
 
 **Inbox** gives what comes in to your workflows. For each new item, **triage** suggests one of your workflows and says why, leaves the choice to you, or ignores things like spam. Unless you allowed its connector to start it, press **Start**, and the workflow works on it, in the background or in a new conversation in the chat. From then on you find it under **Runs**.
@@ -600,7 +600,7 @@ These are for more than that. Slack and Discord keep what begins with `/` for th
   - **Another folder:** change it under **Preferences**, **New projects from your phone**, and trust that one.
   - **At least one VS Code window has to be open on the Mac,** as it reads your message. With several, the one you used last makes the project, in its own VS Code, such as Insiders. Each VS Code keeps its own settings, so choose and trust the folder in both if you use two.
 - `/waiting` lists the questions of workflows that wait for you in this chat, in all windows.
-- `/assistants` lists the assistants of the open projects. `/ask workflow-admin how are my runs?` asks one of them once, and its answer comes at once, as you are the one who asks. `/with memory-keeper` keeps talking to one until `/with off`. If two open projects have an assistant of that name, pick a chat of the project first. From here an assistant never changes runs.
+- `/assistants` lists the assistants of the open projects. `/ask workflow-admin how are my runs?` asks one of them once, and its answer comes at once, as you are the one who asks. `/with decision-keeper` keeps talking to one until `/with off`. If two open projects have an assistant of that name, pick a chat of the project first. From here an assistant never changes runs.
 - `/resume 1a2b` resumes a run of an open project. `/resume 1a2b sonnet` does that with another model, and `/resume 1a2b codex` with another agent, for that run only.
 - `/schedules` lists the [schedules](#schedules), and `/run Morning report` starts one now.
 - `/help` lists all of this.

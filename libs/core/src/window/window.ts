@@ -628,7 +628,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
       return undefined;
     }
   };
-  const chatMemory = (readOnly = false): ChatMemory => ({ isOn: sharesMemory, notes: sharedNotes, readOnly });
+  const chatMemory = (readOnly = false): ChatMemory => ({ isOn: sharesMemory, notes: sharedNotes, readOnly, changed: () => hub.changed('assistants') });
   // Without a space in the path, which some build tools can't take.
   const copies = new Copies(path.join(os.homedir(), '.antiphon', 'copies'));
   /** For the runs that were started from a chat: the mode it had then, and the chat, which gets the news while it has the same conversation. */
@@ -764,6 +764,7 @@ export function openWindow(app: WindowApp): AntiphonWindow {
   }
   const hubContext: Omit<HubContext, 'changed'> = {
     cwd: workspaceDir,
+    memory: { isOn: sharesMemory, notes: sharedNotes },
     configDir: () => voiceConfigDir(readConfig().configDir),
     send: async (text, note) => {
       const { page, conversation: c } = all.mine;

@@ -38,9 +38,10 @@ export function changeNotes(text: string, { add = [], remove = [] }: { add?: str
   const date = day.toLocaleDateString('sv'); // 2026-12-24
   const added: string[] = [];
   for (const note of add.map(plainNote)) {
-    if (!note || there.has(note)) continue;
-    there.add(note);
-    added.push(`- ${date}: ${note}`);
+    if (!note || there.has(note) || there.has(fact(note))) continue;
+    there.add(note).add(fact(note));
+    // One that comes from another list keeps its date.
+    added.push(fact(note) === note ? `- ${date}: ${note}` : `- ${note}`);
   }
   return { text: [kept.join('\n').trim(), ...added].filter(Boolean).join('\n'), added, removed: lines.filter(isGone) };
 }

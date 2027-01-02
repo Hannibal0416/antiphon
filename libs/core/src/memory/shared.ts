@@ -42,6 +42,35 @@ export class SharedMemory {
     return { about, added: made.added, removed: made.removed, size: made.text.length };
   }
 
+  /** What the user wrote on the page. */
+  save(about: About, text: string, before: string): void {
+    this.edit(about, (now) => {
+      if (now !== before) throw new Error('something was noted in the meantime. Copy your text and press Undo changes');
+      const wanted = text.trim();
+      const over = wanted.length - MEMORY_LIMITS[about];
+      if (over > 0 && wanted.length >= now.length) throw new Error(`that is ${over} characters over the limit of ${MEMORY_LIMITS[about]}`);
+      return { text: wanted };
+    });
+  }
+
+  /** All of them or none. */
+  addAll(notes: { note: string; about: About }[]): void {
+    const done: NotesChange[] = [];
+    try {
+      for (const about of ['user', 'project'] as const) {
+        const add = notes.filter((n) => n.about === about).map((n) => n.note);
+        if (add.length) done.push(this.change(about, { add }));
+      }
+    } catch (err) {
+      for (const change of done) this.undo(change);
+      throw err;
+    }
+  }
+
+  get hasProject(): boolean {
+    return !!this.folder;
+  }
+
   /** Takes back only this change, whatever was noted since. False if nothing of it was left to take back. */
   undo({ about, added, removed }: NotesChange): boolean {
     let did = false;

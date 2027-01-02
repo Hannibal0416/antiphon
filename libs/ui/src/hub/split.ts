@@ -74,12 +74,12 @@ export class Split {
     if (other) this.detail.scrollTop = 0;
   }
 
-  /** Draws everything again, but leaves the focus, the cursor and what was scrolled where they are. */
-  draw(groups = this.groups): void {
+  /** Draws everything again, but leaves the focus, the cursor and what was scrolled where they are. `usual` opens if the one that was shown is gone; it is the first one if this is missing. */
+  draw(groups = this.groups, usual?: string): void {
     if (!groups) return;
     this.groups = groups;
     const keys = groups.flatMap((g) => g.entries.map((e) => e.key));
-    if (this.current !== NEW && !keys.includes(this.current)) this.current = keys[0] ?? (this.o.none ? '' : NEW);
+    if (this.current !== NEW && !keys.includes(this.current)) this.current = usual ?? keys[0] ?? (this.o.none ? '' : NEW);
     this.search.hidden = keys.length < 8 && !this.search.value;
     this.drawList();
     keepFocus(this.detail, () => this.detail.replaceChildren(...(this.current ? this.o.show(this.current) : this.o.none!())));
