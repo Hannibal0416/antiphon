@@ -436,7 +436,7 @@ function drawTop(): void {
       const { calm } = state.style;
       const who = state.style.style === 'ink' ? 'the road' : 'the singers';
       const eye = iconButton(calm ? 'eyeOff' : 'eye', `Show ${who}`, () => app.send({ type: 'setting', name: 'calm', value: !calm }));
-      eye.title = calm ? `Show ${who}` : `Hide ${who}, and all that moves`;
+      eye.title = calm ? `Show ${who}` : `Hide ${who}, and all that moves but the lines to what works`;
       eye.setAttribute('aria-pressed', String(!calm));
       parts.push(eye);
     }
